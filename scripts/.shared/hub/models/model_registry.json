@@ -1,0 +1,243 @@
+{
+  "schema": 1,
+  "about": "Candidate translation engines and versions. Filled only from plans/PLAN_translation_hub.md sections 5.3, 5.4 and 5.10, docs/OPEN_ITEMS.md D4/D7/D12 and scripts/.shared/i18n/nllb_engine.py as of 2026-11-29. Anything those files do not state is null or 'unknown'. verification: 'verified' = license text read and recorded with source and date; 'unverified' = license named by a statement only; 'conflicting' = sources disagree. plan_rank follows the plan 5.3 leading-candidate sentence (B, A, C, D); models it does not name follow in table order. Learned evidence (scripts/models.py learn) is stored per machine, never in this file.",
+  "models": [
+    {
+      "id": "index-translate-9b",
+      "name": "Index-Translate-9B",
+      "vendor": "bilibili",
+      "kind": "translation fine-tune of Qwen3.5-9B",
+      "engine": "ollama",
+      "plan_id": "B",
+      "plan_rank": 1,
+      "locales": "150 languages, 22 core; which of our 24 are core is unverified",
+      "fits_gpu": "yes (estimate)",
+      "owner_ruling": null,
+      "license": {
+        "name": "Apache 2.0",
+        "id": "Apache-2.0",
+        "commercial_use": "yes",
+        "territory_excluded": [],
+        "output_restrictions": "none",
+        "source_url": null,
+        "date_checked": null,
+        "verification": "unverified",
+        "notes": "Plan 5.3/5.10: Apache 2.0 (source); repository LICENSE not read."
+      },
+      "versions": [
+        {"tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M", "tag_verified": false, "quant": "Q4_K_M", "size": "about 6 GB (estimate)", "status": "not pulled; round-1 download (D11)"}
+      ]
+    },
+    {
+      "id": "qwen3.5",
+      "name": "Qwen3.5",
+      "vendor": "Qwen",
+      "kind": "general chat, hybrid attention, vision projector",
+      "engine": "ollama",
+      "plan_id": "A",
+      "plan_rank": 2,
+      "locales": "vendor claims 201 languages",
+      "fits_gpu": "yes (9b measured 5.5 GB loaded, 100% GPU)",
+      "owner_ruling": null,
+      "license": {
+        "name": "Apache 2.0",
+        "id": "Apache-2.0",
+        "commercial_use": "yes",
+        "territory_excluded": [],
+        "output_restrictions": "none",
+        "source_url": null,
+        "date_checked": null,
+        "verification": "unverified",
+        "notes": "Plan 5.10 states Apache 2.0, use allowed; no recorded read of the license text."
+      },
+      "versions": [
+        {"tag": "qwen3.5:9b", "tag_verified": true, "quant": "Q4_K_M", "size": "6.6 GB", "status": "installed; benchmark winner so far"},
+        {"tag": "qwen3.5:4b", "tag_verified": true, "quant": "Q4", "size": "3.3 GB", "status": "installed"}
+      ]
+    },
+    {
+      "id": "hy-mt2-7b",
+      "name": "Hy-MT2-7B",
+      "vendor": "Tencent",
+      "kind": "translation model",
+      "engine": "ollama",
+      "plan_id": "C",
+      "plan_rank": 3,
+      "locales": "38 listed; no Swahili",
+      "fits_gpu": "Q4_K_M yes (estimate); Q5_K_M yes, 1 slot (estimate)",
+      "owner_ruling": null,
+      "license": {
+        "name": "conflicting: Apache 2.0 (HF LICENSE.txt) vs Tencent HY Community License with EU exclusion (earlier plan 5.3 statement)",
+        "id": null,
+        "commercial_use": "unknown",
+        "territory_excluded": null,
+        "output_restrictions": "unknown",
+        "source_url": "https://huggingface.co/tencent/Hy-MT2-7B/blob/main/LICENSE.txt",
+        "date_checked": "2026-11-29",
+        "verification": "conflicting",
+        "notes": "LICENSE.txt on Hugging Face read 2026-11-29 (via a fetch summary): Apache 2.0, worldwide grant, no territory exclusion; model card metadata agrees. This conflicts with the earlier plan 5.3 statement (license text excludes the EU). GitHub and ModelScope copies not checked (D12)."
+      },
+      "versions": [
+        {"tag": null, "tag_verified": false, "quant": "Q4_K_M", "size": "4.6 GB", "status": "not pulled; not in the round-1 download (D11); exact GGUF quant name unverified"},
+        {"tag": null, "tag_verified": false, "quant": "Q5_K_M", "size": "about 5.4 GB (estimate)", "status": "not pulled; exact GGUF quant name unverified"}
+      ]
+    },
+    {
+      "id": "translategemma",
+      "name": "TranslateGemma",
+      "vendor": "Google",
+      "kind": "translation fine-tune of Gemma 3",
+      "engine": "ollama",
+      "plan_id": "D",
+      "plan_rank": 4,
+      "locales": "55 benchmarked; sw evidenced; fil, ur, fa unverified",
+      "fits_gpu": "4b yes; 12b no (20-30% on CPU)",
+      "owner_ruling": null,
+      "license": {
+        "name": "Gemma terms (exact terms unverified)",
+        "id": "Gemma",
+        "commercial_use": "unknown",
+        "territory_excluded": null,
+        "output_restrictions": "unknown",
+        "source_url": null,
+        "date_checked": null,
+        "verification": "unverified",
+        "notes": "Plan 5.10: Gemma terms, exact terms unverified."
+      },
+      "versions": [
+        {"tag": "translategemma:4b", "tag_verified": false, "quant": "Q4", "size": "3.3 GB", "status": "not pulled"},
+        {"tag": "translategemma:12b", "tag_verified": false, "quant": "Q4", "size": "8.1 GB", "status": "not pulled; does not fit"}
+      ]
+    },
+    {
+      "id": "qingqiu-mt-9b",
+      "name": "Qingqiu-MT-9B",
+      "vendor": "WPS",
+      "kind": "translation fine-tune of Qwen3.5-9B",
+      "engine": "ollama",
+      "plan_id": "F",
+      "plan_rank": 5,
+      "locales": "20 languages, list unverified",
+      "fits_gpu": "yes (estimate)",
+      "owner_ruling": null,
+      "license": {
+        "name": "Apache 2.0",
+        "id": "Apache-2.0",
+        "commercial_use": "yes",
+        "territory_excluded": [],
+        "output_restrictions": "none",
+        "source_url": null,
+        "date_checked": null,
+        "verification": "unverified",
+        "notes": "Plan 5.3/5.10: Apache 2.0 (source); repository LICENSE not read."
+      },
+      "versions": [
+        {"tag": null, "tag_verified": false, "quant": "Q4", "size": "about the same as qwen3.5:9b (estimate)", "status": "GGUF unverified"}
+      ]
+    },
+    {
+      "id": "qwen3",
+      "name": "Qwen3",
+      "vendor": "Qwen",
+      "kind": "general chat",
+      "engine": "ollama",
+      "plan_id": "R",
+      "plan_rank": 6,
+      "locales": null,
+      "fits_gpu": "yes",
+      "owner_ruling": null,
+      "license": {
+        "name": "Apache 2.0",
+        "id": "Apache-2.0",
+        "commercial_use": "yes",
+        "territory_excluded": [],
+        "output_restrictions": "none",
+        "source_url": null,
+        "date_checked": null,
+        "verification": "unverified",
+        "notes": "Plan 5.10 states Apache 2.0, use allowed; no recorded read of the license text."
+      },
+      "versions": [
+        {"tag": "qwen3:8b", "tag_verified": true, "quant": "Q4", "size": "5.2 GB", "status": "installed; current production"}
+      ]
+    },
+    {
+      "id": "qwen2.5",
+      "name": "Qwen2.5",
+      "vendor": "Qwen",
+      "kind": "general chat",
+      "engine": "ollama",
+      "plan_id": null,
+      "plan_rank": 7,
+      "locales": null,
+      "fits_gpu": "yes",
+      "owner_ruling": null,
+      "license": {
+        "name": "Apache 2.0",
+        "id": "Apache-2.0",
+        "commercial_use": "yes",
+        "territory_excluded": [],
+        "output_restrictions": "none",
+        "source_url": null,
+        "date_checked": null,
+        "verification": "unverified",
+        "notes": "Plan 5.10 states Apache 2.0, use allowed; no recorded read of the license text."
+      },
+      "versions": [
+        {"tag": "qwen2.5:7b", "tag_verified": true, "quant": "Q4", "size": "4.7 GB", "status": "installed; drift advisor"}
+      ]
+    },
+    {
+      "id": "gemma4",
+      "name": "Gemma 4",
+      "vendor": "Google",
+      "kind": "general chat",
+      "engine": "ollama",
+      "plan_id": null,
+      "plan_rank": 8,
+      "locales": null,
+      "fits_gpu": "no",
+      "owner_ruling": null,
+      "license": {
+        "name": "conflicting: Apache 2.0 (plan 5.3 table) vs Gemma terms (plan 5.10)",
+        "id": null,
+        "commercial_use": "unknown",
+        "territory_excluded": null,
+        "output_restrictions": "unknown",
+        "source_url": null,
+        "date_checked": null,
+        "verification": "conflicting",
+        "notes": "Plan 5.3 lists Apache 2.0 / family; plan 5.10 lists Gemma terms (exact terms unverified)."
+      },
+      "versions": [
+        {"tag": "gemma4:12b", "tag_verified": false, "quant": "Q4", "size": "7.6 GB", "status": "not pulled; does not fit"}
+      ]
+    },
+    {
+      "id": "nllb-200",
+      "name": "NLLB-200",
+      "vendor": "Meta",
+      "kind": "translation model (CTranslate2)",
+      "engine": "nllb",
+      "plan_id": null,
+      "plan_rank": 9,
+      "locales": null,
+      "fits_gpu": null,
+      "owner_ruling": {"exclude": true, "reason": "D4: no new NLLB runs; existing Hebrew strings stay"},
+      "license": {
+        "name": "CC-BY-NC 4.0",
+        "id": "CC-BY-NC-4.0",
+        "commercial_use": "no",
+        "territory_excluded": [],
+        "output_restrictions": "non-commercial use only",
+        "source_url": null,
+        "date_checked": null,
+        "verification": "unverified",
+        "notes": "Plan 5.10: source Meta model card, not re-read."
+      },
+      "versions": [
+        {"tag": "JustFrederik/nllb-200-3.3B-ct2-float16", "tag_verified": true, "quant": "float16", "size": null, "status": "configured in i18n/nllb_engine.py"}
+      ]
+    }
+  ]
+}

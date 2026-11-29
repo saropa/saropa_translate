@@ -29,7 +29,10 @@ SHARED = Path(__file__).resolve().parent / ".shared"
 # "hub" covers hub library modules (storage profiling): temp folders and
 # tiny sizes only, isolation imported first.
 SUITES = {"tooling": SHARED / "tests", "i18n": SHARED / "i18n" / "tests", "bench": SHARED / "bench" / "tests",
-          "hub": SHARED / "hub" / "tests"}
+          "hub": SHARED / "hub" / "tests",
+          # "models" covers model licenses, ranking and the stored choice:
+          # temp settings and fake Ollama stores only, network blocked.
+          "models": SHARED / "hub" / "models" / "tests"}
 
 
 def main(argv: list[str]) -> int:
