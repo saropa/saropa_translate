@@ -1,0 +1,73 @@
+/*
+ * Design tokens: the only place colors are written (UI rule: tokens, not raw colors).
+ * Light is the default; dark applies with data-theme="dark" or, when no theme is set,
+ * with the system preference. Both themes are defined here, not only inside the media
+ * query, so the explicit toggle works on any system (plan 10.4).
+ */
+:root {
+  --color-bg: #f7f7f8;
+  --color-surface: #ffffff;
+  --color-text: #1c1d21;
+  --color-muted: #5b5f69;
+  --color-border: #d6d8de;
+  --color-accent: #1f5fbf;
+  --color-accent-text: #ffffff;
+  --color-ok: #1e7a3c;
+  --color-ok-bg: #e3f4e8;
+  --color-warn: #8a5a00;
+  --color-warn-bg: #fdf1d8;
+  --color-bad: #b3261e;
+  --color-bad-bg: #fbe4e2;
+  --color-info: #1f5fbf;
+  --color-info-bg: #e2ecfb;
+  --color-muted-bg: #eceef2;
+  --color-row-alt: #f1f2f5;
+  --color-focus: #1f5fbf;
+  --color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --color-bg: #121317;
+  --color-surface: #1c1e24;
+  --color-text: #e8e9ed;
+  --color-muted: #a3a7b1;
+  --color-border: #343843;
+  --color-accent: #7fb0ff;
+  --color-accent-text: #0d1526;
+  --color-ok: #7fd49a;
+  --color-ok-bg: #173323;
+  --color-warn: #f2c66d;
+  --color-warn-bg: #3a2c0e;
+  --color-bad: #ff9c94;
+  --color-bad-bg: #3d1a18;
+  --color-info: #7fb0ff;
+  --color-info-bg: #172741;
+  --color-muted-bg: #272a32;
+  --color-row-alt: #22252c;
+  --color-focus: #7fb0ff;
+  --color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-bg: #121317;
+    --color-surface: #1c1e24;
+    --color-text: #e8e9ed;
+    --color-muted: #a3a7b1;
+    --color-border: #343843;
+    --color-accent: #7fb0ff;
+    --color-accent-text: #0d1526;
+    --color-ok: #7fd49a;
+    --color-ok-bg: #173323;
+    --color-warn: #f2c66d;
+    --color-warn-bg: #3a2c0e;
+    --color-bad: #ff9c94;
+    --color-bad-bg: #3d1a18;
+    --color-info: #7fb0ff;
+    --color-info-bg: #172741;
+    --color-muted-bg: #272a32;
+    --color-row-alt: #22252c;
+    --color-focus: #7fb0ff;
+    --color-scheme: dark;
+  }
+}

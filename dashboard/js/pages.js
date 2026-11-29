@@ -1,0 +1,811 @@
+/*
+ * The dashboard pages (WS08 tasks 3, 4b, 6, 7, 9, 10 and 11; hub plan 10.4).
+ *
+ * Each page is a function (layer, params, meta) returning a Promise of one
+ * node. Pages read data only through the data layer (data.js) and text only
+ * through t(); numbers arrive formatted by Python (hub.report), so every page
+ * shows the values the Markdown and CSV reports show.
+ *
+ * Actions (levels, keys, settings, setup fixes, key removal) appear only when
+ * layer.live is true; a static report never shows an action button.
+ */
+(function (root) {
+  "use strict";
+
+  const t = root.SaropaI18n.t;
+  const ui = root.SaropaUi;
+  const el = ui.el;
+
+  // Numeric columns of every completeness table, in order (keys match hub.report.c5_views rows).
+  const COUNT_COLUMNS = ["total", "present", "missing", "clean", "clean_pct", "hard", "soft", "identical_allowed"];
+
+  /** Column definitions for the completeness tables: first columns, then the counts. */
+  function countColumns(first) {
+    return first.concat(COUNT_COLUMNS).map(function (key) {
+      return { key: key, label: t("col." + key), numeric: COUNT_COLUMNS.indexOf(key) >= 0 };
+    });
+  }
+
+  /** The count cells of one row, with the clean share shown by the shared rule. */
+  function countCells(row) {
+    const out = {};
+    COUNT_COLUMNS.forEach(function (key) {
+      out[key] = key === "clean_pct" ? ui.pct(row.clean_pct) : String(row[key]);
+    });
+    // A clean row is the only one that may read 100%; mark it so the eye finds it.
+    out._class = row.is_clean ? "row-clean" : null;
+    return out;
+  }
+
+  /** The audit-level empty or error message, or null when the audit has projects. */
+  function auditState(meta) {
+    if (meta.audit.state === "error") {
+      return ui.message("error", t("state.audit_error"), meta.audit.error);
+    }
+    if (meta.audit.state === "empty") {
+      return ui.message("empty", t("state.no_projects"));
+    }
+    return null;
+  }
+
+  /** Page header with the title and the time the data was generated. */
+  function header(title, generatedAt) {
+    return el("header", { class: "page-head" }, [
+      el("h1", { text: title }),
+      generatedAt ? el("p", { class: "muted", text: t("meta.generated", { at: generatedAt }) }) : null
+    ]);
+  }
+
+  /** Severity badge for a C2 finding (hard or soft). */
+  function severityBadge(severity) {
+    return ui.badge(severity === "hard" ? "bad" : "warn", t("severity." + severity));
+  }
+
+  /** Findings table (plan 8.4 columns). */
+  function findingsTable(rows, withProject) {
+    const keys = (withProject ? ["project"] : []).concat(["locale", "resource", "key", "check_id", "severity",
+      "english", "value", "detail"]);
+    const columns = keys.map(function (k) { return { key: k, label: t("col." + k) }; });
+    return ui.table(columns, rows.map(function (r) {
+      const row = Object.assign({}, r);
+      row.severity = severityBadge(r.severity);
+      // Values are shown verbatim, in their own element so long text wraps inside the cell.
+      row.english = el("span", { class: "text-value", text: r.english });
+      row.value = el("span", { class: "text-value", text: r.value });
+      return row;
+    }), t("section.findings"));
+  }
+
+  /** Findings-by-check table, or the "no findings" message. */
+  function byCheck(rows) {
+    if (!rows.length) {
+      return ui.message("empty", t("none.findings"));
+    }
+    return ui.table([{ key: "check_id", label: t("col.check_id") }, { key: "severity", label: t("col.severity") },
+      { key: "count", label: t("col.count"), numeric: true }], rows.map(function (r) {
+      return { check_id: r.check_id, severity: severityBadge(r.severity), count: String(r.count) };
+    }), t("section.by_check"));
+  }
+
+  /** Configuration findings (C8 shape), or the "none" message. */
+  function configFindings(rows) {
+    if (!rows || !rows.length) {
+      return ui.message("empty", t("none.config"));
+    }
+    return ui.table(["rule_id", "severity", "evidence", "detail"].map(function (k) {
+      return { key: k, label: t("col." + k) };
+    }), rows.map(function (r) { return Object.assign({}, r, { evidence: r.evidence || "" }); }),
+    t("section.config"));
+  }
+
+  /** Quality level counts (C12) for the rows given; null when no levels exist. */
+  function levelCounts(levels, rows, firstKey) {
+    if (!levels) {
+      return ui.message("empty", t("levels.none"));
+    }
+    if (!rows.length) {
+      return ui.message("empty", t("levels.none_here"));
+    }
+    const columns = [{ key: firstKey, label: t("col." + firstKey) }].concat(levels.levels.map(function (lv) {
+      return { key: lv, label: t("level." + lv), numeric: true };
+    }));
+    return ui.table(columns, rows.map(function (r) {
+      const row = {};
+      row[firstKey] = r[firstKey];
+      levels.levels.forEach(function (lv) { row[lv] = String(r.counts[lv]); });
+      return row;
+    }), t("section.levels"));
+  }
+
+  // ---- Overview, Project, Language, Findings (task 3) ----
+
+  /** Overview: every project with its completeness, findings and configuration findings. */
+  function overview(layer, params, meta) {
+    return layer.view("overview").then(function (view) {
+      const state = auditState(meta);
+      const page = [header(t("page.overview"), meta.generated_at), el("p", { class: "muted", text: t("rule.clean") })];
+      if (state) {
+        return el("div", null, page.concat([state]));
+      }
+      const columns = countColumns(["project", "locales"]).concat([{ key: "config_findings",
+        label: t("col.config_findings"), numeric: true }]);
+      const rows = view.projects.map(function (p) {
+        return Object.assign(countCells(p), { project: ui.link(["project", p.name], p.name),
+          locales: String(p.locales), config_findings: String(p.config_findings) });
+      });
+      rows.push(Object.assign(countCells(view.totals), { project: t("overview.all_projects"),
+        locales: String(view.locales.length), config_findings: "", _class: "row-total" }));
+      const languages = el("p", { class: "chips" }, view.locales.map(function (loc) {
+        return ui.link(["language", loc], loc);
+      }));
+      return el("div", null, page.concat([
+        ui.section(t("section.projects"), ui.table(columns, rows, t("section.projects"))),
+        ui.section(t("section.languages"), languages),
+        el("p", { class: "muted", text: t("overview.live_only") })
+      ]));
+    });
+  }
+
+  /** Project page: per locale counts, findings by check, configuration findings, levels, key scan. */
+  function project(layer, params, meta) {
+    return Promise.all([layer.view("project", { name: params[0] }), layer.view("levels")]).then(function (got) {
+      const view = got[0];
+      const levels = got[1];
+      const state = auditState(meta);
+      if (state) {
+        return el("div", null, [header(t("page.project", { name: params[0] || "" })), state]);
+      }
+      // A project name the audit does not hold: the page's not-found state.
+      if (!view) {
+        return el("div", null, [header(t("page.project", { name: params[0] || "" })),
+          ui.message("empty", t("state.not_found_project"))]);
+      }
+      const rows = view.locales.map(function (r) {
+        return Object.assign(countCells(r), { locale: ui.link(["language", r.locale], r.locale) });
+      });
+      rows.push(Object.assign(countCells(view.totals), { locale: t("project.all_locales"), _class: "row-total" }));
+      const levelRows = levels ? levels.counts.filter(function (r) { return r.project === view.name; }) : [];
+      return el("div", null, [
+        header(t("page.project", { name: view.name }), view.generated_at),
+        ui.section(t("section.locales"), ui.table(countColumns(["locale"]), rows, t("section.locales"))),
+        ui.section(t("section.by_check"), byCheck(view.by_check)),
+        ui.section(t("section.config"), configFindings(view.config_findings)),
+        ui.section(t("section.levels"), levelCounts(levels, levelRows, "locale")),
+        ui.section(t("section.findings"), view.findings.length ? findingsTable(view.findings, false)
+          : ui.message("empty", t("none.findings")))
+      ]);
+    });
+  }
+
+  /** Language page: one locale across projects. */
+  function language(layer, params, meta) {
+    return Promise.all([layer.view("language", { locale: params[0] }), layer.view("levels")]).then(function (got) {
+      const view = got[0];
+      const levels = got[1];
+      const state = auditState(meta);
+      if (state) {
+        return el("div", null, [header(t("page.language", { locale: params[0] || "" })), state]);
+      }
+      if (!view) {
+        return el("div", null, [header(t("page.language", { locale: params[0] || "" })),
+          ui.message("empty", t("state.not_found_language"))]);
+      }
+      const rows = view.projects.map(function (r) {
+        return Object.assign(countCells(r), { project: ui.link(["project", r.project], r.project) });
+      });
+      rows.push(Object.assign(countCells(view.totals), { project: t("overview.all_projects"), _class: "row-total" }));
+      const levelRows = levels ? levels.counts.filter(function (r) { return r.locale === view.locale; }) : [];
+      return el("div", null, [
+        header(t("page.language", { locale: view.locale }), view.generated_at),
+        ui.section(t("section.projects"), ui.table(countColumns(["project"]), rows, t("section.projects"))),
+        ui.section(t("section.by_check"), byCheck(view.by_check)),
+        ui.section(t("section.levels"), levelCounts(levels, levelRows, "project")),
+        ui.section(t("section.findings"), view.findings.length ? findingsTable(view.findings, true)
+          : ui.message("empty", t("none.findings")))
+      ]);
+    });
+  }
+
+  /** Findings page: the full list with filters by project, locale, severity and check. */
+  function findings(layer, params, meta) {
+    return layer.view("findings").then(function (view) {
+      const state = auditState(meta);
+      const page = [header(t("page.findings"), meta.generated_at)];
+      if (state) {
+        return el("div", null, page.concat([state]));
+      }
+      const chosen = { project: "", locale: "", severity: "", check_id: "" };
+      const holder = el("div");
+      const count = el("p", { class: "muted", role: "status" });
+
+      /** Re-render the table for the current filters. */
+      function redraw() {
+        const rows = view.findings.filter(function (r) {
+          return Object.keys(chosen).every(function (k) { return !chosen[k] || r[k] === chosen[k]; });
+        });
+        count.textContent = t("findings.count", { count: rows.length, all: view.findings.length });
+        holder.replaceChildren(rows.length ? findingsTable(rows, true) : ui.message("empty", t("none.findings")));
+      }
+
+      const filters = el("div", { class: "filters" }, Object.keys(chosen).map(function (k) {
+        const options = [{ value: "", label: t("filter.all") }].concat(view.filters[k].map(function (v) {
+          return { value: v, label: k === "severity" ? t("severity." + v) : v };
+        }));
+        return ui.select(t("col." + k), options, "", function (value) { chosen[k] = value; redraw(); });
+      }));
+      redraw();
+      return el("div", null, page.concat([filters, count, holder]));
+    });
+  }
+
+  // ---- Quality levels (task 6) ----
+
+  /** Levels page: counts per project and locale; live pages add filters, a count preview and actions. */
+  function levelsPage(layer, params, meta) {
+    return layer.view("levels").then(function (view) {
+      const page = [header(t("page.levels"), view ? view.generated_at : null)];
+      if (!view) {
+        return el("div", null, page.concat([ui.message("empty", t("levels.none"))]));
+      }
+      const columns = [{ key: "project", label: t("col.project") }, { key: "locale", label: t("col.locale") }]
+        .concat(view.levels.map(function (lv) { return { key: lv, label: t("level." + lv), numeric: true }; }));
+      const rows = view.counts.map(function (r) {
+        const row = { project: r.project, locale: r.locale };
+        view.levels.forEach(function (lv) { row[lv] = String(r.counts[lv]); });
+        return row;
+      });
+      const totals = { project: t("overview.all_projects"), locale: "", _class: "row-total" };
+      view.levels.forEach(function (lv) { totals[lv] = String(view.totals[lv]); });
+      rows.push(totals);
+      page.push(ui.section(t("section.levels"), ui.table(columns, rows, t("section.levels"))));
+      // Static pages stop here: counts only, no action buttons (task 6 acceptance).
+      if (!layer.live || !view.actions.length) {
+        page.push(el("p", { class: "muted", text: t("levels.static_note") }));
+        return el("div", null, page);
+      }
+      page.push(ui.section(t("levels.act_title"), levelActions(layer, view)));
+      return el("div", null, page);
+    });
+  }
+
+  /** Live level controls: filters at every C12 scope, a selection, the count preview and the action. */
+  function levelActions(layer, view) {
+    const filters = { project: "", resource: "", key: "", locale: "", level: "" };
+    const selected = new Set();
+    const result = el("div", { class: "action-result" });
+    const listHolder = el("div");
+
+    /** Identity of one string (C12 unit: project, resource, key, locale). */
+    function ident(s) {
+      return [s.project, s.resource, s.key, s.locale].join("\u0000");
+    }
+
+    /** The request filters: the selection wins over the field filters when strings are ticked. */
+    function scope() {
+      if (selected.size) {
+        const chosen = view.strings.filter(function (s) { return selected.has(ident(s)); });
+        return { selection: chosen.map(function (s) {
+          return { project: s.project, resource: s.resource, key: s.key, locale: s.locale };
+        }) };
+      }
+      const out = {};
+      Object.keys(filters).forEach(function (k) { if (filters[k]) { out[k] = filters[k]; } });
+      return out;
+    }
+
+    /** Show the matching strings with a tick box each (the "selection" scope). */
+    function drawList() {
+      const rows = view.strings.filter(function (s) {
+        return Object.keys(filters).every(function (k) {
+          return !filters[k] || (k === "key" ? globMatch(filters[k], s.key) : s[k] === filters[k]);
+        });
+      });
+      listHolder.replaceChildren(ui.table([{ key: "pick", label: t("col.pick") }, { key: "project", label: t("col.project") },
+        { key: "locale", label: t("col.locale") }, { key: "resource", label: t("col.resource") },
+        { key: "key", label: t("col.key") }, { key: "level", label: t("col.level") }], rows.map(function (s) {
+        const box = el("input", { type: "checkbox", "aria-label": t("levels.pick", { key: s.key, locale: s.locale }),
+          checked: selected.has(ident(s)), on: { change: function (event) {
+            if (event.target.checked) { selected.add(ident(s)); } else { selected.delete(ident(s)); }
+          } } });
+        return { pick: box, project: s.project, locale: s.locale, resource: s.resource, key: s.key,
+          level: t("level." + s.level) };
+      }), t("levels.strings")));
+    }
+
+    /** Ask the hub for the count first; the action itself waits for a second click. */
+    function startAction(action) {
+      result.replaceChildren(ui.outcome("info", t("action.counting")));
+      layer.act({ kind: "levels.preview", action: action, filters: scope() }).then(function (preview) {
+        const reason = el("input", { type: "text", class: "input", "aria-label": t("levels.reason") });
+        const confirm = ui.button(t("levels.confirm", { action: t("action." + action), count: preview.affected }),
+          function () {
+            // C12: reject, block and unblock need a reason.
+            if (preview.needs_reason && !reason.value.trim()) {
+              result.appendChild(ui.outcome("bad", t("levels.reason_needed")));
+              return;
+            }
+            layer.act({ kind: "levels.apply", action: action, filters: scope(), reason: reason.value.trim() })
+              .then(function (done) {
+                result.replaceChildren(ui.outcome("ok", t("levels.applied", { count: done.affected })));
+              }, function () { result.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+          }, "primary");
+        result.replaceChildren(
+          ui.outcome("info", t("levels.preview", { action: t("action." + action), affected: preview.affected,
+            matched: preview.matched, blocked: preview.skipped_blocked })),
+          preview.needs_reason ? el("label", { class: "field" }, [el("span", { text: t("levels.reason") }), reason]) : null,
+          preview.affected ? confirm : ui.outcome("info", t("levels.nothing")),
+          ui.button(t("action.cancel"), function () { result.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
+      }, function () { result.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+    }
+
+    const distinct = function (field) {
+      return Array.from(new Set(view.strings.map(function (s) { return s[field]; }))).sort();
+    };
+    const fields = el("div", { class: "filters" }, ["project", "locale", "resource", "level"].map(function (k) {
+      const options = [{ value: "", label: t("filter.all") }].concat(distinct(k).map(function (v) {
+        return { value: v, label: k === "level" ? t("level." + v) : v };
+      }));
+      return ui.select(t("col." + k), options, "", function (value) { filters[k] = value; selected.clear(); drawList(); });
+    }).concat([el("label", { class: "field" }, [el("span", { text: t("levels.key_pattern") }),
+      el("input", { type: "text", class: "input", on: { input: function (event) {
+        filters.key = event.target.value.trim(); selected.clear(); drawList();
+      } } })])]));
+    const buttons = el("div", { class: "actions" }, view.actions.map(function (action) {
+      return ui.button(t("action." + action), function () { startAction(action); });
+    }));
+    drawList();
+    return [fields, buttons, result, listHolder];
+  }
+
+  /** Glob match for key patterns (* and ?), the same rule as Python fnmatchcase on the hub side. */
+  function globMatch(pattern, text) {
+    const source = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+    return new RegExp("^" + source + "$").test(text);
+  }
+
+  // ---- Model choice (task 4b) ----
+
+  /** One quality record's number: a floored share, "n of m", or the measured value. */
+  function recordValue(r) {
+    if (r.share !== null && r.share !== undefined) {
+      return ui.pct(r.share);
+    }
+    if (r.value !== null && r.value !== undefined) {
+      return String(r.value);
+    }
+    return t("models.n_of_m", { n: r.numerator, m: r.sample_size });
+  }
+
+  /** Model choice page: each model's expected quality from measured results only (C11). */
+  function models(layer) {
+    return layer.view("models").then(function (view) {
+      const page = [header(t("page.models")), el("p", { class: "muted", text: t("models.rule") })];
+      if (!view || !view.available) {
+        return el("div", null, page.concat([ui.message("empty", t("models.unavailable"))]));
+      }
+      const result = el("div", { class: "action-result" });
+      view.models.forEach(function (m) {
+        const status = { measured: "ok", vendor_only: "info", not_tested: "muted" }[m.status_id] || "muted";
+        const chosen = view.selection && view.selection.model === m.model_id;
+        const body = [el("p", null, [ui.badge(status, t("models.status." + m.status_id)),
+          chosen ? ui.badge("ok", t("models.selected", { version: view.selection.version || "" })) : null])];
+        if (m.records.length) {
+          body.push(ui.table(["locale", "metric", "value", "sample_size", "test_id", "test_date", "domain", "judge",
+            "source"].map(function (k) { return { key: k, label: t("col." + k), numeric: k === "sample_size" }; }),
+          m.records.map(function (r) {
+            return { locale: r.locale === "*" ? t("models.all_locales") : r.locale, metric: t("metric." + r.metric),
+              value: recordValue(r), sample_size: String(r.sample_size), test_id: r.test_id, test_date: r.test_date,
+              domain: r.domain, judge: r.judge, source: r.vendor ? ui.badge("info", t("models.vendor"))
+                : t("models.measured") };
+          }), t("models.records")));
+        } else {
+          body.push(ui.message("empty", t("models.not_tested")));
+        }
+        // Live pages offer the choice of each version through a C15 change request.
+        if (layer.live && m.versions.length) {
+          body.push(el("div", { class: "actions" }, m.versions.map(function (v) {
+            return ui.button(t("models.choose", { tag: v.tag }), function () {
+              layer.act({ kind: "settings.change", request: { scope: "shared", path: "shared.model_selection",
+                value: { model: m.model_id, version: v.tag }, reason: "" } }).then(function (res) {
+                result.replaceChildren(settingsOutcome(res));
+              }, function () { result.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+            });
+          })));
+        }
+        page.push(ui.section(m.name, body));
+      });
+      page.push(result);
+      return el("div", null, page);
+    });
+  }
+
+  // ---- Configuration (tasks 7, 9, 11) ----
+
+  /** The visible outcome of one C15 change request result ({status, problems}). */
+  function settingsOutcome(res) {
+    const kind = res && res.status === "applied" ? "ok" : (res && res.status === "unchanged" ? "info" : "bad");
+    const lines = [ui.outcome(kind, t("settings.result." + ((res && res.status) || "failed")))];
+    ((res && res.problems) || []).forEach(function (p) { lines.push(el("p", { class: "detail", text: p })); });
+    return el("div", null, lines);
+  }
+
+  /** Send one C15 change request and show its result in holder. */
+  function sendChange(layer, holder, scope, path, value, reason) {
+    holder.replaceChildren(ui.outcome("info", t("action.saving")));
+    layer.act({ kind: "settings.change", request: { scope: scope, path: path, value: value, reason: reason || "" } })
+      .then(function (res) { holder.replaceChildren(settingsOutcome(res)); },
+        function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+  }
+
+  /** One settings section: its value, and on an editable live page a JSON editor with a reason. */
+  function sectionEditor(layer, row, editable) {
+    const shown = el("pre", { class: "value", text: JSON.stringify(row.value, null, 2) });
+    const title = t("setting." + row.section);
+    if (!editable) {
+      return ui.section(title, shown);
+    }
+    const area = el("textarea", { class: "input", rows: "4", "aria-label": title,
+      text: JSON.stringify(row.value, null, 2) });
+    const reason = el("input", { type: "text", class: "input", "aria-label": t("settings.reason") });
+    const holder = el("div", { class: "action-result" });
+    const save = ui.button(t("action.save"), function () {
+      let value;
+      try {
+        value = JSON.parse(area.value);
+      } catch (err) {
+        // Text that is not JSON never leaves the page; the user sees why.
+        holder.replaceChildren(ui.outcome("bad", t("settings.not_json")));
+        return;
+      }
+      sendChange(layer, holder, row.scope, row.path, value, reason.value.trim());
+    }, "primary");
+    return ui.section(title, [area, el("label", { class: "field" }, [el("span", { text: t("settings.reason") }), reason]),
+      save, holder]);
+  }
+
+  /** Language picker (WS21 task 3): target languages and the UI language; choices come from data. */
+  function languagePicker(layer, view) {
+    const lang = view.languages;
+    const holder = el("div", { class: "action-result" });
+    const current = new Set(lang.value);
+    const boxes = el("div", { class: "chips" }, lang.choices.map(function (loc) {
+      return el("label", { class: "chip" }, [el("input", { type: "checkbox", checked: current.has(loc),
+        disabled: !layer.live, on: { change: function (event) {
+          if (event.target.checked) { current.add(loc); } else { current.delete(loc); }
+        } } }), " ", loc]);
+    }));
+    const extra = el("input", { type: "text", class: "input", "aria-label": t("languages.add"),
+      placeholder: t("languages.add_hint") });
+    const body = [el("p", { class: "muted", text: t("languages.current", { list: lang.value.join(", ") || t("fmt.unset") }) }),
+      boxes];
+    if (layer.live) {
+      body.push(el("label", { class: "field" }, [el("span", { text: t("languages.add") }), extra]),
+        ui.button(t("action.save"), function () {
+          const added = extra.value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+          const value = Array.from(current).concat(added.filter(function (s) { return !current.has(s); }));
+          sendChange(layer, holder, lang.scope, lang.path, value, "");
+        }, "primary"), holder);
+    }
+    const uiLoc = view.ui_locale;
+    const options = [{ value: "", label: t("languages.ui_system") }].concat(uiLoc.choices.map(function (c) {
+      return { value: c, label: c };
+    }));
+    const uiHolder = el("div", { class: "action-result" });
+    const picker = layer.live ? ui.select(t("languages.ui"), options, uiLoc.value || "", function (value) {
+      // Empty means "follow the system" (C15: null resets ui_locale).
+      sendChange(layer, uiHolder, uiLoc.scope, uiLoc.path, value || null, "");
+    }) : el("p", { text: t("languages.ui_current", { value: uiLoc.value || t("languages.ui_system") }) });
+    return [ui.section(t("languages.targets"), body), ui.section(t("languages.ui"), [picker, uiHolder])];
+  }
+
+  /** API key rows (C13): present or absent only; replace and delete on live pages. Never shows a value. */
+  function keysSection(layer, view) {
+    if (!view.keys.length) {
+      return ui.section(t("keys.title"), ui.message("empty", t(view.keys_available ? "keys.none" : "keys.unavailable")));
+    }
+    const holder = el("div", { class: "action-result" });
+    const rows = view.keys.map(function (k) {
+      const actions = el("div", { class: "actions" });
+      if (layer.live) {
+        k.actions.forEach(function (action) {
+          actions.appendChild(ui.button(t("keys.action." + action), function () { keyAction(layer, k, action, holder); },
+            action === "delete" ? "danger" : null));
+        });
+      }
+      return { engine: k.engine, status: ui.badge(k.status === "present" ? "ok" : "muted", t("keys.status." + k.status)),
+        actions: actions };
+    });
+    return ui.section(t("keys.title"), [el("p", { class: "muted", text: t("keys.rule") }),
+      ui.table([{ key: "engine", label: t("col.engine") }, { key: "status", label: t("col.status") },
+        { key: "actions", label: t("col.actions") }], rows, t("keys.title")), holder]);
+  }
+
+  /** Set, replace or delete one key. The input is a password field, never prefilled, cleared after use. */
+  function keyAction(layer, row, action, holder) {
+    if (action === "delete") {
+      holder.replaceChildren(ui.outcome("info", t("keys.confirm_delete", { engine: row.engine })),
+        ui.button(t("keys.action.delete"), function () {
+          layer.act({ kind: "keys.delete", engine: row.engine }).then(function () {
+            holder.replaceChildren(ui.outcome("ok", t("keys.deleted", { engine: row.engine })));
+          }, function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+        }, "danger"),
+        ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
+      return;
+    }
+    const input = el("input", { type: "password", class: "input", autocomplete: "new-password", spellcheck: "false",
+      "aria-label": t("keys.value", { engine: row.engine }) });
+    holder.replaceChildren(el("label", { class: "field" }, [el("span", { text: t("keys.value", { engine: row.engine }) }), input]),
+      ui.button(t("action.save"), function () {
+        const value = input.value;
+        // Clear at once: the value leaves the page only inside this one request.
+        input.value = "";
+        if (!value) {
+          holder.appendChild(ui.outcome("bad", t("keys.empty")));
+          return;
+        }
+        layer.act({ kind: "keys.set", engine: row.engine, value: value }).then(function () {
+          holder.replaceChildren(ui.outcome("ok", t("keys.saved", { engine: row.engine })));
+        }, function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+      }, "primary"));
+    input.focus();
+  }
+
+  /** Configuration page: languages, shared settings, keys, and every project's settings. */
+  function config(layer) {
+    return layer.view("config").then(function (view) {
+      const page = [header(t("page.config"))];
+      if (!view) {
+        return el("div", null, page.concat([ui.message("empty", t("config.unavailable"))]));
+      }
+      if (view.error) {
+        return el("div", null, page.concat([ui.message("error", t("config.error"), view.error)]));
+      }
+      if (!layer.live) {
+        page.push(el("p", { class: "muted", text: t("config.static_note") }));
+      }
+      page.push.apply(page, languagePicker(layer, view));
+      page.push(el("h2", { class: "group", text: t("config.shared") }));
+      view.shared.forEach(function (row) { page.push(sectionEditor(layer, row, layer.live)); });
+      page.push(keysSection(layer, view));
+      page.push(el("h2", { class: "group", text: t("config.projects") }));
+      if (!view.projects.length) {
+        page.push(ui.message("empty", t("config.no_projects")));
+      }
+      view.projects.forEach(function (p) {
+        const editable = layer.live && p.editable;
+        const block = [el("h3", { text: p.name }), p.editable ? null
+          : ui.message("info", t("config.read_only"), t("config.read_only_reason", { reason: p.editable_reason || "" }))];
+        p.sections.forEach(function (row) {
+          // The cloud opt-in shows its disclosure before the switch (WS20 task 7).
+          if (row.section === "allow_cloud_engines") {
+            block.push(el("p", { class: "muted", text: view.cloud_disclosure }));
+          }
+          block.push(sectionEditor(layer, row, editable));
+        });
+        block.push(ui.section(t("section.config"), configFindings(p.config_findings)));
+        page.push(el("div", { class: "project-block" }, block));
+      });
+      return el("div", null, page);
+    });
+  }
+
+  // ---- Jobs, PC profile, setup, key scan (tasks 10 and 11) ----
+
+  /** Jobs and alerts: progress counts with the time they were true. */
+  function jobs(layer) {
+    return layer.view("jobs").then(function (view) {
+      const page = [header(t("page.jobs"), view && view.generated_at)];
+      if (!view || !view.available) {
+        return el("div", null, page.concat([ui.message("empty", t("jobs.unavailable"))]));
+      }
+      page.push(el("p", { class: "muted", text: t("jobs.as_of", { at: view.generated_at }) }));
+      page.push(ui.section(t("jobs.title"), view.jobs.length ? ui.table(["project", "locales", "state", "progress",
+        "failed", "eta", "updated_at"].map(function (k) {
+        return { key: k, label: t("col." + k), numeric: k === "failed" };
+      }), view.jobs.map(function (j) {
+        return { project: j.project, locales: j.locales.join(", "), state: ui.badge(jobKind(j.state), t("job." + j.state)),
+          progress: t("jobs.progress", { done: j.done, total: j.total, pct: ui.pct(j.progress_pct) }),
+          failed: String(j.failed), eta: j.eta ? t("jobs.eta", { low: minutes(j.eta.low_s), high: minutes(j.eta.high_s) })
+            : t("fmt.unknown"), updated_at: t("fmt.measured_at", { at: j.updated_at }) };
+      }), t("jobs.title")) : ui.message("empty", t("jobs.none"))));
+      page.push(ui.section(t("jobs.alerts"), view.alerts.length ? el("ul", { class: "list" }, view.alerts.map(function (a) {
+        return el("li", null, [ui.badge(a.severity === "error" ? "bad" : (a.severity === "warning" ? "warn" : "info"),
+          t("alert." + a.severity)), " ", el("span", { text: a.text }), " ",
+          el("span", { class: "muted", text: t("fmt.measured_at", { at: a.time || "" }) })]);
+      })) : ui.message("empty", t("jobs.no_alerts"))));
+      return el("div", null, page);
+    });
+  }
+
+  /** Badge color per job state. */
+  function jobKind(state) {
+    return { running: "info", done: "ok", failed: "bad", paused: "warn" }[state] || "muted";
+  }
+
+  /** Seconds as whole minutes, rounded up (an ETA is never shorter than shown). */
+  function minutes(seconds) {
+    return typeof seconds === "number" ? String(Math.ceil(seconds / 60)) : "?";
+  }
+
+  /** PC profile and setup gaps (C14), each value with its measured time. */
+  function pc(layer) {
+    return layer.view("pc").then(function (view) {
+      const page = [header(t("page.pc"))];
+      if (!view || view.state === "empty") {
+        return el("div", null, page.concat([ui.message("empty", t("pc.empty"))]));
+      }
+      if (view.state === "error") {
+        return el("div", null, page.concat([ui.message("error", t("pc.error"), view.problems.join("; "))]));
+      }
+      page.push(el("p", { class: "muted", text: t("pc.created", { at: view.created }) }));
+      page.push(ui.section(t("pc.gaps"), view.gaps.length ? ui.table(["severity", "gap_id", "detail", "fix"].map(function (k) {
+        return { key: k, label: t("col." + k) };
+      }), view.gaps.map(function (g) {
+        return { severity: ui.badge(g.severity === "error" ? "bad" : (g.severity === "warning" ? "warn" : "info"),
+          t("alert." + g.severity)), gap_id: g.gap_id, detail: g.detail, fix: g.fix };
+      }), t("pc.gaps")) : ui.message("empty", t("pc.no_gaps"))));
+      view.sections.forEach(function (s) {
+        const body = [el("p", { class: "muted", text: t("pc.section_meta", { at: s.measured || "", source: s.source || "" }) })];
+        if (s.error) {
+          body.push(ui.message("error", t("pc.probe_failed"), String(s.error)));
+        }
+        body.push(ui.table([{ key: "field", label: t("col.field") }, { key: "value", label: t("col.value") }],
+          s.rows.map(function (r) {
+            // A point-in-time value says when it was true (C14), so it never reads as current.
+            const value = r.point_in_time ? t("pc.point_in_time", { value: ui.valueText(r.value), at: s.measured || "" })
+              : r.value;
+            return { field: r.field, value: value };
+          }), t("pc.section." + s.name)));
+        page.push(ui.section(t("pc.section." + s.name), body));
+      });
+      return el("div", null, page);
+    });
+  }
+
+  /** Setup page (C16): each item; a fix button only after its preview, and only for fixable items. */
+  function setup(layer) {
+    return layer.view("setup").then(function (view) {
+      const page = [header(t("page.setup"))];
+      if (!view || !view.available) {
+        return el("div", null, page.concat([ui.message("empty", t("setup.unavailable"))]));
+      }
+      view.items.forEach(function (item) {
+        const kind = { ok: "ok", fixable: "warn", instructions: "bad", unknown: "muted" }[item.state] || "muted";
+        const body = [el("p", null, [ui.badge(kind, item.state_label), item.needs_admin ? ui.badge("warn", t("setup.admin")) : null]),
+          el("p", { text: item.text })];
+        if (item.download_bytes !== null) {
+          body.push(el("p", { class: "muted", text: t("setup.download", { size: ui.bytes(item.download_bytes) }) }));
+        }
+        if (item.instructions.length) {
+          body.push(el("ol", { class: "list" }, item.instructions.map(function (line) { return el("li", { text: line }); })));
+        }
+        if (item.fixable) {
+          body.push(fixControls(layer, item));
+        }
+        page.push(ui.section(item.item_id, body));
+      });
+      return el("div", null, page);
+    });
+  }
+
+  /** Preview first, then the fix button (WS22: no fix acts without the click, and never before the preview). */
+  function fixControls(layer, item) {
+    const holder = el("div", { class: "action-result" });
+    const previewList = el("ul", { class: "list" }, item.preview.map(function (line) { return el("li", { text: line }); }));
+    // Static pages show what the fix would change, with no button.
+    if (!layer.live) {
+      return el("div", null, [el("p", { class: "muted", text: t("setup.would_change") }), previewList]);
+    }
+    holder.appendChild(ui.button(t("setup.show_preview"), function () {
+      holder.replaceChildren(el("p", { class: "muted", text: t("setup.would_change") }), previewList,
+        ui.button(t("setup.apply"), function () {
+          holder.appendChild(ui.outcome("info", t("action.working")));
+          layer.act({ kind: "setup.apply", item_id: item.item_id, confirmed_by: "click" }).then(function (res) {
+            holder.replaceChildren(ui.outcome(res && res.applied ? "ok" : "bad", res && res.text
+              ? res.text : t(res && res.applied ? "setup.done" : "action.failed")));
+          }, function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+        }, "primary"),
+        ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
+    }));
+    return holder;
+  }
+
+  /** Key scan page (C17): per project and kind; "remove unused" with a preview on live pages. */
+  function keyscan(layer, params, meta) {
+    return layer.view("keyscan").then(function (view) {
+      const page = [header(t("page.keyscan"), meta.generated_at)];
+      const state = auditState(meta);
+      if (state) {
+        return el("div", null, page.concat([state]));
+      }
+      const chosen = { project: "", kind: "" };
+      const holder = el("div");
+
+      /** Re-render for the current project and kind filters. */
+      function redraw() {
+        const blocks = [];
+        view.projects.filter(function (p) { return !chosen.project || p.name === chosen.project; }).forEach(function (p) {
+          const parts = [el("p", { class: "muted", text: t("keyscan.meta", { files: p.scanned_files === null || p.scanned_files === undefined
+            ? t("fmt.unknown") : p.scanned_files, version: p.scanner_version || t("fmt.unknown") }) })];
+          view.kinds.filter(function (k) { return !chosen.kind || k === chosen.kind; }).forEach(function (kind) {
+            parts.push(el("h3", { text: t("keyscan.kind." + kind, { count: p.counts[kind] }) }));
+            parts.push(p.kinds[kind].length ? kindTable(layer, p.name, kind, p.kinds[kind], kind === view.removable_kind)
+              : ui.message("empty", t("keyscan.none")));
+          });
+          blocks.push(ui.section(p.name, parts));
+        });
+        if (!view.projects.length) {
+          blocks.push(ui.message("empty", t("keyscan.no_scans")));
+        }
+        if (view.unscanned.length && !chosen.project) {
+          blocks.push(el("p", { class: "muted", text: t("keyscan.unscanned", { list: view.unscanned.join(", ") }) }));
+        }
+        holder.replaceChildren.apply(holder, blocks);
+      }
+
+      const filters = el("div", { class: "filters" }, [
+        ui.select(t("col.project"), [{ value: "", label: t("filter.all") }].concat(view.projects.map(function (p) {
+          return { value: p.name, label: p.name };
+        })), "", function (v) { chosen.project = v; redraw(); }),
+        ui.select(t("col.kind"), [{ value: "", label: t("filter.all") }].concat(view.kinds.map(function (k) {
+          return { value: k, label: t("keyscan.kind_name." + k) };
+        })), "", function (v) { chosen.kind = v; redraw(); })
+      ]);
+      redraw();
+      return el("div", null, page.concat([filters, holder]));
+    });
+  }
+
+  /** One C17 kind as a table; unused keys get a tick box and the remove action on live pages. */
+  function kindTable(layer, projectName, kind, rows, removable) {
+    const keys = Object.keys(rows[0]).filter(function (k) { return typeof rows[0][k] !== "object"; });
+    const picked = new Set();
+    const columns = (removable && layer.live ? [{ key: "pick", label: t("col.pick") }] : []).concat(keys.map(function (k) {
+      return { key: k, label: t("col." + k), numeric: k === "line" };
+    }));
+    const table = ui.table(columns, rows.map(function (r) {
+      const row = {};
+      keys.forEach(function (k) { row[k] = r[k] === undefined ? "" : String(r[k]); });
+      if (removable && layer.live) {
+        row.pick = el("input", { type: "checkbox", "aria-label": t("keyscan.pick", { key: r.key }), on: { change: function (e) {
+          if (e.target.checked) { picked.add(r.key); } else { picked.delete(r.key); }
+        } } });
+      }
+      return row;
+    }), t("keyscan.kind_name." + kind));
+    // Only unused keys can be removed, only on live pages, and only after a preview (WS23 task 4).
+    if (!removable || !layer.live) {
+      return table;
+    }
+    const holder = el("div", { class: "action-result" });
+    const start = ui.button(t("keyscan.preview_remove"), function () {
+      if (!picked.size) {
+        holder.replaceChildren(ui.outcome("bad", t("keyscan.pick_first")));
+        return;
+      }
+      const chosen = Array.from(picked).sort();
+      layer.act({ kind: "keyscan.preview_remove", project: projectName, keys: chosen }).then(function (preview) {
+        const lines = (preview && preview.lines) || [];
+        holder.replaceChildren(el("p", { class: "muted", text: t("keyscan.would_remove", { count: chosen.length }) }),
+          el("ul", { class: "list" }, lines.map(function (l) { return el("li", { text: l }); })),
+          ui.button(t("keyscan.remove"), function () {
+            layer.act({ kind: "keyscan.remove", project: projectName, keys: chosen }).then(function (res) {
+              holder.replaceChildren(ui.outcome("ok", res && res.text ? res.text : t("keyscan.removed", { count: chosen.length })));
+            }, function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+          }, "danger"),
+          ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
+      }, function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+    });
+    return el("div", null, [table, start, holder]);
+  }
+
+  // Route name to page function; the navigation lists these in this order.
+  root.SaropaPages = {
+    routes: {
+      overview: overview, project: project, language: language, findings: findings, levels: levelsPage,
+      models: models, config: config, jobs: jobs, pc: pc, setup: setup, keyscan: keyscan
+    },
+    nav: ["overview", "findings", "levels", "keyscan", "models", "config", "jobs", "pc", "setup"],
+    globMatch: globMatch
+  };
+})(typeof window !== "undefined" ? window : globalThis);
