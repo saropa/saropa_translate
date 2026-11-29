@@ -1,0 +1,59 @@
+#!/bin/sh
+# Pre-commit gates for saropa_translate. Ported from saropa_lints .githooks/pre-commit
+# (spelling + changelog gates); the Dart/rule gates there do not apply to this repo.
+# Enable once per clone: git config core.hooksPath .githooks
+
+# Staged Added/Copied/Modified files.
+all_files=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$all_files" ] && exit 0
+
+# ── AI-agent material gate ──
+# .gitignore keeps these out, but `git add -f` bypasses .gitignore. This gate
+# blocks a forced add, so agent instructions, handovers and transcripts never
+# reach history even by accident.
+ai_files=$(echo "$all_files" | grep -Ei '(^|/)(\.claude/|CLAUDE[^/]*\.md$|AGENTS\.md$|\.agents/|\.cursor/|\.cursorrules$|agent-transcripts/|mcps/|handovers?/|research/)')
+if [ -n "$ai_files" ]; then
+  echo "Commit blocked: AI-agent or local research material is staged:" >&2
+  echo "$ai_files" | sed 's/^/  /' >&2
+  echo "Unstage it (git restore --staged <path>); these paths stay local-only." >&2
+  exit 1
+fi
+
+# Resolve a Python interpreter: prefer the Windows `py -3` launcher, then
+# python3, then python. Keeps the hook working across contributor setups.
+if command -v py >/dev/null 2>&1; then
+  PY="py -3"
+elif command -v python3 >/dev/null 2>&1; then
+  PY=python3
+else
+  PY=python
+fi
+
+# ── US English spelling gate ──
+# Scans only staged source files. xargs batches paths so a large commit never
+# overflows the Windows command-line limit; NUL delimiters keep spaces intact.
+files=$(echo "$all_files" | grep -E '\.(py|md|ya?ml)$')
+if [ -n "$files" ]; then
+  # shellcheck disable=SC2086
+  printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 $PY scripts/hooks/spelling_guard.py
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    echo ""
+    echo "Commit blocked: fix the British spelling(s) above, re-stage, and commit again."
+    exit "$status"
+  fi
+fi
+
+# ── changelog gate ──
+# One Unreleased section only: automated sessions append to it, never add another.
+if echo "$all_files" | grep -qE '^CHANGELOG\.md$'; then
+  $PY scripts/hooks/changelog_guard.py CHANGELOG.md
+  cl_status=$?
+  if [ "$cl_status" -ne 0 ]; then
+    echo ""
+    echo "Commit blocked: CHANGELOG.md must have exactly one Unreleased section."
+    exit "$cl_status"
+  fi
+fi
+
+exit 0

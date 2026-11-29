@@ -1,20 +1,85 @@
+# ---------------------------------------------------------------------------
+# Claude, Cursor and other AI-agent material: never tracked, never indexed.
+# Mirrors saropa_lints (.gitignore "Claude, Cursor & AI" block) and widens it
+# to every agent artifact this machine produces (handovers, transcripts,
+# session reports). Project agent instructions live in CLAUDE.md, which is
+# local-only by design.
+# ---------------------------------------------------------------------------
+.claude/
+CLAUDE*.md
+CLAUDE.local.md
+AGENTS.md
+.agents/
+.cursor/
+.cursorignore
+*.cursorrules
+.github/copilot-instructions.md
+mcps/
+agent-transcripts/
+CODEBASE_INDEX.md
+CODE_INDEX.md
+handover/
+handovers/
+/docs/handover
+*.handover.md
+
 # Local-only research notes, cache backups and benchmark data
 research/
 
-# Caches
+# Generated reports and run output (audit reports, coverage, candidates)
+/report/
+reports/
+*.log
+*analyze_output*.txt
+*format_output*.txt
+test_output.txt
+temp_output.txt
+
+# Translation caches and model state (machine-local; may hold engine output
+# that must never ship by accident). The i18n package keeps its cache next
+# to the code, exactly as in saropa_lints.
+.cache/
+scripts/.shared/i18n/.cache/
+# Harmless default target the pipeline points at when no consumer project
+# is configured (see scripts/.shared/i18n/target_paths.py).
+/workspace/
+
+# Python caches
 __pycache__/
 *.py[cod]
-.cache/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.venv/
+venv/
 
-# Secrets
+# Secrets and credentials
 .env
 .env.*
 *.pem
 *.key
 secrets/
+google-services.json
+credentials*.json
 
-# Node
+# Backups and scratch
+*.bak
+*.bak.json
+*.json.bak
+nul
+
+# Saropa Log Capture (index and cache)
+.saropa/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node and packaged extensions (planned VS Code extension)
 node_modules/
+*.vsix
