@@ -17,7 +17,7 @@ reaching the repository, a log, a report, an audit file, an error message or a c
 - The web screen never shows a stored key: only present or absent, replace, delete.
 - Tests use fake keys only.
 - Cloud-API engines send project strings to an outside service: that needs an explicit per-project
-  opt-in. **Open** for the owner (how and where the opt-in is recorded).
+  opt-in (user setting, default off; see open item 5).
 
 ## Design proposals (labeled proposals; the owner may change them)
 
@@ -35,7 +35,7 @@ reaching the repository, a log, a report, an audit file, an error message or a c
 2. An environment-variable override for a key.
 3. Backup and moving keys to another PC (DPAPI current-user data does not decrypt elsewhere).
 4. How the daemon running under Task Scheduler (WS11) reads the file.
-5. The per-project opt-in for cloud-API engines.
+5. (Converted to a user setting, owner guidance R32.) Per-project opt-in for cloud-API engines: a per-project toggle `allow_cloud_engines`, default **off**; the screen states that project strings are sent to an outside service before the toggle can be switched on.
 
 ## Owns
 
@@ -77,7 +77,7 @@ WS11 (daemon; open item 4), WS07 (audit and reports must never include keys).
 | 4 | Redaction in every log and error path; a test that raises from engine code with a fake key and checks no output, log or exception text holds it | CLOUD | Passes for CLI, report, audit JSON and log outputs |
 | 5 | Secret scan for the pre-commit hook (key-shaped strings, known provider prefixes, high-entropy tokens in staged files) | CLOUD | Fixture strings caught; normal files pass; hook line added with WS01 |
 | 6 | Registry field `needs_key` and the screen's present / absent / replace / delete controls (with WS17 and WS08) | CLOUD | Screen fixture never renders a stored value |
-| 7 | Per-project opt-in for cloud-API engines, once the owner decides open item 5 | CLOUD after the decision | Engine refuses to send strings for a project without the opt-in |
+| 7 | Per-project opt-in for cloud-API engines (`allow_cloud_engines`, default off, user setting) | CLOUD | Engine refuses to send strings for a project without the opt-in |
 
 ## Dependencies and parallelism
 

@@ -59,6 +59,7 @@ Literal["html", "md", "csv", "json"], out: Path) -> list[Path]`.
 | 8 | `data.js` data layer with the browser transport and a fixture transport; the webview transport is WS13's bridge implementing the same interface | CLOUD | Every page renders from the fixture transport; no page calls `fetch` directly |
 | 9 | Configuration pages (R28): shared and per-project settings (languages, models and versions, glossary and do-not-translate lists, job schedules and limits, storage locations), API keys present or absent with replace and delete, configuration-check findings; a non-editable project shows why and offers no write | CLOUD | Fixture C15 views: editable, non-editable, error; change requests match C15 |
 | 10 | Job progress and alerts page, PC profile and setup gaps page (C14) | CLOUD | Fixtures per state; point-in-time values labeled with their time |
+| 11 | Language picker (WS21 task 3: `settings.shared.languages`, default `["fr"]`; `settings.ui_locale`), setup screen from C16 (WS22: each item with its preview, a fix button only after the preview, instructions for admin items, download size shown before a model download), key-scan views from C17 (WS23: missing, unused, possibly used, undetermined, with the explicit remove action and its preview) | CLOUD | Fixtures per state; no language list in templates; no fix acts without the click |
 
 ## Dependencies and parallelism
 

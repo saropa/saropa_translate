@@ -98,7 +98,7 @@ go-ahead) and contributor rule 1.
 | `translated`, `blind_approved`, `native_approved` | **open** | **reject** (meaning wrong, not corrupted) | native reviewer, owner | yes | **open**: target level (`missing` after clearing, or `failed`); the rejected value goes to `known_bad` (plan 4.3 step 4) |
 | any | `blocked` | **block** | owner; **open** for native reviewers | yes | new |
 | `blocked` | the level held before the block | **unblock** | owner | yes | new |
-| `missing`, `failed`, `outdated` | (job queued) | **queue** | owner (D1); **open** whether `translated` may be queued for an upgrade | no | follows plan 6.9; `outdated` decided |
+| `missing`, `failed`, `outdated` | (job queued) | **queue** | owner (D1); `translated` may be queued for an upgrade when the user turns that option on (default off) | no | follows plan 6.9; `outdated` decided |
 
 Invariants that hold for every transition: the machine never overwrites `native_approved` (plan 4.3);
 no damaged value is ever written (invariant 12); a `blocked` string is never queued, written or cleared
@@ -129,6 +129,7 @@ next to `protected.jsonl`). Undo writes a new record; it never deletes one.
    `outdated` value can be re-approved without retranslation; what a source change does to a
    `blocked` or `failed` string.
 9. Whether native reviewers may block, and whether their actions are limited to their locales.
-10. Whether a language action may span projects; whether `translated` strings may be queued for an
-    upgrade.
+10. (Converted to user choices, owner guidance R32.) A language action applies to the current project by
+    default, with an "all projects" option in the scope picker; queueing `translated` strings for an
+    upgrade is offered as an option, default off.
 11. Whether an unchecked imported value counts as `translated` before its first scan.

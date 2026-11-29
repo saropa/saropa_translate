@@ -44,6 +44,7 @@ Python client API (task 1 freezes it): `lookup(source_sha256, context_key, local
 | 5 | JSONL export to the separate data repository (D20) and rebuild from export | LOCAL | Import then export yields byte-identical catalogs (7.7) |
 | 6 | Read-only inspection through saropa_drift_advisor (7.2.1) | LOCAL | Owner checks in VS Code |
 | 7 | Quality levels (contract C12): level column next to status in `translations`, `events` rows carry `level_from`, `level_to`, actor and reason; import of WS09's interim `levels.jsonl` history | CLOUD if Dart SDK present, else LOCAL | Migration test; imported history count equals the file |
+| 8 | User settings (owner guidance R32): database location (default `%LOCALAPPDATA%\saropa-translate\tm.sqlite`, or the cache folder the drive profile recommends when the user applies it), export repository path (default: a `saropa_translate_data` folder next to the hub repository, chosen in the screen), cross-project reuse per project and locale (default: share exact hits, D21 recommendation) | CLOUD (settings and validation) | Settings tests; a changed location never creates an empty database over an expected one (plan 7.6) |
 
 ## Dependencies and parallelism
 

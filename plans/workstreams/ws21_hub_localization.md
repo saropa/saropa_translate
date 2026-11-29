@@ -1,0 +1,68 @@
+# WS21: Localize the hub itself (first project: this one, French first)
+
+Status: not started. Starts with the first user-facing string (wave 2) and runs alongside every UI
+workstream. Mode: CLOUD for catalogs, loaders and checks; the French translation run is LOCAL (an
+owner-queued job or the owner's "run it"). Branch: `ws21-l10n`. Owner ruling R29.
+
+## Goal
+
+The first project the hub translates is this project's own UI. Every user-facing string in the Python
+CLI, the web pages and the VS Code extension lives in a catalog from the start; no hard-coded UI text.
+One language first: French. Languages are never fixed in code: the language list comes from settings
+(C15), and a language picker is part of the configuration screens.
+
+## Rulings that bind it
+
+R29 (above). Contributor rules 4.7 (no first-person voice; strings through `l10n()` or a catalog). The
+French run follows contributor rule 1 and D1. The hub's own catalogs go through the same validators
+(C2), write path (C6) and quality levels (C12) as any other project.
+
+## Proposal: one approach per part (owner may change it)
+
+| Part | Proposal | Why |
+|---|---|---|
+| Python CLI and library messages | JSON catalogs under `scripts/.shared/hub/l10n/locales/<locale>/`, keyed by dotted ids, loaded by a small `t(key, **params)` helper with `{name}` placeholders; English fallback per key; locale from settings (C15), then `SAROPA_TRANSLATE_LOCALE`, then the OS locale | Same placeholder form the hub's own parser and validators handle (`{name}`); no new dependency (gettext would need `.po` tooling); one format the hub's `vscode_en_json` adapter already reads |
+| Web pages (`dashboard/`, WS08) | `dashboard/strings.<locale>.json`, keyed ids, loaded by `data.js`; same placeholder form | One catalog for the browser and the webview |
+| VS Code extension (WS13) | `vscode.l10n` with `l10n/bundle.l10n.<locale>.json` and `package.nls.<locale>.json` | VS Code's built-in mechanism; the hub already has adapters for both formats |
+
+A check (task 4) fails the test suite when a user-facing string is passed to `print`, an exception
+shown to the user, an HTML template or an extension message without going through the catalog.
+
+## Owns
+
+- `scripts/.shared/hub/l10n/` (new: `t()` helper, locale resolution, catalog layout; area files are
+  owned as listed below)
+- `.saropa-translate/config.yaml` of this repository (the hub as its own first consumer)
+- `scripts/.shared/hub/tests/test_l10n_*.py`
+- `changelog.d/ws21.md`
+
+Python catalogs are split by area so no two workstreams edit one file:
+`scripts/.shared/hub/l10n/locales/<locale>/<area>.json`, where each area file is owned by its
+workstream (`cli` and `audit` WS07, `report` WS08, `write` WS09, `engine` WS10, `daemon` WS11,
+`profile` WS18, `keys` WS20, `setup` WS22, `keyscan` WS23); keys are prefixed with the area. This
+workstream owns the folder layout, `fr` files after the French run, and the loader. Dashboard strings
+live in WS08's files, extension strings in WS13's.
+
+## Tasks
+
+| # | Task | Tag | Acceptance and tests |
+|---|---|---|---|
+| 1 | `t()` helper, locale resolution, English fallback per key, missing-key report | CLOUD | Tests: French value used when present, English when absent, placeholder parity enforced by C2 validators |
+| 2 | This repository's `.saropa-translate/config.yaml` naming the three catalog sets and target locales from settings (default list: `fr`) | CLOUD | `audit` of this repo runs on the fixture of its own catalogs |
+| 3 | Language picker contract for WS08 and WS13: `settings.shared.languages` (list, default `["fr"]`) and `settings.ui_locale` (default: OS locale if a catalog exists, else English) | CLOUD | C15 fixture with the fields; no language list in code (grep test) |
+| 4 | Hard-coded UI text check over `hub/`, `dashboard/`, `extension/` | CLOUD | Fixture module with a raw user-facing string fails the check |
+| 5 | French run for the hub's own catalogs, then review | LOCAL | Owner queues the job (D1) or says "run it"; values pass every hard check; quality levels recorded (C12) |
+
+## Dependencies and parallelism
+
+Task 1 should land before other UI workstreams write user-facing strings (WS07, WS08, WS13, WS20, WS22,
+WS23). Task 5 needs WS09 and WS10.
+
+## Open items
+
+None that are user choices: the language list and UI language are user settings with the defaults
+above. Design open: the proposal table, for the owner to confirm.
+
+## Status log
+
+(Contributor appends dated lines here.)

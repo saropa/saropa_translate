@@ -90,6 +90,7 @@ through `hub.models` settings (WS17); keys only through C13; schedules and limit
 | 4 | Configuration actions through the bridge: settings change requests (C15), level actions (C12), key replace and delete (C13), job controls (daemon API); every action shows its outcome; disabled with the reason when a project is not editable | CLOUD if Node present | Tests per action against mocks; a non-editable project never sends a write |
 | 5 | Toasts and notifications for job success, failure and progress with the plan 8.2 limits | CLOUD if Node present | Rate-limit tests |
 | 6 | Screenshots of every page and state in the Extension Development Host, both themes, about 380 px | LOCAL | Owner sees them |
+| 7 | Host the WS08 language picker, setup screen and key-scan views in the webview; fix and remove actions go through the bridge with the same preview-then-click rule | CLOUD if Node present | Bridge tests: no action message is sent before the confirming click |
 
 ## Dependencies and parallelism
 

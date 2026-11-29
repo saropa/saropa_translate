@@ -64,7 +64,7 @@ Every other model and locale shows "not tested".
 | 4 | Verify licenses with `learn` against the real model store `D:\Ollama\models` | LOCAL | Table output reviewed by the owner |
 | 5 | Gemma 4 license: plan 5.3 says Apache 2.0, plan 5.10 says Gemma terms; record the conflict for the owner | LOCAL (owner's session edits the plan) | Conflict listed in OPEN_ITEMS by the owner's session |
 | 6 | `fetch-license` has never run against a real URL: run it once for each registry model with a license URL | LOCAL (network on the owner's PC; no model download) | Evidence recorded per model |
-| 7 | Model choice is one global model today, not per language; per-locale routing is allowed by the E1 decision rule. Propose the settings change after E1 | CLOUD (code) after E1 | Owner decides per-locale routing |
+| 7 | Per-language model choice (user setting): the screen lets the user pick a model per language; default for every language is the global selection; the E1 decision rule allows routing | CLOUD | Settings test: an unset language uses the global model |
 | 8 | Align the suite's `_isolation.py` with `scripts/.shared/i18n/tests/_isolation.py` or document why it differs | CLOUD | One source of truth, or a comment naming the difference |
 | 9 | Import the E1 results from WS15 (`quality.v1.json`) | LOCAL | Owner approves each import commit |
 | 10 | Registry field `needs_key` per engine (contract C13, WS20); the table shows key present or absent, never the key | CLOUD | Snapshot test with a fake protector |

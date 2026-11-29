@@ -44,6 +44,9 @@ A finished workstream plan moves to `history/` under the same rule.
 | WS18 | [ws18_storage_profile.md](workstreams/ws18_storage_profile.md) | Full PC setup profile (C14) and setup gaps; drive profiling follow-ups | CLOUD format, loader, gap rules; Windows probes LOCAL | drive profiler done; see placeholder |
 | WS19 | [ws19_public_release.md](workstreams/ws19_public_release.md) | Later phase: public repository, saropa_suite, saropa.com page | CLOUD prep; LOCAL per-project | later phase |
 | WS20 | [ws20_api_keys.md](workstreams/ws20_api_keys.md) | API keys for engines that need them: encrypted file outside the repo, never shown or logged | CLOUD with a fake protector; DPAPI LOCAL-VERIFY | not started |
+| WS21 | [ws21_hub_localization.md](workstreams/ws21_hub_localization.md) | This project is the first one translated: every UI string in catalogs, French first, language picker | CLOUD; French run LOCAL | not started |
+| WS22 | [ws22_setup_check.md](workstreams/ws22_setup_check.md) | Configuration screens check the setup and fix on click after a preview; admin items as instructions | CLOUD; fixes LOCAL-VERIFY | not started |
+| WS23 | [ws23_key_scan.md](workstreams/ws23_key_scan.md) | Two-way key scan per project: used but missing, present but unused, undetermined dynamic keys | CLOUD; real projects LOCAL | not started |
 | C12 | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Shared contract: quality level per string and language, transitions, actors, history, controls | owner's session edits it | ruling R25 plus two decisions; 11 open points |
 | BUGS | `bugs/` | Bug reports written by another session | LOCAL | see placeholder below |
 
@@ -100,6 +103,8 @@ Placeholder: (to be updated on request)
 | C13 | Key store: `Protector`, `key_status`, `get_key`, `set_key`, `delete_key`, `redact` | WS20 | WS20 | WS08, WS10, WS11, WS13, WS17 |
 | C14 | PC setup profile `profile.json` (`profile_version` 1) and setup gaps | WS18 | WS18 | WS08, WS09, WS10, WS11, WS12, WS13, WS17 |
 | C15 | Settings view `settings.v1` and change requests (shared and per project) | WS13 (text), WS07 (code) | WS07 | WS08, WS11, WS13 |
+| C16 | Setup items, previews and fix on click | WS22 | WS22 | WS08, WS13 |
+| C17 | Key scan results (joins C5 as `key_scan`) | WS23 | WS23 | WS07, WS08, WS13 |
 | - | Daemon status and loopback API | WS11 | WS11 | WS08, WS13 |
 
 A contract change after merge needs every consumer's agreement in the PR. Each provider's first PR is
@@ -123,8 +128,8 @@ Cloud sessions share the owner's usage limits, so run at most three CLOUD workst
 | Wave | Start | Why |
 |---|---|---|
 | 1 | **WS01 first** (hours), then WS02, WS05, WS04 tasks 1-2 and 4 in parallel | No dependencies; C1 and C4 unlock most later work |
-| 2 | WS03 (after WS02 task 1), WS06, WS14 | Need only WS01 and C1 |
-| 3 | WS07, WS08, WS09, WS20; WS04 task 3; WS15 tasks 1-6; WS17 tasks 1-3, 7-8; WS18 tasks 1-2 | Need C1, C2, C4 |
+| 2 | WS03 (after WS02 task 1), WS06, WS14, WS21 task 1 (before any UI string is written) | Need only WS01 and C1 |
+| 3 | WS07, WS08, WS09, WS20, WS22, WS23; WS04 task 3; WS15 tasks 1-6; WS17 tasks 1-3, 7-8; WS18 tasks 1-2 | Need C1, C2, C4 |
 | 4 | WS10 (after E1b decides D7 and D8), WS11 | Need the write path and the benchmark result |
 | 5 | WS13; WS12 when D19-D21 are decided; WS19 when the owner opens it | Need the daemon API or owner decisions |
 
@@ -146,12 +151,12 @@ counts as conditional):
 | WS05 | 5 | 0 | 1 |
 | WS06 | 5 | 0 | 1 |
 | WS07 | 8 | 0 | 1 |
-| WS08 | 10 | 0 | 1 |
+| WS08 | 11 | 0 | 1 |
 | WS09 | 8 | 0 | 1 |
 | WS10 | 6 | 0 | 1 |
 | WS11 | 9 | 0 | 1 |
-| WS12 | 1 | 3 | 3 |
-| WS13 | 0 | 5 | 1 |
+| WS12 | 2 | 3 | 3 |
+| WS13 | 0 | 6 | 1 |
 | WS14 | 4 | 0 | 1 |
 | WS15 | 6 | 1 | 2 |
 | WS16 | 0 | 0 | 11 |
@@ -159,10 +164,37 @@ counts as conditional):
 | WS18 | 8 | 0 | 3 |
 | WS19 | 4 | 0 | 3 |
 | WS20 | 7 | 0 | 0 |
-| **All** | **109** | **10** | **38** |
+| WS21 | 4 | 0 | 1 |
+| WS22 | 5 | 0 | 1 |
+| WS23 | 4 | 0 | 1 |
+| **All** | **124** | **11** | **41** |
 
 CLOUD code that is Windows-specific and can only be verified on the owner's PC (LOCAL-VERIFY): WS01
 task 3 (cp1252 console), WS05 task 6 and its CRLF, BOM and backslash-path handling, WS06 task 4 (git
 layouts), WS09 task 1 (atomic replace over open files, `%LOCALAPPDATA%`), WS11 tasks 4 and 5 (Win32
 signals, named mutexes, Job Objects, Task Scheduler), WS13 named-pipe transport, WS14 task 4, WS15 task
-3, WS18 drive detection, WS19 task 3 (path configuration), WS20 task 2 (DPAPI).
+3, WS18 drive detection, WS19 task 3 (path configuration), WS20 task 2 (DPAPI), WS22 task 3 (fixers that change the PC).
+
+## User choices with stated defaults (owner guidance R32)
+
+User-facing choices are not open questions for the owner: each is a setting the user changes in the
+configuration screens, with a stated default. Converted in the workstream plans:
+
+| Choice | Default | Where |
+|---|---|---|
+| Target languages; UI language | `fr`; OS locale if a catalog exists, else English | WS21 task 3 |
+| Model per language | the global selection | WS17 task 7 |
+| Cloud-API engines per project | off | WS20 open item 5 |
+| Language action scope; queue `translated` for upgrade | current project; off | C12 open point 10 |
+| Daily cap, overnight window, keep-awake, auto-pause, failure limit, job alerts, logs | 4 GPU-hours; 23:30-06:30 with 6 GPU-hours and no project until picked; only while running; plan 6.4 values; 3; start, finish, failure, every 10 percent; JSON lines, info, 30 days | WS11 task 7 |
+| Translation memory location, export folder, cross-project reuse | per-machine folder or the profiled cache folder; `saropa_translate_data` next to the hub; share exact hits | WS12 task 8 |
+
+Items in `docs/OPEN_ITEMS.md` that are user choices under the same rule, for the owner's session to
+convert there: D13 judge model (default: an installed model from a different family than the
+translator, else judging off and the screen says so), D16 offload reviewer (default off), D20
+(default above), D21 (default above), D23 corruption actions (default: the plan 8.3 YAML values), D24
+overnight schedule (default above), D25 keep-awake (default above), and the D1 job-control values
+(limits, auto-pause thresholds, alert channels, progress frequency, log location and retention:
+defaults above). Kept open as real design or safety decisions: D1's owner-versus-agent job proof,
+D5, D19, D22 details, D30 approval record, C12 points about meaning rejection, `manual` level and judge
+effects, the WS13 security items, the WS20 platform, backup and daemon-access items.
