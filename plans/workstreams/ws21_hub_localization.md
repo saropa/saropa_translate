@@ -1,6 +1,6 @@
 # WS21: Localize the hub itself (first project: this one, French first)
 
-Status: not started. Starts with the first user-facing string (wave 2) and runs alongside every UI
+Status: task 1 done (2026-11-29); tasks 2-4 open, task 5 LOCAL. Starts with the first user-facing string (wave 2) and runs alongside every UI
 workstream. Mode: CLOUD for catalogs, loaders and checks; the French translation run is LOCAL (an
 owner-queued job or the owner's "run it"). Branch: `ws21-l10n`. Owner ruling R29.
 
@@ -66,3 +66,17 @@ above. Design open: the proposal table, for the owner to confirm.
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29: Task 1 done (cloud). `scripts/.shared/hub/l10n/` (`t()`, `Localizer`, `resolve`,
+  `catalog`, `compare_catalogs`) and `test_l10n_t.py` (23 tests), `test_l10n_resolve.py` (12 tests).
+  Evidence, Python 3.13.18 on Linux: `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling
+  bench hub models`: tooling 23, bench 37, hub 407, models 24, 0 failures; `python3 -B
+  scripts/check.py` passed. Unverified: the Windows UI language lookup (`GetUserDefaultUILanguage`
+  through `locale.windows_locale`), tested only with the call mocked (LOCAL-VERIFY).
+
+## Open items found
+
+- The C15 settings code (WS07) is not merged, so `t()` takes `settings.ui_locale` as an argument
+  (`configure(settings_locale=...)`); WS07 calls it once the settings are read.
+- `locales/` holds only a README: area files are created by their owning workstreams (WS07, WS08,
+  ...). The catalogs use span profile `generic`; a dedicated `hub_l10n` profile would need WS02.
