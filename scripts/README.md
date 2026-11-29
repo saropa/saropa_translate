@@ -6,7 +6,7 @@ Two entry points plus this README; everything else lives in `.shared/` (Saropa c
 
 | Entry point | For |
 |---|---|
-| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, hub status, audit, scan, findings, doctor and settings |
+| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, hub status, audit, scan, findings, doctor, settings and key scan |
 | `build.py` | The project build: static checks, then unit tests |
 
 ## build.py
@@ -63,6 +63,7 @@ printed and the exit code is 2. The menu sets no environment variable and opens 
 | `findings` | List findings from the last audit (`--format` md, csv or json) | none (read only) |
 | `doctor` | Config check of a project (WS06 rules); exits 1 on any finding | none (read only) |
 | `settings` | Hub settings: `show`, `set`, `history` (C15) | `set` writes hub settings files only |
+| `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | none; `remove` writes nothing until the C6 write path exists |
 
 The command list, its order and the help text come from the `COMMANDS` table in `translate.py`;
 change both together. The hub rows (`status` to `settings`, the former `scripts/saropa_translate.py`) run `.shared/hub/cli/` through `hub.cli.main`; their global options `--settings-dir DIR` and `--ui-locale TAG` may follow the command name.
@@ -76,7 +77,7 @@ change both together. The hub rows (`status` to `settings`, the former `scripts/
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `keyscan`); a new module there also needs a row in `translate.py`.
 - `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 
 ## Environment

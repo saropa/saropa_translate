@@ -1,6 +1,6 @@
 # WS23: Two-way key scan per project
 
-Status: not started. Wave 3 (after WS05 read side). Mode: CLOUD with fixture source trees; LOCAL for
+Status: tasks 1-4 built (CLOUD); task 5 LOCAL open. Wave 3 (after WS05 read side). Mode: CLOUD with fixture source trees; LOCAL for
 runs on real projects. Branch: `ws23-key-scan`. Owner ruling R31.
 
 ## Goal
@@ -74,6 +74,40 @@ Needs WS05 (catalog side) and WS07 (C5). Independent of WS02-WS04.
 Design only: whether the saropa.com hash re-implementation is reliable enough, or the scan must call
 that project's extractor (which would run its code and is not allowed without approval).
 
+## Open items found
+
+1. Command name: the plan says `keys scan`, but WS20 already ships `keys` for API keys. The command is
+   `translate.py keyscan scan|remove` (`hub/cli/keyscan.py`, discovered by the WS07 dispatcher), with
+   one row added to `scripts/translate.py`, `scripts/README.md` and the WS01 entry test's expected set.
+2. Project config: the scan reads the WS07 config (`hub.project_config`). Each resource takes an
+   optional `key_scan` section, passed through as an adapter key: `sources`, `exclude`, `accessors`,
+   `functions`, `english_functions`, `dynamic_keys`, `enabled`, and for `html_tm` `hash`
+   (`algorithm`, `length`, `normalize`) and `attributes`.
+3. C17 additions (this workstream owns C17): every item carries `resource` (the WS07 resource name);
+   `skipped_resources` lists catalogs not scanned (`no_scanner` for `static_json`, `disabled`). The
+   audit (WS07) does not include `key_scan` yet; `KeyScanResult.as_c5_fragment()` is ready for it.
+4. Removal routing: this repository and registered projects with `migration_approved` go to the C6
+   write path; every other project gets a printed change set. C6 (WS09) is not merged, so
+   `apply_removal` takes the writer as an argument and the CLI refuses write-path removals until WS09
+   lands. Writing the change set into a D35 bug file is left to the bug report code (8.7).
+5. saropa.com hash (the open item above): the scanner needs the hash stated in config and refuses to
+   guess. It hashes each HTML text node and listed attribute; whether the site extractor uses the same
+   units (it may take whole blocks with inline markup) is unverified and is what task 5 checks.
+6. Unverified from the cloud, for task 5: the real accessor names in the Flutter projects, what
+   `// l10n:passthrough` covers in saropa_lints, the drift web lookup function name, and the log-capture
+   registry function names (`t`, `vt` are the defaults for `ts_registry` only).
+7. Lexer limits: a TS regex literal in an unusual position can be read as division; the file then stops
+   the scan with an error naming it, never a partial result.
+
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29: tasks 1-4 done (cloud), branch `claude/project-thread-6inwhx` (the session's branch, not
+  `ws23-key-scan`), PR #16. `scripts/.shared/hub/keyscan/` (C17 types, driver, six scanner modules, lexer,
+  removal), `hub/cli/keyscan.py`, catalog area `keyscan`, fixtures `fixtures/keyscan/` (seven synthetic
+  projects, one per adapter with a scanner). Tests: `test_keyscan_formats.py` 23, `test_keyscan_config.py`
+  7, `test_keyscan_lex.py` 12, `test_keyscan_remove.py` 11, `test_keyscan_cli.py` 15 (68 new).
+  After merging main (WS07 CLI): `python3 -B scripts/build.py full tooling bench hub models` passed,
+  tooling 48, bench 37, hub 683, models 24 (792 tests). Python 3.13.18 (Linux). Unverified: every real project (task 5, LOCAL); Windows paths in the CLI
+  (LOCAL-VERIFY).

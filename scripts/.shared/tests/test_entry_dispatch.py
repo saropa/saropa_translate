@@ -65,13 +65,15 @@ class TranslateTableTests(unittest.TestCase):
                 "coverage_report", "qwen_status", "nllb_status", "models", "profile_storage", "run",
                 "bench_run", "bench_blind_export", "bench_report", "keys",
                 # The hub CLI subcommands (former scripts/saropa_translate.py).
-                "status", "audit", "scan", "findings", "doctor", "settings"}
+                "status", "audit", "scan", "findings", "doctor", "settings",
+                # The WS23 key scan subcommand.
+                "keyscan"}
 
     def test_commands_present_once(self):
-        """The 20 commands are subcommands, each named once.
+        """The 21 commands are subcommands, each named once.
 
         keys is the former scripts/keys.py; status, audit, scan, findings,
-        doctor and settings are the former scripts/saropa_translate.py. check
+        doctor and settings are the former scripts/saropa_translate.py; keyscan is WS23's. check
         and test are build steps, not translate.py commands.
         """
         names = [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS]

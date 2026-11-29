@@ -1,0 +1,210 @@
+"""Two-way key scan driver (WS23 task 1, contract C17, owner ruling R31).
+
+For each catalog resource of a project: read the English keys through the
+resource's C4 adapter, scan the project's source files with the format
+scanner for that adapter, and compare the two sets.
+
+Classification rules, in order (R31: undecidable keys are never "unused"):
+
+1. A literal key in source that the catalog lacks is **missing**.
+2. A catalog key matched by a literal use, or by a configured
+   ``dynamic_keys`` family (``voiceLex*``), is **used** (not reported).
+3. A dynamic call whose literal prefix lies inside a configured family is
+   explained by that family and is not reported as undetermined.
+4. A catalog key not used, whose text starts with the literal prefix of a
+   remaining dynamic call (``'status.' + name`` against ``status.idle``), is
+   **possibly used**, never unused.
+5. Every other catalog key is **unused**; every remaining dynamic call is
+   **undetermined**.
+
+The scan only reads. Removing a key is a separate, explicit action
+(``hub.keyscan.remove``).
+"""
+from __future__ import annotations
+
+import fnmatch
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from hub import adapters
+from hub.adapters import base
+from hub.keyscan import _scanner, dart, html_hash, nls, ts_bundle, ts_l10n, web
+from hub.keyscan.model import (
+    SKIP_DISABLED,
+    SKIP_NO_SCANNER,
+    DynamicCall,
+    KeyScanError,
+    KeyScanResult,
+    MissingKey,
+    PossiblyUsed,
+    SkippedResource,
+    SourceScan,
+    UndeterminedCall,
+    UnusedKey,
+)
+
+# Format scanner modules; each lists the adapters it serves.
+SCANNER_MODULES = (dart, ts_l10n, nls, ts_bundle, web, html_hash)
+# adapter name -> scanner module, built once from the modules' own lists.
+SCANNERS = {adapter: module for module in SCANNER_MODULES for adapter in module.ADAPTERS}
+# Config key naming a resource in reports.
+CFG_NAME = "name"
+CFG_ADAPTER = "adapter"
+# Characters that start a wildcard in a family glob.
+_WILDCARDS = "*?["
+
+
+@dataclass
+class Catalog:
+    """English keys of one resource, as its adapter reads them."""
+
+    resource: str
+    adapter: str
+    keys: list[str] = field(default_factory=list)            # catalog order
+    by_english: dict[str, str] = field(default_factory=dict)  # file key (English text) -> key
+    source_paths: list[str] = field(default_factory=list)
+
+
+def resource_name(cfg: Mapping, refs: Iterable[base.ResourceRef]) -> str:
+    """Name of a resource in reports: config ``name``, else its one English file, else adapter and pattern."""
+    name = cfg.get(CFG_NAME)
+    # An explicit name wins: it is what the owner sees in other reports.
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    sources = [r.path for r in refs if r.is_source]
+    # Several English files (registries, saropa.com catalogs): name by the locale pattern.
+    if len(sources) == 1:
+        return sources[0]
+    return f"{cfg.get(CFG_ADAPTER)}:{cfg.get('pattern', '')}"
+
+
+def load_catalog(root: Path, cfg: Mapping) -> Catalog:
+    """English keys of the resource *cfg* through its C4 adapter; adapter failures stop the scan."""
+    adapter_name = cfg.get(CFG_ADAPTER)
+    try:
+        adapter = adapters.get(adapter_name)
+        refs = adapter.discover(root, cfg)
+        sources = [r for r in refs if r.is_source]
+        catalog = Catalog(resource_name(cfg, refs), adapter_name, source_paths=[s.path for s in sources])
+        seen: set[str] = set()
+        for source in sources:
+            for entry in adapter.read(root, source, source):
+                # One key in two English files counts once.
+                if entry.key not in seen:
+                    seen.add(entry.key)
+                    catalog.keys.append(entry.key)
+                catalog.by_english.setdefault(base.file_key(entry), entry.key)
+    except (KeyError, base.AdapterError) as exc:
+        # An unreadable catalog must not read as "every source key is missing".
+        raise KeyScanError(f"cannot read catalog of {adapter_name!r}: {exc}") from exc
+    return catalog
+
+
+def _stem(pattern: str) -> str:
+    """Literal start of a family glob (``voiceLex*`` -> ``voiceLex``)."""
+    cut = min((pattern.index(c) for c in _WILDCARDS if c in pattern), default=len(pattern))
+    return pattern[:cut]
+
+
+def _family_of(key: str, families: Iterable[str]) -> str | None:
+    """The first configured family glob that *key* matches."""
+    return next((f for f in families if fnmatch.fnmatchcase(key, f)), None)
+
+
+def _explained(call: DynamicCall, families: Iterable[str]) -> bool:
+    """True when a configured family covers every key *call* can build.
+
+    Only a call whose known prefix starts with the family's literal stem is
+    covered (``'voiceLex' + n`` by ``voiceLex*``): a shorter prefix could
+    build keys outside the family.
+    """
+    return any(_stem(f) and call.prefix.startswith(_stem(f)) for f in families)
+
+
+def compare(catalog: Catalog, found: SourceScan, families: tuple[str, ...], result: KeyScanResult) -> None:
+    """Apply the classification rules to one resource and append to *result*."""
+    catalog_keys = set(catalog.keys)
+    used: set[str] = set()
+    seen_missing: set[tuple[str, str, int]] = set()
+    for use in found.uses:
+        # English-text lookups map to the symbolic key (ts_registry); unknown text stays as is.
+        key = catalog.by_english.get(use.key, use.key) if use.english else use.key
+        if key in catalog_keys:
+            used.add(key)
+            continue
+        # A literal key absent from the catalog is missing even when it fits a
+        # family: families explain dynamic calls, not typos in literals.
+        marker = (key, use.file, use.line)
+        # The same key twice on one line is one finding.
+        if marker not in seen_missing:
+            seen_missing.add(marker)
+            result.missing_from_catalog.append(MissingKey(key, use.file, use.line, catalog.resource))
+    remaining = [c for c in found.dynamic if not _explained(c, families)]
+    for key in catalog.keys:
+        # Literal use or configured family: used, nothing to report.
+        if key in used or _family_of(key, families):
+            continue
+        call = next((c for c in remaining if c.prefix and key.startswith(c.prefix)), None)
+        if call is not None:
+            result.possibly_used.append(PossiblyUsed(key, call.prefix + "*", call.file, call.line,
+                                                     catalog.resource))
+        else:
+            result.unused_in_source.append(UnusedKey(key, catalog.resource))
+    for call in remaining:
+        result.undetermined_calls.append(UndeterminedCall(call.file, call.line, call.expression,
+                                                          catalog.resource))
+
+
+def scan_resource(root: Path, cfg: Mapping, result: KeyScanResult) -> None:
+    """Scan one resource into *result* (or record why it was skipped)."""
+    # A resource entry that is not an object cannot name an adapter.
+    if not isinstance(cfg, Mapping):
+        raise KeyScanError("each resource must be an object")
+    adapter_name = cfg.get(CFG_ADAPTER)
+    options = _scanner.options_from(cfg)
+    module = SCANNERS.get(adapter_name)
+    # Formats without a scanner (static_json) or turned off: visible, not silently clean.
+    if module is None or not options.enabled:
+        label = cfg.get(CFG_NAME) or cfg.get("source") or str(adapter_name)
+        reason = SKIP_DISABLED if module is not None else SKIP_NO_SCANNER
+        result.skipped_resources.append(SkippedResource(str(label), str(adapter_name), reason))
+        return
+    catalog = load_catalog(root, cfg)
+    found = module.scan(Path(root), options, adapter_name)
+    result.scanned_files += found.files
+    compare(catalog, found, options.dynamic_keys, result)
+
+
+def scan_project(root: Path, resources: Iterable[Mapping]) -> KeyScanResult:
+    """The C17 result for the project at *root* with the configured *resources*.
+
+    Reads files only. Any unreadable catalog or source file raises
+    :class:`KeyScanError` instead of returning a partial result.
+    """
+    root = Path(root)
+    # A missing root would glob nothing and report every key unused.
+    if not root.is_dir():
+        raise KeyScanError("project root is not a folder")
+    result = KeyScanResult()
+    for cfg in resources:
+        scan_resource(root, cfg, result)
+    result.missing_from_catalog.sort(key=lambda m: (m.resource, m.file, m.line, m.key))
+    result.undetermined_calls.sort(key=lambda u: (u.resource, u.file, u.line))
+    return result
+
+
+def resource_cfgs(config) -> list[dict]:
+    """Scan configs of a WS07 ``ProjectConfig``: each resource's adapter cfg plus its name and adapter.
+
+    WS07 strips ``name`` and ``adapter`` from ``Resource.cfg`` (they are its
+    own fields); the scan needs both, and ``key_scan`` passes through as an
+    adapter key.
+    """
+    return [{**dict(r.cfg), CFG_NAME: r.name, CFG_ADAPTER: r.adapter} for r in config.resources]
+
+
+def scan_config(root: Path, config) -> KeyScanResult:
+    """The C17 result for a project loaded with ``hub.project_config.load``."""
+    return scan_project(root, resource_cfgs(config))
+
