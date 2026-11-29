@@ -148,3 +148,5 @@ A named-pipe transport to the daemon (if WS11 chooses it) is Windows-specific: L
   ran, all pass; `scripts/build.py check`: pass. Measured: the real `translate.py report --format
   json` over a temp hub folder with the fixture audit gave a fresh bundle the fallback loads.
   Unverified: everything inside a real VS Code (LOCAL-VERIFY, bugs/human/WS13_EXTENSION_HOST_CHECKS.md).
+- 2026-11-29: `extension/package-lock.json` tracked; the secret guard skips npm integrity-hash lines in
+  files named package-lock.json only (owner approval). `build.py test hub tooling`: 1268 ran, all pass.

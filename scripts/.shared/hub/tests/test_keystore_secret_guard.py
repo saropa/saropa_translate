@@ -170,6 +170,32 @@ class GuardTests(unittest.TestCase):
         code, err = self.run_guard([self.clean, self.binary, Path(self._tmp.name) / "gone.txt"])
         self.assertEqual((code, err), (0, ""))
 
+    def test_lock_file_integrity_lines_exempt_and_nothing_else(self):
+        """WS13: npm integrity hashes in package-lock.json pass; a key in the same file, or the same line elsewhere, is caught."""
+        root = Path(self._tmp.name)
+        # A real lock-file line (a public package hash): the shape the scanner flagged before the exemption.
+        real = (_hub_env.REPO / "extension" / "package-lock.json").read_text(encoding="utf-8").splitlines()
+        line = next(x for x in real if '"integrity": "sha512-' in x) + "\n"
+        lock = root / "package-lock.json"
+        lock.write_text('{\n  "packages": {\n' + line + "  }\n}\n", encoding="utf-8")
+        self.assertEqual(self.run_guard([lock]), (0, ""))
+        other = root / "notes.json"
+        other.write_text(line, encoding="utf-8")
+        self.assertEqual(self.run_guard([other])[0], 2)
+        leaky = root / "sub" / "package-lock.json"
+        leaky.parent.mkdir()
+        leaky.write_text(line + f'      "token": "{self.key}",\n', encoding="utf-8")
+        code, err = self.run_guard([leaky])
+        self.assertEqual(code, 2)
+        self.assertIn("package-lock.json:2:", err)
+        self.assertNotIn("package-lock.json:1:", err)
+
+    def test_tracked_lock_file_passes(self):
+        """The tracked extension lock file passes the scan (the exemption covers all its hashes)."""
+        lock = _hub_env.REPO / "extension" / "package-lock.json"
+        self.assertTrue(lock.is_file(), lock)
+        self.assertEqual(self.run_guard([lock]), (0, ""))
+
     def test_tracked_hub_files_pass(self):
         """The keystore package, its tests, the keys command and this hook pass their own scan."""
         repo = _hub_env.REPO

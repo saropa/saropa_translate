@@ -20,6 +20,7 @@ Exit codes: 0 = clean, 2 = key-shaped text found (same as spelling_guard).
 """
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -41,6 +42,24 @@ from hub.keystore.shapes import Finding, scan_text  # noqa: E402
 MAX_BYTES = 2 * 1024 * 1024
 # A NUL byte in the first block marks a binary file; binary content is not scanned.
 SNIFF_BYTES = 8192
+# npm lock files carry one Subresource Integrity hash per package, which reads
+# as a high-entropy token. Only a whole line of exactly that shape, in a file
+# named package-lock.json, is exempt (WS13 tracks extension/package-lock.json);
+# any other line of a lock file, and the same line in any other file, is still
+# scanned (owner approval, 2026-11-29).
+LOCK_FILE = "package-lock.json"
+_INTEGRITY_LINE = re.compile(r'^\s*"integrity": "sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}",?\s*$')
+
+
+def _lock_exempt(path: str, text: str, finding: Finding) -> bool:
+    """True for a finding on an npm integrity-hash line of a package-lock.json."""
+    if Path(path).name != LOCK_FILE:
+        return False
+    lines = text.splitlines()
+    # Findings count lines from 1; a line number outside the text is never exempt.
+    if not 1 <= finding.line <= len(lines):
+        return False
+    return bool(_INTEGRITY_LINE.match(lines[finding.line - 1]))
 
 
 def _decode(data: bytes) -> str | None:
@@ -74,7 +93,7 @@ def scan_paths(paths: list[str], staged: bool = False) -> list[tuple[str, Findin
         text = _decode(data) if data is not None else None
         if text is None:
             continue
-        hits.extend((path, f) for f in scan_text(text))
+        hits.extend((path, f) for f in scan_text(text) if not _lock_exempt(path, text, f))
     return hits
 
 
