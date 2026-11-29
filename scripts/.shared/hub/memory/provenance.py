@@ -6,8 +6,10 @@ write without one and appends one record per write to
 keeps the contacts project's history in shards (plan 11: "check the
 contacts size before committing; shard if needed").
 
-Tiers, highest first (plan 11): reviewed > manual > llm_api > local_model >
-legacy. Actors: ``owner`` (``set``, review import by the owner), ``engine``
+Tiers, highest first (plan 11): reviewed > manual > rule > llm_api >
+local_model > legacy. ``rule`` (WS24 addition) is a value made by fixed
+rules with no model, such as an en-GB respelling of the US English source;
+it is a machine tier, so it is never protected and a person may replace it. Actors: ``owner`` (``set``, review import by the owner), ``engine``
 (a translation job), ``import`` (an existing catalog value brought in).
 """
 from __future__ import annotations
@@ -20,8 +22,8 @@ from typing import Literal
 from . import _jsonl
 from ._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
 
-Tier = Literal["reviewed", "manual", "llm_api", "local_model", "legacy"]
-TIERS: tuple[str, ...] = ("reviewed", "manual", "llm_api", "local_model", "legacy")
+Tier = Literal["reviewed", "manual", "rule", "llm_api", "local_model", "legacy"]
+TIERS: tuple[str, ...] = ("reviewed", "manual", "rule", "llm_api", "local_model", "legacy")
 ACTORS: tuple[str, ...] = ("owner", "engine", "import")
 # Tiers a human wrote; values at these tiers go to protected.jsonl.
 HUMAN_TIERS: tuple[str, ...] = ("reviewed", "manual")

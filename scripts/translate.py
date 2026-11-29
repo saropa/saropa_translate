@@ -159,6 +159,11 @@ COMMANDS: tuple[Command, ...] = (
     Command("set", "hub", "set",
             "Write one value by hand through commit_value; damaged values are refused",
             "writes one catalog value, with a backup"),
+    # WS24: en-GB, en-AU, en-NZ, en-IE and en-CA from US English by fixed
+    # spelling rules (no model), written through commit_value.
+    Command("variants", "hub", "variants",
+            "Make the English variant locales from US English by spelling rules; --dry-run reports only",
+            "writes variant values through commit_value, with a backup; no model"),
 )
 BY_NAME = {cmd.name: cmd for cmd in COMMANDS}
 

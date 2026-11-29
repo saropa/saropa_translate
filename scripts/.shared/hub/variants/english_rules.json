@@ -1,0 +1,333 @@
+{
+  "schema": "english-variants.v1",
+  "about": "US English to regional English spelling rules. US English is the source and is never edited. Each locale tag maps to a rule family; a word group applies to the families it lists. Ambiguous words (tire, check, program, practice, license, meter) are deliberately absent. Adapted from the Saropa contacts project rules (scripts/.shared/l10n/english_spelling_rules.py) at the owner's request.",
+  "locales": {
+    "en-GB": "uk",
+    "en-AU": "uk",
+    "en-NZ": "uk",
+    "en-IE": "uk",
+    "en-CA": "ca"
+  },
+  "ize_to_ise": [
+    "uk"
+  ],
+  "ize_stoplist": [
+    "belize",
+    "bulqize",
+    "capsize",
+    "capsized",
+    "capsizes",
+    "capsizing",
+    "downsize",
+    "downsized",
+    "downsizes",
+    "downsizing",
+    "maize",
+    "outsize",
+    "outsized",
+    "oversize",
+    "oversized",
+    "pfizer",
+    "prize",
+    "prized",
+    "prizes",
+    "prizing",
+    "resize",
+    "resized",
+    "resizes",
+    "resizing",
+    "rize",
+    "schweizer",
+    "seize",
+    "seized",
+    "seizes",
+    "seizing",
+    "size",
+    "sized",
+    "sizer",
+    "sizes",
+    "sizing",
+    "undersize",
+    "undersized",
+    "upsize"
+  ],
+  "our": {
+    "families": [
+      "uk",
+      "ca"
+    ],
+    "stems": {
+      "color": "colour",
+      "honor": "honour",
+      "favor": "favour",
+      "flavor": "flavour",
+      "neighbor": "neighbour",
+      "labor": "labour",
+      "humor": "humour",
+      "behavior": "behaviour",
+      "harbor": "harbour",
+      "rumor": "rumour",
+      "vapor": "vapour",
+      "odor": "odour",
+      "valor": "valour",
+      "savior": "saviour",
+      "vigor": "vigour",
+      "armor": "armour",
+      "parlor": "parlour",
+      "tumor": "tumour",
+      "candor": "candour",
+      "splendor": "splendour",
+      "demeanor": "demeanour",
+      "endeavor": "endeavour",
+      "fervor": "fervour",
+      "clamor": "clamour",
+      "ardor": "ardour",
+      "rigor": "rigour"
+    },
+    "suffixes": [
+      "",
+      "s",
+      "ed",
+      "ing",
+      "ful",
+      "fully",
+      "less",
+      "able",
+      "ation",
+      "ations",
+      "al",
+      "ally",
+      "ite",
+      "ites",
+      "ited",
+      "iting",
+      "hood",
+      "hoods",
+      "ly",
+      "liness",
+      "ably",
+      "iteer"
+    ]
+  },
+  "groups": [
+    {
+      "name": "re_endings",
+      "families": [
+        "uk",
+        "ca"
+      ],
+      "words": {
+        "center": "centre",
+        "centers": "centres",
+        "centered": "centred",
+        "centering": "centring",
+        "theater": "theatre",
+        "theaters": "theatres",
+        "liter": "litre",
+        "liters": "litres",
+        "fiber": "fibre",
+        "fibers": "fibres",
+        "caliber": "calibre",
+        "calibers": "calibres",
+        "somber": "sombre",
+        "specter": "spectre",
+        "specters": "spectres",
+        "scepter": "sceptre",
+        "scepters": "sceptres",
+        "saber": "sabre",
+        "sabers": "sabres",
+        "meager": "meagre",
+        "kilometer": "kilometre",
+        "kilometers": "kilometres",
+        "centimeter": "centimetre",
+        "centimeters": "centimetres",
+        "millimeter": "millimetre",
+        "millimeters": "millimetres",
+        "decimeter": "decimetre",
+        "decimeters": "decimetres"
+      }
+    },
+    {
+      "name": "doubled_l_inflections",
+      "families": [
+        "uk",
+        "ca"
+      ],
+      "words": {
+        "traveled": "travelled",
+        "traveling": "travelling",
+        "traveler": "traveller",
+        "travelers": "travellers",
+        "canceled": "cancelled",
+        "canceling": "cancelling",
+        "labeled": "labelled",
+        "labeling": "labelling",
+        "modeled": "modelled",
+        "modeling": "modelling",
+        "fueled": "fuelled",
+        "fueling": "fuelling",
+        "signaled": "signalled",
+        "signaling": "signalling",
+        "totaled": "totalled",
+        "totaling": "totalling",
+        "counseled": "counselled",
+        "counseling": "counselling",
+        "counselor": "counsellor",
+        "counselors": "counsellors",
+        "marvelous": "marvellous",
+        "marveled": "marvelled",
+        "marveling": "marvelling",
+        "channeled": "channelled",
+        "channeling": "channelling",
+        "refueled": "refuelled",
+        "refueling": "refuelling",
+        "remodeled": "remodelled",
+        "remodeling": "remodelling",
+        "snorkeled": "snorkelled",
+        "snorkeling": "snorkelling",
+        "barreled": "barrelled",
+        "barreling": "barrelling",
+        "grueling": "gruelling"
+      }
+    },
+    {
+      "name": "ce_nouns",
+      "families": [
+        "uk",
+        "ca"
+      ],
+      "words": {
+        "defense": "defence",
+        "defenses": "defences",
+        "offense": "offence",
+        "offenses": "offences",
+        "pretense": "pretence"
+      }
+    },
+    {
+      "name": "doubled_l_shared",
+      "families": [
+        "uk",
+        "ca"
+      ],
+      "words": {
+        "jewelry": "jewellery",
+        "enrollment": "enrolment"
+      }
+    },
+    {
+      "name": "logue_shared",
+      "families": [
+        "uk",
+        "ca"
+      ],
+      "words": {
+        "catalog": "catalogue",
+        "catalogs": "catalogues",
+        "cataloged": "catalogued",
+        "cataloging": "cataloguing",
+        "analog": "analogue"
+      }
+    },
+    {
+      "name": "misc_shared",
+      "families": [
+        "uk",
+        "ca"
+      ],
+      "words": {
+        "gray": "grey",
+        "grayer": "greyer",
+        "grayest": "greyest",
+        "grayish": "greyish",
+        "mold": "mould",
+        "molds": "moulds",
+        "molded": "moulded",
+        "molding": "moulding",
+        "plow": "plough",
+        "plows": "ploughs",
+        "plowed": "ploughed",
+        "plowing": "ploughing",
+        "mustache": "moustache",
+        "mustaches": "moustaches",
+        "pajamas": "pyjamas",
+        "donut": "doughnut",
+        "donuts": "doughnuts",
+        "whiskey": "whisky"
+      }
+    },
+    {
+      "name": "doubled_l_uk_only",
+      "families": [
+        "uk"
+      ],
+      "words": {
+        "fulfill": "fulfil",
+        "fulfills": "fulfils",
+        "skillful": "skilful",
+        "willful": "wilful",
+        "instill": "instil"
+      }
+    },
+    {
+      "name": "misc_uk_only",
+      "families": [
+        "uk"
+      ],
+      "words": {
+        "aluminum": "aluminium",
+        "skeptic": "sceptic",
+        "skeptics": "sceptics",
+        "skeptical": "sceptical",
+        "skepticism": "scepticism",
+        "cozy": "cosy",
+        "cozier": "cosier",
+        "coziest": "cosiest"
+      }
+    },
+    {
+      "name": "ca_only",
+      "families": [
+        "ca"
+      ],
+      "words": {
+        "dialog": "dialogue",
+        "dialogs": "dialogues",
+        "analogs": "analogues",
+        "grays": "greys",
+        "grayed": "greyed",
+        "graying": "greying",
+        "moldy": "mouldy",
+        "moldier": "mouldier",
+        "moldiest": "mouldiest",
+        "snowplow": "snowplough",
+        "snowplows": "snowploughs",
+        "enroll": "enrol",
+        "enrolls": "enrols",
+        "enrollments": "enrolments",
+        "pajama": "pyjama",
+        "whiskeys": "whiskies"
+      }
+    }
+  ],
+  "keep_us_words": {
+    "en-IE": [
+      "whiskey"
+    ]
+  },
+  "protected_phrases": [
+    "Labor Day",
+    "Labor Thanksgiving Day",
+    "Pearl Harbor",
+    "Department of Defense",
+    "Israel Defense Forces",
+    "World Trade Center",
+    "Kennedy Space Center",
+    "Lincoln Center",
+    "Rockefeller Center",
+    "Poison Control Center",
+    "Poison Control Centers",
+    "Disaster Recovery Center",
+    "Disaster Recovery Centers"
+  ]
+}
