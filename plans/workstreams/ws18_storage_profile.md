@@ -214,5 +214,5 @@ Drive type and bus detection, registry, ctypes and CIM probes are Windows-only: 
     or `/proc/meminfo`; `shutil.disk_usage`) and `FakeResources` for WS11 and WS10 tests (values, read
     log, failures on demand). Readers never open `profile.json`. `test_pcprofile_live.py`: 18 tests.
   - WS20 `test_random_token_caught` made deterministic (seeded draws, measured miss rate allowed).
-  - LOCAL-VERIFY: `bugs/human/ws18_live_readers_windows_check.md` (real GPU, RAM and the PR #23
+  - LOCAL-VERIFY: `bugs/human/WS18_LIVE_READERS_WINDOWS_CHECK.md` (real GPU, RAM and the PR #23
     platform text).

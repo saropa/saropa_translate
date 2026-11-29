@@ -1,0 +1,247 @@
+"""``projects add|list``: project registration (registry plus a first hub config).
+
+Why these tests: registration is the first thing the owner runs on the PC,
+so its rules are pinned on temp folders: catalogs are found from file names
+alone (ARB, package.nls, l10n bundles, locale JSON folders) with file tags
+mapped to hub tags; the written config passes the schema and the audit
+reads it; a project is never approved for migration by registering; an
+existing config and other registry entries are never overwritten; a
+damaged registry stops the command instead of being replaced; build and
+dependency folders are not searched.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
+
+from hub import cli, project_config  # noqa: E402
+from hub.project_config import detect  # noqa: E402
+from hub.settings import register, registry  # noqa: E402
+
+
+def _write(path: Path, data: object) -> None:
+    """A JSON file, parents created."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+class _Folders(unittest.TestCase):
+    """A temp hub root and a temp project with ARB, nls and bundle catalogs."""
+
+    def setUp(self):
+        """Project ``app``: ARB de and pt_BR, package.nls zh-cn, bundle fr; a VS Code package.json."""
+        self._tmp = tempfile.TemporaryDirectory(prefix="saropa_projects_test_")
+        base = Path(self._tmp.name)
+        self.root = base / "hub"
+        self.project = base / "app"
+        _write(self.project / "lib/l10n/app_en.arb", {"@@locale": "en", "hello": "Hello"})
+        _write(self.project / "lib/l10n/app_de.arb", {"@@locale": "de", "hello": "Hallo"})
+        _write(self.project / "lib/l10n/app_pt_BR.arb", {"@@locale": "pt_BR", "hello": "Olá"})
+        _write(self.project / "package.nls.json", {"cmd.title": "Run"})
+        _write(self.project / "package.nls.zh-cn.json", {"cmd.title": "运行"})
+        _write(self.project / "l10n/bundle.l10n.json", {"Open": "Open"})
+        _write(self.project / "l10n/bundle.l10n.fr.json", {"Open": "Ouvrir"})
+        _write(self.project / "package.json", {"engines": {"vscode": "^1.90.0"}})
+
+    def tearDown(self):
+        """Remove the temp folders."""
+        self._tmp.cleanup()
+
+    def cli(self, *argv: str) -> tuple[int, str, str]:
+        """Run the CLI in English against this hub root."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.root), *argv])
+            except SystemExit as exc:
+                code = int(exc.code or 0)
+        return code, out.getvalue(), err.getvalue()
+
+    def config(self) -> dict:
+        """The written project config."""
+        return json.loads((self.project / ".saropa-translate/config.yaml").read_text(encoding="utf-8"))
+
+
+class DetectTests(_Folders):
+    """Catalog detection from file names."""
+
+    def test_hub_tags(self):
+        """File tags become hub tags: language lower, script title, region upper."""
+        self.assertEqual(detect.hub_tag("pt_BR"), "pt-BR")
+        self.assertEqual(detect.hub_tag("zh-cn"), "zh-CN")
+        self.assertEqual(detect.hub_tag("zh_hant_tw"), "zh-Hant-TW")
+        self.assertEqual(detect.hub_tag("es-419"), "es-419")
+        self.assertEqual(detect.hub_tag("de"), "de")
+
+    def test_layouts_found(self):
+        """ARB, package.nls and the l10n bundle, each with its locales and file tags."""
+        found = {d.adapter: d for d in detect.detect(self.project)}
+        self.assertEqual(set(found), {"arb", "vscode_nls", "vscode_l10n_bundle"})
+        self.assertEqual(found["arb"].pattern, "lib/l10n/app_{file_tag}.arb")
+        self.assertEqual(found["arb"].locales, {"de": "de", "pt-BR": "pt_BR"})
+        self.assertEqual(found["vscode_nls"].locales, {"zh-CN": "zh-cn"})
+        self.assertEqual(found["vscode_l10n_bundle"].source, "l10n/bundle.l10n.json")
+
+    def test_locale_json_folder(self):
+        """en.json with locale siblings: vscode_en_json in an extension, web_json elsewhere."""
+        _write(self.project / "src/i18n/locales/en.json", {"a": "A"})
+        _write(self.project / "src/i18n/locales/ja.json", {"a": "エー"})
+        found = {d.adapter: d for d in detect.detect(self.project)}
+        self.assertEqual(found["vscode_en_json"].pattern, "src/i18n/locales/{file_tag}.json")
+        (self.project / "package.json").unlink()
+        self.assertIn("web_json", {d.adapter for d in detect.detect(self.project)})
+
+    def test_lone_en_json_ignored(self):
+        """An en.json with no locale file beside it is not taken for a catalog folder."""
+        _write(self.project / "data/en.json", {"a": "A"})
+        self.assertNotIn("web_json", {d.adapter for d in detect.detect(self.project)})
+
+    def test_build_and_dependency_folders_skipped(self):
+        """Catalog copies under node_modules or build are not the project's catalogs."""
+        _write(self.project / "node_modules/pkg/lib/x_en.arb", {})
+        _write(self.project / "node_modules/pkg/lib/x_de.arb", {})
+        _write(self.project / "build/lib/y_en.arb", {})
+        _write(self.project / "build/lib/y_de.arb", {})
+        sources = [d.source for d in detect.detect(self.project)]
+        self.assertFalse([s for s in sources if s.startswith(("node_modules", "build"))])
+
+    def test_config_valid(self):
+        """The built config passes the schema; resources narrow the project locales."""
+        data = detect.build_config("app", detect.detect(self.project))
+        cfg = project_config.parse(data, "app")
+        self.assertEqual(cfg.locales, ("de", "fr", "pt-BR", "zh-CN"))
+        by_name = {r.name: r for r in cfg.resources}
+        self.assertEqual(by_name["app"].locales, ("de", "pt-BR"))
+        self.assertEqual(by_name["app"].cfg["file_tags"], {"pt-BR": "pt_BR"})
+
+    def test_no_locale_files_no_config(self):
+        """English with no locale file gives no config (a resource needs a target)."""
+        bare = Path(self._tmp.name) / "bare"
+        _write(bare / "lib/l10n/app_en.arb", {})
+        self.assertIsNone(detect.build_config("bare", detect.detect(bare)))
+
+
+class AddTests(_Folders):
+    """Registry and config writes."""
+
+    def test_add_writes_registry_and_config(self):
+        """A new project: registry entry not approved, config written, the audit reads it."""
+        result = register.add(self.root, self.project)
+        self.assertEqual((result.status, result.config), (register.ADDED, register.CONFIG_WRITTEN))
+        [entry] = registry.load(self.root)
+        self.assertEqual((entry.name, entry.active, entry.migration_approved), ("app", True, False))
+        self.assertEqual(entry.path, self.project.resolve())
+        self.assertTrue((self.root / "registry.yaml").is_file())
+        loaded = project_config.load(self.project, "app")
+        self.assertEqual({r.adapter for r in loaded.resources}, {"arb", "vscode_nls", "vscode_l10n_bundle"})
+        code, out, _ = self.cli("audit", "app", "--stdout")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["projects"][0]["name"], "app")
+
+    def test_catalogs_untouched(self):
+        """Registering changes no catalog byte."""
+        before = {p: p.read_bytes() for p in self.project.rglob("*.*")}
+        register.add(self.root, self.project)
+        self.assertEqual({p: p.read_bytes() for p in before}, before)
+
+    def test_second_add_is_unchanged(self):
+        """The same folder again: already registered, registry and config unchanged."""
+        register.add(self.root, self.project)
+        reg = (self.root / "registry.yaml").read_bytes()
+        cfg = (self.project / ".saropa-translate/config.yaml").read_bytes()
+        result = register.add(self.root, self.project, "other_name")
+        self.assertEqual((result.status, result.name, result.config), (register.ALREADY, "app", register.CONFIG_KEPT))
+        self.assertEqual((self.root / "registry.yaml").read_bytes(), reg)
+        self.assertEqual((self.project / ".saropa-translate/config.yaml").read_bytes(), cfg)
+
+    def test_existing_config_kept(self):
+        """A hand-written config is never overwritten; its problems are reported."""
+        path = self.project / ".saropa-translate/config.yaml"
+        _write(path, {"schema": "project-config.v1", "resources": []})
+        before = path.read_bytes()
+        result = register.add(self.root, self.project)
+        self.assertEqual((result.status, result.config), (register.ADDED, register.CONFIG_INVALID))
+        self.assertTrue(any("resources" in p for p in result.problems))
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_other_entries_kept(self):
+        """Existing entries and fields of the registry survive an add, approvals included."""
+        _write(self.root / "registry.json", {"schema": "registry.v1", "schedule": {"window": "overnight"},
+                                             "projects": {"old": {"path": str(self.root), "migration_approved": True}}})
+        register.add(self.root, self.project)
+        data = json.loads((self.root / "registry.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["schedule"], {"window": "overnight"})
+        self.assertTrue(data["projects"]["old"]["migration_approved"])
+        self.assertIn("app", data["projects"])
+        self.assertFalse((self.root / "registry.yaml").exists())
+
+    def test_name_clash_refused(self):
+        """A name registered for another folder is refused, nothing written."""
+        _write(self.root / "registry.json", {"schema": "registry.v1",
+                                             "projects": {"app": {"path": str(self.root)}}})
+        result = register.add(self.root, self.project)
+        self.assertEqual(result.status, register.REFUSED)
+        self.assertFalse((self.project / ".saropa-translate").exists())
+
+    def test_damaged_registry_stops(self):
+        """A registry that is not JSON raises and is left as it is."""
+        (self.root).mkdir(parents=True)
+        (self.root / "registry.yaml").write_text("projects: [", encoding="utf-8")
+        with self.assertRaises(registry.RegistryError):
+            register.add(self.root, self.project)
+        self.assertEqual((self.root / "registry.yaml").read_text(encoding="utf-8"), "projects: [")
+
+
+class CliTests(_Folders):
+    """``projects add|list`` on the command line."""
+
+    def test_add_then_list(self):
+        """add prints each catalog set; list shows the project as not approved."""
+        code, out, err = self.cli("projects", "add", str(self.project))
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Registered app", out)
+        self.assertIn("app: arb, locales de, pt-BR", out)
+        code, out, _ = self.cli("projects", "list")
+        self.assertEqual(code, 0)
+        self.assertIn("app: ", out)
+        self.assertIn("migration not approved", out)
+
+    def test_several_folders_and_failures(self):
+        """Several folders in one run; a missing folder or one with no catalogs gives exit 1."""
+        empty = Path(self._tmp.name) / "empty"
+        empty.mkdir()
+        code, out, err = self.cli("projects", "add", str(self.project), str(empty),
+                                  str(Path(self._tmp.name) / "missing"))
+        self.assertEqual(code, 1)
+        self.assertIn("Registered app", out)
+        self.assertIn("Registered empty", out)
+        self.assertIn("written by hand", out)
+        self.assertIn("not a folder", err)
+
+    def test_name_with_several_folders_refused(self):
+        """--name names one project; with two folders it is a usage error."""
+        code, _, err = self.cli("projects", "add", str(self.project), str(self.project), "--name", "x")
+        self.assertEqual(code, 2)
+        self.assertIn("--name", err)
+
+    def test_list_empty(self):
+        """No registry: a hint how to add one."""
+        code, out, _ = self.cli("projects", "list")
+        self.assertEqual(code, 0)
+        self.assertIn("projects add", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

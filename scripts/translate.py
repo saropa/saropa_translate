@@ -163,6 +163,11 @@ COMMANDS: tuple[Command, ...] = (
     Command("set", "hub", "set",
             "Write one value by hand through commit_value; damaged values are refused",
             "writes one catalog value, with a backup"),
+    # Registers a project: writes the hub registry and, when missing, the
+    # project's .saropa-translate/config.yaml. Catalogs are never touched.
+    Command("projects", "hub", "projects",
+            "Register projects: add PATH... writes the registry and a first hub config; list",
+            "add writes the registry and a new .saropa-translate/config.yaml only"),
     # WS24: en-GB, en-AU, en-NZ, en-IE and en-CA from US English by fixed
     # spelling rules (no model), written through commit_value.
     Command("variants", "hub", "variants",

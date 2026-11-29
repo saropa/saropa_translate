@@ -1,0 +1,21 @@
+{
+  "projects.help": "Register projects with the hub: add, list.",
+  "projects.add.help": "Register one or more project folders and write each one's hub config from the catalogs found.",
+  "projects.list.help": "List the registered projects.",
+  "projects.opt.path": "Project folder.",
+  "projects.opt.name": "Registry name (default: the folder name). Only with one folder.",
+  "projects.add.name_one": "--name can be used with one folder only.",
+  "projects.add.added": "Registered {name} ({path}).",
+  "projects.add.already": "Already registered as {name} ({path}).",
+  "projects.add.refused": "Not registered: {path}: {detail}",
+  "projects.config.written": "Wrote .saropa-translate/config.yaml with these catalogs:",
+  "projects.config.kept": "Kept the existing .saropa-translate config:",
+  "projects.config.invalid": "The .saropa-translate config has problems; fix them before an audit:",
+  "projects.config.none": "No catalogs found that can be set up automatically; .saropa-translate/config.yaml must be written by hand.",
+  "projects.config.resource": "{resource}: {adapter}, locales {locales}",
+  "projects.list.empty": "No projects registered. Add one with: translate.py projects add <folder>",
+  "projects.list.row": "{name}: {path} ({approved})",
+  "projects.list.approved": "migration approved",
+  "projects.list.not_approved": "migration not approved",
+  "projects.damaged": "The project registry cannot be used: {detail}"
+}

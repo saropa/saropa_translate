@@ -29,7 +29,8 @@ from hub.l10n import configure  # noqa: E402
 from hub.memory.provenance import locale_file  # noqa: E402
 from hub.project_config import ConfigError, parse  # noqa: E402
 from hub.variants import generate  # noqa: E402
-from hub.write.commit import ProjectRef, end_run  # noqa: E402
+from hub.write.commit import ProjectRef, RefusedWrite, end_run  # noqa: E402
+from hub.write.create import create_locale_file, empty_catalog  # noqa: E402
 
 PROJECT = json.loads((_hub_env.fixture_dir("variants") / "cases.json").read_text(encoding="utf-8"))["project"]
 ENGLISH = PROJECT["english"]
@@ -150,6 +151,63 @@ class ApplyTests(unittest.TestCase):
         project = set_variants(self.project, {"keep_us_keys": ["title"]})
         plan = generate.plan_variants(project)
         self.assertIn((wp.ref("en-GB").path, "title", "en-GB"), plan.stale)
+
+
+class CreateTests(unittest.TestCase):
+    """The write path's explicit create step for a missing variant file."""
+
+    def setUp(self):
+        """A project whose en-GB file does not exist yet."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.project = wp.make_project(Path(self._tmp.name), ENGLISH, {"en-GB": None})
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    def test_create_then_fill(self):
+        """create_missing makes an empty catalog; a new plan then has values for it."""
+        plan = generate.plan_variants(self.project)
+        created, refused = generate.create_missing(self.project, plan)
+        self.assertEqual((created, refused), ([wp.ref("en-GB").path], []))
+        self.assertEqual(wp.locale_values(self.project, "en-GB"), {})
+        self.assertTrue(generate.plan_variants(self.project).writes)
+
+    def test_existing_file_and_source_untouched(self):
+        """An existing file is never replaced, and the source is refused."""
+        from hub.adapters.base import ResourceRef  # noqa: PLC0415
+        path = Path(self.project.root) / wp.ref("en-GB").path
+        path.write_bytes(wp.dump({"title": "Mine"}))
+        self.assertIsNone(create_locale_file(self.project, wp.ref("en-GB")))
+        self.assertEqual(wp.locale_values(self.project, "en-GB"), {"title": "Mine"})
+        source = ResourceRef(wp.ADAPTER, wp.SOURCE, "en", "en", True)
+        with self.assertRaises(RefusedWrite):
+            create_locale_file(self.project, source)
+
+    def test_unconfigured_ref_refused(self):
+        """A locale the config does not name cannot be created."""
+        with self.assertRaises(RefusedWrite):
+            create_locale_file(self.project, wp.ref("en-AU"))
+
+    def test_arb_names_its_locale(self):
+        """An empty ARB catalog carries @@locale with the file tag, in the source's line endings."""
+        from hub.adapters.base import ResourceRef  # noqa: PLC0415
+        ref = ResourceRef("arb", "lib/l10n/app_en_GB.arb", "en-GB", "en_GB", False)
+        self.assertEqual(json.loads(empty_catalog("arb", ref, "\n")), {"@@locale": "en_GB"})
+        self.assertIn(b"\r\n", empty_catalog("arb", ref, "\r\n"))
+
+    def test_cli_creates_missing_file(self):
+        """The command creates the file and fills it in one run; --dry-run creates nothing."""
+        tmp = Path(self._tmp.name)
+        args = ["--settings-dir", str(tmp / "hub"), str(self.project.root), "--backup-root", str(tmp / "b")]
+        code, out, _err = wp.run_cli(variants_cli, [*args, "--dry-run"])
+        self.assertEqual(code, variants_cli.EXIT_OK, out)
+        self.assertIn("Would create", out)
+        self.assertFalse((Path(self.project.root) / wp.ref("en-GB").path).exists())
+        code, out, err = wp.run_cli(variants_cli, args)
+        self.assertEqual(code, variants_cli.EXIT_OK, out + err)
+        self.assertIn("Created the empty file", out)
+        self.assertEqual(wp.locale_values(self.project, "en-GB")["title"], PROJECT["en-GB"]["title"])
 
 
 class ConfigTests(unittest.TestCase):

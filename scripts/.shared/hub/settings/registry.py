@@ -1,7 +1,7 @@
 """Project registry reader (hub plan 9.3; read only in WS07).
 
 The registry is per machine and names each project with its root folder.
-WS07 only reads it: ``projects add|set`` belongs to a later workstream.
+This module reads it; ``hub.settings.register`` adds entries (``projects add``).
 Schema (JSON until a YAML reader is approved)::
 
     {"schema": "registry.v1",

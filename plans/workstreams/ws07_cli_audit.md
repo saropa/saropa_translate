@@ -166,3 +166,11 @@ LOCAL-VERIFY path handling.
 - 2026-11-29 (cloud, Python 3.13.18, Linux): task 8 done, plus `audit --fail-on new`. Evidence:
   `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py full tooling bench hub models` passed: tooling
   48, bench 37, hub 785 (15 new: `test_cli_levels.py` 14, one `--fail-on` test), models 24; 2 skipped.
+- 2026-11-29 (cloud, Python 3.13.18, Linux): `translate.py projects add PATH...` and `projects list`
+  (`hub/cli/projects.py`, `hub/settings/register.py`, `hub/project_config/detect.py`): registers folders
+  with `migration_approved: false` and writes a first config from catalogs found by file name (arb,
+  vscode_nls, vscode_l10n_bundle, vscode_en_json or web_json); html_tm, ts_registry and static_json stay
+  hand-written. Evidence: `test_cli_projects.py` 18 tests; full build: check passed, tooling, bench,
+  models passed, hub 2 failures in `test_l10n_config.py` (new catalog area needed a resource in
+  `.saropa-translate/config.yaml`), fixed and that file re-run: 7 passed. Owner step:
+  `bugs/human/HUB_PROJECT_SETUP_PREREQUISITE.md`.
