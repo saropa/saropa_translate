@@ -287,6 +287,11 @@ class SeedTests(TempCase):
     def test_q1_matches_the_document(self):
         """Every Q1 percentage in docs/MEASURED_QUALITY.md matches the seed counts (to its 0.1 rounding)."""
         text = MEASURED_DOC.read_text(encoding="utf-8")
+        # Read the Q1 section only: other tests in the document have tables of
+        # the same row shape (B1 has per-locale rows in counts, not percent).
+        section = re.search(r"^## Test Q1:.*?(?=^## |\Z)", text, re.M | re.S)
+        self.assertIsNotNone(section)
+        text = section.group(0)
         q1 = {(r["model_tag"], r["locale"], r["metric"]): r for r in self.records if r["test_id"] == Q1}
         metrics = ("good_rate", "awkward_rate", "wrong_rate")
         overall = re.findall(r"^\| (qwen[\d.]+:\d+b) \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \| 160 \|", text, re.M)

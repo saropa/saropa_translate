@@ -396,10 +396,21 @@ class CldrTableTest(unittest.TestCase):
         self.assertNotIn("icu_category_invalid", {f.id for f in found})
 
     def test_selectordinal_uses_ordinal_table(self):
-        """German ordinals have only 'other', so a kept English 'two' is invalid there."""
+        """German ordinals have only 'other': 'one' is judged by that table, not the cardinal one."""
+        # German cardinals do have "one", so both findings below appear only
+        # when the ordinal table is the one consulted.
+        # "one" that English lacks is an invented category: hard.
+        found = checks.check("{n, selectordinal, two{#nd} other{#th}}",
+                             "{n, selectordinal, one{#.} two{#.} other{#.}}", "de")
+        self.assertIn("icu_category_invalid", {f.id for f in found if f.severity == checks.HARD})
+        # Categories kept from English are never selected but are not a model
+        # error (the prompts order every selector kept): soft, not hard.
         english = "{n, selectordinal, one{#st} two{#nd} few{#rd} other{#th}}"
         found = checks.check(english, "{n, selectordinal, one{#.} two{#.} few{#.} other{#.}}", "de")
-        self.assertIn("icu_category_invalid", {f.id for f in found})
+        self.assertNotIn("icu_category_invalid", {f.id for f in found})
+        unused = [f for f in found if f.id == "icu_category_unused"]
+        self.assertEqual([f.severity for f in unused], [checks.SOFT])
+        self.assertIn("['few', 'one', 'two']", unused[0].detail)
 
 
 if __name__ == "__main__":
