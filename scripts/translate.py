@@ -103,6 +103,8 @@ COMMANDS: tuple[Command, ...] = (
             "Blind judge and native-review CSVs from a run folder", "none (offline)"),
     Command("bench_report", "file", "cmd_bench_report.py",
             "Report against the E1 pass criteria", "none (offline)"),
+    Command("bench_rescore", "file", "cmd_bench_rescore.py",
+            "Re-score a run folder with the hub validators (no model runs)", "none (offline)"),
     # The former scripts/keys.py. A "file" command so its own hand parser sees
     # the raw arguments (argparse would echo a mistyped key) and its
     # SystemExit(main()) keeps the exit codes 0/1/2 unchanged.
