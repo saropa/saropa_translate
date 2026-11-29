@@ -1,0 +1,100 @@
+/*
+ * Shapes the extension reads from the hub (WS13). Each mirrors a contract the Python core owns, so a
+ * change there is a change here: jobs.v1 (daemon/status.py), daemon-session.v1 (daemon/server.py),
+ * the action kinds of daemon/api.py, and the data.js transport interface (dashboard/README.md).
+ * The extension holds no translation logic (hub plan 11); these are read-only views of hub data.
+ */
+
+/** A text lookup with named {placeholders}; vscode.l10n.t in the extension, a stub in unit tests. */
+export type Translate = (message: string, args?: Record<string, string | number>) => string;
+
+/** Daemon states shown by the status bar (plan 6.8), plus "offline" when no daemon answers. */
+export type DaemonState = "idle" | "waiting" | "translating" | "paused" | "error";
+export type BarState = DaemonState | "offline";
+
+/** The daemon block of a jobs.v1 status document (daemon/status.py daemon_block). */
+export interface DaemonBlock {
+  state: DaemonState;
+  reason: string | null;
+  reason_params: Record<string, string | number>;
+  current: { job_id: string; project: string; locale: string; key?: string } | null;
+  model: string | null;
+  vram_bytes: number | null;
+  last_error: string | null;
+}
+
+/** One job row of jobs.v1. */
+export interface JobRow {
+  job_id: string;
+  project: string;
+  locales: string[];
+  state: string;
+  priority?: number;
+  position?: number;
+  done: number;
+  failed: number;
+  parked?: number;
+  total: number;
+  updated_at?: string;
+}
+
+/** One alert row of jobs.v1. */
+export interface AlertRow {
+  time: string;
+  severity: "error" | "warning" | "info";
+  code: string;
+  params?: Record<string, unknown>;
+  text: string;
+}
+
+/** The daemon status document served at GET /api/status. */
+export interface StatusDoc {
+  schema: "jobs.v1";
+  generated_at: string;
+  daemon: DaemonBlock;
+  jobs: JobRow[];
+  alerts: AlertRow[];
+}
+
+/** The daemon session file: where to connect and the per-session token (D27, plan 10.3). */
+export interface Session {
+  schema: "daemon-session.v1";
+  url: string;
+  port: number;
+  token: string;
+  started_at?: string;
+}
+
+/** A data.js load request: one view, or the page string catalog. */
+export interface LoadRequest {
+  view?: string;
+  params?: Record<string, string>;
+  strings?: boolean;
+  locale?: string;
+}
+
+/** One action body ({kind, ...fields}), as the pages and the daemon API define it. */
+export interface Action {
+  kind: string;
+  [field: string]: unknown;
+}
+
+/** What answers the pages: the daemon (live) or the read-only files (fallback). Mirrors data.js. */
+export interface Backend {
+  readonly live: boolean;
+  load(request: LoadRequest): Promise<unknown>;
+  act(action: Action): Promise<unknown>;
+}
+
+/**
+ * A refused or failed call, with the daemon's envelope fields (daemon/api.py error()):
+ * code is one of token, invalid, refused, not_found, unavailable, or the extension's own
+ * offline and static; problems are untrusted text the pages show with textContent.
+ */
+export class HubError extends Error {
+  constructor(message: string, public readonly code: string, public readonly problems: string[] = [],
+              public readonly status = 0) {
+    super(message);
+    this.name = "HubError";
+  }
+}
