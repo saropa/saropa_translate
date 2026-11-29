@@ -112,8 +112,9 @@ COMMANDS: tuple[Command, ...] = (
     # The hub CLI (WS07), formerly the separate scripts/saropa_translate.py
     # entry point. One row per hub.cli subcommand module; the dispatch test
     # fails when a workstream adds a module to hub/cli/ without a row here.
-    # All are read only except settings set (hub settings files) and set (one
-    # catalog value through commit_value).
+    # All are read only except settings set (hub settings files), set (one
+    # catalog value through commit_value) and keyscan remove, which writes
+    # nothing until it calls the C6 write path (WS23).
     Command("status", "hub", "status",
             "Hub status: registered projects and the last audit; changes nothing", "none (read only)"),
     Command("audit", "hub", "audit",
@@ -126,6 +127,8 @@ COMMANDS: tuple[Command, ...] = (
             "Config check of a project (WS06 rules); exits 1 on any finding", "none (read only)"),
     Command("settings", "hub", "settings",
             "Hub settings: show, set, history (C15)", "set writes hub settings files only"),
+    Command("keyscan", "hub", "keyscan",
+            "Two-way key scan of a project; remove unused keys after a preview", "none; remove needs a typed yes"),
     # WS09: the gate and the manual write, both through hub.write.
     # Named catalog_check because "check" is the build.py step (repo checks).
     Command("catalog_check", "hub", "catalog_check",

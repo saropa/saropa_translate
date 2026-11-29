@@ -66,16 +66,18 @@ class TranslateTableTests(unittest.TestCase):
                 "bench_run", "bench_blind_export", "bench_report", "keys",
                 # The hub CLI subcommands (former scripts/saropa_translate.py).
                 "status", "audit", "scan", "findings", "doctor", "settings",
+                # The WS23 key scan subcommand.
+                "keyscan",
                 # WS09: the catalog gate and the manual write path.
                 "catalog_check", "set"}
 
     def test_commands_present_once(self):
-        """The 22 commands are subcommands, each named once.
+        """The 23 commands are subcommands, each named once.
 
         keys is the former scripts/keys.py; status, audit, scan, findings,
         doctor and settings are the former scripts/saropa_translate.py;
-        catalog_check and set are WS09's. check and test are build steps, not
-        translate.py commands.
+        keyscan is WS23's; catalog_check and set are WS09's. check and test
+        are build steps, not translate.py commands.
         """
         names = [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS]
         self.assertEqual(len(names), len(set(names)))

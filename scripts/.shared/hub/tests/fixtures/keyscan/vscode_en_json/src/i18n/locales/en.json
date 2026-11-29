@@ -1,0 +1,5 @@
+{
+  "cmd": {"run": "Run", "stop": "Stop"},
+  "status": {"idle": "Idle", "busy": "Busy"},
+  "old": {"gone": "Gone"}
+}
