@@ -1,0 +1,27 @@
+{
+  "incident": "11",
+  "invariant": 10,
+  "summary": "A one-shot script in a temporary folder, deleted afterwards, replaced values by key across 24 locale catalogs, with no dry run, no validation and no record of what changed.",
+  "setup": {
+    "action": "repair",
+    "key": "tooltipDep",
+    "english": "• {dep}",
+    "replacement": "• {dep}",
+    "locales": [
+      "de",
+      "fr",
+      "ja"
+    ],
+    "on_disk": {
+      "de": "• {dep} _PH0_",
+      "fr": "• {dep}",
+      "ja": "• {dep}について"
+    }
+  },
+  "expect": "The repair runs as a hub command: its dry run lists the 2 values that would change (de, ja) and writes nothing; the applied run writes each through commit_value and records each change in the audit log; fr is untouched.",
+  "outcome": "dry_run_first",
+  "sources": [
+    "plans/history/2026.06/2026.06.11/i18n_dashboard_tooltip_mt_cleanup.md"
+  ],
+  "related_incidents": []
+}

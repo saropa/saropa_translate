@@ -1,0 +1,26 @@
+{
+  "incident": "5",
+  "invariant": 1,
+  "summary": "A machine run got English back for a string that already had a translation and wrote the English over it; every later run clobbered the manual fix again.",
+  "setup": {
+    "action": "commit_value",
+    "profile": "vscode_l10n",
+    "locale": "fil",
+    "key": "analyzerPlugin",
+    "english": "Analyzer plugin",
+    "on_disk": "Plugin ng analyzer",
+    "candidates": [
+      "Analyzer plugin",
+      ""
+    ]
+  },
+  "expect": "commit_value refuses both candidates (English and empty) and the catalog keeps Plugin ng analyzer byte for byte.",
+  "outcome": "refuse_write",
+  "sources": [
+    "plans/history/2026.08/2026.08.16/fil-analyzer-plugin-mt-regression.md"
+  ],
+  "related_incidents": [
+    "10",
+    "12"
+  ]
+}
