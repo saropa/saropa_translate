@@ -1,0 +1,18 @@
+{
+  "schema": "project-config.v1",
+  "name": "sample_ext",
+  "locales": ["de", "pt-BR", "zh-Hans"],
+  "resources": [
+    {"name": "bundle", "adapter": "vscode_l10n_bundle", "source": "l10n/bundle.l10n.json",
+     "pattern": "l10n/bundle.l10n.{file_tag}.json", "file_tags": {"pt-BR": "pt-br", "zh-Hans": "zh-cn"}},
+    {"name": "manifest", "adapter": "vscode_nls", "source": "package.nls.json",
+     "pattern": "package.nls.{file_tag}.json", "locales": ["de"], "profile": "nls"}
+  ],
+  "parity_exceptions": [
+    {"key": "cmd.*", "resource": "bundle", "locales": ["de"], "approved_on": "2026-10-15", "reason": "menu accelerators"}
+  ],
+  "identical_allowed": [{"key": "ext.name"}],
+  "dnt_terms": ["Saropa", "VS Code"],
+  "register": "informal",
+  "corruption": {"actions": {"hard": ["invalidate", "report"]}}
+}

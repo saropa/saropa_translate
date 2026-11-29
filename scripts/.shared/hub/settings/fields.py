@@ -1,0 +1,239 @@
+"""Fields of the C15 settings view: defaults and validation (WS07 task 9).
+
+Each settings section has a default and a validator that returns a list of
+problems (empty when valid). A change request is applied to a copy of its
+section and the whole section is validated afterwards, so a change at a
+nested path (``shared.schedule.overnight.start``) is checked in context.
+
+Shared sections (``shared.<name>``): ``languages`` (WS21: the language list,
+default ``["fr"]``), ``model_selection`` (written through ``hub.models``),
+``glossary``, ``do_not_translate``, ``schedule`` and ``limits`` (read by
+WS11), ``storage``. ``ui_locale`` sits at the top of the view (WS21
+``settings.ui_locale``): null means "OS locale if a catalog exists, else
+English", resolved by ``hub.l10n``.
+
+Project sections (``settings.<name>`` under one project): ``locales``,
+``glossary``, ``do_not_translate``, ``parity_exceptions`` and
+``allow_cloud_engines`` (WS20 opt-in, default false).
+"""
+from __future__ import annotations
+
+import copy
+import re
+from collections.abc import Callable
+
+from hub.keystore import optin as _cloud
+from hub.project_config import schema as _config_schema
+
+LOCALE_TAG = _config_schema.LOCALE_TAG
+# Weekday names as plan 9.3 writes them.
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_CLOCK = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
+Validator = Callable[[object, str], list[str]]
+
+
+def _locale_list(value: object, where: str) -> list[str]:
+    """Distinct target locale tags (English excluded: it is the source)."""
+    if not isinstance(value, list):
+        return [f"{where}: must be a list of locale tags"]
+    problems: list[str] = []
+    seen: set[str] = set()
+    for i, tag in enumerate(value):
+        if not isinstance(tag, str) or not LOCALE_TAG.match(tag):
+            problems.append(f"{where}[{i}]: {tag!r} is not a locale tag such as 'de' or 'pt-BR'")
+        elif tag.lower() in seen:
+            problems.append(f"{where}[{i}]: {tag!r} is listed twice")
+        elif tag.lower() == "en":
+            # English is the source and always available, never a target.
+            problems.append(f"{where}[{i}]: 'en' is the source language, not a target")
+        else:
+            seen.add(tag.lower())
+    return problems
+
+
+def _ui_locale(value: object, where: str) -> list[str]:
+    """Null (follow the OS) or one locale tag."""
+    # Null is the documented default: OS locale, then English.
+    if value is None:
+        return []
+    if not isinstance(value, str) or not LOCALE_TAG.match(value):
+        return [f"{where}: must be null or a locale tag such as 'fr'"]
+    return []
+
+
+def _text_list(value: object, where: str) -> list[str]:
+    """Distinct non-empty strings (do-not-translate terms)."""
+    if not isinstance(value, list):
+        return [f"{where}: must be a list of terms"]
+    problems: list[str] = []
+    seen: set[str] = set()
+    for i, term in enumerate(value):
+        if not isinstance(term, str) or not term.strip():
+            problems.append(f"{where}[{i}]: must be non-empty text")
+        elif term in seen:
+            problems.append(f"{where}[{i}]: {term!r} is listed twice")
+        else:
+            seen.add(term)
+    return problems
+
+
+def _glossary(value: object, where: str) -> list[str]:
+    """Entries ``{"term", "translations": {locale: text}, "note"}``; ``term`` required."""
+    if not isinstance(value, list):
+        return [f"{where}: must be a list of entries"]
+    problems: list[str] = []
+    for i, item in enumerate(value):
+        at = f"{where}[{i}]"
+        if not isinstance(item, dict):
+            problems.append(f"{at}: must be an object")
+            continue
+        for key in item:
+            # Typos would drop a translation silently.
+            if key not in ("term", "translations", "note"):
+                problems.append(f"{at}.{key}: unknown key")
+        term = item.get("term")
+        if not isinstance(term, str) or not term.strip():
+            problems.append(f"{at}.term: must be non-empty text")
+        translations = item.get("translations", {})
+        if not isinstance(translations, dict):
+            problems.append(f"{at}.translations: must map locale tags to text")
+        else:
+            for tag, text in translations.items():
+                if not LOCALE_TAG.match(tag) or not isinstance(text, str) or not text.strip():
+                    problems.append(f"{at}.translations.{tag}: needs a locale tag and non-empty text")
+        if "note" in item and not isinstance(item["note"], str):
+            problems.append(f"{at}.note: must be text")
+    return problems
+
+
+def _schedule(value: object, where: str) -> list[str]:
+    """``{"overnight": {"start", "stop_by", "days"}, "max_gpu_hours_per_night"}`` (plan 9.3)."""
+    if not isinstance(value, dict):
+        return [f"{where}: must be an object"]
+    problems: list[str] = []
+    for key in value:
+        if key not in ("overnight", "max_gpu_hours_per_night"):
+            problems.append(f"{where}.{key}: unknown key")
+    window = value.get("overnight")
+    if window is not None:
+        if not isinstance(window, dict):
+            problems.append(f"{where}.overnight: must be an object")
+        else:
+            for key in window:
+                if key not in ("start", "stop_by", "days"):
+                    problems.append(f"{where}.overnight.{key}: unknown key")
+            for key in ("start", "stop_by"):
+                # Missing ends are allowed while a window is being built up field by field.
+                if key in window and (not isinstance(window[key], str) or not _CLOCK.match(window[key])):
+                    problems.append(f"{where}.overnight.{key}: must be a time written HH:MM")
+            days = window.get("days")
+            if days is not None and (not isinstance(days, list) or not days
+                                     or any(d not in DAYS for d in days) or len(set(days)) != len(days)):
+                problems.append(f"{where}.overnight.days: must be distinct days from {', '.join(DAYS)}")
+    hours = value.get("max_gpu_hours_per_night")
+    if hours is not None and (isinstance(hours, bool) or not isinstance(hours, (int, float))
+                              or not 0 < hours <= 24):
+        problems.append(f"{where}.max_gpu_hours_per_night: must be a number above 0 and at most 24")
+    return problems
+
+
+# Limits of plan 6.9: name -> (number type, description for the error).
+_LIMITS = {"max_strings": int, "max_hours": float, "max_validation_failures": int}
+
+
+def _limits(value: object, where: str) -> list[str]:
+    """Job limits (plan 6.9); each is null (no limit) or a positive number."""
+    if not isinstance(value, dict):
+        return [f"{where}: must be an object"]
+    problems: list[str] = []
+    for key, number in value.items():
+        kind = _LIMITS.get(key)
+        if kind is None:
+            problems.append(f"{where}.{key}: unknown limit; known: {', '.join(_LIMITS)}")
+            continue
+        # Null clears a limit.
+        if number is None:
+            continue
+        ok_type = isinstance(number, int) if kind is int else isinstance(number, (int, float))
+        if isinstance(number, bool) or not ok_type or number <= 0:
+            problems.append(f"{where}.{key}: must be a positive {'whole number' if kind is int else 'number'}")
+    return problems
+
+
+# Storage roles of plan 11.2: engine model files, cache, translation memory.
+_STORAGE = ("models", "cache", "tm")
+
+
+def _storage(value: object, where: str) -> list[str]:
+    """Folders per role; each is null (default) or a non-empty path on this machine."""
+    if not isinstance(value, dict):
+        return [f"{where}: must be an object"]
+    problems: list[str] = []
+    for key, folder in value.items():
+        if key not in _STORAGE:
+            problems.append(f"{where}.{key}: unknown storage role; known: {', '.join(_STORAGE)}")
+        elif folder is not None and (not isinstance(folder, str) or not folder.strip()):
+            problems.append(f"{where}.{key}: must be a folder path or null")
+    return problems
+
+
+def _model_selection(value: object, where: str) -> list[str]:
+    """Shape only; the model id and version are checked against the registry in ``models_bridge``."""
+    if not isinstance(value, dict):
+        return [f"{where}: must be an object with model and version"]
+    problems: list[str] = []
+    for key in value:
+        if key not in ("model", "version", "use", "territory"):
+            problems.append(f"{where}.{key}: unknown key")
+    for key in ("model", "version"):
+        if not isinstance(value.get(key), str) or not value[key].strip():
+            problems.append(f"{where}.{key}: required text")
+    return problems
+
+
+def _parity_exceptions(value: object, where: str, resources: set[str] | None = None) -> list[str]:
+    """Same rules as the project config (approval date required)."""
+    problems: list[str] = []
+    found = _config_schema._parity(value, resources or set(), problems)
+    del found  # only the problems matter here
+    # The config validator labels problems with its own key name; relabel to the settings path.
+    return [p.replace("parity_exceptions", where, 1) for p in problems]
+
+
+def _flag(value: object, where: str) -> list[str]:
+    """A real boolean; the strings "true" and "false" are refused (WS20 opt-in reads ``is True``)."""
+    if not isinstance(value, bool):
+        return [f"{where}: must be true or false"]
+    return []
+
+
+# Shared sections: name -> (default, validator). The one place they are listed.
+SHARED: dict[str, tuple[object, Validator]] = {
+    "languages": (["fr"], _locale_list),
+    "model_selection": ({}, _model_selection),
+    "glossary": ([], _glossary),
+    "do_not_translate": ([], _text_list),
+    "schedule": ({}, _schedule),
+    "limits": ({}, _limits),
+    "storage": ({}, _storage),
+}
+# Top-level fields of the shared settings file outside ``shared``.
+TOP: dict[str, tuple[object, Validator]] = {"ui_locale": (None, _ui_locale)}
+# Project sections. parity_exceptions needs the project's resource names, so
+# store.py calls _parity_exceptions with them.
+PROJECT: dict[str, tuple[object, Validator]] = {
+    "locales": ([], _locale_list),
+    "glossary": ([], _glossary),
+    "do_not_translate": ([], _text_list),
+    "parity_exceptions": ([], _parity_exceptions),
+    # WS20 task 7 (owner guidance R32): cloud-API engines may send this
+    # project's strings only when this is true; default off. The screen
+    # shows hub.keystore.disclosure() before it can be switched on.
+    _cloud.SETTING: (_cloud.DEFAULT, _flag),
+}
+
+
+def default(table: dict, name: str) -> object:
+    """A fresh copy of a section's default, so callers can never mutate the table."""
+    return copy.deepcopy(table[name][0])

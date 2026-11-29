@@ -1,6 +1,6 @@
 # WS07: CLI, project config and read-only audit
 
-Status: not started. Wave 3 (skeleton may start in wave 2). Mode: CLOUD; LOCAL for the reproduction
+Status: tasks 1 (interim), 2-6 and 9 built in the cloud; 7 LOCAL and 8 (waits on WS09) open. Wave 3 (skeleton may start in wave 2). Mode: CLOUD; LOCAL for the reproduction
 of the plan 3.1 counts. Branch: `ws07-cli-audit`. Plan phases 1-3. Hub plan sections: 3.1 (counts to
 reproduce), 6.8 (CLI command list), 8.1 (on-demand scan), 8.4 (findings list), 11 (per-project
 `.saropa-translate/` folder), 9.3 (registry, read only here).
@@ -84,6 +84,62 @@ LOCAL-VERIFY path handling.
 
 (Contributor appends here.)
 
+1. **Task 1, YAML reader (owner decision).** PyYAML is a new dependency (contributor rule 3.6).
+   Asked here; until answered, `config.yaml` and `registry.yaml` are read as JSON (JSON is valid
+   YAML 1.2, so files written now keep working). YAML syntax gives an error naming this decision.
+   Owner: approve PyYAML, or keep JSON content in `.yaml` files.
+2. **Branch.** The cloud session could push only to its assigned branch (`claude/project-thread-r0csx0`,
+   not `ws07-cli-audit`).
+3. **Config schema `project-config.v1`** (proposal, `hub/project_config/schema.py`): `schema`, `name`,
+   `locales`, `resources[]` (`name`, `adapter`, optional `locales` that narrow the project list,
+   optional `profile`; all other keys go to the WS05 adapter), `parity_exceptions[]` (`key` glob,
+   required `approved_on` YYYY-MM-DD, optional `resource`, `locales`, `reason`), `identical_allowed[]`
+   (added: key globs whose value may equal English; the plan's C5 counts `identical_allowed` but named
+   no config field for it), `dnt_terms`, `register`. Unknown top-level keys are refused; the plan's
+   later-phase keys (`corruption`, `engines`, `placeholder_modes`, `plural_rules`, `stability`,
+   `coverage`, `glossary`, `context`) are accepted unchecked. Owner: confirm, or rename fields now
+   before projects write configs.
+4. **Registry `registry.v1`** (read only here): `projects` keyed by name with `path`, `active`
+   (default true), `migration_approved` (default false), `locales`. `migration_approved` is how this
+   code reads the D30 approval; how the owner records it is still open.
+5. **C15 choices (WS13 open items 2 and 6, proposed answers).** Per-project settings are read from the
+   project's own config and overlaid by a hub-side file `settings/projects/<name>.json`; writes go to
+   that hub file only (never into the project), and only when `migration_approved`. Settings history is
+   `settings/history.jsonl` under the hub root until the translation memory exists. The "who" of a
+   record is a role (`cli`, `extension`, `dashboard`), not a user name. Shared settings may be changed
+   by any caller of the library (WS13 open item 5 is not enforced here).
+6. **C15 additions.** `ui_locale` at the top of the view (WS21 `settings.ui_locale`, null means the OS
+   locale); `source.keys` says whether the key store was readable; project `allow_cloud_engines`
+   (WS20 task 7, default false, must be a real boolean). Change-request paths mirror the view:
+   `shared.<section>[.field]`, `ui_locale`, or `settings.<section>[.field]` with scope
+   `project:<name>`; `null` resets a field; lists are replaced whole. Results: `applied`, `unchanged`,
+   `invalid`, `refused` (keys), `change_set` (with the D35 payload).
+7. **Shared setting shapes** (proposal): `schedule` `{overnight: {start, stop_by, days}, max_gpu_hours_per_night}`
+   (plan 9.3); `limits` `{max_strings, max_hours, max_validation_failures}` (plan 6.9 names the limits,
+   not their keys); `storage` `{models, cache, tm}` folders; `glossary` entries
+   `{term, translations: {locale: text}, note}`. WS11 and WS18 should confirm before reading them.
+8. **Keys.** The key file is `<hub root>/keys.dpapi` (WS20 file name, same root as the other settings,
+   so `--settings-dir` redirects it). The engines listed are the WS17 registry entries with
+   `needs_key`; the registry has none yet, so the view lists no keys. LOCAL-VERIFY: reading the key
+   status with DPAPI on Windows.
+9. **Audit counting rules.** A configured locale file that is missing counts all its keys as missing
+   and adds a config finding `audit.locale_file_missing` (high). Keys that exist only in a locale file
+   are not counted (WS05 open item 4: `read` does not expose them; a `locale_keys` call is needed).
+   `hub_version` is `0.0.0-dev` until the owner says where the hub version lives.
+10. **doctor exit code.** `doctor` exits 1 on any finding, including `low`, so a publish script can
+    stop on it. Owner: say if only `high` and `critical` should fail.
+11. **Extra commands.** `settings show|set|history` was added to `hub/cli/` (WS07 owns the package)
+    so the C15 library is usable before the screens exist. Settings tests are in
+    `tests/test_cli_settings.py` to stay inside the owned `test_cli_*` names.
+12. **Task 8** needs WS09 (quality-level store and write path), not merged on 2026-11-29.
+
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 2, 3, 4, 5, 6 and 9 done; task 1 asked (open item 1,
+  JSON interim); task 8 not started (needs WS09); task 7 LOCAL. Evidence:
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models` exit 0: tooling 23,
+  bench 37, hub 555 (85 new in `test_cli_*.py` and `test_audit_*.py`; 1 skipped Windows-only storage
+  test), models 24; `python3 -B scripts/check.py` passed. Unverified: Windows paths in the registry,
+  `os.replace` over an open settings file, DPAPI key status (LOCAL-VERIFY).

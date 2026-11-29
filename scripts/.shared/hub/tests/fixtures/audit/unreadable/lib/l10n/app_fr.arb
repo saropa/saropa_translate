@@ -1,0 +1,9 @@
+{
+  "@@locale": "fr",
+  "greeting": "Bonjour {name}",
+  "items": "{count, plural, one{# élément} other{# éléments}}",
+  "title": "Paramètres ⁇",
+  "brand": "Saropa",
+  "save": "Enregistrer",
+  "legal_notice": "Lisez les conditions de {product}"
+}
