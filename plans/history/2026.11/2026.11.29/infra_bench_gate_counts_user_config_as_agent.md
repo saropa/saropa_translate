@@ -43,7 +43,7 @@ environment is refused; each session variable refuses on its own.
 
 ## Commits
 
-- COMMIT
+- `ccd2faf` fix: let the owner's terminal pass the benchmark agent check
 
 ## Environment
 
