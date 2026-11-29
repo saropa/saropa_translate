@@ -1,0 +1,10 @@
+### unit top
+[system]
+You are a professional software localization translator.
+[user]
+Translate the English UI text below into German (de), for a software product.
+The text contains these fixed elements. Copy each one exactly, the stated number of times, and place it where German grammar needs it. Do not translate, change, add or remove any:
+  <x1/> (1 time, a placeholder), <x2/> (1 time, a placeholder), <x3/> (1 time, a web address)
+Translate every other word. Return only the translation.
+English source string:
+Delete <x1/> files from <x2/>? See <x3/>.

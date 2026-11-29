@@ -1,0 +1,311 @@
+"""Ollama client and backend for the hub (WS10 task 5; hub plan 5.6, 6.7, ruling D9).
+
+Rules, each with a test on a mocked transport (no socket opens; ``_hub_env``
+blocks them):
+
+* **127.0.0.1 only.** The host is a constant, never a parameter or an
+  environment value, and urllib's proxy lookup is switched off, so the hub
+  never talks to another machine (D9; the benchmark's hazard H4).
+* **num_ctx on every request.** A chat or load body without
+  ``options.num_ctx`` is refused before it is sent (plan 5.6: the server
+  default may be a 256K window).
+* **keep_alive on every request**, and an explicit unload (``keep_alive`` 0)
+  when the run ends (plan 5.6: the hub sends it per request and unloads).
+* **Full GPU residency.** After a load, ``/api/ps`` must show
+  ``size_vram == size``; otherwise the model is unloaded and the load is
+  refused (plan 5.6 "Offload", 6.7 "Partial residency").
+* **Out-of-memory recovery** (plan 6.7): a failed load is retried once with
+  ``num_ctx`` halved; a second failure stops the run for that model. Stepping
+  down to a smaller model is not built yet (WS10 open items); it must never
+  pick a model the project did not allow.
+* **Free VRAM measured again before every load** through the WS18 live
+  readers (``hub.pc_profile.live``); an unknown reading refuses the load.
+* **Go-ahead.** The client refuses to exist without a ``GoAhead``
+  (``hub.engines.gate``) and checks it again before every request, so an
+  agent session or a run without the owner's go-ahead never reaches Ollama.
+* It never starts ``ollama serve``. ``pull`` exists only for the WS22 setup
+  fix the owner clicked (ruling R30); a translation run never pulls.
+
+A connection failure or timeout is ``Transient`` for the ladder (not an
+attempt, plan 3.9); an HTTP 4xx (unknown model, bad option) is an error
+that stops the run.
+"""
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+from .base import ModelCall, ModelReply, Transient
+from .gate import GoAhead
+
+HOST = "127.0.0.1"
+DEFAULT_PORT = 11434
+DEFAULT_TIMEOUT = 300.0
+# A pull downloads gigabytes; it gets its own, longer timeout.
+PULL_TIMEOUT = 3600.0
+UNLOAD_KEEP_ALIVE = 0
+GIB = 1024 ** 3
+# Plan 5.2: keep at least this much VRAM spare beyond the model's size.
+VRAM_HEADROOM = GIB // 2
+
+# transport(method, url, body bytes or None, timeout) -> (HTTP status, response bytes)
+Transport = Callable[[str, str, "bytes | None", float], "tuple[int, bytes]"]
+
+
+class OllamaUnavailable(RuntimeError):
+    """Ollama did not answer (refused connection or timeout); the hub never starts it."""
+
+    def __init__(self, message: str, *, timeout: bool = False) -> None:
+        """Keep whether it was a timeout, for the transient reason."""
+        super().__init__(message)
+        self.timeout = timeout
+
+
+class OllamaError(RuntimeError):
+    """Ollama answered with an HTTP error."""
+
+    def __init__(self, status: int, message: str) -> None:
+        """Keep the status so 4xx (stop) and 5xx (transient) can be told apart."""
+        super().__init__(message)
+        self.status = status
+
+
+class LoadRefused(RuntimeError):
+    """A model load was refused before or after it happened (VRAM, residency, out of memory)."""
+
+
+def urllib_transport(method: str, url: str, body: bytes | None, timeout: float) -> tuple[int, bytes]:
+    """The real transport: urllib with proxies off. Only reached on the owner's PC."""
+    # An empty ProxyHandler stops urllib from routing 127.0.0.1 through a system proxy.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    req = urllib.request.Request(url, data=body, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+    except TimeoutError as exc:
+        raise OllamaUnavailable(f"Ollama timed out after {timeout} s ({exc})", timeout=True) from exc
+    except (urllib.error.URLError, ConnectionError, OSError) as exc:
+        # URLError wraps a socket timeout as its reason on some Python versions.
+        is_timeout = isinstance(getattr(exc, "reason", None), TimeoutError)
+        raise OllamaUnavailable(f"Ollama did not answer at {HOST} ({exc}); start Ollama yourself, the hub "
+                                "never starts or pulls anything", timeout=is_timeout) from exc
+
+
+def _require_options(body: Mapping) -> None:
+    """Refuse a body without num_ctx or keep_alive (plan 5.6)."""
+    options = body.get("options")
+    num_ctx = options.get("num_ctx") if isinstance(options, Mapping) else None
+    if not isinstance(num_ctx, int) or isinstance(num_ctx, bool) or num_ctx <= 0:
+        raise ValueError("every Ollama request sets options.num_ctx (plan 5.6)")
+    if "keep_alive" not in body:
+        raise ValueError("every Ollama request sets keep_alive (plan 5.6)")
+
+
+class OllamaClient:
+    """Blocking JSON calls to the local Ollama API, behind the go-ahead."""
+
+    def __init__(self, go_ahead: GoAhead, *, port: int = DEFAULT_PORT, timeout: float = DEFAULT_TIMEOUT,
+                 transport: Transport = urllib_transport) -> None:
+        """Check the go-ahead now; nothing is sent until a method is called."""
+        if not isinstance(go_ahead, GoAhead):
+            raise TypeError("OllamaClient needs a hub.engines.gate.GoAhead")
+        go_ahead.check()
+        self.go_ahead = go_ahead
+        # Fixed host; only the port is configurable (a local server on another port).
+        self.base = f"http://{HOST}:{int(port)}"
+        self.timeout = float(timeout)
+        self._transport = transport
+
+    def _call(self, method: str, path: str, body: Mapping | None = None, timeout: float | None = None) -> dict:
+        """One request: go-ahead again, then the transport; HTTP errors become OllamaError."""
+        # Rechecked per request: an agent variable that appears mid-run stops the next call.
+        self.go_ahead.check()
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+        status, raw = self._transport(method, self.base + path, data, timeout or self.timeout)
+        text = raw.decode("utf-8", "replace") if raw else ""
+        if status >= 400:
+            raise OllamaError(status, f"{method} {path}: HTTP {status}: {text[:500]}")
+        try:
+            return json.loads(text or "{}")
+        except ValueError as exc:
+            raise OllamaError(status, f"{method} {path}: answer is not JSON") from exc
+
+    def version(self) -> dict:
+        """GET /api/version (recorded with a run)."""
+        return self._call("GET", "/api/version")
+
+    def is_up(self) -> bool:
+        """True when the server answers /api/version; False when it does not (never raises for that).
+
+        Still behind the go-ahead: the hub sends nothing to Ollama without one.
+        """
+        try:
+            self.version()
+        except OllamaUnavailable:
+            return False
+        return True
+
+    def pull(self, tag: str) -> None:
+        """Download *tag* (POST /api/pull, no streaming); raises OllamaError or OllamaUnavailable on failure.
+
+        Only for a consented setup fix (WS22, owner ruling R30): the owner's
+        click is the go-ahead, passed in as ``GoAhead.owner_action``. A run
+        never pulls (``OllamaBackend.prepare`` refuses an unpulled model).
+        """
+        if not isinstance(tag, str) or not tag.strip():
+            raise ValueError("pull needs a model tag")
+        answer = self._call("POST", "/api/pull", {"model": tag, "stream": False}, PULL_TIMEOUT)
+        # Ollama answers {"status": "success"}; anything else is a failed pull.
+        if answer.get("status") != "success":
+            raise OllamaError(200, f"pull {tag}: {answer.get('status') or answer.get('error') or 'no status'}")
+
+    def models(self) -> list[dict]:
+        """Pulled models with name, size and digest (GET /api/tags)."""
+        return list(self._call("GET", "/api/tags").get("models") or [])
+
+    def ps(self) -> list[dict]:
+        """Loaded models with size and size_vram (GET /api/ps)."""
+        return list(self._call("GET", "/api/ps").get("models") or [])
+
+    def load(self, model: str, num_ctx: int, keep_alive: str) -> dict:
+        """Load *model* with an empty prompt at *num_ctx* (the documented Ollama load)."""
+        body = {"model": model, "prompt": "", "stream": False, "keep_alive": keep_alive,
+                "options": {"num_ctx": num_ctx}}
+        _require_options(body)
+        return self._call("POST", "/api/generate", body)
+
+    def chat(self, body: Mapping) -> dict:
+        """POST /api/chat; the body must set num_ctx and keep_alive."""
+        _require_options(body)
+        return self._call("POST", "/api/chat", body)
+
+    def unload(self, model: str) -> dict:
+        """Unload now with keep_alive 0 (plan 5.6: explicit unload)."""
+        return self._call("POST", "/api/generate", {"model": model, "keep_alive": UNLOAD_KEEP_ALIVE,
+                                                   "stream": False})
+
+    def resident(self, model: str) -> bool:
+        """True when /api/ps lists *model* with ``size_vram == size`` (fully on the GPU)."""
+        for entry in self.ps():
+            # Ollama lists the tag under "name" and "model"; either may match.
+            if model in (entry.get("name"), entry.get("model")):
+                size, vram = entry.get("size"), entry.get("size_vram")
+                return isinstance(size, int) and size > 0 and size == vram
+        return False
+
+
+@dataclass
+class OllamaBackend:
+    """The ``Backend`` over ``OllamaClient``: prepare (load and check), complete, finish (unload).
+
+    Fields:
+        client: the client (already past the go-ahead).
+        resources: WS18 live readers; None skips the free-VRAM check (tests
+            of other parts only; the CLI and daemon always pass one).
+        think_off: send ``"think": false`` (Qwen3.5 hybrid thinkers; the
+            benchmark ran with it).
+        offload_ok: models allowed to run partly on the CPU (plan 6.7), from settings.
+    """
+
+    client: OllamaClient
+    resources: object | None = None
+    think_off: bool = True
+    offload_ok: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """No model loaded yet; digests are read once per model."""
+        self.loaded: str | None = None
+        self._digests: dict[str, str | None] = {}
+
+    def model_digest(self, model: str) -> str | None:
+        """The model's digest from /api/tags, cached for the run."""
+        if model not in self._digests:
+            self._digests[model] = next((m.get("digest") for m in self.client.models()
+                                         if model in (m.get("name"), m.get("model"))), None)
+        return self._digests[model]
+
+    def _size(self, model: str) -> int | None:
+        """The model's file size from /api/tags (a lower bound of its VRAM need)."""
+        return next((m.get("size") for m in self.client.models() if model in (m.get("name"), m.get("model"))), None)
+
+    def prepare(self, model: str, num_ctx: int, keep_alive: str) -> int:
+        """Load *model* and check it is fully resident; returns the ``num_ctx`` that loaded.
+
+        Raises ``LoadRefused`` for a model that is not pulled, too little or
+        unknown free VRAM, a second load failure, or partial residency.
+        """
+        size = self._size(model)
+        # The hub never pulls: an unpulled model stops here.
+        if size is None:
+            raise LoadRefused(f"{model} is not pulled; the hub never pulls (run the pull yourself)")
+        if self.resources is not None:
+            self._check_vram(model, size)
+        try:
+            self.client.load(model, num_ctx, keep_alive)
+        except OllamaError as first:
+            # Plan 6.7: one retry with num_ctx halved, then stop for this model.
+            num_ctx = max(512, num_ctx // 2)
+            try:
+                self.client.load(model, num_ctx, keep_alive)
+            except OllamaError as second:
+                raise LoadRefused(f"{model} did not load ({first}); retry at num_ctx {num_ctx}: {second}") from second
+        self.loaded = model
+        if model not in self.offload_ok and not self.client.resident(model):
+            # Plan 5.6: size_vram must equal size, or the model spills to the CPU.
+            self.finish()
+            raise LoadRefused(f"{model} is not fully on the GPU (size_vram < size); unloaded")
+        return num_ctx
+
+    def _check_vram(self, model: str, size: int) -> None:
+        """Measure free VRAM now (WS18 live reader); refuse when unknown or too small."""
+        from hub.pc_profile.live import (
+            has_room,  # noqa: PLC0415 - WS18 reader, loaded on use
+        )
+        readings = self.resources.free_vram()
+        # Fail closed: no readable GPU is not "enough" memory (plan 6.4, 6.7).
+        if not any(has_room(r, size, VRAM_HEADROOM) for r in readings):
+            seen = ", ".join(f"{r.target}: {r.free}" for r in readings) or "no GPU reading"
+            raise LoadRefused(f"{model} needs {size} bytes plus {VRAM_HEADROOM} spare; free VRAM: {seen}")
+
+    def complete(self, call: ModelCall) -> ModelReply:
+        """One chat request; connection failures and timeouts are ``Transient``."""
+        body: dict = {"model": call.model, "messages": list(call.messages), "stream": False,
+                      "keep_alive": call.keep_alive, "options": dict(call.options)}
+        if self.think_off:
+            body["think"] = False
+        if call.structured:
+            from hub.prompts.builder import (
+                STRUCTURED_SCHEMA,  # noqa: PLC0415 - one schema definition
+            )
+            body["format"] = STRUCTURED_SCHEMA
+        try:
+            resp = self.client.chat(body)
+        except OllamaUnavailable as exc:
+            raise Transient("timeout" if exc.timeout else "server_down") from exc
+        except OllamaError as exc:
+            # A server error mid-run (often memory) is transient; a 4xx is a real error.
+            if exc.status >= 500:
+                raise Transient("server_error") from exc
+            raise
+        message = resp.get("message") or {}
+        timings = {
+            "prompt_tokens": int(resp.get("prompt_eval_count") or 0),
+            "output_tokens": int(resp.get("eval_count") or 0),
+            "model_ms": int((resp.get("total_duration") or 0) // 1_000_000),
+        }
+        return ModelReply(str(message.get("content") or ""), resp.get("done_reason"), timings)
+
+    def finish(self) -> None:
+        """Unload the loaded model (plan 5.6: explicit unload at run end)."""
+        if self.loaded is not None:
+            model, self.loaded = self.loaded, None
+            try:
+                self.client.unload(model)
+            except (OllamaUnavailable, OllamaError):
+                # The server is gone or refused: nothing is loaded to free.
+                pass

@@ -1,0 +1,10 @@
+### unit top
+[system]
+You are a professional software localization translator.
+[user]
+Translate the English UI text below into German (de), for a software product.
+The text contains these fixed elements. Copy each one exactly, the stated number of times, and place it where German grammar needs it. Do not translate, change, add or remove any:
+  ZZ0ZZ (1 time, a bold marker), ZZ1ZZ (1 time, a bold marker), ZZ2ZZ (1 time, a link marker), ZZ3ZZ (1 time, a link target), ZZ4ZZ (1 time, an HTML tag), ZZ5ZZ (1 time, an HTML tag), ZZ6ZZ (1 time, an icon code)
+Translate every other word. Return only the translation.
+English source string:
+Click ZZ0ZZRunZZ1ZZ to open ZZ2ZZthe overviewZZ3ZZ or ZZ4ZZstopZZ5ZZ ZZ6ZZ

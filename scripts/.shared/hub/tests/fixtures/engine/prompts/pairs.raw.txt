@@ -1,0 +1,10 @@
+### unit top
+[system]
+You are a professional software localization translator.
+[user]
+Translate the English UI text below into German (de), for a software product.
+The text contains these fixed elements. Copy each one exactly, the stated number of times, and place it where German grammar needs it. Do not translate, change, add or remove any:
+  ** (2 times, a bold marker), [ (1 time, a link marker), ](https://example.com) (1 time, a link target), <b> (1 time, an HTML tag), </b> (1 time, an HTML tag), $(gear) (1 time, an icon code)
+Translate every other word. Return only the translation.
+English source string:
+Click **Run** to open [the overview](https://example.com) or <b>stop</b> $(gear)

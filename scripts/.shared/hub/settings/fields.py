@@ -215,6 +215,13 @@ def _daemon(value: object, where: str) -> list[str]:
     return daemon_settings.check(value, where)
 
 
+def _engine(value: object, where: str) -> list[str]:
+    """The engine settings (WS10): model (D7), placeholder modes (D8), Ollama options."""
+    # Imported here: hub.settings must not load the engine package unless this section is checked.
+    from hub.engines import settings as engine_settings  # noqa: PLC0415
+    return engine_settings.check(value, where)
+
+
 # Shared sections: name -> (default, validator). The one place they are listed.
 SHARED: dict[str, tuple[object, Validator]] = {
     "languages": (["fr"], _locale_list),
@@ -226,6 +233,8 @@ SHARED: dict[str, tuple[object, Validator]] = {
     "storage": ({}, _storage),
     # WS11 task 7: daily cap, keep-awake, auto-pause thresholds, job alerts, logs.
     "daemon": ({}, _daemon),
+    # WS10: model (D7) and placeholder modes (D8) as settings, so E1b sets them without a code change.
+    "engine": ({}, _engine),
 }
 # Top-level fields of the shared settings file outside ``shared``.
 TOP: dict[str, tuple[object, Validator]] = {"ui_locale": (None, _ui_locale)}

@@ -1,0 +1,11 @@
+### unit top
+[system]
+You are a professional software localization translator.
+[user]
+Translate the English UI text below into German (de), for a software product.
+The text contains these fixed elements. Copy each one exactly, the stated number of times, and place it where German grammar needs it. Do not translate, change, add or remove any:
+  <g1>...</g1> (1 time, a pair of markers around words), <g2>...</g2> (1 time, a pair of markers around words), <g3>...</g3> (1 time, a pair of markers around words), <x4/> (1 time, an icon code)
+Each <gN>...</gN> pair wraps words: translate the words between them and keep both markers.
+Translate every other word. Return only the translation.
+English source string:
+Click <g1>Run</g1> to open <g2>the overview</g2> or <g3>stop</g3> <x4/>

@@ -117,7 +117,7 @@ COMMANDS: tuple[Command, ...] = (
     # WS11: the background daemon and its live dashboard (loopback only, D27).
     Command("daemon", "file", "cmd_daemon.py",
             "Background daemon: serve (live dashboard on 127.0.0.1), open, status",
-            "none; runs no model (jobs wait for the WS10 engine)"),
+            "jobs run only from an owner record (D1); refuses in an agent session"),
     Command("pc_profile", "file", "cmd_pc_profile.py",
             "Read-only PC setup check: hardware, Ollama, model stores, gaps; --write saves profile.json",
             "none; never runs or contacts Ollama"),
@@ -173,6 +173,13 @@ COMMANDS: tuple[Command, ...] = (
     Command("variants", "hub", "variants",
             "Make the English variant locales from US English by spelling rules; --dry-run reports only",
             "writes variant values through commit_value, with a backup; no model"),
+    # WS10: translate through the model (the plan's "run"). Named
+    # "translate" because "run" is the disabled legacy port above. --dry-run
+    # prints the estimate and every request and contacts nothing; a real run
+    # needs the owner's go-ahead.
+    Command("translate", "hub", "translate",
+            "Translate a project's strings: estimate first, then the model; --dry-run contacts nothing",
+            "real run: owner go-ahead, no agent env vars; writes through commit_value with a backup"),
 )
 BY_NAME = {cmd.name: cmd for cmd in COMMANDS}
 
