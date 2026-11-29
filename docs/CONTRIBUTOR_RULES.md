@@ -29,7 +29,7 @@ Where this file and `CONTRIBUTING.md` differ, this file wins for workstream bran
 2. Hub tests also import `_hub_env` (workstream WS01) right after `_isolation`: no sockets, no
    subprocesses, `scripts/.shared` on `sys.path`.
 3. Never point a test at a real `.cache/`, a real catalog, another project or a real drive.
-4. Run tests through `scripts/test.py` (suites `tooling`, `i18n`, `bench`, `hub`, `models`). Scope runs to the
+4. Run tests through `scripts/build.py test` (suites `tooling`, `i18n`, `bench`, `hub`, `models`). Scope runs to the
    suites you touched; say which suites ran and their counts in the PR.
 
 ## 3. Other projects and data
@@ -95,7 +95,7 @@ Where this file and `CONTRIBUTING.md` differ, this file wins for workstream bran
 | `CHANGELOG.md` | Workstream branches do not edit it. Each workstream writes its entries as bullets in its own fragment `changelog.d/<ws-id>.md` (created by the workstream; one file per workstream, so no two PRs touch the same file). The owner's local session folds fragments into the single `## Unreleased` section after merging and empties them. |
 | `docs/OPEN_ITEMS.md`, `docs/OWNER_REQUIREMENTS.md`, `plans/PLAN_translation_hub.md` | Read-only for workstreams. Record a new open item, decision request or plan correction in the "Open items found" section of your own workstream plan; the owner's session moves it. |
 | Your own workstream plan | Only its workstream edits it: status log, task ticks, open items found. |
-| `scripts/test.py`, `scripts/check.py`, `.gitattributes`, `.githooks/` | Owned by WS01. A one-line suite registration by another workstream is allowed when its plan says so. |
+| `scripts/.shared/commands/cmd_test.py`, `scripts/.shared/commands/cmd_check.py`, `.gitattributes`, `.githooks/` | Owned by WS01. A one-line suite registration by another workstream is allowed when its plan says so. |
 | `scripts/.shared/hub/__init__.py` | Frozen. New hub areas are subpackages with their own `__init__.py`. |
 | `bugs/` | New bug files are fine (one file per bug, unique name). Do not edit a bug file another workstream or session is working; put the fix reference in your PR and the owner's session updates the bug. |
 

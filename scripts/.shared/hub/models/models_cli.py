@@ -127,7 +127,7 @@ def cmd_table(args: argparse.Namespace) -> int:
     if selection:
         print(f"\nSelected: {selection['model']} {selection['version']} (chosen {selection['chosen_on']})")
     else:
-        print("\nSelected: none (use: models.py choose <model> --version <tag>)")
+        print("\nSelected: none (use: translate.py models choose <model> --version <tag>)")
     return 0
 
 
@@ -160,7 +160,7 @@ def cmd_learn(args: argparse.Namespace) -> int:
         model = model_registry.find_model(view, args.model)
         # Only known ids (registry or a previously learned local model).
         if model is None:
-            print(f"unknown model id {args.model!r}; see models.py table", file=sys.stderr)
+            print(f"unknown model id {args.model!r}; see translate.py models table", file=sys.stderr)
             return 2
         path = Path(args.license_file)
         text = model_local.read_license_file(path)
@@ -209,7 +209,7 @@ def cmd_fetch_license(args: argparse.Namespace) -> int:
     model = model_registry.find_model(view, args.model)
     # Refuse before any network use when the target model is unknown.
     if model is None:
-        print(f"unknown model id {args.model!r}; see models.py table", file=sys.stderr)
+        print(f"unknown model id {args.model!r}; see translate.py models table", file=sys.stderr)
         return 2
     parsed = urllib.parse.urlparse(args.url)
     # Plain http could be altered in transit; a license read must be trustworthy.
@@ -289,7 +289,7 @@ def cmd_selection(args: argparse.Namespace) -> int:
     selection = model_settings.load_selection(folder)
     # No choice yet is a normal state with a clear next step.
     if not selection:
-        print("No model selected. Use: models.py choose <model> --version <tag>")
+        print("No model selected. Use: translate.py models choose <model> --version <tag>")
         return 0
     print(json.dumps(selection, indent=2))
     return 0
@@ -306,7 +306,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="intended use the licenses are judged against (default: commercial)")
     policy.add_argument("--territory", help="region code the product ships in, for territory clauses (e.g. EU)")
 
-    parser = argparse.ArgumentParser(prog="models.py", description=__doc__.split("\n\n")[0])
+    # prog names the command as typed through the translate.py entry point
+    # (scripts/translate.py models), not the old scripts/models.py.
+    parser = argparse.ArgumentParser(prog="translate.py models", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
     table = sub.add_parser("table", parents=[shared, policy], help="ranked license table")

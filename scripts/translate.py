@@ -1,240 +1,305 @@
 #!/usr/bin/env python3
-"""Generate translated extension locale files.
+"""translate: entry point for the hub's translation tools (validators, engines, models, benchmark, keys, hub CLI).
 
-Sets up the environment and invokes generate_locales.py with the correct
-Python interpreter. Eliminates shell-specific env var syntax differences
-between PowerShell, cmd, and bash.
+Run (from the repo root):
+    py -3 scripts/translate.py                     numbered menu (interactive console only)
+    py -3 scripts/translate.py <command> [args...]  run one command
+    py -3 scripts/translate.py <command> --help     that command's own flags
+    py -3 scripts/translate.py --help               list the commands
 
-Translation engine: Qwen 3 via local Ollama (primary), Google Translate
-(per-string fallback). See ``scripts/.shared/i18n/qwen_engine.py``.
+Every command keeps its own flags, gates and exit code: the arguments after
+the command name reach it unchanged, and its exit code is this script's exit
+code. Without an interactive stdin and with no arguments, the usage text is
+printed and the script exits 2 instead of waiting for a menu choice.
 
-Requires: pip install deep-translator (Google fallback).
-          Ollama installed from https://ollama.com/download (model pull is automatic).
+The repo's own checks and tests are not here: they are ``scripts/build.py``.
 
-Ported from saropa_lints ``extension/scripts/generate_translations.py``.
-STATUS: UNADAPTED. ``main()`` exits loudly before doing anything, because
-generate_locales.py is still shaped for the saropa_lints extension and the
-auto-commit below would commit into whichever repository it ran in. When it is
-adapted, it must also require the owner's per-run go-ahead
-(``SAROPA_TRANSLATE_OWNER_GO=run-it``) and a configured, unprotected target
-(``SAROPA_TRANSLATE_TARGET``); see scripts/.shared/i18n/target_paths.py.
+Layout: ``scripts/`` holds this file, ``build.py`` and ``README.md``;
+everything else lives in ``scripts/.shared/`` (Saropa ``.shared`` convention).
+Commands with real code are files in ``scripts/.shared/commands/`` named
+``cmd_<name>.py``; the ``cmd_`` prefix keeps them from shadowing a library
+module of the same name (``verify_locales``, the stdlib ``test`` package)
+should that folder ever land on ``sys.path``. Commands that only forwarded to
+a library module are rows of the ``COMMANDS`` table below.
 
-Usage (from repo root, once adapted):
-    py -3 scripts/translate.py                    # all locales
-    py -3 scripts/translate.py --locales bn,de    # specific locales
-    py -3 scripts/translate.py --no-commit        # skip auto-commit
+This script sets no environment variable and relaxes no gate: model, network
+and translation actions still need the owner's per-run go-ahead
+(``SAROPA_TRANSLATE_OWNER_GO=run-it``, see ``scripts/.shared/i18n/target_paths.py``),
+and the translation run (``run``, the former disabled ``scripts/translate.py``)
+stays disabled.
 """
-
 from __future__ import annotations
 
-import os
-import signal
-import subprocess
+import runpy
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
-# Import the shared color helper and the path gates from the i18n package,
-# which lives in scripts/.shared/i18n in this repo (Saropa .shared convention;
-# a dot-prefixed folder is not a package, so the folder goes on sys.path).
-_I18N_DIR = Path(__file__).resolve().parent / ".shared" / "i18n"
-sys.path.insert(0, str(_I18N_DIR))
-from term_color import c  # noqa: E402
-import target_paths  # noqa: E402
+# scripts/.shared goes on sys.path because a dot-prefixed folder is not an
+# importable package name; library modules import flat from it (launch, hub).
+SCRIPTS = Path(__file__).resolve().parent
+SHARED = SCRIPTS / ".shared"
+COMMANDS_DIR = SHARED / "commands"
+MODELS_DIR = SHARED / "hub" / "models"
+# Guarded so a second import (tests load this file as a module) does not
+# stack duplicate entries in front of the path.
+if str(SHARED) not in sys.path:
+    sys.path.insert(0, str(SHARED))
+
+from entry_console import split_args, stdin_is_console  # noqa: E402
+
+# The name commands see as their program (argparse prints it in usage lines).
+ENTRY = "translate.py"
 
 
-def main() -> int:
-    # Disabled until the pipeline is adapted; see the module docstring.
-    target_paths.unadapted("scripts/translate.py", "wraps generate_locales.py, which "
-                           "is still shaped for the saropa_lints extension, and "
-                           "auto-commits into the repository it runs in.")
-    target_paths.require_owner_go("scripts/translate.py")
-    # The pipeline writes into the target project, so git runs there; the
-    # target gate refuses saropa_lints and any other protected root.
-    repo_root = target_paths.require_target("scripts/translate.py")
-    script_dir = _I18N_DIR
-    generate_script = script_dir / "generate_locales.py"
-    if not generate_script.is_file():
-        print(c("red", f"ERROR: {generate_script} not found."), file=sys.stderr)
-        return 1
+@dataclass(frozen=True)
+class Command:
+    """One subcommand: how it runs and what the menu and usage text say about it.
 
-    # Strip --no-commit before forwarding args to generate_locales.py,
-    # which doesn't understand it.
-    no_commit = "--no-commit" in sys.argv[1:]
-    forwarded_args = [a for a in sys.argv[1:] if a != "--no-commit"]
-
-    env = os.environ.copy()
-    env["PYTHONUTF8"] = "1"
-    env["SAROPA_I18N_MACHINE_TRANSLATE"] = "1"
-
-    cmd = [sys.executable, str(generate_script)] + forwarded_args
-
-    locales = _locales_from_args(forwarded_args)
-    tag = c("magenta", "generate_translations")
-    print(f"[{tag}] {c('gray', 'python=')}{sys.executable}", flush=True)
-    print(f"[{tag}] {c('gray', 'locales=')}{c('cyan', locales)}", flush=True)
-    if no_commit:
-        print(f"[{tag}] {c('yellow', '--no-commit: skipping auto-commit')}", flush=True)
-
-    # Snapshot the working tree BEFORE generation so we can auto-detect
-    # every file the pipeline touches, without a hardcoded path list.
-    pre_snapshot = _snapshot_worktree(repo_root) if not no_commit else set()
-
-    # Ignore SIGINT so the translation child can handle it cleanly, then
-    # restore the default handler before running git (so Ctrl+C can abort
-    # a stuck commit rather than being silently swallowed).
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
-    result = subprocess.run(cmd, env=env, cwd=str(script_dir))
-    signal.signal(signal.SIGINT, signal.SIG_DFL)
-
-    if result.returncode != 0:
-        return result.returncode
-
-    if no_commit:
-        return 0
-
-    # Diff the working tree to find every file the pipeline created or modified.
-    post_snapshot = _snapshot_worktree(repo_root)
-    changed = post_snapshot - pre_snapshot
-    if not changed:
-        print(f"[{tag}] {c('gray', 'no translation changes to commit')}", flush=True)
-        return 0
-
-    # Commit only the files the pipeline actually touched.
-    return _git_commit_translations(repo_root, locales, changed)
-
-
-def _snapshot_worktree(repo_root: Path) -> set[tuple[str, str]]:
-    """Capture (path, content-hash) pairs for every tracked+untracked file.
-
-    Uses `git status --porcelain=v2 -z` for null-delimited, machine-stable
-    output that handles filenames with spaces, quotes, and newlines.
-    Returns a set of (path, status-line) tuples — comparing before/after
-    sets reveals exactly which files the pipeline changed.
+    ``kind`` picks the runner: ``file`` runs ``scripts/.shared/commands/<target>``
+    as ``__main__``; ``i18n`` runs ``scripts/.shared/i18n/<target>.py`` through
+    ``launch.run_i18n``; ``models`` and ``storage`` call that library's ``main``;
+    ``hub`` runs the ``hub.cli`` subcommand named ``target`` through
+    ``hub.cli.main``.
     """
-    result = subprocess.run(
-        ["git", "status", "--porcelain=v2", "-z", "-u"],
-        cwd=str(repo_root),
-        capture_output=True,
-        text=True,
-    )
-    # Entries are null-separated. Each entry's last field is the path.
-    # Rename entries have two paths (old\0new), but the pipeline doesn't
-    # rename files so we don't need special handling.
-    entries = set()
-    if result.stdout:
-        for entry in result.stdout.rstrip("\0").split("\0"):
-            if entry:
-                entries.add(entry)
-    return entries
+
+    name: str
+    kind: str
+    target: str
+    summary: str
+    gate: str
 
 
-def _git_commit_translations(
-    repo_root: Path, locales: str, changed: set[str],
-) -> int:
-    """Stage and commit the files the translation pipeline touched.
+# Single source of truth for the command names, order, help text and gates;
+# the menu, the usage text and the dispatcher all read this table.
+COMMANDS: tuple[Command, ...] = (
+    Command("verify_locales", "i18n", "verify_locales",
+            "Catalog audit of a target (stdlib, no network)", "target"),
+    Command("check_locale_garbage", "i18n", "check_locale_garbage",
+            "Garbage-value scan of a target's catalogs", "target"),
+    Command("bad_translations", "i18n", "bad_translations",
+            "Mechanically wrong translations; --check, --purge", "target"),
+    Command("coverage_report", "i18n", "coverage_report",
+            "Per-locale coverage; --readme writes the target's README", "target"),
+    Command("semantic_check", "i18n", "semantic_check",
+            "Embedding-based meaning drift (Ollama bge-m3)", "owner go-ahead + target"),
+    Command("qwen_status", "i18n", "qwen_engine",
+            "Read-only Qwen/Ollama status and orphan report; starts and pulls nothing", "none"),
+    Command("nllb_status", "i18n", "nllb_engine",
+            "NLLB status; --setup/--probe download or load the model", "owner go-ahead for setup/probe"),
+    Command("models", "models", "models_cli",
+            "Model license table, learn, fetch-license (explicit network), choose, selection",
+            "none; runs no model"),
+    Command("profile_storage", "storage", "hub.storage",
+            "Profile candidate folders; recommend where engines and the cache go", "none; moves nothing"),
+    # The former disabled scripts/translate.py. Named "run" because the entry
+    # point itself is now translate.py; "translate.py translate" would read oddly.
+    Command("run", "file", "cmd_translate.py",
+            "Translation run (generate translated locale files)", "UNADAPTED, exits"),
+    Command("bench_run", "file", "cmd_bench_run.py",
+            "Benchmark E1; --dry-run prints every request and contacts nothing",
+            "real run: no agent env vars + --i-said-run-it + owner go-ahead"),
+    Command("bench_blind_export", "file", "cmd_bench_blind_export.py",
+            "Blind judge and native-review CSVs from a run folder", "none (offline)"),
+    Command("bench_report", "file", "cmd_bench_report.py",
+            "Report against the E1 pass criteria", "none (offline)"),
+    # The former scripts/keys.py. A "file" command so its own hand parser sees
+    # the raw arguments (argparse would echo a mistyped key) and its
+    # SystemExit(main()) keeps the exit codes 0/1/2 unchanged.
+    Command("keys", "file", "cmd_keys.py",
+            "Engine API keys: list, set ENGINE (hidden prompt), delete ENGINE",
+            "none; never prints a key"),
+    # The hub CLI (WS07), formerly the separate scripts/saropa_translate.py
+    # entry point. One row per hub.cli subcommand module; the dispatch test
+    # fails when a workstream adds a module to hub/cli/ without a row here.
+    # All are read only except settings set (hub settings files), set (one
+    # catalog value through commit_value) and keyscan remove, which writes
+    # nothing until it calls the C6 write path (WS23).
+    Command("status", "hub", "status",
+            "Hub status: registered projects and the last audit; changes nothing", "none (read only)"),
+    Command("audit", "hub", "audit",
+            "Read-only audit of a project; writes the C5 audit JSON", "none; no model, no daemon"),
+    Command("scan", "hub", "scan",
+            "On-demand scan of a project's values", "none; no model, no daemon"),
+    Command("findings", "hub", "findings",
+            "List findings from the last audit (md, csv or json)", "none (read only)"),
+    Command("doctor", "hub", "doctor",
+            "Config check of a project (WS06 rules); exits 1 on any finding", "none (read only)"),
+    Command("settings", "hub", "settings",
+            "Hub settings: show, set, history (C15)", "set writes hub settings files only"),
+    Command("keyscan", "hub", "keyscan",
+            "Two-way key scan of a project; remove unused keys after a preview", "none; remove needs a typed yes"),
+    # WS09: the gate and the manual write, both through hub.write.
+    # Named catalog_check because "check" is the build.py step (repo checks).
+    Command("catalog_check", "hub", "catalog_check",
+            "Catalog gate: hard findings not in the baseline; --staged for pre-commit", "none; no model, no daemon"),
+    Command("set", "hub", "set",
+            "Write one value by hand through commit_value; damaged values are refused",
+            "writes one catalog value, with a backup"),
+)
+BY_NAME = {cmd.name: cmd for cmd in COMMANDS}
 
-    ``changed`` contains raw porcelain v2 entries — extract the file path
-    (last whitespace-delimited field) from each.
+# Options of the hub CLI's own parser, which it accepts only before the
+# subcommand name. translate.py takes the command name first, so these are
+# moved in front of it (see hub_argv) to keep them usable.
+HUB_GLOBAL_OPTIONS = ("--settings-dir", "--ui-locale")
+
+# Exit code for a usage error (unknown command, no command without a console),
+# the same code argparse uses for bad flags.
+USAGE_ERROR = 2
+
+
+def usage() -> str:
+    """Usage text built from the COMMANDS table, so it never drifts from the dispatcher."""
+    width = max(len(cmd.name) for cmd in COMMANDS)
+    lines = [
+        f"usage: {ENTRY} [<command> [args...]]",
+        "",
+        "With no command on an interactive console, a numbered menu opens.",
+        f"'{ENTRY} <command> --help' shows that command's own flags.",
+        "Repo checks and tests: scripts/build.py.",
+        "",
+        "commands:",
+    ]
+    lines += [f"  {cmd.name.ljust(width)}  {cmd.summary} [gate: {cmd.gate}]" for cmd in COMMANDS]
+    return "\n".join(lines)
+
+
+def hub_argv(name: str, args: list[str]) -> list[str]:
+    """The hub CLI command line for ``translate.py <name> args``.
+
+    The hub parser takes ``--settings-dir`` and ``--ui-locale`` only before
+    the subcommand, but on translate.py they can only come after the command
+    name. Both spellings (``--opt VALUE`` and ``--opt=VALUE``) are moved in
+    front of ``name``; every other argument keeps its order.
     """
-    tag = c("magenta", "generate_translations")
-
-    # Extract file paths from porcelain v2 entries. Ordinary changed entries
-    # (starting with "1 " or "2 ") have the path as the last space-field.
-    # Untracked entries ("? path") have the path after "? ".
-    changed_paths: list[str] = []
-    for entry in sorted(changed):
-        if entry.startswith("? "):
-            changed_paths.append(entry[2:])
+    front: list[str] = []
+    rest: list[str] = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        # "--opt VALUE": move the pair; a trailing "--opt" without a value is
+        # left in place so argparse reports it as it would have before.
+        if arg in HUB_GLOBAL_OPTIONS and i + 1 < len(args):
+            front += [arg, args[i + 1]]
+            i += 2
+            continue
+        # "--opt=VALUE" is one argument.
+        if arg.split("=", 1)[0] in HUB_GLOBAL_OPTIONS and "=" in arg:
+            front.append(arg)
         else:
-            # "1 .M ... path" or "2 ... path" — path is last field.
-            changed_paths.append(entry.rsplit(" ", 1)[-1])
-
-    # Snapshot what's already staged so we can detect (and avoid committing)
-    # unrelated work that was staged before this script ran. Use -z for
-    # null-delimited output — immune to filenames containing newlines.
-    pre_staged = _staged_files(repo_root)
-
-    # Stage only the files the pipeline touched.
-    for p in changed_paths:
-        add_result = subprocess.run(
-            ["git", "add", "--", p],
-            cwd=str(repo_root),
-            capture_output=True,
-            text=True,
-        )
-        if add_result.returncode != 0:
-            print(
-                c("red", f"ERROR: git add {p} failed:\n{add_result.stderr}"),
-                file=sys.stderr,
-            )
-            return add_result.returncode
-
-    # Compute which files this script actually staged (vs already-staged).
-    post_staged = _staged_files(repo_root)
-    newly_staged = sorted(post_staged - pre_staged)
-
-    if not newly_staged:
-        # Everything the pipeline touched was already staged identically.
-        print(f"[{tag}] {c('gray', 'no translation changes to commit')}", flush=True)
-        return 0
-
-    # Warn if unrelated files were already staged — we won't touch them.
-    if pre_staged:
-        print(
-            f"[{tag}] {c('yellow', f'note: {len(pre_staged)} pre-staged file(s) left untouched')}",
-            flush=True,
-        )
-
-    # Build a descriptive commit message.
-    if locales == "all (default)":
-        msg = "chore: regenerate all translated locales"
-    else:
-        msg = f"chore: regenerate translations for {locales}"
-
-    # Show hook output (stdout/stderr) so pre-commit failures are visible.
-    # Explicit file paths limit the commit to only what this script staged.
-    result = subprocess.run(
-        ["git", "commit", "-m", msg, "--"] + newly_staged,
-        cwd=str(repo_root),
-    )
-    if result.returncode != 0:
-        print(
-            c("red", "ERROR: git commit failed (see output above)"),
-            file=sys.stderr,
-        )
-        return result.returncode
-
-    print(f"[{tag}] {c('green', 'committed:')} {msg}", flush=True)
-    print(f"[{tag}] {c('gray', f'{len(newly_staged)} file(s)')}", flush=True)
-    return 0
+            rest.append(arg)
+        i += 1
+    return [*front, name, *rest]
 
 
-def _staged_files(repo_root: Path) -> set[str]:
-    """Return the set of currently staged file paths.
+def run_command(cmd: Command, args: list[str]) -> int:
+    """Run one command with ``args`` as its command line; returns its exit code.
 
-    Uses -z for null-delimited output — handles filenames with newlines,
-    spaces, and other special characters safely.
+    ``sys.argv`` is rebuilt as if the command had been started on its own, so
+    its argparse sees exactly ``args``. (``runpy`` points ``argv[0]`` at the
+    command file while it runs, so the argparse commands set ``prog`` themselves
+    to show ``translate.py <command>`` in their usage lines.)
+    A ``SystemExit`` raised by a ``file`` command propagates unchanged, which
+    keeps its exit code and any message it exits with exactly as before the move.
     """
-    result = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "-z"],
-        cwd=str(repo_root),
-        capture_output=True,
-        text=True,
-    )
-    if not result.stdout:
-        return set()
-    # Null-delimited: split on \0, filter empty trailing entry.
-    return {p for p in result.stdout.split("\0") if p}
+    sys.argv = [f"{ENTRY} {cmd.name}", *args]
+    # Commands with real code: run the file as __main__, the way the old
+    # scripts/<name>.py ran when started directly.
+    if cmd.kind == "file":
+        runpy.run_path(str(COMMANDS_DIR / cmd.target), run_name="__main__")
+        return 0
+    # Thin forwarders to an i18n module: launch.run_i18n resets argv[0] to the
+    # module's path and returns the module's exit code, as the old wrappers did.
+    if cmd.kind == "i18n":
+        # Imported here, not at the top, so a command loads only what it uses.
+        from launch import run_i18n  # noqa: PLC0415
+
+        return run_i18n(cmd.target)
+    # The models CLI imports its siblings flat, so its own folder goes on sys.path.
+    if cmd.kind == "models":
+        if str(MODELS_DIR) not in sys.path:
+            sys.path.insert(0, str(MODELS_DIR))
+        from models_cli import main as models_main  # noqa: PLC0415
+
+        return models_main(args)
+    # The storage profiler is a hub library module with its own main(argv).
+    if cmd.kind == "storage":
+        from hub import storage  # noqa: PLC0415
+
+        return storage.main(args)
+    # Hub CLI subcommands: hub.cli.main parses, sets the UI language and runs
+    # the module, as the former scripts/saropa_translate.py did. Its argparse
+    # SystemExit (usage error 2, --help 0) propagates unchanged.
+    if cmd.kind == "hub":
+        from hub import cli as hub_cli  # noqa: PLC0415
+
+        return hub_cli.main(hub_argv(cmd.target, args))
+    # Only reachable when a table row names a kind with no runner: a bug here.
+    raise ValueError(f"command {cmd.name!r} has unknown kind {cmd.kind!r}")
 
 
-def _locales_from_args(args: list[str]) -> str:
-    """Extract --locales value for display, or 'all (default)' if absent."""
-    for i, a in enumerate(args):
-        if a == "--locales" and i + 1 < len(args):
-            return args[i + 1]
-        if a.startswith("--locales="):
-            return a.split("=", 1)[1]
-    return "all (default)"
+def menu() -> int:
+    """Numbered menu: pick a command, type its arguments, run it once, exit with its code."""
+    print("translate.py commands:")
+    width = len(str(len(COMMANDS)))
+    for number, cmd in enumerate(COMMANDS, start=1):
+        print(f"  {str(number).rjust(width)}. {cmd.name}  {cmd.summary} [gate: {cmd.gate}]")
+    # Loop until a valid choice or a quit; a typo should not end the session.
+    while True:
+        try:
+            choice = input(f"Choose 1-{len(COMMANDS)} (blank or q to quit): ").strip()
+        except (EOFError, KeyboardInterrupt):
+            # Ctrl+Z / Ctrl+C at the prompt: say so rather than end silently.
+            print("\nNo command run.")
+            return 0
+        if choice in ("", "q", "Q"):
+            print("No command run.")
+            return 0
+        # Accept a command name as well as its number.
+        if choice in BY_NAME:
+            cmd = BY_NAME[choice]
+            break
+        if choice.isdigit() and 1 <= int(choice) <= len(COMMANDS):
+            cmd = COMMANDS[int(choice) - 1]
+            break
+        print(f"Not a choice: {choice!r}.")
+    try:
+        line = input(f"Arguments for {cmd.name} (blank for none, --help for its flags): ")
+    except (EOFError, KeyboardInterrupt):
+        print("\nNo command run.")
+        return 0
+    try:
+        args = split_args(line)
+    except ValueError as exc:
+        # An unclosed quote: report it instead of guessing what was meant.
+        print(f"Could not read the arguments: {exc}. No command run.", file=sys.stderr)
+        return USAGE_ERROR
+    # Echo the equivalent command line so the run can be repeated without the menu.
+    print(f"Running: {ENTRY} {' '.join([cmd.name, *args])}", flush=True)
+    return run_command(cmd, args)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Dispatch ``argv`` (default: the real command line) to a command or the menu."""
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if not argv:
+        # No command: the menu needs a person at a console. A pipe, a scheduler
+        # or a CI job would block forever on input(), so print usage and stop.
+        if not stdin_is_console():
+            print(usage(), file=sys.stderr)
+            return USAGE_ERROR
+        return menu()
+    name, rest = argv[0], argv[1:]
+    # Help for the entry point itself; "<command> --help" goes to the command.
+    if name in ("-h", "--help", "help"):
+        print(usage())
+        return 0
+    cmd = BY_NAME.get(name)
+    if cmd is None:
+        print(f"{ENTRY}: unknown command {name!r}\n\n{usage()}", file=sys.stderr)
+        return USAGE_ERROR
+    return run_command(cmd, rest)
 
 
 if __name__ == "__main__":

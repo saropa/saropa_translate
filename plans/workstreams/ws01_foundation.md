@@ -6,13 +6,14 @@ Branch: `ws01-foundation`.
 ## Goal
 
 Give every other workstream the shared pieces it needs on day one, so no two branches edit the same
-file: a hub test environment, the changelog fragment folder, a Unicode-safe `scripts/check.py`, and an
+file: a hub test environment, the changelog fragment folder, a Unicode-safe `check` command, and an
 optional CI proposal.
 
 ## Read first
 
 - `docs/CONTRIBUTOR_RULES.md` (all of it).
-- `scripts/test.py`, `scripts/check.py`, `scripts/.shared/bench/tests/_bench_env.py` (the pattern to
+- `scripts/.shared/commands/cmd_test.py`, `scripts/.shared/commands/cmd_check.py` (commands `test` and
+  `check` of `scripts/build.py`), `scripts/.shared/bench/tests/_bench_env.py` (the pattern to
   copy), `scripts/.shared/hub/tests/test_storage.py` (how hub tests import `_isolation`).
 
 ## Rulings that bind it
@@ -24,7 +25,7 @@ permission (rule 3.5).
 
 - `scripts/.shared/hub/tests/_hub_env.py` (new)
 - `changelog.d/README.md` (new), `changelog.d/ws01.md`
-- `scripts/check.py`, `scripts/test.py`, `.gitattributes`, `.githooks/` (ongoing owner of these files)
+- `scripts/.shared/commands/cmd_check.py`, `scripts/.shared/commands/cmd_test.py`, `.gitattributes`, `.githooks/` (ongoing owner of these files)
 - `.github/workflows/` (owner declined task 4 on 2026-11-29: no CI)
 
 Does not touch: `scripts/.shared/hub/__init__.py`, `hub/storage.py`, `hub/tests/test_storage.py`,
@@ -59,7 +60,7 @@ what changed and why). The owner's session folds them.
 | 3 | Fix `scripts/check.py` crashing on a cp1252 console when it prints U+25B6 unless `PYTHONUTF8=1` (reported by the storage stream): reconfigure stdout and stderr to UTF-8 with `errors="replace"` at start, with a comment naming the crash | CLOUD, LOCAL-VERIFY | Unit test in `scripts/.shared/tests/test_check_console.py` runs `check.py` in a child process with `PYTHONIOENCODING=cp1252` and `PYTHONUTF8=0` and expects exit 0. Owner confirms once in a real Windows console |
 | 4 | Propose (do not add) a GitHub Actions workflow that runs `python scripts/check.py` and `python scripts/test.py tooling i18n bench hub` on pull requests, with the YAML in the PR description | CLOUD | Owner approves or declines in the PR. If approved: workflow file added in the same PR; it never sets `SAROPA_TRANSLATE_OWNER_GO`, has no secrets and no network step beyond checkout and setup-python |
 | 5 | Record which Python the cloud session uses (`python --version`) and whether every current suite passes there | CLOUD | Counts per suite in the PR. Any failure that comes from Windows-only code (storage stream's Windows probes) is listed, not fixed here |
-| 6 | Add the one-line call to WS20's `scripts/hooks/secret_guard.py` in `.githooks/pre-commit` in the same PR as WS20 task 5 | CLOUD | Hook blocks a staged fixture key; normal commits pass |
+| 6 | Add the one-line call to WS20's `scripts/.shared/hooks/secret_guard.py` in `.githooks/pre-commit` in the same PR as WS20 task 5 | CLOUD | Hook blocks a staged fixture key; normal commits pass |
 
 ## Dependencies and parallelism
 

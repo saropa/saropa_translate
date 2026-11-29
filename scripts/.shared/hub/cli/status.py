@@ -1,4 +1,4 @@
-"""``saropa-translate`` / ``status``: read-only status (owner ruling R3, WS07 task 2).
+"""``translate.py status``: read-only status (owner ruling R3, WS07 task 2).
 
 Lists the registered projects and the last audit file. Writes nothing,
 creates no folder and reads no catalog, so it is safe to run any time.

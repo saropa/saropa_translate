@@ -1,4 +1,4 @@
-"""``saropa-translate`` command dispatcher (WS07 task 2; hub plan 6.8).
+"""Hub CLI dispatcher (WS07 task 2; hub plan 6.8), run through ``scripts/translate.py``.
 
 Subcommands are modules of this package, found at run time: every module
 whose name does not start with ``_`` and that defines ``NAME``, ``HELP``
@@ -29,7 +29,10 @@ DEFAULT_COMMAND = "status"
 # Attributes a module needs to be a subcommand; one place, so the test and
 # the dispatcher agree.
 REQUIRED = ("NAME", "HELP", "configure", "run")
-PROG = "saropa-translate"
+# The program name argparse prints in usage lines. The hub commands are rows of
+# scripts/translate.py (the former scripts/saropa_translate.py entry point was
+# folded into it), so usage reads "translate.py audit ...".
+PROG = "translate.py"
 
 
 def discover() -> dict[str, ModuleType]:
@@ -52,14 +55,28 @@ def discover() -> dict[str, ModuleType]:
     return found
 
 
+def _arg_help(key: str) -> str:
+    """Catalog text for an argparse ``help=``, with ``%`` doubled.
+
+    Fix: argparse expands ``help`` with ``%``-formatting, and Python 3.14
+    validates it in ``add_argument``. The ``cli.opt.settings_dir`` text names
+    ``%LOCALAPPDATA%``, so on 3.14 every hub command raised "badly formed help
+    string" before parsing (3.13, where the tests first ran, checks only when
+    help is printed). Escaping here keeps the catalog text plain for
+    translators instead of putting an argparse escape into every locale.
+    """
+    return t(key).replace("%", "%%")
+
+
 def build_parser(commands: dict[str, ModuleType]) -> argparse.ArgumentParser:
     """The argument parser with one subparser per discovered command."""
     parser = argparse.ArgumentParser(prog=PROG, description=t("cli.description"))
-    parser.add_argument("--settings-dir", metavar="DIR", help=t("cli.opt.settings_dir"))
-    parser.add_argument("--ui-locale", metavar="TAG", help=t("cli.opt.ui_locale"))
+    parser.add_argument("--settings-dir", metavar="DIR", help=_arg_help("cli.opt.settings_dir"))
+    parser.add_argument("--ui-locale", metavar="TAG", help=_arg_help("cli.opt.ui_locale"))
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     for name, module in commands.items():
-        child = sub.add_parser(name, help=t(module.HELP), description=t(module.HELP))
+        # help= is %-expanded by argparse (escaped); description= is printed as is.
+        child = sub.add_parser(name, help=_arg_help(module.HELP), description=t(module.HELP))
         module.configure(child)
     return parser
 

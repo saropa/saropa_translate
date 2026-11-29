@@ -34,8 +34,8 @@ light and dark themes, works at about 380 px.
 - `scripts/.shared/hub/tests/test_report_*.py`, `fixtures/report/`
 - `changelog.d/ws08.md`
 
-Name note: the old `report` collision (plan 11) is gone: the benchmark entry point is
-`scripts/bench_report.py`, and `hub.report` is imported qualified.
+Name note: the old `report` collision (plan 11) is gone: the benchmark command is
+`bench_report` (`scripts/.shared/commands/cmd_bench_report.py`), and `hub.report` is imported qualified.
 
 ## Interfaces
 

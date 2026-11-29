@@ -10,7 +10,7 @@ not apply here.
    `SAROPA_TRANSLATE_OWNER_GO=run-it` set for that one run.
 2. **Never run translation tests without cache isolation.** Every test file under
    `scripts/.shared/i18n/tests/` imports `_isolation` before any pipeline module.
-   A new test must do the same. Run tests through `scripts/test.py`.
+   A new test must do the same. Run tests through `scripts/build.py test`.
 3. **Other projects are edited only after the owner approves that project's
    migration.** The one exception is the bug stub in a project's `bugs/`
    (`bugs/ISSUE_REPORT_GUIDE.md`). saropa_lints is read-only;
@@ -28,9 +28,12 @@ single `## Unreleased` changelog section.
 
 ## Layout
 
-- `scripts/`: entry points only.
+- `scripts/`: two entry points and a README only: `translate.py` (translation tools) and
+  `build.py` (checks and tests).
 - `scripts/.shared/`: library modules (Saropa `.shared` convention). The folder is put
   on `sys.path`; modules import flat.
+- `scripts/.shared/commands/`: command files (`cmd_<command>.py`) run by the entry points;
+  `scripts/.shared/hooks/`: git hook helpers.
 - `scripts/.shared/i18n/`: the translation pipeline ported from saropa_lints.
   `target_paths.py` owns every location and gate.
 - `docs/PROVENANCE.md`: source of every copied file.
@@ -38,8 +41,10 @@ single `## Unreleased` changelog section.
 ## Checks
 
 ```bash
-py -3 scripts/check.py     # parse, US spelling, changelog
-py -3 scripts/test.py      # unit tests with cache isolation
+py -3 scripts/build.py           # full build: checks, then tests (menu on a console)
+py -3 scripts/build.py check     # parse, US spelling, changelog
+py -3 scripts/build.py test      # unit tests with cache isolation
+py -3 scripts/translate.py       # numbered menu of the translation tools
 ```
 
 ## Code

@@ -26,7 +26,7 @@ All path and safety changes go through one module,
 - **Owner go-ahead:** `require_owner_go()` / `owner_go_given()` gate every model
   start, pull, download or MT run: `qwen_engine._ensure_ready` (`ollama serve`,
   `ollama pull`), `nllb_engine --setup/--probe`, `semantic_check`,
-  `generate_locales`, `scripts/translate.py`. Requires
+  `generate_locales`, `translate.py run`. Requires
   `SAROPA_TRANSLATE_OWNER_GO=run-it` for that run.
 - **Cache:** `mt_fallback._CACHE_DIR` and `nllb_engine._config_path()` use
   `target_paths.CACHE_DIR` (`SAROPA_TRANSLATE_CACHE_DIR`, default `.cache`
@@ -40,16 +40,43 @@ All path and safety changes go through one module,
   in `SAROPA_TRANSLATE_TEST_CATALOGS` and skip when it is unset.
   `test_qwen_process_hygiene.py` patches the new `_owner_go_given` gate.
 - **Layout:** `extension/scripts/i18n/` -> `scripts/.shared/i18n/`;
-  `extension/scripts/generate_translations.py` -> `scripts/translate.py`;
-  thin entry points in `scripts/` run the modules via `scripts/.shared/launch.py`.
+  `extension/scripts/generate_translations.py` -> `scripts/translate.py`, now
+  `scripts/.shared/commands/cmd_translate.py` (subcommand `translate.py run`); the
+  thin entry points that ran the modules via `scripts/.shared/launch.py` are now rows
+  of the command table in the new `scripts/translate.py` (see "Entry point layout" below).
 - Docstring usage lines inside copied modules still name the saropa_lints
   paths (`extension/scripts/i18n/...`); behavior does not depend on them.
+
+## Entry point layout
+
+`scripts/` holds two entry points and `scripts/README.md`: `scripts/translate.py` (the
+translation tools, numbered menu or subcommands) and `scripts/build.py` (checks, then
+tests; publish-style menu and modes, shaped like saropa_lints `scripts/publish.py`). The
+new `scripts/translate.py` is not the old disabled one, which moved. Former locations,
+moved with `git mv` or folded into the command table of `scripts/translate.py`:
+
+| Former path | Now |
+|---|---|
+| `scripts/check.py` | `scripts/.shared/commands/cmd_check.py` (`build.py check`) |
+| `scripts/test.py` | `scripts/.shared/commands/cmd_test.py` (`build.py test`) |
+| `scripts/translate.py` | `scripts/.shared/commands/cmd_translate.py` (`translate.py run`, disabled) |
+| `scripts/bench_run.py` | `scripts/.shared/commands/cmd_bench_run.py` (`translate.py bench_run`) |
+| `scripts/bench_blind_export.py` | `scripts/.shared/commands/cmd_bench_blind_export.py` (`translate.py bench_blind_export`) |
+| `scripts/bench_report.py` | `scripts/.shared/commands/cmd_bench_report.py` (`translate.py bench_report`) |
+| `scripts/verify_locales.py`, `check_locale_garbage.py`, `bad_translations.py`, `semantic_check.py`, `coverage_report.py` | command table rows running `scripts/.shared/i18n/<same name>.py` via `launch.run_i18n` |
+| `scripts/qwen_status.py`, `scripts/nllb_status.py` | command table rows running `scripts/.shared/i18n/qwen_engine.py`, `nllb_engine.py` |
+| `scripts/models.py` | command table row calling `scripts/.shared/hub/models/models_cli.py` `main` |
+| `scripts/profile_storage.py` | command table row calling `scripts/.shared/hub/storage.py` `main` |
+| `scripts/hooks/changelog_guard.py`, `scripts/hooks/spelling_guard.py` | `scripts/.shared/hooks/` (called there by `.githooks/pre-commit`) |
+
+The `cmd_` prefix keeps the command files from shadowing a flat-imported module of the same
+name (`scripts/.shared/` is on `sys.path`).
 
 ## Unadapted entry points (fail loudly)
 
 | Entry point | Why it is disabled |
 |---|---|
-| `scripts/translate.py` | Wraps `generate_locales.py`; its auto-commit ran git in the repo it lived in. |
+| `translate.py run` (`scripts/.shared/commands/cmd_translate.py`) | Wraps `generate_locales.py`; its auto-commit ran git in the repo it lived in. |
 | `scripts/.shared/i18n/generate_locales.py` (`main`) | Still shaped for the saropa_lints extension: curated dictionaries are lints product strings, catalog layout `package.nls*.json` + `src/i18n/locales`, reports under the target. The hub engine API is not designed yet. Its `--show/--set/--unset` cache commands are disabled with it. |
 | `scripts/.shared/i18n/audit_coverage.py` | Scans lints view folders (`src/views`, `src/vibrancy/views`) and writes into the target's `reports/`. |
 | `scripts/.shared/i18n/migrate_manifest_nls.py` | One-off lints manifest migration that rewrites `package.json` in place. |
@@ -166,8 +193,8 @@ All files under `scripts/.shared/i18n/tests/` also gained the `import _isolation
 | `scripts/.shared/i18n/tree_translate.py` | `extension/scripts/i18n/tree_translate.py` | `feb279a453086af7` | verbatim |
 | `scripts/.shared/i18n/verify_locales.py` | `extension/scripts/i18n/verify_locales.py` | `761a4d9e197930d8` | adapted |
 | `scripts/.shared/i18n/vram_report.py` | `extension/scripts/i18n/vram_report.py` | `b11b061dbf8f82a0` | verbatim |
-| `scripts/translate.py` | `extension/scripts/generate_translations.py` | `acf7d465ebadbe71` | adapted |
-| `scripts/hooks/spelling_guard.py` | `scripts/hooks/spelling_guard.py` | `d41f32c471afcf9e` | adapted |
+| `scripts/.shared/commands/cmd_translate.py` | `extension/scripts/generate_translations.py` | `acf7d465ebadbe71` | adapted |
+| `scripts/.shared/hooks/spelling_guard.py` | `scripts/hooks/spelling_guard.py` | `d41f32c471afcf9e` | adapted |
 | `scripts/.shared/us_spelling.py` | `scripts/modules/_us_spelling.py` | `1e5291894c412981` | adapted |
 | `scripts/.shared/tests/test_us_spelling.py` | `scripts/modules/tests/test_us_spelling.py` | `afba09632cf56b2b` | adapted |
 | `scripts/.shared/commit_msg_trailers.py` | `scripts/modules/strip_commit_msg_trailers.py` | `1a3116caa5adca9b` | adapted |
@@ -217,4 +244,4 @@ All files under `scripts/.shared/i18n/tests/` also gained the `import _isolation
 | `plans/history/2026.11/2026.11.26/accepted_findings_f5_translations_and_baseline_date.md` | `plans/history/2026.11/2026.11.26/accepted_findings_f5_translations_and_baseline_date.md` | `815dc334104d71b1` | verbatim |
 | `plans/history/2026.11/2026.11.27/infra_translation_hand_repairs_remaining_quality.md` | `plans/history/2026.11/2026.11.27/infra_translation_hand_repairs_remaining_quality.md` | `02d0d2afd77622b0` | verbatim |
 
-New files (no saropa_lints source): `scripts/.shared/i18n/target_paths.py`, `scripts/.shared/i18n/tests/_isolation.py`, `scripts/.shared/i18n/tests/conftest.py`, `scripts/.shared/launch.py`, `scripts/check.py`, `scripts/test.py`, the thin entry points in `scripts/`, `.githooks/pre-commit`, `scripts/hooks/changelog_guard.py` (reduced rewrite), `bugs/BUG_REPORT_TEMPLATE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `scripts/README.md`, `docs/INTEGRATION_saropa_lints.md`, `.gitattributes`.
+New files (no saropa_lints source): `scripts/.shared/i18n/target_paths.py`, `scripts/.shared/i18n/tests/_isolation.py`, `scripts/.shared/i18n/tests/conftest.py`, `scripts/.shared/launch.py`, `scripts/.shared/commands/cmd_check.py`, `scripts/.shared/commands/cmd_test.py`, `scripts/translate.py` (current file: replaces the thin entry points), `scripts/build.py`, `scripts/.shared/entry_console.py`, `.githooks/pre-commit`, `scripts/.shared/hooks/changelog_guard.py` (reduced rewrite), `bugs/BUG_REPORT_TEMPLATE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `scripts/README.md`, `docs/INTEGRATION_saropa_lints.md`, `.gitattributes`.

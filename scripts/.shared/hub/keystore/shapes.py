@@ -1,4 +1,4 @@
-"""Key-shaped text detection, shared by the pre-commit secret scan and ``scripts/keys.py``.
+"""Key-shaped text detection, shared by the pre-commit secret scan and ``translate.py keys``.
 
 Three kinds of finding (WS20 task 5):
 

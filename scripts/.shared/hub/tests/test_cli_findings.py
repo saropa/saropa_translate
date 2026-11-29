@@ -106,7 +106,7 @@ class InputTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             code, _, err = run_cli("--settings-dir", tmp, "findings", "list")
         self.assertEqual(code, 2)
-        self.assertIn("saropa-translate audit", err)
+        self.assertIn("translate.py audit", err)
 
     def test_file_breaking_c5_exits_1(self):
         """A file that breaks the contract is refused, not listed partly."""

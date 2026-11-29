@@ -241,7 +241,8 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(find_item(items, "keys.present:eng_a").state, OK)
         absent = find_item(items, "keys.present:eng_b")
         self.assertEqual(absent.state, INSTRUCTIONS)
-        self.assertIn("keys.py set eng_b", absent.instructions[0])
+        # The instruction names the translate.py keys subcommand (formerly scripts/keys.py).
+        self.assertIn("translate.py keys set eng_b", absent.instructions[0])
         items = check_all(load("profile_ok"), settings, ctx())
         self.assertEqual(find_item(items, "keys.present:eng_a").state, UNKNOWN)
 

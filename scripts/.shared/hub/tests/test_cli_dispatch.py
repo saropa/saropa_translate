@@ -142,14 +142,67 @@ class DispatchTests(unittest.TestCase):
         self.assertIn("Saropa Translate status (read only)", out.getvalue())
 
 
-class EntryPointTests(unittest.TestCase):
-    """``scripts/saropa_translate.py`` is a thin wrapper over ``hub.cli.main``."""
+def _load_translate_entry():
+    """``scripts/translate.py`` loaded as a module (it is an entry script, not a package module)."""
+    import importlib.util  # noqa: PLC0415 - only this test class needs it
 
-    def test_entry_point_calls_main(self):
-        """The script imports main from hub.cli and passes its exit code to sys.exit."""
-        text = (_hub_env.REPO / "scripts" / "saropa_translate.py").read_text(encoding="utf-8")
-        self.assertIn("from hub.cli import main", text)
-        self.assertIn("sys.exit(main())", text)
+    spec = importlib.util.spec_from_file_location(
+        "translate_entry_for_hub_tests", _hub_env.REPO / "scripts" / "translate.py")
+    module = importlib.util.module_from_spec(spec)
+    # Registered before exec: the @dataclass in translate.py looks its module
+    # up in sys.modules and fails on a module that is not there.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+class EntryPointTests(unittest.TestCase):
+    """The hub subcommands are rows of ``scripts/translate.py``.
+
+    The former ``scripts/saropa_translate.py`` entry point was folded into
+    translate.py when scripts/ was reduced to translate.py and build.py.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """Load translate.py once; loading it runs no command."""
+        cls.entry = _load_translate_entry()
+
+    def test_every_hub_subcommand_has_a_row(self):
+        """Each discovered hub.cli subcommand is a translate.py row of kind hub, and no row is stale.
+
+        Why: discovery lets a workstream add a module without editing the
+        dispatcher, but translate.py has a static table; without this test a
+        new module would be unreachable from the entry point.
+        """
+        rows = {cmd.target for cmd in self.entry.COMMANDS if cmd.kind == "hub"}
+        self.assertEqual(rows, set(cli.discover()))
+        # The row name is the hub subcommand name, so docs read the same either way.
+        for cmd in self.entry.COMMANDS:
+            if cmd.kind == "hub":
+                self.assertEqual(cmd.name, cmd.target)
+
+    def test_global_options_move_before_the_subcommand(self):
+        """--settings-dir and --ui-locale given after the command name reach the hub parser first."""
+        argv = self.entry.hub_argv("findings", ["list", "--settings-dir", "D", "--format", "md",
+                                                "--ui-locale=en"])
+        self.assertEqual(argv, ["--settings-dir", "D", "--ui-locale=en", "findings", "list",
+                                "--format", "md"])
+
+    def test_status_row_runs_the_hub_status(self):
+        """``translate.py status --settings-dir DIR`` prints the read-only status and writes nothing."""
+        with tempfile.TemporaryDirectory(prefix="saropa_cli_entry_") as tmp:
+            out = io.StringIO()
+            # run_command rebuilds sys.argv for the command; put it back after.
+            saved_argv = sys.argv[:]
+            try:
+                with contextlib.redirect_stdout(out):
+                    code = self.entry.main(["status", "--settings-dir", tmp, "--ui-locale", "en"])
+            finally:
+                sys.argv = saved_argv
+            self.assertEqual(code, 0)
+            self.assertIn("Saropa Translate status (read only)", out.getvalue())
+            self.assertEqual(tree(Path(tmp)), [])
 
 
 if __name__ == "__main__":

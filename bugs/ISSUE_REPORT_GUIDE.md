@@ -94,7 +94,7 @@ Type: Engine / Validator / Cache / Tooling / Integration
   it" for that run.** Gated in code by `SAROPA_TRANSLATE_OWNER_GO=run-it`.
   Reproduce with cached values, mocks, or a small JSON fixture instead.
 - **Never run translation tests without cache isolation.** Every test imports
-  `tests/_isolation.py` first; `scripts/test.py` adds the same env as a second layer.
+  `tests/_isolation.py` first; `scripts/build.py test` adds the same env as a second layer.
 - **Other projects are edited only after the owner approves that project's
   migration**, except the bug stubs described under Scope. saropa_lints is read-only:
   `target_paths.is_protected` refuses it as a target.

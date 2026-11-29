@@ -1,0 +1,10 @@
+{
+  "name": "demo",
+  "contributes": {
+    "commands": [
+      {"command": "demo.run", "title": "%cmd.run.title%"},
+      {"command": "demo.stop", "title": "%cmd.missing.title%"}
+    ],
+    "configuration": {"description": "50% faster %not a key%"}
+  }
+}

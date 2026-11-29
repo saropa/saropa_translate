@@ -203,7 +203,7 @@ def _model_items(ctx: SetupContext, profile: dict, settings: dict) -> list[Setup
     store_section = profile.get("model_store")
     tag = (settings.get("model") or {}).get("tag")
     active, installed, stores = _active_store(profile)
-    # No selection yet: the user picks one (scripts/models.py choose).
+    # No selection yet: the user picks one (scripts/translate.py models choose; formerly scripts/models.py).
     if not tag:
         out.append(SetupItem("models.selected", INSTRUCTIONS, "setup.models.none_selected",
                              instructions=ins.choose_model(ctx)))

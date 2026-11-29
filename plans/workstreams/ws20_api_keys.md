@@ -42,10 +42,10 @@ reaching the repository, a log, a report, an audit file, an error message or a c
 - `scripts/.shared/hub/keystore/` (new package; named `keystore`, not `secrets`, which would shadow the
   standard-library module under flat imports): `protector.py` (interface, DPAPI implementation, fake),
   `store.py`, `redaction.py` (named so the package's exported `redact` function does not shadow the
-  module), `shapes.py` (key-shaped text detection, shared by the hook and `keys.py`), `optin.py` (task 7)
+  module), `shapes.py` (key-shaped text detection, shared by the hook and the `keys` command), `optin.py` (task 7)
 - `scripts/.shared/hub/l10n/locales/en/keys.json` (the `keys` catalog area, per the WS21 layout)
-- `scripts/keys.py` (new entry point: `list` present/absent, `set` with hidden prompt, `delete`)
-- `scripts/hooks/secret_guard.py` (new; the one-line call in `.githooks/pre-commit` is added by WS01 in
+- `scripts/.shared/commands/cmd_keys.py` (the `keys` command of `scripts/translate.py`, formerly `scripts/keys.py`: `list` present/absent, `set` with hidden prompt, `delete`)
+- `scripts/.shared/hooks/secret_guard.py` (new; the one-line call in `.githooks/pre-commit` is added by WS01 in
   the same PR, per contributor rules 7)
 - `scripts/.shared/hub/tests/test_keystore_*.py`
 - `changelog.d/ws20.md`
@@ -92,7 +92,7 @@ DPAPI and `%LOCALAPPDATA%` are Windows-only: LOCAL-VERIFY. Tests always pass an 
 ## Open items found
 
 - Task 5 hook line: `.githooks/pre-commit` is WS01's file (WS01 task 6). Proposed line, after the spelling
-  gate: `$PY scripts/hooks/secret_guard.py --staged $(echo "$all_files")` (or the same `xargs -0` form the
+  gate: `$PY scripts/.shared/hooks/secret_guard.py --staged $(echo "$all_files")` (or the same `xargs -0` form the
   spelling gate uses). `--staged` scans the index content, which is what the commit holds.
 - Task 6: the registry field `needs_key` is WS17 task 10 (WS17 owns `model_registry.json`), and the screen is
   WS08 (not started). Both use `KeyStore.status_view(engine_ids)`, which carries status and allowed actions
