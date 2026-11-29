@@ -1,6 +1,6 @@
 # WS01: Foundation for parallel work
 
-Status: tasks 1, 2, 3 (CLOUD half) and 5 done in the cloud, task 4 declined by the owner (no CI), task 6 done (secret gate in pre-commit). Remaining: task 3 Windows console check (owner). Wave 1, start first (a few hours of work). Mode: CLOUD (one LOCAL-VERIFY item).
+Status: tasks 1, 2, 3 (CLOUD half) and 5 done in the cloud, task 4 declined by the owner (no CI), task 6 done (secret gate in pre-commit). Remaining: task 3 Windows console check (owner; the check is now `py -3 scripts/build.py check`). Wave 1, start first (a few hours of work). Mode: CLOUD (one LOCAL-VERIFY item).
 Branch: `ws01-foundation`.
 
 ## Goal

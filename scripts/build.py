@@ -5,7 +5,7 @@ Run (from the repo root):
     py -3 scripts/build.py                    numbered menu on a console; full build otherwise
     py -3 scripts/build.py full [suite ...]   checks, then tests (default mode)
     py -3 scripts/build.py check              static checks only
-    py -3 scripts/build.py test [suite ...]   unit tests only (suites: tooling, i18n, bench, hub, models)
+    py -3 scripts/build.py test [suite ...]   unit tests only (suite names: --help)
     py -3 scripts/build.py --help
 
 Steps:
@@ -27,7 +27,7 @@ owner go-ahead. Translation tools are ``scripts/translate.py``.
 Exit codes:
     0  build passed (or the menu was left without running anything)
     1  checks failed
-    2  usage error (unknown mode, unreadable menu answer)
+    2  usage error (unknown mode or suite, unreadable menu answer)
     3  tests failed
 """
 from __future__ import annotations
@@ -46,6 +46,7 @@ REPO = SCRIPTS.parent
 if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
 
+import suite_table  # noqa: E402 - data only: the test suite names
 from entry_console import split_args, stdin_is_console  # noqa: E402
 
 ENTRY = "build.py"
@@ -65,13 +66,41 @@ MODES: dict[str, tuple[str, ...]] = {
 USAGE_ERROR = 2
 
 
+def _suite_names() -> tuple[str, ...]:
+    """The test suite names, from ``scripts/.shared/suite_table.py`` (their one source).
+
+    Fix: the names were typed out in the usage text and the menu prompt and
+    had already drifted (``daemon`` was missing). The table is a data-only
+    module shared with the test runner, so reading it runs nothing of the
+    runner's module body.
+    """
+    return tuple(suite_table.SUITES)
+
+
 def usage() -> str:
     """Short usage text for --help and for an unknown mode."""
     return (f"usage: {ENTRY} [full|check|test] [suite ...]\n"
             "  full   checks, then tests (default; stops at the first failure)\n"
             "  check  static checks only\n"
-            "  test   unit tests only; suites: tooling, i18n, bench, hub, models (default: all)\n"
+            f"  test   unit tests only; suites: {', '.join(_suite_names())} (default: all)\n"
             "With no arguments on a console a numbered menu opens; without a console the full build runs.")
+
+
+def unknown_suites(suites: list[str]) -> list[str]:
+    """Suite names that the test runner does not know, in the order given.
+
+    Checked before any step runs. Fix: a mistyped suite reached the test
+    step, whose usage exit 2 the build reported as "tests failed" (exit 3),
+    and a full build ran every check first.
+    """
+    known = set(_suite_names())
+    return [name for name in suites if name not in known]
+
+
+def _reject_suites(bad: list[str]) -> int:
+    """Print the usage error for unknown suite names; returns the usage exit code."""
+    print(f"{ENTRY}: unknown suite(s) {bad}; choose from {list(_suite_names())}", file=sys.stderr)
+    return USAGE_ERROR
 
 
 def _clock() -> str:
@@ -160,7 +189,7 @@ def menu() -> int:
     # Only modes with a test step ask which suites to run.
     if "test" in MODES[mode]:
         try:
-            line = input("Suites (blank for all: tooling i18n bench hub models): ")
+            line = input(f"Suites (blank for all: {' '.join(_suite_names())}): ")
         except (EOFError, KeyboardInterrupt):
             print("\nNothing run.")
             return 0
@@ -169,6 +198,10 @@ def menu() -> int:
         except ValueError as exc:
             print(f"Could not read the suites: {exc}. Nothing run.", file=sys.stderr)
             return USAGE_ERROR
+        # A typo in a suite name is a usage error, reported before anything runs.
+        bad = unknown_suites(suites)
+        if bad:
+            return _reject_suites(bad)
     # Echo the equivalent command so the build can be repeated without the menu.
     print(f"Running: {ENTRY} {' '.join([mode, *suites])}", flush=True)
     return build(mode, suites)
@@ -189,6 +222,10 @@ def main(argv: list[str] | None = None) -> int:
     if mode not in MODES or (mode == "check" and rest):
         print(f"{ENTRY}: unknown mode or arguments {argv!r}\n\n{usage()}", file=sys.stderr)
         return USAGE_ERROR
+    # Suite names are checked up front so a typo exits 2 without running the checks.
+    bad = unknown_suites(rest)
+    if bad:
+        return _reject_suites(bad)
     return build(mode, rest)
 
 

@@ -41,13 +41,21 @@ def split_args(line: str) -> list[str]:
     """Split a typed argument line like a shell would, keeping Windows backslashes.
 
     POSIX splitting treats a backslash as an escape and would mangle
-    ``D:\\tmp\\run``; on Windows the non-POSIX mode keeps backslashes but leaves
-    the quotes on quoted tokens, so those are stripped here. Raises
-    ``ValueError`` on an unclosed quote.
+    ``D:\\tmp\\run``, so on Windows the escape character is turned off and the
+    rest of the POSIX quote rules stay. Raises ``ValueError`` on an unclosed
+    quote.
     """
     # Non-Windows consoles get normal shell rules.
     if os.name != "nt":
         return shlex.split(line)
-    tokens = shlex.split(line, posix=False)
-    # A token typed as "a b" keeps its quotes in non-POSIX mode; drop them.
-    return [t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in "\"'" else t for t in tokens]
+    # POSIX quote rules with the escape character turned off: quotes work
+    # anywhere in a word and are removed, and a backslash is an ordinary
+    # character, so Windows paths survive. Fix: non-POSIX shlex was used
+    # before; it splits inside a quoted value that does not start the word,
+    # so --out="D:\\my run" became two arguments with the quotes left in.
+    lexer = shlex.shlex(line, posix=True)
+    lexer.whitespace_split = True
+    lexer.escape = ""
+    # No comment character: a "#" in a value is data (shlex.split's default).
+    lexer.commenters = ""
+    return list(lexer)

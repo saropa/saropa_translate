@@ -6,7 +6,7 @@ Two entry points plus this README; everything else lives in `.shared/` (Saropa c
 
 | Entry point | For |
 |---|---|
-| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, PC setup check, hub status, audit, scan, findings, doctor, settings, setup and key scan |
+| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, PC setup check, daemon, hub status, audit, scan, findings, doctor, settings, setup, key scan, reports, quality levels, catalog gate, manual set, project registration, English variants and the translation run |
 | `build.py` | The project build: static checks, then unit tests |
 
 ## build.py
@@ -21,10 +21,11 @@ py -3 scripts/build.py test [suite ...]   # unit tests only
 | Step | Does | Gate |
 |---|---|---|
 | `check` | Parse all scripts, US spelling scan, changelog section count | none (static) |
-| `test` | Unit tests (suites `tooling`, `i18n`, `bench`, `hub`, `models`; default all) with cache isolation | isolation env |
+| `test` | Unit tests (suites `tooling`, `i18n`, `bench`, `hub`, `models`, `daemon`; default all; the names come from `.shared/suite_table.py`) with cache isolation | isolation env |
 
 A full build stops at the first failing step and prints a summary (pass, fail or skipped per step,
-seconds). Exit codes: 0 passed, 1 checks failed, 2 usage error, 3 tests failed. With no arguments and
+seconds). Exit codes: 0 passed, 1 checks failed, 2 usage error (an unknown suite name included, checked
+before any step runs), 3 tests failed. With no arguments and
 no interactive console the full build runs without asking. It publishes nothing, commits nothing and
 runs no translation or model.
 
@@ -42,6 +43,8 @@ exit code. With no arguments and no interactive console (a pipe, a scheduler, CI
 printed and the exit code is 2. The menu sets no environment variable and opens no gate. Owner ruling
 R3: `translate.py` with no command opens this menu; the read-only status is `translate.py status`.
 
+### Checks
+
 | Command | Does | Gate |
 |---|---|---|
 | `verify_locales` | Catalog audit of a target | target |
@@ -49,30 +52,73 @@ R3: `translate.py` with no command opens this menu; the read-only status is `tra
 | `bad_translations` | Mechanically wrong translations; `--check`, `--purge` | target |
 | `coverage_report` | Per-locale coverage; `--readme` writes the target's README | target |
 | `semantic_check` | Embedding-based meaning drift (Ollama bge-m3) | owner go-ahead + target |
+| `catalog_check` | Catalog gate (WS09): hard findings not in the baseline; `--staged` for pre-commit | none; no model, no daemon |
+| `doctor` | Config check of a project (WS06 rules); exits 1 on any finding | none (read only) |
+
+### Engines and models
+
+| Command | Does | Gate |
+|---|---|---|
 | `qwen_status` | Read-only Qwen/Ollama status and orphan report | none |
 | `nllb_status` | NLLB status; `--setup`/`--probe` | owner go-ahead for setup/probe |
 | `models` | Model license table, `learn` (local files), `fetch-license` (explicit network), `choose`/`selection` | none; runs no model |
 | `profile_storage` | Profile candidate folders; recommend where engines and the cache go | none; moves nothing |
+
+### Benchmarks
+
+| Command | Does | Gate |
+|---|---|---|
 | `bench_run` | Benchmark E1 (plan 5.7, 5.9); `--dry-run` prints every request and contacts nothing | real run: no agent env vars + `--i-said-run-it` + owner go-ahead |
 | `bench_blind_export` | Blind judge and native-review CSVs from a run folder | none (offline) |
 | `bench_report` | Report against the E1 pass criteria | none (offline) |
 | `bench_rescore` | Re-score a run folder with the hub validators into a new run folder; `rescore_changes.jsonl` lists flipped verdicts (WS15 task 7) | none (offline) |
+
+### Keys and setup
+
+| Command | Does | Gate |
+|---|---|---|
 | `keys` | Engine API keys: `list`, `set ENGINE` (hidden prompt, typed twice), `delete ENGINE`, `--file PATH`; a key on the command line is refused unechoed (the former `scripts/keys.py`) | none; never prints a key |
 | `pc_profile` | Read-only PC setup check (C14): hardware, Ollama, model stores and setup gaps; `--json`, `--gaps`, `--show`, `--write` saves `profile.json` in the per-user app data folder; exit 1 on an error gap, 2 with no stored profile for `--show` (the former `scripts/pc_profile.py`) | none; never runs or contacts Ollama |
-| `daemon` | Background daemon (WS11): `serve` runs the job queue, writes `status.json` and serves the live dashboard on 127.0.0.1 only with a per-session token; `open` gives a new one-time dashboard link; `status` prints the status file | none; runs no model (jobs wait for the WS10 engine) |
+| `setup` | Setup check from the stored PC profile (WS22): `check [--json]`, `fix ITEM --preview`, `fix ITEM` | `fix` applies only after a typed `yes` on a console |
+
+### Projects and audits
+
+| Command | Does | Gate |
+|---|---|---|
 | `status` | Hub status: registered projects and the last audit | none (read only) |
+| `projects` | Register projects: `add PATH...` writes the registry and a first hub config; `list` | `add` writes the registry and a new `.saropa-translate/config.yaml` only |
 | `audit` | Read-only audit of a project; writes the C5 audit JSON | none; no model, no daemon |
 | `scan` | On-demand scan of a project's values | none; no model, no daemon |
 | `findings` | List findings from the last audit (`--format` md, csv or json) | none (read only) |
-| `doctor` | Config check of a project (WS06 rules); exits 1 on any finding | none (read only) |
-| `settings` | Hub settings: `show`, `set`, `history` (C15) | `set` writes hub settings files only |
-| `setup` | Setup check from the stored PC profile (WS22): `check [--json]`, `fix ITEM --preview`, `fix ITEM` | `fix` applies only after a typed `yes` on a console |
 | `report` | Report from an audit file: `--format` html, md, csv or json into `--out` (WS08) | none; writes into `--out` only |
 | `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | `remove` writes translated values through the C6 write path, approved projects only |
-| `run` (alias `translate`) | Translate a project's strings through the local model (WS10): estimate first, `--dry-run` contacts nothing; replaces the retired legacy `run` port | real run: owner go-ahead, no agent env vars; writes through `commit_value` with a backup |
+| `levels` | Quality level per string (C12): `list`, `queue`, `clear`, `approve`, `reject`, `block`, `unblock`, `detect` | dry run unless `--apply`; `--apply` needs an approved project |
 
-The command list, its order and the help text come from the `COMMANDS` table in `translate.py`;
-change both together. The hub rows (`status` and every row after it; `status` to `settings` are the former `scripts/saropa_translate.py`) run `.shared/hub/cli/` through `hub.cli.main`; their global options `--settings-dir DIR` and `--ui-locale TAG` may follow the command name.
+### Translation and writes
+
+| Command | Does | Gate |
+|---|---|---|
+| `run` (alias `translate`) | Translate a project's strings through the local model (WS10): estimate first, `--dry-run` contacts nothing; replaces the retired legacy `run` port | real run: owner go-ahead, no agent env vars; writes through `commit_value` with a backup |
+| `set` | Write one value by hand through `commit_value`; damaged values are refused (WS09) | writes one catalog value, with a backup |
+| `variants` | English variant locales (en-GB, en-AU, en-NZ, en-IE, en-CA) from US English by spelling rules (WS24); `--dry-run` reports only | writes variant values through `commit_value`, with a backup; no model |
+
+### Hub settings and daemon
+
+| Command | Does | Gate |
+|---|---|---|
+| `settings` | Hub settings: `show`, `set`, `history` (C15) | `set` writes hub settings files only |
+| `daemon` | Background daemon (WS11): `serve` runs the job queue, writes `status.json` and serves the live dashboard on 127.0.0.1 only with a per-session token; `open` gives a new one-time dashboard link; `status` prints the status file | none; runs no model (jobs wait for the WS10 engine) |
+
+The command list, its groups, its order and the help text come from the `GROUPS` and `COMMANDS`
+tables in `translate.py`; `test_entry_dispatch` fails when the tables above differ from them (same
+headings, same commands, same order). Menu numbers are the row positions in `COMMANDS`, and a
+command can also be picked by name. The menu's "Running:" line names the command and how many
+arguments it got, never their text: anything typed (a key included) is not printed again.
+
+The hub rows (kind `hub`) run `.shared/hub/cli/` through `hub.cli.main`; their global options
+`--settings-dir DIR` and `--ui-locale TAG` may follow the command name. A hub subcommand with its own
+hub-root option (setup's `--root`) declares it as `HUB_ROOT_DEST`, and the dispatcher copies
+`--settings-dir` into it when it is not given; a hub test fails for an undeclared root-style option.
 
 ## Where the code is
 
@@ -80,15 +126,16 @@ change both together. The hub rows (`status` and every row after it; `status` to
   `build.py`; `cmd_keys.py` for `keys`, `cmd_pc_profile.py` for `pc_profile`, `cmd_daemon.py` for `daemon`, and the three `cmd_bench_*.py`). The `cmd_` prefix keeps
   them from shadowing a library module of the same name.
 - `.shared/entry_console.py`: console detection and argument splitting shared by both menus.
+- `.shared/suite_table.py`: the test suite table (data only), read by `cmd_test.py` and `build.py`.
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `projects`, `variants`, `run`); a new module there also needs a row in `translate.py`.
 - `.shared/hub/pc_profile/`: the probes and gap rules behind `pc_profile`.
+- `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 
 Tests load `translate.py` and `build.py` with bytecode writing off, and `build.py` runs its steps with
 `-B`, so no `__pycache__` folder appears at the `scripts/` root.
-- `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 
 ## Environment
 

@@ -211,7 +211,7 @@
   "page.project": "Project: {name}",
   "page.setup": "Setup",
   "pc.created": "Profile collected {at}. Values marked with a time were true only at that time.",
-  "pc.empty": "No PC profile has been collected yet. Run: python scripts/pc_profile.py --write",
+  "pc.empty": "No PC profile has been collected yet. Run: python scripts/translate.py pc_profile --write",
   "pc.error": "The PC profile cannot be used.",
   "pc.gaps": "Setup gaps",
   "pc.no_gaps": "No setup gaps.",

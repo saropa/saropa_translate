@@ -70,6 +70,11 @@ HELP = "setup.cli.help"
 # own subparser already stores the subcommand name ("setup") there, and a
 # nested parser writing the same dest would overwrite it.
 ACTION_DEST = "setup_action"
+# --root names the hub root, so the dispatcher copies the global
+# --settings-dir into it when --root is not given (hub.cli.fill_hub_root).
+# Fix: without this, setup ignored --settings-dir and used the default
+# per-user hub folder.
+HUB_ROOT_DEST = "root"
 
 
 def _platform() -> str:
@@ -171,7 +176,11 @@ def main(argv: list[str] | None = None, *, stdin=None, stdout=None,
 
 
 def run(args: argparse.Namespace) -> int:
-    """hub.cli entry: *args* were parsed by the dispatcher with :func:`configure`."""
+    """hub.cli entry: *args* were parsed by the dispatcher with :func:`configure`.
+
+    ``--root`` already holds the global ``--settings-dir`` when it was not
+    given: the dispatcher fills it through ``HUB_ROOT_DEST``.
+    """
     return _execute(args)
 
 

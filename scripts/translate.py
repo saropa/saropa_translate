@@ -67,109 +67,125 @@ class Command:
     target: str
     summary: str
     gate: str
+    # Key of the GROUPS heading this command is listed under.
+    group: str
     # Other names that dispatch to this row (not listed in the menu).
     aliases: tuple[str, ...] = ()
 
 
-# Single source of truth for the command names, order, help text and gates;
-# the menu, the usage text and the dispatcher all read this table.
+# Menu and --help headings, in display order: (group key, heading). Every
+# command names exactly one of these keys, and the COMMANDS table keeps each
+# group's rows together in this order, so a menu number is still the row's
+# position in COMMANDS (both enforced by test_entry_dispatch).
+GROUPS: tuple[tuple[str, str], ...] = (
+    ("checks", "Checks"),
+    ("engines", "Engines and models"),
+    ("benchmarks", "Benchmarks"),
+    ("keys_setup", "Keys and setup"),
+    ("projects", "Projects and audits"),
+    ("writes", "Translation and writes"),
+    ("hub", "Hub settings and daemon"),
+)
+
+# Single source of truth for the command names, groups, order, help text and
+# gates; the menu, the usage text and the dispatcher all read this table.
 COMMANDS: tuple[Command, ...] = (
+    # --- checks: read-only checks of a target's or project's catalogs and config.
     Command("verify_locales", "i18n", "verify_locales",
-            "Catalog audit of a target (stdlib, no network)", "target"),
+            "Catalog audit of a target (stdlib, no network)", "target", "checks"),
     Command("check_locale_garbage", "i18n", "check_locale_garbage",
-            "Garbage-value scan of a target's catalogs", "target"),
+            "Garbage-value scan of a target's catalogs", "target", "checks"),
     Command("bad_translations", "i18n", "bad_translations",
-            "Mechanically wrong translations; --check, --purge", "target"),
+            "Mechanically wrong translations; --check, --purge", "target", "checks"),
     Command("coverage_report", "i18n", "coverage_report",
-            "Per-locale coverage; --readme writes the target's README", "target"),
+            "Per-locale coverage; --readme writes the target's README", "target", "checks"),
     Command("semantic_check", "i18n", "semantic_check",
-            "Embedding-based meaning drift (Ollama bge-m3)", "owner go-ahead + target"),
+            "Embedding-based meaning drift (Ollama bge-m3)", "owner go-ahead + target", "checks"),
+    # WS09: the catalog gate, through hub.write.
+    # Named catalog_check because "check" is the build.py step (repo checks).
+    Command("catalog_check", "hub", "catalog_check",
+            "Catalog gate: hard findings not in the baseline; --staged for pre-commit", "none; no model, no daemon",
+            "checks"),
+    Command("doctor", "hub", "doctor",
+            "Config check of a project (WS06 rules); exits 1 on any finding", "none (read only)", "checks"),
+    # --- engines: engine status, the model table and where engines are stored.
     Command("qwen_status", "i18n", "qwen_engine",
-            "Read-only Qwen/Ollama status and orphan report; starts and pulls nothing", "none"),
+            "Read-only Qwen/Ollama status and orphan report; starts and pulls nothing", "none", "engines"),
     Command("nllb_status", "i18n", "nllb_engine",
-            "NLLB status; --setup/--probe download or load the model", "owner go-ahead for setup/probe"),
+            "NLLB status; --setup/--probe download or load the model", "owner go-ahead for setup/probe",
+            "engines"),
     Command("models", "models", "models_cli",
             "Model license table, learn, fetch-license (explicit network), choose, selection",
-            "none; runs no model"),
+            "none; runs no model", "engines"),
     Command("profile_storage", "storage", "hub.storage",
-            "Profile candidate folders; recommend where engines and the cache go", "none; moves nothing"),
+            "Profile candidate folders; recommend where engines and the cache go", "none; moves nothing",
+            "engines"),
+    # --- benchmarks: the E1 benchmark and its offline tools.
     Command("bench_run", "file", "cmd_bench_run.py",
             "Benchmark E1; --dry-run prints every request and contacts nothing",
-            "real run: no agent env vars + --i-said-run-it + owner go-ahead"),
+            "real run: no agent env vars + --i-said-run-it + owner go-ahead", "benchmarks"),
     Command("bench_blind_export", "file", "cmd_bench_blind_export.py",
-            "Blind judge and native-review CSVs from a run folder", "none (offline)"),
+            "Blind judge and native-review CSVs from a run folder", "none (offline)", "benchmarks"),
     Command("bench_report", "file", "cmd_bench_report.py",
-            "Report against the E1 pass criteria", "none (offline)"),
+            "Report against the E1 pass criteria", "none (offline)", "benchmarks"),
     Command("bench_rescore", "file", "cmd_bench_rescore.py",
-            "Re-score a run folder with the hub validators (no model runs)", "none (offline)"),
+            "Re-score a run folder with the hub validators (no model runs)", "none (offline)", "benchmarks"),
+    # --- keys_setup: API keys and this PC's setup.
     # The former scripts/keys.py. A "file" command so its own hand parser sees
     # the raw arguments (argparse would echo a mistyped key) and its
     # SystemExit(main()) keeps the exit codes 0/1/2 unchanged.
     Command("keys", "file", "cmd_keys.py",
             "Engine API keys: list, set ENGINE (hidden prompt), delete ENGINE",
-            "none; never prints a key"),
+            "none; never prints a key", "keys_setup"),
     # The former scripts/pc_profile.py (WS18, contract C14). A "file" command
     # for the same reason as keys: its own argparse sees the raw arguments and
     # its sys.exit(main()) keeps the exit codes 0/1/2 unchanged.
-    # WS11: the background daemon and its live dashboard (loopback only, D27).
-    Command("daemon", "file", "cmd_daemon.py",
-            "Background daemon: serve (live dashboard on 127.0.0.1), open, status",
-            "jobs run only from an owner record (D1); refuses in an agent session"),
     Command("pc_profile", "file", "cmd_pc_profile.py",
             "Read-only PC setup check: hardware, Ollama, model stores, gaps; --write saves profile.json",
-            "none; never runs or contacts Ollama"),
-    # The hub CLI (WS07), formerly the separate scripts/saropa_translate.py
-    # entry point. One row per hub.cli subcommand module; the dispatch test
-    # fails when a workstream adds a module to hub/cli/ without a row here.
-    # All are read only except settings set (hub settings files), set (one
-    # catalog value through commit_value), keyscan remove (translated
-    # values through commit_value after a typed yes, WS23) and setup fix
-    # (changes the PC only after a typed "yes" on a console, WS22).
-    Command("status", "hub", "status",
-            "Hub status: registered projects and the last audit; changes nothing", "none (read only)"),
-    Command("audit", "hub", "audit",
-            "Read-only audit of a project; writes the C5 audit JSON", "none; no model, no daemon"),
-    Command("scan", "hub", "scan",
-            "On-demand scan of a project's values", "none; no model, no daemon"),
-    Command("findings", "hub", "findings",
-            "List findings from the last audit (md, csv or json)", "none (read only)"),
-    Command("doctor", "hub", "doctor",
-            "Config check of a project (WS06 rules); exits 1 on any finding", "none (read only)"),
-    Command("settings", "hub", "settings",
-            "Hub settings: show, set, history (C15)", "set writes hub settings files only"),
+            "none; never runs or contacts Ollama", "keys_setup"),
     # WS22 setup check. Its module became a hub.cli subcommand so it is
     # reachable here; check and fix --preview only read.
     Command("setup", "hub", "setup",
             "Setup check from the stored PC profile; fix ITEM --preview shows a change",
-            "fix applies only after a typed yes on a console"),
-    Command("keyscan", "hub", "keyscan",
-            "Two-way key scan of a project; remove unused keys after a preview", "remove writes through C6 after a typed yes"),
+            "fix applies only after a typed yes on a console", "keys_setup"),
+    # --- projects: registered projects, audits and their findings.
+    # About every row of kind "hub" (they sit in several groups: checks,
+    # keys_setup, projects, writes and hub): the hub CLI (WS07), formerly the
+    # separate scripts/saropa_translate.py entry point. Every hub row is one
+    # hub.cli subcommand module, placed in the group that fits what it does;
+    # the dispatch test fails when a workstream adds a module to hub/cli/
+    # without a row here. Hub rows are read only except
+    # settings set (hub settings files), set and run (catalog values through
+    # commit_value), keyscan remove (after a typed yes, WS23), levels --apply,
+    # variants, projects add (the registry) and setup fix (changes the PC only
+    # after a typed "yes" on a console, WS22).
+    Command("status", "hub", "status",
+            "Hub status: registered projects and the last audit; changes nothing", "none (read only)",
+            "projects"),
+    # Registers a project: writes the hub registry and, when missing, the
+    # project's .saropa-translate/config.yaml. Catalogs are never touched.
+    Command("projects", "hub", "projects",
+            "Register projects: add PATH... writes the registry and a first hub config; list",
+            "add writes the registry and a new .saropa-translate/config.yaml only", "projects"),
+    Command("audit", "hub", "audit",
+            "Read-only audit of a project; writes the C5 audit JSON", "none; no model, no daemon", "projects"),
+    Command("scan", "hub", "scan",
+            "On-demand scan of a project's values", "none; no model, no daemon", "projects"),
+    Command("findings", "hub", "findings",
+            "List findings from the last audit (md, csv or json)", "none (read only)", "projects"),
     # WS08: reports from an audit file; writes report files into --out only.
     Command("report", "hub", "report",
-            "Report from an audit file: html, md, csv or json", "none; writes into --out only"),
+            "Report from an audit file: html, md, csv or json", "none; writes into --out only", "projects"),
+    Command("keyscan", "hub", "keyscan",
+            "Two-way key scan of a project; remove unused keys after a preview",
+            "remove writes through C6 after a typed yes", "projects"),
     # WS07 task 8: quality levels (C12). list and dry runs are read only;
     # --apply writes level history (and clear removes values through
     # commit_value) in registered projects whose migration is approved.
     Command("levels", "hub", "levels",
             "Quality level per string: list, queue, clear, approve, reject, block, unblock, detect",
-            "dry run unless --apply; --apply needs an approved project"),
-    # WS09: the gate and the manual write, both through hub.write.
-    # Named catalog_check because "check" is the build.py step (repo checks).
-    Command("catalog_check", "hub", "catalog_check",
-            "Catalog gate: hard findings not in the baseline; --staged for pre-commit", "none; no model, no daemon"),
-    Command("set", "hub", "set",
-            "Write one value by hand through commit_value; damaged values are refused",
-            "writes one catalog value, with a backup"),
-    # Registers a project: writes the hub registry and, when missing, the
-    # project's .saropa-translate/config.yaml. Catalogs are never touched.
-    Command("projects", "hub", "projects",
-            "Register projects: add PATH... writes the registry and a first hub config; list",
-            "add writes the registry and a new .saropa-translate/config.yaml only"),
-    # WS24: en-GB, en-AU, en-NZ, en-IE and en-CA from US English by fixed
-    # spelling rules (no model), written through commit_value.
-    Command("variants", "hub", "variants",
-            "Make the English variant locales from US English by spelling rules; --dry-run reports only",
-            "writes variant values through commit_value, with a backup; no model"),
+            "dry run unless --apply; --apply needs an approved project", "projects"),
+    # --- writes: commands that write translated values.
     # WS10: translate through the model (the plan's "run"); the disabled legacy
     # port that held the name is retired. "translate" stays as an alias. --dry-run
     # prints the estimate and every request and contacts nothing; a real run
@@ -177,7 +193,23 @@ COMMANDS: tuple[Command, ...] = (
     Command("run", "hub", "run",
             "Translate a project's strings: estimate first, then the model; --dry-run contacts nothing",
             "real run: owner go-ahead, no agent env vars; writes through commit_value with a backup",
-            ("translate",)),
+            "writes", ("translate",)),
+    # WS09: the manual write, through hub.write.
+    Command("set", "hub", "set",
+            "Write one value by hand through commit_value; damaged values are refused",
+            "writes one catalog value, with a backup", "writes"),
+    # WS24: en-GB, en-AU, en-NZ, en-IE and en-CA from US English by fixed
+    # spelling rules (no model), written through commit_value.
+    Command("variants", "hub", "variants",
+            "Make the English variant locales from US English by spelling rules; --dry-run reports only",
+            "writes variant values through commit_value, with a backup; no model", "writes"),
+    # --- hub: hub-wide settings and the background daemon.
+    Command("settings", "hub", "settings",
+            "Hub settings: show, set, history (C15)", "set writes hub settings files only", "hub"),
+    # WS11: the background daemon and its live dashboard (loopback only, D27).
+    Command("daemon", "file", "cmd_daemon.py",
+            "Background daemon: serve (live dashboard on 127.0.0.1), open, status",
+            "jobs run only from an owner record (D1); refuses in an agent session", "hub"),
 )
 BY_NAME = {cmd.name: cmd for cmd in COMMANDS}
 # Aliases dispatch to their row; a name is never both a command and an alias.
@@ -193,8 +225,25 @@ HUB_GLOBAL_OPTIONS = ("--settings-dir", "--ui-locale")
 USAGE_ERROR = 2
 
 
+def grouped() -> list[tuple[str, list[tuple[int, Command]]]]:
+    """(heading, [(menu number, command), ...]) per group, in GROUPS order.
+
+    The menu number is the row's position in COMMANDS counted from 1, so
+    pick-by-number stays a plain index into the table; the test that keeps
+    each group's rows together in GROUPS order makes the numbers run 1..N
+    down the screen.
+    """
+    out: list[tuple[str, list[tuple[int, Command]]]] = []
+    for key, heading in GROUPS:
+        rows = [(number, cmd) for number, cmd in enumerate(COMMANDS, start=1) if cmd.group == key]
+        # A group with no rows would print an empty heading; skip it.
+        if rows:
+            out.append((heading, rows))
+    return out
+
+
 def usage() -> str:
-    """Usage text built from the COMMANDS table, so it never drifts from the dispatcher."""
+    """Usage text built from the COMMANDS table and GROUPS, so it never drifts from the dispatcher."""
     width = max(len(cmd.name) for cmd in COMMANDS)
     lines = [
         f"usage: {ENTRY} [<command> [args...]]",
@@ -202,11 +251,12 @@ def usage() -> str:
         "With no command on an interactive console, a numbered menu opens.",
         f"'{ENTRY} <command> --help' shows that command's own flags.",
         "Repo checks and tests: scripts/build.py.",
-        "",
-        "commands:",
     ]
-    lines += [f"  {cmd.name.ljust(width)}  {cmd.summary} [gate: {cmd.gate}]"
-              + (f" (also: {', '.join(cmd.aliases)})" if cmd.aliases else "") for cmd in COMMANDS]
+    # One heading per group, the commands under it in table order.
+    for heading, rows in grouped():
+        lines += ["", f"{heading}:"]
+        lines += [f"  {cmd.name.ljust(width)}  {cmd.summary} [gate: {cmd.gate}]"
+                  + (f" (also: {', '.join(cmd.aliases)})" if cmd.aliases else "") for _number, cmd in rows]
     return "\n".join(lines)
 
 
@@ -223,8 +273,10 @@ def hub_argv(name: str, args: list[str]) -> list[str]:
     i = 0
     while i < len(args):
         arg = args[i]
-        # "--opt VALUE": move the pair; a trailing "--opt" without a value is
-        # left in place so argparse reports it as it would have before.
+        # "--opt VALUE": move the pair. A trailing "--opt" without a value is
+        # left after the subcommand, where argparse reports it as an
+        # unrecognized argument. Moving it in front would be worse: the
+        # subcommand name would then be read as its value.
         if arg in HUB_GLOBAL_OPTIONS and i + 1 < len(args):
             front += [arg, args[i + 1]]
             i += 2
@@ -285,15 +337,18 @@ def run_command(cmd: Command, args: list[str]) -> int:
 
 
 def menu() -> int:
-    """Numbered menu: pick a command, type its arguments, run it once, exit with its code."""
+    """Numbered menu under group headings: pick a command, type its arguments, run it once, exit with its code."""
     print("translate.py commands:")
     width = len(str(len(COMMANDS)))
-    for number, cmd in enumerate(COMMANDS, start=1):
-        print(f"  {str(number).rjust(width)}. {cmd.name}  {cmd.summary} [gate: {cmd.gate}]")
+    # Headings group the rows; the numbers are the table positions (see grouped).
+    for heading, rows in grouped():
+        print(f"\n{heading}:")
+        for number, cmd in rows:
+            print(f"  {str(number).rjust(width)}. {cmd.name}  {cmd.summary} [gate: {cmd.gate}]")
     # Loop until a valid choice or a quit; a typo should not end the session.
     while True:
         try:
-            choice = input(f"Choose 1-{len(COMMANDS)} (blank or q to quit): ").strip()
+            choice = input(f"Choose 1-{len(COMMANDS)} or a name (blank or q to quit): ").strip()
         except (EOFError, KeyboardInterrupt):
             # Ctrl+Z / Ctrl+C at the prompt: say so rather than end silently.
             print("\nNo command run.")
@@ -301,7 +356,7 @@ def menu() -> int:
         if choice in ("", "q", "Q"):
             print("No command run.")
             return 0
-        # Accept a command name as well as its number.
+        # Accept a command name (or alias) as well as its number.
         if choice in BY_NAME:
             cmd = BY_NAME[choice]
             break
@@ -318,11 +373,29 @@ def menu() -> int:
         args = split_args(line)
     except ValueError as exc:
         # An unclosed quote: report it instead of guessing what was meant.
+        # The typed line is not repeated: it may hold a key.
         print(f"Could not read the arguments: {exc}. No command run.", file=sys.stderr)
         return USAGE_ERROR
-    # Echo the equivalent command line so the run can be repeated without the menu.
-    print(f"Running: {ENTRY} {' '.join([cmd.name, *args])}", flush=True)
+    print(echo_line(cmd, args), flush=True)
     return run_command(cmd, args)
+
+
+def echo_line(cmd: Command, args: list[str]) -> str:
+    """The menu's "Running:" line: the command name and how many arguments, never their text.
+
+    Fix: the menu echoed the typed arguments verbatim, so a key typed into
+    them (for ``keys`` above all, whose own parser refuses such an argument
+    without repeating it) was printed in the clear. Redacting key-shaped
+    tokens still let a short or unusual key through, and quoting the echo
+    for a paste depended on the shell (PowerShell expands ``$`` and
+    backticks that ``cmd`` does not). No argument text is printed at all:
+    nothing typed can leak, and nothing depends on shell quoting.
+    """
+    # Name only: the arguments were just typed and are still on the screen.
+    if not args:
+        return f"Running: {ENTRY} {cmd.name}"
+    noun = "argument" if len(args) == 1 else "arguments"
+    return f"Running: {ENTRY} {cmd.name} with {len(args)} {noun} (not repeated here)"
 
 
 def main(argv: list[str] | None = None) -> int:

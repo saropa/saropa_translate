@@ -61,6 +61,66 @@ class DiscoveryTests(unittest.TestCase):
                 self.assertTrue(hasattr(module, attr), f"{module.__name__} lacks {attr}")
 
 
+def _dests(parser) -> set[str]:
+    """Every option dest of *parser* and of all its nested subparsers."""
+    import argparse  # noqa: PLC0415 - only this walk needs the action types
+
+    found: set[str] = set()
+    for action in parser._actions:  # noqa: SLF001 - argparse has no public walk
+        # Nested subcommands (setup check/fix, levels list/...) hold more options.
+        if isinstance(action, argparse._SubParsersAction):  # noqa: SLF001
+            for child in action.choices.values():
+                found |= _dests(child)
+        elif action.option_strings:
+            found.add(action.dest)
+    return found
+
+
+class HubRootGuardTests(unittest.TestCase):
+    """A subcommand with its own hub-root option honors the global --settings-dir.
+
+    Why: setup's --root silently ignored --settings-dir, so a check read, and
+    a fix wrote into, the default per-user hub folder instead of the one
+    named. The dispatcher now copies --settings-dir into the option a module
+    names in HUB_ROOT_DEST; this guard fails when a module adds a root-style
+    option without declaring it.
+    """
+
+    def test_every_root_style_option_is_declared(self):
+        """Each subcommand whose options include a root-style dest names it in HUB_ROOT_DEST."""
+        parser = cli.build_parser(cli.discover())
+        subparsers = next(a for a in parser._actions  # noqa: SLF001
+                          if a.__class__.__name__ == "_SubParsersAction")
+        for name, module in cli.discover().items():
+            with self.subTest(command=name):
+                root_like = _dests(subparsers.choices[name]) & cli.ROOT_STYLE_DESTS
+                # At most one hub-root option per command, and it must be declared.
+                self.assertLessEqual(len(root_like), 1, root_like)
+                if root_like:
+                    self.assertEqual(getattr(module, "HUB_ROOT_DEST", None), next(iter(root_like)))
+
+    def test_settings_dir_fills_the_declared_option(self):
+        """--settings-dir reaches setup's --root through main; an explicit --root wins."""
+        from unittest import mock  # noqa: PLC0415 - only this test replaces the runner
+
+        setup = cli.discover()["setup"]
+        seen = []
+        # Record the namespace setup would run with; no check runs.
+        with mock.patch.object(setup, "_execute", side_effect=lambda a: seen.append(a) or 0), \
+                tempfile.TemporaryDirectory() as tmp:
+            run_cli("--settings-dir", tmp, "setup", "check")
+            run_cli("--settings-dir", tmp, "setup", "check", "--root", str(Path(tmp) / "other"))
+        self.assertEqual(seen[0].root, Path(tmp))
+        self.assertEqual(seen[1].root, Path(tmp) / "other")
+        # Neither option: the value is left to hub_root's default (checked
+        # on a namespace, so no real settings folder is read).
+        import argparse  # noqa: PLC0415
+
+        args = argparse.Namespace(settings_dir=None, root=None)
+        cli.fill_hub_root(setup, args)
+        self.assertIsNone(args.root)
+
+
 class DispatchTests(unittest.TestCase):
     """Exit codes and the default command."""
 

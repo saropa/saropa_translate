@@ -132,7 +132,36 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command is None:
         defaults = build_parser(commands).parse_args([*_globals(args_list), DEFAULT_COMMAND])
         args = defaults
+    fill_hub_root(module, args)
     return int(module.run(args) or 0)
+
+
+# Option dests that name the hub root under another name. A subcommand with
+# one of these must declare HUB_ROOT_DEST so the global --settings-dir reaches
+# it (test_cli_dispatch walks every subparser and enforces this).
+# The guard matches by dest name only, so a hub-root option must use one of
+# these names (or this set must grow with it).
+ROOT_STYLE_DESTS = frozenset({"root", "hub", "hub_root", "hub_dir", "hub_folder", "home",
+                              "settings_root"})
+
+
+def fill_hub_root(module: ModuleType, args: argparse.Namespace) -> None:
+    """Give a subcommand's own hub-root option the global ``--settings-dir`` when it was not set.
+
+    Fix: ``setup`` reads its own ``--root``, so ``--settings-dir`` was parsed
+    and ignored and setup used the default per-user hub folder. A module that
+    sets ``HUB_ROOT_DEST`` (the dest of its root option) gets
+    ``--settings-dir`` copied there; an explicit value of its own wins.
+    Done here, once, rather than in each module, so a new subcommand cannot
+    forget it.
+    """
+    dest = getattr(module, "HUB_ROOT_DEST", None)
+    settings_dir = getattr(args, "settings_dir", None)
+    # Only fill a missing value; never override what the user typed.
+    if dest and settings_dir and getattr(args, dest, None) is None:
+        from pathlib import Path  # noqa: PLC0415 - only needed on this path
+
+        setattr(args, dest, Path(settings_dir))
 
 
 def _globals(argv: Sequence[str]) -> list[str]:

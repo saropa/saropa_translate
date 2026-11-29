@@ -15,6 +15,7 @@ Usage:
     py -3 scripts/build.py test bench      # benchmark harness (fake engine, no sockets)
     py -3 scripts/build.py test hub        # hub library (one child process per test file)
     py -3 scripts/build.py test models     # model licenses, ranking and choice
+    py -3 scripts/build.py test daemon     # daemon queue, admission, scheduler (fakes)
 """
 from __future__ import annotations
 
@@ -27,20 +28,17 @@ from pathlib import Path
 # This file is scripts/.shared/commands/cmd_test.py, so .shared is its
 # grandparent folder; every suite path below hangs off it.
 SHARED = Path(__file__).resolve().parents[1]
-# "bench" is the benchmark harness suite: fake engine only, sockets and
-# subprocesses blocked by its _bench_env helper, isolation imported first.
-# "hub" covers hub library modules (storage profiling): temp folders and
-# tiny sizes only, isolation imported first.
-SUITES = {"tooling": SHARED / "tests", "i18n": SHARED / "i18n" / "tests", "bench": SHARED / "bench" / "tests",
-          "hub": SHARED / "hub" / "tests",
-          # "models" covers model licenses, ranking and the stored choice:
-          # temp settings and fake Ollama stores only, network blocked.
-          "models": SHARED / "hub" / "models" / "tests",
-          "daemon": SHARED / "daemon" / "tests"}  # WS11: queue, admission, scheduler on fakes
-# Suites whose files run one child process each (see _patterns): the hub
-# suite, because _hub_env patches socket and subprocess for its whole process
-# and hub streams opt into it file by file.
-PER_FILE = {"hub"}
+# The suite table lives in scripts/.shared/suite_table.py (data only), so
+# build.py can read the names without loading this file. Guarded so a
+# second load does not stack duplicate path entries.
+if str(SHARED) not in sys.path:
+    sys.path.insert(0, str(SHARED))
+import suite_table  # noqa: E402
+
+# Suite name -> absolute test folder, in the table's order.
+SUITES = {name: SHARED / folder for name, folder in suite_table.SUITES.items()}
+# Suites whose files run one child process each (see _patterns).
+PER_FILE = suite_table.PER_FILE
 
 
 def main(argv: list[str]) -> int:

@@ -280,6 +280,53 @@ class TranslateMenuTests(unittest.TestCase):
         # mock raises an exception instance found in side_effect: Ctrl+Z / closed stdin.
         self.assertEqual(self._menu([EOFError()]), (0, []))
 
+    def test_echo_never_shows_argument_text(self):
+        """The "Running:" line names the command and the argument count, never the arguments.
+
+        Why: the menu printed the typed arguments verbatim, so a key typed
+        into them reached the console in the clear, although keys' own
+        parser refuses such an argument without repeating it. Redacting
+        key-shaped tokens still let a short key through, so no argument text
+        is printed at all.
+        """
+        # A fake provider-shaped key built at run time (no key literal in the repo),
+        # plus a short one no key-shape check would catch.
+        fake_key = "sk-ant-" + "Ab3" * 10
+        short_key = "zq81"
+        for row in ("keys", "bench_report"):
+            with self.subTest(row=row):
+                out = []
+                number = str([c.name for c in TRANSLATE_MODULE.COMMANDS].index(row) + 1)
+                with mock.patch("builtins.input", side_effect=[number, f"set deepl {fake_key} {short_key}"]), \
+                        mock.patch.object(TRANSLATE_MODULE, "run_command", return_value=2) as fake_run, \
+                        mock.patch("builtins.print",
+                                   side_effect=lambda *a, **_k: out.append(" ".join(map(str, a)))):
+                    self.assertEqual(TRANSLATE_MODULE.menu(), 2)
+                printed = "\n".join(out)
+                for secret in (fake_key, short_key):
+                    self.assertNotIn(secret, printed)
+                self.assertIn(f"Running: translate.py {row} with 4 arguments", printed)
+                # The command itself still sees exactly what was typed.
+                self.assertEqual(fake_run.call_args.args[1], ["set", "deepl", fake_key, short_key])
+
+    def test_echo_without_arguments(self):
+        """No arguments: the echo is the bare command line."""
+        bench = TRANSLATE_MODULE.BY_NAME["bench_report"]
+        self.assertEqual(TRANSLATE_MODULE.echo_line(bench, []), "Running: translate.py bench_report")
+        self.assertIn("1 argument ", TRANSLATE_MODULE.echo_line(bench, ["--help"]))
+
+    def test_unreadable_arguments_are_not_repeated(self):
+        """An unclosed quote is reported without repeating the typed line (it may hold a key)."""
+        number = str([c.name for c in TRANSLATE_MODULE.COMMANDS].index("keys") + 1)
+        err = []
+        with mock.patch("builtins.input", side_effect=[number, 'set "zq81secret']), \
+                mock.patch.object(TRANSLATE_MODULE, "run_command") as fake_run, \
+                mock.patch("sys.stdout"), \
+                mock.patch("builtins.print", side_effect=lambda *a, **_k: err.append(" ".join(map(str, a)))):
+            self.assertEqual(TRANSLATE_MODULE.menu(), 2)
+        fake_run.assert_not_called()
+        self.assertNotIn("zq81secret", "\n".join(err))
+
     def test_loading_the_entry_points_leaves_no_root_cache(self):
         """Loading translate.py and build.py as modules wrote no scripts/__pycache__ entry for them."""
         cache = REPO / "scripts" / "__pycache__"
@@ -290,6 +337,79 @@ class TranslateMenuTests(unittest.TestCase):
         # Only the two entry points are imported from scripts/; a .pyc for
         # either would mean the dont_write_bytecode guard in _load failed.
         self.assertFalse([n for n in fresh if n.startswith(("translate.", "build."))], fresh)
+
+
+class TranslateGroupTests(unittest.TestCase):
+    """Menu and --help headings: every command in exactly one group, numbers unchanged.
+
+    Why: the commands are listed under group headings, and pick-by-number
+    must keep meaning the row's position in COMMANDS.
+    """
+
+    def test_every_command_in_exactly_one_known_group(self):
+        """Each row names one GROUPS key; no group is empty; group keys are unique."""
+        keys = [key for key, _heading in TRANSLATE_MODULE.GROUPS]
+        self.assertEqual(len(keys), len(set(keys)))
+        for cmd in TRANSLATE_MODULE.COMMANDS:
+            with self.subTest(cmd=cmd.name):
+                self.assertIn(cmd.group, keys)
+        used = {cmd.group for cmd in TRANSLATE_MODULE.COMMANDS}
+        self.assertEqual(used, set(keys))
+        # The listing shows each command once, under one heading.
+        listed = [cmd.name for _heading, rows in TRANSLATE_MODULE.grouped() for _n, cmd in rows]
+        self.assertEqual(sorted(listed), sorted(c.name for c in TRANSLATE_MODULE.COMMANDS))
+
+    def test_groups_are_contiguous_so_numbers_run_in_order(self):
+        """Rows of a group sit together in GROUPS order, so the menu numbers run 1..N down the screen."""
+        order = [key for key, _heading in TRANSLATE_MODULE.GROUPS]
+        ranks = [order.index(cmd.group) for cmd in TRANSLATE_MODULE.COMMANDS]
+        self.assertEqual(ranks, sorted(ranks))
+        numbers = [n for _heading, rows in TRANSLATE_MODULE.grouped() for n, _cmd in rows]
+        self.assertEqual(numbers, list(range(1, len(TRANSLATE_MODULE.COMMANDS) + 1)))
+
+    def test_help_and_menu_show_headings(self):
+        """--help and the menu print every heading; picking by number and by name still work."""
+        usage = TRANSLATE_MODULE.usage()
+        for _key, heading in TRANSLATE_MODULE.GROUPS:
+            self.assertIn(f"{heading}:", usage)
+        for required in ("Checks:", "Benchmarks:", "Keys and setup:"):
+            self.assertIn(required, usage)
+        out = []
+        with mock.patch("builtins.input", side_effect=["keys", "list"]), \
+                mock.patch.object(TRANSLATE_MODULE, "run_command", return_value=0) as fake_run, \
+                mock.patch("builtins.print", side_effect=lambda *a, **_k: out.append(" ".join(map(str, a)))):
+            TRANSLATE_MODULE.menu()
+        self.assertIn("\nKeys and setup:", "\n".join(out))
+        self.assertEqual(fake_run.call_args.args[0].name, "keys")
+        # The alias picks its row by name too.
+        with mock.patch("builtins.input", side_effect=["translate", ""]), \
+                mock.patch.object(TRANSLATE_MODULE, "run_command", return_value=0) as fake_run, \
+                mock.patch("sys.stdout"):
+            TRANSLATE_MODULE.menu()
+        self.assertEqual(fake_run.call_args.args[0].name, "run")
+
+
+class ReadmeTableTests(unittest.TestCase):
+    """scripts/README.md lists the same commands, groups and order as COMMANDS.
+
+    Why: the README table is written by hand and had fallen behind the
+    command table (five rows were missing).
+    """
+
+    def test_readme_matches_the_command_table(self):
+        """Each ### heading under translate.py is a group heading, holding that group's rows in order."""
+        text = (REPO / "scripts" / "README.md").read_text(encoding="utf-8")
+        section = text.split("## translate.py", 1)[1].split("\n## ", 1)[0]
+        found: list[tuple[str, list[str]]] = []
+        for line in section.splitlines():
+            # A group heading starts a new list of rows.
+            if line.startswith("### "):
+                found.append((line[4:].strip(), []))
+            # A command row: | `name` ... (the header and separator rows have no backtick).
+            elif line.startswith("| `") and found:
+                found[-1][1].append(line.split("`", 2)[1])
+        expected = [(heading, [cmd.name for _n, cmd in rows]) for heading, rows in TRANSLATE_MODULE.grouped()]
+        self.assertEqual(found, expected)
 
 
 class BuildTests(unittest.TestCase):
@@ -354,6 +474,38 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertIn("usage: build.py", result.stdout)
 
+    def test_unknown_suite_is_a_usage_error_before_any_step(self):
+        """A mistyped suite exits 2 and runs no step, from the command line and from the menu.
+
+        Why: the name reached the test step, whose usage exit 2 the build
+        reported as "tests failed" (exit 3), after a full check had run.
+        """
+        with mock.patch.object(BUILD_MODULE, "run_step") as fake_step, \
+                mock.patch("sys.stderr"), mock.patch("sys.stdout"):
+            self.assertEqual(BUILD_MODULE.main(["full", "hubb"]), 2)
+            self.assertEqual(BUILD_MODULE.main(["test", "hub", "nope"]), 2)
+            with mock.patch("builtins.input", side_effect=["3", "hubb"]):
+                self.assertEqual(BUILD_MODULE.menu(), 2)
+        fake_step.assert_not_called()
+
+    def test_suite_names_come_from_the_test_runner(self):
+        """Help and the menu name every suite of suite_table.SUITES (daemon included).
+
+        Why: the list was typed out in build.py and had drifted from the runner.
+        The names now come from a data-only module, so build.py never runs the
+        runner's module body; the runner reads the same table.
+        """
+        names = BUILD_MODULE._suite_names()
+        self.assertIn("daemon", names)
+        usage = BUILD_MODULE.usage()
+        for name in names:
+            self.assertIn(name, usage)
+        self.assertEqual(BUILD_MODULE.unknown_suites(list(names)), [])
+        import suite_table  # noqa: PLC0415
+        self.assertEqual(names, tuple(suite_table.SUITES))
+        # build.py reads the table, not the runner file.
+        self.assertNotIn("cmd_test", BUILD_MODULE._suite_names.__code__.co_names)
+
     def test_check_mode_runs_for_real(self):
         """build.py check runs the real static check in a child and reports PASSED."""
         result = _run(BUILD, "check")
@@ -370,11 +522,72 @@ class SplitArgsTests(unittest.TestCase):
         args = entry_console.split_args(r'--in D:\tmp\run --out "D:\tmp\a b"')
         self.assertEqual(args, ["--in", r"D:\tmp\run", "--out", r"D:\tmp\a b"])
 
+    @unittest.skipUnless(os.name == "nt", "Windows splitting rules")
+    def test_windows_quoted_option_value(self):
+        """``--out="D:\\a b"`` is one argument with no quotes left in the path.
+
+        Why: non-POSIX shlex split inside the quoted value, giving two
+        arguments with the quote characters kept.
+        """
+        self.assertEqual(entry_console.split_args(r'--out="D:\tmp\my run\r.md" x'),
+                         [r"--out=D:\tmp\my run\r.md", "x"])
+        # An unclosed quote is still reported, not guessed.
+        with self.assertRaises(ValueError):
+            entry_console.split_args('--x "unclosed')
+
     def test_plain_flags(self):
         """Plain flags split on whitespace on every platform."""
         self.assertEqual(entry_console.split_args("--locales de,ja  --limit 5"),
                          ["--locales", "de,ja", "--limit", "5"])
 
+    def test_edge_cases(self):
+        """Empty line, blanks, tabs, '#', empty quotes, mixed quotes and unicode split predictably.
+
+        Why: the splitter decides what every menu command receives; these
+        are the inputs most likely to be typed by mistake.
+        """
+        cases = {
+            "": [],
+            "   \t ": [],
+            "a\tb": ["a", "b"],
+            # '#' is data, not a comment.
+            "--title #1": ["--title", "#1"],
+            # Empty quotes are an empty argument (an explicit empty value).
+            '--name ""': ["--name", ""],
+            # Quotes join words, and either kind may hold the other.
+            "\"it's\" 'say \"hi\"'": ["it's", 'say "hi"'],
+            # A quoted part inside a word joins the word.
+            'pre"fix suf"fix': ["prefix suffix"],
+            "--locale de --text Grüße": ["--locale", "de", "--text", "Grüße"],
+        }
+        for line, expected in cases.items():
+            with self.subTest(line=line):
+                self.assertEqual(entry_console.split_args(line), expected)
+        # Unclosed quotes of either kind are reported, never guessed.
+        for line in ('a "b', "a 'b"):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                entry_console.split_args(line)
+
+    @unittest.skipUnless(os.name == "nt", "Windows splitting rules")
+    def test_windows_backslash_edges(self):
+        """A path ending in a backslash, UNC paths and a lone backslash keep every backslash.
+
+        Why: with POSIX escapes ``"D:\\tmp\\"`` would swallow its closing
+        quote; on Windows the escape character is off, so it does not.
+        """
+        cases = {
+            r'--out "D:\tmp\"': ["--out", "D:\\tmp\\"],
+            r"\\server\share\f.txt": [r"\\server\share\f.txt"],
+            "\\": ["\\"],
+        }
+        for line, expected in cases.items():
+            with self.subTest(line=line):
+                self.assertEqual(entry_console.split_args(line), expected)
+
+    @unittest.skipIf(os.name == "nt", "POSIX splitting rules")
+    def test_posix_backslash_escapes(self):
+        """Elsewhere a backslash escapes as in a shell."""
+        self.assertEqual(entry_console.split_args(r"a\ b c"), ["a b", "c"])
 
 if __name__ == "__main__":
     unittest.main()
