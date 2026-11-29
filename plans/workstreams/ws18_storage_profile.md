@@ -21,13 +21,13 @@ tracked, commented, tested code. The owner's actual values are not reproduced in
 - Suite `hub` re-run on the owner's PC (`python -B scripts/test.py hub`, Windows, Python 3.14): 23
   ran, all passed. The non-Windows code paths have never run (task 2).
 - The tracked profiler has not run on the owner's real drives (tasks 3-5).
-- `scripts/pc_profile.py` and `scripts/.shared/hub/pc_profile/` built 2026-11-29 (tasks 6-9 done, task 10
+- `translate.py pc_profile` (`scripts/.shared/commands/cmd_pc_profile.py`, formerly `scripts/pc_profile.py`) and `scripts/.shared/hub/pc_profile/` built 2026-11-29 (tasks 6-9 done, task 10
   partly done, task 11 not started; see the status log). Tasks 1-5: not started.
 
 ## Owns (from now on)
 
 - the `profile_storage` row of `scripts/translate.py`, `scripts/.shared/hub/storage.py`, `scripts/.shared/hub/tests/test_storage.py`
-- `scripts/pc_profile.py` (new entry point: `--write`, `--show`, `--gaps`)
+- `scripts/.shared/commands/cmd_pc_profile.py`, run as `translate.py pc_profile` (`--write`, `--show`, `--gaps`)
 - `scripts/.shared/hub/pc_profile/` (new package: `schema.py`, `loader.py`, `probes_windows.py`,
   `model_store.py`, `gaps.py`)
 - `scripts/.shared/hub/tests/test_pcprofile_*.py`, `scripts/.shared/hub/tests/fixtures/pcprofile/`
@@ -74,7 +74,7 @@ read; the tracked version reads them from the app settings and the server log.
 Consumers: WS09 (backup root), WS11 (daemon paths, live free VRAM and RAM), WS12 (TM location, D20),
 WS17 (installed models), WS08 (setup screen), WS16 task 6 (settings the owner applies).
 
-## Setup gaps (reported by `pc_profile.py --gaps`)
+## Setup gaps (reported by `translate.py pc_profile --gaps`)
 
 Each gap: `gap_id`, `severity`, `evidence` (section and field), `detail`, `fix` (a command or a
 setting to hand to the owner, never applied by the hub). Gap rules found on the owner's PC so far:
@@ -102,7 +102,7 @@ setting to hand to the owner, never applied by the hub). Gap rules found on the 
 | 7 | Model-store reader working on a fixture store tree (manifests and blobs) | CLOUD | Fixture with one complete model and one missing blob |
 | 8 | Environment filter (prefixes and credential-looking names) | CLOUD | A fixture `OLLAMA_API_KEY`-style name is never copied |
 | 9 | Gap rules above, each with a triggering and a passing fixture profile | CLOUD | One test pair per gap id |
-| 10 | Windows probes (registry, ctypes, `nvidia-smi`, CIM, Ollama app settings), each section failing alone | CLOUD (written, import-guarded), LOCAL-VERIFY | Owner runs `pc_profile.py --write` and `--gaps`; output reviewed; no owner value enters a tracked file |
+| 10 | Windows probes (registry, ctypes, `nvidia-smi`, CIM, Ollama app settings), each section failing alone | CLOUD (written, import-guarded), LOCAL-VERIFY | Owner runs `translate.py pc_profile --write` and `--gaps`; output reviewed; no owner value enters a tracked file |
 | 11 | Live readers for free VRAM, RAM and disk for WS11 and WS10 | CLOUD (interface and fake), LOCAL-VERIFY | Consumers never read these from the stored profile |
 
 ## Windows-specific notes
@@ -144,3 +144,4 @@ Drive type and bus detection, registry, ctypes and CIM probes are Windows-only: 
   - Task 11 (live readers for WS11 and WS10): not started.
   - Tests: `test_pcprofile_probes.py` 12, `test_pcprofile_gaps.py` 15; suites tooling and hub: 274 ran,
     all passed (Windows, Python 3.14.5).
+- 2026-11-29: `scripts/pc_profile.py` moved to `translate.py pc_profile` (`scripts/.shared/commands/cmd_pc_profile.py`), same flags, output and exit codes. Tests: `scripts/build.py test` tooling 52, i18n 278, bench 43, hub 620, models 24, all passed (8 skipped); Python 3.14, Windows.

@@ -19,7 +19,8 @@ Hub plan 6.8, 8.1, 8.4, 11; `docs/DAMAGED_CATALOG_COUNTS.md` (the method behind 
 ## Rulings that bind it
 
 Audit and check need no daemon, no model and no Ollama (plan 11). Translate code paths are unreachable
-from audit (plan 11). No subcommand means read-only status (R3 in plan 6.8). Hub auto-commit is off
+from audit (plan 11). R3 (plan 6.8, owner ruling): `translate.py` with no command opens the menu;
+read-only status is `translate.py status`. Hub auto-commit is off
 (D6).
 
 ## Owns
@@ -132,7 +133,7 @@ LOCAL-VERIFY path handling.
     so the C15 library is usable before the screens exist. Settings tests are in
     `tests/test_cli_settings.py` to stay inside the owned `test_cli_*` names.
 12. **Task 8** needs WS09 (quality-level store and write path), not merged on 2026-11-29.
-13. **Entry point and no-command behavior.** `scripts/saropa_translate.py` was folded into `scripts/translate.py` on merge (scripts/ holds only `translate.py`, `build.py` and the README): each `hub/cli/` subcommand is a `translate.py` row of kind `hub` that calls `hub.cli.main`, with the global `--settings-dir` and `--ui-locale` accepted after the command name. `translate.py status` prints the R3 read-only status. `translate.py` with no command still opens the menu on a console (usage and exit 2 without one); whether no command should print status instead (R3) is still open. Owner: choose menu or status for no command.
+13. **Entry point and no-command behavior. Closed 2026-11-29.** `scripts/saropa_translate.py` was folded into `scripts/translate.py` on merge (scripts/ holds only `translate.py`, `build.py` and the README): each `hub/cli/` subcommand is a `translate.py` row of kind `hub` that calls `hub.cli.main`, with the global `--settings-dir` and `--ui-locale` accepted after the command name. Owner ruling (R3): `translate.py` with no command opens the menu on a console (usage and exit 2 without one); `translate.py status` prints the read-only status.
 
 ## Status log
 

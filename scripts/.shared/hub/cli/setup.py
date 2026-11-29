@@ -11,9 +11,12 @@ button, so it asks for "yes" on an interactive terminal and refuses when
 stdin is not one. A script or agent piping input cannot confirm a fix (R30;
 contributor rule 1). ``check`` and ``--preview`` only read.
 
-WS07 owns the dispatcher (``hub/cli/__init__.py``, not merged yet); this
-module exposes ``main(argv)`` for it. Until then it runs directly:
-``python scripts/.shared/hub/cli/setup.py check``.
+Run as ``translate.py setup check`` (and ``setup fix ...``): the module is a
+``hub.cli`` subcommand (``NAME``, ``HELP``, ``configure``, ``run``), so the
+WS07 dispatcher finds it and ``scripts/translate.py`` has a ``setup`` row.
+``main(argv)`` stays for the tests and for a direct run
+(``python scripts/.shared/hub/cli/setup.py check``); both paths share one
+parser and one runner, so they behave the same.
 
 Key presence comes from the WS20 key store (C13 ``key_status``, presence
 only; no key value is ever read here). The hub has no settings library
@@ -29,7 +32,7 @@ import os
 import sys
 from pathlib import Path
 
-# Direct runs (before the WS07 dispatcher exists) need scripts/.shared on sys.path.
+# Direct runs (not through translate.py) need scripts/.shared on sys.path.
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -53,6 +56,14 @@ from hub.setup import (  # noqa: E402
 REGISTRY = Path(__file__).resolve().parents[1] / "models" / "model_registry.json"
 # Exit codes: 0 done, 1 refused or failed, 2 usage error (argparse).
 EXIT_OK, EXIT_FAIL = 0, 1
+# hub.cli subcommand contract (see hub/cli/__init__.py): the dispatcher
+# discovers this module by these names and lists it as "setup".
+NAME = "setup"
+HELP = "setup.cli.help"
+# argparse dest of the check/fix choice. Not "command": the hub dispatcher's
+# own subparser already stores the subcommand name ("setup") there, and a
+# nested parser writing the same dest would overwrite it.
+ACTION_DEST = "setup_action"
 
 
 def _platform() -> str:
@@ -92,10 +103,11 @@ def default_context(settings: dict) -> SetupContext:
                         registry=_registry())
 
 
-def _parser() -> argparse.ArgumentParser:
-    """Arguments for ``setup``."""
-    p = argparse.ArgumentParser(prog="setup")
-    sub = p.add_subparsers(dest="command", required=True)
+def configure(p: argparse.ArgumentParser) -> None:
+    """Add the ``check`` and ``fix`` arguments to *p* (the hub subparser or the direct-run parser)."""
+    # metavar keeps the usage line as "{check,fix}" and makes a missing action
+    # read "required: {check,fix}" instead of the internal dest name.
+    sub = p.add_subparsers(dest=ACTION_DEST, required=True, metavar="{check,fix}")
     for name in ("check", "fix"):
         s = sub.add_parser(name)
         s.add_argument("--profile", type=Path, default=None)
@@ -106,6 +118,12 @@ def _parser() -> argparse.ArgumentParser:
         else:
             s.add_argument("item_id")
             s.add_argument("--preview", action="store_true")
+
+
+def _parser() -> argparse.ArgumentParser:
+    """Arguments for a direct ``setup`` run (main); the same ones the hub dispatcher adds."""
+    p = argparse.ArgumentParser(prog="setup")
+    configure(p)
     return p
 
 
@@ -121,7 +139,17 @@ def _print_item(item, ctx: SetupContext, out) -> None:
 def main(argv: list[str] | None = None, *, stdin=None, stdout=None,
          context: SetupContext | None = None) -> int:
     """Run ``setup``; *stdin*, *stdout* and *context* are for tests."""
-    args = _parser().parse_args(argv)
+    return _execute(_parser().parse_args(argv), stdin=stdin, stdout=stdout, context=context)
+
+
+def run(args: argparse.Namespace) -> int:
+    """hub.cli entry: *args* were parsed by the dispatcher with :func:`configure`."""
+    return _execute(args)
+
+
+def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
+             context: SetupContext | None = None) -> int:
+    """The check or fix for parsed *args*; shared by :func:`main` and :func:`run`."""
     stdin = stdin or sys.stdin
     out = stdout or sys.stdout
     profile_path = args.profile or default_profile_path(_platform(), dict(os.environ), Path.home())
@@ -139,7 +167,7 @@ def main(argv: list[str] | None = None, *, stdin=None, stdout=None,
     ctx = context or default_context(settings)
     items = check_all(profile, settings, ctx)
 
-    if args.command == "check":
+    if getattr(args, ACTION_DEST) == "check":
         # JSON for the screens; text for a person.
         if args.json:
             out.write(json.dumps([i.as_dict() for i in items], indent=2, ensure_ascii=False) + "\n")

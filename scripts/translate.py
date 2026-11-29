@@ -109,10 +109,17 @@ COMMANDS: tuple[Command, ...] = (
     Command("keys", "file", "cmd_keys.py",
             "Engine API keys: list, set ENGINE (hidden prompt), delete ENGINE",
             "none; never prints a key"),
+    # The former scripts/pc_profile.py (WS18, contract C14). A "file" command
+    # for the same reason as keys: its own argparse sees the raw arguments and
+    # its sys.exit(main()) keeps the exit codes 0/1/2 unchanged.
+    Command("pc_profile", "file", "cmd_pc_profile.py",
+            "Read-only PC setup check: hardware, Ollama, model stores, gaps; --write saves profile.json",
+            "none; never runs or contacts Ollama"),
     # The hub CLI (WS07), formerly the separate scripts/saropa_translate.py
     # entry point. One row per hub.cli subcommand module; the dispatch test
     # fails when a workstream adds a module to hub/cli/ without a row here.
-    # All are read only except settings set, which writes hub settings files.
+    # All are read only except settings set, which writes hub settings files,
+    # and setup fix, which changes the PC only after a typed "yes" on a console.
     Command("status", "hub", "status",
             "Hub status: registered projects and the last audit; changes nothing", "none (read only)"),
     Command("audit", "hub", "audit",
@@ -125,6 +132,11 @@ COMMANDS: tuple[Command, ...] = (
             "Config check of a project (WS06 rules); exits 1 on any finding", "none (read only)"),
     Command("settings", "hub", "settings",
             "Hub settings: show, set, history (C15)", "set writes hub settings files only"),
+    # WS22 setup check. Its module became a hub.cli subcommand so it is
+    # reachable here; check and fix --preview only read.
+    Command("setup", "hub", "setup",
+            "Setup check from the stored PC profile; fix ITEM --preview shows a change",
+            "fix applies only after a typed yes on a console"),
 )
 BY_NAME = {cmd.name: cmd for cmd in COMMANDS}
 

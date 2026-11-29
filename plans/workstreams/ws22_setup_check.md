@@ -124,3 +124,4 @@ so.
 - 2026-11-29: follow-up: the `setup` CLI binds the WS20 key store (`hub.keystore.key_status`); a store
   error gives `setup.keys.unreadable` (unknown). Tests: test_setup_checks 26 (+2, one with the real
   `KeyStore` and `FakeProtector` on a temp file), test_setup_cli 10. Suites: tooling 23, bench 37, hub 528, models 24, 612 ran, all passed; check.py passed; Python 3.13.18.
+- 2026-11-29: `hub/cli/setup.py` is a hub CLI subcommand (`NAME`, `HELP` = `setup.cli.help`, `configure`, `run`), reachable as `translate.py setup check|fix`; `main(argv)` and the typed confirmation unchanged. The no-profile hint names `translate.py pc_profile --write`. test_setup_cli 11 (+1 dispatcher test). Suites: tooling 52, i18n 278, bench 43, hub 620, models 24, all passed (8 skipped); Python 3.14, Windows.

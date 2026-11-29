@@ -138,7 +138,23 @@ class CliTests(unittest.TestCase):
         self.profile = self.root / "absent.json"
         code, out = self.run_cli("check")
         self.assertEqual(code, 1)
-        self.assertIn("pc_profile.py --write", out)
+        # The hint names the translate.py command (scripts/pc_profile.py moved there).
+        self.assertIn("translate.py pc_profile --write", out)
+
+    def test_dispatcher_runs_setup(self):
+        """hub.cli finds setup as a subcommand and its nested check/fix dest does not clobber "setup".
+
+        Why: the dispatcher reads args.command to pick the module; setup's own
+        check/fix choice is stored under ACTION_DEST so the two never collide.
+        """
+        from hub import cli as hub_cli  # noqa: PLC0415 - only this test needs the dispatcher
+
+        self.assertIn("setup", hub_cli.discover())
+        parser = hub_cli.build_parser(hub_cli.discover())
+        args = parser.parse_args(["setup", "fix", "python.version", "--preview"])
+        self.assertEqual(args.command, "setup")
+        self.assertEqual(getattr(args, cli.ACTION_DEST), "fix")
+        self.assertTrue(args.preview)
 
     def test_bad_settings(self):
         """A settings file that is not a JSON object is reported."""
