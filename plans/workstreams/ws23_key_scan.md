@@ -89,8 +89,11 @@ that project's extractor (which would run its code and is not allowed without ap
 4. Removal routing: this repository and registered projects with `migration_approved` remove each
    locale value through C6 (`hub.keyscan.c6_writer` over `commit_value`, one run, `end_run` re-verify,
    run backup); every other project gets a printed change set. C6 never writes the English source, so
-   the English keys are listed for a hand edit after the removal: a source-edit path for removing a key
-   from the English file is a WS09 decision for the owner. Writing the change set into a D35 bug file
+   the English keys are listed for a hand edit after the removal. Decided 2026-11-29 (no owner question):
+   no English-source removal for now. It would change C6, which WS09 owns and which refuses English
+   files on purpose, and the scan is unverified on real projects (task 5). A wrong "unused" on an English
+   file breaks the app: a Flutter build loses a getter, and a JSON lookup shows the raw key. Revisit
+   after task 5 shows the scan matches the real projects. Writing the change set into a D35 bug file
    is left to the bug report code (8.7).
 5. saropa.com hash (the open item above): the scanner needs the hash stated in config and refuses to
    guess. It hashes each HTML text node and listed attribute; whether the site extractor uses the same

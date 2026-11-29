@@ -12,6 +12,24 @@ adds what this suite needs on top:
   test can reach the network even by mistake.
 
 It also puts the module folder on ``sys.path`` for the flat imports.
+
+Why this file is not the i18n helper itself (WS17 task 8): the i18n helper
+stays the one source of truth for the repo-wide rule and is executed here,
+unchanged, first. This suite then loads the hub's ``_hub_env`` (no sockets,
+no subprocesses, ``scripts/.shared`` on ``sys.path``) the way every hub test
+does, and adds only what the model tests need on top. The differences from
+the i18n helper are exactly these four:
+
+1. ``SAROPA_TRANSLATE_SETTINGS_DIR`` set to a temporary folder (model choice
+   and learned evidence);
+2. ``OLLAMA_MODELS`` set to an empty temporary folder (model store scans);
+3. ``urllib.request.urlopen`` refused (``fetch-license`` is the one command
+   that uses the network; ``_hub_env`` already blocks raw sockets);
+4. the module folder on ``sys.path`` (the models modules import flat).
+
+The model tests cannot import the i18n helper by the name ``_isolation``
+directly because this folder is not ``scripts/.shared/i18n/tests``; the
+loader below runs it by path instead of copying it, so the two never drift.
 """
 from __future__ import annotations
 
@@ -31,6 +49,17 @@ _I18N_ISOLATION = _MODULES.parents[1] / "i18n" / "tests" / "_isolation.py"
 _spec = importlib.util.spec_from_file_location("_i18n_isolation", _I18N_ISOLATION)
 _shared = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_shared)
+
+# Hub test environment (contributor rule 2.2): sockets and subprocesses
+# refused, scripts/.shared on sys.path. Loaded by path and registered as
+# ``_hub_env``; its import-order guard sees this module as ``_isolation``.
+_HUB_ENV = _MODULES.parent / "tests" / "_hub_env.py"
+# Load once per process; a second exec would wrap the socket guards again.
+if "_hub_env" not in sys.modules:
+    _env_spec = importlib.util.spec_from_file_location("_hub_env", _HUB_ENV)
+    _hub_env = importlib.util.module_from_spec(_env_spec)
+    sys.modules["_hub_env"] = _hub_env
+    _env_spec.loader.exec_module(_hub_env)
 
 _TMP = tempfile.TemporaryDirectory(prefix="saropa_translate_test_models_")
 atexit.register(_TMP.cleanup)

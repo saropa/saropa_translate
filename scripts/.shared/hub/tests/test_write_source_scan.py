@@ -35,6 +35,7 @@ INCIDENT_T20 = _hub_env.REPO / "tests" / "incidents" / "T20_manual_edit_bypasses
 NON_CATALOG_WRITERS: dict[str, str] = {
     "storage.py": "storage profile report JSON (WS18)",
     "models/model_settings.py": "model choice settings file (WS17)",
+    "models/model_quality.py": "tracked quality store model_quality.json, C11 import (WS17)",
     "keystore/store.py": "encrypted API key store (WS20)",
     "pc_profile/loader.py": "PC setup profile JSON (WS18)",
     "setup/fixes.py": "setup fix log (WS22)",

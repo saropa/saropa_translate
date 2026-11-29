@@ -24,6 +24,7 @@ import _isolation  # noqa: E402,F401
 import importlib.util  # noqa: E402
 import os  # noqa: E402
 import subprocess  # noqa: E402
+import time  # noqa: E402
 import unittest  # noqa: E402
 from unittest import mock  # noqa: E402
 
@@ -41,10 +42,21 @@ def _load(path: Path, name: str):
     # Registered before exec: @dataclass looks its module up in sys.modules
     # (with "from __future__ import annotations") and fails on a missing entry.
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    # Fix: exec_module writes scripts/__pycache__/<entry>.pyc when the tests
+    # run without -B (a direct unittest run), leaving a cache folder at the
+    # scripts/ root next to the two entry points. Bytecode writing is turned
+    # off for this one import and restored after.
+    saved = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = saved
     return module
 
 
+# When the loads below started: a root .pyc written after this was written by them.
+_LOAD_STARTED = time.time()
 TRANSLATE_MODULE = _load(TRANSLATE, "translate_entry")
 BUILD_MODULE = _load(BUILD, "build_entry")
 
@@ -63,23 +75,29 @@ class TranslateTableTests(unittest.TestCase):
 
     EXPECTED = {"verify_locales", "check_locale_garbage", "bad_translations", "semantic_check",
                 "coverage_report", "qwen_status", "nllb_status", "models", "profile_storage", "run",
-                "bench_run", "bench_blind_export", "bench_report", "keys",
+                "bench_run", "bench_blind_export", "bench_report", "keys", "pc_profile",
                 # The hub CLI subcommands (former scripts/saropa_translate.py).
                 "status", "audit", "scan", "findings", "doctor", "settings",
+                # The WS22 setup check.
+                "setup",
                 # The WS23 key scan subcommand.
                 "keyscan",
                 # WS09: the catalog gate and the manual write path.
                 "catalog_check", "set",
                 # WS08: reports from an audit file.
-                "report"}
+                "report",
+                # WS07 task 8: quality levels per string (C12).
+                "levels"}
 
     def test_commands_present_once(self):
-        """The 24 commands are subcommands, each named once.
+        """The 27 commands are subcommands, each named once.
 
-        keys is the former scripts/keys.py; status, audit, scan, findings,
-        doctor and settings are the former scripts/saropa_translate.py;
-        keyscan is WS23's; catalog_check and set are WS09's; report is WS08's. check and test
-        are build steps, not translate.py commands.
+        keys is the former scripts/keys.py and pc_profile the former
+        scripts/pc_profile.py; status, audit, scan, findings, doctor and
+        settings are the former scripts/saropa_translate.py; setup is WS22's;
+        keyscan is WS23's; catalog_check and set are WS09's; report is WS08's;
+        levels is WS07's. check and test are build steps, not translate.py
+        commands.
         """
         names = [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS]
         self.assertEqual(len(names), len(set(names)))
@@ -168,6 +186,30 @@ class TranslateDispatchTests(unittest.TestCase):
         self.assertIn("usage: translate.py", result.stdout)
         self.assertIn("audit", result.stdout)
 
+    def test_pc_profile_keeps_its_flags(self):
+        """pc_profile (the old scripts/pc_profile.py) --help exits 0 and lists its flags under translate.py.
+
+        Only --help runs here: it exits in argparse before any probe, so
+        nothing on the PC is read and no profile is written.
+        """
+        result = _run(TRANSLATE, "pc_profile", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("usage: translate.py pc_profile", result.stdout)
+        for flag in ("--write", "--show", "--gaps", "--json", "--out", "--expect"):
+            self.assertIn(flag, result.stdout)
+        # An unknown flag is an argparse usage error, exit 2, as before the move.
+        self.assertEqual(_run(TRANSLATE, "pc_profile", "--no-such-flag").returncode, 2)
+
+    def test_setup_help_reaches_the_hub_parser(self):
+        """setup --help and setup check --help exit 0 through hub.cli; no check runs."""
+        result = _run(TRANSLATE, "setup", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("usage: translate.py setup", result.stdout)
+        self.assertIn("check", result.stdout)
+        sub = _run(TRANSLATE, "setup", "check", "--help")
+        self.assertEqual(sub.returncode, 0, sub.stderr)
+        self.assertIn("--profile", sub.stdout)
+
     def test_run_stays_disabled(self):
         """run (the old translate.py) refuses: the dispatcher adds no go-ahead and opens no gate."""
         result = _run(TRANSLATE, "run")
@@ -212,6 +254,23 @@ class TranslateMenuTests(unittest.TestCase):
         """q quits with exit 0 and runs nothing."""
         code, calls = self._menu(["q"])
         self.assertEqual((code, calls), (0, []))
+
+    def test_blank_and_end_of_input_run_nothing(self):
+        """A blank answer, or end of input at the prompt, exits 0 and runs nothing (owner ruling R3: no command opens this menu)."""
+        self.assertEqual(self._menu([""]), (0, []))
+        # mock raises an exception instance found in side_effect: Ctrl+Z / closed stdin.
+        self.assertEqual(self._menu([EOFError()]), (0, []))
+
+    def test_loading_the_entry_points_leaves_no_root_cache(self):
+        """Loading translate.py and build.py as modules wrote no scripts/__pycache__ entry for them."""
+        cache = REPO / "scripts" / "__pycache__"
+        # Only files written since the loads count: an older leftover from a
+        # run before this guard existed is not this run's doing.
+        fresh = sorted(p.name for p in cache.glob("*.pyc")
+                       if p.stat().st_mtime >= _LOAD_STARTED) if cache.is_dir() else []
+        # Only the two entry points are imported from scripts/; a .pyc for
+        # either would mean the dont_write_bytecode guard in _load failed.
+        self.assertFalse([n for n in fresh if n.startswith(("translate.", "build."))], fresh)
 
 
 class BuildTests(unittest.TestCase):

@@ -19,15 +19,16 @@ tracked, commented, tested code. The owner's actual values are not reproduced in
 ### Latest status (2026-11-29)
 
 - Suite `hub` re-run on the owner's PC (`python -B scripts/test.py hub`, Windows, Python 3.14): 23
-  ran, all passed. The non-Windows code paths have never run (task 2).
+  ran, all passed. The non-Windows code paths ran on Linux 2026-11-29 (task 2, status log).
 - The tracked profiler has not run on the owner's real drives (tasks 3-5).
-- `scripts/pc_profile.py` and `scripts/.shared/hub/pc_profile/` built 2026-11-29 (tasks 6-9 done, task 10
-  partly done, task 11 not started; see the status log). Tasks 1-5: not started.
+- `translate.py pc_profile` (`scripts/.shared/commands/cmd_pc_profile.py`, formerly `scripts/pc_profile.py`) and `scripts/.shared/hub/pc_profile/` built 2026-11-29 (tasks 6-9 done, task 10
+  partly done, task 11 not started; see the status log). Tasks 1-2 done 2026-11-29 in the cloud
+  (Linux, Python 3.13.18; status log). Tasks 3-5 (LOCAL): not started.
 
 ## Owns (from now on)
 
 - the `profile_storage` row of `scripts/translate.py`, `scripts/.shared/hub/storage.py`, `scripts/.shared/hub/tests/test_storage.py`
-- `scripts/pc_profile.py` (new entry point: `--write`, `--show`, `--gaps`)
+- `scripts/.shared/commands/cmd_pc_profile.py`, run as `translate.py pc_profile` (`--write`, `--show`, `--gaps`)
 - `scripts/.shared/hub/pc_profile/` (new package: `schema.py`, `loader.py`, `probes_windows.py`,
   `model_store.py`, `gaps.py`)
 - `scripts/.shared/hub/tests/test_pcprofile_*.py`, `scripts/.shared/hub/tests/fixtures/pcprofile/`
@@ -74,7 +75,42 @@ read; the tracked version reads them from the app settings and the server log.
 Consumers: WS09 (backup root), WS11 (daemon paths, live free VRAM and RAM), WS12 (TM location, D20),
 WS17 (installed models), WS08 (setup screen), WS16 task 6 (settings the owner applies).
 
-## Setup gaps (reported by `pc_profile.py --gaps`)
+## Storage report schema (`profile_storage` report, `version` 1)
+
+Written by `hub.storage.main()` to `reports/storage_profile_<time>.json` (git-ignored) or `--out`, only
+for a real run (never for `--list` or `--dry-run`). Checked by `hub.storage.validate_report(report)`,
+which returns a list of problems (empty when valid). Extra fields are allowed under version 1 (additions
+only); a removed field or a changed type bumps `REPORT_VERSION`. Fixture:
+`scripts/.shared/hub/tests/fixtures/pcprofile/storage_report_v1.json` (invented values).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `version` | int | `1`; any other value stops validation with one message |
+| `created` | str | local time, `YYYY-MM-DDTHH:MM:SS` (no offset) |
+| `platform` | str | `platform.platform()` on Windows; `system-release-machine` elsewhere (no subprocess) |
+| `settings` | object | `size_mib` int, `max_seconds` number, `random_reads` int, `fsync_writes` int, `model_gib` number, `cache_gib` number (after clamping) |
+| `drives[]` | drive | every drive letter (Windows) or the root volume (elsewhere) |
+| `candidates[]` | object | `folder` str, `drive` drive, and exactly one of `skipped` (str, the refusal or free-space reason) or `measure` |
+| `recommendation` | object | `engines` and `cache`: `folder` (str or null) and `reason` (str); `excluded`: `engines[]` and `cache[]` of `{folder, reason}` |
+| `notes[]` | str | caveats shown to the owner |
+
+Drive (`DriveInfo`): `root` str; `drive_type` one of `fixed`, `removable`, `network`, `cdrom`, `ramdisk`,
+`unknown`; `media` one of `ssd`, `hdd`, `unknown`; `bus` str (`nvme`, `sata`, `usb`, ... or `unknown`);
+`product` str (may be empty); `filesystem` str; `total_bytes`, `free_bytes`, `sector_bytes` int or null.
+
+`measure`: `probe_folder` str, `cleanup_ok` bool, optional `error` str, and the phases below. Without
+`error` all four phases are present; with it, the phases after the failing one are absent. Booleans never
+count as numbers. `read_mode` is `unbuffered` (OS cache bypassed), `fadvise` or `buffered` (both
+`possibly_cached: true`).
+
+| Phase | Fields |
+|---|---|
+| `seq_write` | `bytes` int, `seconds` number, `mb_per_s` number or null, `time_limited` bool |
+| `seq_read` | as `seq_write`, plus `read_mode` str and `possibly_cached` bool |
+| `random_read` | `count` int, `p50_ms`, `p95_ms` number or null, `block_bytes` int, `iops` number or null, `read_mode`, `possibly_cached`, `time_limited` |
+| `fsync` | `count` int, `p50_ms`, `p95_ms` number or null, `time_limited` bool |
+
+## Setup gaps (reported by `translate.py pc_profile --gaps`)
 
 Each gap: `gap_id`, `severity`, `evidence` (section and field), `detail`, `fix` (a command or a
 setting to hand to the owner, never applied by the hub). Gap rules found on the owner's PC so far:
@@ -102,7 +138,7 @@ setting to hand to the owner, never applied by the hub). Gap rules found on the 
 | 7 | Model-store reader working on a fixture store tree (manifests and blobs) | CLOUD | Fixture with one complete model and one missing blob |
 | 8 | Environment filter (prefixes and credential-looking names) | CLOUD | A fixture `OLLAMA_API_KEY`-style name is never copied |
 | 9 | Gap rules above, each with a triggering and a passing fixture profile | CLOUD | One test pair per gap id |
-| 10 | Windows probes (registry, ctypes, `nvidia-smi`, CIM, Ollama app settings), each section failing alone | CLOUD (written, import-guarded), LOCAL-VERIFY | Owner runs `pc_profile.py --write` and `--gaps`; output reviewed; no owner value enters a tracked file |
+| 10 | Windows probes (registry, ctypes, `nvidia-smi`, CIM, Ollama app settings), each section failing alone | CLOUD (written, import-guarded), LOCAL-VERIFY | Owner runs `translate.py pc_profile --write` and `--gaps`; output reviewed; no owner value enters a tracked file |
 | 11 | Live readers for free VRAM, RAM and disk for WS11 and WS10 | CLOUD (interface and fake), LOCAL-VERIFY | Consumers never read these from the stored profile |
 
 ## Windows-specific notes
@@ -111,6 +147,13 @@ Drive type and bus detection, registry, ctypes and CIM probes are Windows-only: 
 
 ## Open items found
 
+- `scripts/.shared/commands/cmd_test.py` (WS01) `_patterns` docstring explains per-file runs by the
+  `platform.platform()` subprocess in `test_storage.py`. Task 2 removed that subprocess and
+  `test_storage.py` now imports `_hub_env` itself, so the docstring's example is out of date; the
+  per-file runs stay useful for other files. For WS01 to reword.
+- `test_keystore_secret_guard.ShapeTests.test_random_token_caught` (WS20) failed once on Linux with the
+  random token `9EEgDADBpfEnHZGNkk2nPmjgG9GWgHBd48GkDGHf` (no entropy finding), then passed in 6 reruns
+  of that file: the test draws random tokens, so it fails intermittently. For WS20 to make deterministic.
 - Whether `profile.json` and the storage report should merge into one file or stay two (the first
   profile copied the storage report into the `storage` section).
 
@@ -144,3 +187,18 @@ Drive type and bus detection, registry, ctypes and CIM probes are Windows-only: 
   - Task 11 (live readers for WS11 and WS10): not started.
   - Tests: `test_pcprofile_probes.py` 12, `test_pcprofile_gaps.py` 15; suites tooling and hub: 274 ran,
     all passed (Windows, Python 3.14.5).
+- 2026-11-29 (cloud, Linux, Python 3.13.18): tasks 1 and 2.
+  - Task 1: done. Schema documented above ("Storage report schema"); `hub.storage.validate_report`
+    added; fixture `fixtures/pcprofile/storage_report_v1.json` (measured, failed-measure and skipped
+    candidates). `ReportSchemaTests` in `test_storage.py`: 12 tests (fixture valid, `recommend()` on the
+    fixture reproduces its recommendation, unknown version, missing field, non-object, bool as int,
+    unknown drive and media labels, candidate with both or neither outcome, missing phase, unknown read
+    mode, extra fields allowed, null pick needs a reason). The real-run tests also validate the saved report.
+  - Task 2: done. `test_storage.py` on Linux: 35 ran, 34 passed, 1 skipped
+    (`test_windows_reads_bypass_os_cache`, Windows-only by design: `FILE_FLAG_NO_BUFFERING`).
+    Found and fixed: `platform.platform()` runs `uname -p` as a subprocess off Windows; the report now
+    uses `_platform_text()` (no process off Windows, unchanged on Windows). `test_storage.py` now imports
+    `_hub_env` (it lacked it, contributor rules 2.2). Non-Windows paths otherwise give `unknown` drive
+    labels and the root volume for `--list`, as designed.
+  - Unverified: `_platform_text()` on Windows (the branch is `platform.platform()`, as before), LOCAL-VERIFY.
+- 2026-11-29: `scripts/pc_profile.py` moved to `translate.py pc_profile` (`scripts/.shared/commands/cmd_pc_profile.py`), same flags, output and exit codes. Tests: `scripts/build.py test` tooling 52, i18n 278, bench 43, hub 620, models 24, all passed (8 skipped); Python 3.14, Windows.

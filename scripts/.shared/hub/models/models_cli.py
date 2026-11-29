@@ -12,7 +12,13 @@ Commands (plan 5.11):
   fetches.
 * ``choose``: store the user's model and version choice in the per-machine
   settings folder (never in tracked files).
-* ``selection``: print the stored choice.
+* ``selection``: print the stored choice (``--locale`` for the model one
+  language uses).
+* ``clear-locale``: send one language back to the global model.
+* ``quality-import``: validate a ``quality.v1.json`` file and merge it into
+  the tracked quality store (contract C11).
+* ``quality``: print the expected quality of one model (measured, vendor or
+  "not tested").
 
 Nothing here starts, calls or pulls a model, and nothing talks to Ollama.
 """
@@ -28,9 +34,19 @@ from pathlib import Path
 
 import model_license
 import model_local
+import model_quality
 import model_rank
 import model_registry
 import model_settings
+
+# The hub packages (``hub.l10n`` for UI text, ``hub.keystore`` for key status)
+# live two folders up; the flat imports above do not put them on the path.
+_SHARED = Path(__file__).resolve().parents[2]
+# Add once; translate.py has usually added it already.
+if str(_SHARED) not in sys.path:
+    sys.path.insert(0, str(_SHARED))
+
+from hub.l10n import t  # noqa: E402  (needs the path set just above)
 
 # Cap on a downloaded license, matching the local-file cap.
 MAX_FETCH_BYTES = model_local.MAX_LICENSE_BYTES
@@ -78,24 +94,106 @@ def _short(text: str | None, width: int, wide: bool) -> str:
     return text[: width - 3] + "..."
 
 
+def _quality_store(args: argparse.Namespace) -> list[dict]:
+    """The quality records the table reads (``--quality`` overrides the tracked store)."""
+    return model_quality.load_store(Path(args.quality) if getattr(args, "quality", None) else None)
+
+
+def _quality_cell(summary: dict) -> str:
+    """One table cell: measured headline with sample size and test, else vendor only or not tested.
+
+    Vendor scores are never shown as a percentage here, so they cannot be
+    read as our own measurement (owner ruling item 2).
+    """
+    headline = summary["headline"]
+    # Nothing measured: say whether the vendor published anything.
+    if headline is None:
+        key = "models.quality.vendor_only" if summary["status"] == model_quality.STATUS_VENDOR_ONLY \
+            else "models.quality.not_tested"
+        return t(key)
+    metric_key = "models.quality.metric." + headline["metric"]
+    cell = t("models.quality.cell", percent=f"{headline['value'] * 100:.1f}", metric=t(metric_key),
+             approx="~" if headline["approximate"] else "", n=str(headline["denominator"]),
+             test=headline["test_label"])
+    # Other tests are not merged into the figure; the cell only says they exist.
+    if headline["other_tests"]:
+        cell += t("models.quality.more_tests", count=str(headline["other_tests"]))
+    return cell
+
+
+def _key_engine(model: dict) -> str:
+    """Key store engine id of a model: ``key_engine`` when the registry names one, else its engine."""
+    return model.get("key_engine") or model["engine"]
+
+
+def _key_store(args: argparse.Namespace):
+    """The key store to ask for status: ``--keys-file`` when given, else the C13 default store."""
+    from hub.keystore import store as keystore  # noqa: PLC0415  (only engines that need a key load it)
+
+    # An explicit file is read with the default protector, as translate.py keys does.
+    if getattr(args, "keys_file", None):
+        return keystore.KeyStore(Path(args.keys_file))
+    return keystore.default_store()
+
+
+def key_view(model: dict, args: argparse.Namespace) -> dict | None:
+    """Key status for one model (WS17 task 10, contract C13); None when its engine needs no key.
+
+    Built from ``KeyStore.status_view`` only: status and allowed actions,
+    never the value. A store that cannot be read (no protector on this
+    platform, damaged file) gives status ``unknown`` instead of failing the table.
+    """
+    # Local engines (Ollama, NLLB) have nothing to look up.
+    if not model.get("needs_key"):
+        return None
+    from hub.keystore import store as keystore  # noqa: PLC0415
+
+    engine = _key_engine(model)
+    try:
+        return _key_store(args).status_view([engine])[0]
+    except keystore.KeyStoreError:
+        return {"engine": engine, "status": "unknown", "actions": []}
+
+
+def _key_cell(view: dict | None) -> str:
+    """Table text for a key: not needed, present, absent or unknown (never the key itself)."""
+    # No key needed: a dash, like every other empty cell.
+    if view is None:
+        return "-"
+    return t("models.key." + view["status"])
+
+
 def cmd_table(args: argparse.Namespace) -> int:
     """Print the ranked table (or JSON) of every model and version."""
     view, folder = _load_view(args)
     ranked = model_rank.rank(view, args.use, args.territory)
     selection = model_settings.load_selection(folder)
+    store = _quality_store(args)
+    keys = {model["id"]: key_view(model, args) for model in ranked}
     # JSON output carries everything, including evidence, for other tools.
     if args.json:
-        print(json.dumps({"use": args.use, "territory": args.territory,
-                          "selection": selection, "models": ranked}, indent=2, ensure_ascii=False))
+        for model in ranked:
+            model["key"] = keys[model["id"]]
+            model["quality"] = model_quality.quality_summary(model["id"], store=store)
+            for version in model["versions"]:
+                # Untagged versions have no records of their own; the model-level summary covers them.
+                if version.get("tag"):
+                    version["quality"] = model_quality.quality_summary(model["id"], tag=version["tag"],
+                                                                       store=store)
+        print(json.dumps({"use": args.use, "territory": args.territory, "selection": selection,
+                          "per_locale": model_settings.load_locale_selections(folder), "models": ranked},
+                         indent=2, ensure_ascii=False))
         return 0
     header = ["Rank", "Model", "Version", "Quant", "Size", "License", "Commercial",
-              "Territory excl.", "Output limits", "Verification", "Checked", "Tier", "Inst", "Sel"]
+              "Territory excl.", "Output limits", "Verification", "Checked", "Tier", "Inst", "Sel",
+              t("models.table.quality"), t("models.table.key")]
     rows = []
     for model in ranked:
         lic = model["license"]
         for version in model["versions"]:
             chosen = bool(selection and selection.get("model") == model["id"]
                           and selection.get("version") == version.get("tag"))
+            quality = model_quality.quality_summary(model["id"], tag=version.get("tag"), store=store)
             rows.append([
                 str(model["rank"]) if model["rank"] is not None else "-",
                 model["id"],
@@ -111,14 +209,18 @@ def cmd_table(args: argparse.Namespace) -> int:
                 model["tier"],
                 "yes" if version.get("installed") else "",
                 "*" if chosen else "",
+                _short(_quality_cell(quality), 32, args.wide),
+                _key_cell(keys[model["id"]]),
             ])
     widths = [max(len(h), *(len(r[i]) for r in rows)) if rows else len(h) for i, h in enumerate(header)]
     print(f"Intended use: {args.use}; territory: {args.territory or 'not set'}; "
           f"settings: {folder}")
-    print("  ".join(h.ljust(w) for h, w in zip(header, widths)))
+    # rstrip: the last columns are often empty, and trailing spaces make snapshots brittle.
+    print("  ".join(h.ljust(w) for h, w in zip(header, widths)).rstrip())
     print("  ".join("-" * w for w in widths))
     for row in rows:
-        print("  ".join(c.ljust(w) for c, w in zip(row, widths)))
+        print("  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip())
+    print(t("models.quality.legend"))
     print()
     print("Why each tier:")
     for model in ranked:
@@ -276,6 +378,17 @@ def cmd_choose(args: argparse.Namespace) -> int:
     # Unclear licenses may be chosen, but the user sees why it is unclear.
     if tier == "unclear":
         print(f"warning: license unclear for {args.use} use: {'; '.join(reasons)}", file=sys.stderr)
+    # --locale routes one language; without it the global model changes.
+    if args.locale:
+        try:
+            stored = model_settings.save_locale_selection(folder, args.locale, model["id"], version["tag"],
+                                                          version.get("quant"), _today(), tier)
+        except ValueError:
+            print(t("models.locale.invalid"), file=sys.stderr)
+            return 2
+        print(t("models.locale.saved", locale=args.locale.lower(), model=stored["model"],
+                version=stored["version"], tier=tier, path=str(folder / model_settings.SELECTION_FILE)))
+        return 0
     stored = model_settings.save_selection(folder, model["id"], version["tag"], version.get("quant"),
                                            _today(), tier)
     print(f"Selected {stored['model']} {stored['version']} ({tier}); saved to "
@@ -283,15 +396,95 @@ def cmd_choose(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_clear_locale(args: argparse.Namespace) -> int:
+    """Send one language back to the global model."""
+    folder = model_settings.settings_dir(args.settings_dir)
+    try:
+        removed = model_settings.clear_locale_selection(folder, args.locale)
+    except ValueError:
+        print(t("models.locale.invalid"), file=sys.stderr)
+        return 2
+    key = "models.locale.cleared" if removed else "models.locale.none_set"
+    print(t(key, locale=args.locale.lower()))
+    return 0
+
+
 def cmd_selection(args: argparse.Namespace) -> int:
     """Print the stored choice, or say there is none."""
     folder = model_settings.settings_dir(args.settings_dir)
+    # One language: its own choice, or the global one it falls back to.
+    if args.locale:
+        try:
+            chosen = model_settings.selection_for_locale(folder, args.locale)
+        except ValueError:
+            print(t("models.locale.invalid"), file=sys.stderr)
+            return 2
+        # Neither a language choice nor a global one exists yet.
+        if chosen is None:
+            print(t("models.locale.unset", locale=args.locale.lower()))
+            return 0
+        print(json.dumps(chosen, indent=2))
+        return 0
     selection = model_settings.load_selection(folder)
+    per_locale = model_settings.load_locale_selections(folder)
+    # Languages routed to another model are shown with the global choice.
+    if per_locale:
+        print(json.dumps({"selection": selection, "per_locale": per_locale}, indent=2))
+        return 0
     # No choice yet is a normal state with a clear next step.
     if not selection:
         print("No model selected. Use: translate.py models choose <model> --version <tag>")
         return 0
     print(json.dumps(selection, indent=2))
+    return 0
+
+
+def cmd_quality_import(args: argparse.Namespace) -> int:
+    """Validate a quality.v1 file and merge it into the quality store (all or nothing)."""
+    store_path = Path(args.quality) if args.quality else model_quality.STORE_PATH
+    registry = model_registry.load_registry(Path(args.registry) if args.registry else None)
+    try:
+        records = model_quality.read_records(Path(args.path))
+        result = model_quality.import_records(records, store_path, registry, dry_run=args.dry_run)
+    except model_quality.QualityError as exc:
+        print(t("models.quality.import_refused", count=str(len(exc.problems))), file=sys.stderr)
+        for problem in exc.problems:
+            print(f"  {problem}", file=sys.stderr)
+        return 1
+    key = "models.quality.import_dry_run" if args.dry_run else "models.quality.import_done"
+    print(t(key, added=str(result["added"]), unchanged=str(result["unchanged"]),
+            total=str(result["total"]), path=str(store_path)))
+    return 0
+
+
+def cmd_quality(args: argparse.Namespace) -> int:
+    """Print the expected quality of one model: every test on its own, never merged."""
+    view, _ = _load_view(args)
+    model = model_registry.find_model(view, args.model)
+    # Unknown id: nothing to report on.
+    if model is None:
+        print(t("models.unknown_model", model=repr(args.model)), file=sys.stderr)
+        return 2
+    store = _quality_store(args)
+    # Machine output: the C11 API results as they are.
+    if args.json:
+        print(json.dumps({"summary": model_quality.quality_summary(model["id"], tag=args.version, store=store),
+                          "records": model_quality.quality_for(model["id"], args.locale, tag=args.version,
+                                                               store=store)},
+                         indent=2, ensure_ascii=False))
+        return 0
+    records = model_quality.quality_for(model["id"], args.locale, tag=args.version, store=store)
+    # No record: the ruling's wording, nothing guessed.
+    if not records:
+        print(t("models.quality.none", model=model["id"]))
+        return 0
+    for record in records:
+        figure = f"{record['numerator']}/{record['denominator']}" if record.get("denominator") \
+            else str(record.get("value"))
+        print(t("models.quality.row", source=record["source"], test=record.get("test_label") or record["test_id"],
+                date=record["test_date"], tag=record.get("model_tag") or "-", locale=record["locale"],
+                metric=record["metric"], figure=figure, approx=" ~" if record.get("approximate") else "",
+                domain=record["domain"], judge=record["judge"]))
     return 0
 
 
@@ -301,6 +494,7 @@ def build_parser() -> argparse.ArgumentParser:
     shared.add_argument("--settings-dir", help="settings root (default: SAROPA_TRANSLATE_SETTINGS_DIR, "
                                                "else %%LOCALAPPDATA%%\\saropa-translate)")
     shared.add_argument("--registry", help="registry JSON (default: model_registry.json next to this module)")
+    shared.add_argument("--quality", help=t("models.help.quality"))
     policy = argparse.ArgumentParser(add_help=False)
     policy.add_argument("--use", choices=model_rank.USES, default="commercial",
                         help="intended use the licenses are judged against (default: commercial)")
@@ -314,6 +508,7 @@ def build_parser() -> argparse.ArgumentParser:
     table = sub.add_parser("table", parents=[shared, policy], help="ranked license table")
     table.add_argument("--json", action="store_true", help="print JSON instead of a table")
     table.add_argument("--wide", action="store_true", help="do not truncate cells")
+    table.add_argument("--keys-file", help=t("models.help.keys_file"))
     table.set_defaults(func=cmd_table)
 
     learn = sub.add_parser("learn", parents=[shared], help="learn licenses from local files")
@@ -331,10 +526,29 @@ def build_parser() -> argparse.ArgumentParser:
     choose = sub.add_parser("choose", parents=[shared, policy], help="store the model and version choice")
     choose.add_argument("model", help="model id from the table")
     choose.add_argument("--version", help="tag or quantization (required when the model has several)")
+    choose.add_argument("--locale", help=t("models.help.choose_locale"))
     choose.set_defaults(func=cmd_choose)
 
     selection = sub.add_parser("selection", parents=[shared], help="print the stored choice")
+    selection.add_argument("--locale", help=t("models.help.selection_locale"))
     selection.set_defaults(func=cmd_selection)
+
+    clear = sub.add_parser("clear-locale", parents=[shared], help=t("models.help.clear_locale"))
+    clear.add_argument("locale", help=t("models.help.locale"))
+    clear.set_defaults(func=cmd_clear_locale)
+
+    qimport = sub.add_parser("quality-import", parents=[shared],
+                             help=t("models.help.quality_import"))
+    qimport.add_argument("path", help=t("models.help.quality_path"))
+    qimport.add_argument("--dry-run", action="store_true", help=t("models.help.dry_run"))
+    qimport.set_defaults(func=cmd_quality_import)
+
+    quality = sub.add_parser("quality", parents=[shared], help=t("models.help.quality_cmd"))
+    quality.add_argument("model", help=t("models.help.quality_model"))
+    quality.add_argument("--version", help=t("models.help.quality_version"))
+    quality.add_argument("--locale", help=t("models.help.quality_locale"))
+    quality.add_argument("--json", action="store_true", help=t("models.help.quality_json"))
+    quality.set_defaults(func=cmd_quality)
     return parser
 
 
