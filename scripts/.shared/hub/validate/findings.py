@@ -1,0 +1,127 @@
+"""Contract C2: the finding and context types every hub validator speaks (WS03 task 1).
+
+Validators compare an English source with a translated value and return
+``Finding`` objects. They are the only judge of "damaged" in the hub: the
+write path (WS09), audit (WS07), the golden corpus (WS04) and benchmark
+re-scoring (WS15) all read these types, so the field names and the check
+ids below are frozen once merged. A new check gets a new id; an existing id
+is never renamed or moved between hard and soft.
+
+Python note: ``Literal`` and ``X | None`` unions need 3.10+; nothing here is
+newer than 3.11, so the cloud interpreter (3.13) and the owner's 3.14 agree.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from typing import Literal
+
+# Bumped on any change that can turn a value's verdict around. Stored with
+# every value (plan 8.1: a validator version change triggers a rescan), so a
+# stored verdict always says which rules produced it.
+VALIDATOR_VERSION: str = "0"
+
+Severity = Literal["hard", "soft"]
+HARD: Severity = "hard"
+SOFT: Severity = "soft"
+
+# Hard check ids (plan 3.10 "Hard findings"; WS03 plan "Check ids"). A hard
+# finding blocks a write and moves a stored `translated` value to `failed`
+# (contract C12).
+HARD_IDS: tuple[str, ...] = (
+    "empty", "parity.count", "parity.pair_order", "parity.whitespace_edge",
+    "parity.newline_count", "brace.imbalance", "icu.parse", "icu.skeleton",
+    "icu.categories", "icu.hash_count", "icu.keyword_translated",
+    "residue.mask", "residue.qmark", "leak.prompt", "leak.think_token",
+    "dnt.count", "known_bad",
+)
+# Soft check ids (plan 4.1 fluency checks): reported and routed to review,
+# never blocking.
+SOFT_IDS: tuple[str, ...] = (
+    "length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive",
+)
+# Check id -> severity. The one place a severity is decided, so a finding
+# can never carry a severity that disagrees with its id.
+CHECKS: dict[str, Severity] = {**{i: HARD for i in HARD_IDS}, **{i: SOFT for i in SOFT_IDS}}
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One defect found in one translated value.
+
+    Fields:
+        check_id: stable id from ``CHECKS``; never renamed once merged.
+        severity: ``hard`` (blocks a write) or ``soft`` (reported only).
+        detail: one line of English naming the span and the counts.
+        span_kind: the C1 span kind the finding is about, when there is one.
+        expected: the count in English, for count checks.
+        actual: the count in the value, for count checks.
+        branch: ICU branch path (``("days:other",)``), empty outside ICU.
+    """
+
+    check_id: str
+    severity: Severity
+    detail: str
+    span_kind: str | None = None
+    expected: int | None = None
+    actual: int | None = None
+    branch: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Refuse an unknown id or a severity that contradicts the id's registered one."""
+        want = CHECKS.get(self.check_id)
+        # An unknown id would be invisible to every consumer that filters by id.
+        if want is None:
+            raise ValueError(f"unknown check id {self.check_id!r}")
+        if self.severity != want:
+            raise ValueError(f"{self.check_id} is {want}, not {self.severity}")
+
+    def as_dict(self) -> dict:
+        """JSON-ready form for audit output and stored verdicts."""
+        return {
+            "check_id": self.check_id, "severity": self.severity, "detail": self.detail,
+            "span_kind": self.span_kind, "expected": self.expected, "actual": self.actual,
+            "branch": list(self.branch),
+        }
+
+
+def finding(check_id: str, detail: str, *, span_kind: str | None = None,
+            expected: int | None = None, actual: int | None = None,
+            branch: Sequence[str] = ()) -> Finding:
+    """A ``Finding`` whose severity comes from the registry; checks build findings only this way."""
+    return Finding(check_id, CHECKS[check_id], detail, span_kind, expected, actual, tuple(branch))
+
+
+@dataclass(frozen=True)
+class ValidateContext:
+    """What a validator needs to know besides the two strings.
+
+    Fields:
+        locale: target locale tag as the hub uses it (``de``, ``pt-BR``).
+        profile: the WS02 span profile name for the catalog format.
+        dnt_terms: project do-not-translate terms, added to the shared list.
+        parity_exception: True when the key matched a config
+            ``parity_exceptions`` pattern (plan 3.8); then span counts may
+            differ, every other check still runs.
+        known_bad_values: values a reviewer rejected for this string
+            (plan 4.3 step 4); seeing one again is a hard finding.
+    """
+
+    locale: str
+    profile: str
+    dnt_terms: tuple[str, ...] = ()
+    parity_exception: bool = False
+    known_bad_values: frozenset[str] = field(default_factory=frozenset)
+
+    def __post_init__(self) -> None:
+        """Freeze list arguments, so a context built from JSON or YAML stays hashable."""
+        # Callers often pass lists straight from config or a golden record.
+        if not isinstance(self.dnt_terms, tuple):
+            object.__setattr__(self, "dnt_terms", tuple(self.dnt_terms))
+        if not isinstance(self.known_bad_values, frozenset):
+            object.__setattr__(self, "known_bad_values", frozenset(self.known_bad_values))
+
+
+def is_hard_clean(findings: Iterable[Finding]) -> bool:
+    """True when no finding is hard: the value may be written (plan 3.9)."""
+    return all(f.severity != HARD for f in findings)
