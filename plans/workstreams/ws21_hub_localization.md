@@ -1,6 +1,6 @@
 # WS21: Localize the hub itself (first project: this one, French first)
 
-Status: task 1 done (2026-11-29); tasks 2-4 open, task 5 LOCAL. Starts with the first user-facing string (wave 2) and runs alongside every UI
+Status: tasks 1-4 done (2026-11-29); task 5 LOCAL. Starts with the first user-facing string (wave 2) and runs alongside every UI
 workstream. Mode: CLOUD for catalogs, loaders and checks; the French translation run is LOCAL (an
 owner-queued job or the owner's "run it"). Branch: `ws21-l10n`. Owner ruling R29.
 
@@ -74,9 +74,42 @@ above. Design open: the proposal table, for the owner to confirm.
   scripts/check.py` passed. Unverified: the Windows UI language lookup (`GetUserDefaultUILanguage`
   through `locale.windows_locale`), tested only with the call mocked (LOCAL-VERIFY).
 
+- 2026-11-29: Tasks 2-4 done (cloud). Task 2: `.saropa-translate/config.yaml` (JSON content, as
+  WS07 reads it) with one `vscode_en_json` resource per hub area file, profile `generic`, locales
+  `["fr"]`; `test_l10n_config.py` (7 tests) audits a temp copy of it. Task 3: `hub.l10n.picker`
+  (`language_picker`, `change_request`, schema `language-picker.v1`) over WS07's C15 fields
+  `ui_locale` and `shared.languages`; `test_l10n_picker.py` (10 tests) with the C15 fixture
+  `fixtures/l10n/settings_shared.json` and the no-language-list scan. Task 4: `hub.l10n.hardcoded`
+  and `hardcoded_baseline.json` (61 entries); `test_l10n_hardcoded.py` (10 tests). Evidence, Python
+  3.13.18 on Linux: `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py test tooling bench hub
+  models`: tooling 48, bench 37, hub 710 (60 files), models 24, 0 failures; `python3 -B
+  scripts/build.py check` passed.
+
+## Language picker contract (task 3, for WS08 and WS13)
+
+A screen reads `hub.settings.view()`, passes it to `hub.l10n.language_picker(view)` and shows two
+pickers. `ui_locale`: choices are `ui_locale.choices` (English first, then every catalog folder)
+plus "follow the system" (null; `follows_system` true); `effective` is the catalog in use now.
+`shared.languages`: a list of target tags (default `["fr"]`, English refused). A change is sent as
+`hub.settings.apply_change(hub.l10n.picker.change_request(path, value, reason), actor=...)`; the
+library validates and records history. No screen keeps its own language list.
+
 ## Open items found
 
 - The C15 settings code (WS07) is not merged, so `t()` takes `settings.ui_locale` as an argument
   (`configure(settings_locale=...)`); WS07 calls it once the settings are read.
 - `locales/` holds only a README: area files are created by their owning workstreams (WS07, WS08,
   ...). The catalogs use span profile `generic`; a dedicated `hub_l10n` profile would need WS02.
+- The dashboard (WS08, `dashboard/strings.en.json`) and extension (WS13, `package.nls.json`,
+  `l10n/bundle.l10n.json`) catalog sets are not in `config.yaml` yet, because their files do not
+  exist and the audit stops on a missing English file. `test_l10n_config.py` fails once one of them
+  exists without an entry, so WS08 and WS13 add their entry to `config.yaml` in their PR (an edit to
+  a WS21 file the owner may want to allow).
+- Hard-coded UI text that predates the catalogs: 41 strings in `hub/models/models_cli.py` (WS17) and
+  20 in `hub/storage.py` (WS18), listed in `hub/l10n/hardcoded_baseline.json`. Their owners move
+  them into `model` and `profile` area files and delete the baseline lines.
+- The check does not look at raised exception messages: they are details wrapped by a catalog
+  template (`audit.error.config` with `detail=`). Whether those details need catalogs too is for
+  the owner.
+- HTML convention proposed for WS08: an element with `data-l10n="<key>"` (and
+  `data-l10n-<attr>="<key>"` for an attribute) is filled from the catalog, so the check skips it.

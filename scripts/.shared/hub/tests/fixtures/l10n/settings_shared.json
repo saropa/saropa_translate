@@ -1,0 +1,7 @@
+{
+  "schema": "settings-shared.v1",
+  "ui_locale": "fr",
+  "shared": {
+    "languages": ["fr", "de", "pt-BR"]
+  }
+}

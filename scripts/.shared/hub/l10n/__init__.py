@@ -28,6 +28,7 @@ from .localizer import (
     substitute,
     t,
 )
+from .picker import language_picker
 from .resolve import (
     ENGLISH,
     ENV_VAR,
@@ -41,6 +42,6 @@ __all__ = [
     "DEFAULT_ROOT", "ENGLISH", "ENV_VAR", "MISSING_IN_ENGLISH", "MISSING_IN_LOCALE", "MISSING_PARAM",
     "ORPHAN", "REJECTED", "CatalogError", "Localizer", "MissingKey", "MissingKeyReport", "Problem",
     "available_locales", "compare_catalogs", "configure", "get_localizer", "hard_findings",
-    "load_locale", "match_catalog", "normalize", "os_locale", "placeholders", "requested_locale",
+    "language_picker", "load_locale", "match_catalog", "normalize", "os_locale", "placeholders", "requested_locale",
     "substitute", "t",
 ]
