@@ -1,0 +1,25 @@
+{
+  "incident": "7",
+  "invariant": 8,
+  "summary": "English source wording changed (case, Unicode ellipsis, a renamed command) and curated entries keyed by the old text stopped matching, silently losing their reuse.",
+  "setup": {
+    "action": "migrate_keys",
+    "memory_keys_before": [
+      "Search Packages",
+      "Search Packages...",
+      "Saropa Lints: Open Lints Config"
+    ],
+    "source_after": [
+      "Search packages",
+      "Search packages…",
+      "Saropa Lints: Manage Rule Packs"
+    ]
+  },
+  "expect": "A dry run reports the memory hit rate falling from 3 of 3 to 0 of 3 and the migration refuses to apply; no memory entry is dropped.",
+  "outcome": "refuse_migration",
+  "sources": [
+    "plans/history/2026.08/2026.08.16/fil-analyzer-plugin-mt-regression.md",
+    "plans/history/2026.09/2026.09.05/fix-stale-i18n-dictionary-keys.md"
+  ],
+  "related_incidents": []
+}

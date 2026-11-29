@@ -1,0 +1,24 @@
+{
+  "incident": "2",
+  "invariant": 6,
+  "summary": "Writes changed bytes they did not own: edge spaces stripped from values, line endings rewritten, key order and Unicode punctuation lost.",
+  "setup": {
+    "action": "commit_value",
+    "profile": "vscode_l10n",
+    "locale": "de",
+    "file_text": "{\r\n  \"z.last\": \"Zuletzt…\",\r\n  \"a.label\": \"{0}: \",\r\n  \"m.quote\": \"„Zitat“\"\r\n}\r\n",
+    "key": "m.quote",
+    "english": "\"Quote\"",
+    "value": "„Neues Zitat“"
+  },
+  "expect": "Only the m.quote value bytes change: CRLF line ends, key order z.last, a.label, m.quote, the ellipsis and the trailing space of a.label stay byte for byte.",
+  "outcome": "bytes_identical",
+  "sources": [
+    "bugs/saropa_drift_advisor_edge_whitespace_stripped.md",
+    "plans/history/2026.11/2026.11.24/i18n_pubguard_manual_translations.md",
+    "plans/history/2026.06/2026.06.24/quiet-publish-locale-audit-and-crlf-warnings.md"
+  ],
+  "related_incidents": [
+    "17"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "incident": "T20",
+  "invariant": 11,
+  "summary": "Manual fixes were hand-applied to a generated catalog outside the pipeline, so no check ran on them (plan 3.4 item 6: manual paths bypass every check).",
+  "setup": {
+    "action": "source_scan",
+    "module_text": "import json\n\n\ndef fill_gap(path, key, value):\n    data = json.loads(open(path, encoding=\"utf-8\").read())\n    data[key] = value\n    open(path, \"w\", encoding=\"utf-8\").write(json.dumps(data))\n",
+    "module_path": "hub/manual/fill.py"
+  },
+  "expect": "The source scan of WS09 task 6 fails on this module because it writes a catalog outside hub/write; the same value entered through set goes through commit_value.",
+  "outcome": "no_direct_write",
+  "sources": [
+    "plans/history/2026.06/2026.06.10/i18n-manual-gap-fill-bn-fa.md"
+  ],
+  "related_incidents": []
+}
