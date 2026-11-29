@@ -25,7 +25,7 @@ Done at the time of writing (commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`,
 - No real run, no pull and no E1b step is recorded in the repository; D7 and D8 still wait on E1.
 - Hub plan "EARLY TEST E1", 5.8 and 5.9 name the built harness and its commands (task 8 done).
 - Follow-up tasks 1-7 done in the cloud (2026-11-29, see the status log); task 8 done; task 9 (E1b,
-  LOCAL) not started. PC steps are in `bugs/human/ws15_bench_pc_checks.md`.
+  LOCAL) not started. PC steps are in `bugs/human/WS15_BENCH_PC_CHECKS.md`.
 
 ## Owns (from now on)
 
@@ -125,4 +125,4 @@ from the registry.
   run folder with `hub.validate`. The synthetic fixture `scripts/.shared/bench/tests/fixtures/rescore_run/`
   (7 answers, 1 transient error) equals the hand count in `test_rescore.py`: 5 hard, 2 clean, 1
   verdict flipped (bold dropped, stored before task 5). Hy-MT2 registry tags were added, and the PC
-  items were written to `bugs/human/ws15_bench_pc_checks.md`. Test counts are in the PR.
+  items were written to `bugs/human/WS15_BENCH_PC_CHECKS.md`. Test counts are in the PR.
