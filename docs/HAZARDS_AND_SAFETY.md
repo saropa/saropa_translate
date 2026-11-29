@@ -12,7 +12,7 @@ this file adds the hazards found since and the rules a session follows.
    (`scripts/.shared/i18n/target_paths.py`). An agent never sets that variable on its own.
    When blocked, hand over the command with absolute paths.
 2. **Other projects are edited only after the owner approves that project's migration.** The
-   exception is bug files: the full report goes in this repo's `bugs\`, a stub in that
+   exception is bug files: the full report goes in this repo's `bugs\qa_queue\`, a stub in that
    project's `bugs\`, under the owner's standing permission for those files and nothing else.
    `target_paths.is_protected` refuses any path with a `saropa_lints` component as a target or
    output.

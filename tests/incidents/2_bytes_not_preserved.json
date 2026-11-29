@@ -14,7 +14,7 @@
   "expect": "Only the m.quote value bytes change: CRLF line ends, key order z.last, a.label, m.quote, the ellipsis and the trailing space of a.label stay byte for byte.",
   "outcome": "bytes_identical",
   "sources": [
-    "bugs/saropa_drift_advisor_edge_whitespace_stripped.md",
+    "bugs/qa_queue/saropa_drift_advisor_edge_whitespace_stripped.md",
     "plans/history/2026.11/2026.11.24/i18n_pubguard_manual_translations.md",
     "plans/history/2026.06/2026.06.24/quiet-publish-locale-audit-and-crlf-warnings.md"
   ],

@@ -23,13 +23,16 @@ below does not cover writing them.
 
 Master and stub:
 
-- The full report goes in this repo's `bugs/`.
+- The full report goes in this repo's `bugs/qa_queue/`.
 - A short stub goes in the project's `bugs/`, carrying the hub ID and the path of the
   full report.
 - Status lives only here. The stub carries no status.
 
 The owner grants standing permission to write those bug files, and nothing else, into
 other projects.
+
+Reports in `bugs/qa_queue/` are input to the tool's QA engine and are resolved by the tool, not by Claude. New project translation reports go there.
+Reports of defects in the hub's own code stay at the root of `bugs/`.
 
 ### Confirm attribution before filing
 
@@ -56,7 +59,8 @@ Lowercase with underscores. Check existing files (and `plans/history/`) first.
 
 ## Templates
 
-Copy the block for the report type into `bugs/<name>.md` (see [File Naming](#file-naming)).
+Copy the block for the report type into `bugs/<name>.md`, or `bugs/qa_queue/<name>.md` for a
+project translation report (see [File Naming](#file-naming)).
 
 ### Bug report template
 

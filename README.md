@@ -47,7 +47,7 @@ run has happened. The model tag must also be verified first.
 | `docs/README.md` | Docs index: hazards, findings, damage counts, owner requirements, open items |
 | `docs/PROVENANCE.md` | Source path, commit and hash of every copied file; unadapted entry points |
 | `docs/INTEGRATION_saropa_lints.md` | How saropa_lints would consume the hub; no lints change needed now |
-| `bugs/` | Issue report guide (with the report templates) and the hub bug reports (status list in `plans/README.md`) |
+| `bugs/` | Issue report guide (with the report templates) and the hub's own bug reports; project translation reports in `bugs/qa_queue/` (status list in `plans/README.md`) |
 | `plans/history/` | Finished items by date, including saropa_lints translation history |
 | `.githooks/` | Commit hooks (`git config core.hooksPath .githooks`) |
 | `CHANGELOG.md` | Change history |

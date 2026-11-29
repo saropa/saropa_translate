@@ -81,6 +81,13 @@ C5 contract before this lands.
 Project roots on the owner's PC are drive-letter paths: the registry stores them, C5 never does.
 LOCAL-VERIFY path handling.
 
+## Requirement: QA queue intake
+
+Not built. The tool's QA engine (audit and findings, C5) reads the reports in `bugs/qa_queue/` as
+input and resolves them: each report becomes tracked work for its project, a fix goes through the one
+write path or a change set, and the report closes when the engine's checks show the defect is gone.
+Claude does not resolve these reports by hand.
+
 ## Open items found
 
 (Contributor appends here.)

@@ -35,7 +35,7 @@ Where this file and `CONTRIBUTING.md` differ, this file wins for workstream bran
 ## 3. Other projects and data
 
 1. **Other projects are never edited from this repository**, with two exceptions, both decided by the
-   owner: (a) bug stubs in another project's `bugs/` (ruling D35: full report in this repo's `bugs/`,
+   owner: (a) bug stubs in another project's `bugs/` (ruling D35: full report in this repo's `bugs/qa_queue/`,
    stub with hub ID and path there, status only here), and (b) a project's migration after the owner
    approves that project's migration. saropa_lints is read-only: `target_paths.is_protected` refuses
    it as a target or output.
