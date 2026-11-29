@@ -31,8 +31,10 @@ from .remove import (
     AppliedRemoval,
     ChangeSet,
     RemovalPreview,
+    RefusedValue,
     RemovalRefused,
     apply_removal,
+    c6_writer,
     preview_removal,
 )
 from .scan import SCANNERS, resource_cfgs, scan_config, scan_project
@@ -54,8 +56,10 @@ __all__ = [
     "KeyScanError",
     "KeyScanResult",
     "RemovalPreview",
+    "RefusedValue",
     "RemovalRefused",
     "apply_removal",
+    "c6_writer",
     "preview_removal",
     "resource_cfgs",
     "scan_config",

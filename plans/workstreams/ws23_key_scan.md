@@ -86,10 +86,12 @@ that project's extractor (which would run its code and is not allowed without ap
 3. C17 additions (this workstream owns C17): every item carries `resource` (the WS07 resource name);
    `skipped_resources` lists catalogs not scanned (`no_scanner` for `static_json`, `disabled`). The
    audit (WS07) does not include `key_scan` yet; `KeyScanResult.as_c5_fragment()` is ready for it.
-4. Removal routing: this repository and registered projects with `migration_approved` go to the C6
-   write path; every other project gets a printed change set. C6 (WS09) is not merged, so
-   `apply_removal` takes the writer as an argument and the CLI refuses write-path removals until WS09
-   lands. Writing the change set into a D35 bug file is left to the bug report code (8.7).
+4. Removal routing: this repository and registered projects with `migration_approved` remove each
+   locale value through C6 (`hub.keyscan.c6_writer` over `commit_value`, one run, `end_run` re-verify,
+   run backup); every other project gets a printed change set. C6 never writes the English source, so
+   the English keys are listed for a hand edit after the removal: a source-edit path for removing a key
+   from the English file is a WS09 decision for the owner. Writing the change set into a D35 bug file
+   is left to the bug report code (8.7).
 5. saropa.com hash (the open item above): the scanner needs the hash stated in config and refuses to
    guess. It hashes each HTML text node and listed attribute; whether the site extractor uses the same
    units (it may take whole blocks with inline markup) is unverified and is what task 5 checks.
@@ -111,3 +113,7 @@ that project's extractor (which would run its code and is not allowed without ap
   After merging main (WS07 CLI): `python3 -B scripts/build.py full tooling bench hub models` passed,
   tooling 48, bench 37, hub 683, models 24 (792 tests). Python 3.13.18 (Linux). Unverified: every real project (task 5, LOCAL); Windows paths in the CLI
   (LOCAL-VERIFY).
+- 2026-11-29: removal wired to the WS09 write path (merged in PR #17). Locale values go through
+  `commit_value` with owner provenance and a C12 reason; refused values (blocked, protected) are reported
+  and the others continue; English sources are listed for a hand edit. Tests: `test_keyscan_remove.py`
+  13 (one runs the real `commit_value` on a temp copy), `test_keyscan_cli.py` 16.
