@@ -88,7 +88,10 @@ cloud: tests always pass an explicit root. LOCAL-VERIFY.
 2. **Additive C6 changes**: `RefusedWrite.reasons` (write-path causes without a C2 id: `blocked`,
    `protected`, `approved`, `english_copy`, `missing_file`, `unknown_key`, `source_locale`,
    `accept_refused`, `level_refused`) and a `reason=` keyword on `commit_value` (the C12 history reason
-   for owner actions). No consumer (WS10, WS11, WS12) is merged yet.
+   for owner actions). No consumer (WS10, WS11, WS12) is merged yet. Later addition (WS07 open item 13):
+   an `action_id=` keyword for bulk actions, and every write records the English hash
+   (`source_hash_after` in `levels.jsonl`, `source_hash` in provenance) so `levels detect` finds
+   strings whose English changed after a write.
 3. **Invariant 1 rule `english_copy`**: a value equal to the English text is refused for every actor
    unless the config's `identical_allowed` covers the key; the owner can also keep one with
    `--accept-finding english_copy --reason`. Owner: confirm.
@@ -137,3 +140,6 @@ cloud: tests always pass an explicit root. LOCAL-VERIFY.
   staged, blocked a staged damaged value (exit 1) and passed the staged fix. Unverified: Windows
   `os.replace` over a held file (retry 5 x 0.2 s), the `%LOCALAPPDATA%` backup default, the gate's
   time on real projects (LOCAL-VERIFY). Task 8 LOCAL.
+- 2026-11-29: WS07 open item 13 done: write records carry `source_hash_after` (and the previous hash
+  as `source_hash_before`), provenance records carry `source_hash`, and `commit_value` takes
+  `action_id`. `test_write_commit.py` 23 (2 new, one runs WS07's `detect_outdated` on a changed English).
