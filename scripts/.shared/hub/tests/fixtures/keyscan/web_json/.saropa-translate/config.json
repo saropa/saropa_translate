@@ -1,1 +1,23 @@
-{"name": "demo_web", "resources": [{"adapter": "web_json", "source": "assets/web/l10n/web.en.json", "pattern": "assets/web/l10n/web.{file_tag}.json", "locales": ["de"], "key_scan": {"functions": ["tr"]}}]}
+{
+  "schema": "project-config.v1",
+  "name": "demo_web",
+  "locales": [
+    "de"
+  ],
+  "resources": [
+    {
+      "name": "web",
+      "adapter": "web_json",
+      "source": "assets/web/l10n/web.en.json",
+      "pattern": "assets/web/l10n/web.{file_tag}.json",
+      "locales": [
+        "de"
+      ],
+      "key_scan": {
+        "functions": [
+          "tr"
+        ]
+      }
+    }
+  ]
+}

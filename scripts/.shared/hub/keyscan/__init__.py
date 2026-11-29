@@ -35,7 +35,7 @@ from .remove import (
     apply_removal,
     preview_removal,
 )
-from .scan import SCANNERS, scan_project
+from .scan import SCANNERS, resource_cfgs, scan_config, scan_project
 
 __all__ = [
     "C17_KEY",
@@ -57,5 +57,7 @@ __all__ = [
     "RemovalRefused",
     "apply_removal",
     "preview_removal",
+    "resource_cfgs",
+    "scan_config",
     "scan_project",
 ]

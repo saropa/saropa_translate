@@ -192,3 +192,19 @@ def scan_project(root: Path, resources: Iterable[Mapping]) -> KeyScanResult:
     result.missing_from_catalog.sort(key=lambda m: (m.resource, m.file, m.line, m.key))
     result.undetermined_calls.sort(key=lambda u: (u.resource, u.file, u.line))
     return result
+
+
+def resource_cfgs(config) -> list[dict]:
+    """Scan configs of a WS07 ``ProjectConfig``: each resource's adapter cfg plus its name and adapter.
+
+    WS07 strips ``name`` and ``adapter`` from ``Resource.cfg`` (they are its
+    own fields); the scan needs both, and ``key_scan`` passes through as an
+    adapter key.
+    """
+    return [{**dict(r.cfg), CFG_NAME: r.name, CFG_ADAPTER: r.adapter} for r in config.resources]
+
+
+def scan_config(root: Path, config) -> KeyScanResult:
+    """The C17 result for a project loaded with ``hub.project_config.load``."""
+    return scan_project(root, resource_cfgs(config))
+

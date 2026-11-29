@@ -1,34 +1,31 @@
 """``keyscan`` subcommand: two-way key scan and the explicit remove-unused action (WS23).
 
-Commands::
+Run through ``scripts/translate.py``::
 
-    keyscan scan <project_root> [--config PATH] [--format md|csv|json]
-    keyscan remove <project_root> --resource NAME KEY [KEY ...] [--config PATH] --preview
-    keyscan remove <project_root> --resource NAME KEY [KEY ...] [--config PATH]
+    translate.py keyscan scan <project> [--format md|csv|json]
+    translate.py keyscan remove <project> --resource NAME KEY [KEY ...] --preview
+    translate.py keyscan remove <project> --resource NAME KEY [KEY ...]
 
-The plan names the command ``keys scan``; WS20 already ships ``keys`` for
-API keys, so this module is ``keyscan`` until the WS07 dispatcher
-(``hub/cli/__init__.py``, not merged yet) settles the name (recorded as a
-WS23 open item). This module exposes ``main(argv)`` for it and runs
-directly meanwhile: ``python scripts/.shared/hub/cli/keyscan.py scan <root>``.
+``<project>`` is a registered project name or a folder holding
+``.saropa-translate/`` (WS07 ``resolve_project``); the config comes from
+``hub.project_config``. Each resource may carry a ``key_scan`` section
+(see ``hub.keyscan._scanner``).
 
-Project config: ``<root>/.saropa-translate/config.json`` unless ``--config``
-names another file. JSON with the YAML schema WS07 defines, because the
-YAML reader is a WS07 open question (PyYAML is a new dependency)::
-
-    {"name": "demo", "resources": [{"adapter": "arb", "source": "...", "pattern": "...",
-      "locales": ["de"], "key_scan": {"dynamic_keys": ["voiceLex*"]}}]}
+The plan names the command ``keys scan``; ``keys`` is already the WS20 API
+key command, so this one is ``keyscan`` (recorded as a WS23 open item).
 
 ``scan`` and ``remove --preview`` only read. ``remove`` asks for a typed
 "yes" at an interactive terminal and refuses piped input (same rule as WS22
-``setup fix``). Only this repository can be written, through the C6 write
-path, which is not merged yet, so today a removal here is refused and a
-removal in another project prints a change set for its bug report. Nothing
-is written either way.
+``setup fix``). Where a confirmed removal goes:
+
+* this repository, or a registered project with ``migration_approved``:
+  the C6 write path. WS09 has not merged it, so the removal is refused for
+  now and nothing is written;
+* any other project: the change set for its bug report is printed and
+  nothing is written.
 """
 from __future__ import annotations
 
-import argparse
 import csv
 import io
 import json
@@ -36,14 +33,12 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
-# Direct runs (before the WS07 dispatcher exists) need scripts/.shared on sys.path.
-if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from hub.keyscan import (  # noqa: E402
+from hub import project_config
+from hub.keyscan import (
     KINDS,
     MISSING,
     POSSIBLY_USED,
+    TARGET_APPROVED,
     TARGET_OTHER,
     TARGET_THIS_REPO,
     UNDETERMINED,
@@ -54,19 +49,20 @@ from hub.keyscan import (  # noqa: E402
     RemovalRefused,
     apply_removal,
     preview_removal,
-    scan_project,
+    resource_cfgs,
+    scan_config,
 )
-from hub.keyscan.scan import load_catalog  # noqa: E402
-from hub.l10n import get_localizer  # noqa: E402
+from hub.l10n import t
+from hub.settings import registry
 
+from . import _common
+
+NAME = "keyscan"
+HELP = "keyscan.help"
 # The hub repository root (this file is scripts/.shared/hub/cli/keyscan.py).
 REPO = Path(__file__).resolve().parents[4]
-# Project config location, relative to the project root.
-CONFIG_PATH = Path(".saropa-translate") / "config.json"
 FORMATS = ("md", "csv", "json")
 CONFIRM_WORD = "yes"
-# Exit codes: 0 done, 1 refused or failed, 2 usage error (argparse).
-EXIT_OK, EXIT_FAIL = 0, 1
 # Columns per kind, in output order; the CSV adds "kind" in front.
 COLUMNS = {
     MISSING: ("key", "resource", "file", "line"),
@@ -77,33 +73,29 @@ COLUMNS = {
 CSV_COLUMNS = ("kind", "key", "resource", "file", "line", "pattern", "expression")
 
 
-def load_config(root: Path, path: Path | None) -> dict:
-    """The project config as a dict; problems raise KeyScanError with a translated reason."""
-    t = get_localizer().t
-    config_path = path or (root / CONFIG_PATH)
-    # Absent config: say where it was looked for, relative when inside the project.
-    if not config_path.is_file():
-        shown = CONFIG_PATH.as_posix() if path is None else config_path.name
-        raise KeyScanError(t("keyscan.config.missing", path=shown))
-    try:
-        data = json.loads(config_path.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise KeyScanError(t("keyscan.config.invalid", reason=str(exc))) from exc
-    # A config without a resource list cannot name any catalog.
-    if not isinstance(data, Mapping) or not isinstance(data.get("resources"), list):
-        raise KeyScanError(t("keyscan.config.no_resources"))
-    return dict(data)
+def _help(key: str) -> str:
+    """Catalog text for argparse ``help=``, with ``%`` doubled (argparse %-expands help)."""
+    return t(key).replace("%", "%%")
 
 
-def project_label(root: Path, config: Mapping) -> str:
-    """Project name for output: config ``name`` or the folder name (never an absolute path)."""
-    name = config.get("name")
-    return name if isinstance(name, str) and name.strip() else root.resolve().name
+def configure(parser) -> None:
+    """``scan`` and ``remove`` with their options."""
+    sub = parser.add_subparsers(dest="keyscan_command", required=True, metavar="ACTION")
+    s = sub.add_parser("scan", help=_help("keyscan.scan.help"))
+    s.add_argument("project", help=_help("keyscan.opt.project"))
+    s.add_argument("--format", choices=FORMATS, default="md", help=_help("keyscan.opt.format"))
+    r = sub.add_parser("remove", help=_help("keyscan.remove.help"))
+    r.add_argument("project", help=_help("keyscan.opt.project"))
+    r.add_argument("keys", nargs="+", help=_help("keyscan.opt.keys"))
+    r.add_argument("--resource", required=True, help=_help("keyscan.opt.resource"))
+    r.add_argument("--preview", action="store_true", help=_help("keyscan.opt.preview"))
+
+
+# ----- output -------------------------------------------------------------
 
 
 def render_md(result: KeyScanResult, project: str) -> str:
-    """Markdown: a summary line, then one table per kind."""
-    t = get_localizer().t
+    """Markdown: a summary line, skipped resources, then one table per kind."""
     d = result.as_dict()
     lines = [t("keyscan.summary", project=project, files=result.scanned_files,
                missing=len(d[MISSING]), unused=len(d[UNUSED]), possibly=len(d[POSSIBLY_USED]),
@@ -148,117 +140,98 @@ def render(result: KeyScanResult, project: str, fmt: str) -> str:
     return render_md(result, project)
 
 
-def _resource_cfg(config: Mapping, root: Path, name: str) -> Mapping:
-    """The resource whose report name is *name*."""
-    names = []
-    for cfg in config["resources"]:
-        # Unscannable entries are skipped by the scan too.
-        if not isinstance(cfg, Mapping):
-            continue
-        resource = load_catalog(root, cfg).resource
-        if resource == name:
+# ----- removal ------------------------------------------------------------
+
+
+def target_of(target: _common.Target, hub_root: Path) -> str:
+    """Where a removal may go: this repository, an approved migration, or neither."""
+    # The hub itself is written through C6 like any approved project.
+    if Path(target.root).resolve() == REPO:
+        return TARGET_THIS_REPO
+    entry = registry.find(registry.load(hub_root), target.name) if target.registered else None
+    # Only the owner's recorded approval (D30) lets the hub write another project.
+    if entry is not None and entry.migration_approved:
+        return TARGET_APPROVED
+    return TARGET_OTHER
+
+
+def _resource(cfgs: list[Mapping], name: str) -> Mapping:
+    """The resource config called *name*."""
+    for cfg in cfgs:
+        # Resource names are unique (WS07 schema), so the first match is the only one.
+        if cfg["name"] == name:
             return cfg
-        names.append(resource)
-    t = get_localizer().t
-    raise KeyScanError(t("keyscan.config.no_resource", resource=name, names=", ".join(names)))
+    raise KeyScanError(t("keyscan.config.no_resource", resource=name, names=", ".join(c["name"] for c in cfgs)))
 
 
-def target_of(root: Path) -> str:
-    """This repository, or another project (no migration registry exists yet, WS07)."""
-    # Only the hub itself may be written from here until a project's migration
-    # is approved and recorded; no registry records approvals yet.
-    return TARGET_THIS_REPO if root.resolve() == REPO else TARGET_OTHER
+def _confirmed() -> bool:
+    """True only after a typed "yes"."""
+    sys.stdout.write(t("keyscan.remove.confirm"))
+    sys.stdout.flush()
+    return sys.stdin.readline().strip().lower() == CONFIRM_WORD
 
 
-def _refusal(exc: RemovalRefused) -> str:
-    """Translated refusal message."""
-    return get_localizer().t(f"keyscan.remove.refused.{exc.reason}", keys=", ".join(exc.keys))
-
-
-def _confirmed(stdin, out) -> bool:
-    """True only after a typed "yes" at an interactive terminal."""
-    t = get_localizer().t
-    out.write(t("keyscan.remove.confirm"))
-    out.flush()
-    return stdin.readline().strip().lower() == CONFIRM_WORD
-
-
-def cmd_remove(args, out, stdin) -> int:
+def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
     """Preview, then (confirmed) carry out the removal or print its change set."""
-    t = get_localizer().t
-    root = args.project_root
-    config = load_config(root, args.config)
-    result = scan_project(root, config["resources"])
-    cfg = _resource_cfg(config, root, args.resource)
-    preview = preview_removal(root, cfg, args.keys, result)
-    out.write(t("keyscan.remove.preview_title", count=len(preview.keys), resource=preview.resource) + "\n")
-    # Nothing to change still shows the preview header, so the run has a visible outcome.
+    result = scan_config(target.root, config)
+    cfg = _resource(resource_cfgs(config), args.resource)
+    preview = preview_removal(target.root, cfg, args.keys, result)
+    print(t("keyscan.remove.preview_title", count=len(preview.keys), resource=preview.resource))
+    # Nothing to change still prints a line, so the run has a visible outcome.
     if not preview.changes:
-        out.write(t("keyscan.remove.no_changes") + "\n")
+        print(t("keyscan.remove.no_changes"))
     for change in preview.changes:
-        out.write(change.diff())
+        sys.stdout.write(change.diff())
     for path in preview.missing_files:
-        out.write(t("keyscan.remove.missing_file", path=path) + "\n")
+        print(t("keyscan.remove.missing_file", path=path))
     for path in preview.manual_edits:
-        out.write(t("keyscan.remove.manual", path=path) + "\n")
+        print(t("keyscan.remove.manual", path=path))
     # The preview only reads; it ends here.
     if args.preview:
-        return EXIT_OK
+        return _common.OK
     # Piped input is a script or agent, which cannot confirm a removal.
-    if not stdin.isatty():
-        out.write(t("keyscan.remove.not_interactive") + "\n")
-        return EXIT_FAIL
-    if not _confirmed(stdin, out):
-        out.write(t("keyscan.remove.canceled") + "\n")
-        return EXIT_FAIL
-    # No C6 writer exists yet (WS09); passing None makes this repository's removal refuse.
-    outcome = apply_removal(preview, project=project_label(root, config), target=target_of(root),
+    if not sys.stdin.isatty():
+        _common.err(t("keyscan.remove.not_interactive"))
+        return _common.FAILED
+    # Anything but "yes" cancels.
+    if not _confirmed():
+        print(t("keyscan.remove.canceled"))
+        return _common.FAILED
+    # No C6 writer exists yet (WS09); None makes a write-path removal refuse.
+    outcome = apply_removal(preview, project=target.name, target=target_of(target, hub_root),
                             confirmed_by="cli", writer=None)
+    # Not approved: the change set is the whole outcome.
     if isinstance(outcome, ChangeSet):
-        out.write(t("keyscan.remove.changeset") + "\n\n")
-        out.write(outcome.as_markdown(t))
-        return EXIT_OK
-    out.write(t("keyscan.remove.done", count=outcome.writes) + "\n")
-    return EXIT_OK
+        print(t("keyscan.remove.changeset"))
+        print()
+        sys.stdout.write(outcome.as_markdown(t))
+        return _common.OK
+    print(t("keyscan.remove.done", count=outcome.writes))
+    return _common.OK
 
 
-def _parser() -> argparse.ArgumentParser:
-    """Arguments for ``keyscan``."""
-    p = argparse.ArgumentParser(prog="keyscan")
-    sub = p.add_subparsers(dest="command", required=True)
-    s = sub.add_parser("scan")
-    s.add_argument("project_root", type=Path)
-    s.add_argument("--config", type=Path, default=None)
-    s.add_argument("--format", choices=FORMATS, default="md")
-    r = sub.add_parser("remove")
-    r.add_argument("project_root", type=Path)
-    r.add_argument("keys", nargs="+")
-    r.add_argument("--resource", required=True)
-    r.add_argument("--config", type=Path, default=None)
-    r.add_argument("--preview", action="store_true")
-    return p
-
-
-def main(argv: list[str] | None = None, out=None, stdin=None) -> int:
-    """Entry point; *out* and *stdin* default to the process streams (tests pass their own)."""
-    out = out or sys.stdout
-    stdin = stdin or sys.stdin
-    args = _parser().parse_args(argv)
-    t = get_localizer().t
+def run(args) -> int:
+    """Scan or remove; 0 done, 1 refused or unreadable, 2 unknown project."""
+    hub_root = _common.hub_root(args)
     try:
-        if args.command == "scan":
-            config = load_config(args.project_root, args.config)
-            result = scan_project(args.project_root, config["resources"])
-            out.write(render(result, project_label(args.project_root, config), args.format))
-            return EXIT_OK
-        return cmd_remove(args, out, stdin)
+        target = _common.resolve_project(args.project, hub_root)
+    except (LookupError, registry.RegistryError) as exc:
+        _common.err(str(exc))
+        return _common.USAGE
+    try:
+        config = project_config.load(target.root, target.name)
+    except project_config.ConfigError as exc:
+        _common.err(t("keyscan.config.invalid", reason="; ".join(exc.problems)))
+        return _common.FAILED
+    try:
+        # scan: read-only report in the chosen format.
+        if args.keyscan_command == "scan":
+            sys.stdout.write(render(scan_config(target.root, config), config.name, args.format))
+            return _common.OK
+        return _remove(args, target, config, hub_root)
     except RemovalRefused as exc:
-        out.write(_refusal(exc) + "\n")
-        return EXIT_FAIL
+        _common.err(t(f"keyscan.remove.refused.{exc.reason}", keys=", ".join(exc.keys)))
+        return _common.FAILED
     except KeyScanError as exc:
-        out.write(t("keyscan.error", reason=str(exc)) + "\n")
-        return EXIT_FAIL
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+        _common.err(t("keyscan.error", reason=str(exc)))
+        return _common.FAILED

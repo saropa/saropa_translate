@@ -76,20 +76,20 @@ that project's extractor (which would run its code and is not allowed without ap
 
 ## Open items found
 
-1. Command name: the plan says `keys scan`, but WS20 already ships `keys` for API keys. The module is
-   `hub/cli/keyscan.py` (`keyscan scan`, `keyscan remove`) until the WS07 dispatcher settles the name.
-2. Project config: no loader exists yet (WS07 task 3, YAML reader open in WS07 task 1). The CLI reads
-   `<root>/.saropa-translate/config.json` (or `--config`) with the WS07 schema in JSON. Each resource
-   takes an optional `key_scan` section: `sources`, `exclude`, `accessors`, `functions`,
-   `english_functions`, `dynamic_keys`, `enabled`, and for `html_tm` `hash`
+1. Command name: the plan says `keys scan`, but WS20 already ships `keys` for API keys. The command is
+   `translate.py keyscan scan|remove` (`hub/cli/keyscan.py`, discovered by the WS07 dispatcher), with
+   one row added to `scripts/translate.py`, `scripts/README.md` and the WS01 entry test's expected set.
+2. Project config: the scan reads the WS07 config (`hub.project_config`). Each resource takes an
+   optional `key_scan` section, passed through as an adapter key: `sources`, `exclude`, `accessors`,
+   `functions`, `english_functions`, `dynamic_keys`, `enabled`, and for `html_tm` `hash`
    (`algorithm`, `length`, `normalize`) and `attributes`.
-3. C17 additions (this workstream owns C17): every item carries `resource`; `skipped_resources` lists
-   catalogs not scanned (`no_scanner` for `static_json`, `disabled`). WS07 joins the fragment under
-   `key_scan` (`KeyScanResult.as_c5_fragment()`).
-4. Removal routing: no registry records approved migrations yet, so the CLI treats every project but
-   this repository as not approved (change set only). C6 (WS09) is not merged, so `apply_removal` takes
-   the writer as an argument and the CLI refuses a removal in this repository until WS09 lands.
-   Writing the change set into a D35 bug file is left to the bug report code (8.7); the CLI prints it.
+3. C17 additions (this workstream owns C17): every item carries `resource` (the WS07 resource name);
+   `skipped_resources` lists catalogs not scanned (`no_scanner` for `static_json`, `disabled`). The
+   audit (WS07) does not include `key_scan` yet; `KeyScanResult.as_c5_fragment()` is ready for it.
+4. Removal routing: this repository and registered projects with `migration_approved` go to the C6
+   write path; every other project gets a printed change set. C6 (WS09) is not merged, so
+   `apply_removal` takes the writer as an argument and the CLI refuses write-path removals until WS09
+   lands. Writing the change set into a D35 bug file is left to the bug report code (8.7).
 5. saropa.com hash (the open item above): the scanner needs the hash stated in config and refuses to
    guess. It hashes each HTML text node and listed attribute; whether the site extractor uses the same
    units (it may take whole blocks with inline markup) is unverified and is what task 5 checks.
@@ -104,9 +104,10 @@ that project's extractor (which would run its code and is not allowed without ap
 (Contributor appends dated lines here.)
 
 - 2026-11-29: tasks 1-4 done (cloud), branch `claude/project-thread-6inwhx` (the session's branch, not
-  `ws23-key-scan`). `scripts/.shared/hub/keyscan/` (C17 types, driver, six scanner modules, lexer,
+  `ws23-key-scan`), PR #16. `scripts/.shared/hub/keyscan/` (C17 types, driver, six scanner modules, lexer,
   removal), `hub/cli/keyscan.py`, catalog area `keyscan`, fixtures `fixtures/keyscan/` (seven synthetic
   projects, one per adapter with a scanner). Tests: `test_keyscan_formats.py` 23, `test_keyscan_config.py`
-  7, `test_keyscan_lex.py` 12, `test_keyscan_remove.py` 11, `test_keyscan_cli.py` 12 (65 new). Python
-  3.13.18 (Linux). Unverified: every real project (task 5, LOCAL); Windows paths in the CLI
+  7, `test_keyscan_lex.py` 12, `test_keyscan_remove.py` 11, `test_keyscan_cli.py` 15 (68 new).
+  After merging main (WS07 CLI): `python3 -B scripts/build.py full tooling bench hub models` passed,
+  tooling 48, bench 37, hub 683, models 24 (792 tests). Python 3.13.18 (Linux). Unverified: every real project (task 5, LOCAL); Windows paths in the CLI
   (LOCAL-VERIFY).
