@@ -26,6 +26,7 @@ from hub.l10n import get_localizer
 from hub.pc_profile.gaps import find_gaps
 
 from . import instructions as ins
+from . import tools as prereq
 from .items import (
     CREATE_FOLDER,
     DOWNLOAD_MODEL,
@@ -405,27 +406,18 @@ def check_all(profile: dict, settings: dict, context: SetupContext | None = None
         else:
             items.append(_folder_item(ctx, f"folders.{name}", "setup.folder.present", path))
 
-    ollama = profile.get("ollama")
-    # Ollama: installed, missing (the installer is the user's to run), or unknown.
-    if not _ok(ollama):
-        items.append(SetupItem("ollama.installed", UNKNOWN, "setup.ollama.unknown"))
-    elif ollama.get("installed"):
-        items.append(SetupItem("ollama.installed", OK, "setup.ollama.installed",
-                               {"version": str(ollama.get("version") or "")}))
-    else:
-        items.append(SetupItem("ollama.installed", INSTRUCTIONS, "setup.ollama.missing",
-                               instructions=ins.install_ollama(ctx, plat)))
+    # Ollama: installed (install with winget after the click), up to date
+    # (on request), and the server running (start it after the click).
+    items.extend(prereq.ollama_items(ctx, plat, profile, _ok(profile.get("ollama"))))
 
     python = profile.get("python")
     version = str((python or {}).get("version") or "")
     # Python: the WS18 rule decides old; a missing version is unknown.
     if not _ok(python) or not version:
         items.append(SetupItem("python.version", UNKNOWN, "setup.python.unknown"))
-    elif "python.old" in gap_ids:
-        items.append(SetupItem("python.version", INSTRUCTIONS, "setup.python.old",
-                               {"version": version}, instructions=ins.install_python(ctx, plat)))
     else:
-        items.append(SetupItem("python.version", OK, "setup.python.ok", {"version": version}))
+        # Old: install Python 3.14 with winget after the click, else instructions.
+        items.extend(prereq.python_items(ctx, plat, version, "python.old" in gap_ids))
 
     # nvidia-smi matters on Windows only (free VRAM before a load).
     if plat == "windows":

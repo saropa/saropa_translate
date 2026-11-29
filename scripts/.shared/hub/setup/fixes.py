@@ -30,7 +30,9 @@ from .items import (
     CREATE_FOLDER,
     DOWNLOAD_MODEL,
     FIXABLE,
+    RUN_INSTALLER,
     SET_USER_ENV,
+    START_OLLAMA,
     WRITE_SETTING,
     FixResult,
     SetupContext,
@@ -39,6 +41,9 @@ from .items import (
 # Log record kinds, one place each.
 EVENT_GO_AHEAD = "go_ahead"
 EVENT_FIX = "fix"
+# Fixes that download or start something: each logs its go-ahead record
+# before it acts (R30: the click is the go-ahead for that one action).
+GO_AHEAD_KINDS = (DOWNLOAD_MODEL, RUN_INSTALLER, START_OLLAMA)
 # Name of the fix log inside the hub logs folder.
 LOG_FILE = "setup_fixes.jsonl"
 
@@ -81,12 +86,11 @@ def apply(item_id: str, confirmed_by: str, *, profile: dict, settings: dict,
 
     base = {"time": context.clock(), "item_id": item_id, "fix_kind": item.fix_kind,
             "confirmed_by": confirmed_by}
-    # D1/R30: the download's go-ahead is recorded before the download starts.
-    if item.fix_kind == DOWNLOAD_MODEL:
+    # D1/R30: a download, install or server start records its go-ahead before it acts.
+    if item.fix_kind in GO_AHEAD_KINDS:
         try:
             _append(context.log_path, {**base, "event": EVENT_GO_AHEAD,
-                                       "tag": item.fix_args.get("tag"),
-                                       "download_bytes": item.fix_args.get("download_bytes")})
+                                       **_loggable(item.fix_args)})
         except OSError as exc:
             # Without the go-ahead record the download must not start.
             return FixResult(item_id, False, "setup.fix.log_failed",
@@ -140,12 +144,33 @@ def _run(kind: str | None, args: dict, ctx: SetupContext) -> None:
             raise RuntimeError("no download client")
         ctx.pull_client.pull(args["tag"])
         return
+    # Install or upgrade with the package manager; a non-zero exit is a failure.
+    if kind == RUN_INSTALLER:
+        if ctx.command_runner is None:
+            raise RuntimeError("no command runner")
+        code = ctx.command_runner.run(list(args["argv"]))
+        if code != 0:
+            raise RuntimeError(f"exit code {code}")
+        return
+    # Start the Ollama server detached, so it outlives this command.
+    if kind == START_OLLAMA:
+        if ctx.command_runner is None:
+            raise RuntimeError("no command runner")
+        ctx.command_runner.spawn(list(args["argv"]))
+        return
     raise ValueError(f"unknown fix kind {kind!r}")
 
 
 def _loggable(args: dict) -> dict:
-    """Fix arguments safe to log: plain values only (no key is ever a fix argument)."""
-    return {k: v for k, v in args.items() if isinstance(v, (str, int, float, bool)) or v is None}
+    """Fix arguments safe to log: plain values and lists of text (no key is ever a fix argument)."""
+    out: dict = {}
+    for k, v in args.items():
+        # A command line is logged whole, so the record says exactly what ran.
+        if isinstance(v, list) and all(isinstance(x, str) for x in v):
+            out[k] = list(v)
+        elif isinstance(v, (str, int, float, bool)) or v is None:
+            out[k] = v
+    return out
 
 
 def _append(path: Path, record: dict) -> None:

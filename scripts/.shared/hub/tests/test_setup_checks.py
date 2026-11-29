@@ -83,12 +83,12 @@ class CheckTests(unittest.TestCase):
 
     def test_ok_fixture_every_item_ok(self):
         """The clean profile with folders present gives only ok items."""
-        items = check_all(load("profile_ok"), self.settings, ctx())
+        items = check_all(load("profile_ok"), self.settings, ctx(ollama_up=lambda: True))
         self.assertTrue(items)
         self.assertEqual({i.state for i in items}, {OK}, self.states(items))
         for item_id in ("folders.settings", "folders.logs", "folders.backups", "folders.cache",
                         "ollama.installed", "python.version", "tools.nvidia_smi",
-                        "models.selected"):
+                        "models.selected", "ollama.running"):
             self.assertIn(item_id, self.states(items))
 
     def test_fixable_fixture(self):

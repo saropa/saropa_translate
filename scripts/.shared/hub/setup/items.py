@@ -33,7 +33,13 @@ CREATE_FOLDER = "create_folder"
 WRITE_SETTING = "write_setting"
 SET_USER_ENV = "set_user_env"
 DOWNLOAD_MODEL = "download_model"
-FIX_KINDS = (CREATE_FOLDER, WRITE_SETTING, SET_USER_ENV, DOWNLOAD_MODEL)
+# Install or upgrade a tool with the system package manager (winget on
+# Windows), the way the old translation scripts provisioned what they needed.
+RUN_INSTALLER = "run_installer"
+# Start the Ollama server (the old scripts ran ``ollama serve`` when it was down).
+START_OLLAMA = "start_ollama"
+FIX_KINDS = (CREATE_FOLDER, WRITE_SETTING, SET_USER_ENV, DOWNLOAD_MODEL, RUN_INSTALLER,
+             START_OLLAMA)
 
 # Who confirmed a fix. "click": the setup screen button. "cli": the owner
 # answered the typed prompt of ``setup fix``. Nothing else applies a fix.
@@ -124,6 +130,20 @@ class PullClient(Protocol):
         """Download *tag* into the active model store; raise on failure."""
 
 
+class CommandRunner(Protocol):
+    """Runs the commands of installer and start fixes (tests use a fake).
+
+    LOCAL-VERIFY: the real runner (``hub.setup.live.SubprocessRunner``) starts
+    processes, so only the owner's PC can confirm it.
+    """
+
+    def run(self, argv: list[str]) -> int:
+        """Run *argv* to completion and return its exit code."""
+
+    def spawn(self, argv: list[str]) -> None:
+        """Start *argv* detached (it keeps running after the hub exits); raise on failure."""
+
+
 def _utc_now() -> str:
     """Current time in UTC, ISO 8601, for log records."""
     return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
@@ -152,6 +172,13 @@ class SetupContext:
         registry: model registry entries (for download sizes); None reads
             nothing and leaves sizes unknown.
         clock: returns the time stamp for log records (tests pass a fixed one).
+        command_runner: runs installer and start commands; None turns those
+            fixes into instructions with the same command.
+        which: finds a program on PATH (``winget``); None means none is found.
+        ollama_up: live "is the Ollama server answering" probe; None leaves
+            the server check unknown.
+        upgrade_available: package id to the newer version the package manager
+            offers, or None; set only when the user asked to check for updates.
     """
 
     localizer: Localizer
@@ -163,6 +190,10 @@ class SetupContext:
     log_path: Path | None = None
     registry: list[dict] | None = None
     clock: Callable[[], str] = _utc_now
+    command_runner: CommandRunner | None = None
+    which: Callable[[str], str | None] | None = None
+    ollama_up: Callable[[], bool] | None = None
+    upgrade_available: Callable[[str], str | None] | None = None
 
     def t(self, key: str, **params: object) -> str:
         """Shortcut for ``localizer.t``."""
