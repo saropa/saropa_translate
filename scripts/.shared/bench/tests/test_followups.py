@@ -84,7 +84,8 @@ class QualityRecordTest(unittest.TestCase):
 
     def _get(self, cand, locale, metric):
         """The one record for (candidate, locale, metric)."""
-        found = [r for r in self.records if r["candidate"] == cand and r["locale"] == locale and r["metric"] == metric]
+        found = [r for r in self.records if r["mode"].endswith("/" + cand) and r["locale"] == locale
+                 and r["metric"] == metric]
         self.assertEqual(len(found), 1, (cand, locale, metric))
         return found[0]
 
@@ -125,12 +126,24 @@ class QualityRecordTest(unittest.TestCase):
         self.assertEqual(b["test_id"], "bench-round1-2026-12-01")
         self.assertEqual(self._get("A", "*", "median_s_per_string")["judge"], report.TIMING_JUDGE)
         self.assertEqual(self._get("A", "*", "icu_break_count")["value"], 0)
+        self.assertEqual(self._get("B", "*", "good_rate")["mode"], "native/plain/B")
+
+    def test_registry_importer_accepts_records(self):
+        """The WS17 importer's own validator accepts every record (C11 end to end, no import done)."""
+        from hub.models import model_quality, model_registry  # noqa: PLC0415
+        known = model_quality.known_models(model_registry.load_registry())
+        problems = {i: model_quality.validate_record(r, known) for i, r in enumerate(self.records)}
+        self.assertEqual({i: p for i, p in problems.items() if p}, {})
 
     def test_unjudged_run_has_no_wag_records(self):
         """Without judgments there is no W/A/G record (no denominator), but the check metrics are there."""
         recs = report.quality_records(report.summarize(self.run_dir))
         self.assertFalse(any(r["metric"].endswith(("good_rate", "wrong_rate", "awkward_rate")) for r in recs))
         self.assertTrue(any(r["metric"] == "hard_fail_after_retry_rate" for r in recs))
+        # Identities are unique, so the importer never merges two figures into one.
+        idents = [tuple(r.get(f) for f in ("test_id", "model_id", "model_tag", "mode", "locale", "metric"))
+                  for r in recs]
+        self.assertEqual(len(idents), len(set(idents)))
 
 
 class NewAdapterTest(unittest.TestCase):

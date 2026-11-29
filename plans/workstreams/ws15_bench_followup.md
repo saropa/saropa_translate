@@ -55,9 +55,12 @@ Metrics: `good_rate`, `awkward_rate`, `wrong_rate` (blind W/A/G), `hard_fail_aft
 denominator is invalid.
 
 As built (task 1): the file is a JSON list of these records, written only for each candidate's
-full-set system. Each record also carries `candidate` and `output` (see "Open items found"). For
+full-set system. `mode` is `<mode>/<output>/<candidate>` (for example `native/plain/B`) and
+`notes` names the candidate. WS17's importer refuses unknown fields, and it identifies a figure by
+test, model, tag, mode, locale and metric, where A and A0 (and C and C0) share model and tag. For
 the counts, `value` is the count and `denominator` the rows. For `median_s_per_string`, `numerator`
-and `denominator` both hold the sample size. W/A/G records exist only for judged runs. The model registry (WS17) imports these records; the dashboard reads them
+and `denominator` both hold the sample size. W/A/G records exist only for judged runs. A test runs
+every record through WS17's `validate_record` against the registry. The model registry (WS17) imports these records; the dashboard reads them
 from the registry.
 
 ## Follow-up tasks
@@ -78,10 +81,10 @@ from the registry.
 
 (Contributor appends here.)
 
-- 2026-11-29, task 1 (C11): records carry two fields beyond the schema above, `candidate`
-  (A and A0 share `model_id` `qwen3.5`, and C and C0 share `hy-mt2-7b`, so the ID alone cannot tell
-  them apart) and `output` (`plain` or `structured`). WS17's importer should accept or drop them.
-  Decision for the owner: keep both fields in the contract (recommended) or drop them.
+- 2026-11-29, task 1 (C11): the model registry (WS17) lists no version tag for `hy-mt2-7b`, so
+  its importer would refuse the C, C0 and C5 records ("not a version of hy-mt2-7b"). The registry
+  needs the tags `hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M` and `:Q5_K_M` (or the tags the owner pulls)
+  before E1 results for Hy-MT2 are imported. That file belongs to WS17 and was not changed here.
 - 2026-11-29, task 2: the Hy-MT2 tags `hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M` and `:Q5_K_M` come from
   the unsloth GGUF page (sizes 4.62 GB and 5.37 GB, source). The page says the GGUF needs a llama.cpp
   kernel from PR 22836, so whether the owner's Ollama build loads it is unverified. Not pulled. The
@@ -110,7 +113,7 @@ from the registry.
 (Contributor appends dated lines here.)
 
 - 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 1-6 done. `PYTHONDONTWRITEBYTECODE=1 python3 -B
-  scripts/build.py test tooling bench hub models`: tooling 48, bench 61 (24 new in
-  `test_followups.py`), hub 871, models 24; all passed. `python3 -B scripts/build.py check` passed.
+  scripts/build.py test tooling bench hub models` after merging main: tooling 52, bench 62 (25 new
+  in `test_followups.py`), hub 901, models 67; all passed. `python3 -B scripts/build.py check` passed.
   Unverified on Windows (LOCAL-VERIFY): the GPU mutex wait loop and the registry read of
   `OLLAMA_NUM_PARALLEL`. No model was run, pulled or contacted.

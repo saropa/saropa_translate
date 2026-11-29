@@ -329,7 +329,12 @@ def quality_records(summary: dict, judge: str = "") -> list[dict]:
                 "model_tag": load.get("model") or summary["models"].get(cid) or (cand.model if cand else ""),
                 # The digest comes from /api/tags at run time; a run without it says so.
                 "model_digest": load.get("digest") or "not recorded",
-                "candidate": cid, "mode": system[1], "output": system[2]}
+                # The C11 importer (hub.models.model_quality) refuses fields it
+                # does not know and identifies a figure by test, model, tag,
+                # mode, locale and metric. A and A0 (and C and C0) share model
+                # and tag, so the mode names the output and the candidate too.
+                "mode": f"{system[1]}/{system[2]}/{cid}",
+                "notes": f"benchmark candidate {cid}: {cand.note if cand else cid}"}
         out += _metric_records(base, ALL_LOCALES, summary["systems"][system], judge)
         for (sys_key, locale), stats in sorted(summary["per_locale"].items()):
             if sys_key == system:
