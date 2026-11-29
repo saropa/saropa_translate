@@ -6,9 +6,10 @@ not only drive speeds, and reports setup gaps). Branch for follow-ups: `ws18-pc-
 
 ## Stream status: storage profiler
 
-Done at the time of writing (commit `68769bb`): `scripts/profile_storage.py`,
+Done at the time of writing (commit `68769bb`): `scripts/profile_storage.py` (now the `profile_storage` command of
+`scripts/translate.py`),
 `scripts/.shared/hub/storage.py`, `scripts/.shared/hub/__init__.py`,
-`scripts/.shared/hub/tests/test_storage.py`; suite `hub` in `scripts/test.py`; 23 tests pass. Run only
+`scripts/.shared/hub/tests/test_storage.py`; suite `hub` in the `test` command; 23 tests pass. Run only
 on temp folders so far.
 
 The first full profile on the owner's PC was assembled by a throwaway script outside the repository
@@ -25,7 +26,7 @@ tracked, commented, tested code. The owner's actual values are not reproduced in
 
 ## Owns (from now on)
 
-- `scripts/profile_storage.py`, `scripts/.shared/hub/storage.py`, `scripts/.shared/hub/tests/test_storage.py`
+- the `profile_storage` row of `scripts/translate.py`, `scripts/.shared/hub/storage.py`, `scripts/.shared/hub/tests/test_storage.py`
 - `scripts/pc_profile.py` (new entry point: `--write`, `--show`, `--gaps`)
 - `scripts/.shared/hub/pc_profile/` (new package: `schema.py`, `loader.py`, `probes_windows.py`,
   `model_store.py`, `gaps.py`)
@@ -61,7 +62,7 @@ carries `measured` (local time with offset) and `source` (the query or file it c
 | `ollama` | `version`, `install_dir`, `executable`, `executable_exists` | the Ollama entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` (`DisplayName` starting with "Ollama": `DisplayVersion`, `InstallLocation`); the program is not run |
 | `model_store` | `active_path`, `stores[]`: `path`, `active`, `blob_count`, `blob_bytes`, `models[]` (`name`, `registry`, `namespace`, `size_bytes`, `weight_bytes`, `weight_digests`, `weight_blobs_present`, `manifest`, `manifest_modified`) | the active store is the process `OLLAMA_MODELS` value (with the default when unset); each store's `manifests/<host>/<namespace>/<model>/<tag>` JSON files are read; `size_bytes` sums config and layer sizes; weight and projector layers need their blob in `blobs/` (digest with `:` replaced by `-`) to count as present; other stores found are listed as inactive |
 | `environment` | `process`, `user`, `machine`: filtered variables per scope, so conflicting values stay visible | `os.environ`; registry `HKCU\Environment` and `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment` |
-| `storage` | `settings`, `drives`, `results`, `notes`, `skipped_drives` | the `profile_storage.py` report (this workstream's existing profiler); `measured` is that report's own time |
+| `storage` | `settings`, `drives`, `results`, `notes`, `skipped_drives` | the `profile_storage` report (this workstream's existing profiler); `measured` is that report's own time |
 | `recommendations` | engine-model folder and cache / translation-memory folder | `hub.storage.recommend` from the same report |
 
 Method gaps in the throwaway to fix in the tracked version: other store locations were a hard-coded

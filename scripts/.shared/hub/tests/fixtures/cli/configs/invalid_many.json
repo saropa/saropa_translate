@@ -1,0 +1,4 @@
+{"schema": "project-config.v0", "locales": ["fr", "FR", "en", "not a tag"],
+ "resources": [{"name": "app", "adapter": "po"}, {"name": "app", "adapter": "arb", "locales": ["ja"]}],
+ "parity_exception": [], "parity_exceptions": [{"key": "x", "approved_on": "2026-02-30", "resource": "nope"}],
+ "dnt_terms": "Saropa"}

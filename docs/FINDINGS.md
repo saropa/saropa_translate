@@ -55,7 +55,7 @@ estimate, unverified) and where the full evidence is. Plan sections are in
   tag is unverified.
 - The comparison is **early test E1**, the first test of the project (plan, top). The existing
   `research\compare_qwen_models.py` forces the Qwen prompt and cannot test Index-Translate-9B
-  fairly; the harness (plan 5.9) was built afterwards (E1a, `scripts/bench_run.py`) and has not
+  fairly; the harness (plan 5.9) was built afterwards (E1a, now `translate.py bench_run`) and has not
   run against a real model.
 - Other candidates and their limits (plan 5.3-5.5): Hy-MT2-7B (conflicting license
   statements, plan 5.3; no Swahili; not in the round-1 download), translategemma:4b (fast draft), translategemma:12b and MoE models
@@ -120,7 +120,7 @@ Recommendations are decision D9 (plan 5.6, 15).
   with path and run gates (`target_paths.py`): a configured target, saropa_lints always
   refused, and model starts blocked unless `SAROPA_TRANSLATE_OWNER_GO=run-it`
   ([PROVENANCE.md](PROVENANCE.md)).
-- **Left unadapted, exit with an error:** `scripts/translate.py`, `generate_locales.py`
+- **Left unadapted, exit with an error:** `translate.py run`, `generate_locales.py`
   (`main`), `audit_coverage.py`, `migrate_manifest_nls.py` (each calls
   `target_paths.unadapted`, read 2026-11-29).
 - Ported tests reviewed and run (commit `4ab17f7`): tooling 22/22 passed; i18n 256 ran, 247

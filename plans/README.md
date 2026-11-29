@@ -31,7 +31,7 @@ A finished workstream plan moves to `history/` under the same rule.
 | WS04 | [ws04_golden_corpus.md](workstreams/ws04_golden_corpus.md) | Golden reject/accept records and incident fixtures with a verdict runner | CLOUD (real export LOCAL) | not started |
 | WS05 | [ws05_adapters.md](workstreams/ws05_adapters.md) | Read and byte-preserving render for every catalog format | CLOUD (real projects LOCAL) | not started |
 | WS06 | [ws06_config_check.md](workstreams/ws06_config_check.md) | The configuration audit's findings as repeatable read-only rules | CLOUD (real projects LOCAL) | not started |
-| WS07 | [ws07_cli_audit.md](workstreams/ws07_cli_audit.md) | `saropa-translate` CLI, project config, read-only audit, scan, findings | CLOUD (3.1 reproduction LOCAL) | not started |
+| WS07 | [ws07_cli_audit.md](workstreams/ws07_cli_audit.md) | `translate.py` audit subcommands, project config, read-only audit, scan, findings | CLOUD (3.1 reproduction LOCAL) | not started |
 | WS08 | [ws08_reports_dashboard.md](workstreams/ws08_reports_dashboard.md) | Reports, and the reporting and configuration pages shared by the browser and VS Code (proposal) | CLOUD (screenshots LOCAL) | not started |
 | WS09 | [ws09_write_path.md](workstreams/ws09_write_path.md) | `commit_value`, protected and known-bad stores, shrink-only baseline, `check --staged` | CLOUD, LOCAL-VERIFY | not started |
 | WS10 | [ws10_engine_prompts.md](workstreams/ws10_engine_prompts.md) | Prompt contract, placeholder modes, retry ladder, Ollama client, `run` | CLOUD with fakes; runs LOCAL | waits on E1 (D7, D8) |
@@ -59,21 +59,21 @@ Test counts below are from `python -B scripts/test.py tooling bench hub models` 
 
 ### Benchmark harness (E1a): WS15
 
-Built: commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`, `cacd3ca`. Entry points
-`scripts/bench_run.py`, `scripts/bench_blind_export.py`, `scripts/bench_report.py`; library
+Built: commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`, `cacd3ca`. Commands
+`bench_run`, `bench_blind_export`, `bench_report` (`scripts/.shared/commands/`); library
 `scripts/.shared/bench/`; test set `bench/sets/round1.jsonl` (167 rows); suite `bench`, 34 fake-engine
 tests pass. No real run and no pull is recorded. Open: WS15 tasks 1-9 (C11 `quality.v1.json`, adapters
 C, C5 and D, busy-GPU wait, slot check, bold spans, CLDR table, re-score, plan command names, E1b).
 
 ### Model table and licenses: WS17
 
-Built: commit `04b06d9`. `scripts/models.py` and `scripts/.shared/hub/models/` (registry, license
+Built: commit `04b06d9`. `translate.py models` and `scripts/.shared/hub/models/` (registry, license
 learning, ranking, stored choice); suite `models`, 24 tests pass. `learn` and `fetch-license` have never
 run against the real model store or a real URL. Open: WS17 tasks 1-10; Gemma 4 license conflict (task 5).
 
 ### Storage profiling: WS18
 
-Built: commit `68769bb`. `scripts/profile_storage.py` and `scripts/.shared/hub/storage.py`; suite `hub`,
+Built: commit `68769bb`. `translate.py profile_storage` and `scripts/.shared/hub/storage.py`; suite `hub`,
 23 tests pass on temp folders. Never run against the owner's real drives from the tracked script. The
 full PC profile (C14) is not built. Open: WS18 tasks 1-11.
 
@@ -134,8 +134,8 @@ subcommands are separate modules in `scripts/.shared/hub/cli/`, one owner each. 
 contributor rules 7.
 
 Name collisions listed in hub plan 11: `adapters` is resolved by qualified imports (`hub.adapters` and
-`bench.adapters` are different packages); `report` no longer collides (the benchmark entry point is
-`scripts/bench_report.py`). Hub plan 11 records both.
+`bench.adapters` are different packages); `report` no longer collides (the benchmark command is
+`bench_report`). Hub plan 11 records both.
 
 ## Order and parallelism
 

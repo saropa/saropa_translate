@@ -1,4 +1,4 @@
-"""Tests for scripts/hooks/secret_guard.py and hub/keystore/shapes (WS20 task 5).
+"""Tests for scripts/.shared/hooks/secret_guard.py and hub/keystore/shapes (WS20 task 5).
 
 Why: R23 makes the repository public, so a committed key is a leaked key.
 The acceptance: fixture strings are caught, normal files pass. Fixture keys
@@ -25,8 +25,10 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 import unittest  # noqa: E402
 from hub.keystore import shapes  # noqa: E402
 
-# Load the hook script by path: scripts/hooks is not a package.
-_SPEC = importlib.util.spec_from_file_location("secret_guard", _hub_env.REPO / "scripts" / "hooks" / "secret_guard.py")
+# Load the hook script by path: scripts/.shared/hooks is not a package. It
+# moved there from scripts/hooks with the other hook helpers.
+_SPEC = importlib.util.spec_from_file_location(
+    "secret_guard", _hub_env.REPO / "scripts" / ".shared" / "hooks" / "secret_guard.py")
 secret_guard = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(secret_guard)
 
@@ -123,7 +125,7 @@ class GuardTests(unittest.TestCase):
         self.leak = root / "config.py"
         self.leak.write_text(f'ENGINE = "anthropic"\nAPI = "{self.key}"\n', encoding="utf-8")
         self.clean = root / "notes.md"
-        self.clean.write_text("# Notes\n\nRun `scripts/keys.py set deepl` to store a key.\n", encoding="utf-8")
+        self.clean.write_text("# Notes\n\nRun `scripts/translate.py keys set deepl` to store a key.\n", encoding="utf-8")
         self.binary = root / "blob.bin"
         self.binary.write_bytes(b"\0" + self.key.encode())
 
@@ -152,11 +154,19 @@ class GuardTests(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
 
     def test_tracked_hub_files_pass(self):
-        """The keystore package, its tests, keys.py and this hook pass their own scan."""
+        """The keystore package, its tests, the keys command and this hook pass their own scan."""
         repo = _hub_env.REPO
         paths = sorted((repo / "scripts" / ".shared" / "hub" / "keystore").glob("*.py"))
         paths += sorted((repo / "scripts" / ".shared" / "hub" / "tests").glob("test_keystore_*.py"))
-        paths += [repo / "scripts" / "keys.py", repo / "scripts" / "hooks" / "secret_guard.py"]
+        # Both files moved under scripts/.shared when scripts/ was reduced to
+        # translate.py and build.py.
+        named = [repo / "scripts" / ".shared" / "commands" / "cmd_keys.py",
+                 repo / "scripts" / ".shared" / "hooks" / "secret_guard.py"]
+        # The guard skips a missing path, so a stale path would pass silently:
+        # check each named file exists before trusting the clean result.
+        for path in named:
+            self.assertTrue(path.is_file(), path)
+        paths += named
         code, err = self.run_guard(paths)
         self.assertEqual(code, 0, err)
 

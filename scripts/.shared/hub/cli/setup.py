@@ -15,9 +15,11 @@ WS07 owns the dispatcher (``hub/cli/__init__.py``, not merged yet); this
 module exposes ``main(argv)`` for it. Until then it runs directly:
 ``python scripts/.shared/hub/cli/setup.py check``.
 
-The hub has no settings library (C15, WS07) or Ollama download client
-(WS10) yet, so from the CLI a setting change or a download is shown as
-instructions. User-scope variables use ``WindowsEnvWriter`` on Windows.
+Key presence comes from the WS20 key store (C13 ``key_status``, presence
+only; no key value is ever read here). The hub has no settings library
+(C15, WS07) or Ollama download client (WS10) yet, so from the CLI a
+setting change or a download is shown as instructions. User-scope
+variables use ``WindowsEnvWriter`` on Windows.
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from hub.keystore import key_status  # noqa: E402
 from hub.l10n import get_localizer  # noqa: E402
 from hub.pc_profile.loader import default_profile_path, load_profile  # noqa: E402
 from hub.setup import (  # noqa: E402
@@ -81,7 +84,9 @@ def default_context(settings: dict) -> SetupContext:
     logs = ((settings.get("paths") or {}).get("logs")
             or ((settings.get("paths") or {}).get("root")
                 and str(Path(settings["paths"]["root"]) / "logs")))
+    # key_status only: presence is all the setup screen shows (C13), never get_key.
     return SetupContext(localizer=get_localizer(), platform_name=_platform(),
+                        key_status=key_status,
                         env_writer=WindowsEnvWriter() if sys.platform == "win32" else None,
                         log_path=Path(logs) / LOG_FILE if logs else None,
                         registry=_registry())

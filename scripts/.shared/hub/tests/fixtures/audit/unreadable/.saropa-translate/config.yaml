@@ -1,0 +1,13 @@
+{
+  "schema": "project-config.v1",
+  "name": "unreadable_app",
+  "locales": ["de", "fr", "ja"],
+  "resources": [
+    {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb", "pattern": "lib/l10n/app_{file_tag}.arb"}
+  ],
+  "parity_exceptions": [
+    {"key": "legal_*", "approved_on": "2026-11-01", "reason": "German legal text names no product"}
+  ],
+  "identical_allowed": [{"key": "brand"}],
+  "dnt_terms": ["Saropa"]
+}

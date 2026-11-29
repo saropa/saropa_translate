@@ -13,8 +13,8 @@ The owner's local session folds the fragments into the single `## Unreleased` se
 - The `CHANGELOG.md` style: past tense, what changed and why.
 - American English, no personal data, no keys.
 
-The changelog guard (`scripts/hooks/changelog_guard.py`, run by `.githooks/pre-commit` and
-`scripts/check.py`) reads `CHANGELOG.md` only, so fragments here are never counted as Unreleased
+The changelog guard (`scripts/.shared/hooks/changelog_guard.py`, run by `.githooks/pre-commit` and
+`scripts/build.py check`) reads `CHANGELOG.md` only, so fragments here are never counted as Unreleased
 sections.
 
 Source: `docs/CONTRIBUTOR_RULES.md`, section 7 (shared files).

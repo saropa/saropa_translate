@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "Candidate translation engines and versions. Filled only from plans/PLAN_translation_hub.md sections 5.3, 5.4 and 5.10, docs/OPEN_ITEMS.md D4/D7/D12 and scripts/.shared/i18n/nllb_engine.py as of 2026-11-29. Anything those files do not state is null or 'unknown'. verification: 'verified' = license text read and recorded with source and date; 'unverified' = license named by a statement only; 'conflicting' = sources disagree. plan_rank follows the plan 5.3 leading-candidate sentence (B, A, C, D); models it does not name follow in table order. Learned evidence (scripts/models.py learn) is stored per machine, never in this file.",
+  "about": "Candidate translation engines and versions. Filled only from plans/PLAN_translation_hub.md sections 5.3, 5.4 and 5.10, docs/OPEN_ITEMS.md D4/D7/D12 and scripts/.shared/i18n/nllb_engine.py as of 2026-11-29. Anything those files do not state is null or 'unknown'. verification: 'verified' = license text read and recorded with source and date; 'unverified' = license named by a statement only; 'conflicting' = sources disagree. plan_rank follows the plan 5.3 leading-candidate sentence (B, A, C, D); models it does not name follow in table order. Learned evidence (translate.py models learn) is stored per machine, never in this file.",
   "models": [
     {
       "id": "index-translate-9b",

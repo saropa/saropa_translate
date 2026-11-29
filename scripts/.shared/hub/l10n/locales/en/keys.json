@@ -1,8 +1,8 @@
 {
-  "keys.usage": "Usage: keys.py list | set ENGINE | delete ENGINE  [--file PATH]\nA key is typed at a hidden prompt; it is never accepted on the command line.",
-  "keys.refused_argument": "Refused: a key is never accepted on the command line (it would stay in the shell history and the process list). Run 'keys.py set ENGINE' and type the key at the hidden prompt.",
+  "keys.usage": "Usage: translate.py keys list | set ENGINE | delete ENGINE  [--file PATH]\nA key is typed at a hidden prompt; it is never accepted on the command line.",
+  "keys.refused_argument": "Refused: a key is never accepted on the command line (it would stay in the shell history and the process list). Run 'translate.py keys set ENGINE' and type the key at the hidden prompt.",
   "keys.unknown_command": "Unknown command. Choose list, set or delete.",
-  "keys.missing_engine": "Name the engine, for example: keys.py set deepl",
+  "keys.missing_engine": "Name the engine, for example: translate.py keys set deepl",
   "keys.looks_like_key": "Refused: the engine name has the shape of a key, so it was not shown. Give the engine name, then type the key at the hidden prompt.",
   "keys.prompt": "Key for {engine} (input hidden): ",
   "keys.prompt_again": "Type the key again to confirm (input hidden): ",

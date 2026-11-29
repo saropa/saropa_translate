@@ -1,0 +1,2 @@
+{"schema": "project-config.v1", "locales": ["fr"],
+ "resources": [{"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb", "pattern": "lib/l10n/app_{file_tag}.arb"}]}

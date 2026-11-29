@@ -203,7 +203,7 @@ def _model_items(ctx: SetupContext, profile: dict, settings: dict) -> list[Setup
     store_section = profile.get("model_store")
     tag = (settings.get("model") or {}).get("tag")
     active, installed, stores = _active_store(profile)
-    # No selection yet: the user picks one (scripts/models.py choose).
+    # No selection yet: the user picks one (scripts/translate.py models choose; formerly scripts/models.py).
     if not tag:
         out.append(SetupItem("models.selected", INSTRUCTIONS, "setup.models.none_selected",
                              instructions=ins.choose_model(ctx)))
@@ -310,7 +310,16 @@ def _key_items(ctx: SetupContext, settings: dict) -> list[SetupItem]:
         # WS20's key store is not available: presence cannot be checked.
         if ctx.key_status is None:
             out.append(SetupItem(item_id, UNKNOWN, "setup.keys.unknown", {"engine": engine}))
-        elif ctx.key_status(engine) == "present":
+            continue
+        try:
+            status = ctx.key_status(engine)
+        except Exception:  # noqa: BLE001 - a damaged or unreadable store must not stop the check
+            # KeyStoreError (damaged file, no protector, bad engine id): say it could not be
+            # read. The error text is not shown; C13 errors never hold a value, but the
+            # screen needs none of it.
+            out.append(SetupItem(item_id, UNKNOWN, "setup.keys.unreadable", {"engine": engine}))
+            continue
+        if status == "present":
             out.append(SetupItem(item_id, OK, "setup.keys.present", {"engine": engine}))
         else:
             # Keys go in only through the key store's hidden prompt, never through a fix.
