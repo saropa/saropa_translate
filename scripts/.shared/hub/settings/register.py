@@ -1,0 +1,108 @@
+"""Register a project with the hub (``projects add``).
+
+Two writes, both atomic JSON (``project_config._io``):
+
+1. the per-machine registry (``registry.yaml``, JSON content until a YAML
+   reader is approved): an entry ``{"path", "active": true,
+   "migration_approved": false}``. Other entries and top-level fields are
+   kept as they are. ``migration_approved`` is never set here: the owner
+   approves each project's migration (ruling D30).
+2. ``<project>/.saropa-translate/config.yaml``, built from the catalogs
+   ``project_config.detect`` finds, only when the project has no config
+   yet. An existing config is never overwritten; it is validated and its
+   problems are reported.
+
+Nothing in the project's catalogs is read or written: detection looks at
+file names only, so this module never needs the catalog adapters.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from hub.project_config import CONFIG_DIR, ConfigError, config_path, detect, parse
+from hub.project_config import load as load_config
+from hub.project_config._io import JsonFileError, read_object, write_json_atomic
+
+from . import paths, registry
+
+# Outcomes of one ``add``.
+ADDED = "added"
+ALREADY = "already"
+REFUSED = "refused"
+# Config outcomes.
+CONFIG_WRITTEN = "written"
+CONFIG_KEPT = "kept"
+CONFIG_INVALID = "invalid"
+CONFIG_NONE = "none"
+CONFIG_FILE = "config.yaml"
+
+
+@dataclass
+class AddResult:
+    """What ``add`` did for one folder."""
+
+    status: str
+    name: str
+    path: Path
+    config: str = CONFIG_NONE
+    resources: list[dict] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+
+def _same(a: Path, b: Path) -> bool:
+    """True when two paths name one folder (case-folded, as on Windows)."""
+    return str(Path(a).resolve()).casefold() == str(Path(b).resolve()).casefold()
+
+
+def _config(folder: Path, name: str) -> tuple[str, list[dict], list[str]]:
+    """Validate an existing config, or detect and write a new one."""
+    if config_path(folder) is not None:
+        try:
+            cfg = load_config(folder, name)
+        except ConfigError as exc:
+            return CONFIG_INVALID, [], list(exc.problems)
+        return CONFIG_KEPT, [{"name": r.name, "adapter": r.adapter, "locales": list(r.locales)}
+                             for r in cfg.resources], []
+    data = detect.build_config(name, detect.detect(folder))
+    if data is None:
+        return CONFIG_NONE, [], []
+    # Validated before writing, so a detection mistake never leaves a config the audit refuses.
+    try:
+        parse(data, name, label=f"{CONFIG_DIR}/{CONFIG_FILE}")
+    except ConfigError as exc:
+        return CONFIG_INVALID, [], list(exc.problems)
+    write_json_atomic(folder / CONFIG_DIR / CONFIG_FILE, data)
+    return CONFIG_WRITTEN, [{"name": r["name"], "adapter": r["adapter"], "locales": r.get("locales", data["locales"])}
+                            for r in data["resources"]], []
+
+
+def add(root: Path, folder: Path, name: str | None = None) -> AddResult:
+    """Register *folder* under *name* (default: the folder name) in the hub at *root*.
+
+    Raises registry.RegistryError when the registry file is damaged (it is
+    never replaced by an empty one).
+    """
+    folder = Path(folder).resolve()
+    name = name or folder.name
+    if not folder.is_dir():
+        return AddResult(REFUSED, name, folder, problems=["not a folder"])
+    if not registry.valid_name(name):
+        return AddResult(REFUSED, name, folder, problems=["name must be letters, digits, '_', '.', '-'"])
+    existing = registry.load(root)
+    for project in existing:
+        # Same folder again: report it under its registered name and still check the config.
+        if _same(project.path, folder):
+            status, resources, problems = _config(folder, project.name)
+            return AddResult(ALREADY, project.name, folder, status, resources, problems)
+    if registry.find(existing, name) is not None:
+        return AddResult(REFUSED, name, folder, problems=["name is registered for another folder; pass --name"])
+    status, resources, problems = _config(folder, name)
+    target = paths.registry_file(root) or (root / paths.REGISTRY_FILES[0])
+    try:
+        data = read_object(target, label=target.name) or {"schema": registry.SCHEMA, "projects": {}}
+    except JsonFileError as exc:
+        raise registry.RegistryError(str(exc)) from exc
+    data.setdefault("projects", {})[name] = {"path": str(folder), "active": True, "migration_approved": False}
+    write_json_atomic(target, data)
+    return AddResult(ADDED, name, folder, status, resources, problems)
