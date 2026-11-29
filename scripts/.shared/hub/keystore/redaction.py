@@ -209,7 +209,7 @@ def guarded(func: Callable[..., T], *args: Any, **kwargs: Any) -> T:
 
 
 def install_excepthook() -> None:
-    """Print uncaught errors redacted (for command-line tools such as ``scripts/keys.py``)."""
+    """Print uncaught errors redacted (for command-line tools such as ``translate.py keys``)."""
 
     def hook(exc_type, exc, tb):
         """Redact the traceback text before it reaches stderr."""

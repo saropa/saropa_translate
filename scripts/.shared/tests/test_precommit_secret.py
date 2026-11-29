@@ -1,7 +1,7 @@
 """Tests for the secret gate in ``.githooks/pre-commit`` (WS01 task 6).
 
 Why: owner ruling R26 says no API key may reach history. WS20 wrote the
-scanner (``scripts/hooks/secret_guard.py``); these tests prove the hook
+scanner (``scripts/.shared/hooks/secret_guard.py``); these tests prove the hook
 actually calls it on staged content: a staged fake key blocks the commit
 and an ordinary staged file passes. Each test runs the real hook in a
 throwaway git repository holding a copy of ``scripts/`` and ``.githooks/``,

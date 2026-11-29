@@ -1,8 +1,8 @@
-"""Shared launcher for the thin entry points in scripts/.
+"""Shared launcher for the i18n commands of ``scripts/translate.py``.
 
 Layout rule (Saropa ``.shared`` convention, same as contacts/scripts/.shared):
-``scripts/`` holds only entry points; library modules live in
-``scripts/.shared/``. A dot-prefixed folder is not an importable package name,
+``scripts/`` holds only the ``translate.py`` and ``build.py`` entry points and a README;
+library modules and command files live in ``scripts/.shared/``. A dot-prefixed folder is not an importable package name,
 so callers put the folder on ``sys.path`` and import modules flat.
 
 ``run_i18n(name)`` runs ``scripts/.shared/i18n/<name>.py`` exactly as if it

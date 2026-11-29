@@ -50,7 +50,7 @@ class Rule:
 def run(project_root: Path, project: str, rules: Sequence[Rule] | None = None) -> list[ConfigFinding]
 ```
 
-WS07 wires it as `saropa-translate doctor --config <project>`. Output joins the audit JSON (C5) under
+WS07 wires it as `translate.py doctor --config <project>`. Output joins the audit JSON (C5) under
 `config_findings`.
 
 ## Tasks

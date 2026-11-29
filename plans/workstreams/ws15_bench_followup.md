@@ -6,10 +6,11 @@ Hub plan: "EARLY TEST E1", 5.7-5.9, 12.1 phases E1a and E1b. Branch for follow-u
 
 Done at the time of writing (commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`, `cacd3ca`):
 
-- Entry points `scripts/bench_run.py`, `scripts/bench_blind_export.py`, `scripts/bench_report.py`.
+- Commands `bench_run`, `bench_blind_export`, `bench_report` of `scripts/translate.py` (files
+  `scripts/.shared/commands/cmd_bench_*.py`).
 - Library `scripts/.shared/bench/` with adapters `qwen_chat` (candidates A, A0, R) and
   `index_translate` (B), minimal span checks, ICU parser, placeholder modes.
-- Test set `bench/sets/round1.jsonl`, 167 rows. Suite `bench` in `scripts/test.py`: 34 fake-engine
+- Test set `bench/sets/round1.jsonl`, 167 rows. Suite `bench` in the `test` command: 34 fake-engine
   tests pass. Never run against a real Ollama.
 - Full dry run A, A0, B: 20,862 first-attempt requests, about 17 h at an estimated 3 s each (estimate).
 - A real run needs `--i-said-run-it`, `SAROPA_TRANSLATE_OWNER_GO=run-it` and no agent environment
@@ -37,7 +38,7 @@ different model family plus native speakers), contributor rule 1.
 
 ## Interface it provides (contract C11, quality results)
 
-`bench_report.py` additionally writes `quality.v1.json` next to its Markdown report. One record per
+The `bench_report` command additionally writes `quality.v1.json` next to its Markdown report. One record per
 model, locale (or `"*"` for all) and metric:
 
 ```json
@@ -57,7 +58,7 @@ from the registry.
 
 | # | Task | Tag | Acceptance and tests |
 |---|---|---|---|
-| 1 | Write `quality.v1.json` from `bench_report.py` (C11) | CLOUD | Fake-run test produces records whose counts match the Markdown report |
+| 1 | Write `quality.v1.json` from the `bench_report` command (C11) | CLOUD | Fake-run test produces records whose counts match the Markdown report |
 | 2 | Adapters for C (Hy-MT2-7B, its structured template), C5 (Q5_K_M) and D (translategemma:4b message format) | CLOUD | Fake-engine tests per adapter; no pull (round 1 downloads only B, D11) |
 | 3 | Wait instead of stopping when the GPU is busy (plan 6.4 style admission, with a time limit) | CLOUD, LOCAL-VERIFY | Fake GPU signal test |
 | 4 | Slots 2 and 4 measure only queueing while `OLLAMA_NUM_PARALLEL=1`: record the server setting in the report and refuse a multi-slot run unless the setting matches (D9 is the owner's action) | CLOUD | Test with a fake `/api/ps` and settings probe |

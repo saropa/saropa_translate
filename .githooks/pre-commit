@@ -32,10 +32,12 @@ fi
 # ── US English spelling gate ──
 # Scans only staged source files. xargs batches paths so a large commit never
 # overflows the Windows command-line limit; NUL delimiters keep spaces intact.
+# The hook helpers live in scripts/.shared/hooks (scripts/ holds only the
+# translate.py and build.py entry points and their README).
 files=$(echo "$all_files" | grep -E '\.(py|md|ya?ml)$')
 if [ -n "$files" ]; then
   # shellcheck disable=SC2086
-  printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 $PY scripts/hooks/spelling_guard.py
+  printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 $PY scripts/.shared/hooks/spelling_guard.py
   status=$?
   if [ "$status" -ne 0 ]; then
     echo ""
@@ -48,9 +50,10 @@ fi
 # Owner ruling R26: no API key may reach history (the repository becomes
 # public). secret_guard.py (WS20) scans the staged blob of every staged file,
 # not the working copy, because the index is what the commit records. It
-# reports file, line and kind only, never the matched text.
+# reports file, line and kind only, never the matched text. It lives in
+# scripts/.shared/hooks with the other hook helpers.
 # shellcheck disable=SC2086
-printf '%s\n' "$all_files" | tr '\n' '\0' | xargs -0 $PY scripts/hooks/secret_guard.py --staged
+printf '%s\n' "$all_files" | tr '\n' '\0' | xargs -0 $PY scripts/.shared/hooks/secret_guard.py --staged
 sg_status=$?
 if [ "$sg_status" -ne 0 ]; then
   echo ""
@@ -61,7 +64,7 @@ fi
 # ── changelog gate ──
 # One Unreleased section only: automated sessions append to it, never add another.
 if echo "$all_files" | grep -qE '^CHANGELOG\.md$'; then
-  $PY scripts/hooks/changelog_guard.py CHANGELOG.md
+  $PY scripts/.shared/hooks/changelog_guard.py CHANGELOG.md
   cl_status=$?
   if [ "$cl_status" -ne 0 ]; then
     echo ""

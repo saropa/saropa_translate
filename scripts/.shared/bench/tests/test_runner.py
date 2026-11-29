@@ -18,8 +18,11 @@ from contextlib import redirect_stdout  # noqa: E402
 from bench import blind, gates, paths, report, runner, testset  # noqa: E402
 from bench.adapters import CANDIDATES, INDEX_TAG, resolve  # noqa: E402
 
-sys.path.insert(0, str(_bench_env.REPO / "scripts"))
-import bench_run  # noqa: E402
+# The bench_run command lives in scripts/.shared/commands as cmd_bench_run.py
+# (behind the entry point scripts/translate.py). The cmd_ prefix
+# keeps that folder's modules from shadowing any library module by name.
+sys.path.insert(0, str(_bench_env.SHARED / "commands"))
+import cmd_bench_run as bench_run  # noqa: E402
 
 ROWS = testset.load(_bench_env.SET_PATH)
 BY_ID = {r["id"]: r for r in ROWS}

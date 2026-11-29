@@ -1,4 +1,4 @@
-"""Tests for scripts/keys.py: list, set at a hidden prompt, delete, and refusal of a key on the command line (WS20 task 3).
+"""Tests for ``translate.py keys`` (scripts/.shared/commands/cmd_keys.py): list, set at a hidden prompt, delete, and refusal of a key on the command line (WS20 task 3).
 
 Why: proposal P2 and R26 keep keys out of command-line arguments, where the
 shell history and the process list would keep them. The acceptance: passing
@@ -26,8 +26,11 @@ from hub import l10n  # noqa: E402
 from hub.keystore import FakeProtector, KeyStore  # noqa: E402
 from hub.keystore import redaction  # noqa: E402
 
-# Load scripts/keys.py by path: it is an entry script, not a package module.
-_SPEC = importlib.util.spec_from_file_location("keys_cli", _hub_env.REPO / "scripts" / "keys.py")
+# Load the keys command by path: it is a command file run by translate.py, not
+# a package module. It moved from scripts/keys.py when scripts/ was reduced to
+# the translate.py and build.py entry points.
+_SPEC = importlib.util.spec_from_file_location(
+    "keys_cli", _hub_env.REPO / "scripts" / ".shared" / "commands" / "cmd_keys.py")
 keys_cli = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(keys_cli)
 
@@ -58,7 +61,7 @@ class CliCase(unittest.TestCase):
         self._tmp.cleanup()
 
     def run_cli(self, argv, answers=()):
-        """Run keys.py main with *answers* for the hidden prompt; return (code, stdout, stderr, prompts)."""
+        """Run the keys command's main with *answers* for the hidden prompt; return (code, stdout, stderr, prompts)."""
         queue = list(answers)
         prompts = []
 

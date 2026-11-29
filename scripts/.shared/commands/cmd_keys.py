@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Command ``keys``: API keys for engines that need them (WS20, owner requirement R26).
+
+Usage:
+    py -3 scripts/translate.py keys list                     # each stored engine: present
+    py -3 scripts/translate.py keys set deepl                # type the key at a hidden prompt, twice
+    py -3 scripts/translate.py keys delete deepl
+    py -3 scripts/translate.py keys list --file D:\\path\\keys.dpapi   # another store file
+
+Formerly ``scripts/keys.py``; moved here when ``scripts/`` was reduced to the
+``translate.py`` and ``build.py`` entry points. ``translate.py`` runs this
+file as ``__main__`` with the arguments after ``keys`` unchanged, so the
+flags, messages and exit codes are the same as the old entry script.
+
+A key is never accepted on the command line: the shell history and the
+process list would keep it (proposal P2). Any extra argument is refused
+with a message that does not repeat it. The store is the per-machine file
+of ``hub.keystore`` (Windows DPAPI); nothing here prints a key.
+"""
+from __future__ import annotations
+
+import getpass
+import sys
+from pathlib import Path
+from typing import Callable, TextIO
+
+# Library code lives in scripts/.shared (Saropa convention); the folder goes on sys.path.
+# This file is scripts/.shared/commands/cmd_keys.py, so .shared is parents[1]
+# (the old scripts/keys.py used parent / ".shared"). Guarded so a test that
+# loads this file as a module does not stack duplicate path entries.
+_SHARED = Path(__file__).resolve().parents[1]
+if str(_SHARED) not in sys.path:
+    sys.path.insert(0, str(_SHARED))
+from hub.keystore import shapes  # noqa: E402
+from hub.keystore.redaction import install_excepthook, redact  # noqa: E402
+from hub.keystore.store import PRESENT, KeyStore, KeyStoreError, check_engine_id, default_path  # noqa: E402
+from hub.l10n import t  # noqa: E402
+
+# Exit codes: success, a store failure, a refused or malformed command line.
+OK, FAILED, USAGE = 0, 1, 2
+COMMANDS = ("list", "set", "delete")
+
+
+def _split(argv: list[str]) -> tuple[list[str], str | None, bool, bool]:
+    """Split *argv* into positionals, the ``--file`` path, a help flag and an unknown-option flag.
+
+    Hand-parsed rather than argparse: argparse repeats an unrecognized
+    argument in its error message, and that argument may be a key.
+    """
+    positionals: list[str] = []
+    file_path: str | None = None
+    help_flag = unknown = False
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg in ("-h", "--help"):
+            help_flag = True
+        elif arg == "--file" and i + 1 < len(argv):
+            file_path = argv[i + 1]
+            i += 1
+        elif arg.startswith("--file="):
+            file_path = arg[len("--file="):]
+        elif arg.startswith("-"):
+            # Any other option (--key, --value, -k) is refused without being echoed.
+            unknown = True
+        else:
+            positionals.append(arg)
+        i += 1
+    return positionals, file_path, help_flag, unknown
+
+
+def _read_key(engine: str, prompt: Callable[[str], str]) -> str | None:
+    """Ask for the key twice at a hidden prompt; None when empty or the two entries differ."""
+    first = prompt(t("keys.prompt", engine=engine))
+    # An empty entry is a cancel, not a key.
+    if not first:
+        print(t("keys.empty"), file=sys.stderr)
+        return None
+    second = prompt(t("keys.prompt_again"))
+    if first != second:
+        print(t("keys.mismatch"), file=sys.stderr)
+        return None
+    return first
+
+
+def main(argv: list[str] | None = None, *, store: KeyStore | None = None,
+         prompt: Callable[[str], str] = getpass.getpass, out: TextIO | None = None) -> int:
+    """Run one command; *store*, *prompt* and *out* are injectable for tests."""
+    out = out or sys.stdout
+    argv = list(sys.argv[1:] if argv is None else argv)
+    positionals, file_path, help_flag, unknown = _split(argv)
+    if help_flag:
+        print(t("keys.usage"), file=out)
+        return OK
+    # Nothing to run: show usage on stderr so a script sees the failure.
+    if not positionals:
+        print(t("keys.usage"), file=sys.stderr)
+        return USAGE
+    command, rest = positionals[0], positionals[1:]
+    # An unknown option, or anything after the engine name, may be a key: refuse, do not echo.
+    if unknown or (command == "list" and rest) or (command in ("set", "delete") and len(rest) > 1):
+        print(t("keys.refused_argument"), file=sys.stderr)
+        return USAGE
+    # The command word itself is not echoed either: a key may have been typed in its place.
+    if command not in COMMANDS:
+        print(t("keys.unknown_command"), file=sys.stderr)
+        return USAGE
+    try:
+        if store is None:
+            store = KeyStore(Path(file_path) if file_path else default_path())
+        if command == "list":
+            return _list(store, out)
+        if not rest:
+            print(t("keys.missing_engine"), file=sys.stderr)
+            return USAGE
+        engine = rest[0]
+        # A key typed where the engine name goes must not be echoed or stored as a name.
+        if shapes.looks_like_key(engine):
+            print(t("keys.looks_like_key"), file=sys.stderr)
+            return USAGE
+        check_engine_id(engine)
+        if command == "set":
+            return _set(store, engine, prompt, out)
+        return _delete(store, engine, out)
+    except KeyStoreError as exc:
+        # Store errors never hold a value; redact anyway as the last line of defense.
+        print(redact(t("keys.failed", reason=str(exc))), file=sys.stderr)
+        return FAILED
+
+
+def _list(store: KeyStore, out: TextIO) -> int:
+    """Print each stored engine with its status; never a value."""
+    engines = store.engines()
+    if not engines:
+        print(t("keys.list_none"), file=out)
+    for engine in engines:
+        print(t("keys.list_row", engine=engine, status=t("keys.status.present")), file=out)
+    return OK
+
+
+def _set(store: KeyStore, engine: str, prompt: Callable[[str], str], out: TextIO) -> int:
+    """Read the key at the hidden prompt and store it."""
+    existed = store.status(engine) == PRESENT
+    value = _read_key(engine, prompt)
+    if value is None:
+        return FAILED
+    store.set(engine, value)
+    print(t("keys.replaced" if existed else "keys.saved", engine=engine), file=out)
+    return OK
+
+
+def _delete(store: KeyStore, engine: str, out: TextIO) -> int:
+    """Delete one engine's key; a missing key is reported, not an error."""
+    removed = store.delete(engine)
+    print(t("keys.deleted" if removed else "keys.not_found", engine=engine), file=out)
+    return OK
+
+
+if __name__ == "__main__":
+    # Uncaught errors are printed redacted, so a crash cannot print a key.
+    install_excepthook()
+    raise SystemExit(main())

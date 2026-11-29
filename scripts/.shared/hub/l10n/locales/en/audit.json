@@ -1,0 +1,12 @@
+{
+  "audit.help": "Audit one project's catalogs (read only) and write an audit file.",
+  "audit.opt.project": "Registered project name, or a folder that holds .saropa-translate/.",
+  "audit.opt.out": "Write the audit JSON to this file instead of the hub audits folder.",
+  "audit.opt.stdout": "Print the audit JSON instead of writing a file.",
+  "audit.opt.doctor": "Add the configuration check findings.",
+  "audit.error.config": "{project}: the configuration cannot be used: {detail}",
+  "audit.error.unreadable": "{project}: stopped, a file cannot be read: {detail}",
+  "audit.summary.project": "{name}: {hard} hard and {soft} soft finding(s), {config} configuration finding(s)",
+  "audit.summary.locale": "  {locale}: {present} of {total} present, {missing} missing, {findings} finding(s)",
+  "audit.written": "Audit written: {file}"
+}

@@ -1,0 +1,12 @@
+{
+  "@@locale": "en",
+  "greeting": "Hello {name}",
+  "@greeting": {"placeholders": {"name": {"type": "String"}}},
+  "items": "{count, plural, one{# item} other{# items}}",
+  "@items": {"placeholders": {"count": {"type": "int"}}},
+  "title": "Settings",
+  "brand": "Saropa",
+  "save": "Save",
+  "legal_notice": "Read the {product} terms",
+  "@legal_notice": {"placeholders": {"product": {"type": "String"}}}
+}

@@ -32,7 +32,7 @@ Until the owner decides, the daemon runs only jobs carrying an owner record crea
   `logs.py`, `server.py` for the live dashboard)
 - `scripts/.shared/daemon/tests/`
 - `scripts/daemon.py` (new entry point)
-- one line in `scripts/test.py` registering the `daemon` suite (allowed by WS01's rule)
+- one line in `scripts/.shared/commands/cmd_test.py` registering the `daemon` suite (allowed by WS01's rule)
 - `changelog.d/ws11.md`
 
 ## Interfaces

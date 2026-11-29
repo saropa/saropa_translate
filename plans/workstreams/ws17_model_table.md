@@ -6,7 +6,7 @@ users choose model and version); owner ruling on expected quality (below). Branc
 
 ## Stream status: model table
 
-Done at the time of writing (commit `04b06d9`): `scripts/models.py`; `scripts/.shared/hub/models/`
+Done at the time of writing (commit `04b06d9`): `scripts/models.py` (now the `models` command of `scripts/translate.py`); `scripts/.shared/hub/models/`
 (`model_registry.json`, `model_registry.py`, `model_license.py`, `model_local.py`, `model_rank.py`,
 `model_settings.py`, `models_cli.py`, `tests/` with its own `_isolation.py`); suite `models`; 24 tests
 pass.
@@ -24,7 +24,7 @@ pass.
 
 ## Owns (from now on)
 
-`scripts/models.py`, `scripts/.shared/hub/models/`, `changelog.d/ws17.md`.
+The `models` row of `scripts/translate.py`, `scripts/.shared/hub/models/`, `changelog.d/ws17.md`.
 
 ## Owner ruling: expected quality on the configuration screen
 
@@ -38,8 +38,8 @@ measured test results: for example percent good, per model, and per language whe
 
 ## Contract C11 (benchmark to registry to screen)
 
-1. `scripts/bench_report.py` writes `quality.v1.json` (schema in WS15).
-2. This workstream imports it: `models.py quality-import <path>` validates every record (numerator,
+1. The `bench_report` command writes `quality.v1.json` (schema in WS15).
+2. This workstream imports it: `translate.py models quality-import <path>` validates every record (numerator,
    denominator, test id, date, domain, judge, source required) and stores it in a tracked
    `scripts/.shared/hub/models/model_quality.json` (measured results from the owner's runs; the owner
    approves each import commit).
@@ -67,7 +67,7 @@ Every other model and locale shows "not tested".
 |---|---|---|---|
 | 1 | `quality-import` and `quality_for` / `quality_summary` (C11) with schema validation | CLOUD | Records without sample size refused; empty result gives "not tested"; vendor records never counted as measured |
 | 2 | Import tests Q1 and Q0 from `docs/MEASURED_QUALITY.md` | CLOUD | Q1: three models, overall sample 160 and per-locale sample 40; Q0: two models, sample 120, wrong rate only; the two never combined |
-| 3 | Add `quality` columns to `models.py table` (measured good rate with sample size, or "not tested") | CLOUD | Snapshot test |
+| 3 | Add `quality` columns to `translate.py models table` (measured good rate with sample size, or "not tested") | CLOUD | Snapshot test |
 | 4 | Verify licenses with `learn` against the real model store | LOCAL | Table output reviewed by the owner |
 | 5 | Gemma 4 license: plan 5.3 says Apache 2.0, plan 5.10 says Gemma terms; record the conflict for the owner | LOCAL (owner's session edits the plan) | Conflict listed in OPEN_ITEMS by the owner's session |
 | 6 | `fetch-license` has never run against a real URL: run it once for each registry model with a license URL | LOCAL (network on the owner's PC; no model download) | Evidence recorded per model |

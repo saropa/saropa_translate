@@ -1,0 +1,3 @@
+{"schema": "project-config.v1", "locales": ["fr"],
+ "resources": [{"name": "app", "adapter": "arb", "source": "a_en.arb", "pattern": "a_{file_tag}.arb"}],
+ "parity_exceptions": [{"key": "plural_*", "reason": "no date given"}]}
