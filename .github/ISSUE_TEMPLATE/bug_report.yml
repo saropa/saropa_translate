@@ -1,5 +1,5 @@
 # GitHub issue form for saropa_translate bug reports (adapted from saropa_lints).
-# Fuller template: bugs/BUG_REPORT_TEMPLATE.md.
+# Fuller template: bugs/ISSUE_REPORT_GUIDE.md#bug-report-template.
 name: Bug Report
 description: Wrong translation class, engine or cache defect, validator false positive, or tooling bug.
 title: "short description"

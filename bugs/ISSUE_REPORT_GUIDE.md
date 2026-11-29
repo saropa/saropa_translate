@@ -33,13 +33,10 @@ other projects.
 
 ### Confirm attribution before filing
 
-For a bug in this repo's code, paste the grep that proves the code lives here:
-
-```bash
-grep -rn "<function_or_flag>" scripts/
-```
-
-Zero matches means the code is not in this repo; file it where it lives.
+For a bug in this repo's code, paste the grep that proves the code lives here into the
+report's Attribution Evidence field (command in the
+[bug report template](#bug-report-template)). Zero matches means the code is not in
+this repo; file it where it lives.
 
 ---
 
@@ -59,9 +56,87 @@ Lowercase with underscores. Check existing files (and `plans/history/`) first.
 
 ## Templates
 
-Bug reports: copy [BUG_REPORT_TEMPLATE.md](BUG_REPORT_TEMPLATE.md).
+Copy the block for the report type into `bugs/<name>.md` (see [File Naming](#file-naming)).
 
-Feature requests:
+### Bug report template
+
+````markdown
+# BUG: Short, Specific Title
+
+**Status: Open**
+
+<!-- Status values: Open → Investigating → Fix Ready → Closed -->
+
+Created: YYYY-MM-DD
+Area: Engine (qwen / nllb / google) / Cache / Validator / Dictionary / Gate / Tooling
+File: `scripts/.shared/i18n/<module>.py` (line ~NNN)
+Locales: `xx`, `yy` (or all)
+Severity: Critical / High / Medium / Low
+
+---
+
+## Summary
+
+One or two sentences: what happens, what should happen instead.
+
+---
+
+## Attribution Evidence
+
+```bash
+grep -rn "<function_or_flag>" scripts/
+# Expected: scripts/.shared/i18n/<module>.py:NN: ...
+```
+
+---
+
+## Reproducer
+
+Smallest input that shows the defect: an English source, the produced value, the
+locale, the engine, and the command. Use cached values or a JSON fixture; no model
+run without the owner's "run it".
+
+| English | Locale | Engine | Produced | Expected |
+|---|---|---|---|---|
+| | | | | |
+
+---
+
+## Root Cause
+
+<!-- The mechanism: which condition evaluates wrong and why. Reference lines. -->
+
+---
+
+## Suggested Fix
+
+---
+
+## Changes Made
+
+---
+
+## Tests Added
+
+<!-- New or updated tests; each must import _isolation first. -->
+
+---
+
+## Commits
+
+- `abcdef0` fix: description
+
+---
+
+## Environment
+
+- saropa_translate commit:
+- Python version:
+- Ollama version / model tag (if relevant):
+- Consumer project and target path (if relevant):
+````
+
+### Feature request template
 
 ````markdown
 # PROPOSAL: Short, Specific Title

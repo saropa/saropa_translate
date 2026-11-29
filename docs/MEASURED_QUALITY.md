@@ -40,8 +40,95 @@ Different rubric (wrong or not wrong only); **do not merge with Q1.**
 - `docs/FINDINGS.md` section 2 cites what matches this test as 2026-11-20, "about 21%" and "about 59%"
   wrong (25/120 = 20.8%, 71/120 = 59.2%); the date differs by one day and is unverified.
 
+## Test B1: benchmark round 1, 2026-11-29
+
+Run files: `D:\tmp\bench_round1\` and `D:\tmp\bench_round1_judge\` (outside the repository, not
+tracked). Set `bench/sets/round1.jsonl` (sha256 starts `936cc575401b68c3`), locales de, ar, ja, zh,
+Ollama 0.40.16, `num_ctx` 2048, 8 GB GPU. 5,446 planned first attempts (450 of them timing requests)
+plus 292 retries. **qwen3:8b, the current production model, was not in this run.**
+
+Candidates:
+
+- **A**: qwen3.5:9b, temperature 0.1, presence penalty 1.5 (the penalty on repeated tokens that the
+  model library applies by default).
+- **A0**: the same model and settings with the presence penalty set to 0.
+- **B**: Index-Translate-9B, a model built for translation
+  (`hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M`), temperature 0, its own prompt format.
+
+### Broken strings (automatic checks, no judge)
+
+Full set: 167 strings x 4 locales = 668 per candidate, each candidate's own prompt mode, plain output.
+"Broken" means at least one hard check failed (placeholder, markup, ICU, brand name, line break, edge
+space, prompt echo, truncation). A broken answer got one retry. Gate: at most 0.5% broken after retry.
+
+| Candidate | Broken, first attempt | Broken after retry | ICU breaks | Prompt echo | Corrected after retry |
+|---|---|---|---|---|---|
+| A | 53 (7.9%) | 45 (6.7%) | 25 | 0 | 38 (5.7%) |
+| A0 | 24 (3.6%) | 22 (3.3%) | 11 | 0 | 12 (1.8%) |
+| B | 57 (8.5%) | 46 (6.9%) | 17 | 8 | 26 (3.9%) |
+
+- The first four number columns are what the harness reported. They include checker false positives
+  (`bugs/bench_checks_false_positive_*.md`).
+- "Corrected" re-scores the same saved answers with the three false positives removed. It was done
+  with a temporary patch; the repository checker's figures are in the next subsection.
+- No candidate passes the gate, before or after correction.
+- Without the 176 placeholder-dense and markup strings (492 per candidate), as reported after retry:
+  A 41 (8.3%), A0 20 (4.1%), B 37 (7.5%).
+- Prompt echo counts a string if the first or the final answer echoed the prompt.
+
+### Re-scored with the fixed checker
+
+The three false positives are fixed in `scripts/.shared/bench/` (fix not yet committed). The same saved
+answers were re-scored with no model call. Output: `D:\tmp\bench_round1_rescored\` (not tracked).
+These figures replace the temporary-patch "Corrected" column, which they match at 668.
+
+| Candidate | First attempt, of 668 | After retry, of 668 | First attempt, of 492 | After retry, of 492 | ICU breaks, of 668 |
+|---|---|---|---|---|---|
+| A | 46 (6.9%) | 38 (5.7%) | 38 (7.7%) | 34 (6.9%) | 18 |
+| A0 | 14 (2.1%) | 12 (1.8%) | 12 (2.4%) | 10 (2.0%) | 1 |
+| B | 39 (5.8%) | 26 (3.9%) | 25 (5.1%) | 17 (3.5%) | 8 |
+
+- Prompt echo is unchanged (A 0, A0 0, B 8 of 668). No candidate passes the gate.
+- The run's retries were ordered by the old checker. A 7, A0 10 and B 18 full-set rows were retried
+  although the fixed checker accepts the first answer. All 35 retry answers also pass, so the
+  after-retry counts are the same whichever of the two answers is taken. No row that the fixed checker
+  fails on the first attempt went without a retry.
+- The retry answers and retry prompts are those of the old run; a new run was not made.
+
+### Speed and memory
+
+| Candidate | Median s per string, first attempt | Spare GPU memory at peak, MiB | Fits GPU |
+|---|---|---|---|
+| A | 0.44 | 711 | yes |
+| A0 | 0.41 | 995 | yes |
+| B | 0.41 | 1276 | yes |
+
+### Blind meaning sample (A0 and B only)
+
+- Domain: the same 40 strings in each of de, ar, ja, zh: 160 rows per candidate, final attempt,
+  seed 20261129. Categories: brand, first_run, golden, icu, long, short_label. **Placeholder-dense
+  and markup strings are not in the sample.**
+- Judge: AI (Claude Opus 5.5), blind to the candidate. **Not native speakers.**
+- **A was not judged.**
+- Rubric as in Q1. The sample differs from Q1; **do not merge with Q1.**
+
+| Candidate | Good % | Awkward % | Wrong % | Rows |
+|---|---|---|---|---|
+| A0 | 56.9 | 36.2 | 6.9 | 160 |
+| B | 83.1 | 14.4 | 2.5 | 160 |
+
+Per language, n = 40 per cell, good / awkward / wrong counts:
+
+| Locale | A0 | B |
+|---|---|---|
+| de | 22 / 16 / 2 | 32 / 7 / 1 |
+| ar | 17 / 18 / 5 | 33 / 6 / 1 |
+| ja | 21 / 16 / 3 | 32 / 7 / 1 |
+| zh | 31 / 8 / 1 | 36 / 3 / 1 |
+
 ## Not measured
 
-Every other model (Index-Translate-9B, Hy-MT2-7B, translategemma), every other locale, native review,
-blind judging, placeholder retention per model, and parallel-slot speed. The round-2 comparison has not
-run. Vendor-published scores (hub plan 5.3) are vendor claims, not measurements.
+Hy-MT2-7B, translategemma, every locale outside the tests above, native review, the meaning quality of
+candidate A on the B1 set, qwen3:8b on the B1 set, and any quality figure from parallel slots. The
+round-2 comparison has not run. Vendor-published scores (hub plan 5.3) are vendor claims, not
+measurements.

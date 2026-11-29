@@ -97,7 +97,7 @@ def _trim_url(value: str) -> str:
     return value
 
 
-def _blocks_dnt(ch: str) -> bool:
+def blocks_dnt(ch: str) -> bool:
     """True when *ch* next to a do-not-translate term means the term is part of a longer word.
 
     Mark-aware: a combining mark (``Saropa`` + U+0308) continues the word, so
@@ -105,6 +105,9 @@ def _blocks_dnt(ch: str) -> bool:
     ("Saropas", "Dart2"). A letter of another script does not: Japanese
     "Saropaの" or Korean "Saropa는" attach particles directly, and the term
     must still count there.
+
+    Public because the benchmark tokenizer (``bench/spans.py``) applies the
+    same boundary rule; the rule lives only here.
     """
     if ch == "_" or ch.isdigit():
         return True
@@ -335,13 +338,13 @@ def _dnt_at(source: str, pos: int, limit: int, ctx: _Ctx) -> int | None:
     """End of the longest do-not-translate term at *pos* with word boundaries on both sides."""
     terms = ctx.dnt_index.get(source[pos])
     # No term starts with this character; also skips terms inside a word.
-    if not terms or (pos > 0 and _blocks_dnt(source[pos - 1])):
+    if not terms or (pos > 0 and blocks_dnt(source[pos - 1])):
         return None
     for term in terms:
         e = pos + len(term)
         # Longest first; a shorter term may still match where a longer one
         # runs into a following letter ("Saropa Lintsx" still has "Saropa").
-        if e <= limit and source.startswith(term, pos) and (e == len(source) or not _blocks_dnt(source[e])):
+        if e <= limit and source.startswith(term, pos) and (e == len(source) or not blocks_dnt(source[e])):
             return e
     return None
 

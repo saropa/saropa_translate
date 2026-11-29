@@ -19,7 +19,7 @@ from typing import Literal
 # Bumped on any change that can turn a value's verdict around. Stored with
 # every value (plan 8.1: a validator version change triggers a rescan), so a
 # stored verdict always says which rules produced it.
-VALIDATOR_VERSION: str = "1"
+VALIDATOR_VERSION: str = "2"  # 2: reordered ICU blocks are accepted
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"

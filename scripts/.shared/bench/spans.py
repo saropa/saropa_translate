@@ -25,6 +25,8 @@ from bench import icu
 # compiled pattern is shared; the rest of this tokenizer stays separate
 # until the harness moves to ``hub.spans`` as a whole.
 from hub.spans import parser as _hub_parser
+# The do-not-translate word boundary is the hub parser's, so the two never differ.
+from hub.spans.parser import blocks_dnt
 
 # Brand and do-not-translate terms (plan 3.2, last rows). Longest first so
 # "Saropa Lints" wins over "Saropa". Case-sensitive on purpose: "dart analyze"
@@ -77,7 +79,6 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
     ("escaped_newline", re.compile(r"\\n")),
     ("newline", re.compile(r"\n")),
 ]
-_BRAND_RE = re.compile(r"(?<![\w])(?:" + "|".join(re.escape(b) for b in BRANDS) + r")(?![\w])")
 # A full markdown link; its "[" and "](target)" become linked spans.
 _MD_LINK = re.compile(r"\[(?!\[)([^\[\]\n]+)\](\((?:[^()\s]|\([^()\s]*\))+\))")
 # A full **bold** run; its two "**" markers become linked spans around
@@ -190,9 +191,26 @@ def _match_at(text: str, pos: int, limit: int) -> Span | None:
                 kind = "html_open"
         return Span(kind, value, pos, pos + len(value))
     # Brands last: a brand inside a URL or code span was consumed above.
-    m = _BRAND_RE.match(text, pos, limit)
-    if m and (pos == 0 or not text[pos - 1].isalnum()):
-        return Span("brand", m.group(), pos, m.end())
+    return _match_brand(text, pos, limit)
+
+
+def _match_brand(text: str, pos: int, limit: int) -> Span | None:
+    """The brand starting at *pos* that stands as its own word, or None.
+
+    Fix: a regex with Unicode word-character boundaries (and ``isalnum`` on the left) counted
+    kana, CJK and Arabic letters as part of the word, so a brand touching one
+    ("pub.dev" before a Japanese particle) was lost although kept byte for byte.
+    """
+    # A Latin letter, digit, "_" or combining mark before it: inside a longer word.
+    if pos > 0 and blocks_dnt(text[pos - 1]):
+        return None
+    # BRANDS is longest first, so "Saropa Lints" wins; a longer name that fails
+    # the right boundary still lets a shorter one be tried.
+    for brand in BRANDS:
+        end = pos + len(brand)
+        # Must fit before the trailing edge, match exactly, and not run on.
+        if end <= limit and text.startswith(brand, pos) and (end == len(text) or not blocks_dnt(text[end])):
+            return Span("brand", brand, pos, end)
     return None
 
 
