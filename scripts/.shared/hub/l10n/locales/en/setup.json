@@ -34,6 +34,7 @@
   "setup.gpu.sysmem_fallback": "NVIDIA Sysmem Fallback lets models spill into system RAM, which is slow.",
   "setup.keys.present": "An API key for {engine} is stored.",
   "setup.keys.absent": "No API key for {engine} is stored.",
+  "setup.keys.unreadable": "The key store could not be read, so whether an API key for {engine} is stored is unknown. Run: python scripts/keys.py list",
   "setup.keys.unknown": "Whether an API key for {engine} is stored could not be checked.",
   "setup.storage.engines_applied": "The model store {path} is in the recommended folder.",
   "setup.storage.engines_differ": "The model store {path} is not in the recommended folder {recommended}.",
