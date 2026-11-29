@@ -1,0 +1,67 @@
+# WS08: Static reports and dashboard templates
+
+Status: not started. Wave 3. Mode: CLOUD; screenshots LOCAL unless the cloud session has a headless
+browser (unverified). Branch: `ws08-reports`. Plan phase 3 (static), later phase 7 (live, WS11). Hub
+plan sections: 10.1-10.5, D26.
+
+## Goal
+
+Render the audit JSON (C5) as static HTML, Markdown and CSV: completeness and validity per project and
+locale, findings, and the configuration check. The same templates are served live by the daemon later.
+
+## Read first
+
+Hub plan 10 (pages, themes, 380 px, empty and error states, "never round to 100%" in 4.4); WS07 C5
+contract.
+
+## Rulings that bind it
+
+D26 (static first, live later, loopback only). Owner ruling R24 (expected quality per model on the
+configuration screen, measured numbers only; WS17). Plan 4.4: reports never round to 100% and never call
+machine output "correct". UI rules: no first-person voice, strings in a catalog, colors as tokens with
+light and dark themes, works at about 380 px.
+
+## Owns
+
+- `dashboard/` (new: templates, CSS with tokens, string catalog `dashboard/strings.en.json`)
+- `scripts/.shared/hub/report/` (new package: renderers)
+- `scripts/.shared/hub/cli/report.py` (the `report` subcommand)
+- `scripts/.shared/hub/tests/test_report_*.py`, `fixtures/report/`
+- `changelog.d/ws08.md`
+
+Name note: the old `report` collision (plan 11) is gone: the benchmark entry point is
+`scripts/bench_report.py`, and `hub.report` is imported qualified.
+
+## Interfaces
+
+Consumes C5 (audit) and C11 (model quality, through `hub.models`, WS17); no adapter, no catalog, no
+database. Provides `render(audit: dict, fmt:
+Literal["html", "md", "csv", "json"], out: Path) -> list[Path]`.
+
+## Tasks
+
+| # | Task | Tag | Acceptance and tests |
+|---|---|---|---|
+| 1 | Hand-written C5 fixtures: populated, empty (no projects), error (unreadable audit) | CLOUD | Fixtures validate against the C5 schema test from WS07 (or a local copy of it until WS07 lands) |
+| 2 | Markdown and CSV renderers (one row per project and locale; one per finding) | CLOUD | Snapshot tests; numbers equal the fixture exactly; no value shows 100% unless all keys are present and clean |
+| 3 | HTML Overview, Project, Language and Findings pages (plan 10.4) with light and dark tokens and a theme toggle, tables scrolling in their own containers | CLOUD | HTML validates (stdlib `html.parser` well-formedness test); no raw hex outside the token block |
+| 4 | `report` subcommand module | CLOUD | Needs WS07 dispatcher |
+| 4b | Model choice page (configuration screen): each model and engine choice with its expected quality from `hub.models.quality_for` / `quality_summary` (contract C11, WS17). Rules from the owner: only measured numbers, each with source test, date, sample size and domain; vendor scores labeled "vendor"; a choice with no result shows "not tested"; the owner's example figures (80%, 70%) are illustrative and never appear as data; per language where measured | CLOUD | Fixture registry with measured, vendor-only and untested models renders all three cases; a record without sample size is never shown; no hard-coded percentages in templates |
+| 5 | Screenshots of every page, both themes, 1280 and 380 px, populated, empty and error states, saved to `reports/screenshots/` and shown to the owner (plan 10.5) | LOCAL | Owner sees them; report numbers equal `audit` output for the same data |
+
+## Dependencies and parallelism
+
+Tasks 1-3 depend only on the C5 contract text in WS07. Task 4 needs WS07 task 2. Queue, ETA and run
+control pages wait for WS11.
+
+## Windows-specific notes
+
+None.
+
+## Open items found
+
+(Contributor appends here.)
+
+## Status log
+
+(Contributor appends dated lines here.)

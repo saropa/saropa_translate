@@ -1,0 +1,77 @@
+# WS17: Model table, licenses and expected quality
+
+Hub plan 5.10, 5.11; D12 (decided: the app learns licenses, prefers engines accordingly, shows a table,
+users choose model and version); owner ruling on expected quality (below). Branch for follow-ups:
+`ws17-models`.
+
+## Stream status: model table
+
+Done at the time of writing (commit `04b06d9`): `scripts/models.py`; `scripts/.shared/hub/models/`
+(`model_registry.json`, `model_registry.py`, `model_license.py`, `model_local.py`, `model_rank.py`,
+`model_settings.py`, `models_cli.py`, `tests/` with its own `_isolation.py`); suite `models`; 24 tests
+pass.
+
+### Placeholder: latest status
+
+(To be updated on request.)
+
+## Owns (from now on)
+
+`scripts/models.py`, `scripts/.shared/hub/models/`, `changelog.d/ws17.md`.
+
+## Owner ruling: expected quality on the configuration screen
+
+The web configuration screen reports the expected quality of each model and engine choice, from
+measured test results: for example percent good, per model, and per language where measured. Rules:
+
+1. Only measured numbers, each shown with its source test, date, sample size and domain.
+2. Vendor-published scores are labeled "vendor" and never mixed with measured ones.
+3. A choice with no result shows "not tested".
+4. The figures in the owner's example (80%, 70%) are illustrative and are never data.
+
+## Contract C11 (benchmark to registry to screen)
+
+1. `scripts/bench_report.py` writes `quality.v1.json` (schema in WS15).
+2. This workstream imports it: `models.py quality-import <path>` validates every record (numerator,
+   denominator, test id, date, domain, judge, source required) and stores it in a tracked
+   `scripts/.shared/hub/models/model_quality.json` (measured results from the owner's runs; the owner
+   approves each import commit).
+3. API for the screen and the CLI table:
+
+```python
+def quality_for(model_id: str, locale: str | None = None) -> list[dict]   # [] means "not tested"
+def quality_summary(model_id: str) -> dict   # {"status": "measured"|"vendor-only"|"not tested", ...}
+```
+
+4. The dashboard (WS08) and the extension (WS13) read only this API (or its JSON), never the benchmark
+   folder.
+
+Seed data: `docs/MEASURED_QUALITY.md` (tracked). Test Q1 (2026-11-29, 160 rows per model, de, ar,
+ja, zh, overall and per locale with n = 40, judged by a model, not blind, not native) and test Q0
+(2026-11-19, wrong-only rubric, 120 rows, qwen3:8b and NLLB-200-3.3B). The two tests use different
+rubrics and are imported as separate test ids, never merged. Q1 imports with `judge: "Claude Opus 5.5,
+not blind, not native"` so the screen can show that caveat. Vendor scores (hub plan 5.3 table,
+Index-Translate-9B model card: FLORES COMET-22, WMT26 judge, IFscore) import with `source: "vendor"`.
+Every other model and locale shows "not tested".
+
+## Follow-up tasks
+
+| # | Task | Tag | Acceptance and tests |
+|---|---|---|---|
+| 1 | `quality-import` and `quality_for` / `quality_summary` (C11) with schema validation | CLOUD | Records without sample size refused; empty result gives "not tested"; vendor records never counted as measured |
+| 2 | Import tests Q1 and Q0 from `docs/MEASURED_QUALITY.md` | CLOUD | Q1: three models, overall sample 160 and per-locale sample 40; Q0: two models, sample 120, wrong rate only; the two never combined |
+| 3 | Add `quality` columns to `models.py table` (measured good rate with sample size, or "not tested") | CLOUD | Snapshot test |
+| 4 | Verify licenses with `learn` against the real model store `D:\Ollama\models` | LOCAL | Table output reviewed by the owner |
+| 5 | Gemma 4 license: plan 5.3 says Apache 2.0, plan 5.10 says Gemma terms; record the conflict for the owner | LOCAL (owner's session edits the plan) | Conflict listed in OPEN_ITEMS by the owner's session |
+| 6 | `fetch-license` has never run against a real URL: run it once for each registry model with a license URL | LOCAL (network on the owner's PC; no model download) | Evidence recorded per model |
+| 7 | Model choice is one global model today, not per language; per-locale routing is allowed by the E1 decision rule. Propose the settings change after E1 | CLOUD (code) after E1 | Owner decides per-locale routing |
+| 8 | Align the suite's `_isolation.py` with `scripts/.shared/i18n/tests/_isolation.py` or document why it differs | CLOUD | One source of truth, or a comment naming the difference |
+| 9 | Import the E1 results from WS15 (`quality.v1.json`) | LOCAL | Owner approves each import commit |
+
+## Open items found
+
+- Gemma 4 license conflict between hub plan 5.3 and 5.10 (task 5).
+
+## Status log
+
+(Contributor appends dated lines here.)
