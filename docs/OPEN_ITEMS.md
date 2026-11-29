@@ -3,7 +3,7 @@
 As of 2026-11-29. Recommendations for D1-D27 are in
 [PLAN_translation_hub.md section 15](../plans/PLAN_translation_hub.md); this file lists their
 status and what each blocks, adds decisions found after the plan (D28 onward), and collects
-every unverified fact in one list. No decision below has been taken.
+every unverified fact in one list. A taken decision shows it in the Status column.
 
 ## Decisions
 
@@ -37,7 +37,7 @@ every unverified fact in one list. No decision below has been taken.
 | D26 | Dashboard hosting | Phase 3, 7 | open |
 | D27 | Dashboard run controls | Phase 7 | open |
 | D28 (new) | Preserve the damage-count script now in `D:\tmp\l10n_verify_compare_e1fb40c6.py` (only copy of the method behind plan 3.1). Proposal: copy it into the repo as a tracked read-only tool until the Phase 1 `audit` replaces it | reproducibility of 3.1 | open |
-| D29 (new) | Plan layout (section 11: `core/`, `bench/`, `daemon/`, `cli/`) vs the `scripts\` plus `scripts\.shared\` convention already in the repo. Proposal: library code under `scripts\.shared\` (for example `scripts\.shared\hub\`), entry points in `scripts\`, and section 11 updated to match | Phase 1 skeleton | open |
+| D29 (new) | Plan layout (section 11: `core/`, `bench/`, `daemon/`, `cli/`) vs the `scripts\` plus `scripts\.shared\` convention already in the repo. Proposal: library code under `scripts\.shared\` (for example `scripts\.shared\hub\`), entry points in `scripts\`, and section 11 updated to match | Phase 1 skeleton | done (approved; plan section 11 updated; `adapters` and `report` name collisions listed there stay open) |
 | D30 (new) | May saropa_lints ever be a writable target of this repo, and how is approval recorded | lints migration | open ([INTEGRATION_saropa_lints.md](INTEGRATION_saropa_lints.md)) |
 | D31 (new) | Hub consumed by absolute path, installed package, or vendored | every migration | open (same doc) |
 | D32 (new) | Which copy wins if saropa_lints changes its pipeline before the switch | port drift | open (same doc) |

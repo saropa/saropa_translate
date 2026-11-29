@@ -13,3 +13,4 @@
 - Added `.gitignore` rules that keep AI-agent material out of git, plus commit hooks that reject AI attribution and block force-added agent files.
 - Added `scripts/check.py`, `scripts/test.py`, contributing, security, license, code of conduct, issue templates, the bug guide and template, and saropa_lints translation plans with their original dates.
 - Added `docs/` index with hazards and safety rules, research findings, damaged-catalog counts with their method, owner requirements mapped to the plan, and open items (unverified facts, decisions D1-D34); README layout and safety gates updated.
+- Matched the plan's layout and harness paths to the `scripts/` plus `scripts/.shared/` convention (decision D29), updated its status line and the docs that cite them, and listed the open `adapters` and `report` name collisions.
