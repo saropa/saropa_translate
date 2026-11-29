@@ -142,7 +142,8 @@ LOCAL-VERIFY path handling.
     (d) `reject` stays refused by WS09 (C12 open point 3); (e) "language across projects" (C12 open
     point 10) is not offered yet: one project per call; (f) `clear` backs files up under
     `<hub root>/backups` unless `--backup-root` is given.
-13. **Source-change detection needs the English hash at write time.** WS09's `commit_value` write
+13. **Resolved 2026-11-29 by WS09 PR #22** (write records carry `source_hash_after`; `commit_value` takes
+    `action_id=`, which `levels clear` now passes). Original text: **Source-change detection needs the English hash at write time.** WS09's `commit_value` write
     records carry no `source_hash_after`, so only strings approved (or already marked outdated) through
     `levels` can be checked; the rest are counted as "no recorded source". Proposal for WS09: pass
     `source_hash_after=value_hash(entry.english)` on its `write` transitions (one line in
