@@ -11,7 +11,9 @@ not apply here.
 2. **Never run translation tests without cache isolation.** Every test file under
    `scripts/.shared/i18n/tests/` imports `_isolation` before any pipeline module.
    A new test must do the same. Run tests through `scripts/test.py`.
-3. **Other projects are never edited from here.** saropa_lints is read-only;
+3. **Other projects are edited only after the owner approves that project's
+   migration.** The one exception is the bug stub in a project's `bugs/`
+   (`bugs/ISSUE_REPORT_GUIDE.md`). saropa_lints is read-only;
    `target_paths.is_protected` refuses it as a target or output.
 
 ## Setup

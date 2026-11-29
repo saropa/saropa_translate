@@ -55,5 +55,6 @@ prompt and cannot test it fairly. The model tag must also be verified first.
 - Model start, pull, download and MT runs need `SAROPA_TRANSLATE_OWNER_GO=run-it`
   for that run (the owner's "run it").
 - The target comes from `SAROPA_TRANSLATE_TARGET`; saropa_lints is always refused.
-- Tests are set up to run with a temporary MT cache (`scripts/.shared/i18n/tests/_isolation.py`);
-  they have not been run in this repository yet.
+- Tests run with a temporary MT cache (`scripts/.shared/i18n/tests/_isolation.py`). Last
+  recorded run (commit `4ab17f7`): tooling 22/22 passed; i18n 256 ran, 247 passed, 1 failed,
+  3 errors, 5 skipped.

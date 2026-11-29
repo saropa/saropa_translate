@@ -122,8 +122,10 @@ Recommendations are decision D9 (plan 5.6, 15).
 - **Left unadapted, exit with an error:** `scripts/translate.py`, `generate_locales.py`
   (`main`), `audit_coverage.py`, `migrate_manifest_nls.py` (each calls
   `target_paths.unadapted`, read 2026-11-29).
-- **Unverified:** the ported tests (never run here), the entry points against a real target,
-  and the commit hooks beyond `core.hooksPath=.githooks` being set.
+- Ported tests reviewed and run (commit `4ab17f7`): tooling 22/22 passed; i18n 256 ran, 247
+  passed, 1 failed (`test_progress` order assertion), 3 errors (`TestFallbackLog`), 5 skipped.
+- **Unverified:** the entry points against a real target, and the commit hooks beyond
+  `core.hooksPath=.githooks` being set.
 - The ported `translator.py` still carries the T5 append and `mt_fallback.py` the silent empty
   loads.
 - The plan's status line and layout (plan 11) follow the `scripts/` plus `scripts/.shared/`

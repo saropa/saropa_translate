@@ -13,12 +13,27 @@ cache and provenance, validators (`verify_locales`, `bad_translations`,
 `check_locale_garbage`, `semantic_check`), curated dictionaries and repair data, path
 and run gates (`target_paths.py`), and repo tooling under `scripts/`.
 
+Also in scope: translation and language bugs in consumer projects (see below).
+
 Out of scope: a wrong string in a consumer project's English source, or a bug in a
-consumer's own code. File those in that project's `bugs/`.
+consumer's own code. Those belong in that project's `bugs/`; the standing permission
+below does not cover writing them.
+
+### Translation and language bugs in other projects
+
+Master and stub:
+
+- The full report goes in this repo's `bugs/`.
+- A short stub goes in the project's `bugs/`, carrying the hub ID and the path of the
+  full report.
+- Status lives only here. The stub carries no status.
+
+The owner grants standing permission to write those bug files, and nothing else, into
+other projects.
 
 ### Confirm attribution before filing
 
-Paste the grep that proves the code lives here:
+For a bug in this repo's code, paste the grep that proves the code lives here:
 
 ```bash
 grep -rn "<function_or_flag>" scripts/
@@ -80,8 +95,9 @@ Type: Engine / Validator / Cache / Tooling / Integration
   Reproduce with cached values, mocks, or a small JSON fixture instead.
 - **Never run translation tests without cache isolation.** Every test imports
   `tests/_isolation.py` first; `scripts/test.py` adds the same env as a second layer.
-- **saropa_lints and other projects are read-only.** `target_paths.is_protected`
-  refuses them as targets.
+- **Other projects are edited only after the owner approves that project's
+  migration**, except the bug stubs described under Scope. saropa_lints is read-only:
+  `target_paths.is_protected` refuses it as a target.
 
 ---
 
