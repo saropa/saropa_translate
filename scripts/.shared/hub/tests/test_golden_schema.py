@@ -50,18 +50,10 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 
 GOLDEN = _hub_env.REPO / "tests" / "golden" / "placeholders"
 
-# C2 check ids exactly as WS03 lists them (plans/workstreams/ws03_validate.md).
-# WS03 task 1 has not merged, so they are written out here; when
-# hub.validate lands, the verdict runner (WS04 task 3) checks them against
-# hub.validate instead and this list must match it.
-HARD_IDS = (
-    "empty", "parity.count", "parity.pair_order", "parity.whitespace_edge",
-    "parity.newline_count", "brace.imbalance", "icu.parse", "icu.skeleton",
-    "icu.categories", "icu.hash_count", "icu.keyword_translated",
-    "residue.mask", "residue.qmark", "leak.prompt", "leak.think_token",
-    "dnt.count", "known_bad",
-)
-SOFT_IDS = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive")
+# C2 check ids come from hub.validate (WS03, merged), so a renamed or new id
+# shows up here without a second copy of the list to keep in step.
+from hub.validate import HARD_IDS, SOFT_IDS  # noqa: E402
+
 ALL_IDS = HARD_IDS + SOFT_IDS
 # A family prefix is the part of an id up to and including its first dot,
 # for ids that have one (parity., icu., residue., leak., ...).
