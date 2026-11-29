@@ -128,6 +128,39 @@ class CommitTests(_Base):
         self.assertEqual(result.backup.read_bytes(), before)
         self.assertTrue(end_run("r1").ok)
 
+    def test_write_records_english_hash(self):
+        """WS07 open item 13: each write records the English hash, so a later English change reads as outdated."""
+        from hub.audit import levels as audit_levels  # noqa: PLC0415 - WS07 consumer of these records
+        from hub.memory._common import value_hash  # noqa: PLC0415
+        project = self.project({"a": "Save"}, {"de": {}})
+        ref = wp.ref("de")
+        sid = StringId(ref.path, "a", "de")
+        commit_value(project, ref, "a", "de", "Speichern", wp.engine(), run_id="rs", action_id="act-1")
+        rec = LevelStore.for_project(project.root).history(sid)[-1]
+        self.assertEqual((rec["source_hash_before"], rec["source_hash_after"], rec["action_id"]),
+                         (None, value_hash("Save"), "act-1"))
+        self.assertEqual(history(project.root, sid)[-1]["source_hash"], value_hash("Save"))
+        rows = audit_levels.collect(project.root, project.config)
+        self.assertEqual(audit_levels.detect_outdated(rows)[0], [])
+        (project.root / wp.SOURCE).write_bytes(wp.dump({"a": "Save all"}))
+        rows = audit_levels.collect(project.root, project.config)
+        outdated, unknown = audit_levels.detect_outdated(rows)
+        self.assertEqual([(r.key, r.locale) for r in outdated], [("a", "de")])
+        self.assertEqual(unknown, 0)
+        # The next write over the changed English names the old hash as its before.
+        commit_value(project, ref, "a", "de", "Alles speichern", wp.engine(), run_id="rs")
+        rec = LevelStore.for_project(project.root).history(sid)[-1]
+        self.assertEqual((rec["source_hash_before"], rec["source_hash_after"]),
+                         (value_hash("Save"), value_hash("Save all")))
+
+    def test_clear_carries_action_id(self):
+        """A bulk clear ties each level record to its actions row."""
+        project = self.project({"a": "Save"}, {"de": {"a": "Speichern"}})
+        commit_value(project, wp.ref("de"), "a", "de", None, wp.owner(), run_id="rc", reason="bulk",
+                     action_id="act-2")
+        rec = LevelStore.for_project(project.root).history(StringId(wp.ref("de").path, "a", "de"))[-1]
+        self.assertEqual((rec["action"], rec["action_id"]), ("clear", "act-2"))
+
     def test_same_value_is_noop(self):
         """Writing the current value changes nothing and records nothing."""
         project = self.project({"a": "Save"}, {"de": {"a": "Speichern"}})
