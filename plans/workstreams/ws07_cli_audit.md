@@ -7,7 +7,7 @@ reproduce), 6.8 (CLI command list), 8.1 (on-demand scan), 8.4 (findings list), 1
 
 ## Goal
 
-The `saropa-translate` command: read-only status by default, `audit`, `scan`, `findings list` and
+Hub commands of `scripts/translate.py`: read-only status by default, `audit`, `scan`, `findings list` and
 `doctor`, over a project described by its `.saropa-translate/config.yaml`. It joins adapters (WS05),
 spans (WS02) and validators (WS03) and writes the audit JSON (C5) that reports (WS08) render.
 
@@ -24,7 +24,7 @@ from audit (plan 11). No subcommand means read-only status (R3 in plan 6.8). Hub
 
 ## Owns
 
-- `scripts/saropa_translate.py` (new entry point)
+- the `audit`, `scan`, `findings`, `doctor` and `status` rows of `scripts/translate.py` (existing entry point)
 - `scripts/.shared/hub/cli/` (new package: `__init__.py` dispatcher that discovers subcommand modules,
   `status.py`, `audit.py`, `scan.py`, `findings.py`, `doctor.py`)
 - `scripts/.shared/hub/project_config/` (config loader and schema)
@@ -61,7 +61,7 @@ overrides, `parity_exceptions` (key pattern, approval date), dnt terms, register
 | # | Task | Tag | Acceptance and tests |
 |---|---|---|---|
 | 1 | Decide the YAML reader: PyYAML is a new dependency and needs the owner's permission (contributor rule 3.5). Ask in the first PR; until answered, the loader accepts JSON with the same schema | CLOUD | Owner answer recorded under "Open items found" |
-| 2 | Entry point and dispatcher; no subcommand prints status (registered projects, last audit file) and changes nothing | CLOUD | `test_cli_dispatch.py`: unknown command exits 2; status writes no file |
+| 2 | Dispatch the hub subcommands from `scripts/translate.py`; no subcommand prints status (registered projects, last audit file) and changes nothing | CLOUD | `test_cli_dispatch.py`: unknown command exits 2; status writes no file |
 | 3 | Config loader and schema with clear errors; `parity_exceptions` need an approval date | CLOUD | Fixture configs, valid and invalid |
 | 4 | `audit <project>`: adapters to entries, validators to findings, C5 JSON out; fails loudly on unreadable files | CLOUD | Fixture project with seeded damage gives the expected finding counts; output passes a C5 schema test |
 | 5 | `scan` and `findings list [--project] [--severity] [--format md|csv|json]` over a C5 file | CLOUD | Output snapshot tests |
@@ -83,6 +83,8 @@ LOCAL-VERIFY path handling.
 ## Open items found
 
 (Contributor appends here.)
+
+- `scripts/translate.py` with no command currently opens a menu (usage and exit 2 without a console); R3 asks for read-only status. Task 2 must reconcile the two.
 
 ## Status log
 

@@ -8,7 +8,7 @@ knowing which engine produced it; row order shuffled"). So:
 * ``judgments.csv`` holds only locale, English, context, label and
   translation, plus blank ``verdict`` (W, A or G) and ``reason`` columns;
 * the map from item ID back to the system is in ``blind_key.json``, which is
-  never shown to the judge; ``bench_report.py`` reads it next to the CSV.
+  never shown to the judge; the ``bench_report`` command reads it next to the CSV.
 
 The translation exported is the final one per row: the retry answer when a
 retry happened, else the first answer. That is the value a write path would

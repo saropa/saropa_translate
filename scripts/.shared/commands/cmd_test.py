@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Entry point: run the unit tests with cache isolation.
+"""Command ``test``: run the unit tests with cache isolation.
 
 Runs unittest discovery over ``scripts/.shared/tests`` (repo tooling) and
 ``scripts/.shared/i18n/tests`` (translation pipeline). The i18n suite imports
@@ -9,11 +9,12 @@ the same environment up front as a second layer, so a test added without the
 import still cannot reach the real cache.
 
 Usage:
-    py -3 scripts/test.py            # both suites
-    py -3 scripts/test.py i18n       # pipeline suite only
-    py -3 scripts/test.py tooling    # spelling/hook tooling only
-    py -3 scripts/test.py bench      # benchmark harness (fake engine, no sockets)
-    py -3 scripts/test.py hub        # hub library (one child process per test file)
+    py -3 scripts/build.py test            # all suites
+    py -3 scripts/build.py test i18n       # pipeline suite only
+    py -3 scripts/build.py test tooling    # spelling/hook tooling only
+    py -3 scripts/build.py test bench      # benchmark harness (fake engine, no sockets)
+    py -3 scripts/build.py test hub        # hub library (one child process per test file)
+    py -3 scripts/build.py test models     # model licenses, ranking and choice
 """
 from __future__ import annotations
 
@@ -23,7 +24,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-SHARED = Path(__file__).resolve().parent / ".shared"
+# This file is scripts/.shared/commands/cmd_test.py, so .shared is its
+# grandparent folder; every suite path below hangs off it.
+SHARED = Path(__file__).resolve().parents[1]
 # "bench" is the benchmark harness suite: fake engine only, sockets and
 # subprocesses blocked by its _bench_env helper, isolation imported first.
 # "hub" covers hub library modules (storage profiling): temp folders and

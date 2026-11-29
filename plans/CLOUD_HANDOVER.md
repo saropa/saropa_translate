@@ -54,14 +54,14 @@ Run `git config core.hooksPath .githooks` and `python3 --version`. The hooks are
 ## Tests (from the repository root, relative paths)
 
 ```
-PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models
-python3 -B scripts/check.py
+PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py test tooling bench hub models
+python3 -B scripts/build.py check
 ```
 
 Owner's baseline, 2026-11-29 (Windows, Python 3.14): tooling 22, bench 34, hub 23, models 24; 103 ran,
 all passed; `check.py` passed. Linux has never run them: report any difference. Run the `i18n` suite
 only if your workstream touches `scripts/.shared/i18n/` (its last run, commit `4ab17f7`, had 1
-failure and 3 errors; WS14 owns those). Add your suite to `scripts/test.py` only as your plan allows.
+failure and 3 errors; WS14 owns those). Add your suite to `scripts/.shared/commands/cmd_test.py` only as your plan allows.
 
 ## Stays LOCAL (never attempt; hand over a command or leave the task open)
 

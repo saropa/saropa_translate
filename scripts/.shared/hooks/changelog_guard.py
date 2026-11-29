@@ -15,8 +15,9 @@ import re
 import sys
 from pathlib import Path
 
-# Repo root is two levels up: scripts/hooks/changelog_guard.py.
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+# Repo root is three levels up: scripts/.shared/hooks/changelog_guard.py
+# (moved from scripts/hooks/ when scripts/ was reduced to translate.py and build.py).
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # Matches " - Unreleased" or " — Unreleased" (em-dash) with typo tolerance,
 # same pattern as the saropa_lints source.

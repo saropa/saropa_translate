@@ -809,7 +809,9 @@ def save_report(report: dict, path: Path) -> Path:
 def _parser() -> argparse.ArgumentParser:
     """Command-line options; every size and time has a small default and a cap."""
     p = argparse.ArgumentParser(
-        prog="profile_storage.py",
+        # The command as typed through scripts/translate.py (the old
+        # scripts/profile_storage.py entry point was folded into it).
+        prog="translate.py profile_storage",
         description="Measure candidate folders and recommend where to keep engine "
                     "models and where to keep the cache / translation memory. "
                     "Moves nothing, changes no setting.")

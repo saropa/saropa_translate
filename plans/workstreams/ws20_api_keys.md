@@ -43,7 +43,7 @@ reaching the repository, a log, a report, an audit file, an error message or a c
   standard-library module under flat imports): `protector.py` (interface, DPAPI implementation, fake),
   `store.py`, `redact.py`
 - `scripts/keys.py` (new entry point: `list` present/absent, `set` with hidden prompt, `delete`)
-- `scripts/hooks/secret_guard.py` (new; the one-line call in `.githooks/pre-commit` is added by WS01 in
+- `scripts/.shared/hooks/secret_guard.py` (new; the one-line call in `.githooks/pre-commit` is added by WS01 in
   the same PR, per contributor rules 7)
 - `scripts/.shared/hub/tests/test_keystore_*.py`
 - `changelog.d/ws20.md`

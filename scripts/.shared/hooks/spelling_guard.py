@@ -1,7 +1,8 @@
 """British-English spelling guard for the git pre-commit and Claude hooks.
 
 Ported from saropa_lints ``scripts/hooks/spelling_guard.py``; the only change
-is the import location (``scripts/.shared/us_spelling.py``).
+is the import location (``scripts/.shared/us_spelling.py``). Lives in
+``scripts/.shared/hooks/``; ``.githooks/pre-commit`` runs it from there.
 
 Scans the touched file(s) for British spellings using the shared scanner
 (``scripts/.shared/us_spelling.py``) and exits non-zero with the hits on
@@ -33,10 +34,11 @@ import json
 import sys
 from pathlib import Path
 
-# The repo root is two levels up: scripts/hooks/spelling_guard.py.
+# The repo root is three levels up: scripts/.shared/hooks/spelling_guard.py
+# (moved from scripts/hooks/ when scripts/ was reduced to translate.py and build.py).
 # Deriving it from __file__ (not cwd) keeps the import working no matter
 # where git or the editor launches the hook from.
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # saropa_translate keeps shared modules in scripts/.shared (Saropa convention,
 # same as contacts/scripts/.shared). A dot-prefixed folder is not an importable

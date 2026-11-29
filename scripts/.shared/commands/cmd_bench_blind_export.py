@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Entry point: blind export of a benchmark run for the judge and native reviewers (plan 4.1, 5.7).
+"""Command ``bench_blind_export``: blind export of a benchmark run for the judge and native reviewers (plan 4.1, 5.7).
 
 Reads results.jsonl from --in; writes judgments.csv (random labels, rows
 shuffled per locale, blank verdict and reason columns), native_<locale>.csv
@@ -7,7 +7,7 @@ shuffled per locale, blank verdict and reason columns), native_<locale>.csv
 label map: keep it away from the judge). Contacts nothing; no model runs.
 
 Usage:
-    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\bench_blind_export.py --in D:\\tmp\\bench_round1 --out D:\\tmp\\bench_round1_blind
+    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_blind_export --in D:\\tmp\\bench_round1 --out D:\\tmp\\bench_round1_blind
 """
 from __future__ import annotations
 
@@ -15,17 +15,23 @@ import argparse
 import sys
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPTS / ".shared"))
+# This file is scripts/.shared/commands/cmd_bench_blind_export.py: .shared is parents[1] and
+# the repo root parents[3]. .shared goes on sys.path so ``bench`` imports.
+SHARED = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(SHARED))
 
 from bench import blind, paths, testset  # noqa: E402
 
-DEFAULT_SET = SCRIPTS.parent / "bench" / "sets" / "round1.jsonl"
+DEFAULT_SET = REPO / "bench" / "sets" / "round1.jsonl"
 
 
 def main(argv: list[str] | None = None) -> int:
     """Export; the output folder passes the same location rules as a run folder."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    # prog is explicit: runpy sets argv[0] to this file while it runs, so argparse
+    # would print cmd_bench_blind_export.py instead of the command as the owner types it.
+    ap = argparse.ArgumentParser(prog="translate.py bench_blind_export", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--in", dest="run_dir", required=True, help="run folder holding results.jsonl")
     ap.add_argument("--out", required=True, help="output folder")
     ap.add_argument("--set", default=str(DEFAULT_SET), help="test set, for English and context")

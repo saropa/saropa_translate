@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Entry point: benchmark run for early test E1 (plan 5.7, 5.9).
+"""Command ``bench_run``: benchmark run for early test E1 (plan 5.7, 5.9).
 
 --dry-run prints every request (model, options, prompt hash) and the model
 lifecycle steps, and contacts nothing: no Ollama, no GPU tool, no network.
@@ -14,7 +14,7 @@ cache, takes the Local\\saropa-gpu-llm mutex, verifies size_vram == size
 after each load and unloads with keep_alive 0.
 
 Usage (dry run):
-    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\bench_run.py --dry-run --candidates A,B --locales de
+    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_run --dry-run --candidates A,B --locales de
 """
 from __future__ import annotations
 
@@ -24,13 +24,16 @@ import sys
 import time
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPTS / ".shared"))
+# This file is scripts/.shared/commands/cmd_bench_run.py: .shared is parents[1] and
+# the repo root parents[3]. .shared goes on sys.path so ``bench`` imports.
+SHARED = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(SHARED))
 
 from bench import gates, locales, paths, runner, testset  # noqa: E402
 from bench.adapters import base, resolve  # noqa: E402
 
-DEFAULT_SET = SCRIPTS.parent / "bench" / "sets" / "round1.jsonl"
+DEFAULT_SET = REPO / "bench" / "sets" / "round1.jsonl"
 
 
 def _csv(raw: str) -> list[str]:
@@ -40,7 +43,10 @@ def _csv(raw: str) -> list[str]:
 
 def build_parser() -> argparse.ArgumentParser:
     """CLI flags; names match the round-1 command fixed in plan 5.8."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    # prog is explicit: runpy sets argv[0] to this file while it runs, so argparse
+    # would print cmd_bench_run.py instead of the command as the owner types it.
+    ap = argparse.ArgumentParser(prog="translate.py bench_run", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--round", type=int, default=1, help="benchmark round, recorded in run_meta.json")
     ap.add_argument("--candidates", default="A,A0,B", help="candidate IDs (built: A, A0, B, R)")
     ap.add_argument("--set", default=str(DEFAULT_SET), help="test-set JSONL")

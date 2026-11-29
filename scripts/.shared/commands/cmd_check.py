@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Entry point: static repo checks (no translation, no model, no tests).
+"""Command ``check``: static repo checks (no translation, no model, no tests).
 
 1. Every ``.py`` under ``scripts/`` parses (``ast.parse``; nothing is executed).
 2. No British spellings in tracked source (``scripts/.shared/us_spelling.py``,
@@ -10,7 +10,7 @@ Replaces the saropa_lints publish-time audits that apply to a Python repo;
 the Dart, extension and pub.dev audits were not ported (docs/PROVENANCE.md).
 
 Usage:
-    py -3 scripts/check.py
+    py -3 scripts/build.py check
 """
 from __future__ import annotations
 
@@ -18,9 +18,13 @@ import ast
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+# This file is scripts/.shared/commands/cmd_check.py: commands, .shared and
+# scripts sit between it and the repo root, so the root is parents[3].
+REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "scripts" / ".shared"))
-sys.path.insert(0, str(REPO / "scripts" / "hooks"))
+# The hook helpers moved with the commands into scripts/.shared/hooks; that
+# folder goes on sys.path so changelog_guard imports flat, as the hook runs it.
+sys.path.insert(0, str(REPO / "scripts" / ".shared" / "hooks"))
 from us_spelling import print_spelling_report, scan_directory  # noqa: E402
 from changelog_guard import count_unreleased_sections  # noqa: E402
 
@@ -44,7 +48,7 @@ def _utf8_console() -> None:
 
     Fix: on a Windows console with the cp1252 code page (no ``PYTHONUTF8=1``),
     the spelling report's U+25B6 heading raised ``UnicodeEncodeError`` and
-    ``check.py`` exited 1 with a traceback although every check passed.
+    the check command exited 1 with a traceback although every check passed.
     ``errors="replace"`` keeps any other character from crashing the run.
     """
     for stream in (sys.stdout, sys.stderr):

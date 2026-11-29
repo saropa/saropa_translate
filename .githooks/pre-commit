@@ -32,10 +32,12 @@ fi
 # ── US English spelling gate ──
 # Scans only staged source files. xargs batches paths so a large commit never
 # overflows the Windows command-line limit; NUL delimiters keep spaces intact.
+# The hook helpers live in scripts/.shared/hooks (scripts/ holds only the
+# translate.py and build.py entry points and their README).
 files=$(echo "$all_files" | grep -E '\.(py|md|ya?ml)$')
 if [ -n "$files" ]; then
   # shellcheck disable=SC2086
-  printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 $PY scripts/hooks/spelling_guard.py
+  printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 $PY scripts/.shared/hooks/spelling_guard.py
   status=$?
   if [ "$status" -ne 0 ]; then
     echo ""
@@ -47,7 +49,7 @@ fi
 # ── changelog gate ──
 # One Unreleased section only: automated sessions append to it, never add another.
 if echo "$all_files" | grep -qE '^CHANGELOG\.md$'; then
-  $PY scripts/hooks/changelog_guard.py CHANGELOG.md
+  $PY scripts/.shared/hooks/changelog_guard.py CHANGELOG.md
   cl_status=$?
   if [ "$cl_status" -ne 0 ]; then
     echo ""
