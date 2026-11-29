@@ -29,7 +29,7 @@ Where this file and `CONTRIBUTING.md` differ, this file wins for workstream bran
 2. Hub tests also import `_hub_env` (workstream WS01) right after `_isolation`: no sockets, no
    subprocesses, `scripts/.shared` on `sys.path`.
 3. Never point a test at a real `.cache/`, a real catalog, another project or a real drive.
-4. Run tests through `scripts/test.py` (suites `tooling`, `i18n`, `bench`, `hub`). Scope runs to the
+4. Run tests through `scripts/test.py` (suites `tooling`, `i18n`, `bench`, `hub`, `models`). Scope runs to the
    suites you touched; say which suites ran and their counts in the PR.
 
 ## 3. Other projects and data
@@ -58,7 +58,7 @@ Where this file and `CONTRIBUTING.md` differ, this file wins for workstream bran
    temp folder in the cloud).
 4. Each literal in one place. Nullable-safe collection access.
 5. Python version: the owner runs `D:\Tools\Python\Python314\python.exe` (3.14, not 3.14t). The cloud
-   interpreter version is not stated. Write code that runs on both; record `python --version` in the
+   interpreter is a different version (run `python3 --version`). Write code that runs on both; record `python --version` in the
    PR; flag any feature newer than 3.11 in a comment.
 6. Windows is the only target platform. Code that depends on Windows (paths with drive letters, file
    locking, `os.replace` over an open file, CRLF, named mutexes, ctypes, PowerShell) may be written in

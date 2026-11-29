@@ -15,9 +15,13 @@ The first full profile on the owner's PC was assembled by a throwaway script out
 (not tracked; it may be deleted). Its method is captured below so this workstream rebuilds it as
 tracked, commented, tested code. The owner's actual values are not reproduced in any tracked file.
 
-### Placeholder: latest status
+### Latest status (2026-11-29)
 
-(To be updated on request.)
+- Suite `hub` re-run on the owner's PC (`python -B scripts/test.py hub`, Windows, Python 3.14): 23
+  ran, all passed. The non-Windows code paths have never run (task 2).
+- The tracked profiler has not run on the owner's real drives (tasks 3-5).
+- `scripts/pc_profile.py` and `scripts/.shared/hub/pc_profile/` do not exist yet (tasks 6-11).
+  Follow-up tasks 1-11: none started.
 
 ## Owns (from now on)
 

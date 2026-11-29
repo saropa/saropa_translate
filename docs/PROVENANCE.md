@@ -82,7 +82,7 @@ input for the hub's planned shared translation memory.
 | `scripts/modules/_audit*.py`, `_tier_integrity.py`, `_rule_*.py`, `_analyze_pubspec.py`, `scripts/checks/*`, `scripts/generators/*`, `scripts/historical/*`, `scripts/dev/*`, `scripts/triage/*`, `scripts/tools/*` | Dart rule, tier, extension and pub.dev tooling. |
 | `scripts/hooks/changelog_guard.py` pubspec/tag drift guard | No pubspec.yaml or release tags here; only the single-Unreleased check was kept. |
 | `.githooks/pre-commit` Dart gates (dart fix, recommended.yaml, category map, doc links) | Dart-only. |
-| `.github/workflows/*` | All eight workflows build, test or publish Dart/extension artifacts; no remote exists yet. |
+| `.github/workflows/*` | All eight workflows build, test or publish Dart/extension artifacts (not copied when no remote existed; a CI proposal is WS01's job). |
 | Lints plans/bugs about `l10n()` key diagnostics (`audit-scope-picker-i18n`, `l10n-checker-and-type-resolution-fixes`, `fix-l10n-param-extraction-regex`, `l10n-diagnostic-test-exclusion`, `fix-l10n-opaque-params-false-positive`, `remove-orphaned-config-suggestions-l10n-keys`, `infra_check_l10n_keys_dead_key_report_overcounts_...`) | Concern the lints extension's key checker, not translation. |
 | Lints plans about locale-related Dart lint rules (`require_number_format_locale...`, `avoid_hardcoded_locale...`, `prefer_l10n_yaml_config...`, US spelling rule plans) | Lint rules for user code, not translation. |
 

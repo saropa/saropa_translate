@@ -1,6 +1,6 @@
 # Issue template chooser configuration (adapted from saropa_lints).
-# The URL assumes a future github.com/saropa/saropa_translate remote; the
-# repository has no remote yet, so these templates are inert until it does.
+# The URL points at the github.com/saropa/saropa_translate remote, which is
+# private until the public release (WS19); only collaborators can open it.
 blank_issues_enabled: false
 contact_links:
   - name: Issue Report Guide

@@ -58,7 +58,7 @@ locale, not per string.
 | Level | Existing status it covers | Conflict or gap |
 |---|---|---|
 | `missing` | memory `missing`; no translation-memory row | `parked` (ladder exhausted, nothing written, plan 3.9) has no value, so it reads as `missing`, but it carries a failure reason. **Open**: `missing` with a parked reason, or its own level |
-| `failed` | translation-memory `bad` and memory `rejected` when the cause is a hard finding (plan 3.10) | `bad` and `rejected` also cover values a reviewer rejected for meaning, which are not corrupted. **Open**: where a meaning rejection goes (see "reject" below). Decided: the value is removed from the project file (ships as English) and kept in hub history. Plan 8.2 default `change_files: never` (file untouched until a replacement exists) conflicts with this decision and needs the owner's session to update plan 8.2-8.3 |
+| `failed` | translation-memory `bad` and memory `rejected` when the cause is a hard finding (plan 3.10) | `bad` and `rejected` also cover values a reviewer rejected for meaning, which are not corrupted. **Open**: where a meaning rejection goes (see "reject" below). Decided: the value is removed from the project file (ships as English) and kept in hub history. Plan 8.2-8.3 now match this decision (default `change_files: remove`) |
 | `outdated` | memory `stale` (plan 11, English changed since the translation) | Decided: value stays shipped, approval dropped. Plan 6.3 ordering ("stale keys users see first") carries over |
 | `translated` | `machine`, `validated`, memory `ok`; tiers `llm_api`, `local_model`, `legacy` | `machine` (not yet checked) and `validated` (passed checks) both map here. **Open**: whether an unchecked imported value is `translated` before its first scan |
 | `blind_approved` | none | Plan 4.1 says the blind judge "never auto-accepts" and serves sampling and ranking. **Open**: whether `blind_approved` changes anything beyond display (for example locale status `auto`), and whether only G counts or A too |
@@ -117,8 +117,9 @@ next to `protected.jsonl`). Undo writes a new record; it never deletes one.
 
 1. Removal of a `failed` value is decided; who triggers it and when (automatic on detection, or an
    owner **clear**) is open, and so is the route into projects whose migration is not approved.
-2. Whether `invalidate` with `remove_damaged` (plan 8.2) may remove without the owner (D23 open); plan
-   8.2-8.3 defaults conflict with the removal decision and need updating by the owner's session.
+2. Whether `invalidate` with `change_files: remove` (plan 8.2, now the default) may remove without the
+   owner; D23 is a user setting with the plan 8.3 defaults (R32). Plan 8.2-8.3 were updated to the
+   removal decision.
 3. Where a meaning rejection goes: `missing` after clearing, `failed`, or a separate level.
 4. Whether `parked` is `missing` with a reason or its own level.
 5. Which level a `manual` value starts at, and its order against `native_approved`.

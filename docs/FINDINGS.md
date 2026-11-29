@@ -55,7 +55,8 @@ estimate, unverified) and where the full evidence is. Plan sections are in
   tag is unverified.
 - The comparison is **early test E1**, the first test of the project (plan, top). The existing
   `research\compare_qwen_models.py` forces the Qwen prompt and cannot test Index-Translate-9B
-  fairly; the harness (plan 5.9) is not built.
+  fairly; the harness (plan 5.9) was built afterwards (E1a, `scripts/bench_run.py`) and has not
+  run against a real model.
 - Other candidates and their limits (plan 5.3-5.5): Hy-MT2-7B (conflicting license
   statements, plan 5.3; no Swahili; not in the round-1 download), translategemma:4b (fast draft), translategemma:12b and MoE models
   (do not fit).
@@ -113,8 +114,8 @@ Recommendations are decision D9 (plan 5.6, 15).
 
 ## 9. State of this repository
 
-- Local repository, branch `main`, **no remote and no upstream** (measured 2026-11-29). The
-  owner manages its git setup.
+- Branch `main`. At the time of this research there was no remote; a private GitHub remote
+  (`saropa/saropa_translate`) was added later. The owner manages its git setup.
 - The saropa_lints pipeline is ported into `scripts/.shared/i18n` from lints commit `77846a46e`
   with path and run gates (`target_paths.py`): a configured target, saropa_lints always
   refused, and model starts blocked unless `SAROPA_TRANSLATE_OWNER_GO=run-it`

@@ -13,6 +13,7 @@ Before any work: [docs/CONTRIBUTOR_RULES.md](../docs/CONTRIBUTOR_RULES.md) (bind
 | File | What |
 |---|---|
 | [PLAN_translation_hub.md](PLAN_translation_hub.md) | The hub design; read-only for workstreams |
+| [CLOUD_HANDOVER.md](CLOUD_HANDOVER.md) | Prompt the owner pastes into a Claude Code on the web session, per workstream |
 | [SCRIPT_INVENTORY.md](SCRIPT_INVENTORY.md) | Every translation script found in the owner's projects |
 | [PORTING_i18n_pipeline_pending_signoff.md](PORTING_i18n_pipeline_pending_signoff.md) | How the saropa_lints pipeline was ported |
 | `deferred/`, `guides/` | Copied from saropa_lints |
@@ -38,51 +39,66 @@ A finished workstream plan moves to `history/` under the same rule.
 | WS12 | [ws12_tm_service.md](workstreams/ws12_tm_service.md) | Dart (Drift) translation memory service and Python client | CLOUD only with a Dart SDK (unverified); else LOCAL | blocked on D19-D21 |
 | WS13 | [ws13_extension.md](workstreams/ws13_extension.md) | VS Code extension: cross-project reporting and configuration in webviews, status bar, toasts | CLOUD only with Node (unverified); visuals LOCAL | not started |
 | WS14 | [ws14_port_hardening.md](workstreams/ws14_port_hardening.md) | Loud-fail cache loads, failing ported tests, no token append, qwen3.5 in the ladder | CLOUD | not started |
-| WS15 | [ws15_bench_followup.md](workstreams/ws15_bench_followup.md) | E1 benchmark: harness status, quality output (C11), missing adapters, E1b run | CLOUD follow-ups; E1b LOCAL | harness done; see placeholder |
-| WS16 | [ws16_owner_local.md](workstreams/ws16_owner_local.md) | Section 0 safety, data exports, Ollama settings, bug filing, migrations | LOCAL only | not started |
-| WS17 | [ws17_model_table.md](workstreams/ws17_model_table.md) | Model table and licenses; expected quality per model from measured results | CLOUD follow-ups; license checks LOCAL | table done; see placeholder |
-| WS18 | [ws18_storage_profile.md](workstreams/ws18_storage_profile.md) | Full PC setup profile (C14) and setup gaps; drive profiling follow-ups | CLOUD format, loader, gap rules; Windows probes LOCAL | drive profiler done; see placeholder |
+| WS15 | [ws15_bench_followup.md](workstreams/ws15_bench_followup.md) | E1 benchmark: harness status, quality output (C11), missing adapters, E1b run | CLOUD follow-ups; E1b LOCAL | harness built; follow-ups not started |
+| WS16 | [ws16_owner_local.md](workstreams/ws16_owner_local.md) | Section 0 safety, data exports, Ollama settings, bug filing, migrations | LOCAL only | task 2 (section 0 bugs) filed; rest not started |
+| WS17 | [ws17_model_table.md](workstreams/ws17_model_table.md) | Model table and licenses; expected quality per model from measured results | CLOUD follow-ups; license checks LOCAL | table built; follow-ups not started |
+| WS18 | [ws18_storage_profile.md](workstreams/ws18_storage_profile.md) | Full PC setup profile (C14) and setup gaps; drive profiling follow-ups | CLOUD format, loader, gap rules; Windows probes LOCAL | drive profiler built; PC profile not started |
 | WS19 | [ws19_public_release.md](workstreams/ws19_public_release.md) | Later phase: public repository, saropa_suite, saropa.com page | CLOUD prep; LOCAL per-project | later phase |
 | WS20 | [ws20_api_keys.md](workstreams/ws20_api_keys.md) | API keys for engines that need them: encrypted file outside the repo, never shown or logged | CLOUD with a fake protector; DPAPI LOCAL-VERIFY | not started |
 | WS21 | [ws21_hub_localization.md](workstreams/ws21_hub_localization.md) | This project is the first one translated: every UI string in catalogs, French first, language picker | CLOUD; French run LOCAL | not started |
 | WS22 | [ws22_setup_check.md](workstreams/ws22_setup_check.md) | Configuration screens check the setup and fix on click after a preview; admin items as instructions | CLOUD; fixes LOCAL-VERIFY | not started |
 | WS23 | [ws23_key_scan.md](workstreams/ws23_key_scan.md) | Two-way key scan per project: used but missing, present but unused, undetermined dynamic keys | CLOUD; real projects LOCAL | not started |
 | C12 | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Shared contract: quality level per string and language, transitions, actors, history, controls | owner's session edits it | ruling R25 plus two decisions; 11 open points |
-| BUGS | `bugs/` | Bug reports written by another session | LOCAL | see placeholder below |
+| BUGS | `bugs/` | Hub bug reports (master here, stubs in projects, D35) | LOCAL | 108 filed, all open; see below |
 
-## Status of streams that were in progress at the time of writing
+## Status of work done before the split (2026-11-29)
+
+Test counts below are from `python -B scripts/test.py tooling bench hub models` on the owner's PC
+(Windows, Python 3.14), 2026-11-29: tooling 22, bench 34, hub 23, models 24; 103 ran, all passed. The
+`i18n` suite was not part of that run. No suite has run on Linux yet.
 
 ### Benchmark harness (E1a): WS15
 
-Done per the coordinator, commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`, `cacd3ca`. Details and
-follow-ups in WS15.
-
-Placeholder: (latest status, to be updated on request)
+Built: commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`, `cacd3ca`. Entry points
+`scripts/bench_run.py`, `scripts/bench_blind_export.py`, `scripts/bench_report.py`; library
+`scripts/.shared/bench/`; test set `bench/sets/round1.jsonl` (167 rows); suite `bench`, 34 fake-engine
+tests pass. No real run and no pull is recorded. Open: WS15 tasks 1-9 (C11 `quality.v1.json`, adapters
+C, C5 and D, busy-GPU wait, slot check, bold spans, CLDR table, re-score, plan command names, E1b).
 
 ### Model table and licenses: WS17
 
-Done per the coordinator, commit `04b06d9`. Details and follow-ups in WS17.
-
-Placeholder: (latest status, to be updated on request)
+Built: commit `04b06d9`. `scripts/models.py` and `scripts/.shared/hub/models/` (registry, license
+learning, ranking, stored choice); suite `models`, 24 tests pass. `learn` and `fetch-license` have never
+run against the real model store or a real URL. Open: WS17 tasks 1-10; Gemma 4 license conflict (task 5).
 
 ### Storage profiling: WS18
 
-Done per the coordinator, commit `68769bb`. Details and follow-ups in WS18.
-
-Placeholder: (latest status, to be updated on request)
+Built: commit `68769bb`. `scripts/profile_storage.py` and `scripts/.shared/hub/storage.py`; suite `hub`,
+23 tests pass on temp folders. Never run against the owner's real drives from the tracked script. The
+full PC profile (C14) is not built. Open: WS18 tasks 1-11.
 
 ### Bug reports (`bugs/`)
 
-In progress at the time of writing (another session).
+Filed: commits `91d7b10`, `2af4f7f`, `7c4f38c`, `c51eceb`; 108 reports plus the guide and template.
 
-Placeholder: (bug list and status, to be updated on request)
+- Configuration audit (`docs/CONFIG_AUDIT_2026-11-29.md`): all 154 findings handled; 152 filed in
+  hub reports (findings with one cause share a report) and 2 not filed because saropa_drift_advisor
+  already has open reports for them. Per project: contacts, saropa.com, saropa_kykto,
+  saropa_radiance_vector (`2af4f7f`); saropa_lints, saropa_workspace, jupiter-tablet,
+  claude-chat-explorer, web.app.dotnet, web.prototype.vb (`7c4f38c`); saropa_drift_advisor,
+  saropa-log-capture (`c51eceb`).
+- Plan section 0 (D33, WS16 task 2): loud-fail cache loads in saropa_lints and saropa_workspace,
+  workspace test isolation, provenance-loss cause (`7c4f38c`); the hub's own copy of the cache-load bug
+  (`91d7b10`).
+- Cross-project: the contacts owner-run gate that only blocks agent sessions (`2af4f7f`).
+- Each report has a stub in the owning project's `bugs/` (D35); status lives only here. Every report
+  is **Open**; none is fixed.
 
 ### CHANGELOG
 
-In progress at the time of writing (another session). From now on workstreams use `changelog.d/`
-fragments (contributor rules 7).
-
-Placeholder: (to be updated on request)
+`CHANGELOG.md` has one `## Unreleased` section covering the work above. No `changelog.d/` fragments
+exist yet; WS01 task 2 creates the folder. From now on workstreams write `changelog.d/<ws-id>.md`
+fragments (contributor rules 7) and the owner's session folds them (WS16 task 9).
 
 ## Where workstreams meet (contracts)
 
@@ -189,10 +205,11 @@ configuration screens, with a stated default. Converted in the workstream plans:
 | Daily cap, overnight window, keep-awake, auto-pause, failure limit, job alerts, logs | 4 GPU-hours; 23:30-06:30 with 6 GPU-hours and no project until picked; only while running; plan 6.4 values; 3; start, finish, failure, every 10 percent; JSON lines, info, 30 days | WS11 task 7 |
 | Translation memory location, export folder, cross-project reuse | per-machine folder or the profiled cache folder; `saropa_translate_data` next to the hub; share exact hits | WS12 task 8 |
 
-Items in `docs/OPEN_ITEMS.md` that are user choices under the same rule, for the owner's session to
-convert there: D13 judge model (default: an installed model from a different family than the
+Items in `docs/OPEN_ITEMS.md` that are user choices under the same rule, converted there on
+2026-11-29: D13 judge model (default: an installed model from a different family than the
 translator, else judging off and the screen says so), D16 offload reviewer (default off), D20
-(default above), D21 (default above), D23 corruption actions (default: the plan 8.3 YAML values), D24
+(default above), D21 (default above), D23 corruption actions (default: the plan 8.3 YAML values, updated so a failed string is
+removed and ships as English), D24
 overnight schedule (default above), D25 keep-awake (default above), and the D1 job-control values
 (limits, auto-pause thresholds, alert channels, progress frequency, log location and retention:
 defaults above). Kept open as real design or safety decisions: D1's owner-versus-agent job proof,

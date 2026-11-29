@@ -6,9 +6,11 @@ a web dashboard and a VS Code extension planned.
 
 ## Status
 
-Proposed. The hub itself is not built. The saropa_lints translation pipeline is ported into
-`scripts/.shared/i18n` with its translation entry points disabled until adapted. Local
-repository only.
+In development. The hub core (span model, validators, adapters, CLI, write path, daemon) is not
+built; the build is split into workstreams in `plans/README.md`. Built so far: the saropa_lints
+translation pipeline ported into `scripts/.shared/i18n` (translation entry points disabled until
+adapted), the E1a benchmark harness, the model license table and the storage profiler. Private
+GitHub repository; a public release is planned later (WS19).
 Start with `docs/README.md`. Read the standing rules at the top of the plan before any
 translation run in any project.
 
@@ -27,8 +29,8 @@ measures:
 - VRAM and full GPU fit.
 
 Index-Translate-9B wins only if it passes every criterion and has at least 30% fewer wrong
-rows. The benchmark harness is **not built yet**: the existing Qwen script forces the Qwen
-prompt and cannot test it fairly. The model tag must also be verified first.
+rows. The benchmark harness is built (`scripts/bench_run.py`, fake-engine tests only); no real
+run has happened. The model tag must also be verified first.
 
 **Nothing is pulled or run without the owner saying "run it".** Details are in
 "EARLY TEST E1" near the top of `plans/PLAN_translation_hub.md`.
@@ -45,7 +47,7 @@ prompt and cannot test it fairly. The model tag must also be verified first.
 | `docs/README.md` | Docs index: hazards, findings, damage counts, owner requirements, open items |
 | `docs/PROVENANCE.md` | Source path, commit and hash of every copied file; unadapted entry points |
 | `docs/INTEGRATION_saropa_lints.md` | How saropa_lints would consume the hub; no lints change needed now |
-| `bugs/` | Issue report guide and bug report template |
+| `bugs/` | Issue report guide, bug report template and the hub bug reports (status list in `plans/README.md`) |
 | `plans/history/` | Finished items by date, including saropa_lints translation history |
 | `.githooks/` | Commit hooks (`git config core.hooksPath .githooks`) |
 | `CHANGELOG.md` | Change history |
@@ -56,5 +58,5 @@ prompt and cannot test it fairly. The model tag must also be verified first.
   for that run (the owner's "run it").
 - The target comes from `SAROPA_TRANSLATE_TARGET`; saropa_lints is always refused.
 - Tests run with a temporary MT cache (`scripts/.shared/i18n/tests/_isolation.py`). Last
-  recorded run (commit `4ab17f7`): tooling 22/22 passed; i18n 256 ran, 247 passed, 1 failed,
-  3 errors, 5 skipped.
+  recorded runs: i18n at commit `4ab17f7` (256 ran, 247 passed, 1 failed, 3 errors, 5 skipped);
+  tooling, bench, hub and models on 2026-11-29 (103 ran, all passed; Windows, Python 3.14).

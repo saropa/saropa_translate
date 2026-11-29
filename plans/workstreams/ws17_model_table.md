@@ -11,9 +11,16 @@ Done at the time of writing (commit `04b06d9`): `scripts/models.py`; `scripts/.s
 `model_settings.py`, `models_cli.py`, `tests/` with its own `_isolation.py`); suite `models`; 24 tests
 pass.
 
-### Placeholder: latest status
+### Latest status (2026-11-29)
 
-(To be updated on request.)
+- Suite `models` re-run on the owner's PC (`python -B scripts/test.py models`, Windows, Python
+  3.14): 24 ran, all passed. Never run on Linux.
+- `learn` has not read the real model store and `fetch-license` has not fetched a real URL (tasks 4
+  and 6). Registry entries without a recorded read stay unknown or unverified.
+- Conflicts recorded in the registry: Hy-MT2-7B (Hugging Face LICENSE.txt read against plan 5.3) and
+  Gemma 4 (plan 5.3 against 5.10); both rank as unclear.
+- `model_quality.json` and the C11 import do not exist yet (tasks 1-3). Follow-up tasks 1-10: none
+  started.
 
 ## Owns (from now on)
 

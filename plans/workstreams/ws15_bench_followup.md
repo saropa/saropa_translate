@@ -17,9 +17,14 @@ Done at the time of writing (commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`,
 - Index-Translate tag read from its model card: `hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M`,
   5.78 GB (source).
 
-### Placeholder: latest status
+### Latest status (2026-11-29)
 
-(To be updated on request.)
+- Suite `bench` re-run on the owner's PC (`python -B scripts/test.py bench`, Windows, Python 3.14):
+  34 ran, all passed. Never run on Linux.
+- No real run, no pull and no E1b step is recorded in the repository; D7 and D8 still wait on E1.
+- Hub plan "EARLY TEST E1" and 5.8 now say the harness is built; the 5.8 commands still show the
+  planned names and flags (task 8 open).
+- Follow-up tasks 1-9: none started.
 
 ## Owns (from now on)
 
