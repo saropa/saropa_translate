@@ -1,0 +1,7 @@
+name: ci
+on: push
+jobs:
+  l10n:
+    runs-on: ubuntu-latest
+    steps:
+      - run: python scripts/check_l10n_keys.py

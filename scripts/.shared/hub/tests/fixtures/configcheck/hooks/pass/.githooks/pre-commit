@@ -1,0 +1,3 @@
+#!/bin/sh
+# Synthetic hook that runs the l10n check.
+python3 scripts/check_l10n_keys.py || exit 1
