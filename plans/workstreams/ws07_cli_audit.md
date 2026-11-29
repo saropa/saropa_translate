@@ -28,6 +28,8 @@ from audit (plan 11). No subcommand means read-only status (R3 in plan 6.8). Hub
 - `scripts/.shared/hub/cli/` (new package: `__init__.py` dispatcher that discovers subcommand modules,
   `status.py`, `audit.py`, `scan.py`, `findings.py`, `doctor.py`)
 - `scripts/.shared/hub/project_config/` (config loader and schema)
+- `scripts/.shared/hub/settings/` (contract C15: shared and per-project settings view, change requests,
+  validation, atomic writes, history; defined in `plans/workstreams/ws13_extension.md`)
 - `scripts/.shared/hub/audit/` (orchestration, C5 writer)
 - `scripts/.shared/hub/tests/test_cli_*.py`, `test_audit_*.py`, fixtures under `fixtures/cli/`,
   `fixtures/audit/`
@@ -66,6 +68,7 @@ overrides, `parity_exceptions` (key pattern, approval date), dnt terms, register
 | 6 | `doctor --config <project>` calling WS06 | CLOUD | Needs WS06 task 1 |
 | 7 | Reproduce plan 3.1 counts on the owner's PC with real configs per project | LOCAL | Counts within explained differences of plan 3.1 (phase 1 acceptance) |
 | 8 | Quality levels (contract C12): `levels list` with every C12 filter and scope (string, selection, key, language, project, level); action subcommands `queue`, `clear`, `approve`, `reject`, `block`, `unblock` that print the affected count first and call WS09; source-change detection marks `outdated` | CLOUD | Fixture project: each action at each scope; a blocked string is skipped; history records written through WS09 |
+| 9 | Settings library (contract C15, R28): `settings.v1` read view across all registered projects; change requests validated and written to the hub settings files atomically with history; project writes refused unless that project's migration is approved, returning a change set for a D35 bug instead; model selection through `hub.models`, keys only through C13 | CLOUD | Fixture settings folders: valid change, invalid value, non-editable project, history record per change |
 
 ## Dependencies and parallelism
 

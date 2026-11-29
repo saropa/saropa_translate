@@ -31,17 +31,17 @@ A finished workstream plan moves to `history/` under the same rule.
 | WS05 | [ws05_adapters.md](workstreams/ws05_adapters.md) | Read and byte-preserving render for every catalog format | CLOUD (real projects LOCAL) | not started |
 | WS06 | [ws06_config_check.md](workstreams/ws06_config_check.md) | The configuration audit's findings as repeatable read-only rules | CLOUD (real projects LOCAL) | not started |
 | WS07 | [ws07_cli_audit.md](workstreams/ws07_cli_audit.md) | `saropa-translate` CLI, project config, read-only audit, scan, findings | CLOUD (3.1 reproduction LOCAL) | not started |
-| WS08 | [ws08_reports_dashboard.md](workstreams/ws08_reports_dashboard.md) | Static HTML, Markdown, CSV reports and the model-quality configuration page | CLOUD (screenshots LOCAL) | not started |
+| WS08 | [ws08_reports_dashboard.md](workstreams/ws08_reports_dashboard.md) | Reports, and the reporting and configuration pages shared by the browser and VS Code (proposal) | CLOUD (screenshots LOCAL) | not started |
 | WS09 | [ws09_write_path.md](workstreams/ws09_write_path.md) | `commit_value`, protected and known-bad stores, shrink-only baseline, `check --staged` | CLOUD, LOCAL-VERIFY | not started |
 | WS10 | [ws10_engine_prompts.md](workstreams/ws10_engine_prompts.md) | Prompt contract, placeholder modes, retry ladder, Ollama client, `run` | CLOUD with fakes; runs LOCAL | waits on E1 (D7, D8) |
 | WS11 | [ws11_daemon.md](workstreams/ws11_daemon.md) | Background daemon, admission, yield, job control, alerts, live dashboard | CLOUD logic; Windows code LOCAL-VERIFY | not started |
 | WS12 | [ws12_tm_service.md](workstreams/ws12_tm_service.md) | Dart (Drift) translation memory service and Python client | CLOUD only with a Dart SDK (unverified); else LOCAL | blocked on D19-D21 |
-| WS13 | [ws13_extension.md](workstreams/ws13_extension.md) | VS Code extension as a thin client of the daemon | CLOUD only with Node (unverified); visuals LOCAL | not started |
+| WS13 | [ws13_extension.md](workstreams/ws13_extension.md) | VS Code extension: cross-project reporting and configuration in webviews, status bar, toasts | CLOUD only with Node (unverified); visuals LOCAL | not started |
 | WS14 | [ws14_port_hardening.md](workstreams/ws14_port_hardening.md) | Loud-fail cache loads, failing ported tests, no token append, qwen3.5 in the ladder | CLOUD | not started |
 | WS15 | [ws15_bench_followup.md](workstreams/ws15_bench_followup.md) | E1 benchmark: harness status, quality output (C11), missing adapters, E1b run | CLOUD follow-ups; E1b LOCAL | harness done; see placeholder |
 | WS16 | [ws16_owner_local.md](workstreams/ws16_owner_local.md) | Section 0 safety, data exports, Ollama settings, bug filing, migrations | LOCAL only | not started |
 | WS17 | [ws17_model_table.md](workstreams/ws17_model_table.md) | Model table and licenses; expected quality per model from measured results | CLOUD follow-ups; license checks LOCAL | table done; see placeholder |
-| WS18 | [ws18_storage_profile.md](workstreams/ws18_storage_profile.md) | Drive profiling: status and follow-ups | CLOUD tests; real drives LOCAL | profiler done; see placeholder |
+| WS18 | [ws18_storage_profile.md](workstreams/ws18_storage_profile.md) | Full PC setup profile (C14) and setup gaps; drive profiling follow-ups | CLOUD format, loader, gap rules; Windows probes LOCAL | drive profiler done; see placeholder |
 | WS19 | [ws19_public_release.md](workstreams/ws19_public_release.md) | Later phase: public repository, saropa_suite, saropa.com page | CLOUD prep; LOCAL per-project | later phase |
 | WS20 | [ws20_api_keys.md](workstreams/ws20_api_keys.md) | API keys for engines that need them: encrypted file outside the repo, never shown or logged | CLOUD with a fake protector; DPAPI LOCAL-VERIFY | not started |
 | C12 | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Shared contract: quality level per string and language, transitions, actors, history, controls | owner's session edits it | ruling R25 plus two decisions; 11 open points |
@@ -98,6 +98,8 @@ Placeholder: (to be updated on request)
 | C11 | Quality results `quality.v1.json`: benchmark report to model registry to configuration screen | WS15, WS17 | WS15 writes, WS17 stores and serves | WS08, WS13 |
 | C12 | Quality level per string and language (`missing`, `failed`, `translated`, `blind_approved`, `native_approved`, `blocked`, `outdated`), transitions, actors, history | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | WS09 enforces and stores; WS03 and the audit trigger | WS07, WS08, WS11, WS12, WS13 |
 | C13 | Key store: `Protector`, `key_status`, `get_key`, `set_key`, `delete_key`, `redact` | WS20 | WS20 | WS08, WS10, WS11, WS13, WS17 |
+| C14 | PC setup profile `profile.json` (`profile_version` 1) and setup gaps | WS18 | WS18 | WS08, WS09, WS10, WS11, WS12, WS13, WS17 |
+| C15 | Settings view `settings.v1` and change requests (shared and per project) | WS13 (text), WS07 (code) | WS07 | WS08, WS11, WS13 |
 | - | Daemon status and loopback API | WS11 | WS11 | WS08, WS13 |
 
 A contract change after merge needs every consumer's agreement in the PR. Each provider's first PR is
@@ -143,21 +145,21 @@ counts as conditional):
 | WS04 | 4 | 0 | 1 |
 | WS05 | 5 | 0 | 1 |
 | WS06 | 5 | 0 | 1 |
-| WS07 | 7 | 0 | 1 |
-| WS08 | 7 | 0 | 1 |
+| WS07 | 8 | 0 | 1 |
+| WS08 | 10 | 0 | 1 |
 | WS09 | 8 | 0 | 1 |
 | WS10 | 6 | 0 | 1 |
 | WS11 | 9 | 0 | 1 |
 | WS12 | 1 | 3 | 3 |
-| WS13 | 0 | 4 | 1 |
+| WS13 | 0 | 5 | 1 |
 | WS14 | 4 | 0 | 1 |
 | WS15 | 6 | 1 | 2 |
 | WS16 | 0 | 0 | 11 |
 | WS17 | 6 | 0 | 4 |
-| WS18 | 2 | 0 | 3 |
+| WS18 | 8 | 0 | 3 |
 | WS19 | 4 | 0 | 3 |
 | WS20 | 7 | 0 | 0 |
-| **All** | **99** | **9** | **38** |
+| **All** | **109** | **10** | **38** |
 
 CLOUD code that is Windows-specific and can only be verified on the owner's PC (LOCAL-VERIFY): WS01
 task 3 (cp1252 console), WS05 task 6 and its CRLF, BOM and backslash-path handling, WS06 task 4 (git

@@ -1,7 +1,8 @@
-# WS18: Drive profiling: status and follow-ups
+# WS18: PC setup profile (drives and full machine setup)
 
 Hub plan 11.2 (drives differ; simple profiling chooses where to run the engines and where to keep cache
-and similar data); requirement R22. Branch for follow-ups: `ws18-storage`.
+and similar data); requirements R22 and R27 (owner: the project itself produces a full PC setup profile,
+not only drive speeds, and reports setup gaps). Branch for follow-ups: `ws18-pc-profile`.
 
 ## Stream status: storage profiler
 
@@ -10,38 +11,103 @@ Done at the time of writing (commit `68769bb`): `scripts/profile_storage.py`,
 `scripts/.shared/hub/tests/test_storage.py`; suite `hub` in `scripts/test.py`; 23 tests pass. Run only
 on temp folders so far.
 
+The first full profile on the owner's PC was assembled by a throwaway script outside the repository
+(not tracked; it may be deleted). Its method is captured below so this workstream rebuilds it as
+tracked, commented, tested code. The owner's actual values are not reproduced in any tracked file.
+
 ### Placeholder: latest status
 
 (To be updated on request.)
 
 ## Owns (from now on)
 
-`scripts/profile_storage.py`, `scripts/.shared/hub/storage.py`, `scripts/.shared/hub/tests/test_storage.py`,
-`changelog.d/ws18.md`. `scripts/.shared/hub/__init__.py` is frozen (contributor rules 7).
+- `scripts/profile_storage.py`, `scripts/.shared/hub/storage.py`, `scripts/.shared/hub/tests/test_storage.py`
+- `scripts/pc_profile.py` (new entry point: `--write`, `--show`, `--gaps`)
+- `scripts/.shared/hub/pc_profile/` (new package: `schema.py`, `loader.py`, `probes_windows.py`,
+  `model_store.py`, `gaps.py`)
+- `scripts/.shared/hub/tests/test_pcprofile_*.py`, `scripts/.shared/hub/tests/fixtures/pcprofile/`
+- `changelog.d/ws18.md`
 
-## Interface it provides
+`scripts/.shared/hub/__init__.py` is frozen (contributor rules 7).
 
-The saved profile JSON under `reports/` and the recommendation of one folder for engine model files and
-one for cache and translation memory. Consumers: WS09 (backup root), WS11 (daemon paths), WS12 (TM
-location, D20). The JSON schema is to be written down in this plan by follow-up task 1.
+## Rulings that bind it
+
+- R22 (drive profiling chooses engine and cache locations) and R27 (full PC setup profile with setup
+  gaps).
+- Free VRAM, free RAM and free disk are point-in-time: stored only as a snapshot with its time, and
+  every consumer reads them live before acting (also plan 5.2: "measure free VRAM before every load").
+- The repository becomes public (R23): no owner values, user name, machine name or user-profile path in
+  tracked files, fixtures included. Fixtures use invented values.
+- Profiling never runs `ollama.exe`, never talks to Ollama, never loads a model (contributor rule 1).
+- Environment variables: only `OLLAMA_*` and `SAROPA_*` are copied, and never a name that looks like a
+  credential (`TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `AUTH`), per R26.
+
+## Interface (contract C14: `profile.json`, `profile_version` 1)
+
+Location: `%LOCALAPPDATA%\saropa-translate\profile.json` (outside the repository), written atomically
+(temp file, then replace). Top level: `profile_version`, `created`, and these sections. **Every section
+carries `measured` (local time with offset) and `source` (the query or file it came from).**
+
+| Section | Fields | Method used for the first profile |
+|---|---|---|
+| `system` | `platform`, `cpu`, `logical_processors` | `platform.platform()`; registry `HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0` `ProcessorNameString`; `os.cpu_count()` |
+| `gpu` | `devices[]`: `name`, `driver_version`, `vram_total_mib`, `vram_free_mib` (point-in-time) | `nvidia-smi --query-gpu=name,driver_version,memory.total,memory.free --format=csv,noheader,nounits`, one line per GPU |
+| `ram` | `visible_total_bytes`, `available_bytes` (point-in-time), `installed_total_bytes`, `modules[]` (`bytes`, `speed_mhz`) | `GlobalMemoryStatusEx` via ctypes; `Get-CimInstance Win32_PhysicalMemory` through PowerShell 7 (`pwsh`) |
+| `python` | `executable`, `version` | `sys.executable`, `platform.python_version()` |
+| `ollama` | `version`, `install_dir`, `executable`, `executable_exists` | the Ollama entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` (`DisplayName` starting with "Ollama": `DisplayVersion`, `InstallLocation`); the program is not run |
+| `model_store` | `active_path`, `stores[]`: `path`, `active`, `blob_count`, `blob_bytes`, `models[]` (`name`, `registry`, `namespace`, `size_bytes`, `weight_bytes`, `weight_digests`, `weight_blobs_present`, `manifest`, `manifest_modified`) | the active store is the process `OLLAMA_MODELS` value (with the default when unset); each store's `manifests/<host>/<namespace>/<model>/<tag>` JSON files are read; `size_bytes` sums config and layer sizes; weight and projector layers need their blob in `blobs/` (digest with `:` replaced by `-`) to count as present; other stores found are listed as inactive |
+| `environment` | `process`, `user`, `machine`: filtered variables per scope, so conflicting values stay visible | `os.environ`; registry `HKCU\Environment` and `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment` |
+| `storage` | `settings`, `drives`, `results`, `notes`, `skipped_drives` | the `profile_storage.py` report (this workstream's existing profiler); `measured` is that report's own time |
+| `recommendations` | engine-model folder and cache / translation-memory folder | `hub.storage.recommend` from the same report |
+
+Method gaps in the throwaway to fix in the tracked version: other store locations were a hard-coded
+list (search configured and default locations instead, and accept a list from settings); one failing
+query stopped the whole profile (each section must fail alone, recording `error` and keeping the
+rest); `pwsh` is assumed present; the Ollama app settings (network exposure, context length) were not
+read, although plan 5.6 found them in `%LOCALAPPDATA%\Ollama\db.sqlite` and the server log.
+
+Consumers: WS09 (backup root), WS11 (daemon paths, live free VRAM and RAM), WS12 (TM location, D20),
+WS17 (installed models), WS08 (setup screen), WS16 task 6 (settings the owner applies).
+
+## Setup gaps (reported by `pc_profile.py --gaps`)
+
+Each gap: `gap_id`, `severity`, `evidence` (section and field), `detail`, `fix` (a command or a
+setting to hand to the owner, never applied by the hub). Gap rules found on the owner's PC so far:
+
+| Gap id | Rule |
+|---|---|
+| `env.ollama_models_machine_project` | Machine-scope `OLLAMA_MODELS` points at a source project folder, or differs from the user or process value |
+| `store.multiple` | More than one model store holds manifests; inactive stores waste disk and confuse tools |
+| `store.blob_missing` | A manifest's weight blob is absent |
+| `ollama.network_exposed` | The Ollama server listens on all interfaces (plan 5.6, D9) |
+| `ollama.context_length` | The configured default context length is far above what the hub sends (plan 5.6: 262144 configured against 4096 recommended, D9) |
+| `models.missing` | A model the registry or the selection expects is not installed (for example the embedding model or the round-1 candidate) |
+| `gpu.sysmem_fallback` | NVIDIA Sysmem Fallback policy not set to "Prefer No Sysmem Fallback" (D10), when it can be read |
 
 ## Follow-up tasks
 
 | # | Task | Tag | Acceptance and tests |
 |---|---|---|---|
-| 1 | Document the profile JSON schema here and add a schema test | CLOUD | Test loads a fixture profile |
+| 1 | Document the storage report JSON schema here and add a schema test | CLOUD | Test loads a fixture report |
 | 2 | Run the suite on the cloud interpreter (non-Windows paths have never run) | CLOUD | Counts recorded; non-Windows failures fixed or marked Windows-only with a reason |
 | 3 | Owner runs `--list`, then `--dry-run`, then real folders | LOCAL | Owner reviews the recommendation |
 | 4 | Verify SSD, HDD and bus detection and network share behavior on real drives | LOCAL | Results per drive recorded here |
 | 5 | `--size-mib 512` run on the HDD for a fair sequential figure | LOCAL | Figure recorded |
+| 6 | C14 schema (`schema.py`) and loader: validates `profile_version`, requires `measured` and `source` per section, flags point-in-time fields as stale snapshots | CLOUD | Fixture profiles: valid, missing source, unknown version, section with `error` |
+| 7 | Model-store reader working on a fixture store tree (manifests and blobs) | CLOUD | Fixture with one complete model and one missing blob |
+| 8 | Environment filter (prefixes and credential-looking names) | CLOUD | A fixture `OLLAMA_API_KEY`-style name is never copied |
+| 9 | Gap rules above, each with a triggering and a passing fixture profile | CLOUD | One test pair per gap id |
+| 10 | Windows probes (registry, ctypes, `nvidia-smi`, CIM, Ollama app settings), each section failing alone | CLOUD (written, import-guarded), LOCAL-VERIFY | Owner runs `pc_profile.py --write` and `--gaps`; output reviewed; no owner value enters a tracked file |
+| 11 | Live readers for free VRAM, RAM and disk for WS11 and WS10 | CLOUD (interface and fake), LOCAL-VERIFY | Consumers never read these from the stored profile |
 
 ## Windows-specific notes
 
-Drive type and bus detection are Windows-only: LOCAL-VERIFY.
+Drive type and bus detection, registry, ctypes and CIM probes are Windows-only: LOCAL-VERIFY.
 
 ## Open items found
 
-(Contributor appends here.)
+- Whether `profile.json` and the storage report should merge into one file or stay two (the first
+  profile copied the storage report into the `storage` section).
 
 ## Status log
 
