@@ -1,0 +1,33 @@
+{
+  "incident": "12",
+  "invariant": 7,
+  "summary": "A locale filter was not honored end to end: the flag path accepted any tag and created new bundle files, and a partial run must not touch other locales.",
+  "setup": {
+    "action": "run",
+    "project_locales": [
+      "de",
+      "fr",
+      "ja"
+    ],
+    "requests": [
+      {
+        "locales": [
+          "de",
+          "fx"
+        ]
+      },
+      {
+        "locales": [
+          "de"
+        ]
+      }
+    ]
+  },
+  "expect": "The first request is refused before any engine call because fx is not a project locale, and no file for fx is created; the second writes only de files and leaves fr and ja bytes unchanged, including the shared coverage file entries for fr and ja.",
+  "outcome": "only_selected_locales_written",
+  "sources": [
+    "bugs/saropa_drift_advisor_locales_argument_not_validated.md",
+    "plans/history/2026.06/2026.06.11/extension_language_coverage_gating.md"
+  ],
+  "related_incidents": []
+}

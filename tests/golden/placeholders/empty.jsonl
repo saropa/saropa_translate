@@ -1,0 +1,2 @@
+{"project": "synthetic", "file": "synthetic", "key": "synthetic/empty/reject", "locale": "de", "english": "Save", "value": "", "profile": "generic", "expected": "reject", "finding": "empty", "note": "empty value for a non-empty English source", "origin": "synthetic"}
+{"project": "synthetic", "file": "synthetic", "key": "synthetic/empty/accept", "locale": "de", "english": "Save", "value": "Speichern", "profile": "generic", "expected": "accept", "finding": null, "note": "clean translation", "origin": "synthetic"}

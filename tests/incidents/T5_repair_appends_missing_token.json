@@ -1,0 +1,38 @@
+{
+  "incident": "T5",
+  "invariant": 12,
+  "summary": "Repair code appended a missing placeholder to the end of a damaged value instead of refusing it, so damage was written as a fix (plan 3.4 item 5 and 3.9).",
+  "setup": {
+    "action": "commit_value",
+    "profile": "vscode_l10n",
+    "locale": "de",
+    "key": "rows.affected",
+    "english": "{0} rows affected",
+    "candidates": [
+      {
+        "source": "engine",
+        "value": "Zeilen betroffen",
+        "finding": "parity.count"
+      },
+      {
+        "source": "manual",
+        "value": "Zeilen betroffen __PH0__",
+        "finding": "residue.mask"
+      },
+      {
+        "source": "import",
+        "value": "Zeilen betroffen",
+        "finding": "parity.count"
+      }
+    ],
+    "retry_ladder_exhausted": true
+  },
+  "expect": "Every candidate is refused with its finding whatever its source; no step appends {0} to the engine output; the key is parked with the reason and the catalog keeps its previous value.",
+  "outcome": "refuse_write",
+  "sources": [
+    "plans/history/2026.11/2026.11.20/bad_translation_detector_and_l10n_key_gate.md"
+  ],
+  "related_incidents": [
+    "T6"
+  ]
+}

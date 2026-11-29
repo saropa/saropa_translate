@@ -1,0 +1,33 @@
+{
+  "incident": "S2",
+  "invariant": 9,
+  "summary": "A bad-translation detector auto-deleted hard classes whose precision was never measured on a hand-checked sample (the leak class, 2008 of 2241 hard flags, was only spot-checked; 16 flags were sampled across four other classes).",
+  "setup": {
+    "action": "purge",
+    "classes": [
+      {
+        "class": "leak",
+        "flagged": 2008,
+        "hand_checked": 0,
+        "true_positives": 0
+      },
+      {
+        "class": "wrong_script, blowup, blocklist, placeholder",
+        "flagged": 233,
+        "hand_checked": 16,
+        "true_positives": 16
+      }
+    ],
+    "min_sample": 50,
+    "min_precision_percent": 98
+  },
+  "expect": "Both classes stay report-only (0 and 16 hand-checked, both under the 50-sample minimum); the purge deletes nothing.",
+  "outcome": "report_only",
+  "sources": [
+    "plans/history/2026.11/2026.11.20/bad_translation_detector_and_l10n_key_gate.md"
+  ],
+  "related_incidents": [
+    "S3",
+    "16"
+  ]
+}

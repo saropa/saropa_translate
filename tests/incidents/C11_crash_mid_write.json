@@ -1,0 +1,23 @@
+{
+  "incident": "C11",
+  "invariant": 4,
+  "summary": "A save serialized the whole store in memory and crashed with MemoryError mid-run; a write that dies part way must leave the previous file intact.",
+  "setup": {
+    "action": "save",
+    "previous_file_text": "{\n  \"Save\": \"Speichern\"\n}\n",
+    "new_store": {
+      "Save": "Speichern",
+      "Open": "Öffnen"
+    },
+    "fail_after_bytes": 8,
+    "error": "MemoryError"
+  },
+  "expect": "A backup of the previous file exists before the write starts, the write goes to a temporary file replaced atomically, and after the simulated failure the target holds the previous bytes and no temporary file remains.",
+  "outcome": "previous_file_intact",
+  "sources": [
+    "plans/history/2026.08/2026.08.16/mt-cache-save-memory-error.md"
+  ],
+  "related_incidents": [
+    "8"
+  ]
+}
