@@ -1,0 +1,86 @@
+"""Test environment for the hub tests. Import AFTER ``_isolation`` and before ``hub``.
+
+Usage, at the top of every hub test file (contributor rules 2.1 and 2.2)::
+
+    import _isolation  # noqa: E402,F401
+    import _hub_env  # noqa: E402,F401  (after _isolation)
+
+Modeled on ``scripts/.shared/bench/tests/_bench_env.py``. Why each step:
+
+* ``_isolation`` (the repo rule for every test) must load first: it points
+  the MT cache at a temporary folder and removes the owner go-ahead and
+  target variables. This module refuses to load without it, so a hub test
+  that forgot the first import fails at collection instead of running
+  against real paths.
+* ``socket.socket`` and ``socket.create_connection`` are replaced with
+  callables that raise, so a hub test that reached the network (Ollama, a
+  cloud provider, a dashboard server) fails loudly instead of contacting it.
+* ``subprocess.Popen`` raises too (``subprocess.run`` and ``check_output``
+  go through it), so no hub test can spawn ollama, nvidia-smi, PowerShell
+  or git.
+* ``scripts/.shared`` goes on ``sys.path`` so ``import hub...`` works.
+* ``REPO``, ``SHARED`` and ``fixture_dir`` give each hub stream its own
+  fixtures folder, so no two workstreams share a fixture file.
+"""
+from __future__ import annotations
+
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+# Import order guard: without _isolation the cache and target variables of
+# the developer's shell would still be live for every hub module.
+if "_isolation" not in sys.modules:
+    raise RuntimeError("import _isolation before _hub_env (repo test isolation rule)")
+
+# This file lives at scripts/.shared/hub/tests/_hub_env.py.
+SHARED = Path(__file__).resolve().parents[2]
+REPO = SHARED.parents[1]
+FIXTURES = SHARED / "hub" / "tests" / "fixtures"
+
+# Only add the path once: several hub test files import this module, and a
+# repeated insert would push other entries further down for no gain.
+if str(SHARED) not in sys.path:
+    sys.path.insert(0, str(SHARED))
+
+
+class _NoSocket(socket.socket):
+    """Every construction fails: hub tests must never open a socket."""
+
+    def __init__(self, *args, **kwargs):
+        """Refuse; the message names the rule."""
+        raise RuntimeError("hub tests must not open sockets")
+
+
+def _no_connection(*args, **kwargs):
+    """socket.create_connection replacement that refuses."""
+    raise RuntimeError("hub tests must not open sockets")
+
+
+class _NoPopen:
+    """subprocess.Popen replacement that refuses (no ollama, nvidia-smi, PowerShell or git)."""
+
+    def __init__(self, *args, **kwargs):
+        """Refuse with the rule."""
+        raise RuntimeError("hub tests must not start processes")
+
+
+socket.socket = _NoSocket
+socket.create_connection = _no_connection
+subprocess.Popen = _NoPopen
+
+
+def fixture_dir(stream: str) -> Path:
+    """Return ``scripts/.shared/hub/tests/fixtures/<stream>/`` for one hub stream.
+
+    The folder is not created: a stream adds its own fixtures in its own PR.
+    *stream* must be a single plain folder name (for example ``spans``),
+    because a separator or ``..`` would let a test read or write outside
+    the hub fixtures folder.
+    """
+    # Reject empty names, path separators and dot names; each would resolve
+    # to the fixtures root itself or to a folder outside it.
+    if not stream or stream in (".", "..") or any(sep in stream for sep in ("/", "\\", ":")):
+        raise ValueError(f"fixture stream must be a plain folder name, got {stream!r}")
+    return FIXTURES / stream
