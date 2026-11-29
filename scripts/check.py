@@ -39,8 +39,25 @@ def check_syntax() -> int:
     return bad
 
 
+def _utf8_console() -> None:
+    """Make stdout and stderr encode UTF-8, replacing what cannot be encoded.
+
+    Fix: on a Windows console with the cp1252 code page (no ``PYTHONUTF8=1``),
+    the spelling report's U+25B6 heading raised ``UnicodeEncodeError`` and
+    ``check.py`` exited 1 with a traceback although every check passed.
+    ``errors="replace"`` keeps any other character from crashing the run.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        # A replaced stream (an IDE, a test runner, None under pythonw) may
+        # lack reconfigure(); leave it as it is rather than fail the checks.
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main() -> int:
     """Run all checks; exit 1 when any fails."""
+    _utf8_console()
     failures = 0
     syntax = check_syntax()
     print(f"syntax: {syntax} file(s) failed")
