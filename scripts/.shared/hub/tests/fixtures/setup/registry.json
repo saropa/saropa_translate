@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "models": [
+    {
+      "id": "fake",
+      "versions": [
+        {
+          "tag": "fake-model:7b",
+          "size": "4.5 GB"
+        },
+        {
+          "tag": "fake-new:9b",
+          "size": "5.0 GB"
+        },
+        {
+          "tag": "fake-other:4b",
+          "size": "about 2.5 GB (estimate)"
+        },
+        {
+          "tag": "fake-huge:70b",
+          "size": "300 GB"
+        },
+        {
+          "tag": "fake-nosize:1b",
+          "size": "unknown"
+        }
+      ]
+    }
+  ]
+}

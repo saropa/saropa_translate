@@ -1,0 +1,198 @@
+"""Fix on click: apply one setup item's fix after confirmation, and log it (WS22 tasks 2-3).
+
+Rules (owner ruling R30, WS22 plan):
+
+* Nothing runs before the click. ``apply`` refuses unless ``confirmed_by``
+  is ``"click"`` (the setup screen button) or ``"cli"`` (the owner typed
+  the confirmation of ``setup fix``). An agent never confirms on the owner's
+  behalf (contributor rule 1).
+* ``apply`` re-runs the checks first and acts only on an item that is
+  ``fixable`` now, so a stale screen cannot trigger a fix that no longer
+  matches its preview.
+* Every applied fix appends one JSON line to the fix log with what changed;
+  without a log path nothing is applied. A model download first appends a
+  go-ahead record (the click is the go-ahead for that one download, D1).
+* Administrator-only changes are never fixable (see ``instructions``).
+
+Writers come from the ``SetupContext``: tests pass fakes. ``WindowsEnvWriter``
+is the real user-scope variable writer (LOCAL-VERIFY: only the owner's PC
+can confirm it).
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+from .checks import check_all, find_item
+from .items import (
+    CONFIRMATIONS,
+    CREATE_FOLDER,
+    DOWNLOAD_MODEL,
+    FIXABLE,
+    SET_USER_ENV,
+    WRITE_SETTING,
+    FixResult,
+    SetupContext,
+)
+
+# Log record kinds, one place each.
+EVENT_GO_AHEAD = "go_ahead"
+EVENT_FIX = "fix"
+# Name of the fix log inside the hub logs folder.
+LOG_FILE = "setup_fixes.jsonl"
+
+
+def preview(item_id: str, *, profile: dict, settings: dict,
+            context: SetupContext) -> list[str] | None:
+    """The changes *item_id*'s fix would make, or None when it is not fixable now.
+
+    Read only, like ``check_all``: the screens and ``setup fix --preview``
+    call this before the click.
+    """
+    item = find_item(check_all(profile, settings, context), item_id)
+    # Only fixable items have a preview; instructions are not changes the hub makes.
+    if item is None or item.state != FIXABLE:
+        return None
+    return list(item.preview)
+
+
+def apply(item_id: str, confirmed_by: str, *, profile: dict, settings: dict,
+          context: SetupContext) -> FixResult:
+    """Apply the fix for *item_id* after the user confirmed it (C16 ``apply``).
+
+    Returns a ``FixResult``; never raises for a refusal or a failed fixer,
+    so the screen can always show an outcome.
+    """
+    # The one gate every fix passes: no confirmation, no change.
+    if confirmed_by not in CONFIRMATIONS:
+        return FixResult(item_id, False, "setup.fix.refused_unconfirmed")
+    item = find_item(check_all(profile, settings, context), item_id)
+    # The item vanished (fixed elsewhere, or a wrong id): nothing to do.
+    if item is None:
+        return FixResult(item_id, False, "setup.fix.unknown_item", {"item_id": item_id})
+    # Instructions, admin items, ok and unknown items are never acted on.
+    if item.state != FIXABLE or item.needs_admin:
+        return FixResult(item_id, False, "setup.fix.not_fixable",
+                         {"item_id": item_id, "state": item.state})
+    # Every change must be reviewable afterwards; no log, no change.
+    if context.log_path is None:
+        return FixResult(item_id, False, "setup.fix.no_log")
+
+    base = {"time": context.clock(), "item_id": item_id, "fix_kind": item.fix_kind,
+            "confirmed_by": confirmed_by}
+    # D1/R30: the download's go-ahead is recorded before the download starts.
+    if item.fix_kind == DOWNLOAD_MODEL:
+        try:
+            _append(context.log_path, {**base, "event": EVENT_GO_AHEAD,
+                                       "tag": item.fix_args.get("tag"),
+                                       "download_bytes": item.fix_args.get("download_bytes")})
+        except OSError as exc:
+            # Without the go-ahead record the download must not start.
+            return FixResult(item_id, False, "setup.fix.log_failed",
+                             {"error": type(exc).__name__})
+    try:
+        _run(item.fix_kind, item.fix_args, context)
+    except Exception as exc:  # noqa: BLE001 - every fixer failure becomes an outcome on screen
+        record = {**base, "event": EVENT_FIX, "result": "failed", "changes": list(item.preview),
+                  "error": type(exc).__name__}
+        # Log the failure too; a log write error must not hide the fixer's error.
+        try:
+            _append(context.log_path, record)
+        except OSError:
+            record = None
+        return FixResult(item_id, False, "setup.fix.failed",
+                         {"item_id": item_id, "error": type(exc).__name__}, log_record=record)
+    record = {**base, "event": EVENT_FIX, "result": "applied", "changes": list(item.preview),
+              "args": _loggable(item.fix_args)}
+    try:
+        _append(context.log_path, record)
+    except OSError as exc:
+        # The change happened; say so, and say the record could not be written.
+        return FixResult(item_id, True, "setup.fix.applied_log_failed",
+                         {"item_id": item_id, "error": type(exc).__name__},
+                         changes=list(item.preview))
+    return FixResult(item_id, True, "setup.fix.applied", {"item_id": item_id},
+                     changes=list(item.preview), log_record=record)
+
+
+def _run(kind: str | None, args: dict, ctx: SetupContext) -> None:
+    """Carry out one fix kind; raise on failure (``apply`` turns it into a result)."""
+    # Create a hub folder (or the missing model store folder).
+    if kind == CREATE_FOLDER:
+        Path(args["path"]).mkdir(parents=True, exist_ok=True)
+        return
+    # A hub setting goes through the C15 change request, never a direct file edit.
+    if kind == WRITE_SETTING:
+        if ctx.settings_writer is None:
+            raise RuntimeError("no settings writer")
+        ctx.settings_writer(args["key"], args["value"])
+        return
+    # A user-scope variable (Machine scope is never fixable).
+    if kind == SET_USER_ENV:
+        if ctx.env_writer is None:
+            raise RuntimeError("no environment writer")
+        ctx.env_writer.set_user(args["name"], args["value"])
+        return
+    # The download goes through the hub's client, never a shell command.
+    if kind == DOWNLOAD_MODEL:
+        if ctx.pull_client is None:
+            raise RuntimeError("no download client")
+        ctx.pull_client.pull(args["tag"])
+        return
+    raise ValueError(f"unknown fix kind {kind!r}")
+
+
+def _loggable(args: dict) -> dict:
+    """Fix arguments safe to log: plain values only (no key is ever a fix argument)."""
+    return {k: v for k, v in args.items() if isinstance(v, (str, int, float, bool)) or v is None}
+
+
+def _append(path: Path, record: dict) -> None:
+    """Append one JSON line to the fix log, creating its folder."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Append mode keeps earlier records; one line per record keeps the file greppable.
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def read_log(path: Path) -> list[dict]:
+    """Every record of the fix log, oldest first (for review); empty when there is none."""
+    path = Path(path)
+    # No log yet: no fix was applied.
+    if not path.is_file():
+        return []
+    out: list[dict] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        # Skip blank lines left by an editor.
+        if line.strip():
+            out.append(json.loads(line))
+    return out
+
+
+class WindowsEnvWriter:
+    """User-scope environment variable writer: HKCU\\Environment plus a settings broadcast.
+
+    LOCAL-VERIFY: the registry write and the WM_SETTINGCHANGE broadcast run
+    only on Windows and are verified on the owner's PC. Running programs
+    (Ollama among them) read the new value only after they restart; the
+    preview says so.
+    """
+
+    def set_user(self, name: str, value: str) -> None:
+        """Write *value* for *name* in the user scope; OSError on failure."""
+        # Import here: winreg and windll exist only on Windows.
+        if sys.platform != "win32":
+            raise OSError("user-scope variables are written on Windows only")
+        import ctypes
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0,
+                            winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+        # Tell Explorer and new shells the environment changed (HWND_BROADCAST,
+        # WM_SETTINGCHANGE, SMTO_ABORTIFHUNG, 5 s), so new programs see the value.
+        result = ctypes.c_ulong()
+        ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002,
+                                                 5000, ctypes.byref(result))
