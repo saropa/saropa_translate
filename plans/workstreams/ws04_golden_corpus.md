@@ -1,6 +1,6 @@
 # WS04: Golden corpus and incident fixtures
 
-Status: not started. Wave 1 (records) and wave 2 (runner). Mode: CLOUD for seed and synthetic records
+Status: tasks 1, 2 and 4 in review (2026-11-29); tasks 3 and 5 not started. Wave 1 (records) and wave 2 (runner). Mode: CLOUD for seed and synthetic records
 and the runner; LOCAL for exporting the full set of real damaged values. Branch: `ws04-golden`.
 Plan phase 2. Hub plan sections: 3.12, 11.1 (invariants, one fixture per incident).
 
@@ -66,8 +66,36 @@ None. Keep values byte-exact: write files with `ensure_ascii=False` and `\n` lin
 
 ## Open items found
 
-(Contributor appends here.)
+1. **Incident ids are unverified against their source.** Plan 11.1 cites ids (5, 10, 12, C10, ...)
+   from `research/translation_history_report.md`, which is git-ignored and absent in the cloud. Each
+   fixture uses the first id 11.1 lists for its invariant (the others in `related_incidents`) and
+   reproduces the failure from a tracked report in `plans/history/` or `bugs/` (`sources`). Whether
+   that tracked report is the same incident as the research id is unverified; the owner's session
+   can confirm or rename. Invariants 11 and 12 have no id in 11.1; they use T20 and T5 from plan 3.4.
+2. **C3 additions.** Records gained an optional `context` object (`parity_exception`, `dnt_terms`,
+   `known_bad_values`) because the two plan 3.12 accept rows, `dnt.count` and `known_bad` cannot be
+   judged without it. Incident fixtures gained `outcome` (a token from a fixed list), `sources` and
+   `related_incidents`. Both shapes are written down in the docstrings of `test_golden_schema.py`
+   and `test_golden_incidents.py`.
+3. **Plan 3.12 rows name no file or key**, so those fields are `null` on the 20 seed rows. The profile
+   of each seed row is assigned from the WS02 list (log-capture and drift host `vscode_l10n`, drift
+   web `web_json`, contacts `arb`, saropa.com `html_tm`); the WS05 adapters decide the real mapping.
+4. **Five seed values are elided in the plan** with `…` (the two markup rows, both accept rows, and
+   the voiceLex row that the plan says has 7 copies of `{name}`). The records keep the plan's bytes and
+   say so in `note`; WS16 task 4 supplies the full values.
+5. **Invariant 8 threshold.** Plan 11.1 says "refuse on a large drop" of the memory hit rate without a
+   number; the fixture uses a drop from 3 of 3 to 0 of 3, which any threshold refuses. WS09 or the
+   owner sets the number.
+6. **Plan 3.12 path.** The plan gives `d:\src\saropa_translate\tests\golden\placeholders\`; the
+   corpus is at the repository-relative `tests/golden/placeholders/`.
 
 ## Status log
 
-(Contributor appends dated lines here.)
+- 2026-11-29: tasks 1, 2 and 4 built on branch `claude/project-thread-pu7xt2` (from the WS01 branch,
+  PR depends on WS01 PR #1). Task 1: 20 plan 3.12 seed rows (18 reject, 2 accept). Task 2: 34
+  synthetic rows (one reject and one accept for each of the 17 C2 hard ids) and 11 rows for the
+  unseen forms (`%1$s`, `50%ige`, `{a.b}`, `{ name }`, `#`, nested select). 65 records in 10 class
+  files. Task 4: 12 fixtures, one per invariant 1-12. Evidence: `PYTHONDONTWRITEBYTECODE=1 python3
+  -B scripts/test.py tooling bench hub models` gave tooling 23, bench 34, hub 56 (golden schema 17,
+  golden incidents 8, hub env 8, storage 23 with 1 skipped), models 24, all OK; `python3 -B
+  scripts/check.py` passed; Python 3.13.18 on Linux. Task 3 (runner) waits for WS03.
