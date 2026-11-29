@@ -1,0 +1,29 @@
+"""Per-project configuration: ``.saropa-translate/config.yaml`` loader and schema (WS07 task 3).
+
+``load(project_root)`` reads the project's config and returns a validated
+:class:`ProjectConfig`; ``parse(data)`` validates an already-parsed object.
+Every problem found is collected and raised together in one
+:class:`ConfigError`, so the owner fixes a config in one pass instead of one
+error per run. See ``schema`` for the fields.
+"""
+from __future__ import annotations
+
+from .schema import (
+    CONFIG_DIR,
+    CONFIG_NAMES,
+    RESERVED_KEYS,
+    SCHEMA,
+    ConfigError,
+    IdenticalAllowed,
+    ParityException,
+    ProjectConfig,
+    Resource,
+    config_path,
+    load,
+    parse,
+)
+
+__all__ = [
+    "CONFIG_DIR", "CONFIG_NAMES", "RESERVED_KEYS", "SCHEMA", "ConfigError", "IdenticalAllowed", "ParityException",
+    "ProjectConfig", "Resource", "config_path", "load", "parse",
+]

@@ -1,0 +1,46 @@
+[
+  {
+    "project": "seeded_app",
+    "resource": "lib/l10n/app_de.arb",
+    "key": "greeting",
+    "locale": "de",
+    "check_id": "parity.count",
+    "severity": "hard",
+    "english": "Hello {name}",
+    "value": "Hallo",
+    "detail": "'{name}' (brace): English 1, value 0"
+  },
+  {
+    "project": "seeded_app",
+    "resource": "lib/l10n/app_fr.arb",
+    "key": "title",
+    "locale": "fr",
+    "check_id": "residue.qmark",
+    "severity": "hard",
+    "english": "Settings",
+    "value": "Paramètres ⁇",
+    "detail": "'⁇': English 0, value 1"
+  },
+  {
+    "project": "web_site",
+    "resource": "i18n/web.de.json",
+    "key": "menu.about",
+    "locale": "de",
+    "check_id": "parity.count",
+    "severity": "hard",
+    "english": "About <b>us</b>",
+    "value": "Über uns",
+    "detail": "'<b>' (markup): English 1, value 0"
+  },
+  {
+    "project": "web_site",
+    "resource": "i18n/web.de.json",
+    "key": "menu.help",
+    "locale": "de",
+    "check_id": "length.ratio",
+    "severity": "soft",
+    "english": "Help",
+    "value": "Hilfe | Unterstützung und\nKontakt",
+    "detail": "value is 8.5 times the English length"
+  }
+]

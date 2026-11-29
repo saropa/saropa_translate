@@ -1,0 +1,379 @@
+"""Schema of ``.saropa-translate/config.yaml`` (hub plan section 11; WS07 tasks 1 and 3).
+
+File format: JSON for now. PyYAML is a new dependency that needs the
+owner's permission (WS07 task 1); JSON is valid YAML, so the same file keeps
+working once a YAML reader is approved. ``config.yaml`` is looked up first,
+then ``config.json``.
+
+Fields (``schema`` and ``resources`` are required)::
+
+    {"schema": "project-config.v1",
+     "name": "saropa_kykto",                 # default: the registry name or folder name
+     "locales": ["de", "fr"],                # targets for every resource
+     "resources": [{"name": "app", "adapter": "arb",
+                    "source": "lib/l10n/app_en.arb", "pattern": "lib/l10n/app_{file_tag}.arb",
+                    "locales": ["de"],       # optional: narrows the project list
+                    "profile": "arb"}],      # optional: WS02 span profile override
+     "parity_exceptions": [{"key": "plural_*", "resource": "app",
+                            "approved_on": "2026-11-01", "reason": "..."}],
+     "identical_allowed": [{"key": "brand_name", "locales": ["de"]}],
+     "dnt_terms": ["Saropa"],
+     "register": "informal"}
+
+Why the rules:
+
+* ``parity_exceptions`` need an ``approved_on`` date: allowed span
+  differences come from config the owner approved, never from heuristics
+  (hub plan 3.8), and the date says when.
+* Unknown top-level keys are refused, because a typo (``parity_exception``)
+  would silently turn an approved exception off. Keys the hub plan names for
+  later phases are accepted unchecked (``RESERVED_KEYS``).
+* Resource keys besides ``name``, ``adapter``, ``locales`` and ``profile``
+  go to the adapter as they are; the adapter (contract C4) validates them.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import fnmatch
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from hub import adapters
+from hub.project_config._io import JsonFileError, read_object
+from hub.spans.profiles import PROFILES as _SPAN_PROFILES
+
+SCHEMA = "project-config.v1"
+CONFIG_DIR = ".saropa-translate"
+CONFIG_NAMES = ("config.yaml", "config.json")
+# Top-level keys this version validates.
+KNOWN_KEYS = ("schema", "name", "locales", "resources", "parity_exceptions", "identical_allowed",
+              "dnt_terms", "register")
+# Keys the hub plan names for later phases (sections 8.3 and 11): accepted
+# and kept in ``extra`` without checks, so a config written for a later
+# phase still loads now.
+RESERVED_KEYS = ("corruption", "engines", "placeholder_modes", "plural_rules", "stability",
+                 "coverage", "glossary", "context")
+# Resource keys WS07 reads itself; the rest belong to the adapter.
+RESOURCE_KEYS = ("name", "adapter", "locales", "profile")
+# A locale tag as the hub writes it: language, then optional subtags.
+LOCALE_TAG = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
+# Project and resource names: file stems and C5 identifiers.
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
+class ConfigError(ValueError):
+    """The config cannot be used; ``problems`` lists every reason found.
+
+    Each problem is ``"<where>: <what>"`` with *where* a JSON-path-like
+    location (``resources[1].adapter``), never an absolute file path.
+    """
+
+    def __init__(self, problems: list[str], label: str = "config") -> None:
+        """Keep the full list and build a message that shows all of it."""
+        self.problems = list(problems)
+        self.label = label
+        super().__init__(f"{label}: " + "; ".join(self.problems))
+
+
+@dataclass(frozen=True)
+class Resource:
+    """One catalog set of the project.
+
+    ``cfg`` is the mapping handed to the adapter's ``discover``: every key
+    of the resource except WS07's own, with ``locales`` filled in.
+    """
+
+    name: str
+    adapter: str
+    locales: tuple[str, ...]
+    cfg: Mapping
+    profile: str | None = None
+
+
+@dataclass(frozen=True)
+class ParityException:
+    """An owner-approved key pattern whose span counts may differ (plan 3.8).
+
+    ``key`` is a shell-style pattern (``fnmatch``, case-sensitive);
+    ``resource`` limits it to one resource when set; ``locales`` to some
+    locales when not empty.
+    """
+
+    key: str
+    approved_on: _dt.date
+    resource: str | None = None
+    locales: tuple[str, ...] = ()
+    reason: str = ""
+
+    def matches(self, resource: str, key: str, locale: str) -> bool:
+        """True when this exception covers *key* of *resource* in *locale*."""
+        # A resource-scoped exception says nothing about other resources.
+        if self.resource is not None and self.resource != resource:
+            return False
+        # A locale-scoped exception says nothing about other locales.
+        if self.locales and locale not in self.locales:
+            return False
+        return fnmatch.fnmatchcase(key, self.key)
+
+
+@dataclass(frozen=True)
+class IdenticalAllowed:
+    """A key pattern whose value may equal English (brand names, codes)."""
+
+    key: str
+    resource: str | None = None
+    locales: tuple[str, ...] = ()
+
+    def matches(self, resource: str, key: str, locale: str) -> bool:
+        """Same scoping rules as :meth:`ParityException.matches`."""
+        # Resource and locale scope narrow the pattern as for parity exceptions.
+        if self.resource is not None and self.resource != resource:
+            return False
+        if self.locales and locale not in self.locales:
+            return False
+        return fnmatch.fnmatchcase(key, self.key)
+
+
+@dataclass(frozen=True)
+class ProjectConfig:
+    """A validated project config."""
+
+    name: str
+    locales: tuple[str, ...]
+    resources: tuple[Resource, ...]
+    parity_exceptions: tuple[ParityException, ...] = ()
+    identical_allowed: tuple[IdenticalAllowed, ...] = ()
+    dnt_terms: tuple[str, ...] = ()
+    register: str | None = None
+    extra: Mapping = field(default_factory=dict)
+
+    def parity_exception(self, resource: str, key: str, locale: str) -> bool:
+        """True when an approved exception covers this key (sets ``ValidateContext.parity_exception``)."""
+        return any(p.matches(resource, key, locale) for p in self.parity_exceptions)
+
+    def identical_ok(self, resource: str, key: str, locale: str) -> bool:
+        """True when this key's value may equal English."""
+        return any(i.matches(resource, key, locale) for i in self.identical_allowed)
+
+
+def config_path(project_root: Path) -> Path | None:
+    """The project's config file (first of ``CONFIG_NAMES`` that exists), or None."""
+    for name in CONFIG_NAMES:
+        path = Path(project_root) / CONFIG_DIR / name
+        # First existing name wins; a second file is ignored, not merged.
+        if path.is_file():
+            return path
+    return None
+
+
+def load(project_root: Path, default_name: str | None = None) -> ProjectConfig:
+    """Read and validate the config of the project at *project_root*.
+
+    *default_name* (the registry name) is used when the file has no
+    ``name``; without either, the folder name is used.
+    """
+    path = config_path(project_root)
+    label = f"{CONFIG_DIR}/config"
+    # No config: the project has not been set up for the hub.
+    if path is None:
+        raise ConfigError([f"no {CONFIG_DIR}/config.yaml or config.json"], label)
+    label = f"{CONFIG_DIR}/{path.name}"
+    try:
+        data = read_object(path, label=label)
+    except JsonFileError as exc:
+        raise ConfigError([str(exc).split(": ", 1)[-1]], label) from exc
+    assert data is not None  # config_path only returns existing files
+    return parse(data, default_name or Path(project_root).resolve().name, label=label)
+
+
+def parse(data: Mapping, default_name: str, *, label: str = "config") -> ProjectConfig:
+    """Validate a parsed config object; raises ConfigError with every problem."""
+    problems: list[str] = []
+    # Version gate first: a different schema may mean different field meanings.
+    if data.get("schema") != SCHEMA:
+        problems.append(f"schema: must be {SCHEMA!r}, got {data.get('schema')!r}")
+    for key in data:
+        # Typos must not silently disable a setting.
+        if key not in KNOWN_KEYS and key not in RESERVED_KEYS:
+            problems.append(f"{key}: unknown key")
+    name = data.get("name", default_name)
+    if not isinstance(name, str) or not NAME.match(name):
+        problems.append(f"name: must be letters, digits, '_', '.', '-', got {name!r}")
+    locales = _locales(data.get("locales", []), "locales", problems)
+    resources = _resources(data.get("resources"), locales, problems)
+    resource_names = {r.name for r in resources}
+    parity = _parity(data.get("parity_exceptions", []), resource_names, problems)
+    identical = _identical(data.get("identical_allowed", []), resource_names, problems)
+    dnt = _text_list(data.get("dnt_terms", []), "dnt_terms", problems)
+    register = data.get("register")
+    # Register is free text for now (formal, informal, ...); the prompt workstream defines values.
+    if register is not None and (not isinstance(register, str) or not register.strip()):
+        problems.append("register: must be non-empty text")
+    if problems:
+        raise ConfigError(problems, label)
+    extra = {k: v for k, v in data.items() if k in RESERVED_KEYS}
+    return ProjectConfig(name=name, locales=tuple(locales), resources=tuple(resources),
+                         parity_exceptions=tuple(parity), identical_allowed=tuple(identical),
+                         dnt_terms=tuple(dnt), register=register, extra=extra)
+
+
+def _locales(raw: object, where: str, problems: list[str]) -> list[str]:
+    """A list of distinct locale tags; problems are appended, never raised."""
+    # A bare string would iterate as letters.
+    if not isinstance(raw, list):
+        problems.append(f"{where}: must be a list of locale tags")
+        return []
+    out: list[str] = []
+    for i, tag in enumerate(raw):
+        if not isinstance(tag, str) or not LOCALE_TAG.match(tag):
+            problems.append(f"{where}[{i}]: {tag!r} is not a locale tag such as 'de' or 'pt-BR'")
+            continue
+        # Case-insensitive: Windows paths fold case, so pt-br and pt-BR are one file there.
+        if tag.lower() in (t.lower() for t in out):
+            problems.append(f"{where}[{i}]: {tag!r} is listed twice")
+            continue
+        # English is the source, never a target.
+        if tag.lower() == "en":
+            problems.append(f"{where}[{i}]: 'en' is the source, not a target locale")
+            continue
+        out.append(tag)
+    return out
+
+
+def _resources(raw: object, project_locales: list[str], problems: list[str]) -> list[Resource]:
+    """Validated resources; each needs a unique name and a known adapter."""
+    # A project with nothing to audit is a config mistake.
+    if not isinstance(raw, list) or not raw:
+        problems.append("resources: must be a non-empty list")
+        return []
+    out: list[Resource] = []
+    seen: set[str] = set()
+    for i, item in enumerate(raw):
+        where = f"resources[{i}]"
+        if not isinstance(item, dict):
+            problems.append(f"{where}: must be an object")
+            continue
+        name = item.get("name")
+        if not isinstance(name, str) or not NAME.match(name):
+            problems.append(f"{where}.name: must be letters, digits, '_', '.', '-', got {name!r}")
+            name = None
+        elif name in seen:
+            problems.append(f"{where}.name: {name!r} is used twice")
+        else:
+            # Recorded even when the rest of the resource is invalid, so a
+            # second resource with the same name is still reported.
+            seen.add(name)
+        adapter = item.get("adapter")
+        # Unknown adapters would fail at audit time with a less clear message.
+        if adapter not in adapters.NAMES:
+            problems.append(f"{where}.adapter: {adapter!r} is not one of {', '.join(adapters.NAMES)}")
+        locales = project_locales
+        if "locales" in item:
+            locales = _locales(item["locales"], f"{where}.locales", problems)
+            stray = [t for t in locales if t not in project_locales]
+            # A resource may narrow the project's targets, never add to them.
+            if stray:
+                problems.append(f"{where}.locales: {', '.join(stray)} not in the project locales")
+        # No targets: nothing to audit for this resource.
+        if not locales:
+            problems.append(f"{where}: no target locales (set the project 'locales')")
+        profile = item.get("profile")
+        if profile is not None and profile not in _SPAN_PROFILES:
+            problems.append(f"{where}.profile: {profile!r} is not a span profile")
+        # Only a fully valid resource is kept, so later checks see real names.
+        if name is None or adapter not in adapters.NAMES:
+            continue
+        cfg = {k: v for k, v in item.items() if k not in RESOURCE_KEYS}
+        cfg["locales"] = list(locales)
+        out.append(Resource(name=name, adapter=adapter, locales=tuple(locales), cfg=cfg, profile=profile))
+    return out
+
+
+def _scope(item: dict, where: str, resources: set[str], problems: list[str]) -> tuple[str | None, tuple]:
+    """The optional ``resource`` and ``locales`` scope of an exception entry."""
+    resource = item.get("resource")
+    # A scope naming no resource would never match and hide the mistake.
+    if resource is not None and resource not in resources:
+        problems.append(f"{where}.resource: {resource!r} is not a resource name")
+    locales: list[str] = []
+    if "locales" in item:
+        locales = _locales(item["locales"], f"{where}.locales", problems)
+    return resource, tuple(locales)
+
+
+def _key_pattern(item: dict, where: str, problems: list[str]) -> str | None:
+    """The required ``key`` pattern of an exception entry."""
+    key = item.get("key")
+    if not isinstance(key, str) or not key:
+        problems.append(f"{where}.key: must be a non-empty key or pattern")
+        return None
+    return key
+
+
+def _parity(raw: object, resources: set[str], problems: list[str]) -> list[ParityException]:
+    """Parity exceptions; each needs an ISO ``approved_on`` date (plan 3.8)."""
+    if not isinstance(raw, list):
+        problems.append("parity_exceptions: must be a list")
+        return []
+    out: list[ParityException] = []
+    for i, item in enumerate(raw):
+        where = f"parity_exceptions[{i}]"
+        if not isinstance(item, dict):
+            problems.append(f"{where}: must be an object")
+            continue
+        key = _key_pattern(item, where, problems)
+        resource, locales = _scope(item, where, resources, problems)
+        approved = _date(item.get("approved_on"), f"{where}.approved_on", problems)
+        reason = item.get("reason", "")
+        if not isinstance(reason, str):
+            problems.append(f"{where}.reason: must be text")
+            reason = ""
+        # Kept only when complete, so a half-valid exception never applies.
+        if key is not None and approved is not None:
+            out.append(ParityException(key, approved, resource, locales, reason))
+    return out
+
+
+def _identical(raw: object, resources: set[str], problems: list[str]) -> list[IdenticalAllowed]:
+    """Keys whose value may equal English."""
+    if not isinstance(raw, list):
+        problems.append("identical_allowed: must be a list")
+        return []
+    out: list[IdenticalAllowed] = []
+    for i, item in enumerate(raw):
+        where = f"identical_allowed[{i}]"
+        if not isinstance(item, dict):
+            problems.append(f"{where}: must be an object")
+            continue
+        key = _key_pattern(item, where, problems)
+        resource, locales = _scope(item, where, resources, problems)
+        # Kept only when the key pattern is valid.
+        if key is not None:
+            out.append(IdenticalAllowed(key, resource, locales))
+    return out
+
+
+def _date(raw: object, where: str, problems: list[str]) -> _dt.date | None:
+    """An ISO ``YYYY-MM-DD`` date, required."""
+    # Missing is the case the acceptance test names: no date, no exception.
+    if raw is None:
+        problems.append(f"{where}: required (the date the owner approved the exception)")
+        return None
+    if not isinstance(raw, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        problems.append(f"{where}: must be a date written YYYY-MM-DD, got {raw!r}")
+        return None
+    try:
+        return _dt.date.fromisoformat(raw)
+    except ValueError:
+        problems.append(f"{where}: {raw!r} is not a real date")
+        return None
+
+
+def _text_list(raw: object, where: str, problems: list[str]) -> list[str]:
+    """A list of non-empty strings."""
+    if not isinstance(raw, list) or not all(isinstance(x, str) and x.strip() for x in raw):
+        problems.append(f"{where}: must be a list of non-empty text")
+        return []
+    return list(raw)
