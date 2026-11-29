@@ -9,10 +9,10 @@ every unverified fact in one list. A taken decision shows it in the Status colum
 
 | ID | Topic | Blocks | Status |
 |---|---|---|---|
-| D1 | Standing consent for background translation vs the global "run it" rule | background translation, retry action, overnight runs | open |
+| D1 | Authorization model for translation jobs (background, run now) vs the global "run it" rule | background translation, retry action, overnight runs | open; reshaped by job control (run now, pause, priority and more; plan 6.9) |
 | D2 | Code location `d:\src\saropa_translate` | none | in effect (repo exists) |
-| D3 | Languages: Python core and daemon, Dart TM service, TypeScript extension | Phase 5, 8 | open (revised by D19) |
-| D4 | Drop NLLB except a Hebrew override in contacts | engine config | open |
+| D3 | Languages: Python core and daemon, Dart (Drift) translation memory service, TypeScript extension | none | decided |
+| D4 | NLLB is only a Hebrew fallback; newer models are tested on Hebrew; NLLB is dropped if one passes the benchmark gates, kept until then | NLLB removal waits on the Hebrew test | decided |
 | D5 | Hand- or LLM-written translations: "owner-approved only" | manual and review paths | open |
 | D6 | Hub auto-commit of translations | write path in consumers | open |
 | D7 | Default model | Phases 5-6, ETAs | waits on E1 |
@@ -43,6 +43,7 @@ every unverified fact in one list. A taken decision shows it in the Status colum
 | D32 (new) | Which copy wins if saropa_lints changes its pipeline before the switch | port drift | open (same doc) |
 | D33 (new) | File the section 0 work as bugs in saropa_lints and saropa_workspace (loud-fail loads, workspace test isolation, provenance cause) | Phase 0 | open; needs the owner's ask per project |
 | D34 (new) | Run the ported test suite here (`scripts\test.py`, cache-isolated). Proposal: first confirm by reading that every test imports `_isolation` and that no test reaches a real cache path, then run with the owner's OK | verifying the port | open |
+| D35 (new) | Filing mechanism for translation and language bugs tracked here, with reports in other projects referring back (plan 8.7) | bug filing, report action | open |
 
 ## Unverified facts
 
@@ -57,6 +58,7 @@ From this session:
 - This repo: ported tests, entry points against a real target, and commit hooks (beyond
   `core.hooksPath` being set).
 - Whether the catalog files counted on 2026-11-29 matched their committed `HEAD`.
+- Whether any newer model passes the benchmark gates on Hebrew (D4).
 
 Carried from the plan (section 16, full list there):
 - Why 4.8 GB of the 32 GB RAM is not visible to Windows.

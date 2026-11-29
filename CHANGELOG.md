@@ -14,3 +14,4 @@
 - Added `scripts/check.py`, `scripts/test.py`, contributing, security, license, code of conduct, issue templates, the bug guide and template, and saropa_lints translation plans with their original dates.
 - Added `docs/` index with hazards and safety rules, research findings, damaged-catalog counts with their method, owner requirements mapped to the plan, and open items (unverified facts, decisions D1-D34); README layout and safety gates updated.
 - Matched the plan's layout and harness paths to the `scripts/` plus `scripts/.shared/` convention (decision D29), updated its status line and the docs that cite them, and listed the open `adapters` and `report` name collisions.
+- Recorded owner rulings in the plan and docs: take over every project's translation scripts and workflows and check their configuration; bugs tracked and QA managed here (filing mechanism open, D35); job control reshapes D1; D3 and D4 decided.

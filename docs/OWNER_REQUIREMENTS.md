@@ -21,6 +21,11 @@ under `scripts/.shared/i18n`.
 | R12 | **Overnight runs** | Section 9.4: window, keep-awake (D25), stop-by, sleep and reboot behavior, morning summary; enabled only by a D1 consent record | No run happens after a reboot until someone logs on (by design). D24 (which projects, window, cap) is open |
 | R13 | **Web dashboard for all active projects** | Section 10.3-10.5: static HTML from Phase 3, live loopback server from Phase 7, seven pages, themes, 380 px, empty and error states; D26, D27 | Earliest version is static and read-only (Phase 3); run controls wait for the daemon (Phase 7) |
 | R14 | **`scripts\` with a `.shared` subfolder** | Plan section 11. Built: `scripts\` holds entry points, `scripts\.shared\` the library and the ported `i18n` package (commit `2e2e880`, `scripts\README.md`) | Plan section 11 follows the convention (decision D29). Two name collisions listed there (`adapters`, `report`) are open |
+| R15 | **Take over the individual translation scripts and workflows of all projects; check each project's translation configuration for issues** | Section 1, migration in section 12, configuration check in 8.7 | The configuration checks are not defined (which files, which issues, which command) |
+| R16 | **Translation and language bugs are fixed locally and tracked from this project, which manages the QA process; reports in other projects refer back to it** | Section 8.7, standing rule 4 | The filing mechanism is open (D35) |
+| R17 | **Job control with many options: run now, pause a running job, set priority, and so on** | Section 6.9; CLI and extension controls 6.8; priority 9.3; dashboard controls 10.3 | The full option list and its design are not written. Reshapes D1; the authorization model is open |
+| R18 | **Python core and daemon, Dart (Drift) translation memory service, TypeScript extension** (D3, decided) | Sections 7.2 and 11 | Single-writer design (D19) is open |
+| R19 | **NLLB is only a Hebrew fallback; test newer models on Hebrew; drop NLLB if one passes the benchmark gates, keep it as Hebrew fallback until then** (D4, decided) | E1, sections 5.7, 5.10, 12.2 | No Hebrew result for a newer model. The benchmark thresholds await D17. NLLB's non-commercial license (5.10) is unaddressed for the fallback |
 
 ## Not stated by the owner but carried by the plan
 
