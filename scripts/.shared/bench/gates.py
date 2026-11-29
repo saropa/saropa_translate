@@ -12,27 +12,19 @@ stopped the run.
 """
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
 _I18N = Path(__file__).resolve().parents[1] / "i18n"
 
-# Variables that agent tools set in the shells they spawn. Exact names plus
-# the CLAUDE_CODE_ prefix (Claude Code sets a growing family of them).
-AGENT_ENV_NAMES = frozenset({
-    "CLAUDECODE", "AI_AGENT", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_AGENT_SDK_VERSION",
-    "CURSOR_AGENT", "CURSOR_TRACE_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
-    "GEMINI_CLI", "AIDER_MODEL",
-})
-AGENT_ENV_PREFIXES = ("CLAUDE_CODE_",)
-# Names under the prefix that a user sets persistently (User/Machine scope) as
-# configuration, so the owner's own terminal has them too. Counting them refused
-# the owner's real run. They say nothing either way: every other marker still
-# refuses. Fixed list on purpose - reading the persistent scopes at run time
-# would let anything that persists a marker (setx) switch the guard off.
-USER_CONFIG_ENV_NAMES = frozenset({"CLAUDE_CODE_TMPDIR"})
 RUN_IT_FLAG = "--i-said-run-it"
+
+
+def __getattr__(name: str):
+    """The agent marker sets, kept importable here; they are defined once in ``target_paths``."""
+    if name in ("AGENT_ENV_NAMES", "AGENT_ENV_PREFIXES", "USER_CONFIG_ENV_NAMES"):
+        return getattr(_target_paths(), name)
+    raise AttributeError(name)
 
 
 def _target_paths():
@@ -44,12 +36,8 @@ def _target_paths():
 
 
 def agent_variables(environ: dict | None = None) -> list[str]:
-    """Names of agent-session variables present (non-empty) in *environ*."""
-    env = os.environ if environ is None else environ
-    # User configuration is skipped before the prefix match would catch it.
-    return sorted(name for name, value in env.items()
-                  if value and name not in USER_CONFIG_ENV_NAMES
-                  and (name in AGENT_ENV_NAMES or name.startswith(AGENT_ENV_PREFIXES)))
+    """Names of agent-session variables present (non-empty) in *environ* (``target_paths``' one list)."""
+    return _target_paths().agent_variables(environ)
 
 
 def refuse(message: str):

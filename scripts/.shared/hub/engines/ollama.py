@@ -15,9 +15,9 @@ blocks them):
   ``size_vram == size``; otherwise the model is unloaded and the load is
   refused (plan 5.6 "Offload", 6.7 "Partial residency").
 * **Out-of-memory recovery** (plan 6.7): a failed load is retried once with
-  ``num_ctx`` halved; a second failure stops the run for that model. Stepping
-  down to a smaller model is not built yet (WS10 open items); it must never
-  pick a model the project did not allow.
+  ``num_ctx`` halved; a second failure refuses the load. Stepping down to a
+  smaller model is the caller's (``hub.translate.loading``), and only to
+  models the owner listed in the ``step_down`` setting.
 * **Free VRAM measured again before every load** through the WS18 live
   readers (``hub.pc_profile.live``); an unknown reading refuses the load.
 * **Go-ahead.** The client refuses to exist without a ``GoAhead``
@@ -26,19 +26,29 @@ blocks them):
 * It never starts ``ollama serve``. ``pull`` exists only for the WS22 setup
   fix the owner clicked (ruling R30); a translation run never pulls.
 
+* **Stall detection** (plan 6.7). With ``stream`` on (the engine setting's
+  default), chat answers are streamed: no first token within the timeout is
+  ``Transient`` (the server is busy or loading), and no further token for
+  ``stall_seconds`` once the answer began is ``Stalled`` (the string is
+  parked). Reading also stops once the answer passes the call's runaway
+  limit (``ModelCall.max_chars``), so a runaway does not hold the GPU until
+  ``num_predict``.
+
 A connection failure or timeout is ``Transient`` for the ladder (not an
 attempt, plan 3.9); an HTTP 4xx (unknown model, bad option) is an error
 that stops the run.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 
-from .base import ModelCall, ModelReply, Transient
+from .base import RUNAWAY_DONE, ModelCall, ModelReply, Stalled, Transient
 from .gate import GoAhead
 
 HOST = "127.0.0.1"
@@ -50,9 +60,14 @@ UNLOAD_KEEP_ALIVE = 0
 GIB = 1024 ** 3
 # Plan 5.2: keep at least this much VRAM spare beyond the model's size.
 VRAM_HEADROOM = GIB // 2
+# Plan 6.7: a streamed answer with no token for this long has stalled.
+DEFAULT_STALL_SECONDS = 30.0
 
 # transport(method, url, body bytes or None, timeout) -> (HTTP status, response bytes)
 Transport = Callable[[str, str, "bytes | None", float], "tuple[int, bytes]"]
+# stream_transport(url, body, first_timeout, idle_timeout) -> answer lines (NDJSON). It raises
+# OllamaUnavailable (timeout=True) when no first line came, Stalled when lines stopped after one.
+StreamTransport = Callable[[str, bytes, float, float], Iterator[bytes]]
 
 
 class OllamaUnavailable(RuntimeError):
@@ -96,6 +111,43 @@ def urllib_transport(method: str, url: str, body: bytes | None, timeout: float) 
                                 "never starts or pulls anything", timeout=is_timeout) from exc
 
 
+def http_stream(url: str, body: bytes, first_timeout: float, idle_timeout: float) -> Iterator[bytes]:
+    """The real streaming transport (http.client, no proxy). Only reached on the owner's PC."""
+    parts = urllib.parse.urlsplit(url)
+    # Same rule as the client: only the local machine.
+    if parts.hostname != HOST:
+        raise ValueError(f"streaming goes to {HOST} only")
+    conn = http.client.HTTPConnection(HOST, parts.port or DEFAULT_PORT, timeout=first_timeout)
+    try:
+        try:
+            conn.request("POST", parts.path, body, {"Content-Type": "application/json"})
+            resp = conn.getresponse()
+        except TimeoutError as exc:
+            raise OllamaUnavailable(f"Ollama sent nothing for {first_timeout} s", timeout=True) from exc
+        except OSError as exc:
+            raise OllamaUnavailable(f"Ollama did not answer at {HOST} ({exc})") from exc
+        if resp.status >= 400:
+            raise OllamaError(resp.status, f"POST {parts.path}: HTTP {resp.status}: "
+                                           f"{resp.read().decode('utf-8', 'replace')[:500]}")
+        began = False
+        while True:
+            try:
+                line = resp.readline()
+            except TimeoutError as exc:
+                if not began:
+                    raise OllamaUnavailable(f"Ollama sent no token for {first_timeout} s", timeout=True) from exc
+                raise Stalled(f"no token for {idle_timeout} s") from exc
+            if not line:
+                return
+            if not began and conn.sock is not None:
+                # After the first token the gap allowed between tokens is the stall limit.
+                conn.sock.settimeout(idle_timeout)
+                began = True
+            yield line
+    finally:
+        conn.close()
+
+
 def _require_options(body: Mapping) -> None:
     """Refuse a body without num_ctx or keep_alive (plan 5.6)."""
     options = body.get("options")
@@ -110,7 +162,7 @@ class OllamaClient:
     """Blocking JSON calls to the local Ollama API, behind the go-ahead."""
 
     def __init__(self, go_ahead: GoAhead, *, port: int = DEFAULT_PORT, timeout: float = DEFAULT_TIMEOUT,
-                 transport: Transport = urllib_transport) -> None:
+                 transport: Transport = urllib_transport, stream_transport: StreamTransport = http_stream) -> None:
         """Check the go-ahead now; nothing is sent until a method is called."""
         if not isinstance(go_ahead, GoAhead):
             raise TypeError("OllamaClient needs a hub.engines.gate.GoAhead")
@@ -120,6 +172,7 @@ class OllamaClient:
         self.base = f"http://{HOST}:{int(port)}"
         self.timeout = float(timeout)
         self._transport = transport
+        self._stream = stream_transport
 
     def _call(self, method: str, path: str, body: Mapping | None = None, timeout: float | None = None) -> dict:
         """One request: go-ahead again, then the transport; HTTP errors become OllamaError."""
@@ -184,6 +237,46 @@ class OllamaClient:
         _require_options(body)
         return self._call("POST", "/api/chat", body)
 
+    def chat_stream(self, body: Mapping, *, stall_seconds: float = DEFAULT_STALL_SECONDS,
+                    max_chars: int | None = None) -> dict:
+        """POST /api/chat streamed; returns the answer in the non-streamed shape.
+
+        Raises ``Stalled`` when tokens stop mid-answer, ``OllamaUnavailable``
+        when none came within the timeout. Past *max_chars* the stream is
+        closed and the answer comes back with ``done_reason`` ``runaway``.
+        """
+        _require_options(body)
+        self.go_ahead.check()
+        data = json.dumps({**dict(body), "stream": True}, ensure_ascii=False).encode("utf-8")
+        content: list[str] = []
+        size = 0
+        lines = self._stream(self.base + "/api/chat", data, self.timeout, float(stall_seconds))
+        try:
+            for raw in lines:
+                if not raw.strip():
+                    continue
+                try:
+                    chunk = json.loads(raw)
+                except ValueError as exc:
+                    raise OllamaError(200, "POST /api/chat: a streamed line is not JSON") from exc
+                if chunk.get("error"):
+                    raise OllamaError(500, f"POST /api/chat: {chunk['error']}")
+                piece = str((chunk.get("message") or {}).get("content") or "")
+                content.append(piece)
+                size += len(piece)
+                if chunk.get("done"):
+                    return {**chunk, "message": {"role": "assistant", "content": "".join(content)}}
+                if max_chars is not None and size > max_chars:
+                    # Plan 6.7: stop a runaway now instead of at num_predict.
+                    return {"message": {"role": "assistant", "content": "".join(content)},
+                            "done_reason": RUNAWAY_DONE}
+        finally:
+            close = getattr(lines, "close", None)
+            if close is not None:
+                close()
+        # The stream ended without a done line: the server went away mid-answer.
+        raise OllamaUnavailable("Ollama closed the stream before the answer was done")
+
     def unload(self, model: str) -> dict:
         """Unload now with keep_alive 0 (plan 5.6: explicit unload)."""
         return self._call("POST", "/api/generate", {"model": model, "keep_alive": UNLOAD_KEEP_ALIVE,
@@ -210,12 +303,17 @@ class OllamaBackend:
         think_off: send ``"think": false`` (Qwen3.5 hybrid thinkers; the
             benchmark ran with it).
         offload_ok: models allowed to run partly on the CPU (plan 6.7), from settings.
+        stream: stream chat answers for stall and runaway detection (the
+            engine setting defaults to on; off here so a test opts in).
+        stall_seconds: the stall limit between streamed tokens (plan 6.7).
     """
 
     client: OllamaClient
     resources: object | None = None
     think_off: bool = True
     offload_ok: tuple[str, ...] = ()
+    stream: bool = False
+    stall_seconds: float = DEFAULT_STALL_SECONDS
 
     def __post_init__(self) -> None:
         """No model loaded yet; digests are read once per model."""
@@ -279,12 +377,16 @@ class OllamaBackend:
         if self.think_off:
             body["think"] = False
         if call.structured:
-            from hub.prompts.builder import (
-                STRUCTURED_SCHEMA,  # noqa: PLC0415 - one schema definition
+            from hub.prompts.builder import (  # noqa: PLC0415 - one schema definition
+                BATCH_SCHEMA,
+                STRUCTURED_SCHEMA,
             )
-            body["format"] = STRUCTURED_SCHEMA
+            body["format"] = BATCH_SCHEMA if call.batch else STRUCTURED_SCHEMA
         try:
-            resp = self.client.chat(body)
+            if self.stream:
+                resp = self.client.chat_stream(body, stall_seconds=self.stall_seconds, max_chars=call.max_chars)
+            else:
+                resp = self.client.chat(body)
         except OllamaUnavailable as exc:
             raise Transient("timeout" if exc.timeout else "server_down") from exc
         except OllamaError as exc:

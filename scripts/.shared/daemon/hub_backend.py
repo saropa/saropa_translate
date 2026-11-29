@@ -36,9 +36,9 @@ _FILTER_TO_AUDIT = {"resource": "resources", "key": "keys", "locale": "locales",
 
 
 def _agent_env() -> list[str]:
-    """Agent variables in the daemon's own environment (``bench.gates`` list)."""
-    from bench.gates import agent_variables  # noqa: PLC0415 - bench is a sibling package; loaded on use
-    return agent_variables(dict(os.environ))
+    """Agent variables in the daemon's own environment (``target_paths``' one list, via the engine gate)."""
+    from hub.engines.gate import agent_variables  # noqa: PLC0415 - loaded on use
+    return agent_variables(os.environ)
 
 
 class HubBackend:

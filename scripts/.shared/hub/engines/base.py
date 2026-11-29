@@ -38,6 +38,7 @@ REASON_FINDINGS = "findings"          # every ladder step ended with a hard find
 REASON_RUNAWAY = "runaway"            # output over 4x the source length (plan 6.7)
 REASON_FORMAT = "format"              # the answers could not be read (bad JSON, empty)
 REASON_UNSPLITTABLE = "no_sentence_split"
+REASON_STALLED = "stalled"            # a streamed answer sent no token for stall_seconds (plan 6.7)
 # Plan 6.7: output over this many times the source length is a runaway answer.
 RUNAWAY_FACTOR = 4
 
@@ -117,7 +118,11 @@ class ModelCall:
     """One prompt for one model, as a backend sends it.
 
     ``unit_text`` and ``forms`` describe the unit for fakes and logs; the
-    Ollama backend does not send them.
+    Ollama backend does not send them. ``batch`` holds (unit text, forms)
+    per string of a batch request (empty for one string), for the same
+    purpose. ``max_chars`` is the runaway limit (plan 6.7): a streaming
+    backend stops reading past it and answers with ``done_reason``
+    ``RUNAWAY_DONE``, so a runaway answer does not hold the GPU.
     """
 
     model: str
@@ -127,6 +132,8 @@ class ModelCall:
     keep_alive: str
     unit_text: str = ""
     forms: tuple[str, ...] = ()
+    batch: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    max_chars: int | None = None
 
 
 @dataclass(frozen=True)
@@ -147,11 +154,19 @@ class Transient(Exception):
         self.reason = reason
 
 
+# done_reason of a reply the backend cut at ModelCall.max_chars.
+RUNAWAY_DONE = "runaway"
+
+
+class Stalled(Exception):
+    """A streamed answer stopped sending tokens mid-answer (plan 6.7): park the string and go on."""
+
+
 class Backend(Protocol):
     """Sends one prompt to one model."""
 
     def complete(self, call: ModelCall) -> ModelReply:
-        """The reply, or ``Transient`` when the model could not answer now."""
+        """The reply; ``Transient`` when the model could not answer now, ``Stalled`` when it stopped mid-answer."""
         ...
 
     def model_digest(self, model: str) -> str | None:

@@ -23,9 +23,10 @@ Order of work:
    adapter, modes, ``num_ctx``) and stop. Nothing is contacted or written.
 4. Otherwise the go-ahead is checked (``hub.engines.gate``: the owner's
    ``SAROPA_TRANSLATE_OWNER_GO`` for this run, no agent session), each model
-   is loaded and checked for full GPU residency, the ladder translates, every
-   ``ok`` value goes through ``commit_value`` and every failure is parked.
-   Each model is unloaded when its strings are done.
+   is loaded and checked for full GPU residency (a refused load tries the
+   smaller models the owner listed in ``step_down``, ``hub.translate.loading``),
+   the ladder translates, every ``ok`` value goes through ``commit_value`` and
+   every failure is parked. Each model is unloaded when its strings are done.
 
 Exit codes: 0 the run finished (parked strings are not an error: they are
 in the review queue); 1 the run stopped early (transient failure, a model
@@ -46,7 +47,7 @@ from hub.engines.gate import GoAhead, NoGoAhead
 from hub.l10n import t
 from hub.project_config import ConfigError
 from hub.settings import registry
-from hub.translate import runner
+from hub.translate import loading, runner
 from hub.translate.ladder import LadderEngine
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef
@@ -109,13 +110,16 @@ def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSett
     # --model overrides D7 for this run only; the settings file is not changed.
     if args.model:
         settings = engine_settings.resolve({**settings.data, "model": args.model})
-    require_allowed(runner.ENGINE_NAME, project.name, project.config.extra, None)
+    own = runner.project_settings(root, project.name)
+    require_allowed(runner.ENGINE_NAME, project.name, project.config.extra, own)
     models_dir = Path(root) / "models"
     locales = args.locale or list(project.config.locales)
     plan = runner.plan_run(project, locales=locales, settings=settings,
                            model_for=lambda loc: engine_settings.model_for(settings, loc, models_dir),
                            levels=args.level or runner.DEFAULT_LEVELS, keys=args.key,
-                           glossary=_shared(root).get("glossary") or [], skip_locales=_rule_locales(project),
+                           glossary=runner.merged_glossary(_shared(root).get("glossary") or [],
+                                                           own.get("glossary") or []),
+                           skip_locales=_rule_locales(project),
                            limit=args.limit)
     return project, settings, plan
 
@@ -166,34 +170,45 @@ def run(args) -> int:
 def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go: GoAhead) -> int:
     """Real run, one model at a time (plan 5.6: one model loaded at once). Owner's PC only."""
     from hub.engines.ollama import (  # noqa: PLC0415
-        LoadRefused,
         OllamaBackend,
         OllamaClient,
     )
     from hub.pc_profile.live import SystemResources  # noqa: PLC0415 - WS18 live readers
     client = OllamaClient(go, port=settings.port, timeout=float(settings.timeout_seconds))
     backend = OllamaBackend(client, resources=SystemResources(), think_off=settings.think_off,
-                            offload_ok=tuple(settings.offload_models))
-    run_id = new_run_id()
+                            offload_ok=tuple(settings.offload_models), stream=settings.stream,
+                            stall_seconds=float(settings.stall_seconds))
+    return run_models(plan, settings, backend, new_run_id())
+
+
+def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, backend, run_id: str) -> int:
+    """Each model's strings in turn: load (with step-down), translate, unload. Tests pass a fake backend."""
+    project_modes = (plan.project.config.extra or {}).get("placeholder_modes")
     code = EXIT_OK
     for model in sorted(set(plan.models.values())):
-        items = [i for i in plan.items if i.request.model == model]
-        sub = runner.RunPlan(plan.project, items, {}, {i.locale: model for i in items})
         try:
-            backend.prepare(model, settings.num_ctx, settings.keep_alive)
-        except LoadRefused as exc:
+            loaded = loading.prepare(backend, model, settings)
+        except loading.NoModelLoaded as exc:
             _common.err(t("engine.run.load_refused", model=model, error=str(exc)))
             code = EXIT_STOPPED
             continue
+        if loaded.stepped_down:
+            _say(t("engine.run.step_down", model=model, smaller=loaded.model))
+        items = [loading.retarget(i, loaded, settings, project_modes) for i in plan.items
+                 if i.request.model == model]
+        sub = runner.RunPlan(plan.project, items, {}, {i.locale: loaded.model for i in items})
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)
         try:
-            report = runner.execute(sub, engine, run_id=run_id, on_item=_print_item)
+            report = runner.execute(sub, engine, run_id=run_id, on_item=_print_item,
+                                    batch_size=int(settings.batch_size))
         except BackupError as exc:
             _common.err(t("engine.run.backup_error", error=str(exc)))
             return EXIT_USAGE
         finally:
-            backend.finish()
+            finish = getattr(backend, "finish", None)
+            if finish is not None:
+                finish()
         _print_report(report)
         if report.stopped or report.restored:
             code = EXIT_STOPPED

@@ -23,5 +23,6 @@
   "engine.run.item": "  {string} [{locale}]: {outcome} {detail}",
   "engine.run.done": "Run finished: {written} written, {parked} parked for review, {refused} refused by the write path, {not_sent} not sent.",
   "engine.run.stopped": "The run stopped early ({reason}); run it again to continue.",
-  "engine.run.restored": "Restored by the run-end check: {line}"
+  "engine.run.restored": "Restored by the run-end check: {line}",
+  "engine.run.step_down": "Model {model} did not load; using {smaller} from your step-down list"
 }

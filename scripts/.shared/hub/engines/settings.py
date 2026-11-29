@@ -31,6 +31,16 @@ settings set engine.<field> ...``), checked by ``check``.
 | ``port`` | 11434 | Ollama's port; the host is always 127.0.0.1 |
 | ``think_off`` | true | Qwen3.5 hybrid thinkers run with thinking off |
 | ``offload_models`` | none | models allowed partly on the CPU (D16 reviewer only) |
+| ``step_down`` | none | model -> smaller models to try, in order, when it will not load (plan 6.7) |
+| ``batch_size`` | 1 | strings per request (plan 3.6 batches); 1 is off until E1b measures it |
+| ``stream`` | true | streamed answers, so a stall is seen (plan 6.7) |
+| ``stall_seconds`` | 30 | no token for this long mid-answer parks the string (plan 6.7) |
+
+``step_down`` only ever names models the owner wrote there: the hub never
+picks a model on its own (plan 3.9 "never fall back to an engine the
+project did not allow"). ``batch_size`` stays 1 by default because batch
+answers are untested on real models; the pilot (bugs/human) says how to try
+it.
 """
 from __future__ import annotations
 
@@ -59,7 +69,13 @@ DEFAULTS: dict = {
     "port": 11434,
     "think_off": True,
     "offload_models": [],
+    "step_down": {},
+    "batch_size": 1,
+    "stream": True,
+    "stall_seconds": 30,
 }
+# More strings than this in one request would crowd num_ctx for no measured gain.
+MAX_BATCH = 20
 _PER_MODEL_KEYS = ("modes", "structured", "adapter")
 
 
@@ -147,7 +163,13 @@ def check(value: object, where: str = SECTION) -> list[str]:
             problems += _modes(item, at)
         elif key == "per_model":
             problems += _per_model(item, at)
-        elif key in ("structured", "think_off") and not isinstance(item, bool):
+        elif key == "step_down":
+            problems += _step_down(item, at)
+        elif key == "batch_size" and not (_positive(item, int) and item <= MAX_BATCH):
+            problems.append(f"{at}: a whole number from 1 to {MAX_BATCH}")
+        elif key == "stall_seconds" and not _positive(item, (int, float)):
+            problems.append(f"{at}: a positive number of seconds")
+        elif key in ("structured", "think_off", "stream") and not isinstance(item, bool):
             problems.append(f"{at}: must be true or false")
         elif key in ("temperature", "retry_temperature") and not (
                 isinstance(item, (int, float)) and not isinstance(item, bool) and 0 <= item <= 2):
@@ -159,6 +181,28 @@ def check(value: object, where: str = SECTION) -> list[str]:
         elif key == "keep_alive" and not (isinstance(item, str) and item.strip()):
             problems.append(f"{at}: a duration such as 10m")
     return problems
+
+
+def _step_down(item: object, at: str) -> list[str]:
+    """Model tag -> list of smaller model tags (no tag listed under itself)."""
+    if not isinstance(item, Mapping):
+        return [f"{at}: an object of model tag to a list of smaller model tags"]
+    problems: list[str] = []
+    for tag, smaller in item.items():
+        if not (isinstance(smaller, list) and all(isinstance(x, str) and x.strip() for x in smaller)):
+            problems.append(f"{at}.{tag}: a list of model tags")
+        elif tag in smaller:
+            problems.append(f"{at}.{tag}: lists itself")
+    return problems
+
+
+def step_down_chain(settings: EngineSettings, model: str) -> list[str]:
+    """*model*, then the smaller models the owner listed for it, without repeats."""
+    chain = [model]
+    for tag in (settings.step_down or {}).get(model) or []:
+        if tag not in chain:
+            chain.append(tag)
+    return chain
 
 
 def _adapters(item: object, at: str) -> list[str]:

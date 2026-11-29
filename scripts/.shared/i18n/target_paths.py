@@ -20,6 +20,11 @@ resolved here, from one place:
   ``SAROPA_TRANSLATE_OWNER_GO=run-it`` is set for that one run, because the
   owner's rule is that no translation, model run or pull happens without the
   owner saying "run it" for that run.
+* ``agent_variables()`` names the agent-session variables present in an
+  environment (``AGENT_ENV_NAMES``, ``AGENT_ENV_PREFIXES``, less the owner's
+  persistent ``USER_CONFIG_ENV_NAMES``). The benchmark, the daemon and the
+  hub's engine gate all refuse a model run when any is present; this is the
+  one list they share.
 * ``CACHE_DIR`` holds the MT cache, provenance and engine config.
   ``SAROPA_TRANSLATE_CACHE_DIR`` overrides it; the test isolation helper sets
   it to a temporary folder before any module is imported.
@@ -123,6 +128,31 @@ def require_owner_go(action: str) -> None:
         _fail(f"{action} starts or pulls a model / runs machine translation. "
               f"It needs the owner's explicit 'run it' for this run, recorded as "
               f"{OWNER_GO_ENV}={OWNER_GO_VALUE}.")
+
+
+# Variables that agent tools set in the shells they spawn. Exact names plus
+# the CLAUDE_CODE_ prefix (Claude Code sets a growing family of them).
+AGENT_ENV_NAMES = frozenset({
+    "CLAUDECODE", "AI_AGENT", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_AGENT_SDK_VERSION",
+    "CURSOR_AGENT", "CURSOR_TRACE_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
+    "GEMINI_CLI", "AIDER_MODEL",
+})
+AGENT_ENV_PREFIXES = ("CLAUDE_CODE_",)
+# Names under the prefix that a user sets persistently (User/Machine scope) as
+# configuration, so the owner's own terminal has them too. Counting them refused
+# the owner's real run. They say nothing either way: every other marker still
+# refuses. Fixed list on purpose - reading the persistent scopes at run time
+# would let anything that persists a marker (setx) switch the guard off.
+USER_CONFIG_ENV_NAMES = frozenset({"CLAUDE_CODE_TMPDIR"})
+
+
+def agent_variables(environ=None) -> list[str]:
+    """Names of agent-session variables present (non-empty) in *environ* (default ``os.environ``)."""
+    env = os.environ if environ is None else environ
+    # User configuration is skipped before the prefix match would catch it.
+    return sorted(name for name, value in env.items()
+                  if value and name not in USER_CONFIG_ENV_NAMES
+                  and (name in AGENT_ENV_NAMES or name.startswith(AGENT_ENV_PREFIXES)))
 
 
 def unadapted(entry_point: str, reason: str) -> NoReturn:

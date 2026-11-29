@@ -13,9 +13,8 @@ checks the go-ahead again before every request. Two kinds exist:
   surfaces).
 
 Both refuse whenever agent environment variables are present in the
-process (``bench.gates.agent_variables``, the list the daemon uses too, so
-the agent markers are defined once): an agent session never starts a model,
-whatever it set.
+process (``target_paths.agent_variables``, the one list the benchmark and
+the daemon use too): an agent session never starts a model, whatever it set.
 """
 from __future__ import annotations
 
@@ -44,11 +43,8 @@ def _target_paths():
 
 
 def agent_variables(environ: Mapping[str, str]) -> list[str]:
-    """Agent-session variables present in *environ* (the benchmark's and daemon's one list)."""
-    from bench.gates import (
-        agent_variables as _found,  # noqa: PLC0415 - sibling package, loaded on use
-    )
-    return _found(dict(environ))
+    """Agent-session variables present in *environ* (``target_paths``' one list)."""
+    return _target_paths().agent_variables(dict(environ))
 
 
 @dataclass(frozen=True)
