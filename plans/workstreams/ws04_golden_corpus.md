@@ -1,6 +1,6 @@
 # WS04: Golden corpus and incident fixtures
 
-Status: tasks 1, 2 and 4 in review (2026-11-29); tasks 3 and 5 not started. Wave 1 (records) and wave 2 (runner). Mode: CLOUD for seed and synthetic records
+Status: tasks 1-4 done (2026-11-29); task 5 (LOCAL export) not started. Wave 1 (records) and wave 2 (runner). Mode: CLOUD for seed and synthetic records
 and the runner; LOCAL for exporting the full set of real damaged values. Branch: `ws04-golden`.
 Plan phase 2. Hub plan sections: 3.12, 11.1 (invariants, one fixture per incident).
 
@@ -99,3 +99,10 @@ None. Keep values byte-exact: write files with `ensure_ascii=False` and `\n` lin
   -B scripts/test.py tooling bench hub models` gave tooling 23, bench 34, hub 56 (golden schema 17,
   golden incidents 8, hub env 8, storage 23 with 1 skipped), models 24, all OK; `python3 -B
   scripts/check.py` passed; Python 3.13.18 on Linux. Task 3 (runner) waits for WS03.
+- 2026-11-29: tasks 1, 2 and 4 merged (PR #2).
+- 2026-11-29: task 3 built: `test_golden_verdicts.py` runs `hub.validate.validate` on all 65 records
+  (65 of 65 get their stated verdict) and on the 3 invariant 12 incident candidates that state a
+  finding (3 of 3). `test_golden_schema.py` now imports `HARD_IDS` and `SOFT_IDS` from
+  `hub.validate` instead of a copy. Evidence: `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py
+  tooling bench hub models` gave tooling 23, bench 37, hub 372 (1 skipped, Windows-only), models 24,
+  all OK; `python3 -B scripts/check.py` passed; Python 3.13.18 on Linux.
