@@ -13,6 +13,7 @@ Usage:
     py -3 scripts/test.py i18n       # pipeline suite only
     py -3 scripts/test.py tooling    # spelling/hook tooling only
     py -3 scripts/test.py bench      # benchmark harness (fake engine, no sockets)
+    py -3 scripts/test.py hub        # hub library (storage profiling on temp folders)
 """
 from __future__ import annotations
 
@@ -25,7 +26,10 @@ from pathlib import Path
 SHARED = Path(__file__).resolve().parent / ".shared"
 # "bench" is the benchmark harness suite: fake engine only, sockets and
 # subprocesses blocked by its _bench_env helper, isolation imported first.
-SUITES = {"tooling": SHARED / "tests", "i18n": SHARED / "i18n" / "tests", "bench": SHARED / "bench" / "tests"}
+# "hub" covers hub library modules (storage profiling): temp folders and
+# tiny sizes only, isolation imported first.
+SUITES = {"tooling": SHARED / "tests", "i18n": SHARED / "i18n" / "tests", "bench": SHARED / "bench" / "tests",
+          "hub": SHARED / "hub" / "tests"}
 
 
 def main(argv: list[str]) -> int:
