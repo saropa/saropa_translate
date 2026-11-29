@@ -12,9 +12,11 @@ Removing a key is never automatic. The flow is:
    routes by where the project is:
 
    * this repository, or another project whose migration the owner has
-     approved: through the write path (contract C6, ``commit_value`` with
-     ``value=None``), passed in as *writer*. This module writes no file
-     itself, so the single-writer rule of WS09 holds (plan 3.9);
+     approved: each locale value through the write path (contract C6,
+     ``commit_value`` with ``value=None``; :func:`c6_writer` builds the
+     writer). This module writes no file itself, so the single-writer rule
+     of WS09 holds (plan 3.9). C6 never writes the English source, so the
+     English keys are listed in ``source_edits`` for a manual edit;
    * any other project: a :class:`ChangeSet` is returned for a D35 bug
      report, and nothing is written, whatever writer is passed.
 
@@ -33,6 +35,9 @@ from hub import adapters
 from hub.adapters import base
 from hub.keyscan.model import KeyScanError, KeyScanResult
 from hub.keyscan.scan import load_catalog
+from hub.memory.provenance import Provenance
+from hub.validate import VALIDATOR_VERSION
+from hub.write import ProjectRef, RefusedWrite, commit_value
 
 # Where the project is, which decides how a removal is carried out.
 TARGET_THIS_REPO = "this_repository"
@@ -51,8 +56,9 @@ REASON_NOT_CONFIRMED = "not_confirmed"
 REASON_NO_WRITER = "no_writer"
 REASON_STALE = "stale_preview"
 
-# C6 adapter: (resource ref, key, locale, None) -> anything; raises on refusal.
-Writer = Callable[[base.ResourceRef, str, str, None], object]
+# C6 adapter: (locale file ref, catalog key, locale) -> anything; raises
+# hub.write.RefusedWrite when the write path refuses that value.
+Writer = Callable[[base.ResourceRef, str, str], object]
 
 
 class RemovalRefused(KeyScanError):
@@ -72,7 +78,8 @@ class FileChange:
     ref: base.ResourceRef
     before: bytes
     after: bytes
-    file_keys: tuple[str, ...]   # keys as written in this file (bundle keys for ts_registry)
+    keys: tuple[str, ...]        # catalog keys this file holds (what C6 takes)
+    file_keys: tuple[str, ...]   # the same keys as written in this file (bundle keys for ts_registry)
 
     def diff(self) -> str:
         """Unified diff of the file, relative path in the header."""
@@ -125,11 +132,49 @@ class ChangeSet:
 
 
 @dataclass(frozen=True)
+class RefusedValue:
+    """One locale value the write path refused to remove, with its reason."""
+
+    path: str
+    key: str
+    locale: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class AppliedRemoval:
-    """Result of a removal carried out through the write path."""
+    """Result of a removal carried out through the write path.
+
+    ``source_edits``: English source files that still hold the keys. C6
+    writes translations only ("the English file is the source of truth"),
+    so the English keys are removed by hand or by a later source-edit path.
+    """
 
     preview: RemovalPreview
     writes: int
+    refused: tuple[RefusedValue, ...] = ()
+    source_edits: tuple[str, ...] = ()
+
+
+def owner_provenance() -> Provenance:
+    """Provenance of an owner action (the removal was the owner's confirmed choice)."""
+    return Provenance(tier="manual", engine=None, model=None, model_digest=None, prompt_version=None,
+                      validator_version=VALIDATOR_VERSION, actor="owner")
+
+
+def c6_writer(project: ProjectRef, run_id: str, reason: str) -> Writer:
+    """A writer that removes one locale value through ``commit_value`` (C6).
+
+    The caller opens and ends the run (``hub.write.end_run(run_id)``), so
+    the run-end re-verify covers every value of the removal.
+    """
+    provenance = owner_provenance()
+
+    def write(ref: base.ResourceRef, key: str, locale: str) -> object:
+        """Remove *key* from the *locale* file *ref*; RefusedWrite propagates."""
+        return commit_value(project, ref, key, locale, None, provenance, run_id=run_id, reason=reason)
+
+    return write
 
 
 def _check_keys(keys: tuple[str, ...], resource: str, catalog_keys: set[str], scan: KeyScanResult) -> None:
@@ -167,7 +212,9 @@ def preview_removal(root: Path, cfg: Mapping, keys: Iterable[str], scan: KeyScan
             file_keys.setdefault(entry.key, base.file_key(entry))
     preview = RemovalPreview(root, catalog.resource, keys)
     for ref in refs:
-        names = tuple(dict.fromkeys(k if ref.is_source else file_keys.get(k, k) for k in keys))
+        # Locale files may hold a key under another name; the English file uses the key itself.
+        name_of = {k: (k if ref.is_source else file_keys.get(k, k)) for k in keys}
+        names = tuple(dict.fromkeys(name_of.values()))
         try:
             before = base.read_bytes(root, ref)
         except base.MissingResourceError:
@@ -187,8 +234,9 @@ def preview_removal(root: Path, cfg: Mapping, keys: Iterable[str], scan: KeyScan
         # Files that do not hold any of the keys are unchanged and not listed.
         if after != before:
             # Only keys this file holds go to the writer: C6 removes one key at a time.
-            present = tuple(n for n in names if adapter.render(before, {n: None}) != before)
-            preview.changes.append(FileChange(ref, before, after, present))
+            present = tuple(k for k in keys if adapter.render(before, {name_of[k]: None}) != before)
+            preview.changes.append(FileChange(ref, before, after, present,
+                                              tuple(name_of[k] for k in present)))
     return preview
 
 
@@ -221,8 +269,18 @@ def apply_removal(preview: RemovalPreview, *, project: str, target: str, confirm
         if current != change.before:
             raise RemovalRefused(REASON_STALE, change.ref.path, preview.keys)
     writes = 0
+    refused: list[RefusedValue] = []
+    # English sources are never written by C6; they are left for a manual edit.
+    sources = [c.ref.path for c in preview.changes if c.ref.is_source] + list(preview.manual_edits)
     for change in preview.changes:
-        for name in change.file_keys:
-            writer(change.ref, name, change.ref.locale, None)
+        if change.ref.is_source:
+            continue
+        for key in change.keys:
+            try:
+                writer(change.ref, key, change.ref.locale)
+            except RefusedWrite as exc:
+                # One refused value (blocked, protected) must not stop the others; it is reported.
+                refused.append(RefusedValue(change.ref.path, key, change.ref.locale, str(exc)))
+                continue
             writes += 1
-    return AppliedRemoval(preview, writes)
+    return AppliedRemoval(preview, writes, tuple(refused), tuple(dict.fromkeys(sources)))

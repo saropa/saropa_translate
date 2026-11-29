@@ -64,7 +64,7 @@ printed and the exit code is 2. The menu sets no environment variable and opens 
 | `doctor` | Config check of a project (WS06 rules); exits 1 on any finding | none (read only) |
 | `settings` | Hub settings: `show`, `set`, `history` (C15) | `set` writes hub settings files only |
 | `report` | Report from an audit file: `--format` html, md, csv or json into `--out` (WS08) | none; writes into `--out` only |
-| `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | none; `remove` writes nothing until the C6 write path exists |
+| `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | `remove` writes translated values through the C6 write path, approved projects only |
 
 The command list, its order and the help text come from the `COMMANDS` table in `translate.py`;
 change both together. The hub rows (`status` to `settings`, the former `scripts/saropa_translate.py`) run `.shared/hub/cli/` through `hub.cli.main`; their global options `--settings-dir DIR` and `--ui-locale TAG` may follow the command name.
