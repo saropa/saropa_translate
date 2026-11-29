@@ -4,8 +4,13 @@ The only judge of "damaged" in the hub. The write path (WS09), audit
 (WS07), the golden corpus runner (WS04) and benchmark re-scoring (WS15)
 call this package; none of them keeps its own placeholder or residue rule.
 
-This first part (WS03 task 1) holds the contract types only, so other
-workstreams can code against them. ``validate`` lands with the checks.
+``validate(english, value, ctx)`` runs every check and returns the
+findings; ``is_hard_clean`` says whether the value may be written. One
+module per check family: ``format`` (empty, braces, known-bad, length,
+labels), ``parity`` (span multiset per level), ``icu`` with
+``cldr_plurals``, ``residue``, ``leaks``, ``brands`` (do-not-translate
+count), ``script`` (script share, leftover English) and ``loops``.
+``levels`` maps findings onto the C12 quality levels as data.
 
 Rulings that bind every check here: validators never repair (plan 3.9: no
 append, no strip); allowed differences come from config
@@ -14,6 +19,17 @@ thresholds are for the benchmark, not for validators.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
+
+from hub.spans import Parsed, SpanParseError, parse
+
+from . import format as _format
+from . import icu as _icu
+from . import leaks as _leaks
+from . import loops as _loops
+from . import parity as _parity
+from . import residue as _residue
+from . import script as _script
 from .findings import (
     CHECKS,
     HARD,
@@ -28,6 +44,81 @@ from .findings import (
 )
 
 __all__ = [
-    "CHECKS", "HARD", "HARD_IDS", "SOFT", "SOFT_IDS", "VALIDATOR_VERSION", "Finding",
-    "ValidateContext", "finding", "is_hard_clean",
+    "CHECKS",
+    "HARD",
+    "HARD_IDS",
+    "SOFT",
+    "SOFT_IDS",
+    "VALIDATOR_VERSION",
+    "Finding",
+    "ValidateContext",
+    "finding",
+    "is_hard_clean",
+    "validate",
 ]
+
+
+def _parse(text: str, ctx: ValidateContext) -> Parsed:
+    """Parse with the context's profile and project terms (raises SpanParseError)."""
+    return parse(text, ctx.profile, ctx.dnt_terms)
+
+
+def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
+    """Every finding for *value* as a translation of *english* under *ctx*.
+
+    Pure: no I/O, no repair, no state. Hard findings come first in a fixed
+    order, then soft ones, so stored verdicts compare between runs.
+    Raises ValueError only for an unknown profile name (a caller bug).
+    """
+    # Nothing else means anything on an empty value.
+    if _format.is_empty(english, value):
+        return _format.empty(english, value)
+    hard: list[Finding] = []
+    hard += _format.known_bad(value, ctx)
+    hard += _format.braces(english, value)
+    en_parsed: Parsed | None = None
+    tr_parsed: Parsed | None = None
+    try:
+        en_parsed = _parse(english, ctx)
+    except SpanParseError as exc:
+        # A source that does not parse cannot be compared; the value cannot
+        # be shown to be safe, so this is hard (plan 3.7 item 1: never guess).
+        hard.append(finding("icu.parse", f"English source does not parse: {exc}"))
+    if en_parsed is not None:
+        try:
+            tr_parsed = _parse(value, ctx)
+        except SpanParseError as exc:
+            # A translated keyword is the precise cause when there is one.
+            keyword = _icu.translated_keywords(en_parsed, value)
+            hard += keyword or [finding("icu.parse", f"value does not parse: {exc}")]
+    if en_parsed is not None and tr_parsed is not None:
+        # ICU frames exist only in ICU profiles; elsewhere braces are tokens.
+        icu_compare = _icu.compare_blocks if "icu" in _profile_kinds(ctx.profile) else None
+        hard += _parity.compare_level(en_parsed.items, tr_parsed.items, ctx, (), icu_compare)
+    hard += _residue.check(english, value)
+    hard += _leaks.check(english, value)
+    soft: list[Finding] = []
+    soft += _format.length_ratio(english, value)
+    en_text = _script.run_text(en_parsed) if en_parsed is not None else english
+    tr_text = _script.run_text(tr_parsed) if tr_parsed is not None else value
+    soft += _script.wrong_script(tr_text, ctx.locale)
+    soft += _script.english_leftover(en_text, tr_text, ctx.locale)
+    soft += _loops.check(english, value)
+    soft += _format.label_infinitive(english, value, ctx.locale)
+    return _order(hard) + soft
+
+
+def _profile_kinds(profile: str) -> frozenset[str]:
+    """Span kinds of a profile; imported here so an unknown name fails like parse does."""
+    from hub.spans.profiles import (
+        get_profile,  # noqa: PLC0415 - small helper, avoids a public re-export
+    )
+    return get_profile(profile).kinds
+
+
+_HARD_ORDER = {cid: i for i, cid in enumerate(HARD_IDS)}
+
+
+def _order(findings: Sequence[Finding]) -> list[Finding]:
+    """Hard findings sorted by the registry order of their ids; stable within one id."""
+    return sorted(findings, key=lambda f: _HARD_ORDER[f.check_id])
