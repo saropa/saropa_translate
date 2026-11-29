@@ -5,6 +5,7 @@ Usage:
     py -3 scripts/translate.py daemon serve [--port N] [--no-browser]   # run it; opens the dashboard
     py -3 scripts/translate.py daemon open                              # a new dashboard link
     py -3 scripts/translate.py daemon status                            # the status file as JSON
+    py -3 scripts/translate.py daemon signals                           # each Windows signal, once (read only)
 
 ``serve`` runs until Ctrl+C. It serves the dashboard on 127.0.0.1 only
 (D27), keeps the job queue and writes ``status.json``. It runs no model and
@@ -27,7 +28,8 @@ from pathlib import Path
 _SHARED = Path(__file__).resolve().parents[1]
 if str(_SHARED) not in sys.path:
     sys.path.insert(0, str(_SHARED))
-from daemon import api, service  # noqa: E402
+from daemon import api, locks, service, signals_windows  # noqa: E402
+from daemon import clock as daemon_clock  # noqa: E402
 from hub.l10n import t  # noqa: E402
 from hub.settings import paths  # noqa: E402
 
@@ -44,6 +46,7 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--no-browser", action="store_true", help=t("daemon.cli.opt.no_browser"))
     sub.add_parser("open", help=t("daemon.cli.open.help"))
     sub.add_parser("status", help=t("daemon.cli.status.help"))
+    sub.add_parser("signals", help=t("daemon.cli.signals.help"))
     return parser
 
 
@@ -55,8 +58,18 @@ def _stop_on_term(signum, frame) -> None:
 def _serve(root: Path, args) -> int:
     """Run the daemon until Ctrl+C."""
     signal.signal(signal.SIGTERM, _stop_on_term)
-    svc = service.Service(root, port=args.port)
-    url = svc.start()
+    clock = daemon_clock.SystemClock()
+    keep_awake = signals_windows.Win32KeepAwake() if sys.platform == "win32" else None
+    svc = service.Service(root, port=args.port, clock=clock, signals=signals_windows.default_signals(clock),
+                          keep_awake=keep_awake)
+    try:
+        url = svc.start()
+    except locks.AlreadyRunning as exc:
+        # Task 5: one daemon per user; say which process holds the lock when known.
+        pid = (exc.holder or {}).get("pid")
+        print(t("daemon.cli.already_running", pid=pid) if pid else t("daemon.cli.already_running_unknown"),
+              file=sys.stderr)
+        return FAILED
     print(t("daemon.cli.serving", port=svc.port))
     print(t("daemon.cli.link", url=url))
     # The browser gets the one-time link; the token itself is never on screen.
@@ -103,6 +116,19 @@ def _status(root: Path) -> int:
     return OK
 
 
+def _signals() -> int:
+    """Task 4 check: read every signal once and print it (read only; changes nothing)."""
+    reader = signals_windows.default_signals(daemon_clock.SystemClock())
+    if reader is None:
+        print(t("daemon.cli.no_signals"), file=sys.stderr)
+        return FAILED
+    snap = reader.read()
+    # l10n-ignore: machine output (JSON) for the owner's check
+    print(json.dumps({k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in vars(snap).items()},
+                     indent=2, default=list))
+    return OK
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run one daemon action."""
     args = _parser().parse_args(argv)
@@ -111,6 +137,8 @@ def main(argv: list[str] | None = None) -> int:
         return _serve(root, args)
     if args.action == "open":
         return _open(root)
+    if args.action == "signals":
+        return _signals()
     return _status(root)
 
 

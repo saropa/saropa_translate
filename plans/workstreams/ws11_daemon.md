@@ -1,6 +1,6 @@
 # WS11: Background daemon and job control
 
-Status: tasks 1, 2, 3, 6, 8 and 10 built (2026-11-29, cloud); tasks 4, 5 and 7 CLOUD left; task 9 LOCAL. Wave 4. Mode: CLOUD for queue, debounce, admission and scheduling logic with fake
+Status: tasks 1 to 8 and 10 built (2026-11-29, cloud); tasks 4 and 5 LOCAL-VERIFY (`bugs/human/WS11_DAEMON_ON_WINDOWS.md`); task 9 LOCAL. Wave 4. Mode: CLOUD for queue, debounce, admission and scheduling logic with fake
 signals; the Windows signal, lock and process code is written in the cloud but verified LOCAL only.
 Branch: `ws11-daemon`. Plan phase 7. Hub plan sections: 6.1-6.9, 9.1-9.5, 10.3 (live dashboard), D1,
 D24, D25, D27.
@@ -141,4 +141,17 @@ calls themselves; the owner can override any of them, and none blocks work.
   a `keys.set` request from the page answered 200 without the key, and a context without the cookie
   got 403. Windows checks: `bugs/human/WS11_DAEMON_ON_WINDOWS.md`. The WS08 Jobs page has no job
   control buttons yet; the `jobs.*` actions are served for WS13 and a later WS08 change.
-
+- 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 4, 5 and 7 built. `daemon/signals_windows.py`
+  (ctypes readers for idle time, QUNS, power, NVML with the WS18 fallback, PDH GPU memory per
+  process and CPU, the Toolhelp process list; busy builds by image and parent chain, never command
+  line; the daemon's own CPU and GPU use excluded; a failed reader is unknown, never a guess;
+  keep-awake with `ES_SYSTEM_REQUIRED` only, so the display may sleep), `daemon/locks.py` (instance
+  mutex plus the PID and start-time lock file, an `flock` stand-in off Windows, the GPU mutex with
+  abandoned takeover, a kill-on-close Job Object), `daemon/settings.py` (every task 7 default; the
+  C15 `daemon` section and its validator; read again every poll and at every batch boundary),
+  `daemon/alerts.py` (start, finish, failure, progress every 10 percent, at most 3 progress toasts an
+  hour), `daemon/logs.py` (JSON lines under `logs\`, redacted, pruned after 30 days) and the
+  service loop wired to all of them, plus `translate.py daemon signals`. New reasons `engine`,
+  `signals` and `gpu_lock`: a queued job waits with `engine` until WS10 provides the run parts, so
+  no model is started yet. Evidence: `scripts/build.py full` exit 0. Windows checks: parts B and C
+  of `bugs/human/WS11_DAEMON_ON_WINDOWS.md`.

@@ -93,8 +93,15 @@ ShouldYield = Callable[[], "str | None"]
 
 def run_job(queue: q.JobQueue, job_id: str, items: Iterable[Item], translate: Translate, commit: Commit,
             should_yield: ShouldYield, *, batch_size: int = BATCH_SIZE,
-            batch_seconds: float = BATCH_SECONDS) -> RunResult:
-    """Run *job_id* over *items* until it ends, yields or hits a limit; see the module doc."""
+            batch_seconds: float = BATCH_SECONDS, limits_source: Callable[[], Mapping] | None = None,
+            on_string: Callable[[q.JobEntry], None] | None = None) -> RunResult:
+    """Run *job_id* over *items* until it ends, yields or hits a limit; see the module doc.
+
+    *limits_source*, when given, is read at the start and after every batch
+    (task 7: a changed setting takes effect on the next batch); otherwise the
+    job's own limits apply. *on_string* is called after each finished string
+    (progress alerts).
+    """
     entry = queue.get(job_id)
     job = entry.job
     clock = queue.clock
@@ -104,7 +111,7 @@ def run_job(queue: q.JobQueue, job_id: str, items: Iterable[Item], translate: Tr
     if entry.total != len(items):
         queue.record(jn.JOB_TOTAL, job_id=job_id, total=len(items))
     _flush(queue, entry, commit)
-    limits = job["limits"]
+    limits = dict(limits_source()) if limits_source else job["limits"]
     batch: list[tuple[str, str]] = []
     batch_start = clock.now()
 
@@ -158,11 +165,16 @@ def run_job(queue: q.JobQueue, job_id: str, items: Iterable[Item], translate: Tr
                               source_hash=item.source_hash, context_hash=item.context_hash,
                               outcome=q.PARKED, reason=f"max_attempts:{outcome.finding}")
                 break
+        if on_string is not None:
+            on_string(entry)
         # Batch boundary: size or age (plan 6.6).
         if len(batch) >= batch_size or (clock.now() - batch_start).total_seconds() >= batch_seconds:
             _flush(queue, entry, commit)
             batch = []
             batch_start = clock.now()
+            # Settings changed since the last batch apply from here on.
+            if limits_source:
+                limits = dict(limits_source())
     return end(st.DONE, None)
 
 

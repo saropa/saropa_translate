@@ -208,6 +208,13 @@ def _flag(value: object, where: str) -> list[str]:
     return []
 
 
+def _daemon(value: object, where: str) -> list[str]:
+    """The daemon's own settings (WS11 task 7); validated by ``daemon.settings.check``."""
+    # Imported here: hub.settings must not load the daemon package unless this section is checked.
+    from daemon import settings as daemon_settings  # noqa: PLC0415
+    return daemon_settings.check(value, where)
+
+
 # Shared sections: name -> (default, validator). The one place they are listed.
 SHARED: dict[str, tuple[object, Validator]] = {
     "languages": (["fr"], _locale_list),
@@ -217,6 +224,8 @@ SHARED: dict[str, tuple[object, Validator]] = {
     "schedule": ({}, _schedule),
     "limits": ({}, _limits),
     "storage": ({}, _storage),
+    # WS11 task 7: daily cap, keep-awake, auto-pause thresholds, job alerts, logs.
+    "daemon": ({}, _daemon),
 }
 # Top-level fields of the shared settings file outside ``shared``.
 TOP: dict[str, tuple[object, Validator]] = {"ui_locale": (None, _ui_locale)}

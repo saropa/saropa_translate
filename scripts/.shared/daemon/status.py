@@ -45,6 +45,8 @@ DAEMON_STATES = (IDLE, WAITING, TRANSLATING, PAUSED, ERROR)
 REASONS = (
     "owner_record",       # no valid owner record (D1): never runs
     "engine",             # no translation engine is available (C7, WS10)
+    "signals",            # this PC's signals cannot be read (not Windows, or every reader failed)
+    "gpu_lock",           # another Saropa tool holds the GPU lock (Local\\saropa-gpu-llm)
     "fullscreen",         # fullscreen app, game or presentation
     "user_input",         # user not idle long enough, or input while running
     "vram",               # not enough free VRAM for the model

@@ -1,30 +1,42 @@
-"""The running daemon: queue, status file, live server and the poll loop (WS11 tasks 8 and up).
+"""The running daemon: lock, queue, signals, admission, runs, alerts, logs and the live server (WS11).
 
 ``Service`` ties the pieces together for ``translate.py daemon serve``:
 
+* the instance lock (task 5): a second daemon is refused;
 * the job queue from ``<hub>/daemon/journal.jsonl`` (plan 6.6);
-* the live server on loopback with a fresh session token (task 8), and the
-  session file ``<hub>/daemon/session.json`` (port and token) that the CLI
-  and the extension read; it is written readable by the current user only;
-* ``status.json`` (plan 6.8) rewritten every poll;
-* the poll loop: every ``POLL_SECONDS`` it rebuilds the status. Jobs wait
-  with the reason ``engine`` until WS10 provides the C7 engine; nothing
-  here runs a model.
+* the live server on loopback with a fresh session token (task 8) and the
+  session file ``<hub>/daemon/session.json`` (port and token), readable by
+  the current user only;
+* ``status.json`` (plan 6.8), rewritten every poll;
+* the poll loop (``tick``, every ``POLL_SECONDS``): reload the settings
+  (task 7), read the signals (task 4), and when the first runnable job is
+  admitted (task 3), run it (task 2) under the GPU lock and keep-awake
+  (task 6), with alerts and log records (task 7); when an overnight window
+  closes, write the morning summary.
 
-Every path is under the per-machine hub folder (``hub.settings.paths.hub_root``),
-so a test passes a temp folder and nothing touches the real one.
+What a run needs from WS10 (the C7 engine) and WS09 (the catalog write) is
+passed in as ``RunParts``. Until WS10 lands there are none, so a queued job
+waits with the reason ``engine`` and no model is ever started here.
 """
 from __future__ import annotations
 
 import json
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
+from . import admission as adm
+from . import alerts as al
 from . import clock as _clock
+from . import locks, logs, schema, worker
 from . import queue as q
+from . import scheduler as sch
 from . import server as srv
+from . import settings as cfg
+from . import signals as sg
 from . import status as st
 
 POLL_SECONDS = 2.0   # plan 6.5: signals are polled every 2 s while running
@@ -32,10 +44,12 @@ FOLDER = "daemon"
 JOURNAL = "journal.jsonl"
 SESSION = "session.json"
 STATUS = "status.json"
+# The morning summary goes under the hub repository's git-ignored reports folder (plan 9.4).
+NIGHTLY = Path(__file__).resolve().parents[3] / "reports" / "nightly"
 
 
 def daemon_folder(hub_root: Path) -> Path:
-    """``<hub>/daemon``: journal, session file and status file."""
+    """``<hub>/daemon``: journal, session, status and lock files."""
     return Path(hub_root) / FOLDER
 
 
@@ -62,24 +76,57 @@ def read_session(hub_root: Path) -> dict | None:
     return data if isinstance(data, dict) and data.get("schema") == "daemon-session.v1" else None
 
 
-class Service:
-    """One daemon process's state; ``start`` serves, ``tick`` is one poll, ``stop`` ends it."""
+@dataclass(frozen=True)
+class RunParts:
+    """What a run needs from other workstreams.
 
-    def __init__(self, hub_root: Path, *, clock: _clock.Clock | None = None,
-                 make_backend: Callable | None = None, port: int = srv.DEFAULT_PORT):
-        """Open the queue; the server starts in ``start``."""
+    Fields:
+        translate: the C7 engine call (WS10), as ``worker.Translate``.
+        commit: the catalog write (WS09 ``commit_value``), as ``worker.Commit``.
+        items: the strings a job translates now (``levels_jobs.items_for`` over fresh rows).
+        model_vram_bytes: the model's VRAM need, when measured (plan 5.4).
+    """
+
+    translate: worker.Translate
+    commit: worker.Commit
+    items: Callable[[Mapping], list]
+    model_vram_bytes: int | None = None
+
+
+class Service:
+    """One daemon process; ``start`` serves, ``tick`` is one poll, ``stop`` ends it."""
+
+    def __init__(self, hub_root: Path, *, clock: _clock.Clock | None = None, make_backend: Callable | None = None,
+                 port: int = srv.DEFAULT_PORT, signals: sg.Signals | None = None, parts: RunParts | None = None,
+                 settings_loader: Callable[[], cfg.DaemonSettings] | None = None, keep_awake=None,
+                 gpu_lock: locks.GpuLock | None = None, nightly: Path = NIGHTLY):
+        """Open the queue; the lock and the server are taken in ``start``."""
         self.hub_root = Path(hub_root)
         self.clock = clock or _clock.SystemClock()
         self.folder = daemon_folder(self.hub_root)
         self.queue = q.JobQueue.open(self.folder / JOURNAL, self.clock)
         self.session = srv.Session(self.clock)
         self.port = port
+        self.signals = signals
+        self.parts = parts
+        self.load_settings = settings_loader or (lambda: cfg.load(self.hub_root))
+        self.settings = self.load_settings()
+        self.history = sg.SignalHistory()
+        self.backoff = adm.YieldBackoff()
+        self.alerter = al.Alerter(self.settings.alerts)
+        self.log = logs.DaemonLog(self.hub_root, self.clock, self.settings.logs)
+        self.awake = sch.KeepAwakeGuard(keep_awake or sch.FakeKeepAwake())
+        self.gpu = gpu_lock or locks.GpuLock()
+        self.nightly = Path(nightly)
         self.daemon_state = st.daemon_block(st.IDLE)
         self.alerts: list[dict] = []
+        self.instance: locks.InstanceLock | None = None
         self._make_backend = make_backend
         self.server: srv.LiveServer | None = None
         self._thread: threading.Thread | None = None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._window: tuple[datetime, datetime] | None = None
+        self._pruned_on = None
 
     # ---- status --------------------------------------------------------
 
@@ -94,17 +141,138 @@ class Service:
         write_private(path, json.dumps(self.status(), ensure_ascii=False, indent=2) + "\n")
         return path
 
+    def _alert(self, record: dict | None) -> None:
+        """Keep an alert for the page and log it."""
+        if record is None:
+            return
+        self.alerts.append(record)
+        self.log.log("warning" if record["severity"] != "info" else "info", "alert",
+                     code=record["code"], params=record["params"], toast=record["toast"])
+
+    def _set(self, state: str, reason: str | None = None, **params) -> dict:
+        """Set the daemon block with the reason's text from the catalog."""
+        from hub.l10n import t  # noqa: PLC0415
+        block = st.daemon_block(state, reason=reason, reason_params=params)
+        # The page shows this text as is; the code stays for the extension.
+        block["reason_text"] = t(f"daemon.reason.{reason}") if reason else None
+        self.daemon_state = block
+        return block
+
+    # ---- the poll ------------------------------------------------------
+
+    def _reload(self) -> None:
+        """Task 7: settings are read again every poll, so a change applies on the next batch."""
+        self.settings = self.load_settings()
+        self.alerter.settings = self.settings.alerts
+        self.log.settings = self.settings.logs
+
+    def _read(self) -> sg.Snapshot | None:
+        """One snapshot into the history, or None without signals."""
+        if self.signals is None:
+            return None
+        snap = self.signals.read()
+        self.history.add(snap)
+        return snap
+
+    def _context(self, entry: q.JobEntry, running: bool) -> adm.Context:
+        """Admission context for one job now."""
+        now = self.clock.now()
+        open_, cap_left = self.settings.schedule.job_window_open(entry.job, now, self.queue)
+        return adm.Context(owner_ok=not schema.check_owner(entry.job["owner"]), running=running,
+                           run_now=entry.run_now, model_loaded=running,
+                           model_vram_bytes=self.parts.model_vram_bytes if self.parts else None,
+                           gpu_seconds_today=self.queue.gpu_seconds_on(now), in_window=open_,
+                           night_cap_left=cap_left, backoff_until=self.backoff.active_until(now),
+                           expired=schema.is_expired(entry.job, now))
+
     def tick(self) -> dict:
-        """One poll: set the daemon state, then write the status file."""
+        """One poll; returns the daemon block."""
         with self._lock:
-            queued = self.queue.next_job()
-            # No C7 engine exists until WS10: a queued job waits and says why.
-            if queued is not None:
-                self.daemon_state = st.daemon_block(st.WAITING, reason="engine")
+            self._reload()
+            self._housekeeping()
+            snap = self._read()
+            entry = self.queue.next_job()
+            if entry is None:
+                self.awake.update(False)
+                block = self._set(st.IDLE)
+            elif self.parts is None:
+                block = self._set(st.WAITING, "engine")
+            elif snap is None:
+                block = self._set(st.WAITING, "signals")
             else:
-                self.daemon_state = st.daemon_block(st.IDLE)
+                decision = adm.decide(snap, self.history, self._context(entry, False), self.settings.thresholds)
+                if not decision.admitted:
+                    block = self._set(st.WAITING, decision.reason, **decision.params.get(decision.reason, {}))
+                else:
+                    block = self._run(entry)
         self.write_status()
-        return self.daemon_state
+        return block
+
+    def _run(self, entry: q.JobEntry) -> dict:
+        """Run one admitted job to its end, a yield or a limit."""
+        if not self.gpu.acquire(0):
+            return self._set(st.WAITING, "gpu_lock")
+        job = entry.job
+        items = self.parts.items(job)
+        if self.settings.keep_awake == "while_running":
+            self.awake.update(True)
+        self._set(st.TRANSLATING)
+        self._alert(self.alerter.started(job, self.clock.now()))
+        self.log.log("info", "job_start", job_id=entry.job_id, project=job["scope"]["project"], strings=len(items))
+        if self.gpu.last == "abandoned":
+            self.log.log("warning", "gpu_lock_abandoned", job_id=entry.job_id)
+
+        def should_yield() -> str | None:
+            snap = self._read()
+            if snap is None:
+                return "signals"
+            decision = adm.decide(snap, self.history, self._context(entry, True), self.settings.thresholds)
+            return decision.reason
+
+        def on_string(e: q.JobEntry) -> None:
+            done = e.count(q.OK) + e.count(q.PARKED) + e.count(q.REFUSED)
+            self._alert(self.alerter.progress(job, done, e.total, self.clock.now()))
+
+        def limits() -> Mapping:
+            # Re-read at every batch boundary (task 7).
+            self._reload()
+            return cfg.effective_limits(job, self.settings)
+
+        try:
+            result = worker.run_job(self.queue, entry.job_id, items, self.parts.translate, self.parts.commit,
+                                    should_yield, limits_source=limits, on_string=on_string)
+        except Exception as exc:  # noqa: BLE001 - a failed run is reported, never a dead daemon (plan 6.7)
+            if entry.state == st.RUNNING:
+                self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__)
+            self.log.log("error", "job_error", job_id=entry.job_id, error=type(exc).__name__)
+            result = worker.RunResult(entry.state, type(exc).__name__)
+        finally:
+            self.gpu.release()
+            self.awake.update(False)
+        self.log.log("info", "job_end", job_id=entry.job_id, state=result.state, reason=result.reason)
+        if result.state == st.QUEUED and result.reason not in (None, "transient"):
+            # A yield: back off after repeated yields (plan 6.5).
+            self.backoff.record_yield(self.clock.now())
+        self._alert(self.alerter.ended(job, result.state, result.reason, entry.count(q.OK),
+                                       max(entry.total, len(entry.finished)), self.clock.now()))
+        return self._set(st.WAITING, result.reason) if result.state == st.QUEUED and result.reason \
+            in st.REASONS else self._set(st.IDLE)
+
+    def _housekeeping(self) -> None:
+        """Daily log pruning and the morning summary when an overnight window closes."""
+        now = self.clock.now()
+        if self._pruned_on != now.date():
+            self.log.prune()
+            self._pruned_on = now.date()
+        current = self.settings.schedule.window.current(now)
+        # The window that was open at the last poll has closed: summarize it once.
+        if self._window is not None and current != self._window:
+            start, stop = self._window
+            summary = sch.morning_summary(self.queue, start, stop, "stop_by")
+            if summary["rows"]:
+                sch.write_summary(self.nightly, summary)
+                self.log.log("info", "nightly_summary", date=summary["date"])
+        self._window = current
 
     # ---- server --------------------------------------------------------
 
@@ -116,7 +284,9 @@ class Service:
         return HubBackend(self.hub_root, self.queue, self.status, clock=self.clock)
 
     def start(self) -> str:
-        """Serve on loopback in a thread, write the session file; returns a one-time browser link."""
+        """Take the instance lock, serve on loopback, write the session file; returns a browser link."""
+        self.instance = locks.InstanceLock(self.folder)
+        self.instance.acquire()
         backend = self._backend()
         self.server = srv.LiveServer(lambda port: srv.App(backend, self.session, port), self.port)
         self.port = self.server.server_address[1]
@@ -124,6 +294,7 @@ class Service:
                       json.dumps(srv.session_file_data(self.port, self.session, self.clock.now())) + "\n")
         self._thread = threading.Thread(target=self.server.serve_forever, name="daemon-http", daemon=True)
         self._thread.start()
+        self.log.log("info", "daemon_start", port=self.port)
         return self.open_url()
 
     def open_url(self) -> str:
@@ -131,7 +302,7 @@ class Service:
         return f"http://{srv.LOOPBACK}:{self.port}/open?code={self.session.new_code()}"
 
     def stop(self) -> None:
-        """Stop serving and remove the session file (the token dies with the process)."""
+        """Stop serving, remove the session file and release the lock."""
         if self.server is not None:
             self.server.shutdown()
             self.server.server_close()
@@ -139,3 +310,7 @@ class Service:
             (self.folder / SESSION).unlink()
         except FileNotFoundError:
             pass
+        self.awake.update(False)
+        if self.instance is not None:
+            self.instance.release()
+        self.log.log("info", "daemon_stop")

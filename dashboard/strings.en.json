@@ -232,6 +232,7 @@
   "setting.allow_cloud_engines": "Allow cloud engines",
   "setting.do_not_translate": "Do-not-translate terms",
   "setting.glossary": "Glossary",
+  "setting.daemon": "Background translation",
   "setting.languages": "Target languages",
   "setting.limits": "Job limits",
   "setting.locales": "Languages",

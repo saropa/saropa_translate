@@ -72,7 +72,7 @@ class ViewTests(_Hub):
         self.assertEqual(view["schema"], "settings.v1")
         self.assertIsNone(view["ui_locale"])
         self.assertEqual(set(view["shared"]), {"languages", "model_selection", "glossary", "do_not_translate",
-                                               "schedule", "limits", "storage"})
+                                               "schedule", "limits", "storage", "daemon"})
         self.assertEqual(view["shared"]["languages"], ["fr"])
         self.assertEqual(view["keys"], [])
         self.assertEqual(set(view["source"]), {"shared", "projects", "keys"})
