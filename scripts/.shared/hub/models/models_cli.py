@@ -463,7 +463,7 @@ def cmd_quality(args: argparse.Namespace) -> int:
     model = model_registry.find_model(view, args.model)
     # Unknown id: nothing to report on.
     if model is None:
-        print(f"unknown model id {args.model!r}; see translate.py models table", file=sys.stderr)
+        print(t("models.unknown_model", model=repr(args.model)), file=sys.stderr)
         return 2
     store = _quality_store(args)
     # Machine output: the C11 API results as they are.
@@ -494,7 +494,7 @@ def build_parser() -> argparse.ArgumentParser:
     shared.add_argument("--settings-dir", help="settings root (default: SAROPA_TRANSLATE_SETTINGS_DIR, "
                                                "else %%LOCALAPPDATA%%\\saropa-translate)")
     shared.add_argument("--registry", help="registry JSON (default: model_registry.json next to this module)")
-    shared.add_argument("--quality", help="quality store JSON (default: model_quality.json next to this module)")
+    shared.add_argument("--quality", help=t("models.help.quality"))
     policy = argparse.ArgumentParser(add_help=False)
     policy.add_argument("--use", choices=model_rank.USES, default="commercial",
                         help="intended use the licenses are judged against (default: commercial)")
@@ -508,7 +508,7 @@ def build_parser() -> argparse.ArgumentParser:
     table = sub.add_parser("table", parents=[shared, policy], help="ranked license table")
     table.add_argument("--json", action="store_true", help="print JSON instead of a table")
     table.add_argument("--wide", action="store_true", help="do not truncate cells")
-    table.add_argument("--keys-file", help="key store file for the key column (default: the C13 key store)")
+    table.add_argument("--keys-file", help=t("models.help.keys_file"))
     table.set_defaults(func=cmd_table)
 
     learn = sub.add_parser("learn", parents=[shared], help="learn licenses from local files")
@@ -526,28 +526,28 @@ def build_parser() -> argparse.ArgumentParser:
     choose = sub.add_parser("choose", parents=[shared, policy], help="store the model and version choice")
     choose.add_argument("model", help="model id from the table")
     choose.add_argument("--version", help="tag or quantization (required when the model has several)")
-    choose.add_argument("--locale", help="route only this language to the model (default: the global choice)")
+    choose.add_argument("--locale", help=t("models.help.choose_locale"))
     choose.set_defaults(func=cmd_choose)
 
     selection = sub.add_parser("selection", parents=[shared], help="print the stored choice")
-    selection.add_argument("--locale", help="print the model this language uses")
+    selection.add_argument("--locale", help=t("models.help.selection_locale"))
     selection.set_defaults(func=cmd_selection)
 
-    clear = sub.add_parser("clear-locale", parents=[shared], help="send a language back to the global model")
-    clear.add_argument("locale", help="locale code, for example de")
+    clear = sub.add_parser("clear-locale", parents=[shared], help=t("models.help.clear_locale"))
+    clear.add_argument("locale", help=t("models.help.locale"))
     clear.set_defaults(func=cmd_clear_locale)
 
     qimport = sub.add_parser("quality-import", parents=[shared],
-                             help="validate and store a quality.v1.json file (C11)")
-    qimport.add_argument("path", help="quality.v1.json written by the benchmark report")
-    qimport.add_argument("--dry-run", action="store_true", help="validate and count only; write nothing")
+                             help=t("models.help.quality_import"))
+    qimport.add_argument("path", help=t("models.help.quality_path"))
+    qimport.add_argument("--dry-run", action="store_true", help=t("models.help.dry_run"))
     qimport.set_defaults(func=cmd_quality_import)
 
-    quality = sub.add_parser("quality", parents=[shared], help="expected quality of one model")
-    quality.add_argument("model", help="model id from the table")
-    quality.add_argument("--version", help="only records for this tag (and untagged ones)")
-    quality.add_argument("--locale", help="only records for this locale (* for all-locales records)")
-    quality.add_argument("--json", action="store_true", help="print the C11 API results as JSON")
+    quality = sub.add_parser("quality", parents=[shared], help=t("models.help.quality_cmd"))
+    quality.add_argument("model", help=t("models.help.quality_model"))
+    quality.add_argument("--version", help=t("models.help.quality_version"))
+    quality.add_argument("--locale", help=t("models.help.quality_locale"))
+    quality.add_argument("--json", action="store_true", help=t("models.help.quality_json"))
     quality.set_defaults(func=cmd_quality)
     return parser
 

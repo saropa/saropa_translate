@@ -89,8 +89,9 @@ Every other model and locale shows "not tested".
   `model_tag` because the exact build is not recorded, and its count (71) is flagged approximate.
 - Q1's speed column (mean seconds per string) is not imported: C11 has `median_s_per_string` only.
 - New catalog area `scripts/.shared/hub/l10n/locales/en/models.json` (owned by WS17) for the strings
-  this workstream added; the WS21 ownership list should name it. The older `models` CLI strings are
-  still plain `print` text and will show up in WS21 task 4's check.
+  this workstream added, registered as resource `hub_models` in `.saropa-translate/config.yaml` (one
+  entry, as WS21's `test_l10n_config` requires); the WS21 ownership list should name it. The older
+  `models` CLI strings stay plain `print` text, recorded in WS21's `hardcoded_baseline.json`.
 - `hub/tests/test_write_source_scan.py`: one line added to `NON_CATALOG_WRITERS` for
   `models/model_quality.py`, as that test's docstring asks for a new writer.
 - Task 7: the per-language choice is stored and exposed (`selection_for_locale`); the configuration
@@ -102,6 +103,7 @@ Every other model and locale shows "not tested".
 
 - 2026-11-29: Tasks 1, 2, 3, 7, 8 and 10 done (cloud). Evidence, Python 3.13.18 on Linux:
   `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py test tooling bench hub models`: tooling 48,
-  bench 37, hub 843, models 67 (was 24), 0 failures; `python3 -B scripts/build.py check` passed; `i18n`
+  bench 37, hub 843, models 67 (was 24), 0 failures; after merging main: tooling 52, bench 37, hub 901,
+  models 67, 0 failures; `python3 -B scripts/build.py check` passed; `i18n`
   278 ran, OK (5 skipped). Unverified: Windows behavior of the key column against the real DPAPI store
   (LOCAL-VERIFY; tests use `FakeProtector`). Tasks 4, 5, 6 and 9 remain LOCAL.
