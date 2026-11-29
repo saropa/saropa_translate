@@ -28,12 +28,12 @@
   "keyscan.remove.preview_title": "Removing {count} keys from {resource} would change these files:",
   "keyscan.remove.no_changes": "No catalog file holds these keys.",
   "keyscan.remove.missing_file": "Configured file not found, nothing to remove: {path}",
-  "keyscan.remove.manual": "Remove these keys from the English source by hand: {path}",
+  "keyscan.remove.manual": "The write path does not change English sources; remove these keys by hand from: {path}",
   "keyscan.remove.confirm": "Type yes to remove these keys: ",
   "keyscan.remove.canceled": "Not confirmed. Nothing was changed.",
   "keyscan.remove.not_interactive": "Refused: removal needs a typed confirmation at an interactive terminal. Use --preview to see the change.",
   "keyscan.remove.changeset": "This project's migration is not approved, so nothing was written. Change set for its bug report:",
-  "keyscan.remove.done": "Removed {count} values through the write path.",
+  "keyscan.remove.done": "Removed {count} translated values through the write path.",
   "keyscan.remove.refused.not_unused": "Refused: these keys are not reported unused by the scan: {keys}",
   "keyscan.remove.refused.not_in_catalog": "Refused: these keys are not in the catalog: {keys}",
   "keyscan.remove.refused.no_keys": "Refused: name at least one key.",
@@ -42,5 +42,11 @@
   "keyscan.remove.refused.stale_preview": "Refused: a catalog file changed after the preview. Run the preview again.",
   "keyscan.changeset.title": "Remove unused keys from {resource} in {project}",
   "keyscan.changeset.intro": "The key scan found these keys in the catalog and in no source file. Remove them from every locale file:",
-  "keyscan.changeset.manual": "The English source is code; remove the keys there by hand:"
+  "keyscan.changeset.manual": "The English source is code; remove the keys there by hand:",
+  "keyscan.opt.reason": "Reason recorded in the quality history (default: removed as unused by the key scan)",
+  "keyscan.opt.backup_root": "Folder for the run backup (default under LOCALAPPDATA)",
+  "keyscan.remove.default_reason": "removed as unused by the key scan",
+  "keyscan.remove.value_refused": "Not removed: {key} in {path}: {reason}",
+  "keyscan.remove.verify_failed": "Run-end check restored a value: {line}",
+  "keyscan.remove.backup_error": "No backup could be made, so nothing was written: {error}"
 }

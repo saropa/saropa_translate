@@ -1,0 +1,156 @@
+/*
+ * DOM helpers shared by every page (WS08 task 3).
+ *
+ * Values from audits and catalogs are untrusted text (a damaged translation
+ * can hold markup), so nodes are built with createElement and textContent
+ * only; no helper here parses HTML.
+ */
+(function (root) {
+  "use strict";
+
+  const t = root.SaropaI18n.t;
+
+  /**
+   * Build one element. attrs: plain attributes, plus "class", "text" (textContent),
+   * "on" ({event: handler}) and "dataset". children: nodes, strings or nested arrays.
+   */
+  function el(tag, attrs, children) {
+    const node = root.document.createElement(tag);
+    const options = attrs || {};
+    Object.keys(options).forEach(function (name) {
+      const value = options[name];
+      // Absent values are left out, so callers can pass optional attributes inline.
+      if (value === null || value === undefined || value === false) {
+        return;
+      }
+      if (name === "class") {
+        node.className = value;
+      } else if (name === "text") {
+        node.textContent = String(value);
+      } else if (name === "on") {
+        Object.keys(value).forEach(function (event) { node.addEventListener(event, value[event]); });
+      } else if (name === "dataset") {
+        Object.keys(value).forEach(function (key) { node.dataset[key] = value[key]; });
+      } else {
+        node.setAttribute(name, value === true ? "" : String(value));
+      }
+    });
+    append(node, children);
+    return node;
+  }
+
+  /** Append children (nodes, text, nested arrays; null skipped) to node. */
+  function append(node, children) {
+    // A single child may be passed without an array.
+    const list = Array.isArray(children) ? children : (children === undefined ? [] : [children]);
+    list.forEach(function (child) {
+      if (child === null || child === undefined || child === false) {
+        return;
+      }
+      if (Array.isArray(child)) {
+        append(node, child);
+      } else if (typeof child === "object") {
+        node.appendChild(child);
+      } else {
+        node.appendChild(root.document.createTextNode(String(child)));
+      }
+    });
+    return node;
+  }
+
+  /** A floored share (text from Python, never computed here) as display text. */
+  function pct(share) {
+    // No share means no keys: never show 0% or 100% for an empty set (plan 4.4).
+    if (share === null || share === undefined) {
+      return t("fmt.no_keys");
+    }
+    return t("fmt.pct", { value: share });
+  }
+
+  /** A byte count as gigabytes with one decimal (download sizes, free space). */
+  function bytes(value) {
+    if (typeof value !== "number") {
+      return t("fmt.unknown");
+    }
+    const tenths = Math.floor((value * 10) / (1024 * 1024 * 1024));
+    return t("fmt.gb", { value: (tenths / 10).toFixed(1) });
+  }
+
+  /** Any JSON value as compact text for a table cell; only an absent value reads "not set". */
+  function valueText(value) {
+    // Text is shown as is; empty values get the catalog's "not set" text.
+    if (value === null || value === undefined) {
+      return t("fmt.unset");
+    }
+    return typeof value === "string" ? value : JSON.stringify(value);
+  }
+
+  /**
+   * A table inside its own scrolling container (plan 10.4: tables scroll, the page does not).
+   * columns: [{key, label, numeric}], rows: [{key: cell}] where a cell is text or a node;
+   * caption names the scroll region for screen readers.
+   */
+  function table(columns, rows, caption) {
+    const head = el("tr", null, columns.map(function (c) {
+      return el("th", { scope: "col", class: c.numeric ? "num" : null, text: c.label });
+    }));
+    const body = rows.map(function (row) {
+      return el("tr", { class: row._class || null }, columns.map(function (c) {
+        const cell = row[c.key];
+        const isNode = cell !== null && typeof cell === "object";
+        return el("td", { class: c.numeric ? "num" : null }, isNode ? cell : valueText(cell));
+      }));
+    });
+    return el("div", { class: "table-scroll", tabindex: "0", role: "region", "aria-label": caption || null }, [
+      el("table", null, [el("thead", null, head),
+        el("tbody", null, body)])
+    ]);
+  }
+
+  /** A short colored label; kind picks the token (ok, warn, bad, info, muted). */
+  function badge(kind, text) {
+    return el("span", { class: "badge badge-" + kind, text: text });
+  }
+
+  /** A state message box (empty, error, not found, information); role=status so it is announced. */
+  function message(kind, text, detail) {
+    return el("div", { class: "message message-" + kind, role: kind === "error" ? "alert" : "status" }, [
+      el("p", { text: text }), detail ? el("p", { class: "detail", text: detail }) : null
+    ]);
+  }
+
+  /** A titled page section. */
+  function section(title, children) {
+    return el("section", { class: "card" }, [el("h2", { text: title }), children]);
+  }
+
+  /** A link to another page of the dashboard (hash routes, so a static file works offline). */
+  function link(route, text) {
+    return el("a", { href: "#/" + route.map(encodeURIComponent).join("/"), text: text });
+  }
+
+  /** A select box; options: [{value, label}]; onChange gets the new value. */
+  function select(label, options, value, onChange) {
+    const box = el("select", { on: { change: function (event) { onChange(event.target.value); } } },
+      options.map(function (o) {
+        return el("option", { value: o.value, selected: o.value === value, text: o.label });
+      }));
+    return el("label", { class: "field" }, [el("span", { text: label }), box]);
+  }
+
+  /** A button; kind "primary" or "danger" picks the style. */
+  function button(text, onClick, kind) {
+    return el("button", { type: "button", class: "btn" + (kind ? " btn-" + kind : ""), text: text,
+      on: { click: onClick } });
+  }
+
+  /** An outcome line shown after every click (UI rule: every click gives a visible outcome). */
+  function outcome(kind, text) {
+    return el("p", { class: "outcome outcome-" + kind, role: "status", text: text });
+  }
+
+  root.SaropaUi = {
+    el: el, append: append, pct: pct, bytes: bytes, valueText: valueText, table: table, badge: badge,
+    message: message, section: section, link: link, select: select, button: button, outcome: outcome
+  };
+})(typeof window !== "undefined" ? window : globalThis);

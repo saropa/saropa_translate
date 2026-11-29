@@ -1,0 +1,6 @@
+project,resource,key,locale,check_id,severity,english,value,detail
+app_one,lib/l10n/app_fr.arb,greeting,fr,length.ratio,soft,Hello {name},Bonjour,length ratio 0.58 below 0.6
+app_one,lib/l10n/app_fr.arb,greeting,fr,parity.count,hard,Hello {name},Bonjour,"'{name}' (brace): English 1, value 0"
+app_one,lib/l10n/app_fr.arb,save,fr,length.ratio,soft,Save,Enregistrer les modifications,length ratio 5.80 above 3.0
+web_two,web/i18n/de.json,nav.home,de,residue.qmark,hard,Home | Start,"Start ⁇ </script><b>x</b>
+zwei","'⁇': English 0, value 1"

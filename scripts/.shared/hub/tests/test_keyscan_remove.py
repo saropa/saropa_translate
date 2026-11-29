@@ -33,9 +33,11 @@ from hub.keyscan import (  # noqa: E402
     RemovalRefused,
     apply_removal,
     preview_removal,
-    remove,  # noqa: E402
+    c6_writer,
+    remove,
     scan_project,
 )
+from hub.write import ProjectRef, RefusedWrite, end_run  # noqa: E402
 
 FIXTURES = _hub_env.fixture_dir("keyscan")
 
@@ -47,9 +49,9 @@ class FakeWriter:
         """No calls yet."""
         self.calls = []
 
-    def __call__(self, ref, key, locale, value):
+    def __call__(self, ref, key, locale):
         """Record one removal."""
-        self.calls.append((ref.path, key, locale, value))
+        self.calls.append((ref.path, key, locale))
 
 
 def t(key: str, **params) -> str:
@@ -148,14 +150,26 @@ class ApplyTests(unittest.TestCase):
         self.assertNotIn(str(self.p.root), json.dumps(out.as_dict()))
 
     def test_this_repo_and_approved_write_through_writer(self):
-        """Each present key of each file goes to the C6 writer with value None."""
+        """Each locale value goes to the C6 writer; the English source is listed for a manual edit."""
         for target in (TARGET_THIS_REPO, TARGET_APPROVED):
             writer = FakeWriter()
             out = apply_removal(self.preview, project="hub", target=target, confirmed_by="click", writer=writer)
             self.assertIsInstance(out, AppliedRemoval)
-            self.assertEqual(writer.calls, [("lib/l10n/app_en.arb", "unusedKey", "en", None),
-                                            ("lib/l10n/app_de.arb", "unusedKey", "de", None)])
-            self.assertEqual(out.writes, 2)
+            self.assertEqual(writer.calls, [("lib/l10n/app_de.arb", "unusedKey", "de")])
+            self.assertEqual(out.writes, 1)
+            self.assertEqual(out.source_edits, ("lib/l10n/app_en.arb",))
+
+    def test_refused_value_reported_and_others_continue(self):
+        """A value C6 refuses is reported with its reason; the removal goes on."""
+        def refusing(ref, key, locale):
+            """Refuse every value, like a blocked string."""
+            raise RefusedWrite(f"{key} [{locale}] is blocked", reasons=["blocked"])
+
+        out = apply_removal(self.preview, project="hub", target=TARGET_APPROVED, confirmed_by="cli", writer=refusing)
+        self.assertEqual(out.writes, 0)
+        self.assertEqual([(r.path, r.key, r.locale) for r in out.refused],
+                         [("lib/l10n/app_de.arb", "unusedKey", "de")])
+        self.assertIn("blocked", out.refused[0].reason)
 
     def test_no_writer_refuses(self):
         """Without the C6 write path nothing is written in this repository."""
@@ -186,6 +200,29 @@ class ApplyTests(unittest.TestCase):
             apply_removal(self.preview, project="x", target="approved", confirmed_by="cli", writer=FakeWriter())
 
 
+class CommitValueTests(unittest.TestCase):
+    """The real C6 writer on a temp copy: the value leaves the locale file, with a backup."""
+
+    def test_removal_through_commit_value(self):
+        """unusedKey leaves app_de.arb; the English file stays byte-identical; the run is backed up."""
+        p = Project("arb")
+        self.addCleanup(p.close)
+        backups = Path(p.tmp.name) / "backups"
+        en_before = (p.root / "lib/l10n/app_en.arb").read_bytes()
+        preview = preview_removal(p.root, p.cfg, ["unusedKey"], p.scan())
+        project = ProjectRef.load(p.root, "demo_arb", backups)
+        run_id = "keyscan-test-run"
+        out = apply_removal(preview, project="demo_arb", target=TARGET_APPROVED, confirmed_by="cli",
+                            writer=c6_writer(project, run_id, "removed as unused by the key scan"))
+        report = end_run(run_id)
+        self.assertTrue(report.ok)
+        self.assertEqual((out.writes, out.refused), (1, ()))
+        self.assertEqual((p.root / "lib/l10n/app_de.arb").read_bytes(), preview.changes[1].after)
+        self.assertEqual((p.root / "lib/l10n/app_en.arb").read_bytes(), en_before)
+        # WS09 invariant 4: the run backed the file up before writing it.
+        self.assertTrue(any(backups.rglob("app_de.arb")))
+
+
 class RegistryRemovalTests(unittest.TestCase):
     """TS registries: the bundle is keyed by English, the English source is code."""
 
@@ -195,8 +232,8 @@ class RegistryRemovalTests(unittest.TestCase):
         self.addCleanup(p.close)
         preview = preview_removal(p.root, p.cfg, ["panel.unused"], p.scan())
         self.assertEqual(preview.manual_edits, ["extension/src/l10n/strings-panel.ts"])
-        self.assertEqual([(c.ref.path, c.file_keys) for c in preview.changes],
-                         [("l10n/bundle.l10n.de.json", ("Unused text",))])
+        self.assertEqual([(c.ref.path, c.keys, c.file_keys) for c in preview.changes],
+                         [("l10n/bundle.l10n.de.json", ("panel.unused",), ("Unused text",))])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,91 @@
+{
+  "schema": "jobs.v1",
+  "generated_at": "2026-12-01T10:05:00Z",
+  "jobs": [
+    {
+      "job_id": "j1",
+      "project": "app_one",
+      "locales": [
+        "fr"
+      ],
+      "state": "running",
+      "done": 1213,
+      "failed": 2,
+      "total": 2427,
+      "started_at": "2026-12-01T09:00:00Z",
+      "updated_at": "2026-12-01T10:05:00Z",
+      "eta": {
+        "low_s": 1800,
+        "high_s": 3600
+      }
+    },
+    {
+      "job_id": "j2",
+      "project": "web_two",
+      "locales": [
+        "de"
+      ],
+      "state": "queued",
+      "done": 0,
+      "failed": 0,
+      "total": 3,
+      "started_at": null,
+      "updated_at": "2026-12-01T10:05:00Z",
+      "eta": null
+    },
+    {
+      "job_id": "j3",
+      "project": "app_one",
+      "locales": [
+        "ja"
+      ],
+      "state": "done",
+      "done": 2427,
+      "failed": 0,
+      "total": 2427,
+      "started_at": "2026-11-30T23:30:00Z",
+      "updated_at": "2026-12-01T01:10:00Z",
+      "eta": null
+    },
+    {
+      "job_id": "j4",
+      "project": "app_one",
+      "locales": [
+        "de"
+      ],
+      "state": "failed",
+      "done": 10,
+      "failed": 3,
+      "total": 2427,
+      "started_at": "2026-11-30T23:30:00Z",
+      "updated_at": "2026-11-30T23:40:00Z",
+      "eta": null
+    },
+    {
+      "job_id": "j5",
+      "project": "app_one",
+      "locales": [
+        "de"
+      ],
+      "state": "paused",
+      "done": 5,
+      "failed": 0,
+      "total": 20,
+      "started_at": "2026-11-30T23:30:00Z",
+      "updated_at": "2026-11-30T23:41:00Z",
+      "eta": null
+    }
+  ],
+  "alerts": [
+    {
+      "time": "2026-11-30T23:40:00Z",
+      "severity": "error",
+      "text": "Job j4 stopped after 3 validation failures."
+    },
+    {
+      "time": "2026-12-01T10:00:00Z",
+      "severity": "info",
+      "text": "Job j1 reached 50 percent."
+    }
+  ]
+}

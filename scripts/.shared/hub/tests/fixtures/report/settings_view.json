@@ -1,0 +1,77 @@
+{
+  "schema": "settings.v1",
+  "ui_locale": null,
+  "shared": {
+    "languages": [
+      "fr",
+      "de"
+    ],
+    "model_selection": {
+      "model": "model-measured",
+      "version": "fixture/measured:q4"
+    },
+    "glossary": [],
+    "do_not_translate": [
+      "Saropa"
+    ],
+    "schedule": {},
+    "limits": {},
+    "storage": {}
+  },
+  "projects": [
+    {
+      "name": "app_one",
+      "editable": true,
+      "editable_reason": null,
+      "settings": {
+        "locales": [
+          "de",
+          "fr",
+          "ja"
+        ],
+        "glossary": [],
+        "do_not_translate": [],
+        "parity_exceptions": [],
+        "allow_cloud_engines": false
+      },
+      "config_findings": []
+    },
+    {
+      "name": "web_two",
+      "editable": false,
+      "editable_reason": "migration not approved",
+      "settings": {
+        "locales": [
+          "de",
+          "pt-BR"
+        ],
+        "glossary": [],
+        "do_not_translate": [],
+        "parity_exceptions": [],
+        "allow_cloud_engines": false
+      },
+      "config_findings": [
+        {
+          "rule_id": "config.invalid",
+          "severity": "high",
+          "detail": "fixture problem"
+        }
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "engine_id": "cloud-a",
+      "status": "present"
+    },
+    {
+      "engine_id": "cloud-b",
+      "status": "absent"
+    }
+  ],
+  "source": {
+    "shared": "hub settings folder",
+    "projects": "per project",
+    "keys": "key store"
+  }
+}

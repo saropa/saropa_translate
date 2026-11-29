@@ -19,8 +19,9 @@ key command, so this one is ``keyscan`` (recorded as a WS23 open item).
 ``setup fix``). Where a confirmed removal goes:
 
 * this repository, or a registered project with ``migration_approved``:
-  the C6 write path. WS09 has not merged it, so the removal is refused for
-  now and nothing is written;
+  each locale value is removed through the C6 write path (``commit_value``,
+  with a run backup and the run-end re-verify). C6 never writes the English
+  source, so the English files are listed for a manual edit;
 * any other project: the change set for its bug report is printed and
   nothing is written.
 """
@@ -30,7 +31,9 @@ import csv
 import io
 import json
 import sys
+import uuid
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 
 from hub import project_config
@@ -43,17 +46,19 @@ from hub.keyscan import (
     TARGET_THIS_REPO,
     UNDETERMINED,
     UNUSED,
-    ChangeSet,
     KeyScanError,
     KeyScanResult,
     RemovalRefused,
     apply_removal,
+    c6_writer,
     preview_removal,
     resource_cfgs,
     scan_config,
 )
 from hub.l10n import t
 from hub.settings import registry
+from hub.write import ProjectRef, end_run
+from hub.write.backup import BackupError
 
 from . import _common
 
@@ -89,6 +94,9 @@ def configure(parser) -> None:
     r.add_argument("keys", nargs="+", help=_help("keyscan.opt.keys"))
     r.add_argument("--resource", required=True, help=_help("keyscan.opt.resource"))
     r.add_argument("--preview", action="store_true", help=_help("keyscan.opt.preview"))
+    r.add_argument("--reason", default=None, help=_help("keyscan.opt.reason"))
+    r.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
+                   help=_help("keyscan.opt.backup_root"))
 
 
 # ----- output -------------------------------------------------------------
@@ -197,17 +205,50 @@ def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
     if not _confirmed():
         print(t("keyscan.remove.canceled"))
         return _common.FAILED
-    # No C6 writer exists yet (WS09); None makes a write-path removal refuse.
-    outcome = apply_removal(preview, project=target.name, target=target_of(target, hub_root),
-                            confirmed_by="cli", writer=None)
-    # Not approved: the change set is the whole outcome.
-    if isinstance(outcome, ChangeSet):
+    where = target_of(target, hub_root)
+    # Not approved: the change set is the whole outcome; nothing is written.
+    if where == TARGET_OTHER:
+        outcome = apply_removal(preview, project=target.name, target=where, confirmed_by="cli")
         print(t("keyscan.remove.changeset"))
         print()
         sys.stdout.write(outcome.as_markdown(t))
         return _common.OK
+    return _write(args, target, preview, where)
+
+
+def new_run_id() -> str:
+    """A run id for one removal: time plus a short random part (a safe folder name)."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"keyscan-{stamp}-{uuid.uuid4().hex[:8]}"
+
+
+def _write(args, target: _common.Target, preview, where: str) -> int:
+    """Remove the locale values through C6 in one run, then re-verify the run."""
+    project = ProjectRef.load(target.root, target.name, args.backup_root)
+    run_id = new_run_id()
+    reason = args.reason or t("keyscan.remove.default_reason")
+    try:
+        outcome = apply_removal(preview, project=target.name, target=where, confirmed_by="cli",
+                                writer=c6_writer(project, run_id, reason))
+    except BackupError as exc:
+        # No backup, no write (WS09 invariant 4).
+        end_run(run_id)
+        _common.err(t("keyscan.remove.backup_error", error=str(exc)))
+        return _common.FAILED
+    except BaseException:
+        # Close the run on any other failure so its writes are still re-verified.
+        end_run(run_id)
+        raise
+    report = end_run(run_id)
     print(t("keyscan.remove.done", count=outcome.writes))
-    return _common.OK
+    for item in outcome.refused:
+        print(t("keyscan.remove.value_refused", key=item.key, path=item.path, reason=item.reason))
+    for line in report.restored:
+        print(t("keyscan.remove.verify_failed", line=line))
+    for path in outcome.source_edits:
+        print(t("keyscan.remove.manual", path=path))
+    # Any refused or restored value means the removal is not complete.
+    return _common.OK if not outcome.refused and report.ok else _common.FAILED
 
 
 def run(args) -> int:
@@ -231,6 +272,10 @@ def run(args) -> int:
         return _remove(args, target, config, hub_root)
     except RemovalRefused as exc:
         _common.err(t(f"keyscan.remove.refused.{exc.reason}", keys=", ".join(exc.keys)))
+        return _common.FAILED
+    except project_config.ConfigError as exc:
+        # ProjectRef.load re-reads the config for the write path.
+        _common.err(t("keyscan.config.invalid", reason="; ".join(exc.problems)))
         return _common.FAILED
     except KeyScanError as exc:
         _common.err(t("keyscan.error", reason=str(exc)))

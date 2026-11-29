@@ -1,0 +1,69 @@
+{
+  "schema": "project-config.v1",
+  "name": "saropa_translate",
+  "locales": [
+    "fr"
+  ],
+  "resources": [
+    {
+      "name": "hub_audit",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/audit.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/audit.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_cli",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/cli.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/cli.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_keys",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/keys.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/keys.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_keyscan",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/keyscan.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/keyscan.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_report",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/report.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/report.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_setup",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/setup.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/setup.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_write",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/write.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/write.json",
+      "profile": "generic"
+    },
+    {
+      "name": "dashboard",
+      "adapter": "web_json",
+      "source": "dashboard/strings.en.json",
+      "pattern": "dashboard/strings.{file_tag}.json"
+    }
+  ],
+  "dnt_terms": [
+    "Saropa",
+    "Saropa Translate",
+    "Ollama"
+  ]
+}

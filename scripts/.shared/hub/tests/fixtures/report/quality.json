@@ -1,0 +1,113 @@
+{
+  "models": [
+    {
+      "id": "model-measured",
+      "name": "Model Measured",
+      "engine": "ollama",
+      "versions": [
+        {
+          "tag": "fixture/measured:q4",
+          "quant": "Q4_K_M"
+        }
+      ]
+    },
+    {
+      "id": "model-vendor",
+      "name": "Model Vendor",
+      "engine": "ollama",
+      "versions": [
+        {
+          "tag": "fixture/vendor:q4",
+          "quant": "Q4_K_M"
+        }
+      ]
+    },
+    {
+      "id": "model-untested",
+      "name": "Model Untested",
+      "engine": "ollama",
+      "versions": [
+        {
+          "tag": "fixture/untested:q4",
+          "quant": "Q4_K_M"
+        }
+      ]
+    }
+  ],
+  "records": {
+    "model-measured": [
+      {
+        "schema": "quality.v1",
+        "test_id": "fixture-test-1",
+        "test_date": "2026-11-29",
+        "domain": "synthetic UI strings",
+        "model_id": "model-measured",
+        "locale": "*",
+        "metric": "good_rate",
+        "numerator": 119,
+        "denominator": 160,
+        "value": 0.74375,
+        "judge": "fixture judge",
+        "source": "measured"
+      },
+      {
+        "schema": "quality.v1",
+        "test_id": "fixture-test-1",
+        "test_date": "2026-11-29",
+        "domain": "synthetic UI strings",
+        "model_id": "model-measured",
+        "locale": "de",
+        "metric": "good_rate",
+        "numerator": 39,
+        "denominator": 40,
+        "value": 0.975,
+        "judge": "fixture judge",
+        "source": "measured"
+      },
+      {
+        "schema": "quality.v1",
+        "test_id": "fixture-test-1",
+        "test_date": "2026-11-29",
+        "domain": "synthetic UI strings",
+        "model_id": "model-measured",
+        "locale": "de",
+        "metric": "icu_break_count",
+        "numerator": 2,
+        "denominator": 40,
+        "value": 0.05,
+        "judge": "fixture judge",
+        "source": "measured"
+      },
+      {
+        "schema": "quality.v1",
+        "test_id": "fixture-test-1",
+        "test_date": "2026-11-29",
+        "domain": "synthetic UI strings",
+        "model_id": "model-measured",
+        "locale": "ja",
+        "metric": "good_rate",
+        "numerator": 31,
+        "value": 0.31,
+        "judge": "fixture judge",
+        "source": "measured"
+      }
+    ],
+    "model-vendor": [
+      {
+        "schema": "quality.v1",
+        "test_id": "fixture-test-1",
+        "test_date": "2026-11-29",
+        "domain": "synthetic UI strings",
+        "model_id": "model-vendor",
+        "locale": "*",
+        "metric": "good_rate",
+        "numerator": 873,
+        "denominator": 1000,
+        "value": 0.873,
+        "judge": "vendor model card",
+        "source": "vendor"
+      }
+    ],
+    "model-untested": []
+  }
+}
