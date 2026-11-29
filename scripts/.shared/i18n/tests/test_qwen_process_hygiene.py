@@ -107,32 +107,57 @@ class TestWindowsKillShape(unittest.TestCase):
 class TestPosixKillShape(unittest.TestCase):
     """POSIX's equivalent of /T is signalling the process GROUP."""
 
+    def setUp(self) -> None:
+        # Every OS call _terminate_tree can reach is mocked for the WHOLE class,
+        # not per test: the PIDs here are arbitrary numbers that may belong to a
+        # live process, and on Windows an unmocked os.kill terminates it. A test
+        # that took an unexpected branch must hit a mock, never the OS. killpg
+        # does not exist on Windows, hence create=True.
+        self.killpg = self._patch(qe.os, "killpg", create=True)
+        self.kill = self._patch(qe.os, "kill")
+        # Backstop for the win32 taskkill branch, in case the platform patch
+        # below is ever dropped or the branch condition changes.
+        self.run_cmd = self._patch(qe.subprocess, "run")
+
+    def _patch(self, target, name: str, **kwargs):
+        """Start one patch, undo it at cleanup, and return its mock."""
+        patcher = mock.patch.object(target, name, **kwargs)
+        mocked = patcher.start()
+        self.addCleanup(patcher.stop)
+        return mocked
+
     def test_group_signalled_term_then_kill(self) -> None:
-        # Never dies, so both escalation steps are exercised. os.killpg and
-        # SIGKILL are POSIX-only names, so they are created for the duration
-        # of the test — this suite also runs on Windows.
+        # Never dies, so both escalation steps are exercised. SIGKILL is a
+        # POSIX-only name, so it is created for the duration of the test —
+        # this suite also runs on Windows. is_daemon=True is required: only our
+        # own daemon (a group leader) is signalled through killpg; without it
+        # the code takes the bare os.kill path and the assertion is wrong.
         with mock.patch.object(qe.sys, "platform", "linux"), \
                 mock.patch.object(qe.signal, "SIGKILL", _FAKE_SIGKILL, create=True), \
-                mock.patch.object(qe.os, "killpg", create=True) as killpg, \
                 mock.patch.object(qe, "_wait_pid_gone", return_value=False), \
                 mock.patch.object(qe, "_pid_alive", return_value=False):
-            qe._terminate_tree(777)
+            qe._terminate_tree(777, is_daemon=True)
         self.assertEqual(
-            [c.args for c in killpg.call_args_list],
+            [c.args for c in self.killpg.call_args_list],
             [(777, signal.SIGTERM), (777, _FAKE_SIGKILL)],
         )
+        # The group path must not also signal the bare PID.
+        self.kill.assert_not_called()
+        self.run_cmd.assert_not_called()
 
     def test_falls_back_to_bare_pid_when_not_a_group_leader(self) -> None:
         # A PID that leads no group still has to be reachable; the fallback must
-        # target the same PID rather than silently doing nothing.
+        # target the same PID rather than silently doing nothing. is_daemon is
+        # left False on purpose: that is how callers say "not a group leader".
+        self.killpg.side_effect = ProcessLookupError
         with mock.patch.object(qe.sys, "platform", "linux"), \
                 mock.patch.object(qe.signal, "SIGKILL", _FAKE_SIGKILL, create=True), \
-                mock.patch.object(qe.os, "killpg", create=True,
-                                  side_effect=ProcessLookupError), \
-                mock.patch.object(qe.os, "kill", create=True) as kill, \
                 mock.patch.object(qe, "_wait_pid_gone", return_value=True):
             qe._terminate_tree(888)
-        self.assertEqual(kill.call_args.args, (888, signal.SIGTERM))
+        self.assertEqual(self.kill.call_args.args, (888, signal.SIGTERM))
+        # Signalling a non-leader's PID as a group could hit a stranger's group.
+        self.killpg.assert_not_called()
+        self.run_cmd.assert_not_called()
 
 
 class TestOrphanDetection(unittest.TestCase):
@@ -322,7 +347,13 @@ class TestPortConflictReusesForeignDaemon(unittest.TestCase):
         proc = mock.Mock()
         proc.pid = 31337
         proc.poll.return_value = 1 if our_proc_exited else None
+        # _ensure_ready asks for the model note and tag, and both resolve through
+        # _get_qwen_model, which launches nvidia-smi on first use. Stubbing the
+        # selector (not just _model_selection_note) covers every one of them.
+        fake_model = ("test:model", "test_model_local", "?", "stubbed for test")
         with mock.patch.object(qe.shutil, "which", return_value="ollama"), \
+                mock.patch.object(qe, "_get_qwen_model",
+                                  return_value=fake_model), \
                 mock.patch.object(qe, "preflight_orphan_check",
                                   return_value=(True, "clean")), \
                 mock.patch.object(
