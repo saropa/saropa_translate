@@ -1,0 +1,85 @@
+{
+ "_comment": "English column of the hub plan 3.12 seed table (made-up strings with the same placeholder shapes), with the profile of the catalog format each row came from. Used by test_spans_roundtrip.py.",
+ "rows": [
+  {
+   "english": "Could not read log file. Evidence at: {0}",
+   "profile": "vscode_l10n"
+  },
+  {
+   "english": "{0}w ago",
+   "profile": "vscode_l10n"
+  },
+  {
+   "english": " in {0}s",
+   "profile": "vscode_l10n"
+  },
+  {
+   "english": "Last changed by {0} on {1} · {2} {3}",
+   "profile": "vscode_l10n"
+  },
+  {
+   "english": "Session signals — new error patterns: {0}, recurring: {1}",
+   "profile": "vscode_l10n"
+  },
+  {
+   "english": "A",
+   "profile": "web_json"
+  },
+  {
+   "english": "(truncated)",
+   "profile": "web_json"
+  },
+  {
+   "english": "Info ({0})",
+   "profile": "web_json"
+  },
+  {
+   "english": "{0} rows affected",
+   "profile": "web_json"
+  },
+  {
+   "english": "{names} +{count}",
+   "profile": "arb"
+  },
+  {
+   "english": "{days, plural, =1{This draft is 1 day old.} other{This draft is {days} days old.}}",
+   "profile": "arb"
+  },
+  {
+   "english": "Are you sure you want to delete the file at `{filePath}`?",
+   "profile": "arb"
+  },
+  {
+   "english": "Hi {name}, hope your week is going well!",
+   "profile": "arb"
+  },
+  {
+   "english": "What's new in {appName} {releaseName}",
+   "profile": "arb"
+  },
+  {
+   "english": "{name} is always the first to arrive.",
+   "profile": "static_json"
+  },
+  {
+   "english": "A – Z",
+   "profile": "html_tm"
+  },
+  {
+   "english": "[[a]][[/a]] [[b]][[c]]Bug Fixes[[/c]]: …[[/b]]",
+   "profile": "html_tm"
+  },
+  {
+   "english": "[[a]]Saropa Contacts keeps your address book tidy …[[/a]]",
+   "profile": "html_tm"
+  },
+  {
+   "english": "message {name}, text {name}, ping {name}, write to {name}",
+   "profile": "arb"
+  },
+  {
+   "english": "At work, {subjectPronoun} has led …",
+   "profile": "static_json"
+  }
+ ]
+}

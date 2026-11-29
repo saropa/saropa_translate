@@ -1,6 +1,6 @@
 # WS02: Span parser and renderer
 
-Status: not started. Wave 1. Mode: CLOUD (one LOCAL acceptance run). Branch: `ws02-spans`.
+Status: tasks 1-5 built (CLOUD), task 6 open (LOCAL). Wave 1. Mode: CLOUD (one LOCAL acceptance run). Branch: `ws02-spans`.
 Plan phase 1. Hub plan sections: 3.2 (every placeholder form), 3.5 (span model), 3.7 items 1-2 (ICU
 parse), 11 (layout).
 
@@ -100,6 +100,33 @@ build CRLF cases in code (`"a\r\nb"`), not in fixture files.
   `hub/spans/icu.py` because the span parser needs it; ICU validation stays in `hub/validate/icu.py`
   (WS03). Owner to confirm.
 
+- Contract additions (task 1), for the owner to accept or reject: span kinds `icu_pound` (`#` in a
+  plural or selectordinal branch) and `icu_quote` (ICU apostrophe quoting), because plan 3.7 says code
+  keeps both and a kind is the only way to keep them out of translatable runs; `IcuBranch.start` and
+  `IcuBranch.end` (body offsets), because an empty branch body has no items to place it by.
+- Profile addition: `arb_escaped` (ARB with use-escaping on, `icu_quote` on). The plan's eight
+  profiles are unchanged; `arb` keeps quoting off because contacts generates with use-escaping off.
+- `dollar`, `printf`, `codicon` and `command_uri` are on in every profile, not only where the plan
+  names them: the plan 3.2 table shows `$var` in workspace and saropa.com, and a kind that is off is
+  never protected. Owner to confirm or narrow per profile.
+- `pub.dev` is a `domain` span, not `dnt`, because plan 3.5 puts listed domains before
+  do-not-translate terms. It stays protected either way. The domain kind matches a fixed list of
+  top-level domains (`com org net dev io app ai edu gov info`), with an optional path; owner to
+  confirm the list or supply a domain list.
+- The default do-not-translate list is the benchmark's 16 brands. The pipeline's
+  `scripts/.shared/i18n/mt_fallback.py` `_DO_NOT_TRANSLATE` is a longer list that also holds code
+  identifiers (`pubspec.yaml`, `dart analyze`). Owner to name the one shared list the hub reads.
+- An ICU plural or select without an `other` branch raises `SpanParseError` (ICU requires it). The
+  task 6 run will show whether any English source lacks `other`.
+- A literal backslash-n (`\n` as two characters) is a `newline` span, like a real line break, because
+  plan 3.2 lists "newline and escapes" as one row with "count kept".
+
 ## Status log
 
-(Contributor appends dated lines here.)
+- 2026-11-29: tasks 1-5 done in the cloud (Python 3.13.18, Linux). Evidence:
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models`: tooling 23, bench
+  34, hub 109 (spans: model 6, forms 43, icu 20, roundtrip 9; hubenv 8, storage 23 with 1 skipped),
+  models 24, all passed. `python3 -B scripts/check.py` passed. Round1: 167 of 167 English strings
+  round-trip; 164 rows match the expected span list exactly, 3 differ on purpose (`markup.004`
+  md_bold, `markup.007` domain, `brand.002` pub.dev as domain). Plan 3.12 English column: 20 of 20
+  round-trip. Task 6 (90,000 strings) not run: LOCAL.
