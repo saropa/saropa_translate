@@ -1,0 +1,188 @@
+{
+  "about": "Expected regional spellings for the WS24 rule tests. Plain cases were produced by the contacts project's rules (parity check); message cases check that placeholders and protected text are kept.",
+  "plain": [
+    {
+      "us": "The color of the center is gray.",
+      "expected": {
+        "en-GB": "The colour of the centre is grey.",
+        "en-CA": "The colour of the centre is grey.",
+        "en-IE": "The colour of the centre is grey.",
+        "en-AU": "The colour of the centre is grey.",
+        "en-NZ": "The colour of the centre is grey."
+      }
+    },
+    {
+      "us": "Organize and analyze the catalog dialog.",
+      "expected": {
+        "en-GB": "Organise and analyse the catalogue dialog.",
+        "en-CA": "Organize and analyze the catalogue dialogue.",
+        "en-IE": "Organise and analyse the catalogue dialog.",
+        "en-AU": "Organise and analyse the catalogue dialog.",
+        "en-NZ": "Organise and analyse the catalogue dialog."
+      }
+    },
+    {
+      "us": "Canceled traveling; fulfill the defense.",
+      "expected": {
+        "en-GB": "Cancelled travelling; fulfil the defence.",
+        "en-CA": "Cancelled travelling; fulfill the defence.",
+        "en-IE": "Cancelled travelling; fulfil the defence.",
+        "en-AU": "Cancelled travelling; fulfil the defence.",
+        "en-NZ": "Cancelled travelling; fulfil the defence."
+      }
+    },
+    {
+      "us": "COLOR Favorites",
+      "expected": {
+        "en-GB": "COLOUR Favourites",
+        "en-CA": "COLOUR Favourites",
+        "en-IE": "COLOUR Favourites",
+        "en-AU": "COLOUR Favourites",
+        "en-NZ": "COLOUR Favourites"
+      }
+    },
+    {
+      "us": "Size and prize stay",
+      "expected": {
+        "en-GB": "Size and prize stay",
+        "en-CA": "Size and prize stay",
+        "en-IE": "Size and prize stay",
+        "en-AU": "Size and prize stay",
+        "en-NZ": "Size and prize stay"
+      }
+    },
+    {
+      "us": "Irish whiskey and jewelry",
+      "expected": {
+        "en-GB": "Irish whisky and jewellery",
+        "en-CA": "Irish whisky and jewellery",
+        "en-IE": "Irish whiskey and jewellery",
+        "en-AU": "Irish whisky and jewellery",
+        "en-NZ": "Irish whisky and jewellery"
+      }
+    },
+    {
+      "us": "Customize your favorites",
+      "expected": {
+        "en-GB": "Customise your favourites",
+        "en-CA": "Customize your favourites",
+        "en-IE": "Customise your favourites",
+        "en-AU": "Customise your favourites",
+        "en-NZ": "Customise your favourites"
+      }
+    },
+    {
+      "us": "aluminum cozy skeptic",
+      "expected": {
+        "en-GB": "aluminium cosy sceptic",
+        "en-CA": "aluminum cozy skeptic",
+        "en-IE": "aluminium cosy sceptic",
+        "en-AU": "aluminium cosy sceptic",
+        "en-NZ": "aluminium cosy sceptic"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "us": "{count, plural, one{# color} other{# colors in {place}}}",
+      "profile": "arb",
+      "locale": "en-GB",
+      "expected": "{count, plural, one{# colour} other{# colours in {place}}}"
+    },
+    {
+      "us": "{kind, select, color{Pick a color} other{Center}}",
+      "profile": "arb",
+      "locale": "en-GB",
+      "expected": "{kind, select, color{Pick a colour} other{Centre}}"
+    },
+    {
+      "us": "See https://example.com/color for the color guide",
+      "profile": "generic",
+      "locale": "en-GB",
+      "expected": "See https://example.com/color for the colour guide"
+    },
+    {
+      "us": "Email color@example.com about {0} favorites",
+      "profile": "generic",
+      "locale": "en-AU",
+      "expected": "Email color@example.com about {0} favourites"
+    },
+    {
+      "us": "Labor Day at the Poison Control Center; labor costs",
+      "profile": "generic",
+      "locale": "en-NZ",
+      "expected": "Labor Day at the Poison Control Center; labour costs"
+    },
+    {
+      "us": "Organize <b>colors</b>",
+      "profile": "html_tm",
+      "locale": "en-GB",
+      "expected": "Organise <b>colours</b>"
+    },
+    {
+      "us": "Optimization ORGANIZE organized",
+      "profile": "generic",
+      "locale": "en-GB",
+      "expected": "Optimisation ORGANISE organised"
+    },
+    {
+      "us": "Optimization ORGANIZE organized",
+      "profile": "generic",
+      "locale": "en-CA",
+      "expected": "Optimization ORGANIZE organized"
+    },
+    {
+      "us": "Resize the prize; seize the size",
+      "profile": "generic",
+      "locale": "en-GB",
+      "expected": "Resize the prize; seize the size"
+    },
+    {
+      "us": "Irish whiskey",
+      "profile": "generic",
+      "locale": "en-IE",
+      "expected": "Irish whiskey"
+    },
+    {
+      "us": "Irish whiskey",
+      "profile": "generic",
+      "locale": "en-GB",
+      "expected": "Irish whisky"
+    },
+    {
+      "us": "Open the dialog",
+      "profile": "generic",
+      "locale": "en-GB",
+      "expected": "Open the dialog"
+    },
+    {
+      "us": "Open the dialog",
+      "profile": "generic",
+      "locale": "en-CA",
+      "expected": "Open the dialogue"
+    },
+    {
+      "us": "color_1 stays, color goes",
+      "profile": "generic",
+      "locale": "en-GB",
+      "expected": "color_1 stays, colour goes"
+    }
+  ],
+  "project": {
+    "english": {
+      "title": "Favorite colors",
+      "count": "{n} items",
+      "brand": "Color Lab",
+      "units": "5 kilometers",
+      "holiday": "Labor Day sale"
+    },
+    "en-GB": {
+      "title": "Favourite colours",
+      "units": "5 kilometres"
+    },
+    "en-CA": {
+      "title": "Favourite colours",
+      "units": "5 kilometres"
+    }
+  }
+}

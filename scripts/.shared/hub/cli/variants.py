@@ -1,0 +1,113 @@
+"""``variants`` subcommand: make the rule-made English locales from the US English source (WS24 task 3).
+
+Commands (``scripts/translate.py variants ...``)::
+
+    variants <project>                      # write en-GB, en-AU, ... for every configured variant locale
+    variants <project> --locale en-GB       # one locale (repeatable)
+    variants <project> --dry-run            # report only, write nothing
+
+A variant locale is any tag in the project's ``locales`` that the rule
+file covers (en-GB, en-AU, en-NZ, en-IE, en-CA). No model runs: the values
+come from fixed spelling rules (``hub.variants.english``) and are written
+through ``commit_value`` with provenance tier ``rule``. US English is read,
+never written.
+
+Exit codes: 0 done (or nothing to do), 1 some value was refused or a
+variant file is missing, 2 usage or config error.
+"""
+from __future__ import annotations
+
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from hub.l10n import t
+from hub.project_config import ConfigError
+from hub.settings import registry
+from hub.variants import english
+from hub.variants.generate import apply_plan, plan_variants
+from hub.write.backup import BackupError
+from hub.write.commit import ProjectRef, end_run
+
+from . import _common
+
+NAME = "variants"
+HELP = "variants.help"
+EXIT_OK, EXIT_FAILED, EXIT_USAGE = _common.OK, _common.FAILED, _common.USAGE
+# How many stale, missing or refused rows to print before summarizing the rest.
+SHOW_MAX = 20
+
+
+def configure(parser) -> None:
+    """Arguments of ``variants``."""
+    parser.add_argument("project", help=t("variants.opt.project"))
+    parser.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("variants.opt.locale"))
+    parser.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("variants.opt.dry_run"))
+    parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
+                        help=t("variants.opt.backup_root"))
+
+
+def new_run_id() -> str:
+    """A run id for one ``variants`` call: time plus a short random part (a safe folder name)."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"variants-{stamp}-{uuid.uuid4().hex[:8]}"
+
+
+def _say(text: str) -> None:
+    """One output line."""
+    sys.stdout.write(text + "\n")
+
+
+def _rows(rows, key: str) -> None:
+    """Print up to SHOW_MAX rows with catalog *key*, then a count of the rest."""
+    for row in rows[:SHOW_MAX]:
+        _say(t(key, **row))
+    # Long lists are cut so the summary stays readable.
+    if len(rows) > SHOW_MAX:
+        _say(t("variants.more", count=len(rows) - SHOW_MAX))
+
+
+def run(args) -> int:
+    """Run ``variants``; returns the exit code."""
+    # A tag the rules do not cover would silently do nothing.
+    unknown = [tag for tag in args.locale if not english.is_rule_locale(tag)]
+    if unknown:
+        _common.err(t("variants.unknown_locale", tags=", ".join(unknown),
+                      known=", ".join(english.load_rules().locales)))
+        return EXIT_USAGE
+    try:
+        target = _common.resolve_project(args.project, _common.hub_root(args))
+        project = ProjectRef.load(target.root, target.name, args.backup_root)
+        plan = plan_variants(project, args.locale)
+    except (LookupError, registry.RegistryError, ConfigError, OSError, ValueError, RuntimeError) as exc:
+        _common.err(t("write.config.error", error=str(exc)))
+        return EXIT_USAGE
+    # Nothing configured: say how to turn a variant on.
+    if not plan.locales:
+        _say(t("variants.none_configured"))
+        return EXIT_OK
+    _say(t("variants.summary", locales=", ".join(plan.locales), writes=len(plan.writes),
+           unchanged=plan.unchanged, same=plan.same_as_us, kept=plan.kept_us))
+    _rows([{"path": p, "locale": loc} for p, loc in plan.missing_files], "variants.missing_file")
+    _rows([{"path": p, "string": k, "locale": loc} for p, k, loc in plan.stale], "variants.stale")
+    _rows([{"path": p, "string": k, "locale": loc, "detail": d} for p, k, loc, d in plan.errors], "variants.error")
+    failed = bool(plan.missing_files)
+    if args.dry_run:
+        _say(t("variants.dry_run", writes=len(plan.writes)))
+        return EXIT_FAILED if failed else EXIT_OK
+    run_id = new_run_id()
+    try:
+        result = apply_plan(project, plan, run_id)
+    except BackupError as exc:
+        # No backup, no write (invariant 4): typically LOCALAPPDATA unset off Windows.
+        _common.err(t("write.set.backup_error", error=str(exc)))
+        end_run(run_id)
+        return EXIT_USAGE
+    report = end_run(run_id)
+    _rows([{"path": p, "string": k, "locale": loc, "reason": r} for p, k, loc, r in result.refused],
+          "variants.refused")
+    for line in report.restored:
+        _say(t("write.set.verify_failed", line=line))
+    _say(t("variants.written", count=result.written))
+    return EXIT_FAILED if (failed or result.refused or not report.ok) else EXIT_OK

@@ -14,6 +14,7 @@ from .schema import (
     RESERVED_KEYS,
     SCHEMA,
     ConfigError,
+    EnglishVariants,
     IdenticalAllowed,
     ParityException,
     ProjectConfig,
@@ -24,6 +25,6 @@ from .schema import (
 )
 
 __all__ = [
-    "CONFIG_DIR", "CONFIG_NAMES", "RESERVED_KEYS", "SCHEMA", "ConfigError", "IdenticalAllowed", "ParityException",
+    "CONFIG_DIR", "CONFIG_NAMES", "RESERVED_KEYS", "SCHEMA", "ConfigError", "EnglishVariants", "IdenticalAllowed", "ParityException",
     "ProjectConfig", "Resource", "config_path", "load", "parse",
 ]
