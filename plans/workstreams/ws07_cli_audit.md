@@ -1,6 +1,6 @@
 # WS07: CLI, project config and read-only audit
 
-Status: tasks 1 (interim), 2-6, 8 and 9 built in the cloud; 7 LOCAL open. Wave 3 (skeleton may start in wave 2). Mode: CLOUD; LOCAL for the reproduction
+Status: tasks 1-6, 8 and 9 done (task 1: config stays JSON, decided 2026-11-29); 7 LOCAL, in `bugs/human/WS07_AUDIT_COUNTS_AND_SETTINGS_ON_WINDOWS.md`. Wave 3 (skeleton may start in wave 2). Mode: CLOUD; LOCAL for the reproduction
 of the plan 3.1 counts. Branch: `ws07-cli-audit`. Plan phases 1-3. Hub plan sections: 3.1 (counts to
 reproduce), 6.8 (CLI command list), 8.1 (on-demand scan), 8.4 (findings list), 11 (per-project
 `.saropa-translate/` folder), 9.3 (registry, read only here).
@@ -88,7 +88,7 @@ LOCAL-VERIFY path handling.
 1. **Task 1, YAML reader (owner decision).** PyYAML is a new dependency (contributor rule 3.6).
    Asked here; until answered, `config.yaml` and `registry.yaml` are read as JSON (JSON is valid
    YAML 1.2, so files written now keep working). YAML syntax gives an error naming this decision.
-   Owner: approve PyYAML, or keep JSON content in `.yaml` files.
+   Decided 2026-11-29: keep JSON content in `.yaml` files; no PyYAML. Task 1 is done.
 2. **Branch.** The cloud session could push only to its assigned branch (`claude/project-thread-r0csx0`,
    not `ws07-cli-audit`).
 3. **Config schema `project-config.v1`** (proposal, `hub/project_config/schema.py`): `schema`, `name`,
@@ -174,3 +174,6 @@ LOCAL-VERIFY path handling.
   models passed, hub 2 failures in `test_l10n_config.py` (new catalog area needed a resource in
   `.saropa-translate/config.yaml`), fixed and that file re-run: 7 passed. Owner step:
   `bugs/human/HUB_PROJECT_SETUP_PREREQUISITE.md`.
+- 2026-11-29: task 1 decided: config and registry files stay JSON content (no PyYAML). Every manual
+  or PC item of WS07 is in `bugs/human/WS07_AUDIT_COUNTS_AND_SETTINGS_ON_WINDOWS.md` and
+  `bugs/human/HUB_PROJECT_SETUP_PREREQUISITE.md`. No cloud work left.
