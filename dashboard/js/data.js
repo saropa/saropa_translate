@@ -107,17 +107,26 @@
       headers["X-Saropa-Session"] = options.token;
     }
 
-    /** One request with a JSON answer; a non-2xx answer rejects with the status. */
+    /**
+     * One request with a JSON answer. A non-2xx answer rejects with an ActionFailure that keeps the
+     * daemon's error envelope ({ok: false, error: {code, problems}}), so a page can say why the hub
+     * refused instead of only "failed". A body that is not that envelope still rejects, with the status.
+     */
     function call(path, init) {
       if (!doFetch) {
         return Promise.reject(new Error("no-fetch"));
       }
       return doFetch(base + path, Object.assign({ headers: headers, credentials: "same-origin" }, init || {}))
         .then(function (response) {
-          if (!response.ok) {
-            throw new Error("http-" + response.status);
+          if (response.ok) {
+            return response.json();
           }
-          return response.json();
+          return response.json().then(function (body) {
+            throw failure(response.status, body);
+          }, function () {
+            // No JSON at all (a proxy page, an empty body): the status is all there is.
+            throw failure(response.status, null);
+          });
         });
     }
 
@@ -134,6 +143,21 @@
         return call("/api/action", { method: "POST", body: JSON.stringify(action) });
       }
     };
+  }
+
+  /**
+   * The rejection of a refused or failed call: message "http-<status>", plus the daemon's error code
+   * and problems when its answer carried the WS11 error envelope (daemon/api.py).
+   */
+  function failure(status, body) {
+    const err = new Error("http-" + status);
+    const detail = body && body.ok === false && body.error ? body.error : null;
+    err.status = status;
+    err.code = detail && typeof detail.code === "string" ? detail.code : "";
+    // Problems are untrusted text; pages show them with textContent only.
+    err.problems = detail && Array.isArray(detail.problems)
+      ? detail.problems.filter(function (p) { return typeof p === "string"; }) : [];
+    return err;
   }
 
   /** The layer the pages use: view(name, params), strings(locale), act(action), live. */
@@ -168,6 +192,7 @@
     fixtureTransport: fixtureTransport,
     embeddedTransport: embeddedTransport,
     browserTransport: browserTransport,
+    failure: failure,
     createLayer: createLayer
   };
 })(typeof window !== "undefined" ? window : globalThis);

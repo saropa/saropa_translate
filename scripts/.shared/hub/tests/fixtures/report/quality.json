@@ -100,12 +100,11 @@
         "domain": "synthetic UI strings",
         "model_id": "model-vendor",
         "locale": "*",
-        "metric": "good_rate",
-        "numerator": 873,
-        "denominator": 1000,
+        "metric": "flores_comet22",
         "value": 0.873,
         "judge": "vendor model card",
-        "source": "vendor"
+        "source": "vendor",
+        "source_ref": "vendor model card"
       }
     ],
     "model-untested": []

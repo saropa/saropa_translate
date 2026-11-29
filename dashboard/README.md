@@ -6,7 +6,7 @@ The reporting and configuration pages of the translation hub. One set of files s
 | Host | How it loads the pages | Transport (`js/data.js`) |
 |---|---|---|
 | Static report (`translate.py report --format html`) | `hub.report.html_out` inlines every file into one `report.html` with the data embedded | `embeddedTransport`, never live |
-| Live dashboard (WS11 daemon, loopback only) | the daemon serves this folder | `browserTransport` (proposal for the WS11 API below) |
+| Live dashboard (WS11 daemon, loopback only) | the daemon serves this folder | `browserTransport` (the WS11 API below) |
 | VS Code webview (WS13) | the extension loads this folder and sets `window.saropaTransport` | WS13's `postMessage` bridge with the same three calls |
 
 ## Files
@@ -45,12 +45,15 @@ Actions the live pages send (answered by the daemon or the extension, never by a
 | `kind` | Fields | Answer |
 |---|---|---|
 | `levels.preview` | `action`, `filters` (C12 scopes, or `selection`) | `hub.report.levels.preview` result |
-| `levels.apply` | `action`, `filters`, `reason` | `{affected}` (WS09 writes) |
+| `levels.apply` | `action`, `filters`, `reason` | `{affected, refused, jobs}` (WS09 writes; `queue` also queues daemon jobs) |
 | `settings.change` | `request` (a C15 change request) | `hub.settings.apply_change` result as `{status, problems}` |
 | `keys.set`, `keys.delete` | `engine`, `value` (set only) | C13 `set_key` / `delete_key`; the value is never echoed |
 | `setup.apply` | `item_id`, `confirmed_by: "click"` | C16 `apply` result |
-| `keyscan.preview_remove`, `keyscan.remove` | `project`, `keys` | preview `{lines}`; removal through C6 or a change set (WS23) |
+| `keyscan.preview_remove`, `keyscan.remove` | `project`, `keys` | preview `{lines}`; removal `{removed, refused, source_edits, text}` through C6 (WS23) |
 
-Proposed daemon routes for `browserTransport` (WS11 task 1 decides): `GET /api/view/<name>?<params>`,
+Daemon routes (WS11 `scripts/.shared/daemon/api.py`, served by `server.py`): `GET /api/view/<name>?<params>`,
 `GET /api/strings?locale=`, `POST /api/action`, with the session token in the `X-Saropa-Session`
-header (plan 10.3).
+header (plan 10.3). Each action is answered by `daemon/hub_backend.py` with the hub call in the table
+above. A refused action answers `{ok: false, error: {code, problems}}` with an HTTP error status;
+`browserTransport` rejects with an error carrying `code` and `problems`, and the pages show the
+problems under the outcome line.

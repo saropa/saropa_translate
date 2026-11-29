@@ -85,7 +85,9 @@ that project's extractor (which would run its code and is not allowed without ap
    (`algorithm`, `length`, `normalize`) and `attributes`.
 3. C17 additions (this workstream owns C17): every item carries `resource` (the WS07 resource name);
    `skipped_resources` lists catalogs not scanned (`no_scanner` for `static_json`, `disabled`). The
-   audit (WS07) does not include `key_scan` yet; `KeyScanResult.as_c5_fragment()` is ready for it.
+   audit (WS07) includes `key_scan` since 2026-11-29 (`hub/cli/audit.py` `key_scan_block`, added for
+   the WS08 live dashboard); a scan that cannot read a file leaves the block out and the project shows
+   as not scanned.
 4. Removal routing: this repository and registered projects with `migration_approved` remove each
    locale value through C6 (`hub.keyscan.c6_writer` over `commit_value`, one run, `end_run` re-verify,
    run backup); every other project gets a printed change set. C6 never writes the English source, so

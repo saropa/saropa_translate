@@ -37,10 +37,30 @@ def project_block(target: _common.Target, *, locales=None, doctor: bool = False)
     """The C5 block of one project; raises ConfigError or AuditError."""
     config = project_config.load(target.root, target.name)
     block = _audit.audit_project(target.root, config, locales=locales)
+    # C17 joins C5 under key_scan (WS23 plan): the key scan page, and its
+    # "remove unused" action on the live dashboard, read it from the audit.
+    scan = key_scan_block(target.root, config)
+    if scan is not None:
+        block["key_scan"] = scan
     # Doctor findings join the audit under config_findings (WS06 plan).
     if doctor:
         block["config_findings"] += doctor_findings(target.root, config.name)
     return block
+
+
+def key_scan_block(root: Path, config) -> dict | None:
+    """The C17 block for the project, or None when the scan cannot run.
+
+    A scan that cannot read a file raises ``KeyScanError`` rather than return
+    a partial result (WS23); the audit then has no ``key_scan`` and the page
+    lists the project as not scanned, which ``translate.py keyscan scan``
+    explains. The audit itself never fails because of the key scan.
+    """
+    from hub import keyscan  # noqa: PLC0415 - the scanners load only for an audit
+    try:
+        return keyscan.scan_config(root, config).as_dict()
+    except keyscan.KeyScanError:
+        return None
 
 
 def doctor_findings(root: Path, name: str) -> list[dict]:

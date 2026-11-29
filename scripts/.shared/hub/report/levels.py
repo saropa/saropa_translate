@@ -117,6 +117,24 @@ def matches(item: Mapping, filters: Mapping) -> bool:
     return True
 
 
+def _ident(item: Mapping) -> tuple:
+    """The C12 identity of one string: project, resource, key, locale."""
+    return tuple(item.get(k) for k in ("project", "resource", "key", "locale"))
+
+
+def _in_scope(item: Mapping, filters: Mapping) -> bool:
+    """True when *item* is in the page's scope: the ticked strings when there is a selection, else the filters.
+
+    The page sends ``{"selection": [...]}`` when strings are ticked (the C12
+    "selection" scope), and the daemon applies exactly those strings, so the
+    count shown before the click must count exactly those too.
+    """
+    selection = filters.get("selection")
+    if selection is not None:
+        return _ident(item) in {_ident(s) for s in selection if isinstance(s, Mapping)}
+    return matches(item, filters)
+
+
 def preview(doc: Mapping, action: str, filters: Mapping, *, upgrade_translated: bool = False) -> dict:
     """What *action* would change under *filters*: ``{"action", "matched", "affected", "skipped_blocked"}``.
 
@@ -129,7 +147,7 @@ def preview(doc: Mapping, action: str, filters: Mapping, *, upgrade_translated: 
     # Queueing translated strings for an upgrade is a user option (default off).
     if action == "queue" and upgrade_translated:
         allowed.add(UPGRADE_LEVEL)
-    chosen = [s for s in doc["strings"] if matches(s, filters)]
+    chosen = [s for s in doc["strings"] if _in_scope(s, filters)]
     affected = [s for s in chosen if s["level"] in allowed]
     blocked = sum(1 for s in chosen if s["level"] == BLOCKED and action != "unblock")
     return {"action": action, "matched": len(chosen), "affected": len(affected), "skipped_blocked": blocked,

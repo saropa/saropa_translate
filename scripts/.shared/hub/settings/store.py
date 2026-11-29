@@ -51,6 +51,8 @@ _SHARED_HEAD = "shared"
 _PROJECT_HEAD = "settings"
 _TOP_FIELDS = tuple(fields.TOP)
 _KEYS_HEAD = "keys"
+# Shared sections whose change can move the translation memory database (WS12).
+_TM_SECTIONS = ("tm", "storage")
 
 
 class SettingsError(RuntimeError):
@@ -338,6 +340,13 @@ def _apply_shared(base, parts: list[str], value: object, reason: str, actor: str
         new = _get({section: stored}, parts[1:])
         _record(base, actor, moment, SHARED_SCOPE, path, old, new, reason)
         return ChangeResult(APPLIED, SHARED_SCOPE, path, [], old, new)
+    # Both sections can move the translation memory database: a move must never lead
+    # to an empty database where one is expected (WS12 task 8, plan 7.6).
+    if section in _TM_SECTIONS:
+        from hub.memory import tm_settings  # noqa: PLC0415  (loaded only for these sections)
+        found = tm_settings.change_problems(base, shared, {**shared, section: updated})
+        if found:
+            return ChangeResult(INVALID, SHARED_SCOPE, path, found, old, value)
     doc["shared"][section] = updated
     write_json_atomic(paths.shared_file(base), doc)
     _record(base, actor, moment, SHARED_SCOPE, path, old, new, reason)

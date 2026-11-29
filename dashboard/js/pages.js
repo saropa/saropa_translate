@@ -240,6 +240,22 @@
 
   // ---- Quality levels (task 6) ----
 
+  /**
+   * A failed action: the generic line, then each reason the hub gave (data.js failure() keeps the
+   * daemon's error problems), so a refusal says why instead of only "failed". Reasons are untrusted
+   * text and go in with textContent.
+   */
+  function failed(err) {
+    const problems = (err && Array.isArray(err.problems)) ? err.problems : [];
+    return el("div", null, [ui.outcome("bad", t(err && err.code === "refused" ? "action.refused" : "action.failed"))]
+      .concat(problems.map(function (p) { return el("p", { class: "detail", text: p }); })));
+  }
+
+  /** Lines for the parts of an action the hub refused (each a reason), under its outcome. */
+  function refusedLines(list) {
+    return (Array.isArray(list) ? list : []).map(function (p) { return el("p", { class: "detail", text: String(p) }); });
+  }
+
   /** Levels page: counts per project and locale; live pages add filters, a count preview and actions. */
   function levelsPage(layer, params, meta) {
     return layer.view("levels").then(function (view) {
@@ -326,16 +342,24 @@
             }
             layer.act({ kind: "levels.apply", action: action, filters: scope(), reason: reason.value.trim() })
               .then(function (done) {
-                result.replaceChildren(ui.outcome("ok", t("levels.applied", { count: done.affected })));
-              }, function () { result.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+                const refused = (done && done.refused) || [];
+                const jobs = (done && done.jobs) || [];
+                result.replaceChildren.apply(result, [ui.outcome(refused.length ? "warn" : "ok",
+                  t("levels.applied", { count: done.affected }))]
+                  .concat(jobs.length ? [ui.outcome("info", t("levels.jobs_queued", { count: jobs.length }))] : [])
+                  .concat(refused.length ? [ui.outcome("bad", t("levels.refused", { count: refused.length }))] : [])
+                  .concat(refusedLines(refused)));
+              }, function (err) { result.replaceChildren(failed(err)); });
           }, "primary");
-        result.replaceChildren(
+        // replaceChildren turns null into the text "null", so the optional reason field is filtered out.
+        result.replaceChildren.apply(result, [
           ui.outcome("info", t("levels.preview", { action: t("action." + action), affected: preview.affected,
             matched: preview.matched, blocked: preview.skipped_blocked })),
           preview.needs_reason ? el("label", { class: "field" }, [el("span", { text: t("levels.reason") }), reason]) : null,
           preview.affected ? confirm : ui.outcome("info", t("levels.nothing")),
-          ui.button(t("action.cancel"), function () { result.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
-      }, function () { result.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+          ui.button(t("action.cancel"), function () { result.replaceChildren(ui.outcome("info", t("action.cancelled"))); })
+        ].filter(Boolean));
+      }, function (err) { result.replaceChildren(failed(err)); });
     }
 
     const distinct = function (field) {
@@ -376,6 +400,14 @@
     return t("models.n_of_m", { n: r.numerator, m: r.sample_size });
   }
 
+  /**
+   * A metric's label. The measured metrics have strings; a vendor benchmark name (FLORES, WMT) is data
+   * from the WS17 store, shown as published rather than as a missing string.
+   */
+  function metricLabel(metric) {
+    return root.SaropaI18n.has("metric." + metric) ? t("metric." + metric) : String(metric);
+  }
+
   /** Model choice page: each model's expected quality from measured results only (C11). */
   function models(layer) {
     return layer.view("models").then(function (view) {
@@ -390,12 +422,12 @@
         const body = [el("p", null, [ui.badge(status, t("models.status." + m.status_id)),
           chosen ? ui.badge("ok", t("models.selected", { version: view.selection.version || "" })) : null])];
         if (m.records.length) {
-          body.push(ui.table(["locale", "metric", "value", "sample_size", "test_id", "test_date", "domain", "judge",
+          body.push(ui.table(["locale", "version", "metric", "value", "sample_size", "test_id", "test_date", "domain", "judge",
             "source"].map(function (k) { return { key: k, label: t("col." + k), numeric: k === "sample_size" }; }),
           m.records.map(function (r) {
-            return { locale: r.locale === "*" ? t("models.all_locales") : r.locale, metric: t("metric." + r.metric),
-              value: recordValue(r), sample_size: String(r.sample_size), test_id: r.test_id, test_date: r.test_date,
-              domain: r.domain, judge: r.judge, source: r.vendor ? ui.badge("info", t("models.vendor"))
+            return { locale: r.locale === "*" ? t("models.all_locales") : r.locale, version: r.model_tag || t("models.any_version"), metric: metricLabel(r.metric),
+              value: r.approximate ? t("models.approximate", { value: recordValue(r) }) : recordValue(r), sample_size: r.sample_size ? String(r.sample_size) : t("models.no_sample"), test_id: r.test_id, test_date: r.test_date,
+              domain: r.domain, judge: r.judge, source: r.vendor ? el("span", null, [ui.badge("info", t("models.vendor")), " ", r.source_ref || ""])
                 : t("models.measured") };
           }), t("models.records")));
         } else {
@@ -408,7 +440,7 @@
               layer.act({ kind: "settings.change", request: { scope: "shared", path: "shared.model_selection",
                 value: { model: m.model_id, version: v.tag }, reason: "" } }).then(function (res) {
                 result.replaceChildren(settingsOutcome(res));
-              }, function () { result.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+              }, function (err) { result.replaceChildren(failed(err)); });
             });
           })));
         }
@@ -434,7 +466,7 @@
     holder.replaceChildren(ui.outcome("info", t("action.saving")));
     layer.act({ kind: "settings.change", request: { scope: scope, path: path, value: value, reason: reason || "" } })
       .then(function (res) { holder.replaceChildren(settingsOutcome(res)); },
-        function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+        function (err) { holder.replaceChildren(failed(err)); });
   }
 
   /** One settings section: its value, and on an editable live page a JSON editor with a reason. */
@@ -506,18 +538,34 @@
     const holder = el("div", { class: "action-result" });
     const rows = view.keys.map(function (k) {
       const actions = el("div", { class: "actions" });
-      if (layer.live) {
-        k.actions.forEach(function (action) {
+      /** The row's buttons for one status (the same choice as hub.report.config_views KEY_ACTIONS). */
+      function drawActions(list) {
+        actions.replaceChildren();
+        if (!layer.live) {
+          return;
+        }
+        list.forEach(function (action) {
           actions.appendChild(ui.button(t("keys.action." + action), function () { keyAction(layer, k, action, holder); },
             action === "delete" ? "danger" : null));
         });
       }
-      return { engine: k.engine, status: ui.badge(k.status === "present" ? "ok" : "muted", t("keys.status." + k.status)),
-        actions: actions };
+      drawActions(k.actions);
+      const status = el("span", null, [keyBadge(k.status)]);
+      // A key action that succeeded shows the new status and its buttons (the answer carries the status, never the value).
+      k.showStatus = function (value) {
+        status.replaceChildren(keyBadge(value));
+        drawActions(value === "present" ? ["replace", "delete"] : ["set"]);
+      };
+      return { engine: k.engine, status: status, actions: actions };
     });
     return ui.section(t("keys.title"), [el("p", { class: "muted", text: t("keys.rule") }),
       ui.table([{ key: "engine", label: t("col.engine") }, { key: "status", label: t("col.status") },
         { key: "actions", label: t("col.actions") }], rows, t("keys.title")), holder]);
+  }
+
+  /** The present/absent badge of one key row. */
+  function keyBadge(value) {
+    return ui.badge(value === "present" ? "ok" : "muted", t("keys.status." + (value === "present" ? "present" : "absent")));
   }
 
   /** Set, replace or delete one key. The input is a password field, never prefilled, cleared after use. */
@@ -525,9 +573,10 @@
     if (action === "delete") {
       holder.replaceChildren(ui.outcome("info", t("keys.confirm_delete", { engine: row.engine })),
         ui.button(t("keys.action.delete"), function () {
-          layer.act({ kind: "keys.delete", engine: row.engine }).then(function () {
+          layer.act({ kind: "keys.delete", engine: row.engine }).then(function (res) {
+            if (row.showStatus) { row.showStatus((res && res.status) || "absent"); }
             holder.replaceChildren(ui.outcome("ok", t("keys.deleted", { engine: row.engine })));
-          }, function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+          }, function (err) { holder.replaceChildren(failed(err)); });
         }, "danger"),
         ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
       return;
@@ -543,9 +592,10 @@
           holder.appendChild(ui.outcome("bad", t("keys.empty")));
           return;
         }
-        layer.act({ kind: "keys.set", engine: row.engine, value: value }).then(function () {
+        layer.act({ kind: "keys.set", engine: row.engine, value: value }).then(function (res) {
+          if (row.showStatus) { row.showStatus((res && res.status) || "present"); }
           holder.replaceChildren(ui.outcome("ok", t("keys.saved", { engine: row.engine })));
-        }, function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+        }, function (err) { holder.replaceChildren(failed(err)); });
       }, "primary"));
     input.focus();
   }
@@ -703,7 +753,7 @@
           layer.act({ kind: "setup.apply", item_id: item.item_id, confirmed_by: "click" }).then(function (res) {
             holder.replaceChildren(ui.outcome(res && res.applied ? "ok" : "bad", res && res.text
               ? res.text : t(res && res.applied ? "setup.done" : "action.failed")));
-          }, function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+          }, function (err) { holder.replaceChildren(failed(err)); });
         }, "primary"),
         ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
     }));
@@ -790,11 +840,18 @@
           el("ul", { class: "list" }, lines.map(function (l) { return el("li", { text: l }); })),
           ui.button(t("keyscan.remove"), function () {
             layer.act({ kind: "keyscan.remove", project: projectName, keys: chosen }).then(function (res) {
-              holder.replaceChildren(ui.outcome("ok", res && res.text ? res.text : t("keyscan.removed", { count: chosen.length })));
-            }, function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+              const refused = (res && res.refused) || [];
+              const sources = (res && res.source_edits) || [];
+              holder.replaceChildren.apply(holder, [ui.outcome(refused.length ? "warn" : "ok",
+                res && res.text ? res.text : t("keyscan.removed", { count: chosen.length }))]
+                .concat(refusedLines(refused))
+                // The English source is never edited by the hub (owner rule); name the files to edit by hand.
+                .concat(sources.length ? [el("p", { class: "muted", text: t("keyscan.source_edits") }),
+                  el("ul", { class: "list" }, sources.map(function (f) { return el("li", { text: f }); }))] : []));
+            }, function (err) { holder.replaceChildren(failed(err)); });
           }, "danger"),
           ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
-      }, function () { holder.replaceChildren(ui.outcome("bad", t("action.failed"))); });
+      }, function (err) { holder.replaceChildren(failed(err)); });
     });
     return el("div", null, [table, start, holder]);
   }

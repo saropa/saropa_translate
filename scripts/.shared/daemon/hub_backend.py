@@ -251,7 +251,7 @@ class HubBackend:
         if not by_resource:
             raise ActionError(api.ERR_REFUSED, ["none of the keys is unused in this project"])
         cfgs = ks.resource_cfgs(config)
-        lines, writes, refused = [], 0, []
+        lines, writes, refused, sources = [], 0, [], []
         for resource, keys in sorted(by_resource.items()):
             cfg = next((c for c in cfgs if resource in (c.get("name"), c.get("source"))), None)
             if cfg is None:
@@ -264,28 +264,36 @@ class HubBackend:
             if not remove:
                 lines += [line for change in preview.changes for line in change.diff().splitlines()]
                 continue
-            writes += self._remove(entry, preview, ks)
+            outcome = self._remove(entry, preview, ks)
+            writes += outcome.writes
+            refused += [f"{r.path} {r.key} [{r.locale}]: {r.reason}" for r in outcome.refused]
+            sources += [f for f in outcome.source_edits if f not in sources]
         if not remove:
             return {"lines": lines}
-        return {"removed": writes, "refused": refused, "text": t("keyscan.remove.done", count=writes)}
+        # source_edits: the US English files that still hold the keys (C6 never edits the source).
+        return {"removed": writes, "refused": refused, "source_edits": sources,
+                "text": t("keyscan.remove.done", count=writes)}
 
-    def _remove(self, entry, preview, ks) -> int:
-        """Carry out one previewed removal through C6 in one run (WS23 ``_write``)."""
+    def _remove(self, entry, preview, ks):
+        """Carry out one previewed removal through C6 in one run (WS23 ``_write``); the ``AppliedRemoval``."""
         from hub.cli.keyscan import new_run_id, target_of  # noqa: PLC0415
         from hub.cli._common import Target  # noqa: PLC0415
+        from hub.keyscan.remove import CONFIRM_CLICK  # noqa: PLC0415 - not re-exported by hub.keyscan
         from hub.write import ProjectRef, end_run  # noqa: PLC0415
         where = target_of(Target(entry.name, entry.path, True), self.root)
         if where == ks.TARGET_OTHER:
             raise ActionError(api.ERR_REFUSED, [f"{entry.name}: migration not approved; use the CLI change set"])
-        project = ProjectRef.load(entry.path, entry.name, None)
+        # Same backup folder as the level actions (hub_root/backups is %LOCALAPPDATA%'s on Windows);
+        # None would need LOCALAPPDATA and fail anywhere else.
+        project = ProjectRef.load(entry.path, entry.name, self.root / "backups")
         run_id = new_run_id()
         try:
-            outcome = ks.apply_removal(preview, project=entry.name, target=where, confirmed_by=ks.CONFIRM_CLICK,
+            outcome = ks.apply_removal(preview, project=entry.name, target=where, confirmed_by=CONFIRM_CLICK,
                                        writer=ks.c6_writer(project, run_id, "dashboard removal of unused keys"))
         finally:
             # Always close the run so its writes are re-verified (WS09).
             end_run(run_id)
-        return outcome.writes
+        return outcome
 
     def act(self, action: Mapping) -> Mapping:
         """Dispatch one checked action (``api.check_action`` already passed)."""
