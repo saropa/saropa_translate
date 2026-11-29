@@ -31,7 +31,7 @@ from daemon import scheduler as sch  # noqa: E402
 from daemon import settings as dcfg  # noqa: E402
 from daemon import signals as sg  # noqa: E402
 from daemon import status as st  # noqa: E402
-from hub.cli import translate as run_cli  # noqa: E402
+from hub.cli import run as run_cli  # noqa: E402
 from hub.engines import base as eb  # noqa: E402
 from hub.engines import ollama  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
@@ -547,6 +547,56 @@ class DaemonJobTests(_ProjectCase):
         values = wp.locale_values(self.project, "de")
         self.assertEqual((values["a"], values["c"]), ("Openë {0}", "Closeë theë windowë"))
         self.assertEqual(backend.finished, 1)
+
+
+def _ints(sample: str) -> set[int]:
+    """Integers of a CLDR sample list without open ranges ("0, 5~7" -> {0, 5, 6, 7})."""
+    out: set[int] = set()
+    for part in sample.split(","):
+        lo, _, hi = part.strip().partition("~")
+        out |= set(range(int(lo), int(hi or lo) + 1))
+    return out
+
+
+class PluralExampleTests(unittest.TestCase):
+    """Plan 3.7 item 3: an added plural form says which numbers use it."""
+
+    def test_examples_match_the_category_tables(self):
+        """Every example names a category the locale has; finite covers equal their examples."""
+        from hub.validate import cldr_plurals as cp  # noqa: PLC0415
+        for ordinal, examples, cover in ((False, cp.CARDINAL_EXAMPLES, cp.CARDINAL_COVER),
+                                         (True, cp.ORDINAL_EXAMPLES, cp.ORDINAL_COVER)):
+            for locale, table in examples.items():
+                cats = cp.categories(locale, ordinal)
+                for category in table:
+                    with self.subTest(locale=locale, category=category, ordinal=ordinal):
+                        self.assertIn(category, cats)
+            for locale, table in cover.items():
+                for category, ints in table.items():
+                    with self.subTest(locale=locale, category=category, ordinal=ordinal):
+                        self.assertEqual(_ints(examples[locale][category]), set(ints))
+
+    def test_every_addable_cardinal_form_has_examples(self):
+        """A form that can be added (not other, not optional) always gets numbers."""
+        from hub.validate import cldr_plurals as cp  # noqa: PLC0415
+        for locale, cats in cp.CARDINAL.items():
+            for category in cats - {"other"} - (cp.OPTIONAL_CARDINAL.get(locale) or frozenset()):
+                with self.subTest(locale=locale, category=category):
+                    self.assertTrue(cp.examples(locale, category))
+
+    def test_added_branch_hint_names_numbers(self):
+        """Russian "few", added from English "other", says 2-4, 22-24; English's own forms say none."""
+        level = units.plan(parse(*ec.CASES["icu_plural"]), "ru")
+        hints = {u.path[-1]: u.hint for u in level.units() if u.path}
+        self.assertIn("In Russian this form is used for numbers such as 2-4, 22-24, 32-34.", hints["count:few"])
+        self.assertNotIn("numbers such as", hints["count:one"])
+        self.assertEqual(cp_examples("pl", "other"), None)
+
+
+def cp_examples(locale, category, ordinal=False):
+    """Shorthand for the examples lookup."""
+    from hub.validate import cldr_plurals as cp  # noqa: PLC0415
+    return cp.examples(locale, category, ordinal)
 
 
 if __name__ == "__main__":

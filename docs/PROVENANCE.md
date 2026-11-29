@@ -41,7 +41,8 @@ All path and safety changes go through one module,
   `test_qwen_process_hygiene.py` patches the new `_owner_go_given` gate.
 - **Layout:** `extension/scripts/i18n/` -> `scripts/.shared/i18n/`;
   `extension/scripts/generate_translations.py` -> `scripts/translate.py`, now
-  `scripts/.shared/commands/cmd_translate.py` (subcommand `translate.py run`); the
+  `scripts/.shared/commands/cmd_translate.py` (subcommand `translate.py run`, retired
+  2026-11-29: the hub engine's `translate.py run` replaces it); the
   thin entry points that ran the modules via `scripts/.shared/launch.py` are now rows
   of the command table in the new `scripts/translate.py` (see "Entry point layout" below).
 - Docstring usage lines inside copied modules still name the saropa_lints
@@ -59,7 +60,7 @@ moved with `git mv` or folded into the command table of `scripts/translate.py`:
 |---|---|
 | `scripts/check.py` | `scripts/.shared/commands/cmd_check.py` (`build.py check`) |
 | `scripts/test.py` | `scripts/.shared/commands/cmd_test.py` (`build.py test`) |
-| `scripts/translate.py` | `scripts/.shared/commands/cmd_translate.py` (`translate.py run`, disabled) |
+| `scripts/translate.py` | `scripts/.shared/commands/cmd_translate.py` (retired 2026-11-29; `translate.py run` is now the hub engine) |
 | `scripts/bench_run.py` | `scripts/.shared/commands/cmd_bench_run.py` (`translate.py bench_run`) |
 | `scripts/bench_blind_export.py` | `scripts/.shared/commands/cmd_bench_blind_export.py` (`translate.py bench_blind_export`) |
 | `scripts/bench_report.py` | `scripts/.shared/commands/cmd_bench_report.py` (`translate.py bench_report`) |
@@ -76,7 +77,6 @@ name (`scripts/.shared/` is on `sys.path`).
 
 | Entry point | Why it is disabled |
 |---|---|
-| `translate.py run` (`scripts/.shared/commands/cmd_translate.py`) | Wraps `generate_locales.py`; its auto-commit ran git in the repo it lived in. |
 | `scripts/.shared/i18n/generate_locales.py` (`main`) | Still shaped for the saropa_lints extension: curated dictionaries are lints product strings, catalog layout `package.nls*.json` + `src/i18n/locales`, reports under the target. The hub engine API is not designed yet. Its `--show/--set/--unset` cache commands are disabled with it. |
 | `scripts/.shared/i18n/audit_coverage.py` | Scans lints view folders (`src/views`, `src/vibrancy/views`) and writes into the target's `reports/`. |
 | `scripts/.shared/i18n/migrate_manifest_nls.py` | One-off lints manifest migration that rewrites `package.json` in place. |
@@ -193,7 +193,7 @@ All files under `scripts/.shared/i18n/tests/` also gained the `import _isolation
 | `scripts/.shared/i18n/tree_translate.py` | `extension/scripts/i18n/tree_translate.py` | `feb279a453086af7` | verbatim |
 | `scripts/.shared/i18n/verify_locales.py` | `extension/scripts/i18n/verify_locales.py` | `761a4d9e197930d8` | adapted |
 | `scripts/.shared/i18n/vram_report.py` | `extension/scripts/i18n/vram_report.py` | `b11b061dbf8f82a0` | verbatim |
-| `scripts/.shared/commands/cmd_translate.py` | `extension/scripts/generate_translations.py` | `acf7d465ebadbe71` | adapted |
+| `scripts/.shared/commands/cmd_translate.py` (retired 2026-11-29, file removed) | `extension/scripts/generate_translations.py` | `acf7d465ebadbe71` | adapted |
 | `scripts/.shared/hooks/spelling_guard.py` | `scripts/hooks/spelling_guard.py` | `d41f32c471afcf9e` | adapted |
 | `scripts/.shared/us_spelling.py` | `scripts/modules/_us_spelling.py` | `1e5291894c412981` | adapted |
 | `scripts/.shared/tests/test_us_spelling.py` | `scripts/modules/tests/test_us_spelling.py` | `afba09632cf56b2b` | adapted |

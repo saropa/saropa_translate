@@ -53,7 +53,6 @@ R3: `translate.py` with no command opens this menu; the read-only status is `tra
 | `nllb_status` | NLLB status; `--setup`/`--probe` | owner go-ahead for setup/probe |
 | `models` | Model license table, `learn` (local files), `fetch-license` (explicit network), `choose`/`selection` | none; runs no model |
 | `profile_storage` | Profile candidate folders; recommend where engines and the cache go | none; moves nothing |
-| `run` | Translation run (the former `scripts/translate.py`) | **UNADAPTED, exits** |
 | `bench_run` | Benchmark E1 (plan 5.7, 5.9); `--dry-run` prints every request and contacts nothing | real run: no agent env vars + `--i-said-run-it` + owner go-ahead |
 | `bench_blind_export` | Blind judge and native-review CSVs from a run folder | none (offline) |
 | `bench_report` | Report against the E1 pass criteria | none (offline) |
@@ -70,6 +69,7 @@ R3: `translate.py` with no command opens this menu; the read-only status is `tra
 | `setup` | Setup check from the stored PC profile (WS22): `check [--json]`, `fix ITEM --preview`, `fix ITEM` | `fix` applies only after a typed `yes` on a console |
 | `report` | Report from an audit file: `--format` html, md, csv or json into `--out` (WS08) | none; writes into `--out` only |
 | `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | `remove` writes translated values through the C6 write path, approved projects only |
+| `run` (alias `translate`) | Translate a project's strings through the local model (WS10): estimate first, `--dry-run` contacts nothing; replaces the retired legacy `run` port | real run: owner go-ahead, no agent env vars; writes through `commit_value` with a backup |
 
 The command list, its order and the help text come from the `COMMANDS` table in `translate.py`;
 change both together. The hub rows (`status` and every row after it; `status` to `settings` are the former `scripts/saropa_translate.py`) run `.shared/hub/cli/` through `hub.cli.main`; their global options `--settings-dir DIR` and `--ui-locale TAG` may follow the command name.
@@ -77,7 +77,7 @@ change both together. The hub rows (`status` and every row after it; `status` to
 ## Where the code is
 
 - `.shared/commands/cmd_<name>.py`: commands with their own code (`cmd_check.py`, `cmd_test.py` for
-  `build.py`; `cmd_translate.py` for `run`, `cmd_keys.py` for `keys`, `cmd_pc_profile.py` for `pc_profile`, `cmd_daemon.py` for `daemon`, and the three `cmd_bench_*.py`). The `cmd_` prefix keeps
+  `build.py`; `cmd_keys.py` for `keys`, `cmd_pc_profile.py` for `pc_profile`, `cmd_daemon.py` for `daemon`, and the three `cmd_bench_*.py`). The `cmd_` prefix keeps
   them from shadowing a library module of the same name.
 - `.shared/entry_console.py`: console detection and argument splitting shared by both menus.
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,

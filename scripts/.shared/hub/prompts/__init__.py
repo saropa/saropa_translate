@@ -16,6 +16,6 @@ from __future__ import annotations
 
 from . import builder, encode, languages, modes, units
 
-PROMPT_VERSION: str = "1"
+PROMPT_VERSION: str = "2"
 
 __all__ = ["PROMPT_VERSION", "builder", "encode", "languages", "modes", "units"]

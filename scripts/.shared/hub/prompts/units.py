@@ -166,7 +166,7 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str) -> Block:
             out.append(Branch(selector, segments[idx], _level(body.items, sub, hint, locale)))
         else:
             # A category English lacks: translated from English "other" (plan 3.7 item 4).
-            hint = _hint(block, selector, others, added=True)
+            hint = _hint(block, selector, others, added=True, locale=locale)
             out.append(Branch(selector, f" {selector}{{", _level(source_other.body.items, sub, hint, locale), True))
     return Block(block, head, tuple(out), tail)
 
@@ -194,12 +194,17 @@ def _selectors(block: IcuBlock, locale: str) -> list[str]:
     return kept + added
 
 
-def _hint(block: IcuBlock, selector: str, others: str, *, added: bool) -> str:
-    """English context for a branch unit: which form it is and which forms exist."""
+def _hint(block: IcuBlock, selector: str, others: str, *, added: bool, locale: str = "") -> str:
+    """English context for a branch unit: which form it is, which counts use it, and which forms exist."""
     kind = {"plural": "plural", "selectordinal": "ordinal", "select": "choice"}[block.icu_type]
     if added:
-        return (f"This is the \"{selector}\" {kind} form for {block.argument}, which the English lacks; "
-                f"it is written from the English \"other\" form. The English forms are: {others}.")
+        text = (f"This is the \"{selector}\" {kind} form for {block.argument}, which the English lacks; "
+                f"it is written from the English \"other\" form.")
+        # Plan 3.7 item 3: say which counts use the form, when CLDR's integer samples are known.
+        sample = cldr_plurals.examples(locale, selector, block.icu_type == "selectordinal") if locale else None
+        if sample:
+            text += f" In {_language(locale)} this form is used for numbers such as {sample}."
+        return f"{text} The English forms are: {others}."
     return f"This is the \"{selector}\" {kind} form for {block.argument}. The English forms are: {others}."
 
 
@@ -266,3 +271,12 @@ def split_sentences(unit: Unit) -> Split | None:
     if len(cleaned) < 2 or any(not p for p in cleaned):
         return None
     return Split(tuple(cleaned), tuple(gaps))
+
+
+def _language(locale: str) -> str:
+    """The language's English name for hints; the tag when the table lacks it."""
+    from . import languages  # noqa: PLC0415 - small table, keeps the import list short
+    try:
+        return languages.name(locale)
+    except languages.UnknownLanguage:
+        return locale
