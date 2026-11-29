@@ -75,7 +75,7 @@ public as `hub.spans.parser.blocks_dnt`. The frozen span lists in the test set s
 
 ## Commits
 
-Not committed: the repository had an open merge when the fix was made.
+`5bb9c92`
 
 ---
 

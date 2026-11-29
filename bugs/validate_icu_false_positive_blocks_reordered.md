@@ -59,7 +59,7 @@ Limit: blocks sharing both argument name and type still pair in source order.
 
 ## Commits
 
-Not committed: the repository had an open merge when the fix was made.
+`7215487`
 
 ---
 

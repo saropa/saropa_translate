@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from bench import icu
 from bench import spans as sp
 from hub.spans.pairing import by_argument
+from hub.validate import cldr_plurals
 
 HARD = "hard"
 SOFT = "soft"
@@ -39,6 +40,8 @@ LEAK_PHRASES: tuple[str, ...] = (
     "fixed elements", "Copy each one exactly", "Translate every other word", "Translate the English UI text",
     "直接输出翻译结果", "不要进行任何解释", "【源文】", "【约束要求】", "【硬性要求】", "【注意】",
     "只输出译文", "严格遵循所有约束要求", "placeholder tokens", "ICU MessageFormat",
+    # The ICU form instructions (adapters/base.icu_instructions).
+    "exactly these forms", "只写这些形式",
 )
 # Control and think tokens a chat model can emit (plan 3.10 hard list).
 _CONTROL = re.compile(r"</?think>|<\|im_start\|>|<\|im_end\|>|<\|endoftext\|>|<\|[a-z_]+\|>")
@@ -215,32 +218,32 @@ def _compare_complex(en_list, tr_list, locale: str) -> list[Finding]:
 
 
 def _plural_selectors(node, en_br: dict, tr_br: dict, locale: str) -> list[Finding]:
-    """Explicit =N kept; categories valid for the locale or copied from English; missing ones soft."""
+    """Explicit =N kept; a needed form that is missing fails; an extra form is only noted."""
     out = []
     en_exact = {s for s in en_br if s.startswith("=")}
     tr_exact = {s for s in tr_br if s.startswith("=")}
     if en_exact != tr_exact:
         out.append(Finding("icu_skeleton", HARD, f"{node.name}: explicit selectors {sorted(en_exact)} became {sorted(tr_exact)}"))
     # selectordinal uses the ordinal table, plural the cardinal one (WS15 task 6).
-    table = icu.CLDR_ORDINAL if node.kind == "selectordinal" else icu.CLDR_CARDINAL
-    allowed = table.get(locale, icu.ALL_CATEGORIES)
-    unlisted = {s for s in tr_br if not s.startswith("=") and s not in allowed}
-    # Fix: the prompts order the model to keep every English selector, so keeping
-    # "one" in a locale that has only "other" is not a model error (code removes
-    # such categories, plan 3.7 items 2 and 3). ICU never selects it: report soft.
-    copied = sorted(s for s in unlisted if s in en_br and s in icu.ALL_CATEGORIES)
-    if copied:
-        detail = f"{node.name}: {copied} kept from English, unused in {locale}"
-        out.append(Finding("icu_category_unused", SOFT, detail))
-    # Anything else (a translated keyword, a category English never had) stays hard.
-    bad = sorted(unlisted - set(copied))
+    ordinal = node.kind == "selectordinal"
+    # A locale the table does not know cannot be judged: every CLDR name is allowed.
+    allowed = cldr_plurals.categories(locale, ordinal) or icu.ALL_CATEGORIES
+    named = {s for s in tr_br if not s.startswith("=")}
+    # Not a CLDR category name at all: a translated or misspelled keyword.
+    bad = sorted(named - icu.ALL_CATEGORIES)
     if bad:
-        out.append(Finding("icu_category_invalid", HARD, f"{node.name}: {bad} not valid for {locale}"))
-    missing = sorted(c for c in allowed - set(tr_br) if node.kind == "plural")
+        out.append(Finding("icu_category_invalid", HARD, f"{node.name}: {bad} are not plural categories"))
+    # Owner ruling: an extra form the language does not use is never selected by
+    # ICU, so it cannot show wrong text. A note, whether or not English had it.
+    unused = sorted((named & icu.ALL_CATEGORIES) - allowed)
+    if unused:
+        out.append(Finding("icu_category_unused", SOFT, f"{node.name}: {unused} unused in {locale}"))
+    # Owner ruling: a missing form the language needs fails. "Needed" is the hub
+    # validator's rule (=N coverage and million-only categories are exempt).
+    explicit = frozenset(int(s[1:]) for s in tr_exact)
+    missing = sorted((cldr_plurals.required(locale, explicit, ordinal) or frozenset()) - named)
     if missing:
-        # The hub adds missing categories in code (plan 3.7 item 3), so a
-        # model that keeps only the English ones is reported, not failed.
-        out.append(Finding("icu_category_missing", SOFT, f"{node.name}: {locale} also uses {missing}"))
+        out.append(Finding("icu_category_missing", HARD, f"{node.name}: {locale} needs {missing}"))
     return out
 
 

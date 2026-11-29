@@ -70,29 +70,33 @@ space, prompt echo, truncation). A broken answer got one retry. Gate: at most 0.
 - The first four number columns are what the harness reported. They include checker false positives
   (`bugs/bench_checks_false_positive_*.md`).
 - "Corrected" re-scores the same saved answers with the three false positives removed. It was done
-  with a temporary patch; the repository checker's figures are in the next subsection.
+  with a temporary patch; the current checker's figures are in the next subsection.
 - No candidate passes the gate, before or after correction.
 - Without the 176 placeholder-dense and markup strings (492 per candidate), as reported after retry:
   A 41 (8.3%), A0 20 (4.1%), B 37 (7.5%).
 - Prompt echo counts a string if the first or the final answer echoed the prompt.
 
-### Re-scored with the fixed checker
+### Re-scored with the current checker
 
-The three false positives are fixed in `scripts/.shared/bench/` (fix not yet committed). The same saved
-answers were re-scored with no model call. Output: `D:\tmp\bench_round1_rescored\` (not tracked).
-These figures replace the temporary-patch "Corrected" column, which they match at 668.
+The saved answers were re-scored by the checker in `scripts/.shared/bench/` with no model call: the
+three false positives removed (commit `5bb9c92`), markdown bold and ordinal tables included, and the
+plural rule: a missing form the language needs fails, an extra form is only noted. Output:
+`D:\tmp\bench_round1_rescored\combined\` (not tracked).
 
 | Candidate | First attempt, of 668 | After retry, of 668 | First attempt, of 492 | After retry, of 492 | ICU breaks, of 668 |
 |---|---|---|---|---|---|
-| A | 46 (6.9%) | 38 (5.7%) | 38 (7.7%) | 34 (6.9%) | 18 |
-| A0 | 14 (2.1%) | 12 (1.8%) | 12 (2.4%) | 10 (2.0%) | 1 |
-| B | 39 (5.8%) | 26 (3.9%) | 25 (5.1%) | 17 (3.5%) | 8 |
+| A | 50 (7.5%) | 42 (6.3%) | 42 (8.5%) | 38 (7.7%) | 23 |
+| A0 | 27 (4.0%) | 25 (3.7%) | 25 (5.1%) | 23 (4.7%) | 14 |
+| B | 51 (7.6%) | 38 (5.7%) | 37 (7.5%) | 29 (5.9%) | 20 |
 
 - Prompt echo is unchanged (A 0, A0 0, B 8 of 668). No candidate passes the gate.
+- A missing plural form is a final failure in 5 (A), 13 (A0) and 12 (B) rows, all `ar`; it is the only
+  hard finding in 4, 13 and 12 of them. The run's prompts told the model to keep the English
+  selectors; the prompts now list the forms each language needs, and no run has used them.
 - The run's retries were ordered by the old checker. A 7, A0 10 and B 18 full-set rows were retried
-  although the fixed checker accepts the first answer. All 35 retry answers also pass, so the
-  after-retry counts are the same whichever of the two answers is taken. No row that the fixed checker
-  fails on the first attempt went without a retry.
+  although the current checker accepts the first answer; all 35 retry answers also pass. A 4, A0 13
+  and B 12 rows fail on the first attempt and had no retry, so their after-retry figure is the first
+  answer's.
 - The retry answers and retry prompts are those of the old run; a new run was not made.
 
 ### Speed and memory

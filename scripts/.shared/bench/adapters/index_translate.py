@@ -64,7 +64,8 @@ class IndexTranslateAdapter(base.Adapter):
         if any(form.startswith("<g") for form, _c, _d in encoded.elements):
             hard.append("每对 <gN> … </gN> 标记包裹的文字需要翻译，两个标记都必须保留。")
         if row.get("icu"):
-            hard.append("源文是 ICU MessageFormat 消息：参数名、plural/select 关键字、所有选择器和花括号保持不变，只翻译分支内的文字。")
+            # Lists the target language's plural forms, one hard constraint per line.
+            hard += base.icu_instructions(row["english"], locale, "zh")
         if row["english"][:1].isspace() or row["english"][-1:].isspace():
             hard.append("保留源文开头和结尾的空格。")
         for defect in defect_lines:

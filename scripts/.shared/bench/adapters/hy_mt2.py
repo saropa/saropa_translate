@@ -61,7 +61,8 @@ class HyMt2Adapter(base.Adapter):
         if any(form.startswith("<g") for form, _c, _d in encoded.elements):
             lines.append("每对 <gN> … </gN> 标记包裹的文字需要翻译，两个标记都必须保留。")
         if row.get("icu"):
-            lines.append("原文是 ICU MessageFormat 消息：参数名、plural/select 关键字、所有选择器和花括号保持不变，只翻译分支内的文字。")
+            # Lists the target language's plural forms (shared by every adapter).
+            lines += base.icu_instructions(row["english"], locale, "zh")
         if row["english"][:1].isspace() or row["english"][-1:].isspace():
             lines.append("保留原文开头和结尾的空格。")
         if row.get("context"):

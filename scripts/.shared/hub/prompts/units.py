@@ -33,7 +33,7 @@ _SENTENCE_GAP = re.compile(r"(?<=[.!?])\s+")
 # A word character in any script; a run without one has nothing to translate.
 _WORD = re.compile(r"\w", re.UNICODE)
 # CLDR category order, so added categories read in the usual order.
-CLDR_ORDER = ("zero", "one", "two", "few", "many", "other")
+CLDR_ORDER = cldr_plurals.ORDER
 
 
 @dataclass(frozen=True)

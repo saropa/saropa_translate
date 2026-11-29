@@ -43,9 +43,8 @@ class QwenChatAdapter(base.Adapter):
             # Paired tags wrap translatable text; say so, or models drop the close.
             lines.append("Each <gN> ... </gN> pair wraps words: translate the words between them and keep both markers.")
         if row.get("icu"):
-            lines.append("The text is an ICU MessageFormat message. Keep the argument names, the "
-                         "plural/select keyword, every selector and every brace exactly; translate only "
-                         "the words inside the branches.")
+            # Lists the target language's plural forms (shared by every adapter).
+            lines += base.icu_instructions(row["english"], locale)
         if row["english"][:1].isspace() or row["english"][-1:].isspace():
             lines.append("Keep the leading and trailing spaces exactly.")
         for defect in defect_lines:

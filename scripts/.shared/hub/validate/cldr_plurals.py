@@ -196,6 +196,24 @@ def required(locale: str, explicit: frozenset[int], ordinal: bool = False) -> fr
     return frozenset(c for c in cats if c not in optional and not (c in cover and cover[c] <= explicit))
 
 
+# CLDR's usual category order, for lists a person or a model reads.
+ORDER = ("zero", "one", "two", "few", "many", "other")
+
+
+def listed_forms(locale: str, english: list[str], ordinal: bool = False) -> list[str] | None:
+    """Selectors a translated plural block should have: English ``=N`` ones, then each needed category.
+
+    For prompts, so the model is told the target language's forms instead of
+    copying the English ones. None when the locale is not in the table (the
+    caller then keeps its "every selector" wording).
+    """
+    exact = [s for s in english if s.startswith("=")]
+    needed = required(locale, frozenset(int(s[1:]) for s in exact if s[1:].isdigit()), ordinal)
+    if needed is None:
+        return None
+    return exact + [c for c in ORDER if c in needed]
+
+
 def categories(locale: str, ordinal: bool = False) -> frozenset[str] | None:
     """Categories *locale* uses, or None when the table does not know the locale.
 

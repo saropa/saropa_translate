@@ -14,7 +14,9 @@ import math
 from collections import Counter
 from dataclasses import dataclass, field
 
-from bench import codec
+from bench import codec, icu
+from bench import spans as sp
+from hub.validate import cldr_plurals
 
 # Plan 5.6: num_ctx is sent on every request, always; default 2048.
 DEFAULT_NUM_CTX = 2048
@@ -159,6 +161,71 @@ def _times(n: int) -> str:
     return f"{n} time" if n == 1 else f"{n} times"
 
 
+# ICU instruction lines per prompt language: frame rule, plural forms, select
+# selectors, and the older "every selector" rule used when forms are unknown.
+_ICU_TEXT = {
+    "en": {
+        "frame": ("The text is an ICU MessageFormat message. Keep the argument names, the plural/select "
+                  "keyword and every brace exactly; translate only the words inside the branches."),
+        "plural": ("In the {kind} block for {name}, write exactly these forms, each one and no others: {forms}. "
+                   'Write a form the English lacks from the English "other" form.'),
+        "select": "In the select block for {name}, keep every selector: {forms}.",
+        "keep_all": ("The text is an ICU MessageFormat message. Keep the argument names, the "
+                     "plural/select keyword, every selector and every brace exactly; translate only "
+                     "the words inside the branches."),
+        "sep": ", ",
+    },
+    "zh": {
+        "frame": "源文是 ICU MessageFormat 消息：参数名、plural/select 关键字和花括号保持不变，只翻译分支内的文字。",
+        "plural": "参数 {name} 的 {kind} 块只写这些形式，每个都要写出，不得增减：{forms}。原文没有的形式按原文 other 分支翻译。",
+        "select": "参数 {name} 的 select 块保留全部选择器：{forms}。",
+        "keep_all": "源文是 ICU MessageFormat 消息：参数名、plural/select 关键字、所有选择器和花括号保持不变，只翻译分支内的文字。",
+        "sep": "、",
+    },
+}
+
+
+def _icu_nodes(nodes: list):
+    """Every plural/select block in *nodes*, nested ones included, in source order."""
+    for node in icu.complex_nodes(nodes):
+        yield node
+        for _selector, body in node.branches:
+            yield from _icu_nodes(body)
+
+
+def icu_instructions(english: str, locale: str, prompt_language: str = "en") -> list[str]:
+    """Prompt lines for an ICU message: the frame rule, then the forms each block needs in *locale*.
+
+    The one place every adapter gets this wording. The older rule ("keep every
+    selector") made the model copy English forms a language does not use and
+    leave out forms it needs. It is still used, unchanged, when the locale is
+    not in the plural tables or the English does not parse, because no correct
+    list can be built then.
+    """
+    text = _ICU_TEXT[prompt_language]
+    lines: list[str] = []
+    try:
+        for span in sp.tokenize(english):
+            if span.type != "icu":
+                continue
+            for node in _icu_nodes(icu.parse(span.text)):
+                selectors = [s for s, _body in node.branches]
+                if node.kind == "select":
+                    line = text["select"].format(name=node.name, forms=text["sep"].join(selectors))
+                else:
+                    forms = cldr_plurals.listed_forms(locale, selectors, node.kind == "selectordinal")
+                    # Unknown locale: say what was said before.
+                    if forms is None:
+                        return [text["keep_all"]]
+                    line = text["plural"].format(kind=node.kind, name=node.name, forms=text["sep"].join(forms))
+                # Repeated blocks need their rule only once.
+                if line not in lines:
+                    lines.append(line)
+    except icu.IcuError:
+        return [text["keep_all"]]
+    return [text["frame"], *lines] if lines else [text["keep_all"]]
+
+
 def element_list(encoded: codec.Encoded) -> str:
     """'{count} (1 time, a placeholder), <x1/> (1 time, a web address)' for the prompt."""
     return ", ".join(f"{form} ({_times(count)}, {desc})" for form, count, desc in encoded.elements)
@@ -178,9 +245,12 @@ def defect_lines(encoded: codec.Encoded, answer: str, finding_ids: list[str]) ->
         lines.append("Keep the leading and trailing spaces of the English text exactly.")
     if "newline_count" in ids:
         lines.append("Keep the same number of line breaks as the English text.")
-    if ids & {"icu_parse", "icu_skeleton", "icu_branch_spans", "icu_category_invalid", "icu_pound"}:
-        lines.append("Keep the ICU message frame exactly: argument names, the plural/select keyword, "
-                     "every selector and every brace. Translate only the text inside the branches.")
+    if ids & {"icu_parse", "icu_skeleton", "icu_branch_spans", "icu_category_invalid",
+              "icu_category_missing", "icu_pound"}:
+        # Not "every selector": the instructions list the forms this language needs.
+        lines.append("Keep the ICU message frame exactly: argument names, the plural/select keyword and every "
+                     "brace, with the selectors these instructions state. Translate only the text inside "
+                     "the branches.")
     if ids & {"prompt_leak", "control_token"}:
         lines.append("Return only the translated text, with no notes and no instructions.")
     if "residue" in ids and not lines:

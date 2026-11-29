@@ -12,6 +12,9 @@ import unittest  # noqa: E402
 
 from bench import checks, codec, icu, testset  # noqa: E402
 from bench import spans as sp  # noqa: E402
+# Adapters and the hub validator: the prompt wording and what both accept are tested together.
+from bench.adapters import base, hy_mt2, index_translate, qwen_chat  # noqa: E402
+from hub.validate import ValidateContext, cldr_plurals, validate  # noqa: E402
 
 
 def ids(findings, severity=checks.HARD):
@@ -100,37 +103,71 @@ class ChecksTest(unittest.TestCase):
         self.assertEqual(ids(checks.check(en, de, "de")), set())
 
     def test_icu_rules(self):
-        """Translated keyword, invalid category, renamed argument and broken braces are hard."""
+        """Translated keyword, renamed argument and broken braces are hard."""
         en = "{count, plural, one{1 file} other{{count} files}}"
-        # "few" is neither a Japanese category nor in the English block.
-        self.assertIn("icu_category_invalid", ids(checks.check(en, "{count, plural, few{1} other{{count}}}", "ja")))
         self.assertIn("icu_skeleton", ids(checks.check(en, "{n, plural, one{1 Datei} other{{n} Dateien}}", "de")))
         self.assertIn("icu_parse", ids(checks.check(en, "{count, plural, one{1 Datei} other{{count} Dateien}", "de")))
         sel = "{g, select, male{he} other{they}}"
         self.assertIn("icu_skeleton", ids(checks.check(sel, "{g, select, maschile{lui} other{loro}}", "it")))
 
-    def test_icu_missing_category_is_soft(self):
-        """Russian needs few/many; keeping only English categories is reported, not failed."""
-        en = "{count, plural, one{1 file} other{{count} files}}"
-        ru = "{count, plural, one{1 файл} other{{count} файлов}}"
-        found = checks.check(en, ru, "ru")
-        self.assertEqual(ids(found), set())
-        self.assertIn("icu_category_missing", ids(found, checks.SOFT))
+    def test_missing_needed_form_fails(self):
+        """A form the language needs and the answer lacks fails, for plural and selectordinal."""
+        for kind, locale, tr_forms in (("plural", "ru", ("one", "other")), ("selectordinal", "uk", ("other",))):
+            en = "{n, " + kind + ", one{# a} other{# b}}"
+            tr = "{n, " + kind + ", " + " ".join(f + "{# x}" for f in tr_forms) + "}"
+            self.assertIn("icu_category_missing", ids(checks.check(en, tr, locale)), kind)
 
-    def test_category_copied_from_english_is_soft(self):
-        """Keeping English 'one' in Japanese or Chinese is reported, not failed."""
-        en = "{count, plural, one{{count} text} other{{count} texts}}"
-        for locale in ("ja", "zh"):
-            found = checks.check(en, "{count, plural, one{{count}件} other{{count}件}}", locale)
-            self.assertEqual(ids(found), set(), locale)
-            self.assertIn("icu_category_unused", ids(found, checks.SOFT))
+    def test_extra_form_is_only_noted(self):
+        """A form the language does not use is soft, whether or not English had it."""
+        for kind, locale, tr_forms in (("plural", "ja", ("one", "two", "other")),
+                                       ("selectordinal", "de", ("two", "few", "other"))):
+            en = "{n, " + kind + ", one{# a} other{# b}}"
+            tr = "{n, " + kind + ", " + " ".join(f + "{# x}" for f in tr_forms) + "}"
+            found = checks.check(en, tr, locale)
+            self.assertEqual(ids(found), set(), kind)
+            self.assertIn("icu_category_unused", ids(found, checks.SOFT), kind)
 
-    def test_invented_category_stays_hard(self):
-        """A category English does not have, or a translated keyword, is still hard."""
-        en = "{count, plural, one{1 file} other{{count} files}}"
-        for bad, locale in (("two", "ja"), ("plurale", "de")):
-            tr = "{count, plural, " + bad + "{1} other{{count}}}"
-            self.assertIn("icu_category_invalid", ids(checks.check(en, tr, locale)), bad)
+    def test_translated_category_name_stays_hard(self):
+        """A selector that is no CLDR category name is a translated keyword."""
+        for kind in ("plural", "selectordinal"):
+            en = "{count, " + kind + ", one{1 file} other{{count} files}}"
+            tr = en.replace("one{", "plurale{")
+            self.assertIn("icu_category_invalid", ids(checks.check(en, tr, "de")), kind)
+
+    def test_prompt_lists_target_forms(self):
+        """The shared instructions and every adapter prompt name the forms the language needs."""
+        en = "{n, plural, =0{none} one{# file} other{# files}} {r, selectordinal, one{#st} two{#nd} other{#th}}"
+        text = base.icu_instructions(en, "ar")
+        self.assertIn("for n, write exactly these forms, each one and no others: =0, one, two, few, many, other.",
+                      text[1])
+        self.assertIn("for r, write exactly these forms, each one and no others: other.", text[2])
+        self.assertNotIn("every selector", " ".join(text))
+        self.assertIn("：=0、other。", base.icu_instructions(en, "ja", "zh")[1])
+        for adapter, phrase in ((qwen_chat.QwenChatAdapter(), "write exactly these forms"),
+                                (index_translate.IndexTranslateAdapter(), "只写这些形式"),
+                                (hy_mt2.HyMt2Adapter(), "只写这些形式")):
+            body = adapter.build("m", {}, {"english": en, "icu": True}, "ar", adapter.default_mode, "structured").body
+            self.assertIn(phrase, body["messages"][-1]["content"], adapter.name)
+
+    def test_prompt_unknown_locale_keeps_old_rule(self):
+        """With no table entry the prompt still says to keep every selector."""
+        text = base.icu_instructions("{n, plural, one{a} other{b}}", "xx")
+        self.assertEqual(len(text), 1)
+        self.assertIn("every selector", text[0])
+
+    def test_listed_forms_are_accepted(self):
+        """An answer with exactly the listed forms passes the benchmark checks and the hub validator."""
+        for kind in ("plural", "selectordinal"):
+            en = "{n, " + kind + ", =0{none} one{# file} other{# files}}"
+            for locale in sorted(cldr_plurals.CARDINAL):
+                forms = cldr_plurals.listed_forms(locale, ["=0", "one", "other"], kind == "selectordinal")
+                # "=0" keeps its own text (no "#"); category branches carry one "#".
+                tr = "{n, " + kind + ", " + " ".join(f + ("{x}" if f[0] == "=" else "{# x}") for f in forms) + "}"
+                found = ids(checks.check(en, tr, locale))
+                self.assertEqual({i for i in found if i.startswith("icu")}, set(), (kind, locale))
+                hub = validate(en, tr, ValidateContext(locale, "arb"))
+                self.assertEqual([f.check_id for f in hub if f.severity == "hard" and f.check_id.startswith("icu")],
+                                 [], (kind, locale))
 
     def test_brand_next_to_non_latin_letter_counts(self):
         """Kana, CJK and Arabic letters may touch a brand name directly."""

@@ -56,22 +56,28 @@ A selector copied from English that the locale does not use becomes a soft findi
 
 ## Changes Made
 
-`bench/checks.py` `_plural_selectors`: a CLDR category that the English block has and the locale does not
-use is the soft finding `icu_category_unused`. Any other category outside the locale's set stays hard.
-The retry hint in `bench/adapters/base.py` is unchanged.
+`bench/checks.py` `_plural_selectors`: a form the language needs and the answer lacks is the hard
+finding `icu_category_missing`; a CLDR category the language does not use is the soft finding
+`icu_category_unused`, for `plural` and `selectordinal`; a name that is no CLDR category stays hard.
+`bench/adapters/base.py` `icu_instructions` lists each language's forms in every adapter prompt, and
+the retry hint no longer says "every selector". A locale outside the plural tables keeps the old
+wording.
 
 ---
 
 ## Tests Added
 
-`bench/tests/test_spans_checks.py`: `test_category_copied_from_english_is_soft`,
-`test_invented_category_stays_hard`; the `ja` case in `test_icu_rules` now uses `few`.
+`bench/tests/test_spans_checks.py`:
+`test_missing_needed_form_fails`, `test_extra_form_is_only_noted`,
+`test_translated_category_name_stays_hard`, `test_prompt_lists_target_forms`,
+`test_prompt_unknown_locale_keeps_old_rule`, `test_listed_forms_are_accepted`;
+`bench/tests/test_followups.py`: `test_selectordinal_uses_ordinal_table`.
 
 ---
 
 ## Commits
 
-Not committed: the repository had an open merge when the fix was made.
+`5bb9c92`
 
 ---
 
