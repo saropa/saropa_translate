@@ -5,8 +5,8 @@ WS13 screens exist. Pinned: the dispatcher finds the command, JSON output
 is the C17 fragment, Markdown and CSV list every kind, errors exit 1 with a
 message instead of a traceback, ``--preview`` only reads, ``remove``
 without a typed "yes" at an interactive terminal changes nothing (piped
-input is refused), and an approved registered project still writes nothing
-while the C6 write path is missing.
+input is refused), an approved registered project removes the locale
+values through C6, and any other project gets a change set only.
 """
 from __future__ import annotations
 
@@ -177,15 +177,32 @@ class RemoveCliTests(CliCase):
         self.assertIn("# Remove unused keys from app in arb", out)
         self.assertEqual(self.snapshot(), self.before)
 
-    def test_approved_project_refused_without_write_path(self):
-        """A registered project with an approved migration needs C6; until then nothing is written."""
+    def register(self, approved: bool) -> None:
+        """Register the copy as demo_arb with or without an approved migration."""
         registry = {"schema": "registry.v1", "projects": {"demo_arb": {"path": str(self.root),
-                                                                        "migration_approved": True}}}
+                                                                        "migration_approved": approved}}}
         (self.hub / "registry.json").write_text(json.dumps(registry), encoding="utf-8")
-        code, _, err = self.run_cli("remove", "demo_arb", "unusedKey", "--resource", "app",
+
+    def test_approved_project_removes_through_write_path(self):
+        """Approved migration: the German value goes through C6; English stays and is named for a hand edit."""
+        self.register(True)
+        backups = self.tmp / "backups"
+        code, out, _ = self.run_cli("remove", "demo_arb", "unusedKey", "--resource", "app",
+                                    "--backup-root", str(backups), stdin=Stdin("yes\n", True))
+        self.assertEqual(code, 0, out)
+        self.assertIn("Removed 1 translated values", out)
+        self.assertIn("remove these keys by hand from: lib/l10n/app_en.arb", out)
+        self.assertNotIn(b"unusedKey", (self.root / "lib/l10n/app_de.arb").read_bytes())
+        self.assertIn(b"unusedKey", (self.root / "lib/l10n/app_en.arb").read_bytes())
+        self.assertTrue(any(backups.rglob("app_de.arb")))
+
+    def test_registered_not_approved_gets_change_set(self):
+        """Registered without approval: change set only, no file changes."""
+        self.register(False)
+        code, out, _ = self.run_cli("remove", "demo_arb", "unusedKey", "--resource", "app",
                                     stdin=Stdin("yes\n", True))
-        self.assertEqual(code, 1)
-        self.assertIn("write path is not available", err)
+        self.assertEqual(code, 0)
+        self.assertIn("nothing was written", out)
         self.assertEqual(self.snapshot(), self.before)
 
     def test_not_confirmed(self):
