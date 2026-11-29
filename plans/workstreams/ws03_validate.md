@@ -1,6 +1,6 @@
 # WS03: Validators
 
-Status: not started. Wave 2 (starts when WS02 task 1 is merged). Mode: CLOUD (precision sampling is
+Status: in progress (task 1 in review). Wave 2 (starts when WS02 task 1 is merged). Mode: CLOUD (precision sampling is
 LOCAL). Branch: `ws03-validate`. Plan phases 1-2. Hub plan sections: 3.2 (mask forms list), 3.7
 (ICU), 3.8 (multiset parity), 3.10 (hard and soft findings), 4.1 (fluency checks), 8.1.
 
@@ -91,3 +91,5 @@ None.
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29: task 1 done. `findings.py` and `__init__.py` (contract types only); `test_validate_contract.py` 15 tests pass (`python3 -B -m unittest test_validate_contract`, Python 3.13.18, Linux).
