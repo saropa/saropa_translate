@@ -11,7 +11,10 @@ unless ALL of these hold for that run:
   3. SAROPA_TRANSLATE_OWNER_GO=run-it is set (repo convention, target_paths).
 It never starts `ollama serve`, never pulls, never writes a translation
 cache, takes the Local\\saropa-gpu-llm mutex, verifies size_vram == size
-after each load and unloads with keep_alive 0.
+after each load and unloads with keep_alive 0. When the GPU is busy (mutex
+held, another model loaded, too little free VRAM) it waits up to
+--wait-gpu-minutes, then stops. A timing phase with more than one slot is
+refused unless OLLAMA_NUM_PARALLEL is known and covers every slot count.
 
 Usage (dry run):
     D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_run --dry-run --candidates A,B --locales de
@@ -30,7 +33,7 @@ SHARED = Path(__file__).resolve().parents[1]
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(SHARED))
 
-from bench import gates, locales, paths, runner, testset  # noqa: E402
+from bench import admission, gates, locales, paths, runner, server_settings, testset  # noqa: E402
 from bench.adapters import base, resolve  # noqa: E402
 
 DEFAULT_SET = REPO / "bench" / "sets" / "round1.jsonl"
@@ -48,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="translate.py bench_run", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--round", type=int, default=1, help="benchmark round, recorded in run_meta.json")
-    ap.add_argument("--candidates", default="A,A0,B", help="candidate IDs (built: A, A0, B, R)")
+    ap.add_argument("--candidates", default="A,A0,B", help="candidate IDs (built: A, A0, B, R, C, C0, C5, D)")
     ap.add_argument("--set", default=str(DEFAULT_SET), help="test-set JSONL")
     ap.add_argument("--locales", default="", help="comma list; default all 24")
     ap.add_argument("--modes", default="raw,tag,sentinel,native", help="placeholder modes for the matrix phase")
@@ -59,6 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--num-ctx", type=int, default=base.DEFAULT_NUM_CTX, help="sent on every request")
     ap.add_argument("--out", default="", help="run folder (reports\\, temp, or outside any git repo)")
     ap.add_argument("--port", type=int, default=11434, help="Ollama port on 127.0.0.1")
+    ap.add_argument("--wait-gpu-minutes", type=float, default=admission.DEFAULT_WAIT_MINUTES,
+                    help="how long to wait for a busy GPU before stopping (0: stop at once)")
     ap.add_argument("--dry-run", action="store_true", help="print every request; contact nothing")
     ap.add_argument("--show-prompts", type=int, default=0, help="dry run: also print the full text of the first N prompts")
     ap.add_argument(gates.RUN_IT_FLAG, dest="run_it", action="store_true",
@@ -96,8 +101,15 @@ def main(argv: list[str] | None = None) -> int:
     """Dry run or gated real run."""
     args = build_parser().parse_args(argv)
     plan, _rows, locale_list = make_plan(args)
+    # Probed before anything else: reading environment values contacts nothing.
+    parallel = server_settings.probe_num_parallel()
+    slots_issue = server_settings.slots_problem(plan.slots, parallel) if "timing" in _csv(args.phases) else None
     if args.dry_run:
         runner.print_dry_run(plan, show_prompts=args.show_prompts)
+        print(f"Server {server_settings.NAME}: {parallel.value} ({parallel.source})")
+        if slots_issue:
+            # The dry run shows what a real run would refuse, so the owner fixes it first.
+            print(f"WARNING: a real run would refuse: {slots_issue}")
         if args.out:
             out = paths.require_out_dir(args.out, "bench_run --dry-run")
             with open(out / "dry_run_requests.jsonl", "w", encoding="utf-8") as handle:
@@ -113,9 +125,11 @@ def main(argv: list[str] | None = None) -> int:
     gates.require_real_run(args.run_it, "bench_run")
     if not args.out:
         gates.refuse("bench_run: a real run needs --out (a folder under reports\\, temp, or outside any repo).")
+    if slots_issue:
+        gates.refuse(f"bench_run: {slots_issue}.")
     out = paths.require_out_dir(args.out, "bench_run")
     # Imported only now: a dry run never loads the socket or GPU modules.
-    from bench.gpu import GpuBusy, GpuMutex, GpuSampler  # noqa: PLC0415
+    from bench.gpu import GpuBusy, GpuMutex, GpuSampler, query_memory  # noqa: PLC0415
     from bench.ollama_client import OllamaClient, OllamaUnavailable  # noqa: PLC0415
 
     client = OllamaClient(port=args.port)
@@ -123,12 +137,14 @@ def main(argv: list[str] | None = None) -> int:
             "candidates": [c.id for c in plan.candidates], "locales": locale_list, "num_ctx": plan.num_ctx,
             "modes": _csv(args.modes), "outputs": _csv(args.outputs), "slots": plan.slots,
             "full_combo": full_combos(plan, args), "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "requests_planned": len(plan.requests), "argv": sys.argv[1:]}
+            "requests_planned": len(plan.requests), "argv": sys.argv[1:],
+            "ollama_num_parallel": parallel.as_dict(), "wait_gpu_minutes": args.wait_gpu_minutes}
     try:
-        with GpuMutex():
+        wait_s = max(0.0, args.wait_gpu_minutes) * 60
+        with GpuMutex(wait_s=wait_s):
             meta["ollama_version"] = client.version().get("version")
             (out / "run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-            runner.Executor(plan, client, out, GpuSampler).run()
+            runner.Executor(plan, client, out, GpuSampler, wait_s=wait_s, memory_query=query_memory).run()
     except (GpuBusy, OllamaUnavailable, runner.RunAborted) as exc:
         sys.stderr.write(f"\n[bench_run] STOPPED: {exc}\n")
         return 3

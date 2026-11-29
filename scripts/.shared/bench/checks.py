@@ -197,11 +197,9 @@ def _plural_selectors(node, en_br: dict, tr_br: dict, locale: str) -> list[Findi
     tr_exact = {s for s in tr_br if s.startswith("=")}
     if en_exact != tr_exact:
         out.append(Finding("icu_skeleton", HARD, f"{node.name}: explicit selectors {sorted(en_exact)} became {sorted(tr_exact)}"))
-    allowed = icu.CLDR_CARDINAL.get(locale, icu.ALL_CATEGORIES)
-    # selectordinal uses ordinal categories, which this table does not hold;
-    # only check that the names are CLDR category names.
-    if node.kind == "selectordinal":
-        allowed = icu.ALL_CATEGORIES
+    # selectordinal uses the ordinal table, plural the cardinal one (WS15 task 6).
+    table = icu.CLDR_ORDINAL if node.kind == "selectordinal" else icu.CLDR_CARDINAL
+    allowed = table.get(locale, icu.ALL_CATEGORIES)
     bad = sorted(s for s in tr_br if not s.startswith("=") and s not in allowed)
     if bad:
         out.append(Finding("icu_category_invalid", HARD, f"{node.name}: {bad} not valid for {locale}"))

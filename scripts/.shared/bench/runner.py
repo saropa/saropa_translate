@@ -31,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bench import checks, codec, testset
+from bench import admission, checks, codec, testset
 from bench.adapters import Candidate, base
 
 # Plan 5.7 timing protocol.
@@ -95,9 +95,15 @@ def plan_run(candidates: list[Candidate], rows: list[dict], locale_list: list[st
         # Modes the owner asked for that this adapter supports; "native" means
         # the model's own format and exists only where the card defines one.
         cand_modes = [m for m in modes if m in adapter.modes]
+        # Same for outputs: a fixed message format may allow plain only.
+        cand_outputs = [o for o in outputs if o in adapter.outputs]
+        # Locales the model does not support are left out, not sent.
+        cand_locales = [loc for loc in locale_list if loc not in adapter.excluded_locales]
         mode_full, out_full = combos.get(cand.id, (adapter.default_mode, "plain"))
         if mode_full not in adapter.modes:
             raise ValueError(f"--full-combo {cand.id}: {adapter.name} has no mode {mode_full!r}")
+        if out_full not in adapter.outputs:
+            raise ValueError(f"--full-combo {cand.id}: {adapter.name} has no output {out_full!r}")
         done: set[tuple] = set()
 
         def add(phase: str, locale: str, row: dict, mode: str, output: str, slots_n: int = 1, repeat: int = 0):
@@ -111,13 +117,13 @@ def plan_run(candidates: list[Candidate], rows: list[dict], locale_list: list[st
             plan.requests.append(Planned(cand, phase, locale, row, mode, output, built, slots_n, repeat))
 
         if "matrix" in phases:
-            for locale in locale_list:
+            for locale in cand_locales:
                 for row in testset.matrix_rows(rows, locale):
                     for mode in cand_modes:
-                        for output in outputs:
+                        for output in cand_outputs:
                             add("matrix", locale, row, mode, output)
         if "full" in phases:
-            for locale in locale_list:
+            for locale in cand_locales:
                 for row in testset.rows_for(rows, locale):
                     add("full", locale, row, mode_full, out_full)
         if "timing" in phases:
@@ -141,8 +147,12 @@ def print_dry_run(plan: RunPlan, out=None, show_prompts: int = 0) -> dict:
         reqs = plan.for_candidate(cand)
         totals[cand.id] = len(reqs)
         w(f"== candidate {cand.id}: {cand.model} ({cand.adapter.name}) -- {cand.note}\n")
+        if cand.adapter.excluded_locales:
+            # Said up front, so a missing locale in the list is not a surprise.
+            w(f"   note: locales not supported, left out: {', '.join(sorted(cand.adapter.excluded_locales))}\n")
         w(f"   step: GET /api/tags, refuse if {cand.model} is not pulled (never pulls)\n")
-        w("   step: GET /api/ps, refuse if any model is already loaded (another client)\n")
+        w("   step: GET /api/ps; while another client's model is loaded (or free VRAM is short), wait up to "
+          "--wait-gpu-minutes, then stop (never unloads it)\n")
         w(f"   step: POST /api/generate load, keep_alive {base.RUN_KEEP_ALIVE}, options {{\"num_ctx\": {plan.num_ctx}}}\n")
         w("   step: GET /api/ps, require size_vram == size, else unload and skip the candidate\n")
         w("   step: sample nvidia-smi memory.used every 1 s while the candidate runs\n")
@@ -186,14 +196,24 @@ class Executor:
     """Runs a RunPlan against an injected client; writes JSONL into the run folder."""
 
     def __init__(self, plan: RunPlan, client, out_dir: Path, sampler_factory, clock=time.monotonic,
-                 log=print):
-        """*client* is an OllamaClient or a test fake; *sampler_factory* returns a GpuSampler-like object."""
+                 log=print, wait_s: float = 0.0, memory_query=None, sleep=time.sleep,
+                 poll_s: float = admission.POLL_SECONDS):
+        """*client* is an OllamaClient or a test fake; *sampler_factory* returns a GpuSampler-like object.
+
+        *wait_s* is how long a candidate waits for a busy GPU before the run
+        stops (0: stop at once). *memory_query* returns (used, total) MiB or
+        None; None (the default) skips the free-VRAM signal.
+        """
         self.plan = plan
         self.client = client
         self.out_dir = Path(out_dir)
         self.sampler_factory = sampler_factory
         self.clock = clock
         self.log = log
+        self.wait_s = wait_s
+        self.memory_query = memory_query
+        self.sleep = sleep
+        self.poll_s = poll_s
         self._results = open(self.out_dir / "results.jsonl", "a", encoding="utf-8")
         self._loads = open(self.out_dir / "loads.jsonl", "a", encoding="utf-8")
         self._timing = open(self.out_dir / "timing.jsonl", "a", encoding="utf-8")
@@ -224,17 +244,26 @@ class Executor:
     def _run_candidate(self, cand: Candidate) -> None:
         """Load, verify fit, run, unload; one loads.jsonl record whatever happens."""
         record = {"candidate": cand.id, "model": cand.model, "num_ctx": self.plan.num_ctx}
-        if cand.model not in self.client.tags():
+        pulled = {m.get("name"): m for m in self.client.models()}
+        if cand.model not in pulled:
             record["skipped"] = "not pulled (the harness never pulls)"
             self._write(self._loads, record)
             self.log(f"[bench] {cand.id}: {cand.model} is not pulled; skipped")
             return
-        busy = self.client.ps()
+        # The digest names the exact weights in the quality records (C11).
+        record["digest"] = pulled[cand.model].get("digest")
         # Plan 6.2: a model loaded by something outside the lock means another
-        # client is active; never unload someone else's model.
-        if busy:
-            raise RunAborted(f"another client has {[m.get('name') for m in busy]} loaded; "
-                             "wait for it to finish, then rerun")
+        # client is active; never unload someone else's model. Task 3: wait for
+        # it (and for enough free VRAM) up to the time limit instead of stopping.
+        probes = [admission.other_models_probe(self.client.ps)]
+        if self.memory_query is not None:
+            need = admission.need_mib_from_size(pulled[cand.model].get("size"))
+            probes.append(admission.free_vram_probe(self.memory_query, need))
+        try:
+            record["admission_wait_s"] = admission.wait_until_clear(
+                probes, self.wait_s, self.poll_s, self.clock, self.sleep, self.log)
+        except admission.AdmissionTimeout as exc:
+            raise RunAborted(f"{exc}; rerun when it is free, or raise --wait-gpu-minutes") from exc
         sampler = self.sampler_factory()
         sampler.start()
         try:

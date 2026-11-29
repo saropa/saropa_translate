@@ -64,7 +64,10 @@ def source_text(body: dict) -> str:
             if marker in rest:
                 return rest.split(marker, 1)[0]
         return rest
-    # Index-Translate plain prompt: instruction line, blank line, source.
+    # TranslateGemma: two blank lines before the source (its required format).
+    if "\n\n\n" in content:
+        return content.split("\n\n\n", 1)[1]
+    # Index-Translate and Hy-MT2 prompts: instructions, blank line, source.
     return content.split("\n\n", 1)[1]
 
 
@@ -84,10 +87,14 @@ class FakeClient:
         """Fixed version string."""
         return {"version": "fake"}
 
-    def tags(self):
-        """Pulled models."""
+    def models(self):
+        """Pulled models with a fake digest and size, as /api/tags lists them."""
         self.calls.append(("tags", None))
-        return sorted(self.pulled)
+        return [{"name": m, "digest": f"fake-digest-{m}", "size": 5_000_000_000} for m in sorted(self.pulled)]
+
+    def tags(self):
+        """Pulled model names."""
+        return [m["name"] for m in self.models()]
 
     def ps(self):
         """Models another client loaded, plus ours."""

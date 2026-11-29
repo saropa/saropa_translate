@@ -16,43 +16,25 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from hub.validate import cldr_plurals as _cldr
+
 # Kinds whose branches hold sub-messages. Other argument kinds (number, date,
 # time) carry a style string, not branches.
 BRANCH_KINDS = ("plural", "select", "selectordinal")
 
-# CLDR cardinal plural categories for the 24 hub locales (Unicode CLDR 44
-# plurals.xml). Kept here, in one place, because both the check and the
-# prompt builders need it. ``other`` is in every set.
-CLDR_CARDINAL: dict[str, frozenset[str]] = {
-    "ar": frozenset({"zero", "one", "two", "few", "many", "other"}),
-    "bn": frozenset({"one", "other"}),
-    "de": frozenset({"one", "other"}),
-    "es": frozenset({"one", "many", "other"}),
-    "fa": frozenset({"one", "other"}),
-    "fil": frozenset({"one", "other"}),
-    "fr": frozenset({"one", "many", "other"}),
-    "he": frozenset({"one", "two", "other"}),
-    "hi": frozenset({"one", "other"}),
-    "id": frozenset({"other"}),
-    "it": frozenset({"one", "many", "other"}),
-    "ja": frozenset({"other"}),
-    "ko": frozenset({"other"}),
-    "nl": frozenset({"one", "other"}),
-    "pl": frozenset({"one", "few", "many", "other"}),
-    "pt": frozenset({"one", "many", "other"}),
-    "ru": frozenset({"one", "few", "many", "other"}),
-    "sw": frozenset({"one", "other"}),
-    "th": frozenset({"other"}),
-    "tr": frozenset({"one", "other"}),
-    "uk": frozenset({"one", "few", "many", "other"}),
-    "ur": frozenset({"one", "other"}),
-    "vi": frozenset({"other"}),
-    "zh": frozenset({"other"}),
-}
+# CLDR plural categories, imported from the hub validator's table so there
+# is one copy (WS15 task 6). That table was checked against CLDR 49
+# ``plurals.xml`` and ``ordinals.xml``; the benchmark's own copy differed in
+# one row: Vietnamese gained ``one`` in CLDR 49. Both the checks and the
+# prompt builders read these names. ``other`` is in every set.
+CLDR_CARDINAL: dict[str, frozenset[str]] = dict(_cldr.CARDINAL)
+# Ordinal categories for ``selectordinal`` (the old table had none, so the
+# check accepted any category name there).
+CLDR_ORDINAL: dict[str, frozenset[str]] = dict(_cldr.ORDINAL)
 
 # Every CLDR category name; a plural selector outside this set (and not =N)
 # is a translated or misspelled keyword such as "plurale" (plan 3.7 item 6).
-ALL_CATEGORIES = frozenset({"zero", "one", "two", "few", "many", "other"})
+ALL_CATEGORIES = _cldr.ALL_CATEGORIES
 
 _NAME = re.compile(r"\s*([A-Za-z_][A-Za-z0-9_.]*)\s*")
 # Select keys may start with a digit (contacts: "{decan, select, 1{first} ...}").

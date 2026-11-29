@@ -35,13 +35,13 @@ PLAN_3_12 = _hub_env.fixture_dir("spans") / "plan_3_12_english.json"
 BENCH_KIND = {
     "brand": "dnt", "md_link_open": "md_marker", "entity": "html_entity", "html_void": "html_self",
     "command": "command_uri", "escaped_newline": "newline",
+    # WS15 task 5 closed the bold gap: the benchmark's two bold halves are the hub's md_bold.
+    "md_bold_open": "md_bold", "md_bold_close": "md_bold",
 }
 
 # round1 rows where the hub's spans differ from the benchmark's on purpose:
 # id -> (spans only the hub finds, spans only the benchmark found).
 KNOWN_DIFFERENCES = {
-    # md_bold is the gap the benchmark found (WS02 task 2).
-    "markup.004": ([("md_bold", "**"), ("md_bold", "**")], []),
     # The hub protects listed domains (plan 3.5); the benchmark had no domain kind.
     "markup.007": ([("domain", "github.com/saropa")], []),
     # "pub.dev" is both a listed domain and a brand; domain comes first in
