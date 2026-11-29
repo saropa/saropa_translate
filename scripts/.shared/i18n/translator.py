@@ -12,25 +12,25 @@ from mt_fallback import machine_translate
 PLACEHOLDER_RE = re.compile(r"\{([A-Za-z0-9_]+)\}")
 
 
-def restore_placeholders(source: str, translated: str) -> str:
-    """Keep ``{tokens}`` aligned with *source* when the engine drops or splits them.
+def checked_placeholders(source: str, translated: str) -> str | None:
+    """Return *translated* when its ``{tokens}`` match *source*, else None (rejected).
+
+    WS14 task 3 (hazard H8, finding T5): the ported saropa_lints code appended
+    every missing ``{token}`` to the end of the translation. That turned a
+    damaged value into one that passed the placeholder check while reading
+    wrong ("... {count}" tacked on after a sentence that never used it), so the
+    damage shipped silently. A translation that loses or renames a token is
+    now rejected and the caller keeps the English source.
 
     Compares the SET of placeholder names rather than the ordered list:
     legitimate translations often reorder placeholders (e.g. Bengali, Japanese
     and Korean swap subject/object positions relative to English), and that
-    reordering must not trigger a "restore missing tokens" pass.
+    reordering must not count as a mismatch.
     """
-    source_names = set(PLACEHOLDER_RE.findall(source))
-    translated_names = set(PLACEHOLDER_RE.findall(translated))
-    if source_names == translated_names:
+    if _placeholder_names(source) == _placeholder_names(translated):
         return translated
-
-    restored = translated
-    for name in source_names:
-        token = "{" + name + "}"
-        if token not in restored:
-            restored += f" {token}"
-    return restored
+    # Never repair by appending; a missing or renamed token is a rejection.
+    return None
 
 
 def _placeholder_names(s: str) -> set[str]:
@@ -46,9 +46,9 @@ def _leading_garbled_before_first_placeholder(source: str, out: str) -> bool:
     Catches the specific MT corruption where Google's placeholder shielding
     fails and substitutes a sample VALUE for the leading ``{token}`` — e.g.
     ``{direct} direct, {transitive} transitive`` becomes
-    ``0 direct, 1 transitive {direct} {transitive}`` (the placeholders get
-    appended at the end by ``restore_placeholders`` while bare numbers appear
-    up front where the tokens belonged).
+    ``0 direct, 1 transitive {direct} {transitive}`` (the engine moves the
+    placeholders to the end while bare numbers appear up front where the
+    tokens belonged; the token set still matches, so only this guard sees it).
 
     The guard is deliberately narrowed to a DIGIT in the leading run. The
     original "any visible text before the placeholder" test over-triggered:
@@ -70,6 +70,8 @@ def _leading_garbled_before_first_placeholder(source: str, out: str) -> bool:
 
 
 class DictionaryTranslator:
+    """Curated dictionary only; no machine translation."""
+
     def __init__(self, locale: str) -> None:
         self.locale = locale
         self._table: Dict[str, str] = TRANSLATIONS.get(locale, {})
@@ -78,7 +80,10 @@ class DictionaryTranslator:
         if not text:
             return text
         translated = self._table.get(text, text)
-        return restore_placeholders(source=text, translated=translated)
+        out = checked_placeholders(source=text, translated=translated)
+        # A curated entry whose tokens differ is rejected: English is shipped
+        # instead of a value with an appended or missing placeholder.
+        return text if out is None else out
 
 
 class HybridTranslator:
@@ -109,11 +114,13 @@ class HybridTranslator:
             translated = machine_translate(
                 text, self.locale, cache=self._mt_cache, cache_only=self._cache_only
             )
-        out = restore_placeholders(source=text, translated=translated)
-        # Placeholder-rename guard always applies — a curated entry with
-        # mismatched {tokens} is a typo the user wants surfaced, not silently shipped.
-        if _placeholder_names(text) != _placeholder_names(out):
+        checked = checked_placeholders(source=text, translated=translated)
+        # Placeholder guard always applies — a curated entry or MT value with
+        # missing or renamed {tokens} is rejected (English kept), never repaired
+        # by appending the token (WS14 task 3).
+        if checked is None:
             return text
+        out = checked
         # Leading-garbled guard is MT-only. The pattern it catches
         # ("{direct} direct, …" → "0 direct, 1 transitive {direct} …") is
         # a Google Translate placeholder-shielding failure that cannot occur

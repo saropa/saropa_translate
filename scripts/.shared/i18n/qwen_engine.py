@@ -106,6 +106,23 @@ _QWEN_MODEL_LADDER: list[tuple[str, str, str, float]] = [
     ("qwen3:4b", "qwen3_4b_local", "~2.6 GB", 3.6),
 ]
 
+# Qwen 3.5 tags from the model table (WS17 registry, hub plan 5.3), selectable
+# only by pinning SAROPA_QWEN_MODEL (WS14 task 3b). They are deliberately NOT in
+# the auto-selection ladder above: the default model stays the qwen3 ladder
+# until early test E1 decides (D7), and putting qwen3.5:9b in the ladder would
+# change what a GPU machine picks without that decision. Same tuple shape as
+# the ladder: (tag, cache stamp, pull size, VRAM need in GB). Pull sizes are the
+# registry's (6.6 GB and 3.3 GB). The 9b need is the measured 5.5 GB loaded on
+# the owner's 8 GB card (2026-11-29); the 4b need is an estimate (unverified).
+_QWEN35_PINNABLE: list[tuple[str, str, str, float]] = [
+    ("qwen3.5:9b", "qwen3_5_9b_local", "~6.6 GB", 5.5),
+    ("qwen3.5:4b", "qwen3_5_4b_local", "~3.3 GB", 3.0),
+]
+
+# Every tag with a known size and stamp, for SAROPA_QWEN_MODEL pins. Auto
+# selection reads only _QWEN_MODEL_LADDER.
+_QWEN_KNOWN_MODELS: list[tuple[str, str, str, float]] = _QWEN_MODEL_LADDER + _QWEN35_PINNABLE
+
 # Locales the extension ships — Qwen handles all of them.
 _SUPPORTED_LOCALES = frozenset({
     "ar", "bn", "de", "es", "fa", "fil", "fr", "he", "hi", "id",
@@ -181,7 +198,8 @@ def _select_qwen_model() -> tuple[str, str, str, str]:
     """Pick (tag, stamp, pull_size, note) for this machine."""
     override = os.environ.get("SAROPA_QWEN_MODEL", "").strip()
     if override:
-        for tag, stamp, size, _need in _QWEN_MODEL_LADDER:
+        # Known tags (ladder plus qwen3.5) get their recorded size and stamp.
+        for tag, stamp, size, _need in _QWEN_KNOWN_MODELS:
             if tag == override:
                 return tag, stamp, size, f"pinned via SAROPA_QWEN_MODEL ({tag})"
         safe = re.sub(r"[^a-z0-9]+", "_", override.lower()).strip("_")
