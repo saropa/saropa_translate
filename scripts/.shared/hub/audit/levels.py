@@ -18,10 +18,10 @@ owner cannot approve a damaged value by accident. Such levels are marked
 
 Source-change detection (``outdated``): the English hash is compared with
 the newest history record of the string that carries one
-(``source_hash_after``). WS07's approve and outdate records carry it;
-WS09's write records do not yet (WS07 open item 13), so a string whose
-history has no English hash is counted as "source not known", never
-guessed as changed or unchanged.
+(``source_hash_after``). WS09's write records (since PR #22) and WS07's
+approve and outdate records carry it; a string whose history has no
+English hash (written before that, or never recorded) is counted as
+"source not known", never guessed as changed or unchanged.
 """
 from __future__ import annotations
 
@@ -323,7 +323,7 @@ def apply(the_plan: Plan, project, *, reason: str | None, store: lv.LevelStore |
             for row in the_plan.changes:
                 try:
                     commit_value(project, ref_of[(row.resource, row.locale)], row.key, row.locale, None, owner,
-                                 run_id=run_id, reason=reason)
+                                 run_id=run_id, reason=reason, action_id=out.action_id)
                     out.done.append(row)
                 except RefusedWrite as exc:
                     out.refused.append((row, str(exc)))
