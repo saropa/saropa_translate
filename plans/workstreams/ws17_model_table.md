@@ -19,8 +19,8 @@ pass.
   and 6). Registry entries without a recorded read stay unknown or unverified.
 - Conflicts recorded in the registry: Hy-MT2-7B (Hugging Face LICENSE.txt read against plan 5.3) and
   Gemma 4 (plan 5.3 against 5.10); both rank as unclear.
-- `model_quality.json` and the C11 import do not exist yet (tasks 1-3). Follow-up tasks 1-10: none
-  started.
+- `model_quality.json`, the C11 import and API, the quality and key table columns and the
+  per-language choice are done (tasks 1, 2, 3, 7, 8, 10; status log 2026-11-29). LOCAL tasks 4, 5, 6, 9 open.
 
 ## Owns (from now on)
 
@@ -79,7 +79,31 @@ Every other model and locale shows "not tested".
 ## Open items found
 
 - Gemma 4 license conflict between hub plan 5.3 and 5.10 (task 5).
+- Vendor scores have no sample size, so "records without sample size refused" applies to measured
+  records only; vendor records are accepted with a `source_ref` and must not carry counts. Owner to
+  confirm.
+- Vendor `test_date` is 2026-11-29, the date the hub plan recorded the figures; the model card's own
+  date is not recorded. The vendor rows for Qwen3.5-9B and TranslateGemma-12B are attached to the tags
+  `qwen3.5:9b` and `translategemma:12b`; the card does not state the quantized build it tested.
+- Q0's judge is not recorded in `docs/MEASURED_QUALITY.md`; the record says so. Q0's NLLB row has no
+  `model_tag` because the exact build is not recorded, and its count (71) is flagged approximate.
+- Q1's speed column (mean seconds per string) is not imported: C11 has `median_s_per_string` only.
+- New catalog area `scripts/.shared/hub/l10n/locales/en/models.json` (owned by WS17) for the strings
+  this workstream added, registered as resource `hub_models` in `.saropa-translate/config.yaml` (one
+  entry, as WS21's `test_l10n_config` requires); the WS21 ownership list should name it. The older
+  `models` CLI strings stay plain `print` text, recorded in WS21's `hardcoded_baseline.json`.
+- `hub/tests/test_write_source_scan.py`: one line added to `NON_CATALOG_WRITERS` for
+  `models/model_quality.py`, as that test's docstring asks for a new writer.
+- Task 7: the per-language choice is stored and exposed (`selection_for_locale`); the configuration
+  screen that lets the user pick it is WS08's, and engine routing that reads it is WS10's.
 
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29: Tasks 1, 2, 3, 7, 8 and 10 done (cloud). Evidence, Python 3.13.18 on Linux:
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py test tooling bench hub models`: tooling 48,
+  bench 37, hub 843, models 67 (was 24), 0 failures; after merging main: tooling 52, bench 37, hub 901,
+  models 67, 0 failures; `python3 -B scripts/build.py check` passed; `i18n`
+  278 ran, OK (5 skipped). Unverified: Windows behavior of the key column against the real DPAPI store
+  (LOCAL-VERIFY; tests use `FakeProtector`). Tasks 4, 5, 6 and 9 remain LOCAL.

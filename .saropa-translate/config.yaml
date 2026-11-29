@@ -34,6 +34,13 @@
       "profile": "generic"
     },
     {
+      "name": "hub_models",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/models.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/models.json",
+      "profile": "generic"
+    },
+    {
       "name": "hub_report",
       "adapter": "vscode_en_json",
       "source": "scripts/.shared/hub/l10n/locales/en/report.json",
