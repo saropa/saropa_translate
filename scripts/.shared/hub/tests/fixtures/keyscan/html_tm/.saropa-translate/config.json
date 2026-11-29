@@ -1,0 +1,1 @@
+{"name": "demo_site", "resources": [{"name": "site_tm", "adapter": "html_tm", "catalogs": ["i18n_data/catalog/*.json"], "pattern": "i18n_data/tm/{file_tag}.json", "locales": ["de"], "key_scan": {"sources": ["pages/**/*.html"], "hash": {"algorithm": "sha256", "length": 12, "normalize": "collapse_whitespace"}, "attributes": ["alt"]}}]}

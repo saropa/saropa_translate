@@ -1,0 +1,1 @@
+{"name": "demo_lints", "resources": [{"adapter": "vscode_en_json", "source": "src/i18n/locales/en.json", "pattern": "src/i18n/locales/{file_tag}.json", "locales": ["de"]}]}

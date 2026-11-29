@@ -1,0 +1,13 @@
+{
+  "@@locale": "en",
+  "greeting": "Hello",
+  "farewell": "Goodbye {name}",
+  "@farewell": {"placeholders": {"name": {"type": "String"}}},
+  "plainKey": "Plain",
+  "customKey": "Custom",
+  "unusedKey": "Never shown",
+  "statusIdle": "Idle",
+  "statusBusy": "Busy",
+  "voiceLexOne": "One",
+  "voiceLexTwo": "Two"
+}

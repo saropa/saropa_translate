@@ -1,0 +1,1 @@
+{"name": "demo_arb", "resources": [{"adapter": "arb", "source": "lib/l10n/app_en.arb", "pattern": "lib/l10n/app_{file_tag}.arb", "locales": ["de"], "key_scan": {"functions": ["lookup"]}}]}

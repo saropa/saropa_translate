@@ -1,0 +1,1 @@
+{"name": "demo_nls", "resources": [{"adapter": "vscode_nls", "source": "package.nls.json", "pattern": "package.nls.{file_tag}.json", "locales": ["de"]}]}

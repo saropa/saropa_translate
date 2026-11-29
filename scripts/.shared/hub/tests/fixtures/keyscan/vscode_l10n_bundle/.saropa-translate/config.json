@@ -1,0 +1,1 @@
+{"name": "demo_bundle", "resources": [{"adapter": "vscode_l10n_bundle", "source": "l10n/bundle.l10n.json", "pattern": "l10n/bundle.l10n.{file_tag}.json", "locales": ["de"]}]}
