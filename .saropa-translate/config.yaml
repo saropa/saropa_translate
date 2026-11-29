@@ -62,10 +62,24 @@
       "profile": "generic"
     },
     {
+      "name": "hub_variants",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/variants.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/variants.json",
+      "profile": "generic"
+    },
+    {
       "name": "hub_write",
       "adapter": "vscode_en_json",
       "source": "scripts/.shared/hub/l10n/locales/en/write.json",
       "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/write.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_daemon",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/daemon.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/daemon.json",
       "profile": "generic"
     },
     {

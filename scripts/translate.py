@@ -164,6 +164,11 @@ COMMANDS: tuple[Command, ...] = (
     Command("projects", "hub", "projects",
             "Register projects: add PATH... writes the registry and a first hub config; list",
             "add writes the registry and a new .saropa-translate/config.yaml only"),
+    # WS24: en-GB, en-AU, en-NZ, en-IE and en-CA from US English by fixed
+    # spelling rules (no model), written through commit_value.
+    Command("variants", "hub", "variants",
+            "Make the English variant locales from US English by spelling rules; --dry-run reports only",
+            "writes variant values through commit_value, with a backup; no model"),
 )
 BY_NAME = {cmd.name: cmd for cmd in COMMANDS}
 

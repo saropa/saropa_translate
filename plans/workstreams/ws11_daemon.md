@@ -1,6 +1,6 @@
 # WS11: Background daemon and job control
 
-Status: not started. Wave 4. Mode: CLOUD for queue, debounce, admission and scheduling logic with fake
+Status: tasks 1, 2, 3 and 6 built (2026-11-29, cloud); tasks 4, 5, 7, 8 and 10 CLOUD left; task 9 LOCAL. Wave 4. Mode: CLOUD for queue, debounce, admission and scheduling logic with fake
 signals; the Windows signal, lock and process code is written in the cloud but verified LOCAL only.
 Branch: `ws11-daemon`. Plan phase 7. Hub plan sections: 6.1-6.9, 9.1-9.5, 10.3 (live dashboard), D1,
 D24, D25, D27.
@@ -69,6 +69,59 @@ checked against the Windows SDK on the owner's PC.
 
 (Contributor appends here.)
 
+1. **D1 owner record (proposal, task 1).** A job runs only with an owner record
+   (`daemon/schema.py`): `actor` is always `owner`; `surface` is `cli` (confirmed at an interactive
+   prompt) or `dashboard`/`extension` (confirmed by a click, with `session_verified: true` set by the
+   server after the per-session token check, D27); `agent_env` lists the agent variables found at
+   creation (`bench.gates.agent_variables`) and must be empty. There is no `hub`, `agent` or
+   `schedule` actor and no default record, so nothing runs without one. An expiry (`expires_at`) is
+   optional and has no default; an expired job never starts. Owner: confirm, or say what proof you
+   want instead.
+2. **Hub-queued jobs (D1 open).** Debounce (`daemon/debounce.py`) produces only candidates; it never
+   creates a job. The owner queues a job from the candidates. Owner: decide whether D1 covers
+   debounced background jobs and automatic retries.
+3. **Run now and admission (D1 open; proposal).** Run now skips the user-idle wait, the window and the
+   back-off (the owner is at the PC and asked for it); every other rule still applies, so a Run now
+   job never starts under a game, a build or a busy GPU and still yields to them. Owner: confirm.
+4. **Preemption order.** Plan 6.5 orders six signals. The full order used for the status reason is
+   `daemon/status.py` `REASONS`: owner record, fullscreen, user input, VRAM, other GPU load, RAM, CPU,
+   busy process, repo state, power, daily cap, window, night cap, back-off, expired. CPU, VRAM, repo
+   state and power have no place in the plan's list; their places are a WS11 choice.
+5. **`QUNS_APP` blocks too.** Plan 6.4 names three `SHQueryUserNotificationState` values; a Windows
+   Store app in fullscreen (`QUNS_APP`) is also treated as fullscreen. An unreadable signal blocks
+   (the daemon cannot prove the GPU or RAM is free).
+6. **`jobs.v1` confirmed with additions.** WS08's shape is kept; WS11 adds a `daemon` block (state,
+   reason code and params, current string, model, VRAM, last error) and per-job `reason`, `priority`,
+   `window`, `position`, `parked`, `run_now`; alerts carry `code` and `params`. WS08 open item:
+   the pages need `dashboard/strings.en.json` entries for the reason codes (the Python text is in the
+   `daemon` catalog area).
+7. **API token on every route (proposal).** Every `/api/` route, reads included, needs the
+   `X-Saropa-Session` header, never a URL parameter. How the browser receives the token is task 8.
+   An action body that carries `owner` is refused: only the server makes the owner record.
+8. **Journal location and growth.** The job journal holds validated values until the batch write.
+   Proposed location: `daemon\journal.jsonl` under the per-machine hub folder. It is never compacted
+   yet; rotation after jobs end is a follow-up for task 7 (logs, 30 days).
+9. **Morning summary location.** Plan 9.4 names `d:\src\saropa_translate\reports\nightly\`.
+   `scheduler.write_summary` takes the folder; the daemon entry passes `reports/nightly/` under the hub
+   repository root (git-ignored), with no drive letter in code.
+10. **Entry point.** The plan lists `scripts/daemon.py`, but the scripts were consolidated into
+    `translate.py` and `build.py`. Proposal: tasks 4 and 8 add a `translate.py daemon` command
+    (`--signals` for task 4) instead of a new top-level script.
+11. **Shared file touched.** `.saropa-translate/config.yaml` (WS21) gained the `hub_daemon` resource
+    for the new `daemon` catalog area, which `test_l10n_config` requires for every area file (the
+    same one-entry change WS08 and WS09 made).
+
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 1, 2, 3 and 6 built in `scripts/.shared/daemon/`
+  (`clock`, `schema`, `status`, `api`, `journal`, `queue`, `worker`, `signals`, `debounce`,
+  `admission`, `scheduler`) with the `daemon` catalog area and the `daemon` suite (78 tests).
+  Evidence: `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py full` exit 0 (check passed; every
+  suite passed). Task 2 acceptance: `KillAndResumeTests` kills the worker mid-batch (engine exception,
+  and a journal line cut in half) and only the in-flight string is translated again. Task 3: table
+  tests per threshold and the preemption order. Task 6: fake-clock tests of the window, stop-by
+  (last string starts before stop-by), night cap, keep-awake only while running, sleep through
+  stop-by, and the morning summary files. Unverified: everything on Windows (no Windows signal, lock,
+  keep-awake or Task Scheduler code exists yet: tasks 4 and 5).

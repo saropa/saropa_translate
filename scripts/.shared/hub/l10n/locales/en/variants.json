@@ -1,0 +1,17 @@
+{
+  "variants.help": "Make en-GB, en-AU, en-NZ, en-IE and en-CA from the US English source by spelling rules (no model)",
+  "variants.opt.project": "registered project name or project folder",
+  "variants.opt.locale": "only this variant locale, for example en-GB (repeatable)",
+  "variants.opt.dry_run": "report what would be written; write nothing",
+  "variants.opt.backup_root": "folder for the run backup (default under LOCALAPPDATA)",
+  "variants.unknown_locale": "Not a rule-made English locale: {tags}. Known: {known}.",
+  "variants.none_configured": "No rule-made English locale in this project. Add en-GB, en-AU, en-NZ, en-IE or en-CA to the config's locales.",
+  "variants.summary": "Locales {locales}: {writes} to write, {unchanged} already right, {same} same as US English, {kept} kept in US spelling by config.",
+  "variants.missing_file": "Missing file {path} [{locale}]: create it (an empty catalog) and run again.",
+  "variants.stale": "Left as is: {string} [{locale}] in {path} holds a value the rules no longer make; clear it with set --remove if it is wrong.",
+  "variants.error": "Skipped {string} [{locale}] in {path}: {detail}",
+  "variants.refused": "Refused {string} [{locale}] in {path}: {reason}",
+  "variants.more": "... and {count} more.",
+  "variants.dry_run": "Dry run: {writes} values would be written; nothing was written.",
+  "variants.written": "Wrote {count} values."
+}

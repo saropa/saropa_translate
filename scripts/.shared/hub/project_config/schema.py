@@ -18,7 +18,10 @@ Fields (``schema`` and ``resources`` are required)::
                             "approved_on": "2026-11-01", "reason": "..."}],
      "identical_allowed": [{"key": "brand_name", "locales": ["de"]}],
      "dnt_terms": ["Saropa"],
-     "register": "informal"}
+     "register": "informal",
+     "english_variants": {"keep_us_keys": ["brand_*"],      # optional (WS24)
+                          "protected_phrases": ["Labor Day"],
+                          "enabled": true}}
 
 Why the rules:
 
@@ -28,6 +31,11 @@ Why the rules:
 * Unknown top-level keys are refused, because a typo (``parity_exception``)
   would silently turn an approved exception off. Keys the hub plan names for
   later phases are accepted unchecked (``RESERVED_KEYS``).
+* ``english_variants`` (WS24) tunes the rule-made English locales
+  (en-GB, en-AU, en-NZ, en-IE, en-CA): listing one of them in ``locales``
+  is enough to get it from rules. ``keep_us_keys`` are key patterns that
+  stay US (proper nouns), ``protected_phrases`` are names no rule may
+  respell, and ``enabled: false`` hands those locales back to the engines.
 * Resource keys besides ``name``, ``adapter``, ``locales`` and ``profile``
   go to the adapter as they are; the adapter (contract C4) validates them.
 """
@@ -49,7 +57,9 @@ CONFIG_DIR = ".saropa-translate"
 CONFIG_NAMES = ("config.yaml", "config.json")
 # Top-level keys this version validates.
 KNOWN_KEYS = ("schema", "name", "locales", "resources", "parity_exceptions", "identical_allowed",
-              "dnt_terms", "register")
+              "dnt_terms", "register", "english_variants")
+# Keys of the ``english_variants`` object (WS24); others are refused as typos.
+ENGLISH_VARIANT_KEYS = ("keep_us_keys", "protected_phrases", "enabled")
 # Keys the hub plan names for later phases (sections 8.3 and 11): accepted
 # and kept in ``extra`` without checks, so a config written for a later
 # phase still loads now.
@@ -137,6 +147,25 @@ class IdenticalAllowed:
 
 
 @dataclass(frozen=True)
+class EnglishVariants:
+    """Settings of the rule-made English locales (WS24).
+
+    ``keep_us_keys`` are shell-style key patterns (``fnmatch``,
+    case-sensitive) whose value stays US in every variant;
+    ``protected_phrases`` are case-sensitive phrases no rule respells;
+    ``enabled`` False means no locale is rule-made.
+    """
+
+    keep_us_keys: tuple[str, ...] = ()
+    protected_phrases: tuple[str, ...] = ()
+    enabled: bool = True
+
+    def keeps_us(self, key: str) -> bool:
+        """True when *key* matches a ``keep_us_keys`` pattern."""
+        return any(fnmatch.fnmatchcase(key, p) for p in self.keep_us_keys)
+
+
+@dataclass(frozen=True)
 class ProjectConfig:
     """A validated project config."""
 
@@ -148,6 +177,7 @@ class ProjectConfig:
     dnt_terms: tuple[str, ...] = ()
     register: str | None = None
     extra: Mapping = field(default_factory=dict)
+    english_variants: EnglishVariants = field(default_factory=EnglishVariants)
 
     def parity_exception(self, resource: str, key: str, locale: str) -> bool:
         """True when an approved exception covers this key (sets ``ValidateContext.parity_exception``)."""
@@ -211,12 +241,13 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
     # Register is free text for now (formal, informal, ...); the prompt workstream defines values.
     if register is not None and (not isinstance(register, str) or not register.strip()):
         problems.append("register: must be non-empty text")
+    variants = _english_variants(data.get("english_variants", {}), problems)
     if problems:
         raise ConfigError(problems, label)
     extra = {k: v for k, v in data.items() if k in RESERVED_KEYS}
     return ProjectConfig(name=name, locales=tuple(locales), resources=tuple(resources),
                          parity_exceptions=tuple(parity), identical_allowed=tuple(identical),
-                         dnt_terms=tuple(dnt), register=register, extra=extra)
+                         dnt_terms=tuple(dnt), register=register, extra=extra, english_variants=variants)
 
 
 def _locales(raw: object, where: str, problems: list[str]) -> list[str]:
@@ -377,3 +408,23 @@ def _text_list(raw: object, where: str, problems: list[str]) -> list[str]:
         problems.append(f"{where}: must be a list of non-empty text")
         return []
     return list(raw)
+
+
+def _english_variants(raw: object, problems: list[str]) -> EnglishVariants:
+    """The optional ``english_variants`` object (WS24); problems are appended, never raised."""
+    where = "english_variants"
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: must be an object")
+        return EnglishVariants()
+    for key in raw:
+        # A typo (keep_us_key) would silently respell a proper noun.
+        if key not in ENGLISH_VARIANT_KEYS:
+            problems.append(f"{where}.{key}: unknown key; one of {', '.join(ENGLISH_VARIANT_KEYS)}")
+    keep = _text_list(raw.get("keep_us_keys", []), f"{where}.keep_us_keys", problems)
+    phrases = _text_list(raw.get("protected_phrases", []), f"{where}.protected_phrases", problems)
+    enabled = raw.get("enabled", True)
+    # A string "false" would read as true.
+    if not isinstance(enabled, bool):
+        problems.append(f"{where}.enabled: must be true or false")
+        enabled = True
+    return EnglishVariants(tuple(keep), tuple(phrases), enabled)
