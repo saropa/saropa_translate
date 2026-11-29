@@ -63,6 +63,56 @@ class FrameTests(unittest.TestCase):
         self.assertIn("icu.parse", arb("{n, plural, one{x}}", "y"))
 
 
+def hard(english, value):
+    """Blocking findings only: the English-like test strings also draw soft ones."""
+    found = validate(english, value, ValidateContext("de", "arb"))
+    return [f.check_id for f in found if f.severity == "hard"]
+
+
+class OrderTests(unittest.TestCase):
+    """Blocks pair by argument name and type, not by position."""
+
+    A = "{a, plural, one{# file} other{# files}}"
+    G = "{g, select, male{his} other{their}}"
+    EN = f"Share {A} from {G}"
+
+    def test_reordered_blocks_pass(self):
+        """Word order may move one block before another."""
+        self.assertEqual(hard(self.EN, f"Von {self.G}: {self.A}"), [])
+
+    def test_reordered_nested_blocks_pass(self):
+        """The same rule holds inside a branch."""
+        en = f"{{n, plural, one{{{self.A} {self.G}}} other{{{self.A} {self.G}}}}}"
+        tr = f"{{n, plural, one{{{self.G} {self.A}}} other{{{self.G} {self.A}}}}}"
+        self.assertEqual(hard(en, tr), [])
+
+    def test_reordered_with_damage_rejected(self):
+        """Reordering does not hide a missing, duplicated, renamed or retyped block."""
+        cases = {
+            "missing": self.A,
+            "duplicated": f"{self.G} {self.A} {self.A}",
+            "replaced by a copy": f"{self.A} {self.A}",
+            "argument": f"{self.G} {self.A.replace('{a,', '{b,')}",
+            "type": f"{self.G} {self.A.replace('plural', 'selectordinal')}",
+        }
+        for name, tr in cases.items():
+            with self.subTest(name):
+                self.assertIn("icu.skeleton", arb(self.EN, tr))
+
+    def test_same_argument_blocks(self):
+        """Two blocks sharing a name: both required, each keeping its own type."""
+        select = "{a, select, x{y} other{z}}"
+        en = f"{self.A} / {select}"
+        self.assertEqual(hard(en, f"{select} / {self.A}"), [])
+        self.assertIn("icu.skeleton", arb(en, f"{self.A} / {self.A}"))
+        self.assertIn("icu.skeleton", arb(en, self.A))
+        twice = f"{self.A} / {self.A}"
+        self.assertEqual(hard(twice, twice), [])
+        self.assertIn("icu.skeleton", arb(twice, self.A))
+        # The second namesake is still compared: a "#" dropped there is reported.
+        self.assertIn("icu.hash_count", arb(twice, f"{self.A} / {self.A.replace('# files', 'files')}"))
+
+
 class KeywordTests(unittest.TestCase):
     """icu.keyword_translated (plan 3.7 item 6: a hard reject, never a repair)."""
 

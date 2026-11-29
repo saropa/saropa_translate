@@ -29,6 +29,7 @@ import re
 from collections.abc import Sequence
 
 from hub.spans import IcuBlock, Parsed, Run, Span
+from hub.spans.pairing import by_argument
 
 from . import cldr_plurals, parity
 from .findings import Finding, ValidateContext, finding
@@ -36,16 +37,23 @@ from .findings import Finding, ValidateContext, finding
 _BRANCH_TYPES = ("plural", "select", "selectordinal")
 
 
+def _pair_key(block: IcuBlock) -> tuple[str, str]:
+    """What identifies a block's counterpart; offset is left to the frame check."""
+    return (block.argument, block.icu_type)
+
+
 def compare_blocks(en_blocks: Sequence[IcuBlock], tr_blocks: Sequence[IcuBlock], ctx: ValidateContext,
                    path: tuple[str, ...], under_plural: bool = False) -> list[Finding]:
-    """Findings for the ICU blocks of one message level, paired in source order."""
+    """Findings for the ICU blocks of one message level, paired by argument name and type."""
     # Blocks cannot be paired when their number differs (a block collapsed
     # into plain text, or one invented).
     if len(en_blocks) != len(tr_blocks):
         return [finding("icu.skeleton", f"English has {len(en_blocks)} ICU block(s), value {len(tr_blocks)}",
                         span_kind="icu", expected=len(en_blocks), actual=len(tr_blocks), branch=path)]
     out: list[Finding] = []
-    for en, tr in zip(en_blocks, tr_blocks):
+    # Block order is free (word order differs by language), so both sides are
+    # ordered alike before pairing; counts are equal here, so zip drops nothing.
+    for en, tr in zip(by_argument(en_blocks, _pair_key), by_argument(tr_blocks, _pair_key)):
         out += _compare_block(en, tr, ctx, path, under_plural)
     return out
 
