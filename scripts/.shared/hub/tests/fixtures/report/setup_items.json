@@ -1,0 +1,70 @@
+[
+  {
+    "item_id": "folders.cache",
+    "state": "fixable",
+    "detail": "setup.folder.missing",
+    "params": {
+      "path": "S:\\hub\\cache"
+    },
+    "preview": [
+      "Create folder S:\\hub\\cache."
+    ],
+    "instructions": [],
+    "needs_admin": false,
+    "download_bytes": null,
+    "fix_kind": "create_folder"
+  },
+  {
+    "item_id": "models.installed:fixture/measured:q4",
+    "state": "fixable",
+    "detail": "setup.models.missing",
+    "params": {
+      "tag": "fixture/measured:q4",
+      "size": "about 6 GB (estimate)"
+    },
+    "preview": [
+      "Download fixture/measured:q4 with ollama pull (about 6 GB (estimate))."
+    ],
+    "instructions": [],
+    "needs_admin": false,
+    "download_bytes": 6442450944,
+    "fix_kind": "download"
+  },
+  {
+    "item_id": "gpu.sysmem_fallback",
+    "state": "instructions",
+    "detail": "setup.gpu.sysmem_fallback",
+    "params": {},
+    "preview": [],
+    "instructions": [
+      "Right-click the desktop and open NVIDIA Control Panel (administrator rights needed)."
+    ],
+    "needs_admin": true,
+    "download_bytes": null,
+    "fix_kind": null
+  },
+  {
+    "item_id": "python",
+    "state": "ok",
+    "detail": "setup.python.ok",
+    "params": {
+      "version": "3.14.0"
+    },
+    "preview": [],
+    "instructions": [],
+    "needs_admin": false,
+    "download_bytes": null,
+    "fix_kind": null
+  },
+  {
+    "item_id": "nvidia_smi",
+    "state": "unknown",
+    "detail": "setup.nvidia_smi.unknown",
+    "params": {},
+    "preview": [],
+    "instructions": [],
+    "needs_admin": false,
+    "download_bytes": null,
+    "fix_kind": null
+  }
+]

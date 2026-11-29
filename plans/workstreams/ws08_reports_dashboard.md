@@ -1,6 +1,6 @@
 # WS08: Reports, dashboard and shared web pages (browser and VS Code)
 
-Status: not started. Wave 3. Mode: CLOUD; screenshots LOCAL unless the cloud session has a headless
+Status: CLOUD tasks 1-4, 4b and 6-11 built 2026-11-29 (live wiring waits on WS11, WS09, WS17 and WS23 as listed under "Open items found"); task 5 LOCAL. Wave 3. Mode: CLOUD; screenshots LOCAL unless the cloud session has a headless
 browser (unverified). Branch: `ws08-reports`. Plan phase 3 (static), later phase 7 (live, WS11). Hub
 plan sections: 10.1-10.5, D26.
 
@@ -74,6 +74,43 @@ None.
 
 (Contributor appends here.)
 
+1. **Branch.** The cloud session could push only to its assigned branch (`claude/project-thread-mvvohx`,
+   not `ws08-reports`).
+2. **Headline number (plan 4.4).** The pages and reports show `present` as a count and a "clean share":
+   keys present with no finding of any severity, over the total, rounded down to one decimal. That is the
+   only share shown, so 100% appears only when every key is present and clean. Owner: confirm, or say
+   whether soft findings should count against "clean".
+3. **One page, hash routes.** The plan 10.4 pages are views of one `dashboard/index.html`
+   (`#/overview`, `#/project/<name>` and so on), so the static report is a single offline file and the
+   webview loads one document. Every number is computed in Python (`hub.report`) and the JavaScript only
+   lays it out (no second implementation of the rules).
+4. **Data shapes this workstream proposes until their owners define them** (in `hub.report`):
+   `report-data.v1` (the page bundle), `levels.v1` (C12 strings with levels; WS09 should confirm or
+   replace), `jobs.v1` (daemon status; WS11 task 1 should confirm or replace). The daemon routes and the
+   action kinds the live pages send are listed in `dashboard/README.md` for WS11 and WS13.
+5. **C11 API missing.** `hub.models.quality_for` (WS17 task 1) is not merged. The model choice page binds
+   it when it exists; until then it says the quality data is not available (it never claims "not tested"
+   for every model). Tested with a fake `quality_for` over fixture records.
+6. **Live actions are not wired.** Levels actions (task 6) need WS09 and the WS11 API; key set and delete,
+   settings changes and setup fixes are sent as actions the daemon or the extension must answer with the
+   existing C13, C15 and C16 calls. The key-scan removal (task 11) needs WS23 task 4. The pages and their
+   action requests were exercised with a fixture transport in a headless browser.
+7. **Overview fields not in C5.** Locale status (`auto`/`draft`/`off`), last run and the next scheduled
+   window have no source yet; the Overview says they appear on the live dashboard.
+8. **Task 5 evidence from the cloud.** The cloud session has a headless Chromium (Playwright). It rendered
+   every page in both themes at 1280 and 380 px for the populated, empty and error fixtures with no
+   console warning, no missing string and no page-wide horizontal scroll. Those screenshots are not saved
+   to `reports/screenshots/` (git-ignored, owner's PC); task 5 stays LOCAL for the real data.
+
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 1, 2, 3, 4, 4b, 6, 7, 8, 9, 10 and 11 built (static
+  side and view models; live wiring per open items 5 and 6); task 5 LOCAL. Evidence:
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models` exit 0, 770 tests in all (hub 683,
+  70 new in `test_report_*.py`); `python3 -B scripts/check.py` passed. Browser check: headless Chromium,
+  12 routes x 2 themes x 2 widths for populated, empty and error reports, plus a live fixture-transport
+  run of the level, key, setup, key-scan and model actions (the typed key never appeared in the page).
+  Unverified: the pages inside a VS Code webview (WS13), the daemon transport (WS11), Windows
+  `os.replace` of an open report file (LOCAL-VERIFY).

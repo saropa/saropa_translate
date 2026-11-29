@@ -1,0 +1,78 @@
+{
+  "schema": "levels.v1",
+  "generated_at": "2026-12-01T10:00:00Z",
+  "strings": [
+    {
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "key": "key_0",
+      "locale": "fr",
+      "level": "missing",
+      "reason": ""
+    },
+    {
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "key": "key_1",
+      "locale": "fr",
+      "level": "failed",
+      "reason": ""
+    },
+    {
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "key": "key_2",
+      "locale": "fr",
+      "level": "outdated",
+      "reason": ""
+    },
+    {
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "key": "key_3",
+      "locale": "fr",
+      "level": "translated",
+      "reason": ""
+    },
+    {
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "key": "key_4",
+      "locale": "fr",
+      "level": "blind_approved",
+      "reason": ""
+    },
+    {
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "key": "key_5",
+      "locale": "fr",
+      "level": "native_approved",
+      "reason": ""
+    },
+    {
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "key": "key_6",
+      "locale": "fr",
+      "level": "blocked",
+      "reason": "fixture"
+    },
+    {
+      "project": "app_one",
+      "resource": "lib/l10n/app_de.arb",
+      "key": "key_0",
+      "locale": "de",
+      "level": "translated",
+      "reason": ""
+    },
+    {
+      "project": "web_two",
+      "resource": "web/i18n/de.json",
+      "key": "nav.home",
+      "locale": "de",
+      "level": "failed",
+      "reason": ""
+    }
+  ]
+}
