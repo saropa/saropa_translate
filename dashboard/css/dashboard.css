@@ -262,6 +262,7 @@ textarea.input {
 
 .outcome-ok { color: var(--color-ok); }
 .outcome-bad { color: var(--color-bad); }
+.outcome-warn { color: var(--color-warn); }
 .outcome-info { color: var(--color-muted); }
 
 pre.value {

@@ -177,6 +177,19 @@ class CliAuditTests(unittest.TestCase):
         doc = audit.c5.read(target)
         self.assertGreaterEqual(len(doc["projects"][0]["config_findings"]), 1)
 
+    def test_audit_carries_the_key_scan(self):
+        """C17 joins C5 under key_scan (WS23), so the key scan page and its removal action have data."""
+        arb = _hub_env.fixture_dir("keyscan") / "arb"
+        (self.root / "registry.json").write_text(json.dumps(
+            {"schema": "registry.v1", "projects": {"demo_arb": {"path": str(arb)}}}), encoding="utf-8")
+        code, out, _ = run_cli("--settings-dir", str(self.root), "audit", "demo_arb", "--stdout")
+        self.assertEqual(code, 0)
+        doc = json.loads(out)
+        self.assertEqual(audit.c5.check(doc), [])
+        scan = doc["projects"][0]["key_scan"]
+        self.assertIn("unusedKey", [item["key"] for item in scan["unused_in_source"]])
+        self.assertNotIn(str(arb), out)
+
     def test_unknown_project_exits_2(self):
         """Neither registered nor a project folder: usage error."""
         code, _, err = run_cli("--settings-dir", str(self.root), "audit", "nope")
