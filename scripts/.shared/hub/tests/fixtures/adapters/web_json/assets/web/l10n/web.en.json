@@ -1,0 +1,7 @@
+{
+  "table.empty": "No rows",
+  "table.count": "{0} rows",
+  "toolbar": {
+    "refresh": "Refresh"
+  }
+}

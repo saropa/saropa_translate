@@ -1,0 +1,7 @@
+{
+  "Found {0} errors in {1}": "{0} Fehler in {1} gefunden",
+  "Saved/button": {
+    "message": "Gespeichert",
+    "comment": "Button label after saving"
+  }
+}

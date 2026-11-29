@@ -1,0 +1,6 @@
+{
+  "Schema": "Schema",
+  "No timeline data when the database has no rows yet. Run a query to start one.": "Keine Zeitachsendaten, solange die Datenbank keine Zeilen hat. Starten Sie eine Abfrage.",
+  "No timeline data when the database ": "Keine Zeitachsendaten, solange die Datenbank ",
+  "Copy row": "Zeile kopieren"
+}

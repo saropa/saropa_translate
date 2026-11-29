@@ -1,0 +1,9 @@
+{
+  "@@locale": "de",
+  "inboxCount": "{count, plural, =0{Keine Nachrichten} =1{Eine Nachricht} other{{count} Nachrichten}}",
+  "greeting": "{gender, select, male{Willkommen, mein Herr} female{Willkommen, meine Dame} other{Willkommen}}",
+  "@greeting": {
+    "description": "Greeting by grammatical gender"
+  },
+  "searchHint": "Nach $_keyword suchen"
+}

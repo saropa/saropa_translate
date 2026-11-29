@@ -1,0 +1,11 @@
+{
+  "status": {
+    "ready": "Ready",
+    "count": "{count} issues in {file}"
+  },
+  "menu": {
+    "open": "Open “Settings”…",
+    "codicon": "$(warning) Check `dart analyze`"
+  },
+  "plain": "Saropa Lints"
+}

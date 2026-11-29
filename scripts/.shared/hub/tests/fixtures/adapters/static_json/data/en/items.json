@@ -1,0 +1,8 @@
+{
+  "version": 3,
+  "items": [
+    {"id": "a1", "title": "First item", "tags": ["one", "two"]},
+    {"id": "a2", "title": "Second item", "enabled": true}
+  ],
+  "a/b": "Slash key"
+}

@@ -1,0 +1,8 @@
+{
+  "command.open.title": "Open Report",
+  "config.level.description": {
+    "message": "Level of {0} checks",
+    "comment": ["{0} is a rule set name"]
+  },
+  "view.title": "Saropa"
+}

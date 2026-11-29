@@ -1,0 +1,460 @@
+"""Position-aware JSON for the adapters: parse with offsets, edit without reformatting.
+
+Why not ``json.loads`` plus ``json.dumps``: dumping rebuilds the whole file,
+which changes indentation, key order, escapes and line endings of every key
+(hub plan 11.1, invariant 6, incidents 2 and 17). This module keeps the
+original text and turns each change into a replacement of the exact
+character range of one value, one member or one insertion point, so every
+byte outside those ranges is untouched.
+
+The text is decoded as UTF-8 (a leading BOM is kept aside and written back),
+and UTF-8 decode then encode is the identity on valid input, so unchanged
+regions are byte-identical after rendering.
+"""
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+
+from hub.adapters.base import AdapterReadError, AdapterRenderError
+
+BOM = "﻿"
+# Default indentation step when a file shows none (an empty or one-line file).
+DEFAULT_INDENT = "  "
+_WS = " \t\r\n"
+
+
+@dataclass
+class Node:
+    """One JSON value: kind, character range in the text, and its children."""
+
+    kind: str                 # "object", "array", "string", "number", "literal"
+    start: int                # offset of the first character of the value
+    end: int                  # offset one past the last character
+    value: object = None      # decoded value for scalars
+    members: list[Member] = field(default_factory=list)   # objects
+    items: list[Node] = field(default_factory=list)       # arrays
+
+
+@dataclass
+class Member:
+    """One ``"key": value`` pair of an object."""
+
+    key: str
+    key_start: int            # offset of the key's opening quote
+    key_end: int              # offset one past the key's closing quote
+    node: Node
+
+
+class _Parser:
+    """Recursive-descent JSON parser that records offsets.
+
+    Only run on text ``json.loads`` already accepted, so it reports
+    structure, not grammar errors.
+    """
+
+    def __init__(self, text: str):
+        """Hold the text and the read position."""
+        self.text = text
+        self.pos = 0
+
+    def skip_ws(self) -> None:
+        """Advance past JSON whitespace."""
+        while self.pos < len(self.text) and self.text[self.pos] in _WS:
+            self.pos += 1
+
+    def value(self) -> Node:
+        """Parse the value at the current position."""
+        self.skip_ws()
+        ch = self.text[self.pos]
+        # Dispatch on the first character, as the JSON grammar does.
+        if ch == "{":
+            return self.obj()
+        if ch == "[":
+            return self.arr()
+        if ch == '"':
+            start = self.pos
+            text_value = self.string()
+            return Node("string", start, self.pos, text_value)
+        return self.scalar()
+
+    def string(self) -> str:
+        """Parse a string literal and return its decoded text."""
+        start = self.pos
+        self.pos += 1
+        while True:
+            ch = self.text[self.pos]
+            # A backslash escapes the next character, including a quote.
+            if ch == "\\":
+                self.pos += 2
+                continue
+            self.pos += 1
+            # Unescaped quote closes the literal.
+            if ch == '"':
+                break
+        return json.loads(self.text[start:self.pos])
+
+    def scalar(self) -> Node:
+        """Parse a number, true, false or null."""
+        start = self.pos
+        while self.pos < len(self.text) and self.text[self.pos] not in _WS + ",]}":
+            self.pos += 1
+        raw = self.text[start:self.pos]
+        # Numbers start with a digit or minus; the rest are literals.
+        kind = "number" if raw[0] in "-0123456789" else "literal"
+        return Node(kind, start, self.pos, json.loads(raw))
+
+    def obj(self) -> Node:
+        """Parse an object, recording each member's key and value ranges."""
+        node = Node("object", self.pos, self.pos)
+        self.pos += 1
+        self.skip_ws()
+        # Empty object: no members to read.
+        if self.text[self.pos] == "}":
+            self.pos += 1
+            node.end = self.pos
+            return node
+        while True:
+            self.skip_ws()
+            key_start = self.pos
+            key = self.string()
+            key_end = self.pos
+            self.skip_ws()
+            self.pos += 1  # the colon
+            child = self.value()
+            node.members.append(Member(key, key_start, key_end, child))
+            self.skip_ws()
+            ch = self.text[self.pos]
+            self.pos += 1
+            # A closing brace ends the object; otherwise it was a comma.
+            if ch == "}":
+                break
+        node.end = self.pos
+        return node
+
+    def arr(self) -> Node:
+        """Parse an array, recording each item's range."""
+        node = Node("array", self.pos, self.pos)
+        self.pos += 1
+        self.skip_ws()
+        # Empty array: nothing to read.
+        if self.text[self.pos] == "]":
+            self.pos += 1
+            node.end = self.pos
+            return node
+        while True:
+            node.items.append(self.value())
+            self.skip_ws()
+            ch = self.text[self.pos]
+            self.pos += 1
+            # A closing bracket ends the array; otherwise it was a comma.
+            if ch == "]":
+                break
+        node.end = self.pos
+        return node
+
+
+def _refuse_duplicates(pairs: list[tuple[str, object]]) -> dict:
+    """``object_pairs_hook`` that refuses duplicate keys.
+
+    ``json.loads`` keeps the last duplicate silently, so two values for one
+    key would read as one and a render would edit only one of them.
+    """
+    seen: dict = {}
+    for key, value in pairs:
+        # Ambiguous file: stop rather than pick one value.
+        if key in seen:
+            raise ValueError(f"duplicate key {key!r}")
+        seen[key] = value
+    return seen
+
+
+@dataclass
+class JsonDoc:
+    """A parsed JSON file that renders changes as minimal text edits."""
+
+    bom: str
+    text: str
+    root: Node
+
+    @classmethod
+    def parse(cls, data: bytes, label: str) -> JsonDoc:
+        """Decode and parse *data*; any failure raises AdapterReadError naming *label*."""
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError as exc:  # not UTF-8: cannot be a catalog we write
+            raise AdapterReadError(f"{label}: not valid UTF-8: {exc}") from exc
+        bom = ""
+        # A BOM is kept aside and written back unchanged (Windows editors add it).
+        if text.startswith(BOM):
+            bom, text = BOM, text[1:]
+        try:
+            json.loads(text, object_pairs_hook=_refuse_duplicates)
+        except ValueError as exc:  # JSONDecodeError and duplicate keys
+            raise AdapterReadError(f"{label}: invalid JSON: {exc}") from exc
+        parser = _Parser(text)
+        return cls(bom, text, parser.value())
+
+    # ----- reading -----------------------------------------------------
+
+    def find(self, path: Sequence[str | int]) -> Node | None:
+        """Node at *path* (object keys and array indexes), or None."""
+        node = self.root
+        for step in path:
+            # Object step: match a member key.
+            if node.kind == "object" and isinstance(step, str):
+                node = next((m.node for m in node.members if m.key == step), None)
+            # Array step: index in range.
+            elif node.kind == "array" and isinstance(step, int) and 0 <= step < len(node.items):
+                node = node.items[step]
+            else:
+                return None
+            if node is None:
+                return None
+        return node
+
+    # ----- style detection --------------------------------------------
+
+    @property
+    def newline(self) -> str:
+        """Line ending of the file: CRLF when any line uses it, else LF."""
+        return "\r\n" if "\r\n" in self.text else "\n"
+
+    @property
+    def ascii_escapes(self) -> bool:
+        """True when the file writes non-ASCII as ``\\uXXXX`` and holds no raw non-ASCII.
+
+        New values follow the file's convention ("Unicode escapes as found").
+        """
+        has_raw = any(ord(ch) > 127 for ch in self.text)
+        return not has_raw and "\\u" in self.text
+
+    def line_indent(self, offset: int) -> str:
+        """Leading whitespace of the line containing *offset*."""
+        line_start = self.text.rfind("\n", 0, offset) + 1
+        end = line_start
+        while end < len(self.text) and self.text[end] in " \t":
+            end += 1
+        return self.text[line_start:end]
+
+    def indent_unit(self) -> str:
+        """Indentation step of the file, from the first indented member."""
+        for node in _walk(self.root):
+            # The first member on its own line shows the step relative to its parent.
+            if node.kind == "object" and node.members and self._multiline(node):
+                inner = self.line_indent(node.members[0].key_start)
+                outer = self.line_indent(node.start)
+                # Only a strict extension of the parent's indent is a step.
+                if inner.startswith(outer) and len(inner) > len(outer):
+                    return inner[len(outer):]
+        return DEFAULT_INDENT
+
+    def _multiline(self, node: Node) -> bool:
+        """True when the object or array spans more than one line."""
+        return "\n" in self.text[node.start:node.end]
+
+    def encode_string(self, value: str) -> str:
+        """JSON literal for *value* in the file's escape style."""
+        return json.dumps(value, ensure_ascii=self.ascii_escapes)
+
+    # ----- rendering ---------------------------------------------------
+
+    def render(self, sets: Mapping[tuple, str], removes: Sequence[tuple]) -> bytes:
+        """Apply string sets and member removals; return the full new bytes.
+
+        *sets* maps a path to the new string. An existing string value is
+        replaced in place; a missing member is inserted at the end of the
+        nearest existing ancestor object (with any missing intermediate
+        objects). *removes* lists member paths to delete; a missing one is
+        ignored (the key is already absent). Array items can be replaced but
+        not inserted or removed, because that would renumber later items.
+        """
+        edits: list[tuple[int, int, str]] = []
+        removed: dict[int, set[int]] = {}       # id(object node) -> member indexes
+        inserts: dict[int, list[tuple[str, object]]] = {}  # id(object node) -> new members
+        objects: dict[int, Node] = {}
+        for path in removes:
+            parent, index = self._member_of(path)
+            # Nothing to remove: the key is not in the file.
+            if parent is None:
+                continue
+            removed.setdefault(id(parent), set()).add(index)
+            objects[id(parent)] = parent
+        for path, value in sets.items():
+            node = self.find(path)
+            # Existing value: replace its range only.
+            if node is not None:
+                if node.kind != "string":
+                    raise AdapterRenderError(f"value at {list(path)} is a {node.kind}, not a string")
+                edits.append((node.start, node.end, self.encode_string(value)))
+                continue
+            anchor, rest = self._deepest_object(path)
+            # Inside an array, or a scalar in the way: cannot insert.
+            if anchor is None:
+                raise AdapterRenderError(f"cannot insert {list(path)}: parent is not an object")
+            nested = _nest(rest, value)
+            bucket = inserts.setdefault(id(anchor), [])
+            # Two new keys under one new parent: merge into one new object.
+            existing = next((pair for pair in bucket if pair[0] == rest[0]), None)
+            if existing is not None and isinstance(existing[1], dict) and isinstance(nested, dict):
+                _merge(existing[1], nested)
+            else:
+                bucket.append((rest[0], nested))
+            objects[id(anchor)] = anchor
+        for key, node in objects.items():
+            edits.extend(self._object_edits(node, removed.get(key, set()), inserts.get(key, [])))
+        return (self.bom + _apply(self.text, edits)).encode("utf-8")
+
+    def _member_of(self, path: Sequence) -> tuple[Node | None, int]:
+        """The object holding the member at *path* and the member's index."""
+        parent = self.find(path[:-1])
+        # Only object members can be removed.
+        if parent is None or parent.kind != "object":
+            return None, -1
+        for index, member in enumerate(parent.members):
+            if member.key == path[-1]:
+                return parent, index
+        return None, -1
+
+    def _deepest_object(self, path: Sequence) -> tuple[Node | None, list]:
+        """Deepest existing object on *path* and the remaining (missing) steps."""
+        node = self.root
+        for depth, step in enumerate(path):
+            child = self.find(path[:depth + 1])
+            # First missing step: insert here if the holder is an object.
+            if child is None:
+                ok = node.kind == "object" and all(isinstance(s, str) for s in path[depth:])
+                return (node, list(path[depth:])) if ok else (None, [])
+            node = child
+        return None, []
+
+    def _object_edits(self, node: Node, removed: set[int], inserts: list) -> list[tuple[int, int, str]]:
+        """Edits that remove *removed* members of *node* and append *inserts*."""
+        kept = [i for i in range(len(node.members)) if i not in removed]
+        multiline = self._multiline(node)
+        outer = self.line_indent(node.start)
+        unit = self.indent_unit()
+        indent = self.line_indent(node.members[0].key_start) if (node.members and multiline) else outer + unit
+        colon = self._colon(node)
+        texts = [self._member_text(k, v, indent, unit, colon, multiline) for k, v in inserts]
+        # No member survives: rewrite the interior as the new members only.
+        if not kept:
+            if not texts:
+                return [(node.start + 1, node.end - 1, "")]
+            if multiline or not node.members:
+                nl = self.newline
+                body = ("," + nl).join(indent + t for t in texts)
+                return [(node.start + 1, node.end - 1, nl + body + nl + outer)]
+            return [(node.start + 1, node.end - 1, ", ".join(texts))]
+        edits = []
+        last = len(node.members) - 1
+        for run in _runs(sorted(removed)):
+            first, final = run[0], run[-1]
+            # Run before a kept member: delete up to that member's key.
+            if final < last:
+                edits.append((node.members[first].key_start, node.members[final + 1].key_start, ""))
+            # Run at the end: delete from the previous kept value's end.
+            else:
+                edits.append((node.members[first - 1].node.end, node.members[final].node.end, ""))
+        if texts:
+            anchor = node.members[kept[-1]].node.end
+            sep = ("," + self.newline + indent) if multiline else self._inline_sep(node)
+            edits.append((anchor, anchor, "".join(sep + t for t in texts)))
+        return edits
+
+    def _colon(self, node: Node) -> str:
+        """Text between key and value in this object (or the first one found)."""
+        for candidate in [node, *_walk(self.root)]:
+            # Any member shows the file's colon spacing.
+            if candidate.kind == "object" and candidate.members:
+                member = candidate.members[0]
+                return self.text[member.key_end:member.node.start]
+        return ": "
+
+    def _inline_sep(self, node: Node) -> str:
+        """Separator between members of a one-line object."""
+        # Two members show the file's own separator.
+        if len(node.members) > 1:
+            return self.text[node.members[0].node.end:node.members[1].key_start]
+        return ", "
+
+    def _member_text(self, key: str, value: object, indent: str, unit: str, colon: str,
+                     multiline: bool) -> str:
+        """Text of a new member (without its leading indent) in the file's style."""
+        head = self.encode_string(key) + colon
+        # Leaf: one string literal.
+        if not isinstance(value, dict):
+            return head + self.encode_string(value)
+        # New nested object on one line when its holder is on one line.
+        if not multiline:
+            inner = ", ".join(self._member_text(k, v, "", unit, colon, False) for k, v in value.items())
+            return head + "{" + inner + "}"
+        nl = self.newline
+        child = indent + unit
+        inner = ("," + nl).join(child + self._member_text(k, v, child, unit, colon, True)
+                                for k, v in value.items())
+        return head + "{" + nl + inner + nl + indent + "}"
+
+
+def _walk(node: Node):
+    """Every node under *node*, depth first, the node itself first."""
+    yield node
+    for member in node.members:
+        yield from _walk(member.node)
+    for item in node.items:
+        yield from _walk(item)
+
+
+def _nest(steps: list, value: str) -> object:
+    """``{"a": {"b": value}}`` for steps ``["a", "b"]`` minus the first step."""
+    out: object = value
+    for step in reversed(steps[1:]):
+        out = {step: out}
+    return out
+
+
+def _merge(into: dict, other: dict) -> None:
+    """Merge nested new-member dicts (two new keys under one new parent)."""
+    for key, value in other.items():
+        # Both nested: recurse; otherwise the later value wins.
+        if isinstance(into.get(key), dict) and isinstance(value, dict):
+            _merge(into[key], value)
+        else:
+            into[key] = value
+
+
+def _runs(indexes: list[int]) -> list[list[int]]:
+    """Group sorted indexes into runs of consecutive numbers."""
+    runs: list[list[int]] = []
+    for index in indexes:
+        # Extends the current run when consecutive.
+        if runs and runs[-1][-1] == index - 1:
+            runs[-1].append(index)
+        else:
+            runs.append([index])
+    return runs
+
+
+def _apply(text: str, edits: list[tuple[int, int, str]]) -> str:
+    """Apply non-overlapping range edits; edits inside a deleted range are dropped."""
+    deletions = [(s, e) for s, e, r in edits if e > s and r == ""]
+    kept = []
+    for start, end, repl in edits:
+        # A change inside a member that is being deleted is moot. "Inside"
+        # starts strictly after the deletion start: an insertion at the same
+        # offset (new keys after the last kept member) must survive.
+        inside = any(ds < start and end <= de for ds, de in deletions)
+        if not inside:
+            kept.append((start, end, repl))
+    # From the end backwards so earlier offsets stay valid; a zero-width
+    # insertion sorts after a range that starts at the same offset.
+    kept.sort(key=lambda e: (e[0], e[1]), reverse=True)
+    prev_start = len(text) + 1
+    for start, end, repl in kept:
+        # Overlap means two changes claim one range: a bug, never guess.
+        if end > prev_start:
+            raise AdapterRenderError("internal error: overlapping edits")
+        text = text[:start] + repl + text[end:]
+        prev_start = start
+    return text
