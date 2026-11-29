@@ -44,6 +44,7 @@ DAEMON_STATES = (IDLE, WAITING, TRANSLATING, PAUSED, ERROR)
 # Ordered as the plan 6.5 preemption order; admission.py reports in this order.
 REASONS = (
     "owner_record",       # no valid owner record (D1): never runs
+    "engine",             # no translation engine is available (C7, WS10)
     "fullscreen",         # fullscreen app, game or presentation
     "user_input",         # user not idle long enough, or input while running
     "vram",               # not enough free VRAM for the model

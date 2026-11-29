@@ -132,7 +132,8 @@ class AdmissionTableTests(unittest.TestCase):
                           night_cap_left=False, backoff_until=self.clock.now() + timedelta(days=1),
                           expired=True)
         decision = self._decide(ctx, **everything)
-        self.assertEqual(decision.reasons, st.REASONS)
+        # Every admission reason, in REASONS order ("engine" is the service's, not admission's).
+        self.assertEqual(decision.reasons, tuple(r for r in st.REASONS if r != "engine"))
         # Plan 6.5: fullscreen > user input > competing GPU > RAM > busy process > cap or schedule.
         plan = ["fullscreen", "user_input", "gpu_busy", "ram", "busy_process", "daily_cap", "window"]
         self.assertEqual(sorted(plan, key=st.REASONS.index), plan)

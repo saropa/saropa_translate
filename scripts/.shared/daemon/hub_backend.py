@@ -1,0 +1,374 @@
+"""The live server's backend: pages, strings, status and actions from the real hub (WS11 task 8).
+
+Each dashboard action is answered with the call the hub already has for it,
+so the dashboard does nothing the CLI could not:
+
+| Action | Hub call |
+|---|---|
+| ``settings.change`` | ``hub.settings.apply_change`` (C15), actor ``dashboard`` |
+| ``keys.set``, ``keys.delete`` | the C13 key store; the value is never echoed or logged |
+| ``setup.apply`` | ``hub.setup.fixes.apply`` (C16) with ``confirmed_by="click"`` |
+| ``levels.preview`` | ``hub.report.levels.preview`` over the live ``levels.v1`` document |
+| ``levels.apply`` | ``hub.audit.levels.plan`` and ``apply`` (WS09), registered and approved projects only (D30); ``queue`` also queues a daemon job (task 10, ``levels_jobs``) |
+| ``keyscan.preview_remove``, ``keyscan.remove`` | ``hub.keyscan`` preview and removal through C6 (WS23) |
+| ``jobs.*`` | the daemon queue (``queue.py``) |
+
+A request from the page is a click by the person at this PC (the token
+proves the page came from the daemon). That is the C16 and R31 "click"
+confirmation and, for ``jobs.queue``, the D1 owner record with surface
+``dashboard``; a daemon started from an agent session records the agent
+variables, so its jobs are refused (``schema.check_owner``).
+"""
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+from . import api, levels_jobs, schema
+from . import clock as _clock
+from . import queue as q
+from .server import ActionError
+
+# Fields of the page's level filters (hub.report.levels.FILTER_FIELDS).
+_FILTER_TO_AUDIT = {"resource": "resources", "key": "keys", "locale": "locales", "level": "levels"}
+
+
+def _agent_env() -> list[str]:
+    """Agent variables in the daemon's own environment (``bench.gates`` list)."""
+    from bench.gates import agent_variables  # noqa: PLC0415 - bench is a sibling package; loaded on use
+    return agent_variables(dict(os.environ))
+
+
+class HubBackend:
+    """The real backend. *root* is the per-machine hub folder (``hub.settings.paths.hub_root``)."""
+
+    def __init__(self, root: Path, queue: q.JobQueue, status: Callable[[], Mapping], *,
+                 clock: _clock.Clock, key_store=None, agent_env: Callable[[], list[str]] = _agent_env):
+        """Bind the hub folder, the job queue and the status builder."""
+        self.root = Path(root)
+        self.queue = queue
+        self._status = status
+        self.clock = clock
+        self.key_store = key_store
+        self.agent_env = agent_env
+
+    # ---- pages ---------------------------------------------------------
+
+    def bundle(self) -> Mapping:
+        """A live ``report-data.v1`` bundle from the latest audit and the current hub state."""
+        from hub import report  # noqa: PLC0415 - the report package is heavy; loaded per request
+        from hub.audit.run import latest_audit  # noqa: PLC0415
+        from hub.settings import paths  # noqa: PLC0415
+
+        path = latest_audit(paths.audits_folder(self.root))
+        doc, error = None, None
+        if path is not None:
+            try:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                # A damaged audit shows the error state on its pages (WS08), never a blank page.
+                error = type(exc).__name__
+        extras = report.Extras(jobs=self._status(), levels=self.levels_doc(), profile=self._profile(),
+                               setup_items=self._setup_items())
+        extras.config = self._config(doc)
+        extras.models = self._models(extras.config)
+        if doc is None and error is None:
+            doc = {"generated_at": None, "hub_version": "", "validator_version": "", "projects": []}
+        return report.bundle.build(doc, mode=report.bundle.LIVE, extras=extras, audit_error=error)
+
+    def _config(self, doc: Mapping | None) -> Mapping:
+        """The configuration page model (same as ``translate.py report``)."""
+        from hub import l10n, report, settings  # noqa: PLC0415
+        findings = {p["name"]: p.get("config_findings", []) for p in (doc or {}).get("projects", [])}
+        try:
+            view = settings.view(self.root, key_store=self.key_store)
+        except settings.SettingsError as exc:
+            return report.config_views.config_error(str(exc))
+        return report.config_views.config_view(view, ui_locales=l10n.available_locales(),
+                                               audit_config_findings=findings)
+
+    def _models(self, config: Mapping) -> Mapping | None:
+        """The model choice page; None when the WS17 table cannot be read."""
+        from hub import report  # noqa: PLC0415
+        try:
+            from hub.models import model_registry  # noqa: PLC0415
+            return report.quality.models_view(model_registry.load_registry(), report.quality.default_source(),
+                                              config.get("model_selection"))
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def _profile(self) -> Mapping | None:
+        """The stored C14 PC profile, or None before ``pc_profile --write``."""
+        import sys  # noqa: PLC0415
+        from hub.pc_profile.loader import default_profile_path, load_profile  # noqa: PLC0415
+        name = "windows" if sys.platform == "win32" else "macos"
+        return load_profile(default_profile_path(name, dict(os.environ), Path.home()))
+
+    def _setup_items(self) -> list | None:
+        """C16 items from the stored profile, or None without one."""
+        profile = self._profile()
+        if profile is None:
+            return None
+        from hub.cli.setup import default_context  # noqa: PLC0415
+        from hub.setup.checks import check_all  # noqa: PLC0415
+        settings = self._setup_settings()
+        return [i.as_dict() for i in check_all(dict(profile), settings, default_context(settings))]
+
+    def _setup_settings(self) -> dict:
+        """Settings the setup checks read: the hub's shared settings view."""
+        from hub import settings  # noqa: PLC0415
+        try:
+            return dict(settings.view(self.root, key_store=self.key_store).get("shared") or {})
+        except settings.SettingsError:
+            return {}
+
+    def strings(self, locale: str) -> Mapping:
+        """The page catalog for *locale*, English for missing keys (WS08 ``load_strings``)."""
+        from hub.report.html_out import load_strings  # noqa: PLC0415
+        return load_strings(locale or None)[1]
+
+    def status(self) -> Mapping:
+        """The daemon status document."""
+        return self._status()
+
+    # ---- levels --------------------------------------------------------
+
+    def _projects(self):
+        """Registered projects (name, root, approved)."""
+        from hub.settings import registry  # noqa: PLC0415
+        return registry.load(self.root)
+
+    def _rows(self, entry):
+        """C12 rows of one registered project."""
+        from hub import project_config  # noqa: PLC0415
+        from hub.audit import levels as lvl  # noqa: PLC0415
+        config = project_config.load(entry.path, entry.name)
+        return config, lvl.collect(entry.path, config)
+
+    def levels_doc(self) -> Mapping | None:
+        """The live ``levels.v1`` document over every registered project; None when none is readable."""
+        strings, any_read = [], False
+        for entry in self._projects():
+            try:
+                _, rows = self._rows(entry)
+            except Exception:  # noqa: BLE001 - one unreadable project must not blank the page for the rest
+                continue
+            any_read = True
+            strings += [{"project": entry.name, "resource": r.resource, "key": r.key, "locale": r.locale,
+                         "level": r.level, "reason": ""} for r in rows]
+        if not any_read:
+            return None
+        return {"schema": "levels.v1", "generated_at": _clock.stamp(self.clock.now().astimezone(_clock.UTC)),
+                "strings": strings}
+
+    def _levels_preview(self, action: Mapping) -> dict:
+        """The count an action would affect (C12: shown before the click)."""
+        from hub.report import levels as rl  # noqa: PLC0415
+        doc = self.levels_doc()
+        if doc is None:
+            raise ActionError(api.ERR_UNAVAILABLE, ["no registered project has readable levels"])
+        try:
+            return rl.preview(doc, action["action"], _page_filters(action["filters"]))
+        except ValueError as exc:
+            raise ActionError(api.ERR_INVALID, [str(exc)]) from exc
+
+    def _levels_apply(self, action: Mapping) -> dict:
+        """Apply a level action per project through WS09; queue also makes daemon jobs."""
+        from hub.audit import levels as lvl  # noqa: PLC0415
+        from hub.write.commit import ProjectRef  # noqa: PLC0415
+        filters = _page_filters(action["filters"])
+        reason = (action.get("reason") or "").strip() or None
+        affected, refused, jobs = 0, [], []
+        for entry in self._projects():
+            # A project filter or selection that names other projects skips this one.
+            if not _project_in(filters, entry.name):
+                continue
+            config, rows = self._rows(entry)
+            chosen = lvl.select(rows, _audit_filter(filters, entry.name))
+            the_plan = lvl.plan(action["action"], chosen, reason=reason)
+            if not the_plan.changes:
+                continue
+            # D30 and contributor rule 3.1: write only into an approved migration.
+            if not entry.migration_approved:
+                refused.append(f"{entry.name}: migration not approved")
+                continue
+            project = ProjectRef(config.name, entry.path, config, self.root / "backups")
+            outcome = lvl.apply(the_plan, project, reason=reason)
+            affected += len(outcome.done)
+            refused += [f"{entry.name} {r.key} [{r.locale}]: {why}" for r, why in outcome.refused]
+            # Task 10: a queue action also puts a job in the daemon queue for those strings.
+            if action["action"] == "queue" and outcome.done:
+                owner = self._owner()
+                for job in levels_jobs.jobs_for(entry.name, outcome.done, owner, self.clock.now()):
+                    jobs.append(self.queue.add(job).job_id)
+        return {"affected": affected, "refused": refused, "jobs": jobs}
+
+    # ---- other actions -------------------------------------------------
+
+    def _owner(self) -> dict:
+        """The D1 owner record for a click on this dashboard (token already checked by the server)."""
+        return schema.owner_record("dashboard", self.clock.now(), agent_env=self.agent_env(),
+                                   session_verified=True)
+
+    def _store(self):
+        """The C13 key store (the default per-machine one unless a test passed one)."""
+        if self.key_store is not None:
+            return self.key_store
+        from hub.keystore import store  # noqa: PLC0415
+        return store.default_store()
+
+    def _setup_apply(self, action: Mapping) -> dict:
+        """One C16 fix after the page's preview and click."""
+        profile = self._profile()
+        if profile is None:
+            raise ActionError(api.ERR_UNAVAILABLE, ["no stored PC profile; run pc_profile --write"])
+        from hub.cli.setup import default_context  # noqa: PLC0415
+        from hub.l10n import t  # noqa: PLC0415
+        from hub.setup.fixes import apply  # noqa: PLC0415
+        settings = self._setup_settings()
+        result = apply(action["item_id"], "click", profile=dict(profile), settings=settings,
+                       context=default_context(settings))
+        return {"applied": result.applied, "text": t(result.reason, **dict(result.params or {}))}
+
+    def _keyscan(self, action: Mapping, remove: bool) -> dict:
+        """Preview or carry out the removal of unused keys of one project (WS23)."""
+        from hub import keyscan as ks  # noqa: PLC0415
+        from hub import project_config  # noqa: PLC0415
+        from hub.l10n import t  # noqa: PLC0415
+        from hub.settings import registry  # noqa: PLC0415
+        entry = registry.find(self._projects(), action["project"])
+        if entry is None:
+            raise ActionError(api.ERR_NOT_FOUND, [f"no registered project {action['project']}"])
+        config = project_config.load(entry.path, entry.name)
+        result = ks.scan_config(entry.path, config)
+        wanted = set(action["keys"])
+        by_resource: dict[str, list[str]] = {}
+        for item in result.unused_in_source:
+            if item.key in wanted:
+                by_resource.setdefault(item.resource, []).append(item.key)
+        if not by_resource:
+            raise ActionError(api.ERR_REFUSED, ["none of the keys is unused in this project"])
+        cfgs = ks.resource_cfgs(config)
+        lines, writes, refused = [], 0, []
+        for resource, keys in sorted(by_resource.items()):
+            cfg = next((c for c in cfgs if resource in (c.get("name"), c.get("source"))), None)
+            if cfg is None:
+                refused.append(f"{resource}: no resource config")
+                continue
+            try:
+                preview = ks.preview_removal(entry.path, cfg, keys, result)
+            except ks.KeyScanError as exc:
+                raise ActionError(api.ERR_REFUSED, [str(exc)]) from exc
+            if not remove:
+                lines += [line for change in preview.changes for line in change.diff().splitlines()]
+                continue
+            writes += self._remove(entry, preview, ks)
+        if not remove:
+            return {"lines": lines}
+        return {"removed": writes, "refused": refused, "text": t("keyscan.remove.done", count=writes)}
+
+    def _remove(self, entry, preview, ks) -> int:
+        """Carry out one previewed removal through C6 in one run (WS23 ``_write``)."""
+        from hub.cli.keyscan import new_run_id, target_of  # noqa: PLC0415
+        from hub.cli._common import Target  # noqa: PLC0415
+        from hub.write import ProjectRef, end_run  # noqa: PLC0415
+        where = target_of(Target(entry.name, entry.path, True), self.root)
+        if where == ks.TARGET_OTHER:
+            raise ActionError(api.ERR_REFUSED, [f"{entry.name}: migration not approved; use the CLI change set"])
+        project = ProjectRef.load(entry.path, entry.name, None)
+        run_id = new_run_id()
+        try:
+            outcome = ks.apply_removal(preview, project=entry.name, target=where, confirmed_by=ks.CONFIRM_CLICK,
+                                       writer=ks.c6_writer(project, run_id, "dashboard removal of unused keys"))
+        finally:
+            # Always close the run so its writes are re-verified (WS09).
+            end_run(run_id)
+        return outcome.writes
+
+    def act(self, action: Mapping) -> Mapping:
+        """Dispatch one checked action (``api.check_action`` already passed)."""
+        kind = action["kind"]
+        try:
+            if kind.startswith("jobs."):
+                return self._jobs(kind, action)
+            if kind == "settings.change":
+                from hub import settings  # noqa: PLC0415
+                res = settings.apply_change(action["request"], self.root, actor="dashboard")
+                return {"status": res.status, "problems": list(res.problems)}
+            if kind == "keys.set":
+                self._store().set(action["engine"], action["value"])
+                return {"engine": action["engine"], "status": "present"}
+            if kind == "keys.delete":
+                removed = self._store().delete(action["engine"])
+                return {"engine": action["engine"], "status": "absent", "removed": bool(removed)}
+            if kind == "setup.apply":
+                return self._setup_apply(action)
+            if kind == "levels.preview":
+                return self._levels_preview(action)
+            if kind == "levels.apply":
+                return self._levels_apply(action)
+            if kind in ("keyscan.preview_remove", "keyscan.remove"):
+                return self._keyscan(action, kind == "keyscan.remove")
+        except q.QueueError as exc:
+            raise ActionError(exc.code if exc.code in api.ERRORS else api.ERR_REFUSED, [str(exc)]) from exc
+        except schema.JobRefused as exc:
+            raise ActionError(api.ERR_REFUSED, exc.problems) from exc
+        except (ValueError, LookupError) as exc:
+            # Key store and settings refusals are ValueErrors whose text never holds the key (C13).
+            raise ActionError(api.ERR_REFUSED, [str(exc)]) from exc
+        raise ActionError(api.ERR_INVALID, [f"unhandled action {kind}"])
+
+    def _jobs(self, kind: str, action: Mapping) -> dict:
+        """The plan 6.9 controls."""
+        if kind == "jobs.queue":
+            job = api.job_from_queue_action(action, self._owner(), self.clock.now())
+            return {"job_id": self.queue.add(job).job_id}
+        controls = {"jobs.run_now": self.queue.run_now, "jobs.pause": self.queue.pause,
+                    "jobs.resume": self.queue.resume, "jobs.cancel": self.queue.cancel}
+        if kind in controls:
+            entry = controls[kind](action["job_id"])
+        elif kind == "jobs.priority":
+            entry = self.queue.set_priority(action["job_id"], action["priority"])
+        else:
+            entry = self.queue.reorder(action["job_id"], action["position"])
+        return {"job_id": entry.job_id, "state": entry.state}
+
+
+def _page_filters(filters: object) -> dict:
+    """The page's filters as a dict (a list means a selection of strings)."""
+    if isinstance(filters, list):
+        return {"selection": filters}
+    if not isinstance(filters, Mapping):
+        raise ActionError(api.ERR_INVALID, ["filters must be an object or a list"])
+    return dict(filters)
+
+
+def _project_in(filters: Mapping, name: str) -> bool:
+    """True when the filters (or the selection) cover project *name*."""
+    selection = filters.get("selection")
+    if selection is not None:
+        return any(s.get("project") == name for s in selection if isinstance(s, Mapping))
+    wanted = filters.get("project")
+    if wanted in (None, "", []):
+        return True
+    return name in (wanted if isinstance(wanted, list) else [wanted])
+
+
+def _audit_filter(filters: Mapping, project: str):
+    """The WS07 ``Filter`` for one project from the page's C12 scopes."""
+    from hub.audit import levels as lvl  # noqa: PLC0415
+    selection = filters.get("selection")
+    if selection is not None:
+        ids = frozenset((s["resource"], s["key"], s["locale"]) for s in selection
+                        if isinstance(s, Mapping) and s.get("project") == project)
+        return lvl.Filter(selection=ids)
+    kw = {}
+    for page_name, audit_name in _FILTER_TO_AUDIT.items():
+        value = filters.get(page_name)
+        if value in (None, "", []):
+            continue
+        values = value if isinstance(value, list) else [value]
+        kw[audit_name] = tuple(values) if audit_name == "keys" else frozenset(values)
+    return lvl.Filter(**kw)

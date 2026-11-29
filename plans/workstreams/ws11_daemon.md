@@ -1,6 +1,6 @@
 # WS11: Background daemon and job control
 
-Status: tasks 1, 2, 3 and 6 built (2026-11-29, cloud); tasks 4, 5, 7, 8 and 10 CLOUD left; task 9 LOCAL. Wave 4. Mode: CLOUD for queue, debounce, admission and scheduling logic with fake
+Status: tasks 1, 2, 3, 6, 8 and 10 built (2026-11-29, cloud); tasks 4, 5 and 7 CLOUD left; task 9 LOCAL. Wave 4. Mode: CLOUD for queue, debounce, admission and scheduling logic with fake
 signals; the Windows signal, lock and process code is written in the cloud but verified LOCAL only.
 Branch: `ws11-daemon`. Plan phase 7. Hub plan sections: 6.1-6.9, 9.1-9.5, 10.3 (live dashboard), D1,
 D24, D25, D27.
@@ -69,20 +69,23 @@ checked against the Windows SDK on the owner's PC.
 
 (Contributor appends here.)
 
-1. **D1 owner record (proposal, task 1).** A job runs only with an owner record
+The items below were decided by WS11 on 2026-11-29 under the project rule that threads make these
+calls themselves; the owner can override any of them, and none blocks work.
+
+1. **D1 owner record (decided, task 1).** A job runs only with an owner record
    (`daemon/schema.py`): `actor` is always `owner`; `surface` is `cli` (confirmed at an interactive
    prompt) or `dashboard`/`extension` (confirmed by a click, with `session_verified: true` set by the
    server after the per-session token check, D27); `agent_env` lists the agent variables found at
    creation (`bench.gates.agent_variables`) and must be empty. There is no `hub`, `agent` or
    `schedule` actor and no default record, so nothing runs without one. An expiry (`expires_at`) is
-   optional and has no default; an expired job never starts. Owner: confirm, or say what proof you
-   want instead.
-2. **Hub-queued jobs (D1 open).** Debounce (`daemon/debounce.py`) produces only candidates; it never
-   creates a job. The owner queues a job from the candidates. Owner: decide whether D1 covers
-   debounced background jobs and automatic retries.
-3. **Run now and admission (D1 open; proposal).** Run now skips the user-idle wait, the window and the
+   optional and has no default; an expired job never starts.
+2. **Hub-queued jobs (decided).** Debounce (`daemon/debounce.py`) produces only candidates; it never
+   creates a job. The owner queues a job from the candidates. Automatic retries happen only inside an
+   owner-queued job (the `max_attempts` ladder), never as a new job. This is the safe reading of D1:
+   nothing runs that the owner did not queue.
+3. **Run now and admission (decided).** Run now skips the user-idle wait, the window and the
    back-off (the owner is at the PC and asked for it); every other rule still applies, so a Run now
-   job never starts under a game, a build or a busy GPU and still yields to them. Owner: confirm.
+   job never starts under a game, a build or a busy GPU and still yields to them.
 4. **Preemption order.** Plan 6.5 orders six signals. The full order used for the status reason is
    `daemon/status.py` `REASONS`: owner record, fullscreen, user input, VRAM, other GPU load, RAM, CPU,
    busy process, repo state, power, daily cap, window, night cap, back-off, expired. CPU, VRAM, repo
@@ -90,22 +93,22 @@ checked against the Windows SDK on the owner's PC.
 5. **`QUNS_APP` blocks too.** Plan 6.4 names three `SHQueryUserNotificationState` values; a Windows
    Store app in fullscreen (`QUNS_APP`) is also treated as fullscreen. An unreadable signal blocks
    (the daemon cannot prove the GPU or RAM is free).
-6. **`jobs.v1` confirmed with additions.** WS08's shape is kept; WS11 adds a `daemon` block (state,
+6. **`jobs.v1` confirmed with additions (decided).** WS08's shape is kept; WS11 adds a `daemon` block (state,
    reason code and params, current string, model, VRAM, last error) and per-job `reason`, `priority`,
-   `window`, `position`, `parked`, `run_now`; alerts carry `code` and `params`. WS08 open item:
-   the pages need `dashboard/strings.en.json` entries for the reason codes (the Python text is in the
-   `daemon` catalog area).
-7. **API token on every route (proposal).** Every `/api/` route, reads included, needs the
+   `window`, `position`, `parked`, `run_now`; alerts carry `code` and `params`. The live server fills each
+   alert's `text` and the daemon block's `reason_text` from the `daemon` catalog, so the pages need
+   no new strings.
+7. **API token on every route (decided).** Every `/api/` route, reads included, needs the
    `X-Saropa-Session` header, never a URL parameter. How the browser receives the token is task 8.
    An action body that carries `owner` is refused: only the server makes the owner record.
-8. **Journal location and growth.** The job journal holds validated values until the batch write.
-   Proposed location: `daemon\journal.jsonl` under the per-machine hub folder. It is never compacted
-   yet; rotation after jobs end is a follow-up for task 7 (logs, 30 days).
-9. **Morning summary location.** Plan 9.4 names `d:\src\saropa_translate\reports\nightly\`.
+8. **Journal location and growth (decided).** The job journal holds validated values until the batch
+   write. Location: `daemon\journal.jsonl` under the per-machine hub folder. It is never compacted
+   yet; rotation after jobs end goes with the task 7 log retention (30 days).
+9. **Morning summary location (decided).** Plan 9.4 names `d:\src\saropa_translate\reports\nightly\`.
    `scheduler.write_summary` takes the folder; the daemon entry passes `reports/nightly/` under the hub
    repository root (git-ignored), with no drive letter in code.
-10. **Entry point.** The plan lists `scripts/daemon.py`, but the scripts were consolidated into
-    `translate.py` and `build.py`. Proposal: tasks 4 and 8 add a `translate.py daemon` command
+10. **Entry point (decided).** The plan lists `scripts/daemon.py`, but the scripts were consolidated
+    into `translate.py` and `build.py`, so tasks 4 and 8 add a `translate.py daemon` command
     (`--signals` for task 4) instead of a new top-level script.
 11. **Shared file touched.** `.saropa-translate/config.yaml` (WS21) gained the `hub_daemon` resource
     for the new `daemon` catalog area, which `test_l10n_config` requires for every area file (the
@@ -125,3 +128,17 @@ checked against the Windows SDK on the owner's PC.
   (last string starts before stop-by), night cap, keep-awake only while running, sleep through
   stop-by, and the morning summary files. Unverified: everything on Windows (no Windows signal, lock,
   keep-awake or Task Scheduler code exists yet: tasks 4 and 5).
+- 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 8 and 10 built. `daemon/server.py` (loopback-only
+  `LiveServer` with no address parameter; Host check; session token on every `/api/` route; a
+  one-time `/open` code that sets an HttpOnly SameSite=Strict cookie; a CSP nonce for the token
+  script; static files confined to `dashboard/`), `daemon/hub_backend.py` (each WS08 action answered
+  by its hub call: C15 settings, C13 keys, C16 setup, C12 levels through WS09, WS23 key removal,
+  jobs), `daemon/levels_jobs.py` (task 10: one job per project and locale from a level `queue`;
+  blocked strings never enter), `daemon/service.py` and `translate.py daemon serve|open|status`.
+  Evidence: `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py full` exit 0, daemon suite 107
+  tests. In the cloud browser check, `daemon serve` ran on a temp hub folder and headless Chromium
+  opened the `/open` link. The overview, jobs and configuration pages loaded with no console error,
+  a `keys.set` request from the page answered 200 without the key, and a context without the cookie
+  got 403. Windows checks: `bugs/human/WS11_DAEMON_ON_WINDOWS.md`. The WS08 Jobs page has no job
+  control buttons yet; the `jobs.*` actions are served for WS13 and a later WS08 change.
+
