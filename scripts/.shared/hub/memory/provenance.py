@@ -1,0 +1,93 @@
+"""Provenance of every committed value (contract C6, WS09 task 3, hub plan 11).
+
+``Provenance`` says where a value came from; ``commit_value`` refuses a
+write without one and appends one record per write to
+``<project>/.saropa-translate/provenance/<locale>.jsonl``. A per-locale file
+keeps the contacts project's history in shards (plan 11: "check the
+contacts size before committing; shard if needed").
+
+Tiers, highest first (plan 11): reviewed > manual > llm_api > local_model >
+legacy. Actors: ``owner`` (``set``, review import by the owner), ``engine``
+(a translation job), ``import`` (an existing catalog value brought in).
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Literal
+
+from . import _jsonl
+from ._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
+
+Tier = Literal["reviewed", "manual", "llm_api", "local_model", "legacy"]
+TIERS: tuple[str, ...] = ("reviewed", "manual", "llm_api", "local_model", "legacy")
+ACTORS: tuple[str, ...] = ("owner", "engine", "import")
+# Tiers a human wrote; values at these tiers go to protected.jsonl.
+HUMAN_TIERS: tuple[str, ...] = ("reviewed", "manual")
+FOLDER = "provenance"
+SCHEMA = "provenance.v1"
+# Locale tags become file names; BCP 47 letters, digits and dashes only.
+_LOCALE = re.compile(r"^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$")
+
+
+@dataclass(frozen=True)
+class Provenance:
+    """Where a value came from (C6). Frozen: a record cannot change after the write."""
+
+    tier: Tier
+    engine: str | None
+    model: str | None
+    model_digest: str | None
+    prompt_version: str | None
+    validator_version: str
+    actor: str   # "owner", "engine", "import"
+
+    def __post_init__(self) -> None:
+        """Refuse an unknown tier or actor, and a machine tier claimed by the owner or vice versa."""
+        # Unknown values would sort nowhere in the tier order.
+        if self.tier not in TIERS:
+            raise ValueError(f"unknown provenance tier {self.tier!r}; one of {TIERS}")
+        if self.actor not in ACTORS:
+            raise ValueError(f"unknown provenance actor {self.actor!r}; one of {ACTORS}")
+        # An engine cannot make its output "manual" or "reviewed" and so
+        # protect it from the next run.
+        if self.actor == "engine" and self.tier in HUMAN_TIERS:
+            raise ValueError(f"an engine value cannot have tier {self.tier!r}")
+        # The validator version is how a later rescan knows which rules passed it.
+        if not self.validator_version:
+            raise ValueError("provenance needs the validator version")
+
+    @property
+    def is_human(self) -> bool:
+        """True for manual and reviewed values."""
+        return self.tier in HUMAN_TIERS
+
+    @property
+    def is_machine(self) -> bool:
+        """True when no person stands behind the value (engine or import of machine output)."""
+        return self.actor != "owner" and not self.is_human
+
+
+def locale_file(project_root: Path, locale: str) -> Path:
+    """``<project>/.saropa-translate/provenance/<locale>.jsonl``; refuses an unsafe tag."""
+    # The tag is a file name; a separator would write elsewhere.
+    if not _LOCALE.match(locale):
+        raise ValueError(f"locale {locale!r} is not a plain locale tag")
+    return Path(project_root) / STATE_FOLDER / FOLDER / f"{locale}.jsonl"
+
+
+def record(project_root: Path, sid: StringId, provenance: Provenance, value: str | None,
+           previous: str | None, run_id: str) -> dict:
+    """Append the provenance record of one write and return it (value hashes, never keys)."""
+    rec = {"schema": SCHEMA, "id": new_id(), "time": utc_now(), "run_id": run_id,
+           **sid.fields(), **asdict(provenance),
+           "value_hash": value_hash(value), "previous_hash": value_hash(previous),
+           "removed": value is None}
+    _jsonl.append_record(locale_file(project_root, sid.locale), rec)
+    return rec
+
+
+def history(project_root: Path, sid: StringId) -> list[dict]:
+    """Provenance records of one string, in file order."""
+    return [r for r in _jsonl.read_records(locale_file(project_root, sid.locale)) if StringId.of(r) == sid]

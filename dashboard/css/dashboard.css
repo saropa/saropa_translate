@@ -1,0 +1,291 @@
+/*
+ * Dashboard layout. Colors come only from tokens.css (no raw colors here; a test checks it).
+ * Works from about 380 px: the navigation wraps, tables scroll inside their own container.
+ */
+* {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+#app {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 16px 48px;
+}
+
+a {
+  color: var(--color-accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 0 8px;
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 0 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.nav a {
+  text-decoration: none;
+  padding: 4px 2px;
+  border-bottom: 2px solid transparent;
+}
+
+.nav a.active {
+  border-bottom-color: var(--color-accent);
+  font-weight: 600;
+}
+
+.page-head h1 {
+  margin: 20px 0 4px;
+  font-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin: 0 0 8px;
+}
+
+h2.group {
+  margin: 28px 0 8px;
+}
+
+h3 {
+  font-size: 1rem;
+  margin: 16px 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--color-muted);
+}
+
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 14px 0;
+  min-width: 0;
+}
+
+.project-block {
+  border-left: 3px solid var(--color-border);
+  padding-left: 10px;
+  margin: 16px 0;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9rem;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+th.num,
+td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+tbody tr:nth-child(even) {
+  background: var(--color-row-alt);
+}
+
+tr.row-total td {
+  font-weight: 600;
+}
+
+tr.row-clean td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-ok);
+}
+
+.text-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: inline-block;
+  max-width: 28em;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  margin-right: 4px;
+}
+
+.badge-ok { color: var(--color-ok); background: var(--color-ok-bg); }
+.badge-warn { color: var(--color-warn); background: var(--color-warn-bg); }
+.badge-bad { color: var(--color-bad); background: var(--color-bad-bg); }
+.badge-info { color: var(--color-info); background: var(--color-info-bg); }
+.badge-muted { color: var(--color-muted); background: var(--color-muted-bg); }
+
+.message {
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 10px 0;
+  border: 1px solid var(--color-border);
+  background: var(--color-muted-bg);
+}
+
+.message p {
+  margin: 0;
+}
+
+.message .detail {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.message-error {
+  background: var(--color-bad-bg);
+  color: var(--color-bad);
+}
+
+.message-info {
+  background: var(--color-info-bg);
+}
+
+.filters,
+.actions,
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 10px 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.85rem;
+  color: var(--color-muted);
+  margin: 6px 0;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+select,
+.input {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 4px 6px;
+  max-width: 100%;
+}
+
+textarea.input {
+  width: 100%;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.btn {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 4px 12px;
+  cursor: pointer;
+  margin: 4px 8px 4px 0;
+}
+
+.btn-primary {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  border-color: var(--color-accent);
+}
+
+.btn-danger {
+  color: var(--color-bad);
+  border-color: var(--color-bad);
+}
+
+.outcome {
+  margin: 6px 0;
+  font-weight: 600;
+}
+
+.outcome-ok { color: var(--color-ok); }
+.outcome-bad { color: var(--color-bad); }
+.outcome-info { color: var(--color-muted); }
+
+pre.value {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+}
+
+.list {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+@media (max-width: 480px) {
+  #app {
+    padding: 0 10px 32px;
+  }
+
+  .page-head h1 {
+    font-size: 1.25rem;
+  }
+
+  .card {
+    padding: 10px;
+  }
+}

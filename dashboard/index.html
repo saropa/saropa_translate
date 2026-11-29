@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!--
+  Saropa Translate dashboard (WS08). One page; views are hash routes rendered by js/pages.js
+  from the data layer (js/data.js). Served as files by the daemon (WS11) and the VS Code webview
+  (WS13); hub.report.html_out inlines every file marked data-inline into one static report.
+  No visible text is written here: every string comes from strings.<locale>.json.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Saropa Translate</title>
+<link rel="stylesheet" href="css/tokens.css" data-inline>
+<link rel="stylesheet" href="css/dashboard.css" data-inline>
+</head>
+<body>
+<div id="app"></div>
+<!-- saropa:noscript -->
+<!-- saropa:data -->
+<script src="js/i18n.js" data-inline></script>
+<script src="js/data.js" data-inline></script>
+<script src="js/ui.js" data-inline></script>
+<script src="js/pages.js" data-inline></script>
+<script src="js/app.js" data-inline></script>
+</body>
+</html>

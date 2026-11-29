@@ -1,0 +1,82 @@
+{
+  "profile_version": 0,
+  "created": "2026-12-01T09:00:00+00:00",
+  "platform_name": "windows",
+  "system": {
+    "measured": "2026-12-01T09:00:00+00:00",
+    "source": "fixture",
+    "cpu": "Fake CPU",
+    "os": "Windows 11"
+  },
+  "gpu": {
+    "measured": "2026-12-01T09:00:00+00:00",
+    "source": "fixture",
+    "devices": [
+      {
+        "name": "Fake GPU",
+        "vram_total_mib": 12288
+      }
+    ],
+    "vram_free_mib": 9000
+  },
+  "ram": {
+    "measured": "2026-12-01T09:00:00+00:00",
+    "source": "fixture",
+    "visible_total_bytes": 34359738368,
+    "available_bytes": 17179869184
+  },
+  "python": {
+    "measured": "2026-12-01T09:00:00+00:00",
+    "source": "fixture",
+    "version": "3.14.0"
+  },
+  "ollama": {
+    "measured": "2026-12-01T09:00:00+00:00",
+    "source": "fixture",
+    "installed": true,
+    "version": "0.13.0"
+  },
+  "ollama_settings": {
+    "measured": "2026-12-01T09:00:00+00:00",
+    "source": "fixture",
+    "app": {
+      "expose": false,
+      "context_length": 4096,
+      "models": ""
+    },
+    "server": {
+      "OLLAMA_HOST": "http://127.0.0.1:11434"
+    }
+  },
+  "model_store": {
+    "measured": "2026-12-01T09:00:00+00:00",
+    "source": "fixture",
+    "active_path": "S:\\store",
+    "stores": [
+      {
+        "path": "S:\\store",
+        "active": true,
+        "exists": true,
+        "models": []
+      }
+    ]
+  },
+  "environment": {
+    "measured": "2026-12-01T09:00:00+00:00",
+    "source": "fixture",
+    "process": {},
+    "user": {},
+    "machine": {}
+  },
+  "disk": {
+    "measured": "2026-12-01T09:00:00+00:00",
+    "source": "fixture",
+    "volumes": [
+      {
+        "role": "model_store",
+        "free_bytes": 214748364800
+      }
+    ],
+    "free_bytes": 214748364800
+  }
+}
