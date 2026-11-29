@@ -85,16 +85,19 @@ class TranslateTableTests(unittest.TestCase):
                 # WS09: the catalog gate and the manual write path.
                 "catalog_check", "set",
                 # WS08: reports from an audit file.
-                "report"}
+                "report",
+                # WS07 task 8: quality levels per string (C12).
+                "levels"}
 
     def test_commands_present_once(self):
-        """The 26 commands are subcommands, each named once.
+        """The 27 commands are subcommands, each named once.
 
         keys is the former scripts/keys.py and pc_profile the former
         scripts/pc_profile.py; status, audit, scan, findings, doctor and
         settings are the former scripts/saropa_translate.py; setup is WS22's;
-        keyscan is WS23's; catalog_check and set are WS09's; report is WS08's.
-        check and test are build steps, not translate.py commands.
+        keyscan is WS23's; catalog_check and set are WS09's; report is WS08's;
+        levels is WS07's. check and test are build steps, not translate.py
+        commands.
         """
         names = [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS]
         self.assertEqual(len(names), len(set(names)))

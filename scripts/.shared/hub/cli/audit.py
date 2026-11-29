@@ -19,6 +19,9 @@ from . import _common
 
 NAME = "audit"
 HELP = "audit.help"
+# --fail-on values: "new" fails on hard findings not in the project's
+# baseline (WS09 hub.write.baseline, shrink-only legacy damage).
+FAIL_ON = ("new",)
 
 
 def configure(parser) -> None:
@@ -27,6 +30,7 @@ def configure(parser) -> None:
     parser.add_argument("--out", metavar="FILE", help=t("audit.opt.out"))
     parser.add_argument("--stdout", action="store_true", help=t("audit.opt.stdout"))
     parser.add_argument("--doctor", action="store_true", help=t("audit.opt.doctor"))
+    parser.add_argument("--fail-on", choices=FAIL_ON, default=None, help=t("audit.opt.fail_on"))
 
 
 def project_block(target: _common.Target, *, locales=None, doctor: bool = False) -> dict:
@@ -43,6 +47,17 @@ def doctor_findings(root: Path, name: str) -> list[dict]:
     """WS06 findings in the C5 ``config_findings`` shape (project implied by the parent)."""
     return [{"rule_id": f.rule_id, "severity": f.severity, "evidence": f.evidence, "detail": f.detail,
              "audit_ref": f.audit_ref} for f in configcheck.run(root, name)]
+
+
+def new_hard_findings(root: Path, block: dict) -> list[dict]:
+    """Hard findings of *block* that the project's baseline does not cover (WS09 baseline entries)."""
+    from hub.memory._common import value_hash  # noqa: PLC0415 - only for --fail-on
+    from hub.write import baseline  # noqa: PLC0415
+
+    accepted = baseline.load(baseline.baseline_path(root))
+    # Same entry shape as baseline.Item.entry: resource, key, locale, check id, value hash.
+    return [f for f in block["findings"] if f["severity"] == "hard"
+            and (f["resource"], f["key"], f["locale"], f["check_id"], value_hash(f["value"])) not in accepted]
 
 
 def emit(doc: dict, args, root: Path) -> Path | None:
@@ -85,10 +100,27 @@ def run(args) -> int:
         # Unreadable state stops the audit loudly (hub plan 11.1, invariant 3).
         _common.err(t("audit.error.unreadable", project=target.name, detail=str(exc)))
         return _common.FAILED
+    fresh = None
+    if args.fail_on == "new":
+        from hub.write.baseline import BaselineError  # noqa: PLC0415
+
+        try:
+            fresh = new_hard_findings(target.root, block)
+        except BaselineError as exc:
+            # An unreadable baseline must not pass as empty (invariant 3).
+            _common.err(t("audit.error.unreadable", project=target.name, detail=str(exc)))
+            return _common.FAILED
     doc = _audit.build([block])
     written = emit(doc, args, root)
     # With --stdout the JSON is the whole output, so no summary is mixed in.
     if written is not None:
         summarize(doc)
         print(t("audit.written", file=str(written)))
+    if fresh is not None:
+        # The gate's verdict goes to stderr so --stdout JSON stays clean.
+        for item in fresh:
+            _common.err(t("audit.new_finding", resource=item["resource"], name=item["key"], locale=item["locale"],
+                          check=item["check_id"], detail=item["detail"]))
+        _common.err(t("audit.new_count", count=len(fresh)))
+        return _common.FAILED if fresh else _common.OK
     return _common.OK

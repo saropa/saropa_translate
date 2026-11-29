@@ -1,6 +1,6 @@
 # WS07: CLI, project config and read-only audit
 
-Status: tasks 1 (interim), 2-6 and 9 built in the cloud; 7 LOCAL and 8 (waits on WS09) open. Wave 3 (skeleton may start in wave 2). Mode: CLOUD; LOCAL for the reproduction
+Status: tasks 1 (interim), 2-6, 8 and 9 built in the cloud; 7 LOCAL open. Wave 3 (skeleton may start in wave 2). Mode: CLOUD; LOCAL for the reproduction
 of the plan 3.1 counts. Branch: `ws07-cli-audit`. Plan phases 1-3. Hub plan sections: 3.1 (counts to
 reproduce), 6.8 (CLI command list), 8.1 (on-demand scan), 8.4 (findings list), 11 (per-project
 `.saropa-translate/` folder), 9.3 (registry, read only here).
@@ -132,8 +132,25 @@ LOCAL-VERIFY path handling.
 11. **Extra commands.** `settings show|set|history` was added to `hub/cli/` (WS07 owns the package)
     so the C15 library is usable before the screens exist. Settings tests are in
     `tests/test_cli_settings.py` to stay inside the owned `test_cli_*` names.
-12. **Task 8** needs WS09 (quality-level store and write path), not merged on 2026-11-29.
-13. **Entry point and no-command behavior. Closed 2026-11-29.** `scripts/saropa_translate.py` was folded into `scripts/translate.py` on merge (scripts/ holds only `translate.py`, `build.py` and the README): each `hub/cli/` subcommand is a `translate.py` row of kind `hub` that calls `hub.cli.main`, with the global `--settings-dir` and `--ui-locale` accepted after the command name. Owner ruling (R3): `translate.py` with no command opens the menu on a console (usage and exit 2 without one); `translate.py status` prints the read-only status.
+12. **Task 8** (done 2026-11-29 after WS09 merged): `levels list|queue|clear|approve|reject|block|unblock|detect`
+    (`hub/audit/levels.py`, `hub/cli/levels.py`, a `levels` row in `scripts/translate.py` and its
+    expected-name line in `test_entry_dispatch.py`). Choices for the owner: (a) `--apply` writes only into
+    a registered project with `migration_approved` (a folder given by path is never written), because
+    the level history lives in the project's `.saropa-translate/levels.jsonl`; (b) a value the hub never
+    recorded shows as `failed` when it has a hard finding (else `translated`, as in `commit_value`), so
+    it cannot be approved; (c) `queue` records the request in the level history, the job queue is WS11's;
+    (d) `reject` stays refused by WS09 (C12 open point 3); (e) "language across projects" (C12 open
+    point 10) is not offered yet: one project per call; (f) `clear` backs files up under
+    `<hub root>/backups` unless `--backup-root` is given.
+13. **Source-change detection needs the English hash at write time.** WS09's `commit_value` write
+    records carry no `source_hash_after`, so only strings approved (or already marked outdated) through
+    `levels` can be checked; the rest are counted as "no recorded source". Proposal for WS09: pass
+    `source_hash_after=value_hash(entry.english)` on its `write` transitions (one line in
+    `hub/write/commit.py`). Also `clear` records carry no bulk `action_id`, because `commit_value` takes
+    none.
+14. **`audit --fail-on new`** (WS09 open item 9) added: hard findings not in the project's
+    `.saropa-translate/baseline.json` go to stderr and exit 1; an unreadable baseline exits 1.
+15. **Entry point and no-command behavior (open item 13 before task 8 renumbered the list). Closed 2026-11-29.** `scripts/saropa_translate.py` was folded into `scripts/translate.py` on merge (scripts/ holds only `translate.py`, `build.py` and the README): each `hub/cli/` subcommand is a `translate.py` row of kind `hub` that calls `hub.cli.main`, with the global `--settings-dir` and `--ui-locale` accepted after the command name. Owner ruling (R3): `translate.py` with no command opens the menu on a console (usage and exit 2 without one); `translate.py status` prints the read-only status.
 
 ## Status log
 
@@ -145,3 +162,6 @@ LOCAL-VERIFY path handling.
   bench 37, hub 555 (85 new in `test_cli_*.py` and `test_audit_*.py`; 1 skipped Windows-only storage
   test), models 24; `python3 -B scripts/check.py` passed. Unverified: Windows paths in the registry,
   `os.replace` over an open settings file, DPAPI key status (LOCAL-VERIFY).
+- 2026-11-29 (cloud, Python 3.13.18, Linux): task 8 done, plus `audit --fail-on new`. Evidence:
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py full tooling bench hub models` passed: tooling
+  48, bench 37, hub 785 (15 new: `test_cli_levels.py` 14, one `--fail-on` test), models 24; 2 skipped.
