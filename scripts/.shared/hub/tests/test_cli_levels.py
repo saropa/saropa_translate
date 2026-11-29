@@ -180,6 +180,8 @@ class ScopeMatrixTests(_Project):
         self.assertTrue(any((self.hub / "backups").rglob("*.arb")))
         (rec,) = self.records()
         self.assertEqual((rec["action"], rec["reason"]), ("clear", REASON))
+        # The bulk action id reaches the WS09 record (commit_value action_id=).
+        self.assertIsNotNone(rec["action_id"])
 
     def test_reason_required(self):
         """clear, block and unblock without a reason skip every string."""
