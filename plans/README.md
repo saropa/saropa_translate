@@ -43,6 +43,8 @@ A finished workstream plan moves to `history/` under the same rule.
 | WS17 | [ws17_model_table.md](workstreams/ws17_model_table.md) | Model table and licenses; expected quality per model from measured results | CLOUD follow-ups; license checks LOCAL | table done; see placeholder |
 | WS18 | [ws18_storage_profile.md](workstreams/ws18_storage_profile.md) | Drive profiling: status and follow-ups | CLOUD tests; real drives LOCAL | profiler done; see placeholder |
 | WS19 | [ws19_public_release.md](workstreams/ws19_public_release.md) | Later phase: public repository, saropa_suite, saropa.com page | CLOUD prep; LOCAL per-project | later phase |
+| WS20 | [ws20_api_keys.md](workstreams/ws20_api_keys.md) | API keys for engines that need them: encrypted file outside the repo, never shown or logged | CLOUD with a fake protector; DPAPI LOCAL-VERIFY | not started |
+| C12 | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Shared contract: quality level per string and language, transitions, actors, history, controls | owner's session edits it | ruling R25 plus two decisions; 11 open points |
 | BUGS | `bugs/` | Bug reports written by another session | LOCAL | see placeholder below |
 
 ## Status of streams that were in progress at the time of writing
@@ -94,6 +96,8 @@ Placeholder: (to be updated on request)
 | C9 | Model registry and selection (`hub.models`) | WS17 | WS17 (done) | WS08, WS10, WS11 |
 | C10 | Storage profile JSON | WS18 | WS18 (done; schema to write down) | WS09, WS11, WS12 |
 | C11 | Quality results `quality.v1.json`: benchmark report to model registry to configuration screen | WS15, WS17 | WS15 writes, WS17 stores and serves | WS08, WS13 |
+| C12 | Quality level per string and language (`missing`, `failed`, `translated`, `blind_approved`, `native_approved`, `blocked`, `outdated`), transitions, actors, history | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | WS09 enforces and stores; WS03 and the audit trigger | WS07, WS08, WS11, WS12, WS13 |
+| C13 | Key store: `Protector`, `key_status`, `get_key`, `set_key`, `delete_key`, `redact` | WS20 | WS20 | WS08, WS10, WS11, WS13, WS17 |
 | - | Daemon status and loopback API | WS11 | WS11 | WS08, WS13 |
 
 A contract change after merge needs every consumer's agreement in the PR. Each provider's first PR is
@@ -118,7 +122,7 @@ Cloud sessions share the owner's usage limits, so run at most three CLOUD workst
 |---|---|---|
 | 1 | **WS01 first** (hours), then WS02, WS05, WS04 tasks 1-2 and 4 in parallel | No dependencies; C1 and C4 unlock most later work |
 | 2 | WS03 (after WS02 task 1), WS06, WS14 | Need only WS01 and C1 |
-| 3 | WS07, WS08, WS09; WS04 task 3; WS15 tasks 1-6; WS17 tasks 1-3, 7-8; WS18 tasks 1-2 | Need C1, C2, C4 |
+| 3 | WS07, WS08, WS09, WS20; WS04 task 3; WS15 tasks 1-6; WS17 tasks 1-3, 7-8; WS18 tasks 1-2 | Need C1, C2, C4 |
 | 4 | WS10 (after E1b decides D7 and D8), WS11 | Need the write path and the benchmark result |
 | 5 | WS13; WS12 when D19-D21 are decided; WS19 when the owner opens it | Need the daemon API or owner decisions |
 
@@ -133,29 +137,30 @@ counts as conditional):
 
 | Workstream | CLOUD | Conditional | LOCAL |
 |---|---|---|---|
-| WS01 | 5 | 0 | 0 |
+| WS01 | 6 | 0 | 0 |
 | WS02 | 5 | 0 | 1 |
-| WS03 | 6 | 1 | 1 |
+| WS03 | 7 | 1 | 1 |
 | WS04 | 4 | 0 | 1 |
 | WS05 | 5 | 0 | 1 |
 | WS06 | 5 | 0 | 1 |
-| WS07 | 6 | 0 | 1 |
-| WS08 | 5 | 0 | 1 |
-| WS09 | 7 | 0 | 1 |
+| WS07 | 7 | 0 | 1 |
+| WS08 | 7 | 0 | 1 |
+| WS09 | 8 | 0 | 1 |
 | WS10 | 6 | 0 | 1 |
-| WS11 | 8 | 0 | 1 |
-| WS12 | 1 | 2 | 3 |
-| WS13 | 0 | 3 | 1 |
+| WS11 | 9 | 0 | 1 |
+| WS12 | 1 | 3 | 3 |
+| WS13 | 0 | 4 | 1 |
 | WS14 | 4 | 0 | 1 |
 | WS15 | 6 | 1 | 2 |
 | WS16 | 0 | 0 | 11 |
-| WS17 | 5 | 0 | 4 |
+| WS17 | 6 | 0 | 4 |
 | WS18 | 2 | 0 | 3 |
 | WS19 | 4 | 0 | 3 |
-| **All** | **84** | **7** | **38** |
+| WS20 | 7 | 0 | 0 |
+| **All** | **99** | **9** | **38** |
 
 CLOUD code that is Windows-specific and can only be verified on the owner's PC (LOCAL-VERIFY): WS01
 task 3 (cp1252 console), WS05 task 6 and its CRLF, BOM and backslash-path handling, WS06 task 4 (git
 layouts), WS09 task 1 (atomic replace over open files, `%LOCALAPPDATA%`), WS11 tasks 4 and 5 (Win32
 signals, named mutexes, Job Objects, Task Scheduler), WS13 named-pipe transport, WS14 task 4, WS15 task
-3, WS18 drive detection, WS19 task 3 (path configuration).
+3, WS18 drive detection, WS19 task 3 (path configuration), WS20 task 2 (DPAPI).

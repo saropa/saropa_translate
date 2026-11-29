@@ -67,6 +67,7 @@ only caller of file writes for catalogs.
 | 6 | Source grep test: no catalog write in `hub/` outside `hub/write/` (plan 3.9) | CLOUD | Test fails when a fixture module writes a catalog directly |
 | 7 | `set <project> <key> <locale> "<value>"` with `--accept-finding` | CLOUD | Damaged manual value refused with the reason |
 | 8 | Install `check --staged` in a project's pre-commit | LOCAL | Only after the owner approves that project's migration (D18) |
+| 9 | Quality levels (contract C12): level field per string, transition rules and allowed actors enforced in one module, append-only history (proposal `.saropa-translate/levels.jsonl` until WS12), removal of a `failed` value from the project file through `render` with the bad text kept in history (owner decision), `outdated` keeps the shipped value and drops approval | CLOUD | Every C12 transition row has a test; a disallowed transition or a missing reason is refused; undo adds a record and never deletes one |
 
 ## Dependencies and parallelism
 

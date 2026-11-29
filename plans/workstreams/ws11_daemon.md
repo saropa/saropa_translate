@@ -54,6 +54,7 @@ Consumes C7 (`hub.engines`, WS10), C6 (`hub.write`, WS09), `hub.models` (model c
 | 7 | Alerts and logs per the owner's answers to the open items | CLOUD | Waits on the owner's answers |
 | 8 | Live dashboard server on `127.0.0.1` with a per-session token for controls (D27) | CLOUD | Binding anything other than loopback is impossible by construction (test) |
 | 9 | 24 h soak, yield within 5 s in 20 of 20 trials, no run during a build or fullscreen app (plan 12.1 phase 7) | LOCAL | Owner queues the jobs (D1) |
+| 10 | Quality levels (contract C12): queue actions at every scope from the levels list (`missing`, `failed`, `outdated`); blocked strings never enter a job; job results move levels only through WS09 | CLOUD | Fake-queue tests per scope |
 
 ## Dependencies and parallelism
 

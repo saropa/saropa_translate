@@ -48,6 +48,8 @@ Literal["html", "md", "csv", "json"], out: Path) -> list[Path]`.
 | 4 | `report` subcommand module | CLOUD | Needs WS07 dispatcher |
 | 4b | Model choice page (configuration screen): each model and engine choice with its expected quality from `hub.models.quality_for` / `quality_summary` (contract C11, WS17). Rules from the owner: only measured numbers, each with source test, date, sample size and domain; vendor scores labeled "vendor"; a choice with no result shows "not tested"; the owner's example figures (80%, 70%) are illustrative and never appear as data; per language where measured | CLOUD | Fixture registry with measured, vendor-only and untested models renders all three cases; a record without sample size is never shown; no hard-coded percentages in templates |
 | 5 | Screenshots of every page, both themes, 1280 and 380 px, populated, empty and error states, saved to `reports/screenshots/` and shown to the owner (plan 10.5) | LOCAL | Owner sees them; report numbers equal `audit` output for the same data |
+| 6 | Quality levels (contract C12): views and filters by level at every scope; action buttons (queue, clear, approve, reject, block, unblock) with a count preview and visible outcome, wired to the daemon API once WS11 serves it; static reports show level counts per project and locale | CLOUD | Fixture with every level renders; static pages show no action buttons |
+| 7 | API key controls (contract C13, WS20): per engine that needs a key, show only present or absent, with replace and delete; never render, log or prefill a stored key | CLOUD | Fixture with a fake key: page source never contains it |
 
 ## Dependencies and parallelism
 

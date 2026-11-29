@@ -43,6 +43,7 @@ Python client API (task 1 freezes it): `lookup(source_sha256, context_key, local
 | 4 | Importers with validation through the Python validators (7.6 import rules), dry run first | LOCAL | Owner approves each import; counts per status printed |
 | 5 | JSONL export to the separate data repository (D20) and rebuild from export | LOCAL | Import then export yields byte-identical catalogs (7.7) |
 | 6 | Read-only inspection through saropa_drift_advisor (7.2.1) | LOCAL | Owner checks in VS Code |
+| 7 | Quality levels (contract C12): level column next to status in `translations`, `events` rows carry `level_from`, `level_to`, actor and reason; import of WS09's interim `levels.jsonl` history | CLOUD if Dart SDK present, else LOCAL | Migration test; imported history count equals the file |
 
 ## Dependencies and parallelism
 

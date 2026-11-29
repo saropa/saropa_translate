@@ -59,6 +59,7 @@ what changed and why). The owner's session folds them.
 | 3 | Fix `scripts/check.py` crashing on a cp1252 console when it prints U+25B6 unless `PYTHONUTF8=1` (reported by the storage stream): reconfigure stdout and stderr to UTF-8 with `errors="replace"` at start, with a comment naming the crash | CLOUD, LOCAL-VERIFY | Unit test in `scripts/.shared/tests/test_check_console.py` runs `check.py` in a child process with `PYTHONIOENCODING=cp1252` and `PYTHONUTF8=0` and expects exit 0. Owner confirms once in a real Windows console |
 | 4 | Propose (do not add) a GitHub Actions workflow that runs `python scripts/check.py` and `python scripts/test.py tooling i18n bench hub` on pull requests, with the YAML in the PR description | CLOUD | Owner approves or declines in the PR. If approved: workflow file added in the same PR; it never sets `SAROPA_TRANSLATE_OWNER_GO`, has no secrets and no network step beyond checkout and setup-python |
 | 5 | Record which Python the cloud session uses (`python --version`) and whether every current suite passes there | CLOUD | Counts per suite in the PR. Any failure that comes from Windows-only code (storage stream's Windows probes) is listed, not fixed here |
+| 6 | Add the one-line call to WS20's `scripts/hooks/secret_guard.py` in `.githooks/pre-commit` in the same PR as WS20 task 5 | CLOUD | Hook blocks a staged fixture key; normal commits pass |
 
 ## Dependencies and parallelism
 

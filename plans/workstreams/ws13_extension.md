@@ -37,6 +37,7 @@ Consumes the daemon loopback API (WS11) and opens the live dashboard (WS08, WS11
 | 2 | Status bar states: idle, waiting (naming the blocking signal), translating n of m, paused, error | CLOUD if Node present | Tests per state |
 | 3 | Sidebar, review queue, Findings tree, job controls, settings UI (8.3) | CLOUD if Node present | Tests per view against the mock |
 | 4 | Screenshots of every state, both themes, about 380 px | LOCAL | Owner sees them in the Extension Development Host |
+| 5 | Quality levels (contract C12): sidebar counts per level and the same actions as the dashboard, through the daemon API | CLOUD if Node present | Tests against the mock daemon |
 
 ## Dependencies and parallelism
 

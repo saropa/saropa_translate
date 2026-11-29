@@ -67,6 +67,7 @@ Every other model and locale shows "not tested".
 | 7 | Model choice is one global model today, not per language; per-locale routing is allowed by the E1 decision rule. Propose the settings change after E1 | CLOUD (code) after E1 | Owner decides per-locale routing |
 | 8 | Align the suite's `_isolation.py` with `scripts/.shared/i18n/tests/_isolation.py` or document why it differs | CLOUD | One source of truth, or a comment naming the difference |
 | 9 | Import the E1 results from WS15 (`quality.v1.json`) | LOCAL | Owner approves each import commit |
+| 10 | Registry field `needs_key` per engine (contract C13, WS20); the table shows key present or absent, never the key | CLOUD | Snapshot test with a fake protector |
 
 ## Open items found
 

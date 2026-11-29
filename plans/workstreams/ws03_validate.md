@@ -74,6 +74,7 @@ Check ids (hard): `empty`, `parity.count`, `parity.pair_order`, `parity.whitespa
 | 6 | Leaks and think tokens (phrase list from plan 3.10 including back-translations `厳格なルール`, `엄격한 규칙`, "Strict rules"); `dnt` count in Latin script | CLOUD | Plan 3.12 prompt-leak rows reject |
 | 7 | Soft checks: length ratio 0.3-3.0, wrong script share, leftover English words, repetition loops, infinitive button labels (es, fr, it, pt) | CLOUD | One positive and one negative fixture each; all return `severity="soft"` |
 | 8 | Precision sample: at least 50 hand-checked flagged values per class from real catalogs (plan 3.13) | LOCAL | Precision per check id recorded in this plan; classes under 98% stay report-only |
+| 9 | Quality levels (contract C12): a hard finding on a stored `translated` value moves it to `failed`; approved levels only get the finding (C12 transitions table); expose the transition as data, never write it | CLOUD | Tests per C12 row that names the validator as actor |
 
 ## Dependencies and parallelism
 

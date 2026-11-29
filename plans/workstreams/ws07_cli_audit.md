@@ -65,6 +65,7 @@ overrides, `parity_exceptions` (key pattern, approval date), dnt terms, register
 | 5 | `scan` and `findings list [--project] [--severity] [--format md|csv|json]` over a C5 file | CLOUD | Output snapshot tests |
 | 6 | `doctor --config <project>` calling WS06 | CLOUD | Needs WS06 task 1 |
 | 7 | Reproduce plan 3.1 counts on the owner's PC with real configs per project | LOCAL | Counts within explained differences of plan 3.1 (phase 1 acceptance) |
+| 8 | Quality levels (contract C12): `levels list` with every C12 filter and scope (string, selection, key, language, project, level); action subcommands `queue`, `clear`, `approve`, `reject`, `block`, `unblock` that print the affected count first and call WS09; source-change detection marks `outdated` | CLOUD | Fixture project: each action at each scope; a blocked string is skipped; history records written through WS09 |
 
 ## Dependencies and parallelism
 
