@@ -20,6 +20,11 @@ from collections import Counter
 from dataclasses import dataclass
 
 from bench import icu
+# WS15 task 5: markdown bold uses the hub parser's own pattern (plan 3.5),
+# so the benchmark and the hub agree on what a bold pair is. Only the
+# compiled pattern is shared; the rest of this tokenizer stays separate
+# until the harness moves to ``hub.spans`` as a whole.
+from hub.spans import parser as _hub_parser
 
 # Brand and do-not-translate terms (plan 3.2, last rows). Longest first so
 # "Saropa Lints" wins over "Saropa". Case-sensitive on purpose: "dart analyze"
@@ -37,8 +42,8 @@ RAW_IN_TAG_MODE = frozenset({"brace", "dollar", "printf"})
 # be kept, and ICU blocks keep their frame by instruction in E1a.
 NEVER_ENCODED = frozenset({"lead_ws", "trail_ws", "newline", "escaped_newline", "icu"})
 # Opening and closing halves of linked spans.
-OPEN_TYPES = frozenset({"markup_open", "html_open", "md_link_open"})
-CLOSE_TYPES = frozenset({"markup_close", "html_close", "md_link_target"})
+OPEN_TYPES = frozenset({"markup_open", "html_open", "md_link_open", "md_bold_open"})
+CLOSE_TYPES = frozenset({"markup_close", "html_close", "md_link_target", "md_bold_close"})
 
 # Human-readable descriptions used in prompts ("<x1/> (1 time, a web address)").
 DESCRIPTIONS = {
@@ -48,6 +53,7 @@ DESCRIPTIONS = {
     "brand": "a product name", "html_void": "an HTML tag", "md_link_target": "a link target",
     "markup_open": "a markup tag", "markup_close": "a markup tag",
     "html_open": "an HTML tag", "html_close": "an HTML tag", "md_link_open": "a link marker",
+    "md_bold_open": "a bold marker", "md_bold_close": "a bold marker",
 }
 
 _HTML_VOID = frozenset({"br", "hr", "img", "wbr", "input", "meta", "link"})
@@ -74,6 +80,9 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
 _BRAND_RE = re.compile(r"(?<![\w])(?:" + "|".join(re.escape(b) for b in BRANDS) + r")(?![\w])")
 # A full markdown link; its "[" and "](target)" become linked spans.
 _MD_LINK = re.compile(r"\[(?!\[)([^\[\]\n]+)\](\((?:[^()\s]|\([^()\s]*\))+\))")
+# A full **bold** run; its two "**" markers become linked spans around
+# translatable text (WS15 task 5). Same compiled pattern as the hub parser.
+_MD_BOLD = _hub_parser._MD_BOLD
 _LEAD_WS = re.compile(r"^[ \t ]+")
 _TRAIL_WS = re.compile(r"[ \t ]+$")
 # URL matches stop before trailing sentence punctuation (plan 3.2 URL rule).
@@ -120,12 +129,19 @@ def tokenize(text: str) -> list[Span]:
     body_start = lead.end() if lead else 0
     body_end = trail.start() if trail and trail.start() >= body_start else len(text)
 
-    # Markdown links first: their two halves are found as a pair, which a
+    # Markdown links and bold first: their two halves are found as a pair, which a
     # left-to-right single-token scan cannot do.
     forced: dict[int, Span] = {}
     for m in _MD_LINK.finditer(text, body_start, body_end):
         forced[m.start()] = Span("md_link_open", "[", m.start(), m.start() + 1)
         forced[m.start(2) - 1] = Span("md_link_target", text[m.start(2) - 1:m.end()], m.start(2) - 1, m.end())
+    for m in _MD_BOLD.finditer(text, body_start, body_end):
+        # A marker already claimed by a link half is left to the link: the
+        # two forms never share a character in well-formed markdown.
+        if m.start() in forced or m.end() - 2 in forced:
+            continue
+        forced[m.start()] = Span("md_bold_open", "**", m.start(), m.start() + 2)
+        forced[m.end() - 2] = Span("md_bold_close", "**", m.end() - 2, m.end())
 
     pos = body_start
     while pos < body_end:
@@ -191,6 +207,9 @@ def pair_name(span: Span) -> str:
         return "markup:" + span.text.strip("[]/")
     if span.type in ("html_open", "html_close"):
         return "html:" + re.match(r"</?([A-Za-z0-9]+)", span.text).group(1).lower()
+    # Bold markers pair with each other, never with a link half.
+    if span.type in ("md_bold_open", "md_bold_close"):
+        return "md_bold"
     return "md_link"
 
 

@@ -2,11 +2,12 @@
 """Command ``bench_report``: benchmark report against the E1 pass criteria (plan 5.7).
 
 Reads a run folder and, optionally, a filled judgments.csv (blind_key.json is
-read from the same folder unless --key is given). Writes one Markdown file.
+read from the same folder unless --key is given). Writes one Markdown file
+and, next to it, quality.v1.json (contract C11) for the model registry.
 Contacts nothing; no model runs.
 
 Usage:
-    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_report --in D:\\tmp\\bench_round1 --judgments D:\\tmp\\bench_round1_blind\\judgments.csv --out D:\\tmp\\bench_round1\\report.md
+    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_report --in D:\\tmp\\bench_round1 --judgments D:\\tmp\\bench_round1_blind\\judgments.csv --out D:\\tmp\\bench_round1\\report.md --judge "blind model judge <name>"
 """
 from __future__ import annotations
 
@@ -33,16 +34,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--judgments", default="", help="filled judgments.csv (optional)")
     ap.add_argument("--key", default="", help="blind_key.json (default: next to judgments.csv)")
     ap.add_argument("--out", required=True, help="Markdown file to write")
+    ap.add_argument("--judge", default="", help="who judged W/A/G, recorded in quality.v1.json")
     args = ap.parse_args(argv)
     out_file = Path(args.out)
     folder = paths.require_out_dir(out_file.parent, "bench_report")
     verdicts = None
     if args.judgments:
         verdicts = report.load_judgments(Path(args.judgments), Path(args.key) if args.key else None)
-    text = report.render(report.summarize(Path(args.run_dir), verdicts))
+    summary = report.summarize(Path(args.run_dir), verdicts)
     target = folder / out_file.name
-    target.write_text(text, encoding="utf-8")
+    target.write_text(report.render(summary), encoding="utf-8")
     print(f"wrote {target}")
+    # Same folder as the Markdown, so the pair travels together (C11).
+    print(f"wrote {report.write_quality(summary, folder, args.judge)}")
     return 0
 
 

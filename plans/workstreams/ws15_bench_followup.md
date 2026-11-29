@@ -24,7 +24,8 @@ Done at the time of writing (commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`,
   34 ran, all passed. Never run on Linux.
 - No real run, no pull and no E1b step is recorded in the repository; D7 and D8 still wait on E1.
 - Hub plan "EARLY TEST E1", 5.8 and 5.9 name the built harness and its commands (task 8 done).
-- Follow-up task 8 done; tasks 1-7 and 9 not started.
+- Follow-up tasks 1-6 done in the cloud (2026-11-29, see the status log); task 8 done; tasks 7 and 9
+  not started.
 
 ## Owns (from now on)
 
@@ -51,19 +52,27 @@ model, locale (or `"*"` for all) and metric:
 
 Metrics: `good_rate`, `awkward_rate`, `wrong_rate` (blind W/A/G), `hard_fail_after_retry_rate`,
 `icu_break_count`, `prompt_leak_count`, `median_s_per_string`. A record without numerator and
-denominator is invalid. The model registry (WS17) imports these records; the dashboard reads them
+denominator is invalid.
+
+As built (task 1): the file is a JSON list of these records, written only for each candidate's
+full-set system. `mode` is `<mode>/<output>/<candidate>` (for example `native/plain/B`) and
+`notes` names the candidate. WS17's importer refuses unknown fields, and it identifies a figure by
+test, model, tag, mode, locale and metric, where A and A0 (and C and C0) share model and tag. For
+the counts, `value` is the count and `denominator` the rows. For `median_s_per_string`, `numerator`
+and `denominator` both hold the sample size. W/A/G records exist only for judged runs. A test runs
+every record through WS17's `validate_record` against the registry. The model registry (WS17) imports these records; the dashboard reads them
 from the registry.
 
 ## Follow-up tasks
 
 | # | Task | Tag | Acceptance and tests |
 |---|---|---|---|
-| 1 | Write `quality.v1.json` from the `bench_report` command (C11) | CLOUD | Fake-run test produces records whose counts match the Markdown report |
-| 2 | Adapters for C (Hy-MT2-7B, its structured template), C5 (Q5_K_M) and D (translategemma:4b message format) | CLOUD | Fake-engine tests per adapter; no pull (round 1 downloads only B, D11) |
-| 3 | Wait instead of stopping when the GPU is busy (plan 6.4 style admission, with a time limit) | CLOUD, LOCAL-VERIFY | Fake GPU signal test |
-| 4 | Slots 2 and 4 measure only queueing while `OLLAMA_NUM_PARALLEL=1`: record the server setting in the report and refuse a multi-slot run unless the setting matches (D9 is the owner's action) | CLOUD | Test with a fake `/api/ps` and settings probe |
-| 5 | Markdown bold as a protected span (or switch the harness to `hub.spans` once WS02 lands) | CLOUD | Round1 rows with `**x**` checked |
-| 6 | CLDR plural table checked against `plurals.xml` (shared with WS03 task 5) | CLOUD if `github.com/unicode-org/cldr` raw files are reachable, else LOCAL | Differences listed and fixed |
+| 1 | Done: write `quality.v1.json` from the `bench_report` command (C11) | CLOUD | Fake-run test produces records whose counts match the Markdown report |
+| 2 | Done: adapters for C (Hy-MT2-7B, its structured template), C5 (Q5_K_M) and D (translategemma:4b message format) | CLOUD | Fake-engine tests per adapter; no pull (round 1 downloads only B, D11) |
+| 3 | Done: wait instead of stopping when the GPU is busy (plan 6.4 style admission, with a time limit) | CLOUD, LOCAL-VERIFY | Fake GPU signal test |
+| 4 | Done: slots 2 and 4 measure only queueing while `OLLAMA_NUM_PARALLEL=1`: record the server setting in the report and refuse a multi-slot run unless the setting matches (D9 is the owner's action) | CLOUD | Test with a fake `/api/ps` and settings probe |
+| 5 | Done: Markdown bold as a protected span (or switch the harness to `hub.spans` once WS02 lands) | CLOUD | Round1 rows with `**x**` checked |
+| 6 | Done: CLDR plural table checked against `plurals.xml` (shared with WS03 task 5) | CLOUD if `github.com/unicode-org/cldr` raw files are reachable, else LOCAL | Differences listed and fixed |
 | 7 | Re-score stored outputs with the hub validators (WS03) without rerunning models (plan 5.9) | CLOUD on stored fixture outputs; LOCAL on real outputs in `D:\tmp` | Re-score of a fixture output equals a hand count |
 | 8 | Plan text: hub plan 5.8, 5.9 and the E1 section name the built entry points `bench_run.py`, `bench_blind_export.py`, `bench_report.py` | LOCAL (owner's session edits the plan) | Done 2026-11-29 |
 | 9 | E1b: show the pull command, owner pulls Index-Translate-9B, owner starts round 1 from the given command, blind export, judge, report | LOCAL | Report against the E1 pass criteria; D7, D8 and slot count decided |
@@ -72,6 +81,39 @@ from the registry.
 
 (Contributor appends here.)
 
+- 2026-11-29, task 1 (C11): the model registry (WS17) lists no version tag for `hy-mt2-7b`, so
+  its importer would refuse the C, C0 and C5 records ("not a version of hy-mt2-7b"). The registry
+  needs the tags `hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M` and `:Q5_K_M` (or the tags the owner pulls)
+  before E1 results for Hy-MT2 are imported. That file belongs to WS17 and was not changed here.
+- 2026-11-29, task 2: the Hy-MT2 tags `hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M` and `:Q5_K_M` come from
+  the unsloth GGUF page (sizes 4.62 GB and 5.37 GB, source). The page says the GGUF needs a llama.cpp
+  kernel from PR 22836, so whether the owner's Ollama build loads it is unverified. Not pulled. The
+  Chinese rule sentences of the Hy-MT2 structured-data prompt and the middle sentence of the
+  TranslateGemma prompt are the harness's own wording (the fetch could quote only short parts), so
+  they are unverified word for word against the cards.
+- 2026-11-29, task 2: TranslateGemma's required format has no room for constraints, so candidate D
+  gets no element list, no context and no retry hint (its retry is the same message at temperature
+  0.3), and has plain output only. Sampling is greedy (temperature 0), a harness choice; the Ollama
+  page sets only top_k 64 and top_p 0.95.
+- 2026-11-29, task 4: the plan 5.8 round-1 command uses `--slots 1,2,4`. It is now refused unless
+  `OLLAMA_NUM_PARALLEL` is at least 4 (D9) where the harness can read it (process environment, or
+  the Windows user or machine environment). The other choice is `--slots 1`. The harness reads the
+  configured value. A server started before a change keeps the old value until it restarts, which
+  no API reports. Hub plan 5.8 needs that note (read-only for this workstream).
+- 2026-11-29, task 3: the default GPU wait is 30 minutes (`--wait-gpu-minutes`), a starting value
+  that plan 6.4 does not state. The free-VRAM signal uses the model file size from `/api/tags` plus
+  0.5 GiB, a lower bound until plan 5.4's measured need exists.
+- 2026-11-29, task 5: `scripts/.shared/hub/tests/test_spans_roundtrip.py` (WS02) listed bold as a
+  known gap for `markup.004`. The gap is closed, so that file now maps the benchmark's bold halves
+  to `md_bold` and drops the known difference (a 3-line change in another workstream's test file,
+  named in the PR).
+
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 1-6 done. `PYTHONDONTWRITEBYTECODE=1 python3 -B
+  scripts/build.py test tooling bench hub models` after merging main: tooling 52, bench 62 (25 new
+  in `test_followups.py`), hub 901, models 67; all passed. `python3 -B scripts/build.py check` passed.
+  Unverified on Windows (LOCAL-VERIFY): the GPU mutex wait loop and the registry read of
+  `OLLAMA_NUM_PARALLEL`. No model was run, pulled or contacted.

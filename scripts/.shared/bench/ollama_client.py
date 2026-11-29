@@ -59,9 +59,13 @@ class OllamaClient:
         """GET /api/version, recorded in run metadata."""
         return self._call("GET", "/api/version")
 
+    def models(self) -> list[dict]:
+        """Pulled models with name, size and digest (GET /api/tags)."""
+        return self._call("GET", "/api/tags").get("models", [])
+
     def tags(self) -> list[str]:
-        """Names of pulled models (GET /api/tags); used to refuse unpulled candidates."""
-        return [m.get("name", "") for m in self._call("GET", "/api/tags").get("models", [])]
+        """Names of pulled models; used to refuse unpulled candidates."""
+        return [m.get("name", "") for m in self.models()]
 
     def ps(self) -> list[dict]:
         """Loaded models with size and size_vram (GET /api/ps)."""

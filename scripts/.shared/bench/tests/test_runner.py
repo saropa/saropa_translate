@@ -78,10 +78,10 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(a0.body["options"]["presence_penalty"], 0.0)
         self.assertNotEqual(a.hash, a0.hash)
 
-    def test_unbuilt_candidates_refused(self):
-        """C, C5 and D have no adapter in E1a and must not run with the wrong format."""
+    def test_unknown_candidates_refused(self):
+        """An ID outside the table never runs with a guessed format."""
         with self.assertRaises(ValueError):
-            resolve(["A", "C"])
+            resolve(["A", "Z"])
 
 
 class PlanAndDryRunTest(unittest.TestCase):
