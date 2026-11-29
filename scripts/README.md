@@ -60,6 +60,7 @@ R3: `translate.py` with no command opens this menu; the read-only status is `tra
 | `bench_rescore` | Re-score a run folder with the hub validators into a new run folder; `rescore_changes.jsonl` lists flipped verdicts (WS15 task 7) | none (offline) |
 | `keys` | Engine API keys: `list`, `set ENGINE` (hidden prompt, typed twice), `delete ENGINE`, `--file PATH`; a key on the command line is refused unechoed (the former `scripts/keys.py`) | none; never prints a key |
 | `pc_profile` | Read-only PC setup check (C14): hardware, Ollama, model stores and setup gaps; `--json`, `--gaps`, `--show`, `--write` saves `profile.json` in the per-user app data folder; exit 1 on an error gap, 2 with no stored profile for `--show` (the former `scripts/pc_profile.py`) | none; never runs or contacts Ollama |
+| `daemon` | Background daemon (WS11): `serve` runs the job queue, writes `status.json` and serves the live dashboard on 127.0.0.1 only with a per-session token; `open` gives a new one-time dashboard link; `status` prints the status file | none; runs no model (jobs wait for the WS10 engine) |
 | `status` | Hub status: registered projects and the last audit | none (read only) |
 | `audit` | Read-only audit of a project; writes the C5 audit JSON | none; no model, no daemon |
 | `scan` | On-demand scan of a project's values | none; no model, no daemon |
@@ -76,7 +77,7 @@ change both together. The hub rows (`status` and every row after it; `status` to
 ## Where the code is
 
 - `.shared/commands/cmd_<name>.py`: commands with their own code (`cmd_check.py`, `cmd_test.py` for
-  `build.py`; `cmd_translate.py` for `run`, `cmd_keys.py` for `keys`, `cmd_pc_profile.py` for `pc_profile`, and the three `cmd_bench_*.py`). The `cmd_` prefix keeps
+  `build.py`; `cmd_translate.py` for `run`, `cmd_keys.py` for `keys`, `cmd_pc_profile.py` for `pc_profile`, `cmd_daemon.py` for `daemon`, and the three `cmd_bench_*.py`). The `cmd_` prefix keeps
   them from shadowing a library module of the same name.
 - `.shared/entry_console.py`: console detection and argument splitting shared by both menus.
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,

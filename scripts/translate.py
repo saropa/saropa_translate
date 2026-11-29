@@ -114,6 +114,10 @@ COMMANDS: tuple[Command, ...] = (
     # The former scripts/pc_profile.py (WS18, contract C14). A "file" command
     # for the same reason as keys: its own argparse sees the raw arguments and
     # its sys.exit(main()) keeps the exit codes 0/1/2 unchanged.
+    # WS11: the background daemon and its live dashboard (loopback only, D27).
+    Command("daemon", "file", "cmd_daemon.py",
+            "Background daemon: serve (live dashboard on 127.0.0.1), open, status",
+            "none; runs no model (jobs wait for the WS10 engine)"),
     Command("pc_profile", "file", "cmd_pc_profile.py",
             "Read-only PC setup check: hardware, Ollama, model stores, gaps; --write saves profile.json",
             "none; never runs or contacts Ollama"),

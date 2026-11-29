@@ -12,6 +12,7 @@ Routes (``http://127.0.0.1:<port>`` only, D27)::
     GET  /api/view/<name>?<params>   one report-data.v1 view (hub.report)
     GET  /api/strings?locale=<tag>   the page catalog
     POST /api/action                 one action (below), JSON body
+    POST /api/open_code              a one-time code for /open (``translate.py daemon open``)
 
 Every ``/api/`` request carries the per-session token in the
 ``X-Saropa-Session`` header, never in a URL (plan 10.3). A request without
@@ -34,6 +35,7 @@ ROUTES = (
     ("GET", "/api/view/<name>"),
     ("GET", "/api/strings"),
     ("POST", "/api/action"),
+    ("POST", "/api/open_code"),
 )
 # Views the pages load (dashboard/README.md "Views").
 VIEWS = ("meta", "overview", "project", "language", "findings", "levels", "models", "config", "jobs",
