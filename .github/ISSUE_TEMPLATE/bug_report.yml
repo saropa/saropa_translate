@@ -1,0 +1,41 @@
+# GitHub issue form for saropa_translate bug reports (adapted from saropa_lints).
+# Fuller template: bugs/BUG_REPORT_TEMPLATE.md.
+name: Bug Report
+description: Wrong translation class, engine or cache defect, validator false positive, or tooling bug.
+title: "short description"
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Engine (Qwen / NLLB / Google)
+        - MT cache or provenance
+        - Validator (verify_locales, bad_translations, check_locale_garbage, semantic_check)
+        - Curated dictionary or repair data
+        - Path or run gate (target_paths)
+        - Repo tooling (scripts, hooks)
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What happens, and what should happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Reproducer
+      description: English source, locale, engine, produced value, expected value, and the command run.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: saropa_translate commit, Python version, Ollama version and model tag if relevant.
+    validations:
+      required: true

@@ -1,0 +1,10 @@
+# Issue template chooser configuration (adapted from saropa_lints).
+# The URL assumes a future github.com/saropa/saropa_translate remote; the
+# repository has no remote yet, so these templates are inert until it does.
+blank_issues_enabled: false
+contact_links:
+  - name: Issue Report Guide
+    url: https://github.com/saropa/saropa_translate/blob/main/bugs/ISSUE_REPORT_GUIDE.md
+    about: >
+      Read the guide before filing: naming, hard rules (no model runs without
+      the owner's go-ahead), severity and lifecycle.

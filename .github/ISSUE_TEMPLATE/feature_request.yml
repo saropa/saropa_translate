@@ -1,0 +1,23 @@
+# GitHub issue form for saropa_translate feature requests (adapted from saropa_lints).
+name: Feature Request
+description: New engine, validator, translation-memory or integration capability.
+title: "PROPOSAL: short description"
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What the feature does and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation
+      description: Concrete cases from a consumer project (saropa_lints, contacts, saropa.com, ...).
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected behavior
+      description: Inputs, outputs, and which consumer would call it.
