@@ -1,6 +1,6 @@
 # WS01: Foundation for parallel work
 
-Status: tasks 1, 2, 3 (CLOUD half) and 5 done in the cloud, task 4 proposed in the PR, task 6 waits for WS20. Wave 1, start first (a few hours of work). Mode: CLOUD (one LOCAL-VERIFY item).
+Status: tasks 1, 2, 3 (CLOUD half) and 5 done in the cloud, task 4 declined by the owner (no CI), task 6 waits for WS20. Wave 1, start first (a few hours of work). Mode: CLOUD (one LOCAL-VERIFY item).
 Branch: `ws01-foundation`.
 
 ## Goal
@@ -25,7 +25,7 @@ permission (rule 3.5).
 - `scripts/.shared/hub/tests/_hub_env.py` (new)
 - `changelog.d/README.md` (new), `changelog.d/ws01.md`
 - `scripts/check.py`, `scripts/test.py`, `.gitattributes`, `.githooks/` (ongoing owner of these files)
-- `.github/workflows/` (only if the owner approves task 4)
+- `.github/workflows/` (owner declined task 4 on 2026-11-29: no CI)
 
 Does not touch: `scripts/.shared/hub/__init__.py`, `hub/storage.py`, `hub/tests/test_storage.py`,
 anything under `bench/`, `i18n/`, `hub/models/`.
@@ -97,3 +97,7 @@ order. Expected length: under one day.
   models 24, all passed; `check.py` passed both times. Command:
   `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models`. Task 6 not started
   (waits for WS20 task 5).
+- 2026-11-29, owner declined task 4: no CI workflow, because CI breaks builds, runs out of tokens and
+  blocks builds, and is slow. Checks run through local scripts (`scripts/check.py`, `scripts/test.py`)
+  called by publish scripts. This repository has no publish script yet, so there is nothing to wire
+  them into; `.github/workflows/` stays empty.
