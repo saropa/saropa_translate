@@ -103,6 +103,30 @@ so.
 9. The CLI module waits for the WS07 dispatcher (`hub/cli/__init__.py`); it exposes `main(argv)` and
    runs directly meanwhile (`python scripts/.shared/hub/cli/setup.py check`).
 
+## Prerequisites compared with the old translation scripts
+
+Owner request (2026-11-29): the hub manages prerequisites at least as fully as the original scripts
+(`scripts/.shared/i18n/`), always with the user's permission. Source: `qwen_engine._ensure_ready`,
+`_select_qwen_model`, `nllb_engine._ensure_installed`, `mt_fallback.py`, `requirements.txt`.
+
+| Old scripts | How | Hub setup (after the click) |
+|---|---|---|
+| Ollama installed | `shutil.which("ollama")`; if missing, print the download page | `ollama.installed`: winget install `Ollama.Ollama`; download page without winget or on macOS |
+| Ollama server running | `/api/version`; start `ollama serve` and wait | `ollama.running`: start the tray app (or `ollama serve`) detached; probe is WS10 `is_up` at a console |
+| Model present | `/api/tags`; `ollama pull <tag>` automatically | `models.missing:<tag>` and `store.blob_missing:<tag>`: WS10 `pull`, size first, go-ahead logged |
+| Versions | none for Ollama; NLLB pip packages installed into its own folder | `ollama.update` with `--updates`: winget upgrade; `python.version`: winget install Python 3.14 |
+| Model choice by VRAM | qwen3 ladder from `nvidia-smi` | not auto-chosen: the default model is the owner's decision after E1 (D7); `models.selected` asks the user to choose |
+| NLLB runtime and 7 GB model | `pip install --target`, Hugging Face download | not ported: no new NLLB runs (D4) |
+| `deep-translator` (Google fallback) | optional, installed by hand from `requirements.txt` | not ported: the old scripts never installed it either; cloud engines go through WS20 keys and the per-project opt-in |
+| Orphaned model hosts | refuse a run while `llama-server` orphans hold memory | runtime preflight of the engine and daemon (WS10, WS11), not a setup item |
+| GPU and VRAM | `nvidia-smi` | `tools.nvidia_smi`, `gpu.*` from the C14 profile; NVIDIA driver is instructions (administrator) |
+
+Fix kinds added: `run_installer` (winget install or upgrade, exact command in the preview, agreements
+named) and `start_ollama` (detached start). Both log the go-ahead record before they act, like a
+download. The real runner, winget lookup and start are `hub.setup.live` (LOCAL-VERIFY). Setting fixes
+now write C15 change requests (`hub.setup.c15`), and `setup` reads the hub settings library unless
+`--settings` names a file.
+
 ## Status log
 
 (Contributor appends dated lines here.)
@@ -125,3 +149,9 @@ so.
   error gives `setup.keys.unreadable` (unknown). Tests: test_setup_checks 26 (+2, one with the real
   `KeyStore` and `FakeProtector` on a temp file), test_setup_cli 10. Suites: tooling 23, bench 37, hub 528, models 24, 612 ran, all passed; check.py passed; Python 3.13.18.
 - 2026-11-29: `hub/cli/setup.py` is a hub CLI subcommand (`NAME`, `HELP` = `setup.cli.help`, `configure`, `run`), reachable as `translate.py setup check|fix`; `main(argv)` and the typed confirmation unchanged. The no-profile hint names `translate.py pc_profile --write`. test_setup_cli 11 (+1 dispatcher test). Suites: tooling 52, i18n 278, bench 43, hub 620, models 24, all passed (8 skipped); Python 3.14, Windows.
+- 2026-11-29: prerequisites follow-up (owner request): comparison table above; `hub/setup/tools.py`,
+  `live.py`, `c15.py`; `setup check --updates`, `--root`, `--storage-report`. Tests: test_setup_prereqs 22
+  (new). After WS10 merged (PR #41): model pulls and the server probe use `hub.engines.ollama.OllamaClient`
+  through `hub.setup.live.OllamaPull` and `ollama_probe`. The client is built at the moment of the
+  confirmed pull, with `GoAhead.owner_action` on a `cli` owner record. An agent session is refused by the
+  gate, and the probe then says "could not be checked". test_setup_prereqs 27.

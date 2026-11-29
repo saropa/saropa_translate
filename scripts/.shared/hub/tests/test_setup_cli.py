@@ -164,9 +164,13 @@ class CliTests(unittest.TestCase):
         self.assertIn("could not be read", out)
 
     def test_default_context_capabilities(self):
-        """The real context: WS20 key status, no download client or settings writer yet, log under logs."""
-        ctx = cli.default_context({"paths": {"root": str(self.root)}})
-        self.assertIsNone(ctx.pull_client)
+        """The real context: WS20 key status, WS10 pulls, no settings writer for a file, log under logs."""
+        from hub.setup import live
+        ctx = cli.default_context({"paths": {"root": str(self.root)}}, interactive=False)
+        self.assertIsInstance(ctx.pull_client, live.OllamaPull)
+        # No person at the console: the server is not asked.
+        self.assertIsNone(ctx.ollama_up)
+        self.assertIsNotNone(cli.default_context({}, interactive=True).ollama_up)
         self.assertIsNone(ctx.settings_writer)
         self.assertEqual(ctx.log_path, self.root / "logs" / "setup_fixes.jsonl")
         self.assertIsNone(cli.default_context({}).log_path)

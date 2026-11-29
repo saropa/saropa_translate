@@ -100,5 +100,20 @@
   "setup.cli.confirm": "Type yes to apply this fix: ",
   "setup.cli.not_confirmed": "Not applied.",
   "setup.cli.needs_terminal": "setup fix asks for a typed confirmation, so it needs an interactive terminal. Use --preview to see the changes.",
-  "setup.cli.admin": "needs administrator rights"
+  "setup.cli.admin": "needs administrator rights",
+  "setup.preview.run": "Run: {command}",
+  "setup.preview.winget_agreements": "This accepts the winget source and package agreements for this one install.",
+  "setup.preview.winget_download": "winget downloads the installer from its official source and shows the progress here.",
+  "setup.preview.python_restart": "Run the hub with the new Python afterwards (open a new Command Prompt).",
+  "setup.preview.start": "Start the Ollama server: {command}",
+  "setup.preview.start_local": "It keeps running after this command and listens on 127.0.0.1 only, unless its own settings say otherwise.",
+  "setup.update.current": "{package} {version} is the newest version winget offers.",
+  "setup.update.available": "{package} {version} can be upgraded to {newer}.",
+  "setup.instr.run": "Run: {command}",
+  "setup.ollama.running": "The Ollama server is running.",
+  "setup.ollama.not_running": "The Ollama server is not running, so no local model can translate.",
+  "setup.ollama.running_unknown": "Whether the Ollama server is running could not be checked.",
+  "setup.instr.start_ollama.windows": "Start Ollama from the Start menu; its tray icon starts the server.",
+  "setup.instr.start_ollama.macos": "Open Ollama.app from Applications; its menu bar icon starts the server.",
+  "setup.cli.settings_error": "The hub settings could not be read: {error}"
 }
