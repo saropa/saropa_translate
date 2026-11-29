@@ -1,0 +1,100 @@
+{
+  "profile_version": 1,
+  "created": "2026-01-01T10:00:00+00:00",
+  "platform_name": "windows",
+  "system": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "cpu": "Fake CPU"
+  },
+  "python": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "version": "3.14.0"
+  },
+  "gpu": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "devices": [
+      {
+        "name": "Fake GPU",
+        "vram_total_mib": 12288
+      }
+    ],
+    "sysmem_fallback": "prefer_no_sysmem_fallback"
+  },
+  "ram": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "visible_total_bytes": 34359738368
+  },
+  "ollama": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "installed": true,
+    "version": "0.13.0"
+  },
+  "ollama_settings": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "app": {
+      "expose": false,
+      "context_length": 4096,
+      "models": ""
+    },
+    "server": {
+      "OLLAMA_HOST": "http://127.0.0.1:11434"
+    }
+  },
+  "model_store": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "active_path": "S:\\store",
+    "stores": [
+      {
+        "path": "S:\\store",
+        "active": true,
+        "exists": true,
+        "models": [
+          {
+            "name": "fake-model:7b",
+            "weight_blobs_present": true
+          },
+          {
+            "name": "fake-other:4b",
+            "weight_blobs_present": false
+          }
+        ]
+      }
+    ]
+  },
+  "environment": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "process": {
+      "OLLAMA_MODELS": "S:\\store"
+    },
+    "user": {
+      "OLLAMA_MODELS": "U:\\old-store"
+    },
+    "machine": {}
+  },
+  "disk": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "volumes": [
+      {
+        "role": "model_store",
+        "free_bytes": 214748364800
+      }
+    ]
+  },
+  "tools": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "found": {
+      "nvidia-smi": "C:\\Windows\\System32\\nvidia-smi.exe"
+    }
+  },
+  "_comment": "selected model missing, one weight file missing, user OLLAMA_MODELS differs (no machine value)"
+}
