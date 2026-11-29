@@ -1,0 +1,172 @@
+{
+  "name": "saropa-translate",
+  "displayName": "%extension.displayName%",
+  "description": "%extension.description%",
+  "version": "0.1.0",
+  "publisher": "saropa",
+  "private": true,
+  "license": "SEE LICENSE IN ../LICENSE",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./out/src/extension.js",
+  "l10n": "./l10n",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "saropaTranslate.openDashboard",
+        "title": "%command.openDashboard%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.openFindings",
+        "title": "%command.openFindings%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.openInBrowser",
+        "title": "%command.openInBrowser%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.refresh",
+        "title": "%command.refresh%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.statusMenu",
+        "title": "%command.statusMenu%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.runJobNow",
+        "title": "%command.runJobNow%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.pauseJob",
+        "title": "%command.pauseJob%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.resumeJob",
+        "title": "%command.resumeJob%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.cancelJob",
+        "title": "%command.cancelJob%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.setJobPriority",
+        "title": "%command.setJobPriority%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.moveJob",
+        "title": "%command.moveJob%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.snoozeToasts",
+        "title": "%command.snoozeToasts%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.checkSetup",
+        "title": "%command.checkSetup%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.fixSetupItem",
+        "title": "%command.fixSetupItem%",
+        "category": "Saropa Translate"
+      }
+    ],
+    "configuration": {
+      "title": "%config.title%",
+      "properties": {
+        "saropaTranslate.repoPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "%config.repoPath%"
+        },
+        "saropaTranslate.dataPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "%config.dataPath%"
+        },
+        "saropaTranslate.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "%config.pythonPath%"
+        },
+        "saropaTranslate.statusPollSeconds": {
+          "type": "number",
+          "default": 5,
+          "minimum": 2,
+          "maximum": 300,
+          "markdownDescription": "%config.statusPollSeconds%"
+        },
+        "saropaTranslate.toast.minSeverity": {
+          "type": "string",
+          "enum": [
+            "hard",
+            "soft",
+            "info"
+          ],
+          "default": "hard",
+          "markdownDescription": "%config.toast.minSeverity%"
+        },
+        "saropaTranslate.toast.batchMinutes": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "markdownDescription": "%config.toast.batchMinutes%"
+        },
+        "saropaTranslate.toast.maxPerHour": {
+          "type": "number",
+          "default": 3,
+          "minimum": 0,
+          "markdownDescription": "%config.toast.maxPerHour%"
+        },
+        "saropaTranslate.toast.jobs": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.toast.jobs%"
+        },
+        "saropaTranslate.corruption.pauseAutomaticActions": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.corruption.pauseAutomaticActions%"
+        },
+        "saropaTranslate.setup.checkUpdates": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.setup.checkUpdates%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "test": "tsc -p . && node --test \"out/test/unit/*.test.js\"",
+    "test:integration": "tsc -p . && node out/test/integration/run.js"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/vscode": "1.90.0",
+    "@vscode/test-electron": "3.1.0",
+    "typescript": "5.9.3"
+  }
+}

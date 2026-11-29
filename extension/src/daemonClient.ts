@@ -1,0 +1,174 @@
+/*
+ * The extension's client for the daemon's loopback API (WS13 tasks 1, 2 and 4; WS11 daemon/api.py).
+ *
+ * Security (D27, plan 10.3): the client only talks to http://127.0.0.1:<port> named in the session
+ * file, sends the per-session token in the X-Saropa-Session header (never in a URL), and never
+ * hands the token to the webview: the webview asks the extension through the postMessage bridge.
+ * The HTTP layer is injected, so unit tests run against a fake without sockets.
+ */
+import * as fs from "fs";
+import * as http from "http";
+
+import { SESSION_SCHEMA, STATUS_SCHEMA, TOKEN_HEADER } from "./contract";
+import { Action, HubError, LoadRequest, Session, StatusDoc } from "./types";
+
+/** One HTTP exchange, as the client needs it. */
+export interface HttpCall {
+  method: "GET" | "POST";
+  url: string;
+  headers: Record<string, string>;
+  body?: string;
+}
+export interface HttpAnswer {
+  status: number;
+  body: string;
+}
+export type HttpRequest = (call: HttpCall) => Promise<HttpAnswer>;
+
+/** Seconds before a request is given up (a loopback answer is fast; a hang means the daemon is stuck). */
+export const TIMEOUT_MS = 5000;
+/** Largest answer body read; a live bundle view is far smaller (the server caps request bodies at 1 MB). */
+export const MAX_ANSWER_BYTES = 16 * 1024 * 1024;
+/** The only host a session may name (daemon/server.py LOOPBACK). */
+const LOOPBACK_URL = /^http:\/\/127\.0\.0\.1:(\d{1,5})$/;
+
+/**
+ * Read and check the session file; null when there is none or it is not a usable loopback session.
+ * A file that names any other host is refused: the token must never leave this PC.
+ */
+export function readSession(file: string, read: (f: string) => string = (f) => fs.readFileSync(f, "utf8")): Session | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(read(file));
+  } catch {
+    // No daemon has written the file, or it is half written: treat as not running.
+    return null;
+  }
+  return checkSession(data);
+}
+
+/** The session when it is a daemon-session.v1 document on loopback with a token; otherwise null. */
+export function checkSession(data: unknown): Session | null {
+  if (!data || typeof data !== "object") {
+    return null;
+  }
+  const s = data as Partial<Session>;
+  const match = typeof s.url === "string" ? LOOPBACK_URL.exec(s.url) : null;
+  // Schema, host, port and token must all hold; a partial session is no session.
+  if (s.schema !== SESSION_SCHEMA || !match || typeof s.token !== "string" || !s.token
+      || Number(match[1]) !== s.port) {
+    return null;
+  }
+  return s as Session;
+}
+
+/** The default HTTP layer: Node's http module, loopback only, with a timeout and a size cap. */
+export const nodeRequest: HttpRequest = (call) => new Promise((resolve, reject) => {
+  const req = http.request(call.url, { method: call.method, headers: call.headers, timeout: TIMEOUT_MS }, (res) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    res.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      // An answer this large is not from the hub; stop reading instead of filling memory.
+      if (size > MAX_ANSWER_BYTES) {
+        req.destroy(new Error("answer-too-large"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    res.on("end", () => resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks).toString("utf8") }));
+  });
+  req.on("timeout", () => req.destroy(new Error("timeout")));
+  req.on("error", reject);
+  if (call.body !== undefined) {
+    req.write(call.body);
+  }
+  req.end();
+});
+
+/** The daemon API: status, views, strings, actions and the browser open code. */
+export class DaemonClient {
+  constructor(private readonly session: () => Session | null, private readonly request: HttpRequest = nodeRequest) {}
+
+  /** True when a session file names a daemon (it may still not answer). */
+  hasSession(): boolean {
+    return this.session() !== null;
+  }
+
+  /** GET /api/status: the jobs.v1 document for the status bar and the toasts. */
+  async status(): Promise<StatusDoc> {
+    const doc = await this.call("GET", "/api/status");
+    // A document without the schema would make the status bar show made-up states.
+    if (!doc || typeof doc !== "object" || (doc as StatusDoc).schema !== STATUS_SCHEMA
+        || typeof (doc as StatusDoc).daemon !== "object") {
+      throw new HubError("bad-status", "invalid", ["status: not a jobs.v1 document"]);
+    }
+    return doc as StatusDoc;
+  }
+
+  /** One data.js load request: GET /api/view/<name> or GET /api/strings. */
+  load(request: LoadRequest): Promise<unknown> {
+    if (request.strings) {
+      return this.call("GET", "/api/strings?locale=" + encodeURIComponent(request.locale || ""));
+    }
+    const query = new URLSearchParams(request.params || {}).toString();
+    return this.call("GET", "/api/view/" + encodeURIComponent(request.view || "") + (query ? "?" + query : ""));
+  }
+
+  /** POST /api/action with one action body; the answer is the result itself (server.py _action). */
+  act(action: Action): Promise<unknown> {
+    return this.call("POST", "/api/action", JSON.stringify(action));
+  }
+
+  /** POST /api/open_code: a one-time link that opens the live dashboard in a browser (no token in it). */
+  async openUrl(): Promise<string> {
+    const answer = await this.call("POST", "/api/open_code", "{}") as { url?: unknown };
+    const session = this.session();
+    // Only a link back to this same loopback server is opened.
+    if (!session || typeof answer?.url !== "string" || !answer.url.startsWith(session.url + "/open?code=")) {
+      throw new HubError("bad-open-url", "invalid", ["open_code: unexpected answer"]);
+    }
+    return answer.url;
+  }
+
+  /** One request; a refused answer rejects with the daemon's envelope code and problems. */
+  private async call(method: "GET" | "POST", route: string, body?: string): Promise<unknown> {
+    const session = this.session();
+    // No session file: no daemon is running for this user.
+    if (!session) {
+      throw new HubError("offline", "offline");
+    }
+    const headers: Record<string, string> = { [TOKEN_HEADER]: session.token, Host: `127.0.0.1:${session.port}` };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    let answer: HttpAnswer;
+    try {
+      answer = await this.request({ method, url: session.url + route, headers, body });
+    } catch (err) {
+      // Connection refused or timed out: a stale session file from a daemon that stopped.
+      throw new HubError("offline", "offline", [String((err as Error)?.message || err)]);
+    }
+    let parsed: unknown = null;
+    try {
+      parsed = answer.body ? JSON.parse(answer.body) : null;
+    } catch {
+      parsed = null;
+    }
+    if (answer.status >= 200 && answer.status < 300) {
+      return parsed;
+    }
+    throw envelopeError(answer.status, parsed);
+  }
+}
+
+/** The HubError for a non-2xx answer, keeping the daemon's {ok: false, error: {code, problems}}. */
+export function envelopeError(status: number, body: unknown): HubError {
+  const detail = body && typeof body === "object" && (body as { ok?: unknown }).ok === false
+    ? (body as { error?: { code?: unknown; problems?: unknown } }).error : undefined;
+  const code = typeof detail?.code === "string" ? detail.code : "http";
+  // Problems are untrusted text; only strings pass, and the pages show them with textContent.
+  const problems = Array.isArray(detail?.problems)
+    ? (detail!.problems as unknown[]).filter((p): p is string => typeof p === "string") : [];
+  return new HubError("http-" + status, code, problems, status);
+}

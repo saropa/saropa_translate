@@ -94,6 +94,18 @@
       "adapter": "web_json",
       "source": "dashboard/strings.en.json",
       "pattern": "dashboard/strings.{file_tag}.json"
+    },
+    {
+      "name": "extension_manifest",
+      "adapter": "vscode_nls",
+      "source": "extension/package.nls.json",
+      "pattern": "extension/package.nls.{file_tag}.json"
+    },
+    {
+      "name": "extension",
+      "adapter": "vscode_l10n_bundle",
+      "source": "extension/l10n/bundle.l10n.json",
+      "pattern": "extension/l10n/bundle.l10n.{file_tag}.json"
     }
   ],
   "dnt_terms": [

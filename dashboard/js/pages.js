@@ -702,8 +702,10 @@
         body.push(ui.table([{ key: "field", label: t("col.field") }, { key: "value", label: t("col.value") }],
           s.rows.map(function (r) {
             // A point-in-time value says when it was true (C14), so it never reads as current.
+            // Fix (WS13): a list or object value (GPU devices, volumes) went to ui.table as a cell, which
+            // treats any object as a DOM node, so the PC profile page failed to load; it is text now.
             const value = r.point_in_time ? t("pc.point_in_time", { value: ui.valueText(r.value), at: s.measured || "" })
-              : r.value;
+              : ui.valueText(r.value);
             return { field: r.field, value: value };
           }), t("pc.section." + s.name)));
         page.push(ui.section(t("pc.section." + s.name), body));
