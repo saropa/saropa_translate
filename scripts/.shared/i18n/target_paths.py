@@ -1,0 +1,131 @@
+"""Where the i18n pipeline reads and writes, and the gates in front of it.
+
+In saropa_lints every module derived its target from its own location
+(``EXT = Path(__file__).parent.parent`` = the lints ``extension/`` folder).
+Copied into saropa_translate that derivation would point at this repo's
+``scripts/`` folder, which holds no catalogs, so every location is now
+resolved here, from one place:
+
+* ``SAROPA_TRANSLATE_TARGET`` names the consumer's extension root: the folder
+  holding ``package.nls.json`` and ``src/i18n/locales/en.json``. When it is
+  unset, modules fall back to ``UNSET_TARGET`` inside this repo (git-ignored,
+  never created by this module), so importing a module, as the unit tests do,
+  touches no other project.
+* ``require_target()`` is what an entry point calls before reading or writing.
+  It fails loudly when the target is unset, missing, or inside a protected
+  project. saropa_lints is always protected: this repo must never write into
+  it. ``SAROPA_TRANSLATE_PROTECTED`` adds more roots (``os.pathsep``-separated).
+* ``require_owner_go()`` gates every action that starts a model, pulls or
+  downloads one, or runs machine translation. It passes only when
+  ``SAROPA_TRANSLATE_OWNER_GO=run-it`` is set for that one run, because the
+  owner's rule is that no translation, model run or pull happens without the
+  owner saying "run it" for that run.
+* ``CACHE_DIR`` holds the MT cache, provenance and engine config.
+  ``SAROPA_TRANSLATE_CACHE_DIR`` overrides it; the test isolation helper sets
+  it to a temporary folder before any module is imported.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from typing import NoReturn
+
+HERE = Path(__file__).resolve().parent
+# scripts/.shared/i18n -> repo root is three levels up.
+REPO_ROOT = HERE.parents[2]
+
+TARGET_ENV = "SAROPA_TRANSLATE_TARGET"
+PROTECTED_ENV = "SAROPA_TRANSLATE_PROTECTED"
+OWNER_GO_ENV = "SAROPA_TRANSLATE_OWNER_GO"
+OWNER_GO_VALUE = "run-it"
+CACHE_ENV = "SAROPA_TRANSLATE_CACHE_DIR"
+
+# Harmless import-time default; /workspace/ is git-ignored. Nothing creates it.
+UNSET_TARGET = REPO_ROOT / "workspace" / "no_target_configured"
+
+# Folder names that are never a valid write target, whatever their parent.
+# Matching on the name (not a fixed drive path) also covers other clones.
+_PROTECTED_NAMES = {"saropa_lints"}
+
+
+def _cache_dir() -> Path:
+    """MT cache folder: env override first, else ``.cache`` next to the package."""
+    raw = os.environ.get(CACHE_ENV, "").strip()
+    return Path(raw).resolve() if raw else HERE / ".cache"
+
+
+CACHE_DIR = _cache_dir()
+
+
+def target_root() -> Path:
+    """The configured target, or ``UNSET_TARGET``. Never raises; used at import."""
+    raw = os.environ.get(TARGET_ENV, "").strip()
+    return Path(raw).resolve() if raw else UNSET_TARGET
+
+
+def is_protected(path: Path) -> bool:
+    """True when *path* is inside saropa_lints or an extra protected root."""
+    resolved = Path(path).resolve()
+    if any(part.lower() in _PROTECTED_NAMES for part in resolved.parts):
+        return True
+    for raw in os.environ.get(PROTECTED_ENV, "").split(os.pathsep):
+        if not raw.strip():
+            continue
+        try:
+            resolved.relative_to(Path(raw.strip()).resolve())
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def _fail(message: str) -> NoReturn:
+    """Exit with a loud, specific message; entry points never continue past this."""
+    sys.stderr.write(f"\n[saropa_translate] REFUSED: {message}\n\n")
+    raise SystemExit(2)
+
+
+def require_target(purpose: str, path: Path | str | None = None) -> Path:
+    """Validated target root for *purpose*, or a loud exit.
+
+    *path* is an explicit ``--ext``/``--root`` value from a CLI; when absent
+    the env target is used. Either way the same checks apply.
+    """
+    root = Path(path).resolve() if path else target_root()
+    if root == UNSET_TARGET.resolve():
+        _fail(f"{purpose}: no target configured. Set {TARGET_ENV} to the "
+              "consumer's extension root (the folder holding package.nls.json).")
+    if is_protected(root):
+        _fail(f"{purpose}: target {root} is inside a protected project "
+              "(saropa_lints is read-only for this repo).")
+    if not root.is_dir():
+        _fail(f"{purpose}: target {root} does not exist.")
+    return root
+
+
+def require_writable(path: Path | str, purpose: str) -> Path:
+    """Refuse an output path inside a protected project; returns it resolved."""
+    resolved = Path(path).resolve()
+    if is_protected(resolved):
+        _fail(f"{purpose}: output {resolved} is inside a protected project.")
+    return resolved
+
+
+def owner_go_given() -> bool:
+    """Whether the owner's per-run go-ahead is present in the environment."""
+    return os.environ.get(OWNER_GO_ENV, "").strip().lower() == OWNER_GO_VALUE
+
+
+def require_owner_go(action: str) -> None:
+    """Loud exit unless the owner's go-ahead is set for this run."""
+    if not owner_go_given():
+        _fail(f"{action} starts or pulls a model / runs machine translation. "
+              f"It needs the owner's explicit 'run it' for this run, recorded as "
+              f"{OWNER_GO_ENV}={OWNER_GO_VALUE}.")
+
+
+def unadapted(entry_point: str, reason: str) -> NoReturn:
+    """Loud exit for an entry point whose port from saropa_lints is not finished."""
+    _fail(f"{entry_point} is UNADAPTED and disabled: {reason} "
+          "See docs/PROVENANCE.md, section 'Unadapted entry points'.")
