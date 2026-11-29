@@ -12,8 +12,11 @@ come from fixed spelling rules (``hub.variants.english``) and are written
 through ``commit_value`` with provenance tier ``rule``. US English is read,
 never written.
 
-Exit codes: 0 done (or nothing to do), 1 some value was refused or a
-variant file is missing, 2 usage or config error.
+A configured variant file that does not exist yet is created as an empty
+catalog first (``hub.write.create``); ``--dry-run`` only says it would be.
+
+Exit codes: 0 done (or nothing to do), 1 some value or file was refused,
+2 usage or config error.
 """
 from __future__ import annotations
 
@@ -26,7 +29,7 @@ from hub.l10n import t
 from hub.project_config import ConfigError
 from hub.settings import registry
 from hub.variants import english
-from hub.variants.generate import apply_plan, plan_variants
+from hub.variants.generate import apply_plan, create_missing, plan_variants
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef, end_run
 
@@ -87,12 +90,20 @@ def run(args) -> int:
     if not plan.locales:
         _say(t("variants.none_configured"))
         return EXIT_OK
+    if args.dry_run:
+        _rows([{"path": p, "locale": loc} for p, loc in plan.missing_files], "variants.would_create")
+    elif plan.missing_files:
+        created, refused_files = create_missing(project, plan)
+        _rows([{"path": p} for p in created], "variants.created")
+        _rows([{"path": p, "locale": loc, "reason": r} for p, loc, r in refused_files], "variants.create_refused")
+        # Plan again: the first plan had no values for files that did not exist.
+        plan = plan_variants(project, args.locale)
     _say(t("variants.summary", locales=", ".join(plan.locales), writes=len(plan.writes),
            unchanged=plan.unchanged, same=plan.same_as_us, kept=plan.kept_us))
-    _rows([{"path": p, "locale": loc} for p, loc in plan.missing_files], "variants.missing_file")
     _rows([{"path": p, "string": k, "locale": loc} for p, k, loc in plan.stale], "variants.stale")
     _rows([{"path": p, "string": k, "locale": loc, "detail": d} for p, k, loc, d in plan.errors], "variants.error")
-    failed = bool(plan.missing_files)
+    # After the create step, a file still missing is one the hub could not create.
+    failed = bool(plan.missing_files) and not args.dry_run
     if args.dry_run:
         _say(t("variants.dry_run", writes=len(plan.writes)))
         return EXIT_FAILED if failed else EXIT_OK

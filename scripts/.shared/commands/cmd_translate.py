@@ -18,6 +18,9 @@ auto-commit below would commit into whichever repository it ran in. When it is
 adapted, it must also require the owner's per-run go-ahead
 (``SAROPA_TRANSLATE_OWNER_GO=run-it``) and a configured, unprotected target
 (``SAROPA_TRANSLATE_TARGET``); see scripts/.shared/i18n/target_paths.py.
+Rule-made English locales (en-GB, en-AU, en-NZ, en-IE, en-CA) are dropped
+from every run by generate_locales.py (``rule_locales.drop_rule_locales``,
+WS24); ``translate.py variants`` makes them.
 
 Usage (from repo root, once adapted):
     py -3 scripts/translate.py run                    # all locales

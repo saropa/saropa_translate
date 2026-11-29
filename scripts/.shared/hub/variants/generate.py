@@ -21,8 +21,10 @@ Rules the plan follows, and why:
   (C12 ``clear`` row), so the rules never remove one.
 * Human (manual, reviewed) and approved values are never overwritten:
   ``commit_value`` refuses them, and the refusal is reported, not raised.
-* A configured locale whose file does not exist yet is reported as
-  ``missing_file``: ``commit_value`` does not create files (WS09 open item 4).
+* A configured locale whose file does not exist yet is listed in
+  ``missing_files``. ``create_missing`` makes each one as an empty catalog
+  through ``hub.write.create`` (the write path's explicit create step);
+  the caller then plans again so the new files get their values.
 """
 from __future__ import annotations
 
@@ -35,6 +37,7 @@ from hub.adapters import get as get_adapter
 from hub.memory.provenance import Provenance
 from hub.validate import VALIDATOR_VERSION
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value
+from hub.write.create import create_locale_file
 
 from . import english
 
@@ -73,6 +76,7 @@ class VariantPlan:
         kept_us: keys skipped by ``keep_us_keys``.
         stale: ``(path, key, locale)`` of keys holding a value the rules no longer make.
         missing_files: ``(path, locale)`` of configured variant files that do not exist.
+        missing_refs: the same files as ResourceRefs, for ``create_missing``.
         errors: ``(path, key, locale, detail)`` of values the parser could not read.
     """
 
@@ -83,6 +87,7 @@ class VariantPlan:
     kept_us: int = 0
     stale: list[tuple[str, str, str]] = field(default_factory=list)
     missing_files: list[tuple[str, str]] = field(default_factory=list)
+    missing_refs: list[adapter_base.ResourceRef] = field(default_factory=list)
     errors: list[tuple[str, str, str, str]] = field(default_factory=list)
 
 
@@ -156,6 +161,7 @@ def _plan_file(project, adapter, res, ref, source, settings, plan: VariantPlan) 
         entries = adapter.read(project.root, ref, source)
     except adapter_base.MissingResourceError:
         plan.missing_files.append((ref.path, ref.locale))
+        plan.missing_refs.append(ref)
         return
     for entry in entries:
         # Proper nouns the project keeps in US spelling: the wanted value is the US text.
@@ -207,3 +213,22 @@ def apply_plan(project: ProjectRef, plan: VariantPlan, run_id: str) -> ApplyResu
         if done.changed:
             result.written += 1
     return result
+
+
+def create_missing(project: ProjectRef, plan: VariantPlan) -> tuple[list[str], list[tuple[str, str, str]]]:
+    """Create every missing variant file of *plan* as an empty catalog.
+
+    Returns (created paths, ``(path, locale, reason)`` per refusal). The
+    caller plans again afterwards, because the plan made before the files
+    existed holds no values for them.
+    """
+    created: list[str] = []
+    refused: list[tuple[str, str, str]] = []
+    for ref in plan.missing_refs:
+        try:
+            # None means another step made the file meanwhile; it still counts as present.
+            if create_locale_file(project, ref) is not None:
+                created.append(ref.path)
+        except RefusedWrite as exc:
+            refused.append((ref.path, ref.locale, str(exc)))
+    return created, refused
