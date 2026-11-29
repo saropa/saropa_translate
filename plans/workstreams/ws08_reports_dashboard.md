@@ -1,6 +1,6 @@
 # WS08: Reports, dashboard and shared web pages (browser and VS Code)
 
-Status: CLOUD tasks 1-4, 4b and 6-11 built 2026-11-29 (live wiring waits on WS11, WS09, WS17 and WS23 as listed under "Open items found"); task 5 LOCAL. Wave 3. Mode: CLOUD; screenshots LOCAL unless the cloud session has a headless
+Status: CLOUD tasks 1-4, 4b and 6-11 built 2026-11-29; live wiring (open items 5 and 6) done 2026-11-29; task 5 and the live-action check LOCAL. Wave 3. Mode: CLOUD; screenshots LOCAL unless the cloud session has a headless
 browser (unverified). Branch: `ws08-reports`. Plan phase 3 (static), later phase 7 (live, WS11). Hub
 plan sections: 10.1-10.5, D26.
 
@@ -88,13 +88,20 @@ None.
    `report-data.v1` (the page bundle), `levels.v1` (C12 strings with levels; WS09 should confirm or
    replace), `jobs.v1` (daemon status; WS11 task 1 should confirm or replace). The daemon routes and the
    action kinds the live pages send are listed in `dashboard/README.md` for WS11 and WS13.
-5. **C11 API missing.** `hub.models.quality_for` (WS17 task 1) is not merged. The model choice page binds
-   it when it exists; until then it says the quality data is not available (it never claims "not tested"
-   for every model). Tested with a fake `quality_for` over fixture records.
-6. **Live actions are not wired.** Levels actions (task 6) need WS09 and the WS11 API; key set and delete,
-   settings changes and setup fixes are sent as actions the daemon or the extension must answer with the
-   existing C13, C15 and C16 calls. The key-scan removal (task 11) needs WS23 task 4. The pages and their
-   action requests were exercised with a fixture transport in a headless browser.
+5. **C11 API bound (resolved 2026-11-29).** The model choice page reads
+   `hub.models.model_quality.quality_for` (WS17). `hub.models` has no package file, so the module is
+   bound directly. WS17 vendor records carry a published value and `source_ref` and no counts; the
+   page shows them as published ("not published" sample size) and drops only measured records without
+   a sample. Each row names its model version, and approximate counts read "about".
+6. **Live actions wired (resolved 2026-11-29).** Every action goes through the WS11 server
+   (`/api/action`) to `daemon/hub_backend.py`. Tested end to end over a real temp hub with two
+   registered fixture projects (`daemon/tests/test_daemon_live_actions.py`) and clicked in headless
+   Chromium against a running `LiveServer`. Found and fixed: key removal raised on every call (a
+   missing name and a backup root that needed `LOCALAPPDATA`); the count before a level action on
+   ticked strings ignored the selection; refusals reached the page as a bare "failed" (`data.js` now
+   keeps the error envelope's problems). The audit (WS07 `audit`) now writes the C17 `key_scan` block,
+   without which the key scan page and its removal had no data. Setup fixes stay mocked in the cloud
+   (they change Windows settings); the PC check is `bugs/human/WS08_LIVE_DASHBOARD_ACTIONS.md`.
 7. **Overview fields not in C5.** Locale status (`auto`/`draft`/`off`), last run and the next scheduled
    window have no source yet; the Overview says they appear on the live dashboard.
 8. **Task 5 evidence from the cloud.** The cloud session has a headless Chromium (Playwright). It rendered
@@ -117,3 +124,10 @@ None.
   run of the level, key, setup, key-scan and model actions (the typed key never appeared in the page).
   Unverified: the pages inside a VS Code webview (WS13), the daemon transport (WS11), Windows
   `os.replace` of an open report file (LOCAL-VERIFY).
+- 2026-11-29 (cloud, Python 3.13, Linux): open items 5 and 6 done (see above). Evidence:
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py full` exit 0 (check and every suite passed;
+  13 new tests in `daemon/tests/test_daemon_live_actions.py`, plus report and audit tests). Browser:
+  headless Chromium against a running `LiveServer` with the real `HubBackend`: level queue (preview
+  15, applied 15, 4 jobs), model choice (saved), key add and delete (row status updates, value never
+  in the page), key removal (1 removed, source file listed), no console warning. Unverified: the same
+  clicks on Windows with the real hub folder and DPAPI (LOCAL, bugs/human file above).

@@ -35,7 +35,7 @@ def load(name: str):
 
 
 def fake_quality_for():
-    """A C11 ``quality_for`` over the fixture records (WS17's API is not merged)."""
+    """A C11 ``quality_for`` over the fixture records (the real one reads the tracked WS17 store)."""
     records = load("quality.json")["records"]
     return lambda model_id, locale=None: list(records.get(model_id, []))
 
@@ -58,14 +58,19 @@ class QualityTests(unittest.TestCase):
         measured = self.by_id["model-measured"]
         self.assertEqual(measured["hidden"], 1)
         self.assertNotIn("ja", measured["locales"])
-        self.assertTrue(all(r["sample_size"] for m in self.view["models"] for r in m["records"]))
+        self.assertTrue(all(r["sample_size"] for m in self.view["models"] for r in m["records"] if not r["vendor"]))
 
     def test_every_record_carries_its_source(self):
         for model in self.view["models"]:
             for record in model["records"]:
-                for key in ("test_id", "test_date", "domain", "sample_size", "source"):
+                # Measured figures need their sample; vendor figures their published reference (C11).
+                for key in ("test_id", "test_date", "domain", "source",
+                            "source_ref" if record["vendor"] else "sample_size"):
                     self.assertTrue(record[key], key)
-        self.assertTrue(all(r["vendor"] for r in self.by_id["model-vendor"]["records"]))
+        vendor = self.by_id["model-vendor"]["records"]
+        self.assertTrue(vendor and all(r["vendor"] for r in vendor))
+        # A vendor score is shown as published: no sample, no share made up from counts.
+        self.assertEqual([(r["value"], r["sample_size"], r["share"]) for r in vendor], [(0.873, None, None)])
 
     def test_shares_are_floored_from_counts(self):
         overall = self.by_id["model-measured"]["records"][0]
@@ -76,9 +81,30 @@ class QualityTests(unittest.TestCase):
         self.assertFalse(view["available"])
         self.assertEqual(view["models"], [])
 
-    def test_default_source_is_none_until_ws17(self):
-        found = quality.default_source()
-        self.assertTrue(found is None or callable(found))
+    def test_default_source_is_the_ws17_api(self):
+        """Open item 5: the page binds ``hub.models.model_quality.quality_for`` (C11)."""
+        from hub.models import model_quality
+        self.assertIs(quality.default_source(), model_quality.quality_for)
+
+    def test_real_store_through_the_page(self):
+        """The tracked WS17 store: measured, vendor-only, approximate and untested models read as C11 says."""
+        from hub.models import model_quality, model_registry
+        view = quality.models_view(model_registry.load_registry(), quality.default_source())
+        self.assertTrue(view["available"])
+        by_id = {m["model_id"]: m for m in view["models"]}
+        # The page's status agrees with WS17's own summary for every model in the table.
+        for model_id, model in by_id.items():
+            self.assertEqual(model["status"], model_quality.quality_summary(model_id)["status"], model_id)
+            self.assertEqual(model["hidden"], 0, model_id)
+        self.assertEqual(by_id["index-translate-9b"]["status"], quality.VENDOR_ONLY)
+        self.assertTrue(any(r["approximate"] for r in by_id["nllb-200"]["records"]))
+
+    def test_vendor_record_needs_value_and_reference(self):
+        record = dict(load("quality.json")["records"]["model-vendor"][0])
+        self.assertTrue(quality.usable(record))
+        self.assertFalse(quality.usable(dict(record, source_ref="")))
+        self.assertFalse(quality.usable(dict(record, value=True)))
+        self.assertFalse(quality.usable(dict(record, source="guess")))
 
     def test_bool_counts_are_refused(self):
         record = dict(load("quality.json")["records"]["model-measured"][0], denominator=True)
@@ -101,6 +127,13 @@ class LevelsTests(unittest.TestCase):
         self.assertEqual((preview["matched"], preview["affected"], preview["skipped_blocked"]), (7, 3, 1))
         unblock = levels.preview(self.doc, "unblock", {})
         self.assertEqual((unblock["affected"], unblock["skipped_blocked"]), (1, 0))
+
+    def test_selection_counts_only_the_ticked_strings(self):
+        """The page sends {"selection": [...]} for ticked strings; the count is exactly those."""
+        picked = [{k: s[k] for k in ("project", "resource", "key", "locale")} for s in self.doc["strings"][:2]]
+        preview = levels.preview(self.doc, "block", {"selection": picked, "locale": "ignored"})
+        self.assertEqual(preview["matched"], 2)
+        self.assertEqual(levels.preview(self.doc, "block", {"selection": []})["matched"], 0)
 
     def test_upgrade_option_adds_translated(self):
         base = levels.preview(self.doc, "queue", {"locale": "de"})

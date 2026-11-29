@@ -4,12 +4,14 @@ Owner rules (WS17 plan, R24): only measured numbers, each with its source
 test, date, sample size and domain; vendor scores labeled "vendor"; a
 choice with no result shows "not tested"; the owner's example figures are
 illustrative and never data. So this module shows only records it receives
-from the C11 API and drops every record without a sample size.
+from the C11 API and drops every measured record without a sample size and
+every vendor record without its published value and reference.
 
-The C11 API (``hub.models.quality_for`` and ``quality_summary``, WS17 task
-1) is not merged on 2026-11-29. ``default_source`` binds it when it exists
-and otherwise returns None, and the page then says the quality data is not
-available instead of claiming "not tested" for every model.
+The C11 API is ``hub.models.model_quality.quality_for`` (WS17 task 1,
+merged). ``hub.models`` has no package file, so ``default_source`` binds the
+module function directly; if the module cannot be loaded the page says the
+quality data is not available instead of claiming "not tested" for every
+model.
 """
 from __future__ import annotations
 
@@ -34,11 +36,11 @@ QualityFor = Callable[..., list]
 
 
 def default_source() -> QualityFor | None:
-    """``hub.models.quality_for`` when WS17 provides it, else None."""
+    """``hub.models.model_quality.quality_for`` (C11), or None when it cannot be loaded."""
     try:
-        module = importlib.import_module("hub.models")
+        module = importlib.import_module("hub.models.model_quality")
     except ImportError:
-        # hub/models has no package file yet (WS17 owns it): no C11 API.
+        # No WS17 module in this install: no C11 API.
         return None
     found = getattr(module, "quality_for", None)
     # Only a callable counts; a stray attribute is not the API.
@@ -54,29 +56,50 @@ def _sample(record: Mapping) -> int | None:
     return None
 
 
+def _number(value: object) -> bool:
+    """True for a real number (bool is an int in Python, and JSON true is not a score)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def usable(record: Mapping) -> bool:
-    """True when the page may show *record*: sample size, source test, date, domain and a known source."""
-    if _sample(record) is None:
+    """True when the page may show *record* (the C11 rules of ``hub.models.model_quality``).
+
+    Every record needs its source test, date, domain and metric. A measured
+    record also needs its sample: a whole numerator of 0 or more over a
+    denominator above 0. A vendor record carries no counts (WS17: counts would
+    make a vendor claim look like our own measurement) but needs its published
+    value and where it is published (``source_ref``).
+    """
+    if any(not isinstance(record.get(k), str) or not record[k] for k in REQUIRED):
+        return False
+    if record["source"] == VENDOR:
+        ref = record.get("source_ref")
+        return _number(record.get("value")) and isinstance(ref, str) and bool(ref)
+    if record["source"] != MEASURED or _sample(record) is None:
         return False
     numerator = record.get("numerator")
     # A record without a numerator has no measured number behind it.
-    if not isinstance(numerator, int) or isinstance(numerator, bool) or numerator < 0:
-        return False
-    if any(not isinstance(record.get(k), str) or not record[k] for k in REQUIRED):
-        return False
-    return record["source"] in (MEASURED, VENDOR)
+    return isinstance(numerator, int) and not isinstance(numerator, bool) and numerator >= 0
 
 
 def _shown(record: Mapping) -> dict:
     """The fields the page shows for one record, with its number formatted by the shared rules."""
     metric = record["metric"]
     sample = _sample(record)
-    out = {"metric": metric, "locale": record.get("locale") or ALL_LOCALES, "numerator": record["numerator"],
+    vendor = record["source"] == VENDOR
+    out = {"metric": metric, "locale": record.get("locale") or ALL_LOCALES, "numerator": record.get("numerator"),
            "sample_size": sample, "test_id": record["test_id"], "test_date": record["test_date"],
            "domain": record["domain"], "judge": record.get("judge") or "", "source": record["source"],
-           "vendor": record["source"] == VENDOR, "share": None, "value": None}
+           "source_ref": record.get("source_ref") or "",
+           # Two versions of one model are two results; without the tag their rows look alike.
+           "model_tag": record.get("model_tag") or "", "vendor": vendor, "share": None, "value": None,
+           # C11: a count the source gives as approximate stays visibly approximate on every screen.
+           "approximate": record.get("approximate") is True}
+    # A vendor score is shown as published; it has no sample to take a share of.
+    if vendor:
+        out["value"] = record.get("value")
     # Rates are floored shares of the sample (plan 4.4: never rounded up).
-    if metric in RATE_METRICS:
+    elif metric in RATE_METRICS:
         out["share"] = numbers.floor_share(record["numerator"], sample)
     elif metric not in COUNT_METRICS:
         # Other metrics (median seconds) keep the measured value as given.
