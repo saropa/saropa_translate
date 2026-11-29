@@ -1,0 +1,5 @@
+machdep.cpu.brand_string: Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz
+hw.memsize: 17179869184
+hw.ncpu: 12
+sysctl: unknown oid 'hw.optional.arm64'
+hw.pagesize: 4096

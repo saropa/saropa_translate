@@ -76,3 +76,8 @@ so.
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29: input side available. WS18 `scripts/pc_profile.py --json` gives the profile and gaps (each
+  with `gap_id`, `severity`, `evidence`, `detail`, plain-language `fix` per platform, Windows and macOS).
+  WS22 tasks 1-6 not started: no C16 types, no previews, no fixers, no setup screen. Fix on click is not
+  built.
