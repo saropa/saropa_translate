@@ -148,12 +148,15 @@ class CliTests(unittest.TestCase):
         self.assertIn("could not be read", out)
 
     def test_default_context_capabilities(self):
-        """The real context: no download client or settings writer yet, log under logs."""
+        """The real context: WS20 key status, no download client or settings writer yet, log under logs."""
         ctx = cli.default_context({"paths": {"root": str(self.root)}})
         self.assertIsNone(ctx.pull_client)
         self.assertIsNone(ctx.settings_writer)
         self.assertEqual(ctx.log_path, self.root / "logs" / "setup_fixes.jsonl")
         self.assertIsNone(cli.default_context({}).log_path)
+        # Key presence comes from the WS20 store (C13 key_status), never get_key.
+        from hub.keystore import key_status
+        self.assertIs(ctx.key_status, key_status)
 
 
 if __name__ == "__main__":
