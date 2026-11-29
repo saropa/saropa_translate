@@ -8,13 +8,15 @@ nested path (``shared.schedule.overnight.start``) is checked in context.
 Shared sections (``shared.<name>``): ``languages`` (WS21: the language list,
 default ``["fr"]``), ``model_selection`` (written through ``hub.models``),
 ``glossary``, ``do_not_translate``, ``schedule`` and ``limits`` (read by
-WS11), ``storage``. ``ui_locale`` sits at the top of the view (WS21
+WS11), ``storage``, ``daemon`` (WS11) and ``tm`` (WS12). ``ui_locale`` sits at the top of the view (WS21
 ``settings.ui_locale``): null means "OS locale if a catalog exists, else
 English", resolved by ``hub.l10n``.
 
 Project sections (``settings.<name>`` under one project): ``locales``,
 ``glossary``, ``do_not_translate``, ``parity_exceptions`` and
-``allow_cloud_engines`` (WS20 opt-in, default false).
+``allow_cloud_engines`` (WS20 opt-in, default false) and ``tm`` (WS12
+cross-project reuse, default ``exact``). The shared ``tm`` section (WS12)
+holds the translation memory database file and export repository.
 """
 from __future__ import annotations
 
@@ -215,6 +217,19 @@ def _daemon(value: object, where: str) -> list[str]:
     return daemon_settings.check(value, where)
 
 
+def _tm(value: object, where: str) -> list[str]:
+    """Translation memory locations (WS12 task 8); validated by ``hub.memory.tm_settings``."""
+    # Imported here, as for the daemon: only a check of this section loads it.
+    from hub.memory import tm_settings  # noqa: PLC0415
+    return tm_settings.check_shared(value, where)
+
+
+def _tm_project(value: object, where: str) -> list[str]:
+    """Cross-project reuse of one project (WS12 task 8, D21); validated by ``hub.memory.tm_settings``."""
+    from hub.memory import tm_settings  # noqa: PLC0415
+    return tm_settings.check_project(value, where)
+
+
 # Shared sections: name -> (default, validator). The one place they are listed.
 SHARED: dict[str, tuple[object, Validator]] = {
     "languages": (["fr"], _locale_list),
@@ -226,6 +241,8 @@ SHARED: dict[str, tuple[object, Validator]] = {
     "storage": ({}, _storage),
     # WS11 task 7: daily cap, keep-awake, auto-pause thresholds, job alerts, logs.
     "daemon": ({}, _daemon),
+    # WS12 task 8 (D20): database file and export repository; null means the default.
+    "tm": ({"database": None, "export_repo": None}, _tm),
 }
 # Top-level fields of the shared settings file outside ``shared``.
 TOP: dict[str, tuple[object, Validator]] = {"ui_locale": (None, _ui_locale)}
@@ -240,6 +257,9 @@ PROJECT: dict[str, tuple[object, Validator]] = {
     # project's strings only when this is true; default off. The screen
     # shows hub.keystore.disclosure() before it can be switched on.
     _cloud.SETTING: (_cloud.DEFAULT, _flag),
+    # WS12 task 8 (D21): cross-project reuse per project and locale; default
+    # "exact" shares exact hits, "off" keeps lookups to this project's rows.
+    "tm": ({"share": "exact", "locales": {}}, _tm_project),
 }
 
 
