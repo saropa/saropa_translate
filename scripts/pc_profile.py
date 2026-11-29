@@ -1,0 +1,138 @@
+"""PC setup check (contract C14): profile this machine and list setup gaps. Read-only.
+
+Usage::
+
+    python scripts/pc_profile.py              # human summary and gaps (nothing saved)
+    python scripts/pc_profile.py --json       # profile plus gaps as JSON on stdout
+    python scripts/pc_profile.py --write      # also save profile.json outside the repo
+    python scripts/pc_profile.py --show       # print the stored profile
+    python scripts/pc_profile.py --gaps       # gaps only
+
+Why: the web and VS Code configuration screens read this output to show
+what is installed and what to do. It never runs or contacts Ollama, never
+loads or downloads a model and changes no setting. ``--write`` writes only
+``profile.json`` in the per-user app data folder.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+# Library modules live in scripts/.shared, imported flat (repo layout).
+sys.path.insert(0, str(Path(__file__).resolve().parent / ".shared"))
+
+from hub.pc_profile import collect, gaps, loader, schema  # noqa: E402
+
+GIB = 1024 ** 3
+
+
+def _expected_models() -> list:
+    """The selected model tag from the hub's stored choice (WS17), if any."""
+    try:
+        from hub.models import model_settings
+        selection = model_settings.load_selection(model_settings.settings_dir())
+    except (OSError, ValueError, ImportError):
+        # No settings yet or unreadable: no model expectation.
+        return []
+    # Only a stored tag is an expectation; an empty selection is none.
+    tag = (selection or {}).get("tag")
+    return [tag] if tag else []
+
+
+def _gib(value) -> str:
+    """Bytes as GiB text, or '-' when unknown."""
+    return "-" if not isinstance(value, int) else f"{value / GIB:.1f} GiB"
+
+
+def human_summary(profile: dict) -> str:
+    """Short plain-text summary of the profile for a terminal."""
+    sys_, ram, gpu = profile["system"], profile["ram"], profile["gpu"]
+    oll, oset, store = profile["ollama"], profile["ollama_settings"], profile["model_store"]
+    lines = [f"System:   {sys_.get('cpu') or '-'} ({sys_.get('logical_processors') or '-'} "
+             f"threads, {sys_.get('arch') or '-'})",
+             f"RAM:      {_gib(ram.get('visible_total_bytes'))} total, "
+             f"{_gib(ram.get('available_bytes'))} free now"
+             + (" (unified with GPU)" if ram.get("unified_memory") else "")]
+    for d in gpu.get("devices") or []:
+        lines.append(f"GPU:      {d.get('name')} {d.get('vram_total_mib') or '-'} MiB"
+                     f" (free now {d.get('vram_free_mib') or '-'} MiB)")
+    # No GPU line at all would hide the fact; say it.
+    if not gpu.get("devices"):
+        lines.append(f"GPU:      none found {gpu.get('note') or gpu.get('error') or ''}".rstrip())
+    lines.append(f"Python:   {profile['python'].get('version')}")
+    lines.append(f"Ollama:   {'installed ' + str(oll.get('version') or '') if oll.get('installed') else 'not installed'}")
+    app, server = oset.get("app") or {}, oset.get("server") or {}
+    lines.append(f"Settings: expose={app.get('expose')}, context={app.get('context_length')}, "
+                 f"host={server.get('OLLAMA_HOST', '-')}")
+    lines.append(f"Store:    {store.get('active_path')}")
+    for s in store.get("stores") or []:
+        names = ", ".join(m["name"] for m in s.get("models") or []) or "no models"
+        lines.append(f"  {'*' if s.get('active') else ' '} {s['path']}: "
+                     f"{_gib(s.get('blob_bytes'))}; {names}")
+    return "\n".join(lines)
+
+
+def gaps_text(found: list) -> str:
+    """Gaps as plain text: id, severity, detail, what to do."""
+    # A clean machine still gets a visible outcome.
+    if not found:
+        return "No setup gaps found."
+    out = []
+    for g in found:
+        out.append(f"[{g['severity']}] {g['gap_id']}: {g['detail']}\n    What to do: {g['fix']}")
+    return "\n".join(out)
+
+
+def main(argv: list | None = None) -> int:
+    """Entry point; returns 0, or 1 when an error-severity gap exists."""
+    p = argparse.ArgumentParser(prog="pc_profile.py", description=__doc__.splitlines()[0])
+    p.add_argument("--write", action="store_true", help="save profile.json outside the repository")
+    p.add_argument("--show", action="store_true", help="print the stored profile and exit")
+    p.add_argument("--gaps", action="store_true", help="print gaps only")
+    p.add_argument("--json", action="store_true", help="JSON output for the configuration screens")
+    p.add_argument("--out", type=Path, default=None, help="profile path (default: per-user app data)")
+    p.add_argument("--expect", action="append", default=None,
+                   help="model tag the hub needs (repeatable; default: the stored selection)")
+    args = p.parse_args(argv)
+    # A cp1252 console must not crash on a non-ASCII path or GPU name (WS01 check.py fix).
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    ctx = collect.default_context()
+    path = args.out or loader.default_profile_path(ctx.platform_name, ctx.env, ctx.home)
+
+    # --show reads the stored file only; no probe runs.
+    if args.show:
+        stored = loader.load_profile(path)
+        if stored is None:
+            print(f"No stored profile at {path}. Run with --write first.")
+            return 2
+        print(json.dumps(stored, indent=2))
+        return 0
+
+    profile = collect.build_profile(ctx)
+    found = gaps.find_gaps(profile, args.expect if args.expect is not None else _expected_models())
+    problems = schema.validate(profile)
+    # Saved only on request: a plain check leaves no file behind.
+    if args.write:
+        loader.save_profile(profile, path)
+    if args.json:
+        print(json.dumps({"profile": profile, "gaps": found, "schema_problems": problems,
+                          "stale_fields": schema.stale_fields(profile),
+                          "saved_to": str(path) if args.write else None}, indent=2))
+    else:
+        # --gaps skips the summary so a screen or script gets only the list.
+        if not args.gaps:
+            print(human_summary(profile))
+            print()
+        print(gaps_text(found))
+        if problems:
+            print("\nSchema problems: " + "; ".join(problems))
+        if args.write:
+            print(f"\nProfile saved: {path}")
+    return 1 if any(g["severity"] == "error" for g in found) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

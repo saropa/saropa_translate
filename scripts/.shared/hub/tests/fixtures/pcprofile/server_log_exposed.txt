@@ -1,0 +1,2 @@
+time=2026-01-01T10:00:00.000+00:00 level=INFO source=routes.go:1 msg="server config" env="map[HTTPS_PROXY: OLLAMA_CONTEXT_LENGTH:262144 OLLAMA_DEBUG:INFO OLLAMA_HOST:http://0.0.0.0:11434 OLLAMA_KEEP_ALIVE:5m0s OLLAMA_MODELS:X:\ModelStore OLLAMA_NUM_PARALLEL:1 OLLAMA_ORIGINS:[http://localhost app://*]]"
+time=2026-01-01T10:00:01.000+00:00 level=INFO source=images.go:2 msg="total blobs: 3"

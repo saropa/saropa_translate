@@ -20,8 +20,8 @@ tracked, commented, tested code. The owner's actual values are not reproduced in
 - Suite `hub` re-run on the owner's PC (`python -B scripts/test.py hub`, Windows, Python 3.14): 23
   ran, all passed. The non-Windows code paths have never run (task 2).
 - The tracked profiler has not run on the owner's real drives (tasks 3-5).
-- `scripts/pc_profile.py` and `scripts/.shared/hub/pc_profile/` do not exist yet (tasks 6-11).
-  Follow-up tasks 1-11: none started.
+- `scripts/pc_profile.py` and `scripts/.shared/hub/pc_profile/` built 2026-11-29 (tasks 6-9 done, task 10
+  partly done, task 11 not started; see the status log). Tasks 1-5: not started.
 
 ## Owns (from now on)
 
@@ -116,3 +116,30 @@ Drive type and bus detection, registry, ctypes and CIM probes are Windows-only: 
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29: read-only PC setup check built. `scripts/pc_profile.py` (human summary, `--json` for the
+  configuration screens, `--write`, `--show`, `--gaps`, `--expect TAG`) and `scripts/.shared/hub/pc_profile/`
+  (`schema.py`, `loader.py`, `probes_common.py`, `probes_windows.py`, `probes_macos.py`, `model_store.py`,
+  `collect.py`, `gaps.py`). Profile saved only with `--write`, to `%LOCALAPPDATA%\saropa-translate\profile.json`
+  (Windows) or `~/Library/Application Support/saropa-translate/profile.json` (macOS).
+  - C14 additions: sections `ollama_settings` (app `db.sqlite` settings row read-only: `expose`, `models`,
+    `context_length`, `airplane_mode`, `auto_update_enabled`; last `server config` line of `server.log`;
+    legacy `settings.json` `modelLocation`), `disk` (free and total per role) and `tools` (PATH lookup only);
+    top-level `platform_name`; `ram.unified_memory`; macOS GPU rows carry `metal_family`, `cores`,
+    `unified_memory`.
+  - Task 6: done (schema and loader; fixtures for valid, missing source, unknown version, section with error).
+  - Task 7: done (fixture store: complete model and missing weight blob).
+  - Task 8: done (credential-looking names dropped, tested with a fake `OLLAMA_API_KEY`).
+  - Task 9: done for the seven listed gap ids plus `ollama.not_installed`, `store.active_missing`,
+    `ollama.app_store_mismatch`, `gpu.none`, `gpu.mac_intel`, `ram.low`, `disk.store_low`, `python.old`,
+    `tools.nvidia_smi_missing`, `probe.<section>_failed`; each gap carries Windows or macOS "what to do" text.
+    `gpu.sysmem_fallback` fires only when the policy is read; no reader exists yet (stays `None`).
+  - Task 10: Windows probes written; one real run on the owner's PC (2026-11-29) completed with every section
+    filled and six gaps reported. Not built: RAM module list (CIM through `pwsh`), Sysmem Fallback reader.
+  - macOS probes (`sysctl`, `vm_stat`, `system_profiler -json`, `launchctl getenv`, `Ollama.app` Info.plist,
+    `~/.ollama`, `~/Library/Application Support/Ollama/db.sqlite`): tested with synthetic fixtures through the
+    injectable runner only; **unverified on a real Mac**, including the app database path and the log path
+    `~/.ollama/logs/server.log`.
+  - Task 11 (live readers for WS11 and WS10): not started.
+  - Tests: `test_pcprofile_probes.py` 12, `test_pcprofile_gaps.py` 15; suites tooling and hub: 274 ran,
+    all passed (Windows, Python 3.14.5).

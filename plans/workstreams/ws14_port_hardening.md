@@ -1,6 +1,6 @@
 # WS14: Harden the ported pipeline
 
-Status: not started. Wave 2 (small; may run alongside wave 1 if a session is free). Mode: CLOUD.
+Status: CLOUD tasks 1, 2, 3, 3b done (2026-11-29); task 4 LOCAL open. Wave 2 (small; may run alongside wave 1 if a session is free). Mode: CLOUD.
 Branch: `ws14-port-hardening`. Hub plan: section 0 and standing rule 3; `docs/HAZARDS_AND_SAFETY.md`
 H2 and H8; OPEN_ITEMS D34.
 
@@ -49,8 +49,27 @@ Atomic save over an open file on Windows: LOCAL-VERIFY (task 4).
 
 ## Open items found
 
-(Contributor appends here.)
+- 2026-11-29: on Linux the i18n suite had 8 failures in `test_qwen_process_hygiene.py` on top of
+  the 3 `TestFallbackLog` errors. Cause: `find_orphan_model_hosts` returns [] on every non-Windows
+  platform by design, and those tests assumed Windows. Fixed in the tests (task 2), not in the code.
+  The Windows baseline at `4ab17f7` reported 1 failure; which test that was is unverified (no
+  Windows run here). Task 4 shows whether it remains.
+- 2026-11-29: the cloud session pushed to its assigned branch `claude/project-thread-aq8dk4`, not
+  `ws14-port-hardening`; the session's branch rule overrides the plan's name.
+- 2026-11-29: `bad_translations.py --purge` still copies `mt_strings.json` to `mt_strings.json.bak`
+  itself; `save_mt_cache` now writes the same backup, so that copy is redundant (harmless). Left in
+  place; the owner decides whether to remove it.
+- 2026-11-29: the bug file `bugs/infra_cache_load_error_returns_empty_then_overwrites.md` is not
+  edited here (contributor rules 7); the owner's session sets it to Fix Ready with this PR as the
+  reference. The same fix is still needed in saropa_lints and saropa_workspace (their own sessions).
 
 ## Status log
 
-(Contributor appends dated lines here.)
+- 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 1, 2, 3, 3b done.
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py i18n`: 278 ran, 0 failures, 0 errors,
+  5 skipped (shipped-catalog audits, no catalogs in this repo). Before the change: 256 ran,
+  8 failures, 3 errors. New tests: `test_cache_load_safety.py` (9), `test_translator_placeholders.py`
+  (6), `test_qwen_model_ladder.py` (6), plus 1 POSIX case in `test_qwen_process_hygiene.py`.
+  `scripts/test.py tooling bench hub models`: tooling 23, bench 37, hub 209, models 24, all passed;
+  `python3 -B scripts/check.py` passed. Unverified: atomic `.bak` and save over an open file on
+  Windows (task 4, LOCAL-VERIFY).

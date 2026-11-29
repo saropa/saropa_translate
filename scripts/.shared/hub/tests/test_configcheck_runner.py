@@ -1,0 +1,174 @@
+"""Contract C8 types and runner (WS06 task 1), plus the read-only file helpers.
+
+Why these tests: WS07 wires run() as "doctor --config" and joins its output
+to the audit JSON, so the contract must hold: findings carry the project and
+audit reference, come out in a stable order, a missing root is an error (not
+a clean result), rule ids are unique, and the rules never open .env or
+credential files or write into the project.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+import os  # noqa: E402
+import shutil  # noqa: E402
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from hub.configcheck import files, runner  # noqa: E402
+from hub.configcheck.runner import ConfigFinding, Rule, all_rules, finding, run  # noqa: E402
+
+FIXTURES = _hub_env.fixture_dir("configcheck")
+PROJECT = FIXTURES / "runner" / "project"
+
+
+def _rule(rule_id, severity="low", applies=True, evidence=("a.txt:1",)):
+    """A stub rule that reports one finding per *evidence* item."""
+    holder = {}
+
+    def check(_root):
+        """Findings for the stub rule."""
+        return [finding(holder["rule"], item, "stub") for item in evidence]
+
+    holder["rule"] = Rule(rule_id=rule_id, severity=severity, summary="stub", applies=lambda _r: applies,
+                          check=check, audit_refs={"proj": f"proj {rule_id}"})
+    return holder["rule"]
+
+
+class RunnerContractTests(unittest.TestCase):
+    """run() and the registry."""
+
+    def test_project_and_audit_ref_filled(self):
+        """run() sets the project name and looks up the audit reference by it."""
+        found = run(PROJECT, "saropa_lints")
+        self.assertEqual([(f.rule_id, f.evidence) for f in found],
+                         [("engine.ollama_url_hardcoded", "scripts/engine.py:2")])
+        self.assertEqual(found[0].project, "saropa_lints")
+        self.assertEqual(found[0].audit_ref, "saropa_lints #14")
+        self.assertIsInstance(found[0], ConfigFinding)
+
+    def test_sorted_by_severity(self):
+        """Critical first, then high, medium, low; ties by rule id then evidence."""
+        rules = [_rule("z.low"), _rule("a.medium", "medium", evidence=("b:2", "a:1")), _rule("m.crit", "critical")]
+        found = run(PROJECT, "proj", rules=rules)
+        self.assertEqual([(f.rule_id, f.evidence) for f in found],
+                         [("m.crit", "a.txt:1"), ("a.medium", "a:1"), ("a.medium", "b:2"), ("z.low", "a.txt:1")])
+        self.assertEqual(found[0].audit_ref, "proj m.crit")
+
+    def test_applies_false_skips(self):
+        """A rule whose applies() is False contributes nothing."""
+        self.assertEqual(run(PROJECT, "proj", rules=[_rule("x.skip", applies=False)]), [])
+
+    def test_missing_root_raises(self):
+        """A path that is not a folder raises instead of reading as clean."""
+        with self.assertRaises(FileNotFoundError):
+            run(PROJECT / "absent", "proj")
+
+    def test_registry_ids_unique_and_valid(self):
+        """Every registered rule has a unique dotted id and a known severity."""
+        rules = all_rules()
+        ids = [r.rule_id for r in rules]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertGreaterEqual(len(ids), 18)
+        for rule in rules:
+            self.assertIn(".", rule.rule_id)
+            self.assertIn(rule.severity, runner.SEVERITIES)
+
+    def test_duplicate_id_rejected(self):
+        """Two rules sharing an id fail the registry build."""
+        fake = mock.Mock(RULES=[_rule("dup.id"), _rule("dup.id")])
+        with (mock.patch.object(runner, "RULE_MODULES", ("fake",)),
+              mock.patch.object(runner.importlib, "import_module", return_value=fake),
+              self.assertRaises(ValueError)):
+            all_rules()
+
+
+class ReadOnlyTests(unittest.TestCase):
+    """The rulings: no credential or .env file opened, nothing written."""
+
+    def setUp(self):
+        """A temporary copy of the runner project plus protected files that would match rules."""
+        tmp = tempfile.TemporaryDirectory(prefix="ws06_runner_")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "project"
+        shutil.copytree(PROJECT, self.root)
+        for name in (".env", ".env.local", "credentials.json", "key.properties"):
+            (self.root / name).write_text('URL = "http://localhost:11434"\n', encoding="utf-8")
+
+    def test_protected_files_never_opened(self):
+        """No rule reads .env or credential files, even though they contain a rule's pattern."""
+        opened = []
+        real = Path.read_bytes
+
+        def spy(path):
+            """Record each file read, then read it."""
+            opened.append(path.name)
+            return real(path)
+
+        with mock.patch.object(Path, "read_bytes", spy):
+            found = run(self.root, "proj")
+        self.assertTrue(opened)
+        for name in (".env", ".env.local", "credentials.json", "key.properties"):
+            self.assertNotIn(name, opened)
+        self.assertFalse(any(f.evidence.startswith((".env", "credentials", "key.")) for f in found))
+
+    def test_nothing_written(self):
+        """The tree's files, sizes and modification times are unchanged after a full run."""
+        def snapshot():
+            """(path, size, mtime) for every file under the root."""
+            return sorted((str(p), p.stat().st_size, p.stat().st_mtime_ns) for p in self.root.rglob("*"))
+
+        before = snapshot()
+        run(self.root, "proj")
+        self.assertEqual(snapshot(), before)
+
+    def test_symlink_not_followed(self):
+        """A link out of the project is not walked."""
+        outside = tempfile.TemporaryDirectory(prefix="ws06_outside_")
+        self.addCleanup(outside.cleanup)
+        Path(outside.name, "leak.py").write_text('U = "localhost:11434"\n', encoding="utf-8")
+        try:
+            os.symlink(outside.name, self.root / "linked", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not available")
+        self.assertNotIn("linked", {p.relative_to(self.root).parts[0] for p in files.walk(self.root)})
+
+
+class FileHelperTests(unittest.TestCase):
+    """Ignore-file matching and git config parsing used by the packaging and hook rules."""
+
+    def test_ignore_patterns(self):
+        """Folder, glob, anchored and negated patterns, last match wins."""
+        self.assertTrue(files.is_ignored(["out-test/**"], "out-test/a/b.js"))
+        self.assertTrue(files.is_ignored([".pytest_cache"], "scripts/.pytest_cache/x"))
+        self.assertTrue(files.is_ignored(["**/__pycache__/**"], "a/b/__pycache__/m.pyc"))
+        self.assertTrue(files.is_ignored(["/l10n/"], "l10n/probe.txt"))
+        self.assertFalse(files.is_ignored(["/l10n/"], "lib/l10n/probe.txt"))
+        self.assertFalse(files.is_ignored(["out/**"], "out-test/a.js"))
+        self.assertFalse(files.is_ignored(["scripts/**", "!scripts/library/**"], "scripts/library/a.py"))
+
+    def test_git_config_value(self):
+        """Case-insensitive section and key, quotes stripped, last value wins, subsections ignored."""
+        text = '[Core]\n\tHooksPath = one\n[remote "origin"]\n\thooksPath = x\n[core]\n\thookspath = ".githooks"\n'
+        self.assertEqual(files.git_config_value(text, "core", "hooksPath"), ".githooks")
+        self.assertIsNone(files.git_config_value("[core]\n\tbare = false\n", "core", "hooksPath"))
+
+    def test_read_text_crlf_and_bom(self):
+        """A BOM is dropped and CRLF lines split like LF (Windows scripts)."""
+        tmp = tempfile.TemporaryDirectory(prefix="ws06_text_")
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name, "a.ps1")
+        path.write_bytes(b"\xef\xbb\xbfline1\r\nline2\r\n")
+        self.assertEqual(files.lines(path), ["line1", "line2"])
+
+
+if __name__ == "__main__":
+    unittest.main()

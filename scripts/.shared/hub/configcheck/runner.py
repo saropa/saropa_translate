@@ -1,0 +1,119 @@
+"""Contract C8: configuration-check types, rule registry and runner (WS06 task 1).
+
+A rule is a read-only check over one project tree. ``run`` applies every
+registered rule (or the ones given) whose ``applies`` predicate holds, and
+fills in the project name and the audit reference on each finding, so a rule
+module only states what it saw and where.
+
+The registry is built from the ``rules_*`` modules listed in ``RULE_MODULES``,
+imported on first use rather than at import time: the rule modules import the
+types from here, and a lazy import keeps that from being circular.
+"""
+from __future__ import annotations
+
+import dataclasses
+import importlib
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+# Severity names, most severe first; the order sorts findings in a report.
+SEVERITIES = ("critical", "high", "medium", "low")
+
+Severity = Literal["critical", "high", "medium", "low"]
+
+# Rule modules, by theme, in report order. A new theme is one more name here.
+RULE_MODULES = ("rules_engine", "rules_locales", "rules_publish", "rules_packaging", "rules_hooks",
+                "rules_interactive")
+
+
+@dataclass(frozen=True)
+class ConfigFinding:
+    """One configuration issue in one project (contract C8).
+
+    ``evidence`` is ``path:line`` (or a bare path for a missing-file finding)
+    relative to the project root with forward slashes. ``audit_ref`` points
+    at the finding in ``docs/CONFIG_AUDIT_2026-11-29.md`` that the rule was
+    written for, when this project and rule match one there.
+    """
+
+    rule_id: str
+    severity: Severity
+    project: str
+    evidence: str
+    detail: str
+    audit_ref: str | None = None
+
+
+@dataclass(frozen=True)
+class Rule:
+    """A read-only check (contract C8). ``rule_id`` is stable once merged.
+
+    ``applies`` is a cheap test (a file or folder exists) that lets a rule
+    skip projects it is not about; ``check`` returns findings whose
+    ``project`` may be empty, because ``run`` fills it in.
+    """
+
+    rule_id: str
+    severity: str
+    summary: str
+    applies: Callable[[Path], bool]
+    check: Callable[[Path], list[ConfigFinding]]
+    # Per-project references into the 2026-11-29 audit, keyed by the project
+    # folder name used there. Not part of C8's call signature; it defaults to
+    # empty so a rule written to the bare contract still works.
+    audit_refs: dict[str, str] = dataclasses.field(default_factory=dict)
+
+
+def finding(rule: Rule, evidence: str, detail: str) -> ConfigFinding:
+    """A finding of *rule*; ``run`` fills in the project and the audit reference."""
+    return ConfigFinding(rule_id=rule.rule_id, severity=rule.severity, project="", evidence=evidence,
+                         detail=detail)
+
+
+def all_rules() -> list[Rule]:
+    """Every registered rule, in module order then the order each module lists them.
+
+    Fails on a duplicate ``rule_id``: ids are stable keys in reports and in
+    the audit JSON (C5), so two rules sharing one would merge their history.
+    """
+    rules: list[Rule] = []
+    for name in RULE_MODULES:
+        module = importlib.import_module(f"hub.configcheck.{name}")
+        rules.extend(module.RULES)
+    seen: set[str] = set()
+    for rule in rules:
+        # Duplicate ids are a programming error, caught on the first run.
+        if rule.rule_id in seen:
+            raise ValueError(f"duplicate rule_id {rule.rule_id!r}")
+        if rule.severity not in SEVERITIES:
+            raise ValueError(f"rule {rule.rule_id!r} has unknown severity {rule.severity!r}")
+        seen.add(rule.rule_id)
+    return rules
+
+
+def run(project_root: Path, project: str, rules: Sequence[Rule] | None = None) -> list[ConfigFinding]:
+    """Findings of *rules* (default: all registered) over *project_root*, sorted by severity.
+
+    Read-only: rules read files under *project_root* and never execute,
+    import or write anything there. A missing root raises
+    ``FileNotFoundError`` rather than returning no findings, because "no
+    findings" must mean "checked and clean", never "could not look".
+    """
+    root = Path(project_root)
+    # A wrong path must not read as a clean project.
+    if not root.is_dir():
+        raise FileNotFoundError(f"project root is not a folder: {root}")
+    chosen = all_rules() if rules is None else list(rules)
+    results: list[ConfigFinding] = []
+    for rule in chosen:
+        # Rules that do not apply (no matching files) are skipped quietly.
+        if not rule.applies(root):
+            continue
+        for item in rule.check(root):
+            ref = item.audit_ref if item.audit_ref is not None else rule.audit_refs.get(project)
+            results.append(dataclasses.replace(item, project=project, audit_ref=ref))
+    # Most severe first, then by rule and evidence, so output is stable.
+    results.sort(key=lambda f: (SEVERITIES.index(f.severity), f.rule_id, f.evidence))
+    return results
