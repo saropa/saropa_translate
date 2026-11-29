@@ -81,8 +81,8 @@
         "notes": "LICENSE.txt on Hugging Face read 2026-11-29 (via a fetch summary): Apache 2.0, worldwide grant, no territory exclusion; model card metadata agrees. This conflicts with the earlier plan 5.3 statement (license text excludes the EU). GitHub and ModelScope copies not checked (D12)."
       },
       "versions": [
-        {"tag": null, "tag_verified": false, "quant": "Q4_K_M", "size": "4.6 GB", "status": "not pulled; not in the round-1 download (D11); exact GGUF quant name unverified"},
-        {"tag": null, "tag_verified": false, "quant": "Q5_K_M", "size": "about 5.4 GB (estimate)", "status": "not pulled; exact GGUF quant name unverified"}
+        {"tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M", "tag_verified": false, "quant": "Q4_K_M", "size": "4.62 GB", "status": "not pulled; not in the round-1 download (D11); quant and size read 2026-11-29 on the unsloth GGUF page (source); the page says the GGUF needs llama.cpp PR 22836, so loading in Ollama is unverified; benchmark candidates C and C0 (WS15)"},
+        {"tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M", "tag_verified": false, "quant": "Q5_K_M", "size": "5.37 GB", "status": "not pulled; quant and size read 2026-11-29 on the unsloth GGUF page (source); loading in Ollama unverified; benchmark candidate C5 (WS15)"}
       ]
     },
     {

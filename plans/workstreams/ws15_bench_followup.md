@@ -24,8 +24,8 @@ Done at the time of writing (commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`,
   34 ran, all passed. Never run on Linux.
 - No real run, no pull and no E1b step is recorded in the repository; D7 and D8 still wait on E1.
 - Hub plan "EARLY TEST E1", 5.8 and 5.9 name the built harness and its commands (task 8 done).
-- Follow-up tasks 1-6 done in the cloud (2026-11-29, see the status log); task 8 done; tasks 7 and 9
-  not started.
+- Follow-up tasks 1-7 done in the cloud (2026-11-29, see the status log); task 8 done; task 9 (E1b,
+  LOCAL) not started. PC steps are in `bugs/human/ws15_bench_pc_checks.md`.
 
 ## Owns (from now on)
 
@@ -73,7 +73,7 @@ from the registry.
 | 4 | Done: slots 2 and 4 measure only queueing while `OLLAMA_NUM_PARALLEL=1`: record the server setting in the report and refuse a multi-slot run unless the setting matches (D9 is the owner's action) | CLOUD | Test with a fake `/api/ps` and settings probe |
 | 5 | Done: Markdown bold as a protected span (or switch the harness to `hub.spans` once WS02 lands) | CLOUD | Round1 rows with `**x**` checked |
 | 6 | Done: CLDR plural table checked against `plurals.xml` (shared with WS03 task 5) | CLOUD if `github.com/unicode-org/cldr` raw files are reachable, else LOCAL | Differences listed and fixed |
-| 7 | Re-score stored outputs with the hub validators (WS03) without rerunning models (plan 5.9) | CLOUD on stored fixture outputs; LOCAL on real outputs in `D:\tmp` | Re-score of a fixture output equals a hand count |
+| 7 | Done: re-score stored outputs with the hub validators (WS03) without rerunning models (plan 5.9) | CLOUD on stored fixture outputs; LOCAL on real outputs in `D:\tmp` | Re-score of a fixture output equals a hand count |
 | 8 | Plan text: hub plan 5.8, 5.9 and the E1 section name the built entry points `bench_run.py`, `bench_blind_export.py`, `bench_report.py` | LOCAL (owner's session edits the plan) | Done 2026-11-29 |
 | 9 | E1b: show the pull command, owner pulls Index-Translate-9B, owner starts round 1 from the given command, blind export, judge, report | LOCAL | Report against the E1 pass criteria; D7, D8 and slot count decided |
 
@@ -81,10 +81,14 @@ from the registry.
 
 (Contributor appends here.)
 
-- 2026-11-29, task 1 (C11): the model registry (WS17) lists no version tag for `hy-mt2-7b`, so
-  its importer would refuse the C, C0 and C5 records ("not a version of hy-mt2-7b"). The registry
-  needs the tags `hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M` and `:Q5_K_M` (or the tags the owner pulls)
-  before E1 results for Hy-MT2 are imported. That file belongs to WS17 and was not changed here.
+- 2026-11-29, task 1 (C11): the model registry (WS17) had no version tag for `hy-mt2-7b`, so its
+  importer would have refused the C, C0 and C5 records. On the coordinator's request this
+  workstream added the tags `hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M` and `:Q5_K_M` (sizes 4.62 GB and
+  5.37 GB, `tag_verified` false) to `scripts/.shared/hub/models/model_registry.json`. It also moved the
+  WS17 "untagged version" CLI test to `qingqiu-mt-9b`.
+- 2026-11-29, task 7: `bench_rescore` writes a new run folder and never changes the original. Each
+  answer's span profile comes from its set row's source file, the mapping WS02's round-trip test uses.
+  `structured_parse` and `truncated` stay as stored, because the text validators cannot see them.
 - 2026-11-29, task 2: the Hy-MT2 tags `hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M` and `:Q5_K_M` come from
   the unsloth GGUF page (sizes 4.62 GB and 5.37 GB, source). The page says the GGUF needs a llama.cpp
   kernel from PR 22836, so whether the owner's Ollama build loads it is unverified. Not pulled. The
@@ -117,3 +121,8 @@ from the registry.
   in `test_followups.py`), hub 901, models 67; all passed. `python3 -B scripts/build.py check` passed.
   Unverified on Windows (LOCAL-VERIFY): the GPU mutex wait loop and the registry read of
   `OLLAMA_NUM_PARALLEL`. No model was run, pulled or contacted.
+- 2026-11-29 (cloud, Python 3.13.18, Linux): task 7 done. `translate.py bench_rescore` re-scores a
+  run folder with `hub.validate`. The synthetic fixture `scripts/.shared/bench/tests/fixtures/rescore_run/`
+  (7 answers, 1 transient error) equals the hand count in `test_rescore.py`: 5 hard, 2 clean, 1
+  verdict flipped (bold dropped, stored before task 5). Hy-MT2 registry tags were added, and the PC
+  items were written to `bugs/human/ws15_bench_pc_checks.md`. Test counts are in the PR.

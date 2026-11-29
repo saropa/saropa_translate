@@ -31,7 +31,12 @@ THRESHOLDS = {
     # Decision rule: a challenger needs at least 30% fewer W rows than A.
     "min_w_reduction_vs_a": 0.30,
 }
-ICU_IDS = frozenset({"icu_parse", "icu_skeleton", "icu_branch_spans", "icu_category_invalid", "icu_pound"})
+# ICU structure finding IDs: the benchmark's own, then the hub validator's
+# (WS15 task 7), so a re-scored run folder is counted the same way.
+ICU_IDS = frozenset({"icu_parse", "icu_skeleton", "icu_branch_spans", "icu_category_invalid", "icu_pound",
+                     "icu.parse", "icu.skeleton", "icu.categories", "icu.hash_count", "icu.keyword_translated"})
+# Prompt-leak finding IDs, benchmark and hub forms.
+LEAK_IDS = frozenset({"prompt_leak", "leak.prompt"})
 BASELINE = "A"
 MIB_PER_GIB = 1024
 
@@ -107,7 +112,7 @@ def _accumulate(s: dict, rec: dict, f1: dict | None, verdict: str | None, locale
     if ids & ICU_IDS:
         s["icu_breaks"] += 1
     # Leaks count on any attempt: a leaked prompt is a defect even if the retry fixed it.
-    if any(f["id"] == "prompt_leak" for r in (f1, rec) if r for f in r.get("findings", [])):
+    if any(f["id"] in LEAK_IDS for r in (f1, rec) if r for f in r.get("findings", [])):
         s["leaks"] += 1
     if f1:
         s["walls"].append(f1["wall_s"])

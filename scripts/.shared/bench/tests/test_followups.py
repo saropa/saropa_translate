@@ -135,6 +135,13 @@ class QualityRecordTest(unittest.TestCase):
         problems = {i: model_quality.validate_record(r, known) for i, r in enumerate(self.records)}
         self.assertEqual({i: p for i, p in problems.items() if p}, {})
 
+    def test_every_candidate_tag_is_a_registry_version(self):
+        """Each candidate's tag is a version of its registry model, so the importer can take its records."""
+        from hub.models import model_quality, model_registry  # noqa: PLC0415
+        known = model_quality.known_models(model_registry.load_registry())
+        for cid, cand in CANDIDATES.items():
+            self.assertIn(cand.model, known.get(cand.model_id, set()), cid)
+
     def test_unjudged_run_has_no_wag_records(self):
         """Without judgments there is no W/A/G record (no denominator), but the check metrics are there."""
         recs = report.quality_records(report.summarize(self.run_dir))
