@@ -46,6 +46,21 @@ if [ -n "$files" ]; then
   fi
 fi
 
+# ── secret gate ──
+# Owner ruling R26: no API key may reach history (the repository becomes
+# public). secret_guard.py (WS20) scans the staged blob of every staged file,
+# not the working copy, because the index is what the commit records. It
+# reports file, line and kind only, never the matched text. It lives in
+# scripts/.shared/hooks with the other hook helpers.
+# shellcheck disable=SC2086
+printf '%s\n' "$all_files" | tr '\n' '\0' | xargs -0 $PY scripts/.shared/hooks/secret_guard.py --staged
+sg_status=$?
+if [ "$sg_status" -ne 0 ]; then
+  echo ""
+  echo "Commit blocked: remove the key-shaped string(s) above, re-stage, and commit again."
+  exit "$sg_status"
+fi
+
 # ── changelog gate ──
 # One Unreleased section only: automated sessions append to it, never add another.
 if echo "$all_files" | grep -qE '^CHANGELOG\.md$'; then

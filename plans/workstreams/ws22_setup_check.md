@@ -1,6 +1,6 @@
 # WS22: Setup check and fix on click
 
-Status: not started. Wave 3 (after WS18 tasks 6-9). Mode: CLOUD for checks, previews and fixers against
+Status: tasks 1-4 built (CLOUD half of 3; LOCAL-VERIFY open); 5 waits on WS08/WS13; 6 LOCAL. Wave 3 (after WS18 tasks 6-9). Mode: CLOUD for checks, previews and fixers against
 fixtures; LOCAL-VERIFY for every fixer that changes the owner's PC. Branch: `ws22-setup`. Owner ruling
 R30.
 
@@ -73,6 +73,35 @@ Needs WS18 (C14 gaps), WS07 (C15), WS20 (C13), WS21 (catalog keys).
 Design only: whether a user-scope variable change needs the daemon restarted, and how the screen says
 so.
 
+## Open items found
+
+1. C16 additions (this workstream owns C16): `SetupItem` also carries `params` (placeholder values for
+   the `detail` catalog key), `instructions` (rendered lines), `fix_kind` and `fix_args`. `check_all`
+   takes an optional third argument `context` (`SetupContext`: localizer, writers, client, log path,
+   registry), and `apply(item_id, confirmed_by, *, profile, settings, context)` takes the profile,
+   settings and context as keywords, because it re-runs the checks before acting. `preview(item_id,
+   ...)` returns the lines without acting.
+2. C15 is not merged (WS07). The settings fields read are a proposal: `paths.root` and
+   `paths.<settings|logs|backups|cache>`, `model.tag`, `engines_needing_keys`, `storage_recommendation`
+   (WS18 `recommend()` output). WS07 to confirm or rename; the setting fix calls an injected
+   `settings_writer(key, value)` until the C15 change request exists.
+3. C13 is not merged (WS20): key checks take an injected `key_status`; without it they are `unknown`.
+4. No Ollama download client exists in the hub (WS10). Downloads use an injected `PullClient.pull(tag)`;
+   until one is bound, `setup` from the CLI shows `ollama pull <tag>` as instructions. The client must
+   use the hub's own HTTP client, not a shell command.
+5. Open item "daemon restart" (above): resolved for the user-scope variable as a preview line ("Quit
+   Ollama from its tray icon, then start it again"); the hub daemon (WS11) is not built yet, so
+   no daemon restart is shown. Revisit when WS11 lands.
+6. WS18 gap `fix` and `detail` texts are English, not catalog keys; gaps without a dedicated setup item
+   show them through `setup.instr.from_profile`. Moving them to the `profile` catalog area is WS18's.
+7. WS18 `gaps._inside_git_repo` walks relative paths from the current folder: a Windows path such as
+   `S:\store` read on Linux tests `./.git`. `hub.setup.checks` guards against this (absolute paths
+   only); WS18 may want the same guard.
+8. `setup fix` confirms with a typed English "yes" on an interactive terminal; a localized answer word
+   needs a design decision once a second CLI locale exists.
+9. The CLI module waits for the WS07 dispatcher (`hub/cli/__init__.py`); it exposes `main(argv)` and
+   runs directly meanwhile (`python scripts/.shared/hub/cli/setup.py check`).
+
 ## Status log
 
 (Contributor appends dated lines here.)
@@ -81,3 +110,13 @@ so.
   with `gap_id`, `severity`, `evidence`, `detail`, plain-language `fix` per platform, Windows and macOS).
   WS22 tasks 1-6 not started: no C16 types, no previews, no fixers, no setup screen. Fix on click is not
   built.
+- 2026-11-29: tasks 1, 2, 4 done; task 3 CLOUD half done. `scripts/.shared/hub/setup/` (`items.py`,
+  `checks.py`, `fixes.py`, `instructions.py`), `hub/cli/setup.py`, English catalog
+  `l10n/locales/en/setup.json`, fixtures `fixtures/setup/` (one profile per state: ok, fixable, admin
+  instructions, unknown, plus a fake registry), tests `test_setup_checks.py` (24), `test_setup_fixes.py`
+  (15), `test_setup_instructions.py` (7), `test_setup_cli.py` (10). Evidence: `PYTHONDONTWRITEBYTECODE=1
+  python3 -B scripts/test.py tooling bench hub models`: tooling 23 (1 skipped), bench 37, hub 463,
+  models 24, 547 ran, all passed; `python3 -B scripts/check.py` passed; Python 3.13.18 (Linux).
+  Unverified (LOCAL-VERIFY): `WindowsEnvWriter` (HKCU registry write and WM_SETTINGCHANGE broadcast),
+  every command text run on Windows, and task 6 (owner clicks each fix on the real PC). Task 5 waits on
+  WS08 task 11 and WS13.

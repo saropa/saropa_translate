@@ -1,6 +1,6 @@
 # WS03: Validators
 
-Status: in progress (task 1 in review). Wave 2 (starts when WS02 task 1 is merged). Mode: CLOUD (precision sampling is
+Status: CLOUD tasks 1-7 and 9 done (PR #5 and the PR after it); task 8 is LOCAL. Wave 2 (starts when WS02 task 1 is merged). Mode: CLOUD (precision sampling is
 LOCAL). Branch: `ws03-validate`. Plan phases 1-2. Hub plan sections: 3.2 (mask forms list), 3.7
 (ICU), 3.8 (multiset parity), 3.10 (hard and soft findings), 4.1 (fluency checks), 8.1.
 
@@ -88,8 +88,44 @@ None.
 
 (Contributor appends here.)
 
+- 2026-11-29, task 5 (CLDR check). Source: `unicode-org/cldr` tag `release-49` (CLDR 49, the latest
+  release tag; equal to `main` on 2026-11-29), `common/supplemental/plurals.xml` and `ordinals.xml`,
+  read in the cloud session, not committed. Every cardinal and ordinal row in `cldr_plurals.py`
+  equals CLDR 49 for the 24 target locales, `en` and `pt-PT` (scripted comparison, 0 differences).
+  Difference from the benchmark table `scripts/.shared/bench/icu.py` `CLDR_CARDINAL` (1 of 24 rows):
+  `vi` is `one, other` in CLDR 49 (CLDR 48 and the benchmark: `other` only). For WS15 task 5.
+  The benchmark has no ordinal table; `cldr_plurals.ORDINAL` is new.
+- Decision for the owner: `many` for `es`, `fr`, `it` and `pt` is not required. ICU picks it only for
+  multiples of a million and compact or exponent numbers, and older catalogs never have it. Required,
+  every plural in these four languages would become a hard finding and, under C12, ship as English.
+  Recommendation: keep it optional. To make it required, empty `cldr_plurals.OPTIONAL_CARDINAL`.
+- Decision for the owner: a category the locale does not use (Japanese `one`) is not a finding. ICU
+  never selects it, so it cannot show wrong text, but plan 3.7 item 3 says the hub removes such
+  categories. Recommendation: keep it as no finding, since the hub's own frame builder (WS10) drops it.
+- Plan detail: a category whose numbers are all covered by explicit selectors is not required
+  (German `=1{...}` covers `one`, which is exactly 1 in German; Russian `=1` does not cover `one`,
+  which also takes 21 and 31). The coverage sets come from the CLDR 49 `@integer` samples, counting
+  integers only.
+- Plan detail: `#` count is exempt in `=N` branches, the same as the plural argument (plan 3.7 item 5),
+  and is checked in a `select` nested inside a plural, where `#` still stands for the number.
+- C12 cases with no rule, left unchanged and marked `open_rule` in `levels.outcome`: a hard finding
+  on an `outdated` value, and the starting level of a clean import (C12 open point 11).
+- Task 9 lives in `validate/levels.py`, a file the "Owns" list does not name. It sits inside the
+  owned package.
+- The parser's selector pattern is ASCII only, so a select key translated into non-ASCII letters
+  (`männlich`) gives `icu.parse`, not `icu.keyword_translated`. Both are hard. Owner of the pattern:
+  WS02.
+
 ## Status log
 
 (Contributor appends dated lines here.)
 
 - 2026-11-29: task 1 done. `findings.py` and `__init__.py` (contract types only); `test_validate_contract.py` 15 tests pass (`python3 -B -m unittest test_validate_contract`, Python 3.13.18, Linux).
+- 2026-11-29: tasks 2-7 and 9 done. `validate()` plus `parity.py`, `residue.py`, `icu.py`,
+  `cldr_plurals.py` (CLDR 49), `leaks.py`, `brands.py`, `script.py`, `loops.py`, `format.py`,
+  `levels.py`. The golden corpus passes: all 67 rows in `tests/golden/placeholders/` get the expected
+  verdict, and every hard id has a reject row (`test_validate_golden.py`). New tests:
+  `test_validate_parity` 15, `_residue` 7, `_icu` 23, `_leaks` 11, `_soft` 11, `_levels` 9,
+  `_golden` 2 (78 in total). `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models`:
+  tooling 23, bench 37, hub 302, models 24 ran, all passed (exit 0). `python3 -B scripts/check.py`
+  passed. Python 3.13.18, Linux. Task 8 (precision sample) is LOCAL.

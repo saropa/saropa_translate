@@ -1,0 +1,3 @@
+#!/bin/sh
+# Synthetic hook that never calls the l10n check.
+exit 0

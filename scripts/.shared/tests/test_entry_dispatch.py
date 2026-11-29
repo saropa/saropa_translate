@@ -63,10 +63,13 @@ class TranslateTableTests(unittest.TestCase):
 
     EXPECTED = {"verify_locales", "check_locale_garbage", "bad_translations", "semantic_check",
                 "coverage_report", "qwen_status", "nllb_status", "models", "profile_storage", "run",
-                "bench_run", "bench_blind_export", "bench_report"}
+                "bench_run", "bench_blind_export", "bench_report", "keys"}
 
     def test_commands_present_once(self):
-        """The 13 translation commands are subcommands, each named once; check and test are build steps."""
+        """The 14 translation commands (keys is the former scripts/keys.py) are subcommands, each named once.
+
+        check and test are build steps, not translate.py commands.
+        """
         names = [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS]
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(set(names), self.EXPECTED)
@@ -125,6 +128,23 @@ class TranslateDispatchTests(unittest.TestCase):
         result = _run(TRANSLATE, "bench_report", "--help")
         self.assertEqual(result.returncode, 0)
         self.assertIn("usage: translate.py bench_report", result.stdout)
+
+    def test_keys_keeps_its_exit_codes(self):
+        """keys (the old scripts/keys.py) keeps exit 0 for --help and 2 for a refused or empty command line.
+
+        Every case here is refused before the key store is opened, so the
+        test reads and changes no stored key. The refusal must not echo the
+        argument, which may be a key typed in the wrong place.
+        """
+        help_result = _run(TRANSLATE, "keys", "--help")
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn("translate.py keys", help_result.stdout)
+        # No subcommand: usage on stderr with the usage code, as before the move.
+        self.assertEqual(_run(TRANSLATE, "keys").returncode, 2)
+        # An unknown option is refused without being repeated.
+        refused = _run(TRANSLATE, "keys", "set", "deepl", "--value=notakey123")
+        self.assertEqual(refused.returncode, 2)
+        self.assertNotIn("notakey123", refused.stdout + refused.stderr)
 
     def test_run_stays_disabled(self):
         """run (the old translate.py) refuses: the dispatcher adds no go-ahead and opens no gate."""

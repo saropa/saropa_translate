@@ -1,6 +1,6 @@
 # WS01: Foundation for parallel work
 
-Status: tasks 1, 2, 3 (CLOUD half) and 5 done in the cloud, task 4 declined by the owner (no CI), task 6 waits for WS20. Wave 1, start first (a few hours of work). Mode: CLOUD (one LOCAL-VERIFY item).
+Status: tasks 1, 2, 3 (CLOUD half) and 5 done in the cloud, task 4 declined by the owner (no CI), task 6 done (secret gate in pre-commit). Remaining: task 3 Windows console check (owner). Wave 1, start first (a few hours of work). Mode: CLOUD (one LOCAL-VERIFY item).
 Branch: `ws01-foundation`.
 
 ## Goal
@@ -102,3 +102,9 @@ order. Expected length: under one day.
   blocks builds, and is slow. Checks run through local scripts (`scripts/check.py`, `scripts/test.py`)
   called by publish scripts. This repository has no publish script yet, so there is nothing to wire
   them into; `.github/workflows/` stays empty.
+- 2026-11-29, cloud, Python 3.13.18 (Linux). Task 6 done: `.githooks/pre-commit` runs
+  `scripts/hooks/secret_guard.py --staged` on every staged file. `test_precommit_secret.py` (3 tests:
+  staged key blocks, key read from the index, normal file passes) passes, and 2 of its 3 fail against
+  the previous hook. `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models`:
+  tooling 26, bench 37, hub 470 (1 skipped, Windows-only), models 24, 0 failures; `check.py` passed.
+  Unverified: the hook under Git for Windows `sh` (LOCAL-VERIFY).

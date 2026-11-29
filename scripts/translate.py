@@ -101,6 +101,12 @@ COMMANDS: tuple[Command, ...] = (
             "Blind judge and native-review CSVs from a run folder", "none (offline)"),
     Command("bench_report", "file", "cmd_bench_report.py",
             "Report against the E1 pass criteria", "none (offline)"),
+    # The former scripts/keys.py. A "file" command so its own hand parser sees
+    # the raw arguments (argparse would echo a mistyped key) and its
+    # SystemExit(main()) keeps the exit codes 0/1/2 unchanged.
+    Command("keys", "file", "cmd_keys.py",
+            "Engine API keys: list, set ENGINE (hidden prompt), delete ENGINE",
+            "none; never prints a key"),
 )
 BY_NAME = {cmd.name: cmd for cmd in COMMANDS}
 

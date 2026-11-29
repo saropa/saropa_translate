@@ -1,0 +1,10 @@
+# Hub UI catalogs
+
+`<locale>/<area>.json`: one flat JSON object per file, dotted keys to strings, every key prefixed
+with the area name (`cli.audit.done` lives in `cli.json`). English (`en/`) is the source and the
+per-key fallback. Placeholders are `{name}`.
+
+Each area file belongs to one workstream (WS21 plan, "Owns"): `cli` and `audit` WS07, `report` WS08,
+`write` WS09, `engine` WS10, `daemon` WS11, `profile` WS18, `keys` WS20, `setup` WS22, `keyscan`
+WS23. WS21 owns this layout, the loader (`scripts/.shared/hub/l10n/`) and the non-English files
+written by its translation run.

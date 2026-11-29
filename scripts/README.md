@@ -6,7 +6,7 @@ Two entry points plus this README; everything else lives in `.shared/` (Saropa c
 
 | Entry point | For |
 |---|---|
-| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark |
+| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys |
 | `build.py` | The project build: static checks, then unit tests |
 
 ## build.py
@@ -56,6 +56,7 @@ printed and the exit code is 2. The menu sets no environment variable and opens 
 | `bench_run` | Benchmark E1 (plan 5.7, 5.9); `--dry-run` prints every request and contacts nothing | real run: no agent env vars + `--i-said-run-it` + owner go-ahead |
 | `bench_blind_export` | Blind judge and native-review CSVs from a run folder | none (offline) |
 | `bench_report` | Report against the E1 pass criteria | none (offline) |
+| `keys` | Engine API keys: `list`, `set ENGINE` (hidden prompt, typed twice), `delete ENGINE`, `--file PATH`; a key on the command line is refused unechoed (the former `scripts/keys.py`) | none; never prints a key |
 
 The command list, its order and the help text come from the `COMMANDS` table in `translate.py`;
 change both together.
@@ -63,13 +64,13 @@ change both together.
 ## Where the code is
 
 - `.shared/commands/cmd_<name>.py`: commands with their own code (`cmd_check.py`, `cmd_test.py` for
-  `build.py`; `cmd_translate.py` for `run`, and the three `cmd_bench_*.py`). The `cmd_` prefix keeps
+  `build.py`; `cmd_translate.py` for `run`, `cmd_keys.py` for `keys`, and the three `cmd_bench_*.py`). The `cmd_` prefix keeps
   them from shadowing a library module of the same name.
 - `.shared/entry_console.py`: console detection and argument splitting shared by both menus.
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hooks/`: git hook helpers (spelling, changelog), run by `../.githooks/pre-commit`.
+- `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 
 ## Environment
 
