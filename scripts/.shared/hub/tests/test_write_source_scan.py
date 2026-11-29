@@ -3,7 +3,8 @@
 Every hub module is parsed (ast, not regex) and every file-writing call is
 listed: ``open``/``Path.open``/``os.fdopen`` with a write mode,
 ``write_text``, ``write_bytes``, ``os.replace``, ``os.rename``,
-``shutil.copy*``/``move`` and ``json.dump``. A module outside ``hub/write/``
+``shutil.copy*``/``move``, ``json.dump`` and the hub's own write helpers
+(``write_json_atomic``, ``append_jsonl``). A module outside ``hub/write/``
 with such a call fails unless it is listed in ``NON_CATALOG_WRITERS`` with
 the reason it writes and what it writes. A listed module that imports the
 catalog adapters fails too: knowing catalog formats and writing files is
@@ -38,6 +39,8 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "pc_profile/loader.py": "PC setup profile JSON (WS18)",
     "setup/fixes.py": "setup fix log (WS22)",
     "memory/_jsonl.py": "hub state stores under .saropa-translate/: protected, known_bad, provenance, levels (WS09)",
+    "project_config/_io.py": "JSON helpers for hub settings, the project registry and audit output (WS07)",
+    "audit/c5.py": "audit JSON (C5) under the hub folder (WS07)",
 }
 # Folders whose modules write hub settings, not catalogs (C15, WS07; not merged yet).
 NON_CATALOG_FOLDERS: dict[str, str] = {
@@ -47,6 +50,9 @@ NON_CATALOG_FOLDERS: dict[str, str] = {
 _ALWAYS = {("os", "replace"), ("os", "rename"), ("shutil", "copy"), ("shutil", "copy2"),
            ("shutil", "copyfile"), ("shutil", "move"), ("json", "dump")}
 _METHODS = {"write_text", "write_bytes"}
+# Hub helpers that write a file (WS07 project_config/_io.py); a call to one
+# is a write like a direct primitive, so a wrapper cannot hide a catalog write.
+_HELPERS = {"write_json_atomic", "append_jsonl"}
 _WRITE_MODES = set("wax+")
 
 
@@ -69,13 +75,15 @@ def find_writes(text: str) -> list[tuple[int, str]]:
             continue
         func = node.func
         name = None
-        if isinstance(func, ast.Name) and func.id == "open":
+        if isinstance(func, ast.Name) and func.id in _HELPERS:
+            name = func.id
+        elif isinstance(func, ast.Name) and func.id == "open":
             # Builtin open(path, mode).
             mode = _mode(node, 1)
             name = "open" if mode and _WRITE_MODES & set(mode) else None
         elif isinstance(func, ast.Attribute):
             owner = func.value.id if isinstance(func.value, ast.Name) else None
-            if (owner, func.attr) in _ALWAYS or func.attr in _METHODS:
+            if (owner, func.attr) in _ALWAYS or func.attr in _METHODS | _HELPERS:
                 name = f"{owner + '.' if owner else ''}{func.attr}"
             elif func.attr == "open":
                 # Path.open(mode) takes the mode first.
@@ -160,12 +168,14 @@ class SourceScanTests(unittest.TestCase):
             "shutil.copy2(a, b)",
             "json.dump(o, h)",
             "os.fdopen(fd, 'wb')",
+            "write_json_atomic(p, d)",
+            "_io.append_jsonl(p, r)",
             "open(p)",
             "open(p, 'rb')",
             "Path(p).read_text()",
             "json.dumps(o)",
         ])
-        self.assertEqual([line for line, _ in find_writes(text)], list(range(3, 13)))
+        self.assertEqual([line for line, _ in find_writes(text)], list(range(3, 15)))
 
     def test_listed_writer_importing_adapters_fails(self):
         """A listed module that learns catalog formats loses its exemption."""

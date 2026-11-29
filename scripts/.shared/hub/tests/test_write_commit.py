@@ -1,9 +1,10 @@
 """commit_value and the run-end re-verify (WS09 tasks 3 and 4; invariants 1, 4, 6, 11, 12).
 
 Synthetic ``vscode_l10n_bundle`` projects in temp folders; the backup root
-is inside the temp folder. Golden records run with the adapter's profile
-set to the record's profile, so every record goes through the real write
-path (validation, render, atomic write) under its own span profile.
+is inside the temp folder. Golden records run with the resource's
+``profile`` set to the record's profile (WS07 config override), so every
+record goes through the real write path (validation, render, atomic write)
+under its own span profile.
 """
 from __future__ import annotations
 
@@ -23,7 +24,6 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 
-from hub.adapters import vscode_l10n_bundle  # noqa: E402
 from hub.adapters.base import ResourceRef  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
 from hub.memory.known_bad import KnownBadStore  # noqa: E402
@@ -84,28 +84,27 @@ class GoldenTests(_Base):
                 ctx = rec.get("context") or {}
                 project = wp.make_project(
                     self.tmp / f"g{number}", {"k": rec["english"]}, {rec["locale"]: {}},
-                    dnt_terms=ctx.get("dnt_terms", ()),
+                    dnt_terms=ctx.get("dnt_terms", ()), profile=rec["profile"],
                     parity_exceptions=("k",) if ctx.get("parity_exception") else ())
                 ref = wp.ref(rec["locale"])
                 sid = StringId(ref.path, "k", rec["locale"])
                 for bad in ctx.get("known_bad_values", ()):
                     KnownBadStore.for_project(project.root).reject(sid, bad, "golden", "owner")
                 before = (project.root / ref.path).read_bytes()
-                with mock.patch.object(vscode_l10n_bundle.ADAPTER, "profile", rec["profile"]):
-                    if rec["expected"] == "reject":
-                        with self.assertRaises(RefusedWrite) as cm:
-                            commit_value(project, ref, "k", rec["locale"], rec["value"], wp.engine(),
-                                         run_id=f"g{number}")
-                        ids = [f.check_id for f in cm.exception.findings]
-                        stated = rec["finding"]
-                        self.assertTrue(any(i == stated or (stated.endswith(".") and i.startswith(stated))
-                                            for i in ids), f"stated {stated}, got {ids}")
-                        self.assertEqual((project.root / ref.path).read_bytes(), before)
-                    else:
-                        result = commit_value(project, ref, "k", rec["locale"], rec["value"], wp.engine(),
-                                              run_id=f"g{number}")
-                        self.assertTrue(result.changed)
-                        self.assertEqual(wp.locale_values(project, rec["locale"]), {"k": rec["value"]})
+                if rec["expected"] == "reject":
+                    with self.assertRaises(RefusedWrite) as cm:
+                        commit_value(project, ref, "k", rec["locale"], rec["value"], wp.engine(),
+                                     run_id=f"g{number}")
+                    ids = [f.check_id for f in cm.exception.findings]
+                    stated = rec["finding"]
+                    self.assertTrue(any(i == stated or (stated.endswith(".") and i.startswith(stated))
+                                        for i in ids), f"stated {stated}, got {ids}")
+                    self.assertEqual((project.root / ref.path).read_bytes(), before)
+                else:
+                    result = commit_value(project, ref, "k", rec["locale"], rec["value"], wp.engine(),
+                                          run_id=f"g{number}")
+                    self.assertTrue(result.changed)
+                    self.assertEqual(wp.locale_values(project, rec["locale"]), {"k": rec["value"]})
                 end_run(f"g{number}")
 
 
@@ -288,6 +287,14 @@ class CommitTests(_Base):
         commit_value(project, ref, "a", "de", "Saropa", wp.owner(), run_id="re",
                      accept_finding=("english_copy", "brand name"))
         self.assertEqual(wp.locale_values(project, "de"), {"a": "Saropa"})
+
+    def test_identical_allowed_key_may_equal_english(self):
+        """WS07 identical_allowed covers brand names: the English value is written without an override."""
+        project = self.project({"brand": "Saropa", "a": "Save"}, {"de": {}}, identical_allowed=("brand",))
+        commit_value(project, wp.ref("de"), "brand", "de", "Saropa", wp.engine(), run_id="ri")
+        with self.assertRaises(RefusedWrite):
+            commit_value(project, wp.ref("de"), "a", "de", "Save", wp.engine(), run_id="ri")
+        self.assertEqual(wp.locale_values(project, "de"), {"brand": "Saropa"})
 
     def test_bad_targets_refused(self):
         """English file, unknown key, unconfigured file and missing locale file are refused."""

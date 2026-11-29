@@ -23,13 +23,14 @@ The hub never commits to git (D6); it writes files only.
 """
 from __future__ import annotations
 
-import fnmatch
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from hub.adapters import base as adapter_base
 from hub.adapters import get as get_adapter
+from hub.project_config import ProjectConfig, Resource
+from hub.project_config import load as load_config
 from hub.memory import levels as lv
 from hub.memory import provenance as prov
 from hub.memory._common import StringId
@@ -62,25 +63,34 @@ OWNER_SET_REASON = "value set by the owner"
 
 @dataclass(frozen=True)
 class ProjectRef:
-    """One project as the write path needs it (WS07's config loader builds it once merged).
+    """One project as the write path needs it (C6).
 
     Fields:
         name: project name (a safe folder name; used for the backup folder).
         root: project root folder.
-        resources: resource configs from ``.saropa-translate/config``; each
-            has ``adapter`` plus that adapter's keys (C4).
-        dnt_terms: project do-not-translate terms (C2 context).
-        parity_exceptions: key glob patterns approved as parity exceptions
-            (plan 3.8; WS07 checks their approval dates).
+        config: the validated project config (WS07 ``hub.project_config``):
+            resources, dnt terms, parity exceptions, identical-allowed keys.
         backup_root: backup root; None means ``%LOCALAPPDATA%`` (plan 6.6).
     """
 
     name: str
     root: Path
-    resources: tuple[Mapping, ...] = ()
-    dnt_terms: tuple[str, ...] = ()
-    parity_exceptions: tuple[str, ...] = ()
+    config: ProjectConfig
     backup_root: Path | None = None
+
+    @classmethod
+    def load(cls, root: Path, name: str | None = None, backup_root: Path | None = None) -> ProjectRef:
+        """Read ``<root>/.saropa-translate/config`` through WS07's loader (ConfigError on any problem)."""
+        config = load_config(Path(root), name)
+        return cls(config.name, Path(root), config, backup_root)
+
+
+def validate_context(project: ProjectRef, resource: Resource, entry, locale: str, known_bad) -> ValidateContext:
+    """The C2 context of one value, from the project config (same fields WS07's audit uses)."""
+    return ValidateContext(
+        locale=locale, profile=resource.profile or entry.profile, dnt_terms=project.config.dnt_terms,
+        parity_exception=project.config.parity_exception(resource.name, entry.key, locale),
+        known_bad_values=known_bad)
 
 
 class RefusedWrite(Exception):
@@ -148,19 +158,19 @@ _RUNS: dict[str, _Run] = {}
 
 
 def _resolve(project: ProjectRef, resource: adapter_base.ResourceRef):
-    """The adapter module and the English refs for *resource*, from the project's config.
+    """The adapter module, the English refs and the config resource for *resource*.
 
     The ref must be one the adapter discovers from the config: a hand-built
     ref pointing elsewhere is refused (writes stay inside configured files).
     """
     adapter = get_adapter(resource.adapter)
-    for cfg in project.resources:
-        # Only configs of the same adapter can describe this file.
-        if cfg.get("adapter") != resource.adapter:
+    for res in project.config.resources:
+        # Only resources of the same adapter can describe this file.
+        if res.adapter != resource.adapter:
             continue
-        refs = adapter.discover(project.root, cfg)
+        refs = adapter.discover(project.root, res.cfg)
         if any(r.path == resource.path and r.locale == resource.locale for r in refs):
-            return adapter, [r for r in refs if r.is_source]
+            return adapter, [r for r in refs if r.is_source], res
     raise RefusedWrite(f"{resource.path} [{resource.locale}] is not a configured resource of {project.name}",
                        reasons=[UNKNOWN_KEY])
 
@@ -214,7 +224,7 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     if resource.is_source or locale != resource.locale:
         raise RefusedWrite(f"{resource.path} is not the {locale} file", reasons=[SOURCE_LOCALE])
     run = _run(run_id)
-    adapter, sources = _resolve(project, resource)
+    adapter, sources, res = _resolve(project, resource)
     entry, source = _entry(project, adapter, resource, sources, key)
     sid = StringId(resource.path, key, locale)
     protected = ProtectedStore.for_project(project.root)
@@ -244,8 +254,7 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     soft: tuple[Finding, ...] = ()
     accepted_now: str | None = None
     if value is not None:
-        soft, accepted_now = _check_value(project, sid, entry, value, protected, known_bad, accept_finding,
-                                          is_owner)
+        soft, accepted_now = _check_value(project, res, sid, entry, value, protected, known_bad, accept_finding)
     rec = _plan_level(levels, sid, level, value, previous, provenance, reason, accept_finding)
     new_bytes = None
     changed = value != previous
@@ -277,17 +286,16 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
                         rec["level_to"] if rec else level, backup_path)
 
 
-def _check_value(project, sid, entry, value, protected, known_bad, accept_finding, is_owner):
+def _check_value(project, res, sid, entry, value, protected, known_bad, accept_finding):
     """Run C2 validation and the English-copy rule; return (soft findings, accepted id) or raise."""
-    ctx = ValidateContext(
-        locale=sid.locale, profile=entry.profile, dnt_terms=project.dnt_terms,
-        parity_exception=any(fnmatch.fnmatchcase(sid.key, p) for p in project.parity_exceptions),
-        known_bad_values=known_bad.values_for(sid))
+    ctx = validate_context(project, res, entry, sid.locale, known_bad.values_for(sid))
     findings = validate(entry.english, value, ctx)
     hard = [f for f in findings if f.severity == HARD]
     blocking_ids = [f.check_id for f in hard]
-    # Invariant 1 / plan 3.9: English is not a translation.
-    if value.strip() and value.strip() == entry.english.strip():
+    # Invariant 1 / plan 3.9: English is not a translation, unless the
+    # config's identical_allowed covers the key (brand names, codes).
+    if (value.strip() and value.strip() == entry.english.strip()
+            and not project.config.identical_ok(res.name, sid.key, sid.locale)):
         blocking_ids.append(ENGLISH_COPY)
     accepted = set(protected.accepted_findings(sid, value))
     accepted_now = None

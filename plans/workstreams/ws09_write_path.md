@@ -30,7 +30,7 @@ the machine.
 - `scripts/.shared/hub/write/` (new: `commit.py`, `atomic.py`, `backup.py`, `baseline.py`)
 - `scripts/.shared/hub/memory/` (new: `protected.py`, `known_bad.py`, `provenance.py`), except
   `memory/tm_client.py`, which WS12 owns
-- `scripts/.shared/hub/cli/set.py`, `scripts/.shared/hub/cli/check.py`
+- `scripts/.shared/hub/cli/set.py`, `scripts/.shared/hub/cli/catalog_check.py` (the plan's `check`)
 - `scripts/.shared/hub/tests/test_write_*.py`, `fixtures/write/`
 - `changelog.d/ws09.md`
 
@@ -81,16 +81,17 @@ cloud: tests always pass an explicit root. LOCAL-VERIFY.
 
 ## Open items found
 
-1. **`ProjectRef` lives in `hub.write.commit`** (C6 names it, nothing defined it). Until WS07's config
-   loader is merged, `hub/write/project_ref.py` reads `.saropa-translate/config.json` (the JSON form
-   WS07 task 1 accepts) for `set` and `check`. WS07: build `ProjectRef` from your loader and retire
-   `project_ref.py`.
+1. **`ProjectRef` lives in `hub.write.commit`** (C6 names it, nothing defined it): project name,
+   root, WS07's validated `ProjectConfig` and the backup root; `ProjectRef.load(root)` reads the config
+   through `hub.project_config`. The resource `profile` override, `parity_exceptions` and
+   `identical_allowed` apply exactly as in WS07's audit.
 2. **Additive C6 changes**: `RefusedWrite.reasons` (write-path causes without a C2 id: `blocked`,
    `protected`, `approved`, `english_copy`, `missing_file`, `unknown_key`, `source_locale`,
    `accept_refused`, `level_refused`) and a `reason=` keyword on `commit_value` (the C12 history reason
    for owner actions). No consumer (WS10, WS11, WS12) is merged yet.
-3. **Invariant 1 rule `english_copy`**: a value equal to the English text is refused for every actor;
-   the owner can keep one (a brand name) with `--accept-finding english_copy --reason`. Owner: confirm.
+3. **Invariant 1 rule `english_copy`**: a value equal to the English text is refused for every actor
+   unless the config's `identical_allowed` covers the key; the owner can also keep one with
+   `--accept-finding english_copy --reason`. Owner: confirm.
 4. **Missing locale file**: `commit_value` refuses (`missing_file`) instead of creating the file, since
    creating a locale file is a migration step. Owner: decide whether the write path may create one.
 5. **Starting level of a value with no history** is `translated` (C12 open point 11), `missing` when
@@ -104,14 +105,18 @@ cloud: tests always pass an explicit root. LOCAL-VERIFY.
    level of a manual value).
 8. **Run-end restore writes no level record**: after a restore the level history still holds the
    written value's hash. The report line is the record until WS12's `events` table exists.
-9. **`audit --fail-on new`** is WS07's command: it should call `hub.write.baseline.scan` and
-   `new_items`. Until then `check <project>` (without `--staged`) is the publish gate.
+9. **`audit --fail-on new`** is WS07's command (merged without the option): it should call
+   `hub.write.baseline.new_items` on its findings. Until then `translate.py check <project>` (without
+   `--staged`) is the publish gate. `set` and the gate are rows of `scripts/translate.py`; the gate is
+   named `catalog_check` there because `check` is the `build.py` step for repository checks, so the
+   pre-commit line is `translate.py catalog_check <project> --staged`. Owner: confirm the name.
 10. **Union merge needs a `.gitattributes` line per project**
     (`.saropa-translate/*.jsonl merge=union`, `.saropa-translate/provenance/*.jsonl merge=union`):
     added during each project's approved migration (LOCAL).
 11. **Source scan allowlist** (`test_write_source_scan.py`): the current non-catalog writers (storage,
-    model settings, key store, PC profile, setup log, the WS09 stores) and the `settings/` folder of
-    WS07 (C15) are listed with reasons. A workstream adding a module that writes a file lists it there
+    model settings, key store, PC profile, setup log, the WS09 stores, WS07's JSON helpers and C5
+    writer) and the `settings/` folder of WS07 (C15) are listed with reasons; calls to WS07's
+    `write_json_atomic` and `append_jsonl` count as writes. A workstream adding a module that writes a file lists it there
     with its reason, or routes the bytes through `commit_value`.
 12. **Backup retention**: nothing removes old run backups. Owner: choose a retention (a user setting
     under R32, for example 30 days).
@@ -120,11 +125,15 @@ cloud: tests always pass an explicit root. LOCAL-VERIFY.
 
 ## Status log
 
-- 2026-11-29: tasks 1-7 and 9 built on Linux, Python 3.13.18. Hub test files `test_write_atomic.py`
-  (11), `test_write_stores.py` (16), `test_write_commit.py` (20, every golden record through
-  `commit_value`, incidents 2, 5, C10, C11, T5), `test_write_levels.py` (13, every C12 row),
-  `test_write_baseline.py` (14), `test_write_set_cli.py` (7), `test_write_source_scan.py` (4, incident
-  T20): 85 tests. `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models`:
-  tooling 26, bench 37, hub 611, models 24, all passed; `python3 -B scripts/check.py` passed.
-  Unverified: Windows `os.replace` over a held file (retry 5 x 0.2 s), the `%LOCALAPPDATA%` backup
-  default, `check --staged` against real git and its time on real projects (LOCAL-VERIFY). Task 8 LOCAL.
+- 2026-11-29: tasks 1-7 and 9 built on Linux, Python 3.13.18, merged with WS07 (CLI dispatcher,
+  `hub.project_config`). Hub test files `test_write_atomic.py` (11), `test_write_stores.py` (16),
+  `test_write_commit.py` (21, every golden record through `commit_value`, incidents 2, 5, C10, C11,
+  T5), `test_write_levels.py` (13, every C12 row), `test_write_baseline.py` (14),
+  `test_write_set_cli.py` (8), `test_write_source_scan.py` (4, incident T20): 87 tests.
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py test tooling bench hub models`: tooling 48,
+  bench 37, hub 702, models 24, all passed; `python3 -B scripts/build.py check` passed. Measured by
+  hand on Linux with real git in a temp repository: `translate.py set` refused a dropped `{0}` and
+  wrote the fixed value with a backup; `translate.py catalog_check --staged` passed with nothing
+  staged, blocked a staged damaged value (exit 1) and passed the staged fix. Unverified: Windows
+  `os.replace` over a held file (retry 5 x 0.2 s), the `%LOCALAPPDATA%` backup default, the gate's
+  time on real projects (LOCAL-VERIFY). Task 8 LOCAL.

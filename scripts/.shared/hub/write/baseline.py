@@ -21,7 +21,6 @@ findings for the gate: the next audit does not re-flag them.
 """
 from __future__ import annotations
 
-import fnmatch
 import json
 import tempfile
 from collections.abc import Callable, Iterable
@@ -33,10 +32,10 @@ from hub.adapters import get as get_adapter
 from hub.memory._common import STATE_FOLDER, StringId, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.protected import ProtectedStore
-from hub.validate import HARD, Finding, ValidateContext, validate
+from hub.validate import HARD, Finding, validate
 
 from .atomic import atomic_write_bytes
-from .commit import ProjectRef
+from .commit import ProjectRef, validate_context
 
 FILE_NAME = "baseline.json"
 SCHEMA = "baseline.v1"
@@ -169,10 +168,10 @@ def scan(project: ProjectRef, *, reader: Reader | None = None,
     checked = 0
     with tempfile.TemporaryDirectory(prefix="saropa-translate-check-") as tmp:
         view = Path(tmp)
-        for cfg in project.resources:
+        for res in project.config.resources:
             try:
-                adapter = get_adapter(cfg.get("adapter", ""))
-                refs = adapter.discover(root, cfg)
+                adapter = get_adapter(res.adapter)
+                refs = adapter.discover(root, res.cfg)
             except (KeyError, adapter_base.AdapterError) as exc:
                 raise GateError(f"resource config: {exc}") from exc
             sources = [r for r in refs if r.is_source]
@@ -180,7 +179,7 @@ def scan(project: ProjectRef, *, reader: Reader | None = None,
                 # Selection (staged files) and the English refs themselves are skipped.
                 if ref.is_source or (only is not None and not only(ref, sources)):
                     continue
-                items += _scan_ref(project, adapter, ref, sources, read, view, protected, known_bad)
+                items += _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_bad)
                 checked += 1
     # Plan 3.10 Q1/Q2: an empty file set is a failure, not a pass.
     if checked == 0 and only is None:
@@ -194,7 +193,7 @@ def _disk(root: Path, rel: str) -> bytes | None:
     return path.read_bytes() if path.is_file() else None
 
 
-def _scan_ref(project, adapter, ref, sources, read, view, protected, known_bad) -> list[Item]:
+def _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_bad) -> list[Item]:
     """Hard findings of one locale file, read through the temporary view."""
     for rel in [ref.path] + [s.path for s in sources]:
         data = read(rel)
@@ -216,9 +215,7 @@ def _scan_ref(project, adapter, ref, sources, read, view, protected, known_bad) 
             if entry.value is None:
                 continue
             sid = StringId(ref.path, entry.key, ref.locale)
-            ctx = ValidateContext(
-                locale=ref.locale, profile=entry.profile, dnt_terms=project.dnt_terms,
-                parity_exception=_exception(project, entry.key), known_bad_values=known_bad.values_for(sid))
+            ctx = validate_context(project, res, entry, ref.locale, known_bad.values_for(sid))
             accepted = protected.accepted_findings(sid, entry.value)
             for f in validate(entry.english, entry.value, ctx):
                 # Soft findings never block; owner-accepted ones are not re-flagged.
@@ -226,7 +223,3 @@ def _scan_ref(project, adapter, ref, sources, read, view, protected, known_bad) 
                     out.append(Item(ref.path, entry.key, ref.locale, entry.value, f))
     return out
 
-
-def _exception(project: ProjectRef, key: str) -> bool:
-    """True when *key* matches an approved parity exception."""
-    return any(fnmatch.fnmatchcase(key, p) for p in project.parity_exceptions)

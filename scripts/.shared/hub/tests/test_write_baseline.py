@@ -5,12 +5,12 @@ to the bytes the commit would hold.
 """
 from __future__ import annotations
 
-import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # Cache isolation first (repo rule), then the hub test environment.
 _SHARED = Path(__file__).resolve().parents[2]
@@ -21,7 +21,7 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 
-from hub.cli import check as check_cli  # noqa: E402
+from hub.cli import catalog_check as check_cli  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
 from hub.memory.protected import ProtectedStore  # noqa: E402
 from hub.write import baseline as bl  # noqa: E402
@@ -65,10 +65,11 @@ class _Base(unittest.TestCase):
         self._tmp.cleanup()
 
     def run_check(self, *args, git=None) -> tuple[int, str]:
-        """Run the check CLI on the project; returns (exit code, output)."""
-        out = io.StringIO()
-        code = check_cli.main([str(self.root), *args], out=out, git=git)
-        return code, out.getvalue()
+        """Run the check CLI on the project; returns (exit code, stdout and stderr)."""
+        hub = Path(self._tmp.name) / "hub"
+        with mock.patch.object(check_cli, "GIT_FACTORY", lambda root: git):
+            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(hub), str(self.root), *args])
+        return code, out + err
 
 
 class BaselineTests(_Base):
@@ -183,14 +184,18 @@ class CheckCliTests(_Base):
 
     def test_no_bypass_option(self):
         """The parser has no option that turns a failure into a pass (D18)."""
-        options = {o for a in check_cli._parser()._actions for o in a.option_strings}
+        import argparse  # noqa: PLC0415
+        parser = argparse.ArgumentParser()
+        check_cli.configure(parser)
+        options = {o for a in parser._actions for o in a.option_strings}
         self.assertEqual(options, {"-h", "--help", "--staged", "--fail-on", "--shrink-baseline", "--init-baseline"})
 
     def test_cannot_judge_is_an_error(self):
         """Unreadable staged file or a broken config exit 2 (blocks the commit)."""
         staged = {wp.ref("de").path: b'{"a": '}
         self.assertEqual(self.run_check("--staged", git=FakeIndex(self.root, staged))[0], check_cli.EXIT_ERROR)
-        (self.root / ".saropa-translate" / "config.json").write_text("{}", encoding="utf-8")
+        (self.root / ".saropa-translate" / "config.json").write_text('{"schema": "project-config.v1"}',
+                                                                      encoding="utf-8")
         self.assertEqual(self.run_check()[0], check_cli.EXIT_ERROR)
 
 

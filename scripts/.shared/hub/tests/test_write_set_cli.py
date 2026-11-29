@@ -6,7 +6,6 @@ root passed with ``--backup-root``.
 """
 from __future__ import annotations
 
-import io
 import sys
 import tempfile
 import unittest
@@ -44,16 +43,17 @@ class SetCliTests(unittest.TestCase):
         tmp = Path(self._tmp.name)
         self.project = wp.make_project(tmp, {"a": "Open {0}", "b": "Save"}, {"de": {"b": "Speichern"}})
         self.backups = tmp / "backups"
+        self.hub = tmp / "hub"
 
     def tearDown(self):
         """Remove the temp folder."""
         self._tmp.cleanup()
 
     def run_set(self, *args) -> tuple[int, str]:
-        """Run ``set`` on the project; returns (exit code, output)."""
-        out = io.StringIO()
-        code = set_cli.main([str(self.project.root), *args, "--backup-root", str(self.backups)], out=out)
-        return code, out.getvalue()
+        """Run ``set`` on the project; returns (exit code, stdout and stderr)."""
+        code, out, err = wp.run_cli(set_cli, ["--settings-dir", str(self.hub), str(self.project.root), *args,
+                                              "--backup-root", str(self.backups)])
+        return code, out + err
 
     def test_clean_value_written_and_protected(self):
         """A clean value is written as manual and protected from the next machine run."""
@@ -108,6 +108,15 @@ class SetCliTests(unittest.TestCase):
         code, _ = self.run_set("b", "de", "")
         self.assertEqual(code, set_cli.EXIT_REFUSED)
         self.assertTrue(INCIDENT_T20.is_file())
+
+
+class DispatchTests(unittest.TestCase):
+    """``set`` and ``catalog_check`` are hub subcommands."""
+
+    def test_discovered(self):
+        """The WS07 dispatcher finds both modules."""
+        from hub import cli  # noqa: PLC0415
+        self.assertTrue({"set", "catalog_check"} <= set(cli.discover()))
 
 
 if __name__ == "__main__":
