@@ -135,7 +135,7 @@ contributor rules 7.
 
 Name collisions listed in hub plan 11: `adapters` is resolved by qualified imports (`hub.adapters` and
 `bench.adapters` are different packages); `report` no longer collides (the benchmark entry point is
-`scripts/bench_report.py`). The owner's session records this in the hub plan (WS16 task 9).
+`scripts/bench_report.py`). Hub plan 11 records both.
 
 ## Order and parallelism
 

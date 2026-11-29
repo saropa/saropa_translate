@@ -22,9 +22,8 @@ Done at the time of writing (commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`,
 - Suite `bench` re-run on the owner's PC (`python -B scripts/test.py bench`, Windows, Python 3.14):
   34 ran, all passed. Never run on Linux.
 - No real run, no pull and no E1b step is recorded in the repository; D7 and D8 still wait on E1.
-- Hub plan "EARLY TEST E1" and 5.8 now say the harness is built; the 5.8 commands still show the
-  planned names and flags (task 8 open).
-- Follow-up tasks 1-9: none started.
+- Hub plan "EARLY TEST E1", 5.8 and 5.9 name the built harness and its commands (task 8 done).
+- Follow-up task 8 done; tasks 1-7 and 9 not started.
 
 ## Owns (from now on)
 
@@ -65,7 +64,7 @@ from the registry.
 | 5 | Markdown bold as a protected span (or switch the harness to `hub.spans` once WS02 lands) | CLOUD | Round1 rows with `**x**` checked |
 | 6 | CLDR plural table checked against `plurals.xml` (shared with WS03 task 5) | CLOUD if `github.com/unicode-org/cldr` raw files are reachable, else LOCAL | Differences listed and fixed |
 | 7 | Re-score stored outputs with the hub validators (WS03) without rerunning models (plan 5.9) | CLOUD on stored fixture outputs; LOCAL on real outputs in `D:\tmp` | Re-score of a fixture output equals a hand count |
-| 8 | Plan text: the commands in hub plan 5.8 and 5.9 name `run_bench.py`, `blind_export.py`, `report.py`; the built names are `bench_run.py`, `bench_blind_export.py`, `bench_report.py` | LOCAL (owner's session edits the plan) | Plan 5.8, 5.9 and the E1 section updated |
+| 8 | Plan text: hub plan 5.8, 5.9 and the E1 section name the built entry points `bench_run.py`, `bench_blind_export.py`, `bench_report.py` | LOCAL (owner's session edits the plan) | Done 2026-11-29 |
 | 9 | E1b: show the pull command, owner pulls Index-Translate-9B, owner starts round 1 from the given command, blind export, judge, report | LOCAL | Report against the E1 pass criteria; D7, D8 and slot count decided |
 
 ## Open items found

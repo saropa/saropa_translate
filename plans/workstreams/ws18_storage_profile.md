@@ -68,7 +68,7 @@ Method gaps in the throwaway to fix in the tracked version: other store location
 list (search configured and default locations instead, and accept a list from settings); one failing
 query stopped the whole profile (each section must fail alone, recording `error` and keeping the
 rest); `pwsh` is assumed present; the Ollama app settings (network exposure, context length) were not
-read, although plan 5.6 found them in `%LOCALAPPDATA%\Ollama\db.sqlite` and the server log.
+read; the tracked version reads them from the app settings and the server log.
 
 Consumers: WS09 (backup root), WS11 (daemon paths, live free VRAM and RAM), WS12 (TM location, D20),
 WS17 (installed models), WS08 (setup screen), WS16 task 6 (settings the owner applies).

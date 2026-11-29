@@ -68,7 +68,7 @@ Every other model and locale shows "not tested".
 | 1 | `quality-import` and `quality_for` / `quality_summary` (C11) with schema validation | CLOUD | Records without sample size refused; empty result gives "not tested"; vendor records never counted as measured |
 | 2 | Import tests Q1 and Q0 from `docs/MEASURED_QUALITY.md` | CLOUD | Q1: three models, overall sample 160 and per-locale sample 40; Q0: two models, sample 120, wrong rate only; the two never combined |
 | 3 | Add `quality` columns to `models.py table` (measured good rate with sample size, or "not tested") | CLOUD | Snapshot test |
-| 4 | Verify licenses with `learn` against the real model store `D:\Ollama\models` | LOCAL | Table output reviewed by the owner |
+| 4 | Verify licenses with `learn` against the real model store | LOCAL | Table output reviewed by the owner |
 | 5 | Gemma 4 license: plan 5.3 says Apache 2.0, plan 5.10 says Gemma terms; record the conflict for the owner | LOCAL (owner's session edits the plan) | Conflict listed in OPEN_ITEMS by the owner's session |
 | 6 | `fetch-license` has never run against a real URL: run it once for each registry model with a license URL | LOCAL (network on the owner's PC; no model download) | Evidence recorded per model |
 | 7 | Per-language model choice (user setting): the screen lets the user pick a model per language; default for every language is the global selection; the E1 decision rule allows routing | CLOUD | Settings test: an unset language uses the global model |

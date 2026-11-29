@@ -48,8 +48,8 @@ Do only the tasks tagged CLOUD (or "CLOUD, LOCAL-VERIFY"). Leave every LOCAL tas
 
 ## Setup, once per session
 
-Run `git config core.hooksPath .githooks` and `python3 --version`. The hooks are POSIX `sh` and call `python3`. The cloud Python version differs from the owner's
-Python 3.14 on Windows: record `python3 --version` in every PR and comment any feature newer than 3.11.
+Run `git config core.hooksPath .githooks` and `python3 --version`. The hooks are POSIX `sh` and call
+`python3`. The cloud Python version differs from the owner's Python 3.14 on Windows: record `python3 --version` in every PR and comment any feature newer than 3.11.
 
 ## Tests (from the repository root, relative paths)
 

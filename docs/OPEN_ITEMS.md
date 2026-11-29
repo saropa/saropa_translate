@@ -17,7 +17,7 @@ every unverified fact in one list. A taken decision shows it in the Status colum
 | D6 | Hub auto-commit of translations | none | decided: off; the hub writes files, the owner or project commits; if switched on later, own paths only |
 | D7 | Default model | Phases 5-6, ETAs | waits on E1 |
 | D8 | Placeholder representation default (raw, tag, sentinel) | prompt adapters | waits on E1 |
-| D9 | Ollama settings: stop network exposure, context 4096, max loaded models 1, parallel from benchmark, remove Machine-scope `OLLAMA_MODELS` | safe runs | open; owner's action; **nothing changed** |
+| D9 | Ollama settings: local connections only, context 4096, max loaded models 1, parallel from benchmark, one consistent `OLLAMA_MODELS` | safe runs | open; owner's action; **nothing changed** |
 | D10 | NVIDIA Sysmem Fallback "Prefer No Sysmem Fallback" | honest VRAM fit | open; owner's action |
 | D11 | Pull for round 1 | E1b | decided: download only Index-Translate-9B (about 6 GB, estimate); the pull command is shown first; the owner starts benchmark runs from a command we give |
 | D12 | Model licenses (Hy-MT2) | none | decided: licenses are handled by the app, not by per-model owner decisions; it learns model licenses, prefers engines accordingly, shows a table and lets users choose the model and version (plan 5.11) |
@@ -37,7 +37,7 @@ every unverified fact in one list. A taken decision shows it in the Status colum
 | D26 | Dashboard hosting | Phase 3, 7 | open |
 | D27 | Dashboard run controls | Phase 7 | open |
 | D28 (new) | Preserve the damage-count script now in `D:\tmp\l10n_verify_compare_e1fb40c6.py` (only copy of the method behind plan 3.1). Proposal: copy it into the repo as a tracked read-only tool until the Phase 1 `audit` replaces it | reproducibility of 3.1 | open |
-| D29 (new) | Plan layout (section 11: `core/`, `bench/`, `daemon/`, `cli/`) vs the `scripts\` plus `scripts\.shared\` convention already in the repo. Proposal: library code under `scripts\.shared\` (for example `scripts\.shared\hub\`), entry points in `scripts\`, and section 11 updated to match | Phase 1 skeleton | done (approved; plan section 11 updated; `adapters` and `report` name collisions listed there stay open) |
+| D29 (new) | Plan layout (section 11: `core/`, `bench/`, `daemon/`, `cli/`) vs the `scripts\` plus `scripts\.shared\` convention already in the repo. Proposal: library code under `scripts\.shared\` (for example `scripts\.shared\hub\`), entry points in `scripts\`, and section 11 updated to match | Phase 1 skeleton | done (approved; plan section 11 updated; the `adapters` and `report` name collisions listed there are resolved) |
 | D30 (new) | May saropa_lints ever be a writable target of this repo, and how is approval recorded | lints migration | partly decided: apart from bug files, a project is edited only after the owner approves its migration (the hub prepares it); how approval is recorded is open ([INTEGRATION_saropa_lints.md](INTEGRATION_saropa_lints.md)) |
 | D31 (new) | Hub consumed by absolute path, installed package, or vendored | every migration | open (same doc) |
 | D32 (new) | Which copy wins if saropa_lints changes its pipeline before the switch | port drift | open (same doc) |

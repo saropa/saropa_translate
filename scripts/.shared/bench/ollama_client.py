@@ -2,8 +2,8 @@
 
 Rules from the plan and hazards file:
 * always ``127.0.0.1``, never ``localhost`` or a configurable host: the
-  server is configured to listen on 0.0.0.0 (hazard H4), and the harness
-  must not talk to another machine or follow a proxy;
+  harness must not talk to another machine or follow a proxy, however the
+  server or environment is configured (hazard H4);
 * it never starts ``ollama serve`` and never pulls: a refused connection is
   reported and the run stops;
 * nothing here runs at import time; the runner constructs a client only

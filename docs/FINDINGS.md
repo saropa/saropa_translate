@@ -69,14 +69,14 @@ estimate, unverified) and where the full evidence is. Plan sections are in
 - Everything else (retry rate, long strings, ICU, slot speedup, specialized models) is
   unmeasured. Full-locale figures in plan 9.2 are estimates.
 
-## 5. Ollama configuration on this PC
+## 5. Ollama configuration
 
 Measured from the app database and the 2026-11-19 startup log; **no setting was changed**:
-- listens on `0.0.0.0:11434` (`expose=1`);
 - `context_length=262144` (and a printed `default_num_ctx=4096`; which applies is unverified);
 - `OLLAMA_NUM_PARALLEL` 1, `OLLAMA_MAX_LOADED_MODELS` 0 (auto), `OLLAMA_KEEP_ALIVE` 5m,
   KV cache f16;
-- Machine-scope `OLLAMA_MODELS=D:\src\contacts`.
+Setup rules the product checks (WS18): the Ollama server accepts connections from this machine only,
+and `OLLAMA_MODELS` has one consistent value that is not a source project folder.
 Recommendations are decision D9 (plan 5.6, 15).
 
 ## 6. Translation memory: what a shared database is worth
@@ -130,4 +130,4 @@ Recommendations are decision D9 (plan 5.6, 15).
 - The ported `translator.py` still carries the T5 append and `mt_fallback.py` the silent empty
   loads.
 - The plan's status line and layout (plan 11) follow the `scripts/` plus `scripts/.shared/`
-  convention (decision D29). Two name collisions listed in plan 11 are open.
+  convention (decision D29). The two name collisions listed in plan 11 are resolved.
