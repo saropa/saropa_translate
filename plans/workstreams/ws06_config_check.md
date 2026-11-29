@@ -1,6 +1,6 @@
 # WS06: Per-project translation configuration check
 
-Status: not started. Wave 2. Mode: CLOUD (rules and fixture projects); LOCAL (run against real
+Status: tasks 1-5 done (cloud half of 4; LOCAL-VERIFY half open); task 6 (LOCAL) open. Wave 2. Mode: CLOUD (rules and fixture projects); LOCAL (run against real
 projects). Branch: `ws06-config-check`. Requirement R15 ("check each project's individual translation
 configuration for issues"); hub plan section 1 item 11, 8.7.
 
@@ -78,6 +78,46 @@ patterns, real behavior is LOCAL-VERIFY.
 
 (Contributor appends here: the proposed answer to the R15 thin spot.)
 
+- 2026-11-29, proposed answer to the R15 thin spot (R15: "which files, which issues, which command"
+  are not defined). **Command**: `saropa-translate doctor --config <project>` (WS07), calling
+  `hub.configcheck.run(project_root, project)`. **Issues**: the 18 rules registered in
+  `scripts/.shared/hub/configcheck/` (ids below, stable once merged). **Files**: the project's tracked
+  tree minus `files.SKIP_DIRS` (dependencies, build output, caches, `.git`), minus test folders for the
+  code-pattern rules, minus every name in `files.NEVER_OPEN` (`.env*`, keys, credential files); plus
+  `.git/config` as text for the hook rule. Rule ids: `engine.ollama_url_hardcoded`,
+  `engine.ollama_host_no_scheme`, `engine.num_ctx_missing`, `engine.ollama_serve_pull_ungated`,
+  `locales.discovered_from_disk`, `locales.lists_disagree`, `locales.pt_without_variant`,
+  `locales.zh_traditional_to_simplified`, `publish.l10n_step_ignorable`, `git.add_all_in_autocommit`,
+  `packaging.vscodeignore_test_output`, `packaging.vscodeignore_cache`, `packaging.vscodeignore_pipeline`,
+  `packaging.cache_not_ignored`, `packaging.pubignore_l10n`, `hooks.hookspath_unset`,
+  `ci.l10n_check_unwired`, `interactive.default_starts_translation`. Owner decision: accept this as the
+  R15 definition (the owner's session moves it to `docs/OPEN_ITEMS.md`).
+- Rule severities are per rule, not per project: the audit rated the same pattern differently in
+  different projects (scheme-less `OLLAMA_HOST`: low in log-capture, medium in drift; ungated
+  `ollama serve`/`pull`: medium in log-capture and drift, high in saropa.com). Chosen: medium and high.
+  Owner may change them before WS07 reports depend on them.
+- `Rule` carries one field beyond the C8 sketch: `audit_refs: dict[str, str]` (project folder name to
+  audit finding, default empty), so `ConfigFinding.audit_ref` is filled by `run()` and task 6 can trace
+  each hit to the audit. C8's call signature is unchanged.
+- The rules are line and regex based, not parsers. Measured on this repository's own tree
+  (2026-11-29): 14 hits, of which 4 are the rule modules quoting their own patterns in strings
+  (`rules_publish.py`, `rules_engine.py`), and 10 are true hits in the ported pipeline under
+  `scripts/.shared/i18n/` and `scripts/.shared/bench/` (literal `localhost:11434` 3, l10n checks with
+  no automatic caller 3, locales listed from disk 2, one list in `nllb_engine.py` that differs from the 24-locale list, bare
+  "Portuguese" in `bench/locales.py`). Task 6 measures precision on the real projects.
+- Not automated by these rules (left for task 6 to list as "not automatable" or for later rules):
+  per-locale key parity and counts, provenance labels, prompt wording, `runtime.ts`-style base-subtag
+  fallback for `zh-tw` (code logic, not a mapping literal), VSIX contents (needs the built artifact).
+
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 1, 2, 3, 5 done; task 4 cloud half done
+  (LOCAL-VERIFY: real `.git` layouts, worktrees with a `.git` file, global `core.hooksPath`, and
+  ignore-file matching against real vsce and pub behavior). 18 rules in 6 modules; 40 new tests in
+  `test_configcheck_*.py` (runner 12, engine 5, locales 5, publish 2, packaging 6, hooks 7,
+  interactive 3), each rule with one triggering and one passing synthetic fixture under
+  `scripts/.shared/hub/tests/fixtures/configcheck/`. Evidence: `PYTHONDONTWRITEBYTECODE=1 python3 -B
+  scripts/test.py tooling bench hub models` exit 0 (tooling 23, bench 37, hub 249, models 24);
+  `python3 -B scripts/check.py` passed. Task 6 (LOCAL) not started.
