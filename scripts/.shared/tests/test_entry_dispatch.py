@@ -76,18 +76,25 @@ class TranslateTableTests(unittest.TestCase):
     EXPECTED = {"verify_locales", "check_locale_garbage", "bad_translations", "semantic_check",
                 "coverage_report", "qwen_status", "nllb_status", "models", "profile_storage", "run",
                 "bench_run", "bench_blind_export", "bench_report", "keys", "pc_profile",
-                # The hub CLI subcommands (former scripts/saropa_translate.py),
-                # plus the WS22 setup check.
-                "status", "audit", "scan", "findings", "doctor", "settings", "setup"}
+                # The hub CLI subcommands (former scripts/saropa_translate.py).
+                "status", "audit", "scan", "findings", "doctor", "settings",
+                # The WS22 setup check.
+                "setup",
+                # The WS23 key scan subcommand.
+                "keyscan",
+                # WS09: the catalog gate and the manual write path.
+                "catalog_check", "set",
+                # WS08: reports from an audit file.
+                "report"}
 
     def test_commands_present_once(self):
-        """The 22 commands are subcommands, each named once.
+        """The 26 commands are subcommands, each named once.
 
         keys is the former scripts/keys.py and pc_profile the former
         scripts/pc_profile.py; status, audit, scan, findings, doctor and
-        settings are the former scripts/saropa_translate.py; setup is the
-        WS22 hub module. check and test are build steps, not translate.py
-        commands.
+        settings are the former scripts/saropa_translate.py; setup is WS22's;
+        keyscan is WS23's; catalog_check and set are WS09's; report is WS08's.
+        check and test are build steps, not translate.py commands.
         """
         names = [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS]
         self.assertEqual(len(names), len(set(names)))

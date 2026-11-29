@@ -1,0 +1,360 @@
+"""Shared machinery of the format scanners: options, source files, call matching.
+
+Every format module (``dart``, ``ts_l10n``, ``nls``, ``ts_bundle``, ``web``,
+``html_hash``) builds on these helpers and adds only its own patterns, so a
+pattern for one format lives in one module (WS23 "Scanner approach").
+
+Read-only by construction: this module opens source files for reading and
+nothing else. It never runs project code, builds or tests (WS23 rulings,
+same rule as WS06).
+"""
+from __future__ import annotations
+
+import fnmatch
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from hub.adapters import base
+from hub.keyscan import _lex
+from hub.keyscan.model import MAX_EXPRESSION, DynamicCall, KeyScanError, KeyUse
+
+# Config keys of a resource's ``key_scan`` section, in one place.
+CFG_SECTION = "key_scan"
+CFG_SOURCES = "sources"
+CFG_EXCLUDE = "exclude"
+CFG_ACCESSORS = "accessors"
+CFG_FUNCTIONS = "functions"
+CFG_ENGLISH_FUNCTIONS = "english_functions"
+CFG_DYNAMIC_KEYS = "dynamic_keys"
+CFG_ENABLED = "enabled"
+# Folders no default glob should descend into: dependencies and build output
+# hold other packages' calls, which would be reported as this project's.
+DEFAULT_EXCLUDE = ("**/node_modules/**", "**/.dart_tool/**", "**/build/**", "**/out/**", "**/dist/**")
+# Tokens that, right before a matched name, mean a declaration, not a call.
+_DECLARATION_WORDS = {"function", "def", "class", "interface", "new"}
+_WS = re.compile(r"\s+")
+
+
+@dataclass(frozen=True)
+class SourceFile:
+    """One source file: path relative to the project root and its text."""
+
+    path: str
+    text: str
+
+
+@dataclass(frozen=True)
+class ScanOptions:
+    """The resource's ``key_scan`` config, normalized (see :func:`options_from`)."""
+
+    sources: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+    accessors: tuple[str, ...] = ()
+    functions: tuple[str, ...] = ()
+    english_functions: tuple[str, ...] = ()
+    dynamic_keys: tuple[str, ...] = ()
+    enabled: bool = True
+    extra: Mapping[str, object] = field(default_factory=dict)  # format-specific keys (html_hash)
+
+
+def _names(section: Mapping, key: str) -> tuple[str, ...]:
+    """A list of non-empty strings under *key*, or a config error."""
+    raw = section.get(key, [])
+    # A bare string would iterate as characters.
+    if isinstance(raw, str) or not isinstance(raw, Iterable):
+        raise KeyScanError(f"key_scan.{key} must be a list of strings")
+    out = []
+    for item in raw:
+        # Empty names would match every token.
+        if not isinstance(item, str) or not item.strip():
+            raise KeyScanError(f"key_scan.{key} entries must be non-empty strings, got {item!r}")
+        out.append(item.strip())
+    return tuple(out)
+
+
+def options_from(cfg: Mapping) -> ScanOptions:
+    """Options from one resource config; a missing section means all defaults."""
+    section = cfg.get(CFG_SECTION) or {}
+    # The section is optional; when present it must be an object.
+    if not isinstance(section, Mapping):
+        raise KeyScanError("key_scan must be an object")
+    sources = section.get(CFG_SOURCES, [])
+    # One glob or a list, like the adapters' glob keys.
+    sources = [sources] if isinstance(sources, str) else sources
+    enabled = section.get(CFG_ENABLED, True)
+    # A truthy string such as "false" must not enable the scan by accident.
+    if not isinstance(enabled, bool):
+        raise KeyScanError("key_scan.enabled must be true or false")
+    known = {CFG_SOURCES, CFG_EXCLUDE, CFG_ACCESSORS, CFG_FUNCTIONS, CFG_ENGLISH_FUNCTIONS,
+             CFG_DYNAMIC_KEYS, CFG_ENABLED}
+    return ScanOptions(sources=_names({CFG_SOURCES: sources}, CFG_SOURCES),
+                       exclude=_names(section, CFG_EXCLUDE),
+                       accessors=_names(section, CFG_ACCESSORS),
+                       functions=_names(section, CFG_FUNCTIONS),
+                       english_functions=_names(section, CFG_ENGLISH_FUNCTIONS),
+                       dynamic_keys=_names(section, CFG_DYNAMIC_KEYS),
+                       enabled=enabled,
+                       extra={k: v for k, v in section.items() if k not in known})
+
+
+# ----- source files -------------------------------------------------------
+
+
+def _excluded(rel: str, patterns: Sequence[str]) -> bool:
+    """True when *rel* matches an exclude glob (``**/`` also matches at the root)."""
+    for pattern in patterns:
+        # fnmatch's "*" crosses "/", so "**/x/**" needs a root-level variant
+        # for "x/a.ts", which has no leading folder.
+        candidates = [pattern, pattern[3:]] if pattern.startswith("**/") else [pattern]
+        if any(fnmatch.fnmatchcase(rel, c) for c in candidates):
+            return True
+    return False
+
+
+def source_files(root: Path, globs: Sequence[str], exclude: Sequence[str]) -> list[SourceFile]:
+    """Files under *root* matching *globs* minus *exclude*, read as UTF-8, sorted by path.
+
+    An unreadable or undecodable file stops the scan (:class:`KeyScanError`):
+    skipping it would report its keys as unused.
+    """
+    found: set[str] = set()
+    for pattern in globs:
+        try:
+            rel = base.relative_path(pattern, "key_scan.sources")
+        except base.AdapterConfigError as exc:  # absolute path or "..": outside the project
+            raise KeyScanError(str(exc)) from exc
+        for path in Path(root).glob(rel):
+            # Folders can match a glob; only files hold code.
+            if path.is_file():
+                found.add(path.relative_to(root).as_posix())
+    out = []
+    for rel in sorted(found):
+        # Excluded after globbing so an explicit source glob can still be narrowed.
+        if _excluded(rel, exclude):
+            continue
+        try:
+            text = (Path(root) / rel).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise KeyScanError(f"cannot read source file {rel}: {exc}") from exc
+        out.append(SourceFile(rel, text))
+    return out
+
+
+def tokens_of(file: SourceFile, lang: str) -> list[_lex.Token]:
+    """Tokens of *file*, with a lexer failure turned into a scan error naming the file."""
+    try:
+        return _lex.tokenize(file.text, lang)
+    except _lex.LexError as exc:
+        raise KeyScanError(f"cannot parse {file.path}: {exc}") from exc
+
+
+# ----- calls --------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Call:
+    """A matched call: the name, its first argument's tokens and where it is."""
+
+    name: str
+    args: list[_lex.Token]   # first argument, comments removed
+    line: int
+    end: int                 # token index after the first argument
+
+
+def split_name(name: str) -> list[str]:
+    """``vscode.l10n.t`` -> ``["vscode", ".", "l10n", ".", "t"]`` (token texts)."""
+    parts = name.split(".")
+    out: list[str] = []
+    for i, part in enumerate(parts):
+        # Every segment must be an identifier, or the name can never match a token run.
+        if not part or not all(ch.isalnum() or ch in "_$" for ch in part):
+            raise KeyScanError(f"function or accessor name {name!r} is not a dotted identifier")
+        if i:
+            out.append(".")
+        out.append(part)
+    return out
+
+
+def match_at(tokens: Sequence[_lex.Token], i: int, texts: Sequence[str]) -> int:
+    """Index after *texts* matched from token *i* (``?.`` matches ``.``), or -1."""
+    j = i
+    for text in texts:
+        # Out of tokens before the name ended.
+        if j >= len(tokens):
+            return -1
+        tok = tokens[j]
+        same = tok.text == text and tok.kind in (_lex.IDENT, _lex.PUNCT)
+        # Optional chaining reads like a plain member access.
+        if not same and not (text == "." and tok.text == "?."):
+            return -1
+        j += 1
+    return j
+
+
+def _starts_name(tokens: Sequence[_lex.Token], i: int) -> bool:
+    """True when token *i* can start a name: not a member of something else, not a declaration."""
+    # First token of the file.
+    if i == 0:
+        return True
+    prev = tokens[i - 1]
+    # "x.t(" is not the function "t"; "function t(" declares it.
+    if prev.kind == _lex.PUNCT and prev.text in (".", "?."):
+        return False
+    return not (prev.kind == _lex.IDENT and prev.text in _DECLARATION_WORDS)
+
+
+def argument(tokens: Sequence[_lex.Token], j: int) -> tuple[list[_lex.Token], int]:
+    """Tokens of the argument starting at *j* (after "(" or ","), and the index of its "," or ")"."""
+    depth = 0
+    args: list[_lex.Token] = []
+    while j < len(tokens):
+        tok = tokens[j]
+        if tok.kind == _lex.PUNCT:
+            # End of the argument at the call's own level.
+            if depth == 0 and tok.text in ",)":
+                return args, j
+            if tok.text in "([{":
+                depth += 1
+            elif tok.text in ")]}":
+                depth -= 1
+        # Comments are not part of the expression.
+        if tok.kind != _lex.COMMENT:
+            args.append(tok)
+        j += 1
+    # File ended inside the call: report what was read.
+    return args, j
+
+
+def without_comments(tokens: Sequence[_lex.Token]) -> list[_lex.Token]:
+    """Tokens minus comments (for patterns that look at neighbors)."""
+    return [t for t in tokens if t.kind != _lex.COMMENT]
+
+
+def find_calls(tokens: Sequence[_lex.Token], names: Iterable[str]) -> list[Call]:
+    """Every call ``<name>(<first arg>...`` of one of *names*; zero-argument calls are skipped."""
+    patterns = sorted({n: split_name(n) for n in names}.items(), key=lambda kv: -len(kv[1]))
+    code = without_comments(tokens)
+    calls: list[Call] = []
+    i = 0
+    while i < len(code):
+        matched = False
+        # Longest names first, so "vscode.l10n.t" wins over "t".
+        for name, texts in patterns:
+            after = match_at(code, i, texts) if _starts_name(code, i) else -1
+            # The name must be followed by "(" to be a call.
+            if after < 0 or after >= len(code) or code[after].text != "(" or code[after].kind != _lex.PUNCT:
+                continue
+            args, end = argument(code, after + 1)
+            # "t()" looks nothing up.
+            if args:
+                calls.append(Call(name, args, code[i].line, end))
+            i = after + 1
+            matched = True
+            break
+        # No name starts here; try the next token.
+        if not matched:
+            i += 1
+    return calls
+
+
+# ----- argument classification --------------------------------------------
+
+
+def literal_chain(args: Sequence[_lex.Token], *, adjacent: bool) -> tuple[str | None, str]:
+    """``(value, prefix)`` of an argument made of string literals.
+
+    *value* is the joined text when the whole argument is constant strings
+    joined by ``+`` (or written next to each other, when *adjacent*: Dart);
+    otherwise None, and *prefix* is the literal text the key starts with.
+    """
+    parts: list[str] = []
+    expect_str = True
+    for k, tok in enumerate(args):
+        if expect_str:
+            if tok.kind == _lex.STR:
+                parts.append(tok.text)
+                expect_str = False
+                continue
+            # A substitution: only the text before it is known.
+            if tok.kind == _lex.TMPL:
+                return None, "".join(parts) + tok.text
+            return None, "".join(parts)
+        # Between literals: "+", or nothing in Dart.
+        if tok.kind == _lex.PUNCT and tok.text == "+":
+            expect_str = True
+            continue
+        if adjacent and tok.kind in (_lex.STR, _lex.TMPL):
+            expect_str = True
+            # Re-read this token as the next literal.
+            value, prefix = literal_chain(args[k:], adjacent=adjacent)
+            return (None if value is None else "".join(parts) + value), "".join(parts) + prefix
+        # Anything else after a literal: a call, member access or operator.
+        return None, "".join(parts)
+    # Ended right after "+": not a complete expression.
+    if expect_str:
+        return None, "".join(parts)
+    return "".join(parts), "".join(parts)
+
+
+def object_message(args: Sequence[_lex.Token]) -> tuple[str | None, str]:
+    """The ``message`` literal of ``{message: '...', comment: ...}`` (``vscode.l10n.t`` object form)."""
+    # Only an object literal has a message property.
+    if not args or args[0].text != "{" or args[0].kind != _lex.PUNCT:
+        return None, ""
+    depth = 0
+    for k, tok in enumerate(args):
+        if tok.kind == _lex.PUNCT and tok.text in "([{":
+            depth += 1
+        elif tok.kind == _lex.PUNCT and tok.text in ")]}":
+            depth -= 1
+        # "message:" at the object's own level.
+        elif depth == 1 and tok.text == "message" and tok.kind in (_lex.IDENT, _lex.STR) \
+                and k + 1 < len(args) and args[k + 1].text == ":":
+            value_tokens, _end = argument(args, k + 2)
+            # argument() stops at "," only; the object's "}" is in the tokens.
+            if value_tokens and value_tokens[-1].text == "}":
+                value_tokens = value_tokens[:-1]
+            return literal_chain(value_tokens, adjacent=False)
+    return None, ""
+
+
+def expression_text(file: SourceFile, args: Sequence[_lex.Token]) -> str:
+    """Source text of the argument, whitespace collapsed and cut to MAX_EXPRESSION."""
+    text = _WS.sub(" ", file.text[args[0].start:args[-1].end]).strip()
+    # Long expressions (minified code) are cut so a report line stays readable.
+    if len(text) > MAX_EXPRESSION:
+        return text[:MAX_EXPRESSION - 3] + "..."
+    return text
+
+
+def marker_lines(tokens: Sequence[_lex.Token], marker: str) -> set[int]:
+    """Lines that carry a comment containing *marker* (for example ``l10n:passthrough``)."""
+    return {t.line for t in tokens if t.kind == _lex.COMMENT and marker in t.text}
+
+
+def classify_calls(file: SourceFile, calls: Iterable[Call], *, adjacent: bool = False,
+                   allow_object: bool = False, english: bool = False,
+                   skip_lines: set[int] | None = None) -> tuple[list[KeyUse], list[DynamicCall]]:
+    """Split *calls* into literal key uses and dynamic calls.
+
+    *skip_lines*: lines whose dynamic calls are deliberate (a passthrough
+    marker) and so are not reported as undetermined.
+    """
+    uses: list[KeyUse] = []
+    dynamic: list[DynamicCall] = []
+    for call in calls:
+        value, prefix = literal_chain(call.args, adjacent=adjacent)
+        # vscode.l10n.t({message, comment}) form; only an object literal, so a
+        # plain dynamic argument keeps its literal prefix.
+        if value is None and allow_object and call.args[0].text == "{":
+            value, prefix = object_message(call.args)
+        if value is not None:
+            uses.append(KeyUse(value, file.path, call.line, english))
+        # Deliberate passthrough: the key was checked where it was built.
+        elif skip_lines and call.line in skip_lines:
+            continue
+        else:
+            dynamic.append(DynamicCall(file.path, call.line, expression_text(file, call.args), prefix))
+    return uses, dynamic

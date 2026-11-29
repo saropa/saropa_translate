@@ -1,0 +1,18 @@
+{
+  "schema": "project-config.v1",
+  "name": "demo_nls",
+  "locales": [
+    "de"
+  ],
+  "resources": [
+    {
+      "name": "manifest",
+      "adapter": "vscode_nls",
+      "source": "package.nls.json",
+      "pattern": "package.nls.{file_tag}.json",
+      "locales": [
+        "de"
+      ]
+    }
+  ]
+}

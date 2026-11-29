@@ -6,7 +6,7 @@ Two entry points plus this README; everything else lives in `.shared/` (Saropa c
 
 | Entry point | For |
 |---|---|
-| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, PC setup check, hub status, audit, scan, findings, doctor, settings and setup |
+| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, PC setup check, hub status, audit, scan, findings, doctor, settings, setup and key scan |
 | `build.py` | The project build: static checks, then unit tests |
 
 ## build.py
@@ -66,9 +66,11 @@ R3: `translate.py` with no command opens this menu; the read-only status is `tra
 | `doctor` | Config check of a project (WS06 rules); exits 1 on any finding | none (read only) |
 | `settings` | Hub settings: `show`, `set`, `history` (C15) | `set` writes hub settings files only |
 | `setup` | Setup check from the stored PC profile (WS22): `check [--json]`, `fix ITEM --preview`, `fix ITEM` | `fix` applies only after a typed `yes` on a console |
+| `report` | Report from an audit file: `--format` html, md, csv or json into `--out` (WS08) | none; writes into `--out` only |
+| `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | `remove` writes translated values through the C6 write path, approved projects only |
 
 The command list, its order and the help text come from the `COMMANDS` table in `translate.py`;
-change both together. The hub rows (`status` to `setup`; `status` to `settings` are the former `scripts/saropa_translate.py`) run `.shared/hub/cli/` through `hub.cli.main`; their global options `--settings-dir DIR` and `--ui-locale TAG` may follow the command name.
+change both together. The hub rows (`status` and every row after it; `status` to `settings` are the former `scripts/saropa_translate.py`) run `.shared/hub/cli/` through `hub.cli.main`; their global options `--settings-dir DIR` and `--ui-locale TAG` may follow the command name.
 
 ## Where the code is
 
@@ -79,7 +81,7 @@ change both together. The hub rows (`status` to `setup`; `status` to `settings` 
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`); a new module there also needs a row in `translate.py`.
 - `.shared/hub/pc_profile/`: the probes and gap rules behind `pc_profile`.
 
 Tests load `translate.py` and `build.py` with bytecode writing off, and `build.py` runs its steps with

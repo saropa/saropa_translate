@@ -1,0 +1,139 @@
+/*
+ * Dashboard shell: transport choice, navigation, hash router and theme toggle (WS08 tasks 3 and 8).
+ *
+ * Transport order at boot:
+ *   1. window.saropaTransport, when a host set one before this script (VS Code webview, WS13; tests);
+ *   2. the embedded static report data (hub.report.html_out);
+ *   3. the daemon's loopback API (live dashboard, WS11).
+ * Pages are hash routes (#/project/<name>), so a static report works from a file and needs no server.
+ */
+(function (root) {
+  "use strict";
+
+  const doc = root.document;
+  const ui = root.SaropaUi;
+  const pages = root.SaropaPages;
+  const t = root.SaropaI18n.t;
+  // Theme choices in toggle order; "system" follows prefers-color-scheme (plan 10.4).
+  const THEMES = ["system", "light", "dark"];
+  const THEME_KEY = "saropa-dashboard-theme";
+
+  /** The transport for this page (see the order above). */
+  function pickTransport() {
+    if (root.saropaTransport) {
+      return root.saropaTransport;
+    }
+    if (doc.getElementById(root.SaropaData.BUNDLE_ID)) {
+      return root.SaropaData.embeddedTransport(doc);
+    }
+    return root.SaropaData.browserTransport({ base: "", token: root.saropaSessionToken || "" });
+  }
+
+  /** Read the stored theme; storage can be missing or blocked, which means "system". */
+  function storedTheme() {
+    try {
+      const value = root.localStorage.getItem(THEME_KEY);
+      return THEMES.indexOf(value) >= 0 ? value : "system";
+    } catch (err) {
+      return "system";
+    }
+  }
+
+  /** Apply a theme: "system" removes the attribute so the media query decides. */
+  function applyTheme(theme, button) {
+    if (theme === "system") {
+      doc.documentElement.removeAttribute("data-theme");
+    } else {
+      doc.documentElement.setAttribute("data-theme", theme);
+    }
+    try {
+      root.localStorage.setItem(THEME_KEY, theme);
+    } catch (err) {
+      // No storage (private window, webview policy): the choice lasts for this page only.
+    }
+    if (button) {
+      button.textContent = t("theme." + theme);
+      button.setAttribute("aria-label", t("theme.label", { theme: t("theme." + theme) }));
+    }
+  }
+
+  /** Parse "#/name/arg1/arg2" into {name, params}; unknown names fall back to the overview. */
+  function parseRoute(hash) {
+    const parts = (hash || "").replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+    const name = parts.length && pages.routes[parts[0]] ? parts[0] : "overview";
+    return { name: name, params: parts.slice(1) };
+  }
+
+  /** Build the shell (header, navigation, theme toggle, main area) once. */
+  function shell(meta) {
+    let theme = storedTheme();
+    const toggle = ui.button("", function () {
+      theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+      applyTheme(theme, toggle);
+    });
+    toggle.classList.add("theme-toggle");
+    applyTheme(theme, toggle);
+    const nav = ui.el("nav", { class: "nav", "aria-label": t("nav.label") }, pages.nav.map(function (name) {
+      return ui.el("a", { href: "#/" + name, dataset: { route: name }, text: t("nav." + name) });
+    }));
+    const main = ui.el("main", { id: "main", tabindex: "-1" });
+    const mode = ui.badge(meta.mode === "live" ? "ok" : "muted", t("mode." + meta.mode));
+    const top = ui.el("header", { class: "top" }, [
+      ui.el("div", { class: "brand" }, [ui.el("strong", { text: t("app.title") }), " ", mode]), toggle
+    ]);
+    const app = doc.getElementById("app");
+    app.replaceChildren(top, nav, main);
+    return { main: main, nav: nav };
+  }
+
+  /** Render the page for the current hash into main, marking the active navigation link. */
+  function render(layer, meta, parts) {
+    const route = parseRoute(root.location.hash);
+    Array.prototype.forEach.call(parts.nav.querySelectorAll("a"), function (a) {
+      // Project and language pages belong to the overview in the navigation.
+      const active = a.dataset.route === route.name ||
+        (a.dataset.route === "overview" && (route.name === "project" || route.name === "language"));
+      a.classList.toggle("active", active);
+      if (active) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); }
+    });
+    parts.main.replaceChildren(ui.message("info", t("state.loading")));
+    pages.routes[route.name](layer, route.params, meta).then(function (node) {
+      parts.main.replaceChildren(node);
+      doc.title = t("app.title_page", { page: t("nav." + (route.name === "project" || route.name === "language"
+        ? "overview" : route.name)) });
+    }, function (err) {
+      // A failed load is an error state with its reason, never a blank page.
+      parts.main.replaceChildren(ui.message("error", t("state.load_failed"), String(err && err.message || err)));
+    });
+  }
+
+  /** Start the dashboard with transport (or the one pickTransport finds). */
+  function boot(transport) {
+    let layer;
+    try {
+      layer = root.SaropaData.createLayer(transport || pickTransport());
+    } catch (err) {
+      doc.getElementById("app").textContent = String(err && err.message || err);
+      return Promise.resolve(null);
+    }
+    return layer.strings(doc.documentElement.lang || "").then(function (strings) {
+      root.SaropaI18n.setStrings(strings);
+      return layer.view("meta");
+    }).then(function (meta) {
+      const parts = shell(meta);
+      root.addEventListener("hashchange", function () { render(layer, meta, parts); });
+      render(layer, meta, parts);
+      return layer;
+    });
+  }
+
+  root.SaropaApp = { boot: boot, parseRoute: parseRoute };
+  // Hosts that inject a transport later (webview bridge) set saropaManualBoot and call boot themselves.
+  if (!root.saropaManualBoot) {
+    if (doc.readyState === "loading") {
+      doc.addEventListener("DOMContentLoaded", function () { boot(); });
+    } else {
+      boot();
+    }
+  }
+})(window);

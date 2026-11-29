@@ -1,0 +1,299 @@
+"""Small tokenizer for the source languages the key scan reads: TypeScript, JavaScript, JSON and Dart.
+
+The scanners need four things from a source file: string literals (decoded,
+so ``'it\\'s'`` matches the catalog key ``it's``), whether a literal has a
+substitution (``${x}`` in TS templates, ``$x`` or ``${x}`` in Dart), the
+identifiers and punctuation around a call, and comments (for markers such as
+``// l10n:passthrough``). A regular expression over raw text gets all four
+wrong in edge cases: a call inside a comment, a quote inside a string, a
+call split over lines. So this is a real, if small, lexer.
+
+Why not ``hub.adapters.ts_registry.tokenize``: it drops comments (markers
+live there), has no Dart rules (raw strings, triple quotes, ``$name``
+interpolation, nested block comments) and raises adapter errors. The escape
+rules are the same ECMAScript ones.
+
+Limits, chosen and documented instead of guessed:
+
+* TS regular-expression literals are recognized by the usual rule (a ``/``
+  where an expression can start); a regex in an unusual position may be
+  read as division. Strings inside a misread regex can then shift; the scan
+  of that file stops with :class:`LexError` rather than reading garbage.
+* Template substitutions are skipped by brace counting, with nested strings
+  and templates handled; the literal text before the first substitution is
+  kept as the token's prefix.
+
+Python note: written for 3.11 or newer; nothing here needs a newer feature.
+"""
+from __future__ import annotations
+
+import bisect
+from dataclasses import dataclass
+
+# Token kinds, in one place.
+STR = "str"          # constant string literal; text is the decoded value
+TMPL = "tmpl"        # literal with a substitution; text is the decoded prefix before it
+IDENT = "ident"
+PUNCT = "punct"
+COMMENT = "comment"  # text is the comment body without its markers
+# Languages; JSON uses the TS rules (its strings are a subset).
+TS = "ts"
+DART = "dart"
+
+_SIMPLE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
+_IDENT_EXTRA = "_$"
+# Punctuation or keywords after which a "/" starts a regular expression in TS.
+_REGEX_AFTER_PUNCT = set("(,=:[!&|?{};+-*%<>~^")
+_REGEX_AFTER_WORDS = {"return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void",
+                      "throw", "yield", "await"}
+
+
+class LexError(ValueError):
+    """The file cannot be tokenized (unclosed string or comment, bad escape)."""
+
+
+@dataclass(frozen=True)
+class Token:
+    """One token: kind, text, 1-based line and source offsets [start, end)."""
+
+    kind: str
+    text: str
+    line: int
+    start: int
+    end: int
+
+
+class _Lexer:
+    """One pass over one file; see :func:`tokenize`."""
+
+    def __init__(self, source: str, lang: str) -> None:
+        """Keep the text and the newline offsets used for line numbers."""
+        self.src = source
+        self.lang = lang
+        self.n = len(source)
+        self._newlines = [i for i, ch in enumerate(source) if ch == "\n"]
+
+    def line(self, pos: int) -> int:
+        """1-based line of offset *pos*."""
+        return bisect.bisect_right(self._newlines, pos - 1) + 1
+
+    def fail(self, what: str, pos: int) -> LexError:
+        """Uniform error naming the line."""
+        return LexError(f"{what} at line {self.line(pos)}")
+
+    # ----- main loop ---------------------------------------------------
+
+    def run(self) -> list[Token]:
+        """All tokens of the file, in order."""
+        src, n = self.src, self.n
+        out: list[Token] = []
+        i = 0
+        while i < n:
+            ch = src[i]
+            # Whitespace only separates tokens.
+            if ch.isspace():
+                i += 1
+            elif src.startswith("//", i):
+                end = src.find("\n", i)
+                end = n if end < 0 else end
+                out.append(Token(COMMENT, src[i + 2:end].strip(), self.line(i), i, end))
+                i = end
+            elif src.startswith("/*", i):
+                end = self._block_comment_end(i)
+                out.append(Token(COMMENT, src[i + 2:end - 2].strip(), self.line(i), i, end))
+                i = end
+            # Dart raw strings: r'...', r"...", r'''...'''.
+            elif self.lang == DART and ch in "rR" and i + 1 < n and src[i + 1] in "'\"" \
+                    and not self._ident_char_before(i):
+                tok, i = self._string(i + 1, raw=True, token_start=i)
+                out.append(tok)
+            elif ch in "'\"" or (ch == "`" and self.lang == TS):
+                tok, i = self._string(i, raw=False, token_start=i)
+                out.append(tok)
+            elif ch == "/" and self.lang == TS and self._regex_allowed(out):
+                i = self._skip_regex(i)
+            elif ch.isalnum() or ch in _IDENT_EXTRA:
+                start = i
+                while i < n and (src[i].isalnum() or src[i] in _IDENT_EXTRA):
+                    i += 1
+                out.append(Token(IDENT, src[start:i], self.line(start), start, i))
+            else:
+                # "?." is one token so optional chaining reads like ".".
+                if src.startswith("?.", i):
+                    out.append(Token(PUNCT, "?.", self.line(i), i, i + 2))
+                    i += 2
+                    continue
+                out.append(Token(PUNCT, ch, self.line(i), i, i + 1))
+                i += 1
+        return out
+
+    def _ident_char_before(self, i: int) -> bool:
+        """True when *i* continues an identifier (``bar'x'`` is not a raw string prefix)."""
+        return i > 0 and (self.src[i - 1].isalnum() or self.src[i - 1] in _IDENT_EXTRA)
+
+    def _block_comment_end(self, i: int) -> int:
+        """Offset after the block comment starting at *i*; Dart block comments nest."""
+        depth, j = 0, i
+        while j < self.n:
+            # Dart allows /* /* */ */; TS ends at the first */.
+            if self.src.startswith("/*", j) and (depth == 0 or self.lang == DART):
+                depth += 1
+                j += 2
+            elif self.src.startswith("*/", j):
+                depth -= 1
+                j += 2
+                # Outermost comment closed.
+                if depth == 0:
+                    return j
+            else:
+                j += 1
+        raise self.fail("unclosed comment", i)
+
+    # ----- strings -----------------------------------------------------
+
+    def _string(self, i: int, *, raw: bool, token_start: int) -> tuple[Token, int]:
+        """Read the literal whose opening quote is at *i*."""
+        src = self.src
+        quote = src[i]
+        triple = self.lang == DART and src.startswith(quote * 3, i)
+        closer = quote * 3 if triple else quote
+        j = i + len(closer)
+        parts: list[str] = []
+        has_subst = False
+        while True:
+            # End of file inside a literal: never read half a value.
+            if j >= self.n:
+                raise self.fail("unclosed string", token_start)
+            ch = src[j]
+            if src.startswith(closer, j):
+                j += len(closer)
+                break
+            # Escapes: none in raw Dart strings.
+            if ch == "\\" and not raw:
+                text, j = self._escape(j)
+                # Text after a substitution is not part of the prefix.
+                if not has_subst:
+                    parts.append(text)
+                continue
+            # Only templates and Dart triple-quoted strings may span lines.
+            if ch == "\n" and not triple and quote != "`":
+                raise self.fail("newline in string", j)
+            # TS template substitution.
+            if quote == "`" and src.startswith("${", j):
+                has_subst = True
+                j = self._skip_braced(j + 2)
+                continue
+            # Dart interpolation: ${expr} or $identifier (not in raw strings).
+            if self.lang == DART and ch == "$" and not raw:
+                if src.startswith("${", j):
+                    has_subst = True
+                    j = self._skip_braced(j + 2)
+                    continue
+                nxt = src[j + 1:j + 2]
+                if nxt and (nxt.isalpha() or nxt == "_"):
+                    has_subst = True
+                    j += 1
+                    while j < self.n and (src[j].isalnum() or src[j] == "_"):
+                        j += 1
+                    continue
+            # Characters after a substitution are not part of the prefix.
+            if not has_subst:
+                parts.append(ch)
+            j += 1
+        kind = TMPL if has_subst else STR
+        return Token(kind, "".join(parts), self.line(token_start), token_start, j), j
+
+    def _escape(self, j: int) -> tuple[str, int]:
+        """Decode the escape whose backslash is at *j*; return (text, next offset)."""
+        src = self.src
+        # A backslash as the last character cannot escape anything.
+        if j + 1 >= self.n:
+            raise self.fail("bad escape", j)
+        ch = src[j + 1]
+        # Line continuation contributes nothing.
+        if ch == "\n":
+            return "", j + 2
+        if ch == "\r":
+            return "", j + 3 if src[j + 2:j + 3] == "\n" else j + 2
+        if ch in _SIMPLE_ESCAPES:
+            return _SIMPLE_ESCAPES[ch], j + 2
+        try:
+            # \xHH
+            if ch == "x":
+                return chr(int(src[j + 2:j + 4], 16)), j + 4
+            if ch == "u":
+                # \u{X...} code point form (TS and Dart).
+                if src[j + 2:j + 3] == "{":
+                    close = src.index("}", j + 3)
+                    return chr(int(src[j + 3:close], 16)), close + 1
+                return chr(int(src[j + 2:j + 6], 16)), j + 6
+        except ValueError as exc:  # malformed hex digits or no closing brace
+            raise self.fail("bad escape", j) from exc
+        # Any other escaped character stands for itself (\' \" \\ \` \$).
+        return ch, j + 2
+
+    def _skip_braced(self, j: int) -> int:
+        """Offset after the ``}`` closing a substitution whose body starts at *j*."""
+        depth = 1
+        while j < self.n:
+            ch = self.src[j]
+            # Strings inside the substitution may contain braces.
+            if ch in "'\"" or (ch == "`" and self.lang == TS):
+                _tok, j = self._string(j, raw=False, token_start=j)
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                # The substitution's own closing brace.
+                if depth == 0:
+                    return j + 1
+            j += 1
+        raise self.fail("unclosed substitution", j)
+
+    # ----- TS regular expressions --------------------------------------
+
+    def _regex_allowed(self, out: list[Token]) -> bool:
+        """True when a "/" here starts a regular expression (no value before it)."""
+        prev = next((t for t in reversed(out) if t.kind != COMMENT), None)
+        # Start of file: an expression may start.
+        if prev is None:
+            return True
+        if prev.kind == PUNCT:
+            return prev.text in _REGEX_AFTER_PUNCT
+        return prev.kind == IDENT and prev.text in _REGEX_AFTER_WORDS
+
+    def _skip_regex(self, i: int) -> int:
+        """Offset after the regular expression literal starting at *i*, flags included."""
+        src = self.src
+        j = i + 1
+        in_class = False
+        while j < self.n:
+            ch = src[j]
+            # A regex cannot span lines; this was not a regex after all.
+            if ch == "\n":
+                raise self.fail("unclosed regular expression", i)
+            if ch == "\\":
+                j += 2
+                continue
+            # "/" inside [...] does not end the literal.
+            if ch == "[":
+                in_class = True
+            elif ch == "]":
+                in_class = False
+            elif ch == "/" and not in_class:
+                j += 1
+                # Flags.
+                while j < self.n and src[j].isalpha():
+                    j += 1
+                return j
+            j += 1
+        raise self.fail("unclosed regular expression", i)
+
+
+def tokenize(source: str, lang: str) -> list[Token]:
+    """Tokens of *source* in language *lang* (:data:`TS` or :data:`DART`); raises LexError."""
+    # Unknown languages would silently use the wrong string rules.
+    if lang not in (TS, DART):
+        raise ValueError(f"unknown source language {lang!r}")
+    return _Lexer(source, lang).run()

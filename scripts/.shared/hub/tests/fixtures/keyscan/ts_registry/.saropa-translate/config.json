@@ -1,0 +1,25 @@
+{
+  "schema": "project-config.v1",
+  "name": "demo_registry",
+  "locales": [
+    "de"
+  ],
+  "resources": [
+    {
+      "name": "registry",
+      "adapter": "ts_registry",
+      "registries": [
+        "extension/src/l10n/strings-*.ts"
+      ],
+      "pattern": "l10n/bundle.l10n.{file_tag}.json",
+      "locales": [
+        "de"
+      ],
+      "key_scan": {
+        "sources": [
+          "extension/src/**/*.ts"
+        ]
+      }
+    }
+  ]
+}

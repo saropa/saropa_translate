@@ -118,8 +118,10 @@ COMMANDS: tuple[Command, ...] = (
     # The hub CLI (WS07), formerly the separate scripts/saropa_translate.py
     # entry point. One row per hub.cli subcommand module; the dispatch test
     # fails when a workstream adds a module to hub/cli/ without a row here.
-    # All are read only except settings set, which writes hub settings files,
-    # and setup fix, which changes the PC only after a typed "yes" on a console.
+    # All are read only except settings set (hub settings files), set (one
+    # catalog value through commit_value), keyscan remove (translated
+    # values through commit_value after a typed yes, WS23) and setup fix
+    # (changes the PC only after a typed "yes" on a console, WS22).
     Command("status", "hub", "status",
             "Hub status: registered projects and the last audit; changes nothing", "none (read only)"),
     Command("audit", "hub", "audit",
@@ -137,6 +139,18 @@ COMMANDS: tuple[Command, ...] = (
     Command("setup", "hub", "setup",
             "Setup check from the stored PC profile; fix ITEM --preview shows a change",
             "fix applies only after a typed yes on a console"),
+    Command("keyscan", "hub", "keyscan",
+            "Two-way key scan of a project; remove unused keys after a preview", "remove writes through C6 after a typed yes"),
+    # WS08: reports from an audit file; writes report files into --out only.
+    Command("report", "hub", "report",
+            "Report from an audit file: html, md, csv or json", "none; writes into --out only"),
+    # WS09: the gate and the manual write, both through hub.write.
+    # Named catalog_check because "check" is the build.py step (repo checks).
+    Command("catalog_check", "hub", "catalog_check",
+            "Catalog gate: hard findings not in the baseline; --staged for pre-commit", "none; no model, no daemon"),
+    Command("set", "hub", "set",
+            "Write one value by hand through commit_value; damaged values are refused",
+            "writes one catalog value, with a backup"),
 )
 BY_NAME = {cmd.name: cmd for cmd in COMMANDS}
 
