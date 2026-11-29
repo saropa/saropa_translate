@@ -246,6 +246,35 @@ class CheckTests(unittest.TestCase):
         items = check_all(load("profile_ok"), settings, ctx())
         self.assertEqual(find_item(items, "keys.present:eng_a").state, UNKNOWN)
 
+    def test_keys_with_the_ws20_store(self):
+        """The real C13 key store (fake protector, temp file): presence only, never a value."""
+        from hub.keystore import FakeProtector, KeyStore, key_status
+
+        store = KeyStore(self.root / "keys.dpapi", FakeProtector())
+        store.set("eng_a", "fake-key-value-0001")
+        settings = dict(self.settings, engines_needing_keys=["eng_a", "eng_b"])
+        items = check_all(load("profile_ok"), settings,
+                          ctx(key_status=lambda e: key_status(e, store=store)))
+        self.assertEqual(find_item(items, "keys.present:eng_a").state, OK)
+        self.assertEqual(find_item(items, "keys.present:eng_b").state, INSTRUCTIONS)
+        # No item, line or parameter carries the stored value.
+        text = json.dumps([i.as_dict() for i in items])
+        self.assertNotIn("fake-key-value-0001", text)
+
+    def test_keys_unreadable_store(self):
+        """A key store that raises (damaged file, no protector) leaves the item unknown."""
+        from hub.keystore import KeyStoreError
+
+        def broken(engine):
+            """Fail like a damaged key file."""
+            raise KeyStoreError("damaged")
+
+        settings = dict(self.settings, engines_needing_keys=["eng_a"])
+        item = find_item(check_all(load("profile_ok"), settings, ctx(key_status=broken)),
+                         "keys.present:eng_a")
+        self.assertEqual(item.state, UNKNOWN)
+        self.assertEqual(item.detail, "setup.keys.unreadable")
+
     def test_storage_recommendation(self):
         """C10: engines folder differs (instructions), cache differs (fixable with a writer)."""
         other = self.root / "fast"

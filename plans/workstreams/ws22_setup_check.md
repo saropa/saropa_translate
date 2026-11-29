@@ -85,7 +85,8 @@ so.
    `paths.<settings|logs|backups|cache>`, `model.tag`, `engines_needing_keys`, `storage_recommendation`
    (WS18 `recommend()` output). WS07 to confirm or rename; the setting fix calls an injected
    `settings_writer(key, value)` until the C15 change request exists.
-3. C13 is not merged (WS20): key checks take an injected `key_status`; without it they are `unknown`.
+3. C13 (WS20) merged: `setup` binds `hub.keystore.key_status` (presence only, never `get_key`); a
+   store that raises (damaged file, no protector off Windows) leaves the key item `unknown`.
 4. No Ollama download client exists in the hub (WS10). Downloads use an injected `PullClient.pull(tag)`;
    until one is bound, `setup` from the CLI shows `ollama pull <tag>` as instructions. The client must
    use the hub's own HTTP client, not a shell command.
@@ -120,3 +121,6 @@ so.
   Unverified (LOCAL-VERIFY): `WindowsEnvWriter` (HKCU registry write and WM_SETTINGCHANGE broadcast),
   every command text run on Windows, and task 6 (owner clicks each fix on the real PC). Task 5 waits on
   WS08 task 11 and WS13.
+- 2026-11-29: follow-up: the `setup` CLI binds the WS20 key store (`hub.keystore.key_status`); a store
+  error gives `setup.keys.unreadable` (unknown). Tests: test_setup_checks 26 (+2, one with the real
+  `KeyStore` and `FakeProtector` on a temp file), test_setup_cli 10. Suites: tooling 23, bench 37, hub 528, models 24, 612 ran, all passed; check.py passed; Python 3.13.18.

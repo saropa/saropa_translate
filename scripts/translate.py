@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""translate: entry point for the hub's translation tools (validators, engines, models, benchmark).
+"""translate: entry point for the hub's translation tools (validators, engines, models, benchmark, keys, hub CLI).
 
 Run (from the repo root):
     py -3 scripts/translate.py                     numbered menu (interactive console only)
@@ -58,7 +58,9 @@ class Command:
 
     ``kind`` picks the runner: ``file`` runs ``scripts/.shared/commands/<target>``
     as ``__main__``; ``i18n`` runs ``scripts/.shared/i18n/<target>.py`` through
-    ``launch.run_i18n``; ``models`` and ``storage`` call that library's ``main``.
+    ``launch.run_i18n``; ``models`` and ``storage`` call that library's ``main``;
+    ``hub`` runs the ``hub.cli`` subcommand named ``target`` through
+    ``hub.cli.main``.
     """
 
     name: str
@@ -107,8 +109,29 @@ COMMANDS: tuple[Command, ...] = (
     Command("keys", "file", "cmd_keys.py",
             "Engine API keys: list, set ENGINE (hidden prompt), delete ENGINE",
             "none; never prints a key"),
+    # The hub CLI (WS07), formerly the separate scripts/saropa_translate.py
+    # entry point. One row per hub.cli subcommand module; the dispatch test
+    # fails when a workstream adds a module to hub/cli/ without a row here.
+    # All are read only except settings set, which writes hub settings files.
+    Command("status", "hub", "status",
+            "Hub status: registered projects and the last audit; changes nothing", "none (read only)"),
+    Command("audit", "hub", "audit",
+            "Read-only audit of a project; writes the C5 audit JSON", "none; no model, no daemon"),
+    Command("scan", "hub", "scan",
+            "On-demand scan of a project's values", "none; no model, no daemon"),
+    Command("findings", "hub", "findings",
+            "List findings from the last audit (md, csv or json)", "none (read only)"),
+    Command("doctor", "hub", "doctor",
+            "Config check of a project (WS06 rules); exits 1 on any finding", "none (read only)"),
+    Command("settings", "hub", "settings",
+            "Hub settings: show, set, history (C15)", "set writes hub settings files only"),
 )
 BY_NAME = {cmd.name: cmd for cmd in COMMANDS}
+
+# Options of the hub CLI's own parser, which it accepts only before the
+# subcommand name. translate.py takes the command name first, so these are
+# moved in front of it (see hub_argv) to keep them usable.
+HUB_GLOBAL_OPTIONS = ("--settings-dir", "--ui-locale")
 
 # Exit code for a usage error (unknown command, no command without a console),
 # the same code argparse uses for bad flags.
@@ -129,6 +152,34 @@ def usage() -> str:
     ]
     lines += [f"  {cmd.name.ljust(width)}  {cmd.summary} [gate: {cmd.gate}]" for cmd in COMMANDS]
     return "\n".join(lines)
+
+
+def hub_argv(name: str, args: list[str]) -> list[str]:
+    """The hub CLI command line for ``translate.py <name> args``.
+
+    The hub parser takes ``--settings-dir`` and ``--ui-locale`` only before
+    the subcommand, but on translate.py they can only come after the command
+    name. Both spellings (``--opt VALUE`` and ``--opt=VALUE``) are moved in
+    front of ``name``; every other argument keeps its order.
+    """
+    front: list[str] = []
+    rest: list[str] = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        # "--opt VALUE": move the pair; a trailing "--opt" without a value is
+        # left in place so argparse reports it as it would have before.
+        if arg in HUB_GLOBAL_OPTIONS and i + 1 < len(args):
+            front += [arg, args[i + 1]]
+            i += 2
+            continue
+        # "--opt=VALUE" is one argument.
+        if arg.split("=", 1)[0] in HUB_GLOBAL_OPTIONS and "=" in arg:
+            front.append(arg)
+        else:
+            rest.append(arg)
+        i += 1
+    return [*front, name, *rest]
 
 
 def run_command(cmd: Command, args: list[str]) -> int:
@@ -166,6 +217,13 @@ def run_command(cmd: Command, args: list[str]) -> int:
         from hub import storage  # noqa: PLC0415
 
         return storage.main(args)
+    # Hub CLI subcommands: hub.cli.main parses, sets the UI language and runs
+    # the module, as the former scripts/saropa_translate.py did. Its argparse
+    # SystemExit (usage error 2, --help 0) propagates unchanged.
+    if cmd.kind == "hub":
+        from hub import cli as hub_cli  # noqa: PLC0415
+
+        return hub_cli.main(hub_argv(cmd.target, args))
     # Only reachable when a table row names a kind with no runner: a bug here.
     raise ValueError(f"command {cmd.name!r} has unknown kind {cmd.kind!r}")
 

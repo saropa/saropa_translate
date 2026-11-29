@@ -63,12 +63,16 @@ class TranslateTableTests(unittest.TestCase):
 
     EXPECTED = {"verify_locales", "check_locale_garbage", "bad_translations", "semantic_check",
                 "coverage_report", "qwen_status", "nllb_status", "models", "profile_storage", "run",
-                "bench_run", "bench_blind_export", "bench_report", "keys"}
+                "bench_run", "bench_blind_export", "bench_report", "keys",
+                # The hub CLI subcommands (former scripts/saropa_translate.py).
+                "status", "audit", "scan", "findings", "doctor", "settings"}
 
     def test_commands_present_once(self):
-        """The 14 translation commands (keys is the former scripts/keys.py) are subcommands, each named once.
+        """The 20 commands are subcommands, each named once.
 
-        check and test are build steps, not translate.py commands.
+        keys is the former scripts/keys.py; status, audit, scan, findings,
+        doctor and settings are the former scripts/saropa_translate.py. check
+        and test are build steps, not translate.py commands.
         """
         names = [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS]
         self.assertEqual(len(names), len(set(names)))
@@ -88,6 +92,10 @@ class TranslateTableTests(unittest.TestCase):
                     self.assertTrue((_SHARED / "i18n" / f"{cmd.target}.py").is_file())
                 elif cmd.kind == "models":
                     self.assertTrue((TRANSLATE_MODULE.MODELS_DIR / f"{cmd.target}.py").is_file())
+                # Hub rows name a module of the hub CLI package; the hub test
+                # test_cli_dispatch checks that each one is a real subcommand.
+                elif cmd.kind == "hub":
+                    self.assertTrue((_SHARED / "hub" / "cli" / f"{cmd.target}.py").is_file())
                 else:
                     self.assertEqual(cmd.kind, "storage")
                     self.assertTrue((_SHARED / "hub" / "storage.py").is_file())
@@ -145,6 +153,13 @@ class TranslateDispatchTests(unittest.TestCase):
         refused = _run(TRANSLATE, "keys", "set", "deepl", "--value=notakey123")
         self.assertEqual(refused.returncode, 2)
         self.assertNotIn("notakey123", refused.stdout + refused.stderr)
+
+    def test_hub_command_help_names_the_entry_point(self):
+        """A hub command's --help reaches the hub parser, which names translate.py (not saropa-translate)."""
+        result = _run(TRANSLATE, "audit", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("usage: translate.py", result.stdout)
+        self.assertIn("audit", result.stdout)
 
     def test_run_stays_disabled(self):
         """run (the old translate.py) refuses: the dispatcher adds no go-ahead and opens no gate."""

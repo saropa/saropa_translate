@@ -6,7 +6,7 @@ Two entry points plus this README; everything else lives in `.shared/` (Saropa c
 
 | Entry point | For |
 |---|---|
-| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys |
+| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, hub status, audit, scan, findings, doctor and settings |
 | `build.py` | The project build: static checks, then unit tests |
 
 ## build.py
@@ -57,9 +57,15 @@ printed and the exit code is 2. The menu sets no environment variable and opens 
 | `bench_blind_export` | Blind judge and native-review CSVs from a run folder | none (offline) |
 | `bench_report` | Report against the E1 pass criteria | none (offline) |
 | `keys` | Engine API keys: `list`, `set ENGINE` (hidden prompt, typed twice), `delete ENGINE`, `--file PATH`; a key on the command line is refused unechoed (the former `scripts/keys.py`) | none; never prints a key |
+| `status` | Hub status: registered projects and the last audit (owner ruling R3) | none (read only) |
+| `audit` | Read-only audit of a project; writes the C5 audit JSON | none; no model, no daemon |
+| `scan` | On-demand scan of a project's values | none; no model, no daemon |
+| `findings` | List findings from the last audit (`--format` md, csv or json) | none (read only) |
+| `doctor` | Config check of a project (WS06 rules); exits 1 on any finding | none (read only) |
+| `settings` | Hub settings: `show`, `set`, `history` (C15) | `set` writes hub settings files only |
 
 The command list, its order and the help text come from the `COMMANDS` table in `translate.py`;
-change both together.
+change both together. The hub rows (`status` to `settings`, the former `scripts/saropa_translate.py`) run `.shared/hub/cli/` through `hub.cli.main`; their global options `--settings-dir DIR` and `--ui-locale TAG` may follow the command name.
 
 ## Where the code is
 
@@ -70,6 +76,7 @@ change both together.
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`); a new module there also needs a row in `translate.py`.
 - `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 
 ## Environment

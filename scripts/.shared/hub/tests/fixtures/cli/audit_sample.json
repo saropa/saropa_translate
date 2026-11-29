@@ -1,0 +1,110 @@
+{
+  "schema": "audit.v1",
+  "generated_at": "2026-12-01T10:00:00Z",
+  "hub_version": "0.0.0-dev",
+  "validator_version": "1",
+  "projects": [
+    {
+      "name": "seeded_app",
+      "locales": [
+        {
+          "locale": "de",
+          "total": 6,
+          "present": 5,
+          "missing": 1,
+          "identical_allowed": 1,
+          "findings_by_check": {
+            "parity.count": 1
+          }
+        },
+        {
+          "locale": "fr",
+          "total": 6,
+          "present": 6,
+          "missing": 0,
+          "identical_allowed": 1,
+          "findings_by_check": {
+            "residue.qmark": 1
+          }
+        },
+        {
+          "locale": "ja",
+          "total": 6,
+          "present": 0,
+          "missing": 6,
+          "identical_allowed": 0,
+          "findings_by_check": {}
+        }
+      ],
+      "findings": [
+        {
+          "resource": "lib/l10n/app_de.arb",
+          "key": "greeting",
+          "locale": "de",
+          "check_id": "parity.count",
+          "severity": "hard",
+          "english": "Hello {name}",
+          "value": "Hallo",
+          "detail": "'{name}' (brace): English 1, value 0"
+        },
+        {
+          "resource": "lib/l10n/app_fr.arb",
+          "key": "title",
+          "locale": "fr",
+          "check_id": "residue.qmark",
+          "severity": "hard",
+          "english": "Settings",
+          "value": "Paramètres ⁇",
+          "detail": "'⁇': English 0, value 1"
+        }
+      ],
+      "config_findings": [
+        {
+          "rule_id": "audit.locale_file_missing",
+          "severity": "high",
+          "evidence": "lib/l10n/app_ja.arb",
+          "detail": "resource app: configured locale ja has no file"
+        }
+      ]
+    },
+    {
+      "name": "web_site",
+      "locales": [
+        {
+          "locale": "de",
+          "total": 3,
+          "present": 3,
+          "missing": 0,
+          "identical_allowed": 0,
+          "findings_by_check": {
+            "length.ratio": 1,
+            "parity.count": 1
+          }
+        }
+      ],
+      "findings": [
+        {
+          "resource": "i18n/web.de.json",
+          "key": "menu.help",
+          "locale": "de",
+          "check_id": "length.ratio",
+          "severity": "soft",
+          "english": "Help",
+          "value": "Hilfe | Unterstützung und\nKontakt",
+          "detail": "value is 8.5 times the English length"
+        },
+        {
+          "resource": "i18n/web.de.json",
+          "key": "menu.about",
+          "locale": "de",
+          "check_id": "parity.count",
+          "severity": "hard",
+          "english": "About <b>us</b>",
+          "value": "Über uns",
+          "detail": "'<b>' (markup): English 1, value 0"
+        }
+      ],
+      "config_findings": []
+    }
+  ]
+}

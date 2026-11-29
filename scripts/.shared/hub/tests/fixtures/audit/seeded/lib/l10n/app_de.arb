@@ -1,0 +1,8 @@
+{
+  "@@locale": "de",
+  "greeting": "Hallo",
+  "items": "{count, plural, one{# Element} other{# Elemente}}",
+  "title": "Einstellungen",
+  "brand": "Saropa",
+  "legal_notice": "Lesen Sie die Nutzungsbedingungen"
+}

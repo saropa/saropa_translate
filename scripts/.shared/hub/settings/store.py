@@ -1,0 +1,404 @@
+"""Contract C15: the ``settings.v1`` read view and change requests (WS07 task 9, owner ruling R28).
+
+``view(root)`` joins the shared settings, every registered project's
+settings, the model choice (``hub.models``) and key status (C13) into one
+JSON-ready object. ``apply_change(request, root)`` validates one change
+request and, when allowed, writes it atomically to the hub settings files
+and appends a history record (who, when, old, new, reason).
+
+Where project settings come from: the project's own
+``.saropa-translate/config.yaml`` (read only), overlaid with the hub-side
+file ``settings/projects/<name>.json``. Writes go to that hub-side file
+only, and only for a project whose migration the owner approved
+(``migration_approved`` in the registry, ruling D30). For any other project
+the change is refused and returned as a change set that the owner's session
+files as a bug (ruling D35); nothing is written. This library never writes
+into another project's folder.
+"""
+from __future__ import annotations
+
+import copy
+import datetime as _dt
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+from hub import project_config
+from hub.project_config._io import (
+    JsonFileError,
+    append_jsonl,
+    read_jsonl,
+    read_object,
+    write_json_atomic,
+)
+
+from . import fields, keys_bridge, models_bridge, paths, registry
+
+SCHEMA = "settings.v1"
+SHARED_FILE_SCHEMA = "settings-shared.v1"
+PROJECT_FILE_SCHEMA = "settings-project.v1"
+SHARED_SCOPE = "shared"
+PROJECT_SCOPE_PREFIX = "project:"
+CHANGE_SET_KIND = "settings.change_set"
+NOT_APPROVED = "migration not approved"
+# Result statuses of apply_change, in one place.
+APPLIED = "applied"
+UNCHANGED = "unchanged"
+INVALID = "invalid"
+REFUSED = "refused"
+CHANGE_SET = "change_set"
+# Path heads per scope (they mirror the view: shared.*, projects[].settings.*).
+_SHARED_HEAD = "shared"
+_PROJECT_HEAD = "settings"
+_TOP_FIELDS = tuple(fields.TOP)
+_KEYS_HEAD = "keys"
+
+
+class SettingsError(RuntimeError):
+    """A hub settings file is damaged; the view refuses to show defaults over it."""
+
+
+@dataclass
+class ChangeResult:
+    """Outcome of one change request (JSON-ready through ``as_dict``).
+
+    ``status`` is ``applied``, ``unchanged`` (value already set; nothing
+    written), ``invalid`` (problems listed), ``refused`` (never allowed here,
+    such as keys) or ``change_set`` (project not editable; ``change_set``
+    holds what the owner's session files as a bug).
+    """
+
+    status: str
+    scope: str
+    path: str
+    problems: list[str] = field(default_factory=list)
+    old: object = None
+    new: object = None
+    change_set: dict | None = None
+
+    def as_dict(self) -> dict:
+        """JSON-ready form for the CLI, the dashboard and the extension bridge."""
+        return {"status": self.status, "scope": self.scope, "path": self.path, "problems": list(self.problems),
+                "old": self.old, "new": self.new, "change_set": self.change_set}
+
+
+# ----- reading ----------------------------------------------------------
+
+
+def _shared_doc(root) -> dict:
+    """The shared settings file, or an empty one; a damaged file raises SettingsError."""
+    path = paths.shared_file(root)
+    try:
+        data = read_object(path, label=f"{paths.SETTINGS_FOLDER}/{paths.SHARED_FILE}")
+    except JsonFileError as exc:
+        raise SettingsError(str(exc)) from exc
+    # First run: nothing stored yet, so every section shows its default.
+    if data is None:
+        return {"schema": SHARED_FILE_SCHEMA, "shared": {}}
+    if data.get("schema") != SHARED_FILE_SCHEMA or not isinstance(data.get("shared", {}), dict):
+        raise SettingsError(f"{paths.SHARED_FILE}: schema must be {SHARED_FILE_SCHEMA!r} with a shared object")
+    data.setdefault("shared", {})
+    return data
+
+
+def _project_doc(root, name: str) -> dict:
+    """The hub-side override file of one project, or an empty one."""
+    label = f"{paths.SETTINGS_FOLDER}/{paths.PROJECTS_FOLDER}/{name}.json"
+    try:
+        data = read_object(paths.project_file(root, name), label=label)
+    except JsonFileError as exc:
+        raise SettingsError(str(exc)) from exc
+    # No overrides stored for this project yet.
+    if data is None:
+        return {"schema": PROJECT_FILE_SCHEMA, "project": name, "settings": {}}
+    if data.get("schema") != PROJECT_FILE_SCHEMA or not isinstance(data.get("settings", {}), dict):
+        raise SettingsError(f"{label}: schema must be {PROJECT_FILE_SCHEMA!r} with a settings object")
+    data.setdefault("settings", {})
+    return data
+
+
+def _shared_view(root) -> tuple[dict, object]:
+    """``(shared block, ui_locale)`` with defaults for every section not stored."""
+    doc = _shared_doc(root)
+    stored = doc["shared"]
+    shared = {name: copy.deepcopy(stored[name]) if name in stored else fields.default(fields.SHARED, name)
+              for name in fields.SHARED}
+    # The model choice lives in hub.models (WS17), never in shared.json.
+    shared["model_selection"] = models_bridge.read(root)
+    return shared, doc.get("ui_locale", fields.default(fields.TOP, "ui_locale"))
+
+
+def _parity_as_data(item: project_config.ParityException) -> dict:
+    """A parsed parity exception back in its config form (dates as text, empty scopes left out)."""
+    out: dict = {"key": item.key, "approved_on": item.approved_on.isoformat()}
+    # Optional fields appear only when set, as the owner wrote them.
+    if item.resource is not None:
+        out["resource"] = item.resource
+    if item.locales:
+        out["locales"] = list(item.locales)
+    if item.reason:
+        out["reason"] = item.reason
+    return out
+
+
+def _from_config(entry: registry.RegisteredProject) -> tuple[dict, list[dict], set[str]]:
+    """``(settings, config_findings, resource names)`` read from the project's own config."""
+    settings = {name: fields.default(fields.PROJECT, name) for name in fields.PROJECT}
+    # A registered root that is gone is reported, not treated as an empty project.
+    if not entry.path.is_dir():
+        return settings, [{"rule_id": "project.root_missing", "severity": "high",
+                           "detail": "the registered project folder does not exist"}], set()
+    try:
+        cfg = project_config.load(entry.path, entry.name)
+    except project_config.ConfigError as exc:
+        return settings, [{"rule_id": "config.invalid", "severity": "high", "detail": p}
+                          for p in exc.problems], set()
+    settings["locales"] = list(cfg.locales)
+    settings["do_not_translate"] = list(cfg.dnt_terms)
+    settings["parity_exceptions"] = [_parity_as_data(p) for p in cfg.parity_exceptions]
+    return settings, [], {r.name for r in cfg.resources}
+
+
+def _project_view(root, entry: registry.RegisteredProject) -> dict:
+    """One ``projects[]`` item of the view."""
+    settings, findings, _ = _from_config(entry)
+    overrides = _project_doc(root, entry.name)["settings"]
+    for name, value in overrides.items():
+        # Only known sections are shown; a stray key in the file is ignored, not echoed.
+        if name in fields.PROJECT:
+            settings[name] = copy.deepcopy(value)
+    return {"name": entry.name, "editable": entry.migration_approved,
+            "editable_reason": None if entry.migration_approved else NOT_APPROVED,
+            "settings": settings, "config_findings": findings}
+
+
+def view(root=None, *, key_store=None) -> dict:
+    """The ``settings.v1`` view (contract C15) for the hub root *root*.
+
+    Raises SettingsError for a damaged hub settings file or registry; a
+    damaged project config is reported in that project's ``config_findings``.
+    *key_store* replaces the WS20 store under the root (tests only).
+    """
+    base = paths.hub_root(root)
+    shared, ui_locale = _shared_view(base)
+    try:
+        entries = registry.load(base)
+    except registry.RegistryError as exc:
+        raise SettingsError(str(exc)) from exc
+    keys, key_source = keys_bridge.read(base, models_bridge.keyed_engines(), key_store)
+    return {"schema": SCHEMA, "ui_locale": ui_locale, "shared": shared,
+            "projects": [_project_view(base, e) for e in entries], "keys": keys,
+            "source": {"shared": "hub settings folder", "projects": "per project", "keys": key_source}}
+
+
+def history(root=None) -> list[dict]:
+    """Every history record, oldest first."""
+    base = paths.hub_root(root)
+    try:
+        return read_jsonl(paths.history_file(base), label=f"{paths.SETTINGS_FOLDER}/{paths.HISTORY_FILE}")
+    except JsonFileError as exc:
+        raise SettingsError(str(exc)) from exc
+
+
+# ----- changing ---------------------------------------------------------
+
+
+_MISSING = object()
+
+
+def _get(container: Mapping, parts: list[str]) -> object:
+    """Value at *parts* under *container*, or ``None`` when absent."""
+    node: object = container
+    for part in parts:
+        # A missing step means the value is not set.
+        if not isinstance(node, Mapping) or part not in node:
+            return None
+        node = node[part]
+    return copy.deepcopy(node)
+
+
+def _set(container: dict, parts: list[str], value: object) -> str | None:
+    """Set (or, for None, remove) the value at *parts*; returns a problem or None."""
+    node = container
+    for part in parts[:-1]:
+        child = node.get(part, _MISSING)
+        # Intermediate objects are created, so a nested field can be set first.
+        if child is _MISSING or child is None:
+            child = node[part] = {}
+        if not isinstance(child, dict):
+            return f"{part}: is not an object; set the whole value instead"
+        node = child
+    # None removes a nested field (back to unset); a top-level None is handled by the caller.
+    if value is None:
+        node.pop(parts[-1], None)
+    else:
+        node[parts[-1]] = copy.deepcopy(value)
+    return None
+
+
+def _parse_request(request: Mapping) -> tuple[str, list[str], object, str, list[str]]:
+    """``(scope, path parts, value, reason, problems)`` from a raw request."""
+    problems: list[str] = []
+    scope = request.get("scope")
+    path = request.get("path")
+    reason = request.get("reason", "")
+    if not isinstance(scope, str) or not (scope == SHARED_SCOPE or scope.startswith(PROJECT_SCOPE_PREFIX)):
+        problems.append("scope: must be 'shared' or 'project:<name>'")
+    if not isinstance(path, str) or not path or any(not p for p in path.split(".")):
+        problems.append("path: must be a dotted path such as 'shared.languages'")
+    if "value" not in request:
+        problems.append("value: required (null resets the field)")
+    if not isinstance(reason, str):
+        problems.append("reason: must be text")
+        reason = ""
+    for key in request:
+        # Unknown fields would be dropped silently; refuse them instead.
+        if key not in ("scope", "path", "value", "reason"):
+            problems.append(f"{key}: unknown field")
+    parts = path.split(".") if isinstance(path, str) else []
+    return (scope if isinstance(scope, str) else ""), parts, request.get("value"), reason, problems
+
+
+def _now(now: _dt.datetime | None) -> _dt.datetime:
+    """The current UTC time, or the injected one (tests)."""
+    return now if now is not None else _dt.datetime.now(_dt.timezone.utc)
+
+
+def _stamp(moment: _dt.datetime) -> str:
+    """ISO 8601 UTC with a ``Z`` suffix, seconds precision."""
+    return moment.astimezone(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _record(base, actor: str, moment: _dt.datetime, scope: str, path: str, old: object, new: object,
+            reason: str) -> None:
+    """Append one history record (C15: who, when, old, new, reason)."""
+    append_jsonl(paths.history_file(base), {"when": _stamp(moment), "who": actor, "scope": scope, "path": path,
+                                            "old": old, "new": new, "reason": reason})
+
+
+def apply_change(request: Mapping, root=None, *, actor: str = "cli",
+                 now: _dt.datetime | None = None) -> ChangeResult:
+    """Validate and apply one C15 change request; see :class:`ChangeResult` for outcomes.
+
+    Nothing is written unless the result is ``applied``. *actor* is the
+    "who" of the history record (``cli``, ``extension``, ``dashboard``); it
+    is a role name, never a user name (contributor rule 3.4).
+    """
+    base = paths.hub_root(root)
+    scope, parts, value, reason, problems = _parse_request(request)
+    path = ".".join(parts)
+    if problems:
+        return ChangeResult(INVALID, scope, path, problems)
+    # Keys never pass through settings (C13, owner ruling R26).
+    if parts[0] == _KEYS_HEAD or (len(parts) > 1 and parts[1] == _KEYS_HEAD):
+        return ChangeResult(REFUSED, scope, path, ["API keys change only through the key store (C13)"])
+    if scope == SHARED_SCOPE:
+        return _apply_shared(base, parts, value, reason, actor, _now(now))
+    return _apply_project(base, scope[len(PROJECT_SCOPE_PREFIX):], parts, value, reason, actor, _now(now))
+
+
+def _apply_shared(base, parts: list[str], value: object, reason: str, actor: str,
+                  moment: _dt.datetime) -> ChangeResult:
+    """A change to ``ui_locale`` or a ``shared.<section>`` field."""
+    path = ".".join(parts)
+    doc = _shared_doc(base)
+    # ui_locale is the one top-level field (WS21 settings.ui_locale).
+    if parts[0] in _TOP_FIELDS and len(parts) == 1:
+        old = doc.get(parts[0], fields.default(fields.TOP, parts[0]))
+        problems = fields.TOP[parts[0]][1](value, path)
+        if problems:
+            return ChangeResult(INVALID, SHARED_SCOPE, path, problems, old, value)
+        if old == value:
+            return ChangeResult(UNCHANGED, SHARED_SCOPE, path, [], old, value)
+        doc[parts[0]] = value
+        write_json_atomic(paths.shared_file(base), doc)
+        _record(base, actor, moment, SHARED_SCOPE, path, old, value, reason)
+        return ChangeResult(APPLIED, SHARED_SCOPE, path, [], old, value)
+    if parts[0] != _SHARED_HEAD or len(parts) < 2 or parts[1] not in fields.SHARED:
+        known = ", ".join([*_TOP_FIELDS, *(f"{_SHARED_HEAD}.{n}" for n in fields.SHARED)])
+        return ChangeResult(INVALID, SHARED_SCOPE, path, [f"path: unknown setting; known: {known}"])
+    section = parts[1]
+    shared, _ = _shared_view(base)
+    current = shared[section]
+    updated, problem = _updated(current, parts[2:], value, fields.default(fields.SHARED, section))
+    if problem:
+        return ChangeResult(INVALID, SHARED_SCOPE, path, [problem], _get(shared, parts[1:]), value)
+    problems = fields.SHARED[section][1](updated, f"{_SHARED_HEAD}.{section}")
+    old = _get(shared, parts[1:])
+    if problems:
+        return ChangeResult(INVALID, SHARED_SCOPE, path, problems, old, value)
+    new = _get({section: updated}, parts[1:])
+    if updated == current:
+        return ChangeResult(UNCHANGED, SHARED_SCOPE, path, [], old, new)
+    # The model choice is written by hub.models (C15), not into shared.json.
+    if section == "model_selection":
+        found, resolved = models_bridge.check(updated, base)
+        if found:
+            return ChangeResult(INVALID, SHARED_SCOPE, path, found, old, value)
+        stored = models_bridge.write(base, resolved, moment.date())
+        new = _get({section: stored}, parts[1:])
+        _record(base, actor, moment, SHARED_SCOPE, path, old, new, reason)
+        return ChangeResult(APPLIED, SHARED_SCOPE, path, [], old, new)
+    doc["shared"][section] = updated
+    write_json_atomic(paths.shared_file(base), doc)
+    _record(base, actor, moment, SHARED_SCOPE, path, old, new, reason)
+    return ChangeResult(APPLIED, SHARED_SCOPE, path, [], old, new)
+
+
+def _updated(current: object, rest: list[str], value: object, default: object) -> tuple[object, str | None]:
+    """The section after setting *value* at *rest* inside it; ``(section, problem)``."""
+    # Whole-section change: null resets to the default.
+    if not rest:
+        return (copy.deepcopy(default) if value is None else copy.deepcopy(value)), None
+    # Lists are replaced whole; a dotted path cannot address an item.
+    if not isinstance(current, dict):
+        return current, "path: this setting is a list; set the whole list"
+    section = copy.deepcopy(current)
+    problem = _set(section, rest, value)
+    return section, problem
+
+
+def _apply_project(base, name: str, parts: list[str], value: object, reason: str, actor: str,
+                   moment: _dt.datetime) -> ChangeResult:
+    """A change to ``settings.<section>`` of one registered project."""
+    scope = f"{PROJECT_SCOPE_PREFIX}{name}"
+    path = ".".join(parts)
+    try:
+        entry = registry.find(registry.load(base), name)
+    except registry.RegistryError as exc:
+        raise SettingsError(str(exc)) from exc
+    # Only registered projects have settings.
+    if entry is None:
+        return ChangeResult(INVALID, scope, path, [f"scope: project {name!r} is not registered"])
+    if parts[0] != _PROJECT_HEAD or len(parts) < 2 or parts[1] not in fields.PROJECT:
+        known = ", ".join(f"{_PROJECT_HEAD}.{n}" for n in fields.PROJECT)
+        return ChangeResult(INVALID, scope, path, [f"path: unknown project setting; known: {known}"])
+    section = parts[1]
+    current_view = _project_view(base, entry)["settings"]
+    current = current_view[section]
+    updated, problem = _updated(current, parts[2:], value, fields.default(fields.PROJECT, section))
+    old = _get(current_view, parts[1:])
+    if problem:
+        return ChangeResult(INVALID, scope, path, [problem], old, value)
+    where = f"{_PROJECT_HEAD}.{section}"
+    if section == "parity_exceptions":
+        _, _, resources = _from_config(entry)
+        problems = fields._parity_exceptions(updated, where, resources)
+    else:
+        problems = fields.PROJECT[section][1](updated, where)
+    if problems:
+        return ChangeResult(INVALID, scope, path, problems, old, value)
+    new = _get({section: updated}, parts[1:])
+    if updated == current:
+        return ChangeResult(UNCHANGED, scope, path, [], old, new)
+    # Not approved for migration: nothing is written; the owner's session
+    # files the change set as a bug in the hub (D35).
+    if not entry.migration_approved:
+        change_set = {"kind": CHANGE_SET_KIND, "project": name, "path": path, "old": old, "new": new,
+                      "reason": reason, "requested_at": _stamp(moment), "requested_by": actor,
+                      "why": NOT_APPROVED}
+        return ChangeResult(CHANGE_SET, scope, path, [NOT_APPROVED], old, new, change_set)
+    doc = _project_doc(base, name)
+    doc["settings"][section] = updated
+    write_json_atomic(paths.project_file(base, name), doc)
+    _record(base, actor, moment, scope, path, old, new, reason)
+    return ChangeResult(APPLIED, scope, path, [], old, new)
