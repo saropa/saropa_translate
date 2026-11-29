@@ -102,7 +102,8 @@ class ChecksTest(unittest.TestCase):
     def test_icu_rules(self):
         """Translated keyword, invalid category, renamed argument and broken braces are hard."""
         en = "{count, plural, one{1 file} other{{count} files}}"
-        self.assertIn("icu_category_invalid", ids(checks.check(en, "{count, plural, one{1} other{{count}}}", "ja")))
+        # "few" is neither a Japanese category nor in the English block.
+        self.assertIn("icu_category_invalid", ids(checks.check(en, "{count, plural, few{1} other{{count}}}", "ja")))
         self.assertIn("icu_skeleton", ids(checks.check(en, "{n, plural, one{1 Datei} other{{n} Dateien}}", "de")))
         self.assertIn("icu_parse", ids(checks.check(en, "{count, plural, one{1 Datei} other{{count} Dateien}", "de")))
         sel = "{g, select, male{he} other{they}}"
@@ -115,6 +116,57 @@ class ChecksTest(unittest.TestCase):
         found = checks.check(en, ru, "ru")
         self.assertEqual(ids(found), set())
         self.assertIn("icu_category_missing", ids(found, checks.SOFT))
+
+    def test_category_copied_from_english_is_soft(self):
+        """Keeping English 'one' in Japanese or Chinese is reported, not failed."""
+        en = "{count, plural, one{{count} text} other{{count} texts}}"
+        for locale in ("ja", "zh"):
+            found = checks.check(en, "{count, plural, one{{count}件} other{{count}件}}", locale)
+            self.assertEqual(ids(found), set(), locale)
+            self.assertIn("icu_category_unused", ids(found, checks.SOFT))
+
+    def test_invented_category_stays_hard(self):
+        """A category English does not have, or a translated keyword, is still hard."""
+        en = "{count, plural, one{1 file} other{{count} files}}"
+        for bad, locale in (("two", "ja"), ("plurale", "de")):
+            tr = "{count, plural, " + bad + "{1} other{{count}}}"
+            self.assertIn("icu_category_invalid", ids(checks.check(en, tr, locale)), bad)
+
+    def test_brand_next_to_non_latin_letter_counts(self):
+        """Kana, CJK and Arabic letters may touch a brand name directly."""
+        for en, tr, locale in (("on pub.dev now", "pub.devで公開中", "ja"),
+                               ("the VS Code tools", "أدوات وVS Code", "ar"),
+                               ("Saropa Lints runs", "Saropa Lintsが実行", "ja"),
+                               ("Open Drift", "打开Drift服务", "zh")):
+            self.assertEqual(ids(checks.check(en, tr, locale)), set(), tr)
+
+    def test_brand_inside_longer_word_is_missing(self):
+        """A brand run on by Latin letters, digits, '_' or a combining mark is not the brand."""
+        for tr in ("Darts", "Dart2", "my_Dart", "Dart\u0308", "éDart", "ダート"):
+            self.assertIn("brand_count", ids(checks.check("Dart", tr, "de")), tr)
+
+    def test_reordered_icu_blocks_pass(self):
+        """Two independent blocks may change places, at top level and inside a branch."""
+        a = "{a, plural, one{{a} x} other{{a} xs}}"
+        b = "{b, plural, one{{b} y} other{{b} ys}}"
+        self.assertEqual(ids(checks.check(f"Share {a} from {b}", f"Von {b} teilen: {a}", "de")), set())
+        wrap = "{g, select, m{%s} other{none}}"
+        self.assertEqual(ids(checks.check(wrap % f"{a} {b}", wrap % f"{b} {a}", "de")), set())
+
+    def test_reordered_icu_blocks_with_damage_stay_hard(self):
+        """Reordering does not excuse a renamed or duplicated block, or a lost span."""
+        a = "{a, plural, one{{a} x} other{{a} xs}}"
+        b = "{b, plural, one{{b} y {n}} other{{b} ys {n}}}"
+        en = f"{a} and {b}"
+        renamed = b.replace("{b, plural", "{c, plural")
+        self.assertIn("icu_skeleton", ids(checks.check(en, f"{renamed} und {a}", "de")))
+        self.assertIn("icu_skeleton", ids(checks.check(en, f"{a} und {a}", "de")))
+        lost = b.replace(" {n}", "")
+        self.assertIn("icu_branch_spans", ids(checks.check(en, f"{lost} und {a}", "de")))
+        # One unparseable block is a parse failure; the reordered good one adds nothing.
+        found = ids(checks.check(en, "{b, plural, eins zwei} und " + a, "de"))
+        self.assertIn("icu_parse", found)
+        self.assertNotIn("icu_skeleton", found)
 
     def test_leak_control_and_residue(self):
         """Prompt leaks, think tags and leftover tags are hard."""

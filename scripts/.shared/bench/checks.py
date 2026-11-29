@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 from bench import icu
 from bench import spans as sp
+from hub.spans.pairing import by_argument
 
 HARD = "hard"
 SOFT = "soft"
@@ -148,24 +149,47 @@ def _icu(english: str, translation: str, en_spans, tr_spans, locale: str) -> lis
         return [Finding("icu_skeleton", HARD, "ICU block added")] if tr_icu else []
     if len(en_icu) != len(tr_icu):
         return [Finding("icu_skeleton", HARD, f"English has {len(en_icu)} ICU block(s), got {len(tr_icu)}")]
-    out: list[Finding] = []
-    for en_text, tr_text in zip(en_icu, tr_icu):
+    en_nodes: list[icu.Complex] = []
+    for en_text in en_icu:
         try:
-            en_nodes = icu.parse(en_text)
+            en_nodes += icu.complex_nodes(icu.parse(en_text))
         except icu.IcuError as exc:
             # The source itself does not parse; record it once and stop.
             return [Finding("icu_source_unparsed", SOFT, str(exc))]
+    out: list[Finding] = []
+    tr_nodes: list[icu.Complex] = []
+    for tr_text in tr_icu:
         try:
-            tr_nodes = icu.parse(tr_text)
+            tr_nodes += icu.complex_nodes(icu.parse(tr_text))
         except icu.IcuError as exc:
             out.append(Finding("icu_parse", HARD, str(exc)))
-            continue
-        out += _compare_complex(icu.complex_nodes(en_nodes), icu.complex_nodes(tr_nodes), locale)
-    return out
+    # A block that did not parse is already reported; compare only the English
+    # blocks that still have a partner, so it does not also count as a skeleton break.
+    if len(tr_nodes) < len(en_nodes):
+        unused = Counter((n.name, n.kind) for n in tr_nodes)
+        partnered = []
+        for node in en_nodes:
+            # Each translated block can partner one English block of its name and kind.
+            if unused[(node.name, node.kind)]:
+                unused[(node.name, node.kind)] -= 1
+                partnered.append(node)
+        # A parsed block with no namesake (renamed argument) must still be reported,
+        # so the full list is kept when the partners do not account for every block.
+        if len(partnered) == len(tr_nodes):
+            en_nodes = partnered
+    return out + _compare_complex(en_nodes, tr_nodes, locale)
+
+
+def _pair_key(node) -> tuple[str, str]:
+    """Argument name and kind: what identifies a block's counterpart."""
+    return (node.name, node.kind)
 
 
 def _compare_complex(en_list, tr_list, locale: str) -> list[Finding]:
     """Frame of each plural/select node and the spans of each branch, recursively."""
+    # Order may change between languages; names, kinds, offsets and counts may not.
+    # The ordering rule is shared with the hub validator, so the two cannot drift.
+    en_list, tr_list = by_argument(en_list, _pair_key), by_argument(tr_list, _pair_key)
     if [(n.name, n.kind, n.offset) for n in en_list] != [(n.name, n.kind, n.offset) for n in tr_list]:
         return [Finding("icu_skeleton", HARD, "argument names, kinds or offsets changed")]
     out: list[Finding] = []
@@ -191,7 +215,7 @@ def _compare_complex(en_list, tr_list, locale: str) -> list[Finding]:
 
 
 def _plural_selectors(node, en_br: dict, tr_br: dict, locale: str) -> list[Finding]:
-    """Explicit =N kept; categories valid for the locale; missing ones soft."""
+    """Explicit =N kept; categories valid for the locale or copied from English; missing ones soft."""
     out = []
     en_exact = {s for s in en_br if s.startswith("=")}
     tr_exact = {s for s in tr_br if s.startswith("=")}
@@ -200,7 +224,16 @@ def _plural_selectors(node, en_br: dict, tr_br: dict, locale: str) -> list[Findi
     # selectordinal uses the ordinal table, plural the cardinal one (WS15 task 6).
     table = icu.CLDR_ORDINAL if node.kind == "selectordinal" else icu.CLDR_CARDINAL
     allowed = table.get(locale, icu.ALL_CATEGORIES)
-    bad = sorted(s for s in tr_br if not s.startswith("=") and s not in allowed)
+    unlisted = {s for s in tr_br if not s.startswith("=") and s not in allowed}
+    # Fix: the prompts order the model to keep every English selector, so keeping
+    # "one" in a locale that has only "other" is not a model error (code removes
+    # such categories, plan 3.7 items 2 and 3). ICU never selects it: report soft.
+    copied = sorted(s for s in unlisted if s in en_br and s in icu.ALL_CATEGORIES)
+    if copied:
+        detail = f"{node.name}: {copied} kept from English, unused in {locale}"
+        out.append(Finding("icu_category_unused", SOFT, detail))
+    # Anything else (a translated keyword, a category English never had) stays hard.
+    bad = sorted(unlisted - set(copied))
     if bad:
         out.append(Finding("icu_category_invalid", HARD, f"{node.name}: {bad} not valid for {locale}"))
     missing = sorted(c for c in allowed - set(tr_br) if node.kind == "plural")
