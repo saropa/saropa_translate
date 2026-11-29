@@ -1,0 +1,268 @@
+"""Translation units: what part of a string goes to the model, and how code puts it back.
+
+Code keeps everything that is frame, the model translates only text
+(hub plan 3.7 item 2, 3.9):
+
+* **Edge whitespace** (``lead_ws``, ``trail_ws``) is cut off before the
+  prompt and put back around the answer. The model never sees it, so it
+  cannot drop it.
+* **ICU blocks** are never sent whole. A string becomes a tree: the top
+  level, with each ICU block shown as one stand-in, and one unit per branch
+  body (recursively for nested blocks). Selectors, argument names, braces
+  and spacing are copied by code; the CLDR categories the target locale
+  needs are added (from the English ``other`` body) and the ones it does
+  not use are dropped, keeping explicit ``=N`` selectors (plan 3.7 item 3).
+* **Sentence split** (ladder step 4) cuts a long unit without ICU into
+  sentences at whitespace after ``.``, ``!`` or ``?`` inside text runs; the
+  whitespace between sentences is kept by code.
+
+A unit with no word to translate (only spans, punctuation and spaces) needs
+no model call: its "translation" is its own text.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+
+from hub.spans import IcuBlock, Parsed, Run, Span
+from hub.validate import cldr_plurals
+
+# Split points for ladder step 4: whitespace after sentence-ending punctuation.
+_SENTENCE_GAP = re.compile(r"(?<=[.!?])\s+")
+# A word character in any script; a run without one has nothing to translate.
+_WORD = re.compile(r"\w", re.UNICODE)
+# CLDR category order, so added categories read in the usual order.
+CLDR_ORDER = ("zero", "one", "two", "few", "many", "other")
+
+
+@dataclass(frozen=True)
+class Unit:
+    """One piece of text the model translates.
+
+    Fields:
+        path: ``()`` for the top level, else one ``argument:selector`` entry
+            per enclosing ICU branch (the C2 branch path form).
+        items: the unit's items with edge whitespace removed.
+        lead, trail: the edge whitespace code puts back.
+        hint: context for a branch unit (which form it is, the other forms),
+            in English, empty at the top level.
+    """
+
+    path: tuple[str, ...]
+    items: tuple[Run | Span, ...]
+    lead: str = ""
+    trail: str = ""
+    hint: str = ""
+
+    @property
+    def text(self) -> str:
+        """The unit's source text without its edges."""
+        return "".join(i.text for i in self.items)
+
+    @property
+    def needs_model(self) -> bool:
+        """True when a text run holds at least one word."""
+        return any(isinstance(i, Run) and _WORD.search(i.text) for i in self.items)
+
+
+@dataclass(frozen=True)
+class Branch:
+    """One branch of a rebuilt ICU block.
+
+    Fields:
+        selector: the selector in the translation.
+        segment: the frame bytes before the body (spacing, selector, ``{``).
+        level: the body's own level (its unit and nested blocks).
+        added: True for a CLDR category the English lacks (body from ``other``).
+    """
+
+    selector: str
+    segment: str
+    level: Level
+    added: bool = False
+
+
+@dataclass(frozen=True)
+class Block:
+    """An ICU block at one level and the branches its translation will have."""
+
+    block: IcuBlock
+    head: str
+    branches: tuple[Branch, ...]
+    tail: str
+
+
+@dataclass(frozen=True)
+class Level:
+    """One level of the unit tree: its unit and the ICU blocks inside it."""
+
+    unit: Unit
+    blocks: tuple[Block, ...] = ()
+
+    def units(self) -> list[Unit]:
+        """Every unit of the tree, this level first, then branches in order."""
+        out = [self.unit]
+        for blk in self.blocks:
+            for branch in blk.branches:
+                out += branch.level.units()
+        return out
+
+
+def strip_edges(items: Sequence[Run | Span]) -> tuple[str, tuple[Run | Span, ...], str]:
+    """(leading whitespace, inner items, trailing whitespace) of one level."""
+    items = list(items)
+    lead = trail = ""
+    # The parser emits edge whitespace as lead_ws / trail_ws spans.
+    if items and isinstance(items[0], Span) and items[0].kind == "lead_ws":
+        lead = items.pop(0).text
+    if items and isinstance(items[-1], Span) and items[-1].kind == "trail_ws":
+        trail = items.pop().text
+    return lead, tuple(items), trail
+
+
+def plan(parsed: Parsed, locale: str) -> Level:
+    """The unit tree of *parsed* for target *locale*."""
+    return _level(parsed.items, (), "", locale)
+
+
+def _level(items: Sequence[Run | Span], path: tuple[str, ...], hint: str, locale: str) -> Level:
+    """One level: its unit (edges cut) and a plan for each ICU block in it."""
+    lead, inner, trail = strip_edges(items)
+    unit = Unit(path, inner, lead, trail, hint)
+    blocks = tuple(_block(i, path, locale) for i in inner if isinstance(i, IcuBlock))
+    return Level(unit, blocks)
+
+
+def _block(block: IcuBlock, path: tuple[str, ...], locale: str) -> Block:
+    """The branches *block* gets in *locale*, with their frame segments."""
+    rel = block.start
+    text = block.text
+    first = block.branches[0]
+    # The selector of the first branch starts the first segment; before it is the head.
+    sel_at = text.rfind(first.selector, 0, first.start - rel)
+    # Spacing before the first selector belongs to its segment, so a category
+    # added in front of it gets the same spacing as every other branch.
+    head = text[:sel_at].rstrip()
+    sel_at = len(head)
+    segments = []
+    prev_end = None
+    for br in block.branches:
+        start = sel_at if prev_end is None else prev_end + 1 - rel
+        segments.append(text[start:br.start - rel])
+        prev_end = br.end
+    tail = text[block.branches[-1].end + 1 - rel:]
+    english = {b.selector: b for b in block.branches}
+    others = ", ".join(b.selector for b in block.branches)
+    out: list[Branch] = []
+    wanted = _selectors(block, locale)
+    source_other = english.get("other", block.branches[-1])
+    for selector in wanted:
+        sub = (*path, f"{block.argument}:{selector}")
+        if selector in english:
+            idx = block.branches.index(english[selector])
+            body = english[selector].body
+            hint = _hint(block, selector, others, added=False)
+            out.append(Branch(selector, segments[idx], _level(body.items, sub, hint, locale)))
+        else:
+            # A category English lacks: translated from English "other" (plan 3.7 item 4).
+            hint = _hint(block, selector, others, added=True)
+            out.append(Branch(selector, f" {selector}{{", _level(source_other.body.items, sub, hint, locale), True))
+    return Block(block, head, tuple(out), tail)
+
+
+def _selectors(block: IcuBlock, locale: str) -> list[str]:
+    """Selectors of the translated block, in output order."""
+    english = [b.selector for b in block.branches]
+    # Select keys are frame: every one is kept, none added (plan 3.7 item 6).
+    if block.icu_type == "select":
+        return english
+    ordinal = block.icu_type == "selectordinal"
+    cats = cldr_plurals.categories(locale, ordinal)
+    # Unknown locale: the table cannot say which forms exist; keep English's.
+    if cats is None:
+        return english
+    explicit = frozenset(int(s[1:]) for s in english if s.startswith("=") and s[1:].isdigit())
+    required = cldr_plurals.required(locale, explicit, ordinal) or frozenset()
+    # Explicit selectors stay; named ones the locale does not use go ("one" in Japanese).
+    kept = [s for s in english if s.startswith("=") or s in cats or s == "other"]
+    added = [c for c in CLDR_ORDER if c in required and c not in kept and c != "other"]
+    # Added categories go just before "other", where a reader expects them.
+    if "other" in kept:
+        at = kept.index("other")
+        return kept[:at] + added + kept[at:]
+    return kept + added
+
+
+def _hint(block: IcuBlock, selector: str, others: str, *, added: bool) -> str:
+    """English context for a branch unit: which form it is and which forms exist."""
+    kind = {"plural": "plural", "selectordinal": "ordinal", "select": "choice"}[block.icu_type]
+    if added:
+        return (f"This is the \"{selector}\" {kind} form for {block.argument}, which the English lacks; "
+                f"it is written from the English \"other\" form. The English forms are: {others}.")
+    return f"This is the \"{selector}\" {kind} form for {block.argument}. The English forms are: {others}."
+
+
+def assemble(level: Level, answers: Mapping[tuple[str, ...], str]) -> str:
+    """The translated string from one decoded answer per unit path.
+
+    Each ICU block's original bytes in the top answer (the decoded stand-in)
+    are replaced by the rebuilt translated block. A model that dropped the
+    stand-in leaves no block to replace: the value then lacks the block and
+    the validators report it, nothing is appended.
+    """
+    unit = level.unit
+    text = answers[unit.path]
+    for blk in level.blocks:
+        bodies = [assemble(b.level, answers) for b in blk.branches]
+        rebuilt = blk.head + "".join(f"{b.segment}{body}}}" for b, body in zip(blk.branches, bodies)) + blk.tail
+        text = text.replace(blk.block.text, rebuilt)
+    return unit.lead + text + unit.trail
+
+
+@dataclass(frozen=True)
+class Split:
+    """A unit cut into sentences (ladder step 4)."""
+
+    parts: tuple[tuple[Run | Span, ...], ...]
+    gaps: tuple[str, ...] = field(default_factory=tuple)
+
+    def join(self, answers: Sequence[str]) -> str:
+        """The parts' answers with the original whitespace between them."""
+        out = [answers[0]]
+        for gap, answer in zip(self.gaps, answers[1:]):
+            out.append(gap + answer)
+        return "".join(out)
+
+
+def split_sentences(unit: Unit) -> Split | None:
+    """*unit* cut at sentence gaps inside text runs, or None when it has one sentence or ICU.
+
+    ICU units are already split by branch; a gap inside a span (a URL with
+    ". ") is never a split point because only runs are searched.
+    """
+    if any(isinstance(i, IcuBlock) for i in unit.items):
+        return None
+    parts: list[list[Run | Span]] = [[]]
+    gaps: list[str] = []
+    for item in unit.items:
+        if isinstance(item, Span):
+            parts[-1].append(item)
+            continue
+        pos = 0
+        for m in _SENTENCE_GAP.finditer(item.text):
+            # Whitespace at the very end of a run before a span is not a gap
+            # unless text follows; a split must leave words on both sides.
+            if m.end() == len(item.text) and item is unit.items[-1]:
+                continue
+            parts[-1].append(Run(item.text[pos:m.start()], item.start + pos, item.start + m.start()))
+            gaps.append(m.group())
+            parts.append([])
+            pos = m.end()
+        if pos < len(item.text):
+            parts[-1].append(Run(item.text[pos:], item.start + pos, item.end))
+    # Drop empty runs left by a gap at a run edge.
+    cleaned = [tuple(i for i in p if not (isinstance(i, Run) and not i.text)) for p in parts]
+    if len(cleaned) < 2 or any(not p for p in cleaned):
+        return None
+    return Split(tuple(cleaned), tuple(gaps))

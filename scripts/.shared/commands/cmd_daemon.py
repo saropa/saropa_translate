@@ -8,9 +8,10 @@ Usage:
     py -3 scripts/translate.py daemon signals                           # each Windows signal, once (read only)
 
 ``serve`` runs until Ctrl+C. It serves the dashboard on 127.0.0.1 only
-(D27), keeps the job queue and writes ``status.json``. It runs no model and
-contacts no Ollama: jobs wait with the reason "engine" until WS10 provides
-the engine. ``open`` asks the running daemon for a one-time link (the token
+(D27), keeps the job queue and writes ``status.json``. Jobs run through the
+WS10 run parts (``hub.translate.jobs``): a job's owner record is its
+go-ahead (D1), and a daemon started from an agent session refuses every
+model request. ``open`` asks the running daemon for a one-time link (the token
 comes from the session file, never from the command line).
 """
 from __future__ import annotations
@@ -32,6 +33,7 @@ from daemon import api, locks, service, signals_windows  # noqa: E402
 from daemon import clock as daemon_clock  # noqa: E402
 from hub.l10n import t  # noqa: E402
 from hub.settings import paths  # noqa: E402
+from hub.translate import jobs as run_jobs  # noqa: E402
 
 OK, FAILED, USAGE = 0, 1, 2
 
@@ -60,8 +62,10 @@ def _serve(root: Path, args) -> int:
     signal.signal(signal.SIGTERM, _stop_on_term)
     clock = daemon_clock.SystemClock()
     keep_awake = signals_windows.Win32KeepAwake() if sys.platform == "win32" else None
+    # WS10 run parts: jobs translate through the ladder and write through commit_value.
+    parts, _jobs = run_jobs.make_run_parts(root)
     svc = service.Service(root, port=args.port, clock=clock, signals=signals_windows.default_signals(clock),
-                          keep_awake=keep_awake)
+                          keep_awake=keep_awake, parts=parts)
     try:
         url = svc.start()
     except locks.AlreadyRunning as exc:

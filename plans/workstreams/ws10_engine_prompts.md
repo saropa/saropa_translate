@@ -1,7 +1,8 @@
 # WS10: Engines, prompt adapters and the retry ladder
 
-Status: not started. Wave 4: starts after the E1 benchmark result (D7 default model, D8 placeholder
-representation). Mode: CLOUD with a fake engine and mocked HTTP; LOCAL for any real run (owner's "run
+Status: CLOUD tasks 1-6 built (2026-11-29) on fakes, with D7 and D8 as settings; task 7 LOCAL open
+(`bugs/human/WS10_PILOT_RUN.md`). Wave 4: the E1 benchmark result sets the D7 default model and
+the D8 placeholder representation through the `engine` settings. Mode: CLOUD with a fake engine and mocked HTTP; LOCAL for any real run (owner's "run
 it"). Branch: `ws10-engine`. Plan phase 6. Hub plan sections: 3.6 (prompt contract, raw/tag/sentinel,
 structured output), 3.9 (attempt ladder), 5.6 (`num_ctx`, slots, `keep_alive`), 6.7 (out-of-memory
 recovery), 4.2 (glossary and context in prompts).
@@ -31,7 +32,7 @@ attempt.
 - `scripts/.shared/hub/prompts/` (new: versioned templates, `PROMPT_VERSION`, encoders for raw, tag,
   sentinel, native modes)
 - `scripts/.shared/hub/translate/` (new: ladder, parking)
-- `scripts/.shared/hub/cli/run.py`
+- `scripts/.shared/hub/cli/translate.py` (the plan's `run.py`; see open item 1)
 - `scripts/.shared/hub/tests/test_engine_*.py`, `fixtures/engine/`
 - `changelog.d/ws10.md`
 
@@ -79,8 +80,61 @@ None in code beyond HTTP; real Ollama behavior (Windows build at `D:\Ollama`) is
 
 ## Open items found
 
-(Contributor appends here.)
+1. **Command name.** `translate.py run` is still the disabled legacy port (`cmd_translate.py`,
+   WS01's dispatch test keeps it refusing), and the dispatch tests require a hub module's name to
+   equal its command name. The plan's `run` is therefore `translate.py translate` in
+   `hub/cli/translate.py`. When the legacy port is retired, the row can be renamed `run`.
+2. **Added CLDR categories get no number examples.** Plan 3.7 item 3 wants "this form is used for 2,
+   3, 4". The repository has CLDR category names only (`hub.validate.cldr_plurals`), not the sample
+   numbers; the branch hint names the category and says it is written from English `other`.
+   Adding the CLDR `@integer` samples is a new data asset (owner permission, contributor rule 3.6).
+3. **Stall detection.** Plan 6.7's "no tokens for 30 s" needs streaming responses. The client sends
+   `stream: false`, so a request that runs past `timeout_seconds` is a transient failure (C7), not a
+   park. A runaway answer (over 4x the source) parks at once.
+4. **Step-down to a smaller model** (plan 6.7) is not built: a model that fails to load twice (the
+   second at half `num_ctx`) or is not fully on the GPU stops the run for that model. A step-down
+   list must only hold models the project allows; it needs the owner's model list after E1b.
+5. **Batches.** One string per request. Plan 3.6 batch requests with structured `items` output are
+   not built; the D9 slot count decides whether batching or parallel requests pay off.
+6. **Daemon model unload.** `hub.translate.jobs.JobRunner.end(job_id)` unloads a job's models, but
+   WS11's `RunParts` has no end-of-job hook, so the daemon relies on `keep_alive` (10 minutes).
+   WS11 can call `end` from `service._run` after `worker.run_job` returns.
+7. **Agent variable list.** The go-ahead gate imports `bench.gates.agent_variables` (as the daemon
+   does) so the agent markers stay in one place; the plan says the hub does not import `bench` at
+   run time. Moving the list to a shared module (WS01 or WS15) would end the exception.
+8. **Glossary.** Only the shared glossary (C15 `shared.glossary`) feeds the prompt; the project
+   glossary block (`glossary` in the project settings, plan 4.2) is not read yet.
+9. **Cross-workstream lines in this PR** (each one line or a test expectation): `hub/settings/fields.py`
+   (WS07, the C15 `engine` section, as WS11 added `daemon`), `hub/tests/test_cli_settings.py`
+   (WS07, the section list), `scripts/translate.py` and `tests/test_entry_dispatch.py` (WS01, the
+   `translate` row), `commands/cmd_daemon.py` (WS11, `serve` passes the WS10 run parts),
+   `.saropa-translate/config.yaml` (the `hub_engine` catalog resource), `bugs/human/README.md`.
+10. **WS22 setup fixes** use `OllamaClient.pull`, `version` and `is_up` with
+    `GoAhead.owner_action(owner_record)` (owner ruling R30); WS10 itself never pulls.
 
 ## Status log
 
-(Contributor appends dated lines here.)
+- 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 1-6 built on fakes.
+  - Task 1: `hub/prompts/builder.py` (plan 3.6 contract, `default` and `index_translate` adapters
+    ported from the benchmark, retry defect lines, answer parsing), `PROMPT_VERSION` 1; snapshot
+    files `fixtures/engine/prompts/` for 6 cases x raw, tag, sentinel; T11 test.
+  - Task 2: `hub/prompts/encode.py`, `modes.py` (D8 as `ModeConfig`), `units.py` (edges kept by
+    code, ICU branches as separate units with CLDR categories added and dropped, sentence split).
+    Round trip for all 25 C1 span kinds in all 4 modes; bad decode leaves residue, a C2 finding.
+  - Task 3: `hub/engines/fake.py` (ok, echo, drop, duplicate, residue, preamble, empty, runaway,
+    truncated, bad_json, timeout, down).
+  - Task 4: `hub/translate/ladder.py` (`LadderEngine`, the C7 engine; steps 1-5), `parking.py`.
+  - Task 5: `hub/engines/ollama.py` (127.0.0.1 only, `num_ctx` and `keep_alive` required,
+    `size_vram == size`, explicit unload, half-`num_ctx` retry, WS18 live VRAM check),
+    `gate.py` (owner run, owner job D1, owner action R30; agent variables refuse),
+    `engines/__init__.py` (allowed engines, WS20 cloud opt-in), `settings.py` (C15 `engine`:
+    model D7, modes D8, adapters, options).
+  - Task 6: `translate.py translate` (`hub/cli/translate.py`, open item 1): estimate first,
+    `--dry-run` opens nothing (file tree compared before and after), real run behind the go-ahead,
+    writes only through `commit_value`; `hub/translate/runner.py`; daemon run parts
+    `hub/translate/jobs.py`, wired into `daemon serve`.
+  - Evidence: `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py test hub daemon tooling models
+    bench` and `python3 -B scripts/build.py check`, counts in the PR. New engine tests: prompts 20,
+    encode 24, ladder 28, ollama 26, run 18.
+  - Unverified: any real model answer, real Ollama behavior on Windows, real VRAM readings; task 7
+    in `bugs/human/WS10_PILOT_RUN.md`.

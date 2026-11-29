@@ -1,0 +1,337 @@
+"""The prompt contract (WS10 task 1, hub plan 3.6 and 4.2) and the per-model prompt adapters.
+
+Contract points, each covered by a snapshot test:
+
+* every fixed element is named in the form the model receives it, with its
+  count and a plain description; nothing is described in the abstract;
+* when a unit has no element, the element block is left out entirely: no
+  "add none" (defect T11: a string whose only token is ``$_keyword`` was
+  told it had no placeholders);
+* no example names appear anywhere (T2, T15); the source label is
+  "English source string", never a bare "Text" (it was echoed as ``{text}``);
+* a retry prompt names the exact defect with both counts, in the form the
+  model sees ("Your answer had <x1/> 0 times; the English has it 1 time.");
+* context comes from the request (where the string appears, maximum length,
+  register, glossary entries present in the string, branch hints); key
+  names are not sent (plan 4.2).
+
+Two adapters are ported from the benchmark (``bench/adapters``), not
+imported: ``default`` (one system and one user message in English, the
+plan 3.6 wording) and ``index_translate`` (the Index-Translate-9B card's
+constrained format, used for ``native`` mode). Which adapter a model gets is
+configuration (``hub.engines.settings``), so the E1b result (D7) changes a
+setting, not this code.
+"""
+from __future__ import annotations
+
+import json
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from hub.validate import Finding
+
+from . import languages
+from .encode import Encoded
+
+PLAIN, STRUCTURED = "plain", "structured"
+OUTPUTS = (PLAIN, STRUCTURED)
+# JSON schema for structured output (plan 3.6: {"translation": string}).
+STRUCTURED_SCHEMA: dict = {
+    "type": "object",
+    "properties": {"translation": {"type": "string"}},
+    "required": ["translation"],
+}
+DEFAULT_PRODUCT = "a software product"
+SYSTEM = "You are a professional software localization translator."
+
+# Context keys the builder renders, in this order. Anything else in a
+# request's context is ignored, so a caller cannot slip free text (or a key
+# name) into the prompt by accident.
+CONTEXT_KEYS = ("where", "max_length", "register", "placeholders", "glossary")
+
+# Format failures that are not C2 findings (the answer could not be read).
+FORMAT_JSON = "answer.json"
+FORMAT_TRUNCATED = "answer.truncated"
+FORMAT_EMPTY = "answer.empty"
+ENGLISH_COPY = "english_copy"
+
+
+@dataclass(frozen=True)
+class PromptInput:
+    """Everything a prompt adapter needs for one unit.
+
+    Fields:
+        encoded: the unit as the model sees it.
+        locale: target locale tag.
+        context: request context (``CONTEXT_KEYS``), with spans already in
+            the form the model sees.
+        hint: branch hint for an ICU branch unit (``units.Unit.hint``).
+        output: ``plain`` or ``structured``.
+        defects: retry lines naming the previous answer's defects (empty on
+            a first attempt).
+    """
+
+    encoded: Encoded
+    locale: str
+    context: Mapping[str, str]
+    hint: str = ""
+    output: str = PLAIN
+    defects: tuple[str, ...] = ()
+
+
+def _times(n: int) -> str:
+    """'1 time' / '3 times', so prompts read as plain English."""
+    return f"{n} time" if n == 1 else f"{n} times"
+
+
+def element_list(encoded: Encoded) -> str:
+    """'{count} (1 time, a placeholder), <x1/> (1 time, a web address)'."""
+    return ", ".join(f"{e.form} ({_times(e.count)}, {e.description})" for e in encoded.elements)
+
+
+def context_for_model(context: Mapping[str, str], encoded: Encoded) -> dict[str, str]:
+    """*context* with every span named the way the model sees it (plan 3.6).
+
+    "{0} is a port" becomes "ZZ0ZZ is a port" in sentinel mode, so the
+    context never names an element that is not in the text.
+    """
+    out: dict[str, str] = {}
+    for key in CONTEXT_KEYS:
+        value = context.get(key)
+        # Empty or missing context lines are left out, never printed blank.
+        if not value:
+            continue
+        text = str(value)
+        for stand_in, original in encoded.mapping:
+            text = text.replace(original, stand_in)
+        out[key] = text
+    return out
+
+
+def _context_lines(ctx: Mapping[str, str]) -> list[str]:
+    """English lines for the context block, in ``CONTEXT_KEYS`` order."""
+    lines = []
+    if ctx.get("where"):
+        lines.append(f"Where it appears: {ctx['where']}")
+    if ctx.get("max_length"):
+        lines.append(f"Keep it at most {ctx['max_length']} characters long.")
+    if ctx.get("register"):
+        lines.append(f"Register: {ctx['register']}.")
+    if ctx.get("placeholders"):
+        lines.append(f"What the elements hold: {ctx['placeholders']}")
+    if ctx.get("glossary"):
+        lines.append(f"Use these approved terms: {ctx['glossary']}")
+    return lines
+
+
+class Adapter:
+    """Base prompt adapter; subclasses set ``name`` and implement ``messages``."""
+
+    name = "base"
+    # Modes this adapter can word; "native" only where the model has its own format.
+    modes: tuple[str, ...] = ("raw", "tag", "sentinel")
+
+    def messages(self, p: PromptInput) -> list[dict]:
+        """Chat messages for one unit."""
+        raise NotImplementedError
+
+
+class DefaultAdapter(Adapter):
+    """System plus one user message, English instructions (plan 3.6 default contract)."""
+
+    name = "default"
+
+    def messages(self, p: PromptInput) -> list[dict]:
+        """Plan 3.6 prompt contract for one unit."""
+        lang = languages.name(p.locale)
+        ctx = context_for_model(p.context, p.encoded)
+        product = p.context.get("product") or DEFAULT_PRODUCT
+        lines = [f"Translate the English UI text below into {lang} ({p.locale}), for {product}."]
+        lines += _context_lines(ctx)
+        if p.hint:
+            lines.append(p.hint)
+        if p.encoded.elements:
+            lines.append("The text contains these fixed elements. Copy each one exactly, the stated number "
+                         f"of times, and place it where {lang} grammar needs it. Do not translate, change, "
+                         "add or remove any:")
+            lines.append("  " + element_list(p.encoded))
+        if p.encoded.has_pairs:
+            # Paired tags wrap translatable words; say so, or models drop the close.
+            lines.append("Each <gN>...</gN> pair wraps words: translate the words between them and keep "
+                         "both markers.")
+        if p.encoded.newlines:
+            lines.append(f"Keep exactly {_times(p.encoded.newlines).replace('time', 'line break')}.")
+        lines += list(p.defects)
+        if p.output == STRUCTURED:
+            lines.append('Translate every other word. Answer with JSON only: {"translation": "<the translation>"}')
+        else:
+            lines.append("Translate every other word. Return only the translation.")
+        lines.append("English source string:")
+        lines.append(p.encoded.text)
+        return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "\n".join(lines)}]
+
+
+class IndexTranslateAdapter(Adapter):
+    """Index-Translate-9B card formats (ported from ``bench/adapters/index_translate.py``).
+
+    Plain prompt for a raw unit with nothing to constrain; otherwise the
+    card's constrained template with fixed elements as hard constraints.
+    One user message, no system message (card).
+    """
+
+    name = "index_translate"
+    modes = ("raw", "native", "tag", "sentinel")
+    PLAIN_HEAD = "请将以下英语文本翻译为{lang}，直接输出翻译结果，不要进行任何解释。"
+    CONSTRAINED_HEAD = "请将以下英语{genre}翻译成{lang}，并且严格遵循所有约束要求。"
+    GENRE = "软件界面文本"
+    SOURCE_MARK = "【源文】"
+    CONSTRAINTS_MARK = "【约束要求】"
+    HARD_MARK = "【硬性要求】"
+    SOFT_MARK = "【注意】"
+    CLOSING = "只输出译文，不要有任何额外说明。"
+
+    def messages(self, p: PromptInput) -> list[dict]:
+        """One user message in the card's plain or constrained format."""
+        lang = languages.name(p.locale, languages.CHINESE_NAMES)
+        ctx = context_for_model(p.context, p.encoded)
+        hard: list[str] = []
+        soft: list[str] = []
+        if p.encoded.elements:
+            listed = "、".join(f"{e.form}（{e.count}次）" for e in p.encoded.elements)
+            hard.append("以下占位符和标记必须原样保留，不得翻译、修改、增加或删除，出现次数与源文相同：" + listed)
+        if p.encoded.has_pairs:
+            hard.append("每对 <gN>...</gN> 标记包裹的文字需要翻译，两个标记都必须保留。")
+        if p.encoded.newlines:
+            hard.append(f"保留源文的换行数（{p.encoded.newlines}）。")
+        for defect in p.defects:
+            # Retry hints stay in English: they quote the elements verbatim.
+            hard.append("上次译文有误：" + defect)
+        if p.output == STRUCTURED:
+            hard.append('以 JSON 格式输出：{"translation": "译文"}')
+        # Context lines stay in English, marked as such (the card has no context field).
+        soft += [f"（英文说明）{line}" for line in _context_lines(ctx)]
+        if p.hint:
+            soft.append(f"（英文说明）{p.hint}")
+        # Nothing to constrain: the vendor's plain prompt.
+        if not hard and not soft:
+            return [{"role": "user", "content": self.PLAIN_HEAD.format(lang=lang) + "\n\n" + p.encoded.text}]
+        items = [f"{self.HARD_MARK}{h}" for h in hard] + [f"{self.SOFT_MARK}{s}" for s in soft]
+        lines = [self.CONSTRAINED_HEAD.format(genre=self.GENRE, lang=lang), self.SOURCE_MARK, p.encoded.text,
+                 self.CONSTRAINTS_MARK]
+        lines += [f"{i}. {item}" for i, item in enumerate(items, 1)]
+        lines.append(self.CLOSING)
+        return [{"role": "user", "content": "\n".join(lines)}]
+
+
+ADAPTERS: dict[str, Adapter] = {a.name: a for a in (DefaultAdapter(), IndexTranslateAdapter())}
+
+
+def get_adapter(name: str) -> Adapter:
+    """The adapter called *name*; KeyError names the known ones."""
+    try:
+        return ADAPTERS[name]
+    except KeyError:
+        raise KeyError(f"unknown prompt adapter {name!r}; known: {', '.join(sorted(ADAPTERS))}") from None
+
+
+def _form_count(answer: str, form: str) -> int:
+    """How often *form* appears in a raw answer; a pair counts its opening half."""
+    head = form.split("...", 1)[0] if form.startswith("<g") else form
+    return answer.count(head)
+
+
+def defect_lines(encoded: Encoded, answer: str | None, findings: Sequence[Finding],
+                 problems: Sequence[str] = (), lang: str = "the target language") -> tuple[str, ...]:
+    """Plan 3.6: retry lines that name the exact defect of the previous answer.
+
+    *answer* is the model's raw answer (stand-ins not yet decoded), so the
+    counts are of the forms the model saw. *problems* are format failures
+    and write-path reasons (``answer.json``, ``english_copy``).
+    """
+    lines: list[str] = []
+    ids = {f.check_id for f in findings} | set(problems)
+    if answer is not None:
+        for e in encoded.elements:
+            got = _form_count(answer, e.form)
+            # Name each element whose count changed, with both numbers.
+            if got != e.count:
+                lines.append(f"Your answer had {e.form} {_times(got)}; the English has it {_times(e.count)}.")
+        breaks = answer.count("\n")
+        # Line breaks are counted from the raw answer, like the elements.
+        if encoded.newlines != breaks:
+            lines.append(f"Your answer had {breaks} line breaks; the English has {encoded.newlines}.")
+    if "parity.pair_order" in ids:
+        lines.append("Keep each opening and closing marker in the same order and nesting as the English.")
+    if ids & {"leak.prompt", "leak.think_token"}:
+        lines.append("Return only the translated text, with no notes and no instructions.")
+    if ids & {"residue.mask", "residue.qmark"}:
+        lines.append("Your answer contained broken or invented markers. Copy each fixed element exactly as written.")
+    if "known_bad" in ids:
+        lines.append("A reviewer rejected that answer before; write a different translation.")
+    if ENGLISH_COPY in ids:
+        lines.append(f"Your answer was the English text; translate it into {lang}.")
+    if FORMAT_EMPTY in ids or "empty" in ids:
+        lines.append("Your answer was empty; return the translation.")
+    if FORMAT_JSON in ids:
+        lines.append('Answer with JSON only, in the form {"translation": "<the translation>"}.')
+    if FORMAT_TRUNCATED in ids:
+        lines.append("Your answer was cut off; return the full translation and nothing else.")
+    if "dnt.count" in ids and not lines:
+        lines.append("Keep every product name exactly as written in the English, in Latin letters.")
+    # A defect with no specific line still gets a general one, so a retry never repeats the first prompt.
+    if not lines and (ids or answer is not None):
+        lines.append("Your previous answer was refused. Copy each fixed element exactly and translate the rest.")
+    return tuple(lines)
+
+
+def parse_answer(content: str, output: str, encoded: Encoded) -> tuple[str | None, str | None]:
+    """(answer text, format problem) from the model's reply; nothing about spans is repaired.
+
+    Plain answers: the edges are trimmed (code puts the source edges back,
+    see ``units``), one pair of wrapping quotes the English lacks is removed,
+    and a first line ending in ``:`` is dropped when the answer has more
+    lines than the English (a "Here is the translation:" preamble; plan 3.6
+    "preambles, quotes and commentary must be stripped"). Spans and
+    stand-ins are never touched here.
+    """
+    if output == STRUCTURED:
+        try:
+            data = json.loads(content)
+        except ValueError:
+            return None, FORMAT_JSON
+        # A JSON answer that lacks the field is a format failure, not a translation.
+        if not isinstance(data, dict) or not isinstance(data.get("translation"), str):
+            return None, FORMAT_JSON
+        content = data["translation"]
+    text = content.strip()
+    lines = text.split("\n")
+    # Preamble line: only when the answer has more lines than the English.
+    if len(lines) > encoded.newlines + 1 and lines[0].rstrip().endswith(":"):
+        text = "\n".join(lines[1:]).strip()
+    src = encoded.text
+    for left, right in (('"', '"'), ("“", "”"), ("«", "»"), ("'", "'"), ("「", "」")):
+        # Wrapping quotes the English does not have were added by the model.
+        if len(text) >= 2 and text.startswith(left) and text.endswith(right) \
+                and not (src.startswith(left) and src.endswith(right)):
+            text = text[len(left):-len(right)].strip()
+            break
+    if not text:
+        return None, FORMAT_EMPTY
+    return text, None
+
+
+def estimate_tokens(text: str) -> int:
+    """Rough token count: UTF-8 bytes / 3, at least 1 (an estimate, never measured here)."""
+    return max(1, -(-len(text.encode("utf-8")) // 3))
+
+
+def glossary_line(english: str, glossary: Mapping[str, str]) -> str:
+    """Only the glossary entries present in the string (plan 4.2), as one line."""
+    hits = [f"{term} = {value}" for term, value in sorted(glossary.items()) if term and term in english]
+    return "; ".join(hits)
+
+
+def count_forms(encoded: Encoded, answer: str) -> Counter:
+    """Form -> count in *answer*, for tests and the dry run."""
+    return Counter({e.form: _form_count(answer, e.form) for e in encoded.elements})

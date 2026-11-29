@@ -1,0 +1,8 @@
+### unit top
+[system]
+You are a professional software localization translator.
+[user]
+Translate the English UI text below into German (de), for a software product.
+Translate every other word. Return only the translation.
+English source string:
+Save changes

@@ -93,16 +93,18 @@ class TranslateTableTests(unittest.TestCase):
                 # WS24: rule-made English variants.
                 "variants",
                 # WS11: the background daemon.
-                "daemon"}
+                "daemon",
+                # WS10: translate through the model (the plan's "run").
+                "translate"}
 
     def test_commands_present_once(self):
-        """The 31 commands are subcommands, each named once.
+        """The 32 commands are subcommands, each named once.
 
         keys is the former scripts/keys.py and pc_profile the former
         scripts/pc_profile.py; status, audit, scan, findings, doctor and
         settings are the former scripts/saropa_translate.py; setup is WS22's;
         keyscan is WS23's; catalog_check and set are WS09's; report is WS08's;
-        levels and projects are WS07's; variants is WS24's; daemon is WS11's. check and test are build steps, not translate.py
+        levels and projects are WS07's; variants is WS24's; daemon is WS11's; translate is WS10's. check and test are build steps, not translate.py
         commands.
         """
         names = [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS]

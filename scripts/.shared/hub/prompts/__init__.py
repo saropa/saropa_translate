@@ -1,0 +1,21 @@
+"""Prompts for the hub's translation engines (WS10 tasks 1-2, hub plan 3.6, 3.7, 4.2).
+
+* ``modes``: the placeholder representation per span kind, as
+  configuration (ruling D8 waits on E1b; only the default changes then).
+* ``encode``: raw, tag and sentinel encoders and their exact decoders.
+* ``units``: what goes to the model (edges, ICU branches, sentences) and
+  how code puts the answer back together.
+* ``builder``: the prompt contract, the per-model prompt adapters, retry
+  defect lines and answer parsing.
+
+``PROMPT_VERSION`` is stored with every engine value (C6 provenance), so a
+later prompt change can be told apart in the history. Bump it on any change
+to wording, element naming, encoders or answer parsing.
+"""
+from __future__ import annotations
+
+from . import builder, encode, languages, modes, units
+
+PROMPT_VERSION: str = "1"
+
+__all__ = ["PROMPT_VERSION", "builder", "encode", "languages", "modes", "units"]

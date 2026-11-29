@@ -217,6 +217,13 @@ def _daemon(value: object, where: str) -> list[str]:
     return daemon_settings.check(value, where)
 
 
+def _engine(value: object, where: str) -> list[str]:
+    """The engine settings (WS10): model (D7), placeholder modes (D8), Ollama options."""
+    # Imported here: hub.settings must not load the engine package unless this section is checked.
+    from hub.engines import settings as engine_settings  # noqa: PLC0415
+    return engine_settings.check(value, where)
+
+
 def _tm(value: object, where: str) -> list[str]:
     """Translation memory locations (WS12 task 8); validated by ``hub.memory.tm_settings``."""
     # Imported here, as for the daemon: only a check of this section loads it.
@@ -241,6 +248,8 @@ SHARED: dict[str, tuple[object, Validator]] = {
     "storage": ({}, _storage),
     # WS11 task 7: daily cap, keep-awake, auto-pause thresholds, job alerts, logs.
     "daemon": ({}, _daemon),
+    # WS10: model (D7) and placeholder modes (D8) as settings, so E1b sets them without a code change.
+    "engine": ({}, _engine),
     # WS12 task 8 (D20): database file and export repository; null means the default.
     "tm": ({"database": None, "export_repo": None}, _tm),
 }
