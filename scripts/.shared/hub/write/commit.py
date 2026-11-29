@@ -33,7 +33,7 @@ from hub.project_config import ProjectConfig, Resource
 from hub.project_config import load as load_config
 from hub.memory import levels as lv
 from hub.memory import provenance as prov
-from hub.memory._common import StringId
+from hub.memory._common import StringId, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.protected import ProtectedStore
 from hub.validate import HARD, Finding, ValidateContext, validate
@@ -212,13 +212,20 @@ def _actor_kind(provenance: prov.Provenance) -> str:
 def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: str, locale: str,
                  value: str | None, provenance: prov.Provenance, *, run_id: str,
                  accept_finding: tuple[str, str] | None = None,
-                 reason: str | None = None) -> CommitResult:
+                 reason: str | None = None, action_id: str | None = None) -> CommitResult:
     """Validate and write one catalog value, or raise RefusedWrite (C6).
 
     ``value=None`` removes the key, so the app shows English (D14).
     ``accept_finding=(finding_id, reason)`` is the owner override of plan
     3.11, stored in ``protected.jsonl``. *reason* (WS09 addition to C6) is
-    the C12 history reason for owner actions that need one.
+    the C12 history reason for owner actions that need one; *action_id*
+    (also additive) ties the level record to a bulk ``actions`` row (plan
+    8.5), for example a WS07 ``levels clear`` over many strings.
+
+    Every write records the hash of the English it was checked against
+    (``source_hash_after`` in the level record, ``source_hash`` in the
+    provenance record), so source-change detection (C12 ``outdate``) can
+    tell when the English moved on.
     """
     # The English file is the source of truth; translations never write it.
     if resource.is_source or locale != resource.locale:
@@ -255,7 +262,8 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     accepted_now: str | None = None
     if value is not None:
         soft, accepted_now = _check_value(project, res, sid, entry, value, protected, known_bad, accept_finding)
-    rec = _plan_level(levels, sid, level, value, previous, provenance, reason, accept_finding)
+    rec = _plan_level(levels, sid, level, value, previous, provenance, reason, accept_finding,
+                      value_hash(entry.english), action_id)
     new_bytes = None
     changed = value != previous
     path = Path(project.root) / resource.path
@@ -272,7 +280,7 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
         atomic_write_bytes(path, new_bytes)
     try:
         _record(project, sid, provenance, value, previous, run_id, protected, levels, rec,
-                accept_finding, accepted_now, is_owner)
+                accept_finding, accepted_now, is_owner, value_hash(entry.english))
     except BaseException:
         # History could not be written: put the file back so disk and
         # history agree, then report the failure.
@@ -323,8 +331,13 @@ def _check_value(project, res, sid, entry, value, protected, known_bad, accept_f
     return soft, accepted_now
 
 
-def _plan_level(levels, sid, level, value, previous, provenance, reason, accept_finding):
-    """The C12 history record this write will append (checked now, appended after the write)."""
+def _plan_level(levels, sid, level, value, previous, provenance, reason, accept_finding, source_hash, action_id):
+    """The C12 history record this write will append (checked now, appended after the write).
+
+    *source_hash* is the hash of the English the value was validated
+    against; WS07's ``levels detect`` compares it with the current English
+    (WS07 open item 13).
+    """
     kind = _actor_kind(provenance)
     owner_reason = reason or (accept_finding[1] if accept_finding else None) or OWNER_SET_REASON
     try:
@@ -338,18 +351,30 @@ def _plan_level(levels, sid, level, value, previous, provenance, reason, accept_
                 return levels.transition(sid, lv.REMOVE_FAILED, actor, provenance.engine or provenance.actor,
                                          reason=reason or f"failed value removed ({finding_id})",
                                          finding_id=finding_id, value_before=previous, keep_text=True,
-                                         level_from=level, dry_run=True)
+                                         level_from=level, action_id=action_id, dry_run=True)
             # Any other removal is the owner's clear (WS09 row).
             return levels.transition(sid, lv.CLEAR, kind, provenance.actor, reason=reason,
-                                     value_before=previous, level_from=level, dry_run=True)
+                                     value_before=previous, level_from=level, action_id=action_id,
+                                     dry_run=True)
         # Same value (an override recorded on the current value): no level change.
         if value == previous:
             return None
         return levels.transition(sid, lv.WRITE, kind, provenance.engine or provenance.actor,
                                  reason=owner_reason if kind == "owner" else reason,
-                                 value_before=previous, value_after=value, level_from=level, dry_run=True)
+                                 value_before=previous, value_after=value, level_from=level,
+                                 source_hash_before=_known_source(levels, sid), source_hash_after=source_hash,
+                                 action_id=action_id, dry_run=True)
     except lv.TransitionRefused as exc:
         raise RefusedWrite(f"{sid.key} [{sid.locale}]: {exc}", reasons=[LEVEL_REFUSED]) from exc
+
+
+def _known_source(levels, sid) -> str | None:
+    """Newest English hash recorded for *sid* (the source the previous value was written against)."""
+    for rec in reversed(levels.history(sid)):
+        # Records without a source hash (block, queue, older writes) say nothing about the English.
+        if rec.get("source_hash_after"):
+            return rec["source_hash_after"]
+    return None
 
 
 def _last_finding(levels, sid) -> str | None:
@@ -362,11 +387,11 @@ def _last_finding(levels, sid) -> str | None:
 
 
 def _record(project, sid, provenance, value, previous, run_id, protected, levels, rec,
-            accept_finding, accepted_now, is_owner):
+            accept_finding, accepted_now, is_owner, source_hash):
     """Append provenance, protection and level history for a write that succeeded."""
     # A same-value override writes no bytes and so no provenance record.
     if value != previous:
-        prov.record(project.root, sid, provenance, value, previous, run_id)
+        prov.record(project.root, sid, provenance, value, previous, run_id, source_hash=source_hash)
     if accepted_now is not None:
         protected.accept_finding(sid, value, accepted_now, accept_finding[1], provenance.actor)
     # Plan 3.11: owner values are protected so the next run does not overwrite them.

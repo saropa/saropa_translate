@@ -78,10 +78,14 @@ def locale_file(project_root: Path, locale: str) -> Path:
 
 
 def record(project_root: Path, sid: StringId, provenance: Provenance, value: str | None,
-           previous: str | None, run_id: str) -> dict:
-    """Append the provenance record of one write and return it (value hashes, never keys)."""
+           previous: str | None, run_id: str, *, source_hash: str | None = None) -> dict:
+    """Append the provenance record of one write and return it (value hashes, never keys).
+
+    *source_hash* is the hash of the English the value was written against
+    (plan 11: the memory row stores the source hash).
+    """
     rec = {"schema": SCHEMA, "id": new_id(), "time": utc_now(), "run_id": run_id,
-           **sid.fields(), **asdict(provenance),
+           **sid.fields(), **asdict(provenance), "source_hash": source_hash,
            "value_hash": value_hash(value), "previous_hash": value_hash(previous),
            "removed": value is None}
     _jsonl.append_record(locale_file(project_root, sid.locale), rec)

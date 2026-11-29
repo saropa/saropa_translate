@@ -23,6 +23,7 @@ import contextlib  # noqa: E402
 import dataclasses  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
+import shutil  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 
@@ -181,6 +182,38 @@ class CliAuditTests(unittest.TestCase):
         code, _, err = run_cli("--settings-dir", str(self.root), "audit", "nope")
         self.assertEqual(code, 2)
         self.assertIn("No registered project", err)
+
+    def test_fail_on_new_uses_the_ws09_baseline(self):
+        """--fail-on new: both hard findings are new without a baseline; covered ones are not."""
+        from hub.memory._common import value_hash
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "seeded"
+            shutil.copytree(SEEDED, project)
+            code, _, err = run_cli("--settings-dir", str(self.root), "audit", str(project), "--stdout",
+                                   "--fail-on", "new")
+            self.assertEqual(code, 1)
+            self.assertIn("2 new hard finding(s)", err)
+            entry = {"resource": "lib/l10n/app_de.arb", "key": "greeting", "locale": "de",
+                     "check_id": "parity.count", "value_hash": value_hash("Hallo")}
+            baseline = project / ".saropa-translate" / "baseline.json"
+            baseline.write_text(json.dumps({"schema": "baseline.v1", "entries": [entry]}), encoding="utf-8")
+            code, _, err = run_cli("--settings-dir", str(self.root), "audit", str(project), "--stdout",
+                                   "--fail-on", "new")
+            self.assertEqual(code, 1)
+            self.assertIn("1 new hard finding(s)", err)
+            self.assertIn("title [fr] residue.qmark", err)
+            entry2 = {**entry, "resource": "lib/l10n/app_fr.arb", "key": "title", "locale": "fr",
+                      "check_id": "residue.qmark", "value_hash": value_hash("Paramètres ⁇")}
+            baseline.write_text(json.dumps({"schema": "baseline.v1", "entries": [entry, entry2]}), encoding="utf-8")
+            code, _, err = run_cli("--settings-dir", str(self.root), "audit", str(project), "--stdout",
+                                   "--fail-on", "new")
+            self.assertEqual(code, 0)
+            self.assertIn("0 new hard finding(s)", err)
+            baseline.write_text("{", encoding="utf-8")
+            code, _, err = run_cli("--settings-dir", str(self.root), "audit", str(project), "--stdout",
+                                   "--fail-on", "new")
+            self.assertEqual(code, 1)
+            self.assertIn("unreadable", err)
 
     def test_invalid_config_exits_1(self):
         """A project whose config breaks the schema is reported with its problems."""
