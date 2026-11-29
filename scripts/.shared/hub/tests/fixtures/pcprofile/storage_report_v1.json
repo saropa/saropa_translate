@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "created": "2026-01-01T10:00:00",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "settings": {"size_mib": 64, "max_seconds": 20.0, "random_reads": 200, "fsync_writes": 30,
+               "model_gib": 10.0, "cache_gib": 2.0},
+  "drives": [
+    {"root": "C:\\", "drive_type": "fixed", "media": "ssd", "bus": "nvme", "product": "Example NVMe 1TB",
+     "filesystem": "NTFS", "total_bytes": 1000000000000, "free_bytes": 400000000000, "sector_bytes": 512},
+    {"root": "E:\\", "drive_type": "fixed", "media": "hdd", "bus": "sata", "product": "Example HDD 4TB",
+     "filesystem": "NTFS", "total_bytes": 4000000000000, "free_bytes": 2500000000000, "sector_bytes": 4096},
+    {"root": "F:\\", "drive_type": "cdrom", "media": "unknown", "bus": "unknown", "product": "",
+     "filesystem": "unknown", "total_bytes": null, "free_bytes": null, "sector_bytes": null}
+  ],
+  "candidates": [
+    {"folder": "C:\\HubData",
+     "drive": {"root": "C:\\", "drive_type": "fixed", "media": "ssd", "bus": "nvme", "product": "Example NVMe 1TB",
+               "filesystem": "NTFS", "total_bytes": 1000000000000, "free_bytes": 400000000000, "sector_bytes": 512},
+     "measure": {"probe_folder": "C:\\HubData\\.saropa_storage_probe_abc123",
+                 "seq_write": {"bytes": 67108864, "seconds": 0.05, "mb_per_s": 1342.2, "time_limited": false},
+                 "seq_read": {"bytes": 67108864, "seconds": 0.03, "mb_per_s": 2237.0, "read_mode": "unbuffered",
+                              "possibly_cached": false, "time_limited": false},
+                 "random_read": {"count": 200, "p50_ms": 0.08, "p95_ms": 0.15, "block_bytes": 4096, "iops": 11000.0,
+                                 "read_mode": "unbuffered", "possibly_cached": false, "time_limited": false},
+                 "fsync": {"count": 30, "p50_ms": 0.9, "p95_ms": 1.6, "time_limited": false},
+                 "cleanup_ok": true}},
+    {"folder": "E:\\Models",
+     "drive": {"root": "E:\\", "drive_type": "fixed", "media": "hdd", "bus": "sata", "product": "Example HDD 4TB",
+               "filesystem": "NTFS", "total_bytes": 4000000000000, "free_bytes": 2500000000000, "sector_bytes": 4096},
+     "measure": {"probe_folder": "E:\\Models\\.saropa_storage_probe_def456",
+                 "seq_write": {"bytes": 67108864, "seconds": 0.4, "mb_per_s": 167.8, "time_limited": false},
+                 "error": "OSError: [Errno 5] Input/output error",
+                 "cleanup_ok": true}},
+    {"folder": "\\\\nas\\share\\hub",
+     "drive": {"root": "\\\\nas\\share\\", "drive_type": "network", "media": "unknown", "bus": "unknown",
+               "product": "", "filesystem": "unknown", "total_bytes": null, "free_bytes": null, "sector_bytes": null},
+     "skipped": "not an existing folder"}
+  ],
+  "recommendation": {
+    "excluded": {
+      "engines": [{"folder": "E:\\Models", "reason": "no sequential read result"},
+                  {"folder": "\\\\nas\\share\\hub", "reason": "not an existing folder"}],
+      "cache": [{"folder": "E:\\Models", "reason": "no fsync result"},
+                {"folder": "\\\\nas\\share\\hub", "reason": "not an existing folder"}]
+    },
+    "engines": {"folder": "C:\\HubData", "reason": "fastest sequential read of 1 eligible (2237.0 MB/s, OS cache bypassed)"},
+    "cache": {"folder": "C:\\HubData", "reason": "lowest commit latency of 1 eligible local folders"}
+  },
+  "notes": ["Unbuffered reads bypass the OS cache, not the drive's own cache; a test file smaller than that cache can still read faster than the media."]
+}

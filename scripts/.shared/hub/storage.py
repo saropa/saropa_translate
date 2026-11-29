@@ -785,6 +785,24 @@ def results_table(entries: list[dict]) -> str:
                    "Rand4K p50 ms", "fsync p50 ms", "Note"], rows)
 
 
+def _platform_text() -> str:
+    """OS description for the report, read without starting a process.
+
+    Fix (WS18 task 2, found on Linux): ``platform.platform()`` unpacks
+    ``platform.uname()``, whose ``processor`` field runs ``uname -p`` as a
+    subprocess off Windows. The profiler promises no side effects, and the hub
+    test guard blocks processes, so off Windows the text is built from the
+    fields that need no process. Windows keeps ``platform.platform()``, which
+    reads the processor from the environment and the registry, so the owner's
+    reports keep their existing format.
+    """
+    # Windows: no subprocess involved; keep the established format.
+    if os.name == "nt":
+        return platform.platform()
+    return "-".join(part for part in (platform.system(), platform.release(),
+                                      platform.machine()) if part)
+
+
 def default_report_path() -> Path:
     """reports/storage_profile_<timestamp>.json in this repo (git-ignored)."""
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -800,6 +818,177 @@ def save_report(report: dict, path: Path) -> Path:
     tmp.write_text(json.dumps(report, indent=2), encoding="utf-8")
     os.replace(tmp, out)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Report schema (version 1). Documented in plans/workstreams/ws18_storage_profile.md,
+# "Storage report schema". The pc_profile `storage` section and WS08's setup
+# screen read these reports, so the layout is checked here, next to the code
+# that writes it, instead of in each reader.
+# ---------------------------------------------------------------------------
+
+_INT = (int,)
+_NUM = (int, float)
+_STR = (str,)
+_BOOL = (bool,)
+_LIST = (list,)
+_DICT = (dict,)
+_NONE = (type(None),)
+
+# Field specs: name -> (allowed types, required). bool is a subclass of int in
+# Python, so _check rejects a bool where an int or number is expected.
+_SETTINGS_SPEC = {
+    "size_mib": (_INT, True), "max_seconds": (_NUM, True), "random_reads": (_INT, True),
+    "fsync_writes": (_INT, True), "model_gib": (_NUM, True), "cache_gib": (_NUM, True),
+}
+_DRIVE_SPEC = {
+    "root": (_STR, True), "drive_type": (_STR, True), "media": (_STR, True),
+    "bus": (_STR, True), "product": (_STR, True), "filesystem": (_STR, True),
+    "total_bytes": (_INT + _NONE, True), "free_bytes": (_INT + _NONE, True),
+    "sector_bytes": (_INT + _NONE, True),
+}
+_PHASE_SPECS = {
+    "seq_write": {"bytes": (_INT, True), "seconds": (_NUM, True),
+                  "mb_per_s": (_NUM + _NONE, True), "time_limited": (_BOOL, True)},
+    "seq_read": {"bytes": (_INT, True), "seconds": (_NUM, True),
+                 "mb_per_s": (_NUM + _NONE, True), "read_mode": (_STR, True),
+                 "possibly_cached": (_BOOL, True), "time_limited": (_BOOL, True)},
+    "random_read": {"count": (_INT, True), "p50_ms": (_NUM + _NONE, True),
+                    "p95_ms": (_NUM + _NONE, True), "block_bytes": (_INT, True),
+                    "iops": (_NUM + _NONE, True), "read_mode": (_STR, True),
+                    "possibly_cached": (_BOOL, True), "time_limited": (_BOOL, True)},
+    "fsync": {"count": (_INT, True), "p50_ms": (_NUM + _NONE, True),
+              "p95_ms": (_NUM + _NONE, True), "time_limited": (_BOOL, True)},
+}
+_PICK_SPEC = {"folder": (_STR + _NONE, True), "reason": (_STR, True)}
+_EXCLUDED_SPEC = {"folder": (_STR, True), "reason": (_STR, True)}
+_TOP_SPEC = {
+    "version": (_INT, True), "created": (_STR, True), "platform": (_STR, True),
+    "settings": (_DICT, True), "drives": (_LIST, True), "candidates": (_LIST, True),
+    "recommendation": (_DICT, True), "notes": (_LIST, True),
+}
+
+# Closed value sets: the readers branch on these labels.
+DRIVE_TYPES = {"fixed", "removable", "network", "cdrom", "ramdisk", "unknown"}
+MEDIA_TYPES = {"ssd", "hdd", "unknown"}
+READ_MODES = {READ_UNBUFFERED, READ_FADVISE, READ_BUFFERED}
+
+
+def _type_ok(value, types: tuple) -> bool:
+    """isinstance, except a bool never passes as an int or a number."""
+    # JSON true/false must not satisfy a count or a byte size.
+    if isinstance(value, bool) and bool not in types:
+        return False
+    return isinstance(value, types)
+
+
+def _check(obj, spec: dict, where: str, errors: list[str]) -> bool:
+    """Check *obj* against a field spec; append one message per problem.
+
+    Unknown extra keys are allowed so a newer writer with an added field
+    still validates under the same version (additions only; a removal or a
+    type change bumps REPORT_VERSION). Returns False when *obj* is not a dict.
+    """
+    # A non-object here makes every field check meaningless: one message.
+    if not isinstance(obj, dict):
+        errors.append(f"{where}: expected an object")
+        return False
+    for key, (types, required) in spec.items():
+        # Absent field: an error only when the spec requires it.
+        if key not in obj:
+            if required:
+                errors.append(f"{where}.{key}: missing")
+            continue
+        if not _type_ok(obj[key], types):
+            names = "/".join("null" if t is type(None) else t.__name__ for t in types)
+            errors.append(f"{where}.{key}: expected {names}, got {type(obj[key]).__name__}")
+    return True
+
+
+def _check_drive(drive, where: str, errors: list[str]) -> None:
+    """A DriveInfo dict: field types plus the closed drive and media labels."""
+    # Labels are checked only when the object itself is well formed.
+    if not _check(drive, _DRIVE_SPEC, where, errors):
+        return
+    if isinstance(drive.get("drive_type"), str) and drive["drive_type"] not in DRIVE_TYPES:
+        errors.append(f"{where}.drive_type: unknown value {drive['drive_type']!r}")
+    if isinstance(drive.get("media"), str) and drive["media"] not in MEDIA_TYPES:
+        errors.append(f"{where}.media: unknown value {drive['media']!r}")
+
+
+def _check_measure(result, where: str, errors: list[str]) -> None:
+    """A measure() result: probe folder, cleanup flag, phases, optional error."""
+    spec = {"probe_folder": (_STR, True), "cleanup_ok": (_BOOL, True),
+            "error": (_STR, False)}
+    # Phase checks need a dict to look into.
+    if not _check(result, spec, where, errors):
+        return
+    failed = "error" in result
+    for phase, phase_spec in _PHASE_SPECS.items():
+        # measure() stops at the first failing phase, so after an error the
+        # later phases are legitimately absent; without one all four exist.
+        if phase not in result:
+            if not failed:
+                errors.append(f"{where}.{phase}: missing")
+            continue
+        _check(result[phase], phase_spec, f"{where}.{phase}", errors)
+        mode = result[phase].get("read_mode") if isinstance(result[phase], dict) else None
+        # Read phases must carry one of the three known modes.
+        if mode is not None and mode not in READ_MODES:
+            errors.append(f"{where}.{phase}.read_mode: unknown value {mode!r}")
+
+
+def validate_report(report) -> list[str]:
+    """Problems found in a saved storage report; an empty list means valid.
+
+    Checks the version-1 layout written by main(): top-level fields, settings,
+    every drive, every candidate (exactly one of ``skipped`` or ``measure``,
+    because main() saves only real runs, never a dry run) and the
+    recommendation. Readers call this before trusting a report from disk.
+    """
+    errors: list[str] = []
+    # Nothing below makes sense for a non-object.
+    if not _check(report, _TOP_SPEC, "report", errors):
+        return errors
+    # A different version has a different layout: stop before misreading it.
+    if report.get("version") != REPORT_VERSION:
+        errors.append(f"report.version: expected {REPORT_VERSION}, got {report.get('version')!r}")
+        return errors
+    _check(report.get("settings"), _SETTINGS_SPEC, "report.settings", errors)
+    for i, drive in enumerate(report.get("drives") or []):
+        _check_drive(drive, f"report.drives[{i}]", errors)
+    for i, cand in enumerate(report.get("candidates") or []):
+        where = f"report.candidates[{i}]"
+        spec = {"folder": (_STR, True), "drive": (_DICT, True),
+                "skipped": (_STR, False), "measure": (_DICT, False)}
+        # Field checks below need a dict.
+        if not _check(cand, spec, where, errors):
+            continue
+        if isinstance(cand.get("drive"), dict):
+            _check_drive(cand["drive"], f"{where}.drive", errors)
+        has_skip, has_measure = "skipped" in cand, "measure" in cand
+        # Each saved candidate was either refused or measured, never both or neither.
+        if has_skip == has_measure:
+            errors.append(f"{where}: needs exactly one of skipped or measure")
+        elif has_measure:
+            _check_measure(cand["measure"], f"{where}.measure", errors)
+    rec = report.get("recommendation")
+    if isinstance(rec, dict):
+        for role in ("engines", "cache"):
+            _check(rec.get(role), _PICK_SPEC, f"report.recommendation.{role}", errors)
+        excluded = rec.get("excluded")
+        # excluded always has both role lists, possibly empty.
+        if _check(excluded, {"engines": (_LIST, True), "cache": (_LIST, True)},
+                  "report.recommendation.excluded", errors):
+            for role in ("engines", "cache"):
+                for i, item in enumerate(excluded.get(role) or []):
+                    _check(item, _EXCLUDED_SPEC,
+                           f"report.recommendation.excluded.{role}[{i}]", errors)
+    for i, note in enumerate(report.get("notes") or []):
+        # Notes are shown verbatim to the owner: text only.
+        if not isinstance(note, str):
+            errors.append(f"report.notes[{i}]: expected str")
+    return errors
 
 
 # ---------------------------------------------------------------------------
@@ -899,7 +1088,7 @@ def main(argv: list[str] | None = None) -> int:
     report = {
         "version": REPORT_VERSION,
         "created": datetime.now().isoformat(timespec="seconds"),
-        "platform": platform.platform(),
+        "platform": _platform_text(),
         "settings": {"size_mib": size_mib, "max_seconds": max_seconds,
                      "random_reads": args.random_reads, "fsync_writes": args.fsync_writes,
                      "model_gib": args.model_gib, "cache_gib": args.cache_gib},
