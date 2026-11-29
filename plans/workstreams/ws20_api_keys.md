@@ -1,6 +1,6 @@
 # WS20: API keys for engines that need them
 
-Status: not started. Wave 3 (no dependency except WS01; needed before any cloud-API engine in WS10).
+Status: CLOUD tasks 1, 3, 4 and 7 done (2026-11-29); task 5 scan done, hook line waits on WS01 task 6; task 6 keystore half done, registry field and screen open (WS17 task 10, WS08); task 2 LOCAL-VERIFY. Wave 3 (no dependency except WS01; needed before any cloud-API engine in WS10).
 Mode: CLOUD with a fake protector; DPAPI behavior is LOCAL-VERIFY. Branch: `ws20-api-keys`. Owner
 requirement R26. Hub plan sections: 5.11 (model choice), 6.1 (daemon host), 11 (per-machine state).
 
@@ -41,7 +41,9 @@ reaching the repository, a log, a report, an audit file, an error message or a c
 
 - `scripts/.shared/hub/keystore/` (new package; named `keystore`, not `secrets`, which would shadow the
   standard-library module under flat imports): `protector.py` (interface, DPAPI implementation, fake),
-  `store.py`, `redact.py`
+  `store.py`, `redaction.py` (named so the package's exported `redact` function does not shadow the
+  module), `shapes.py` (key-shaped text detection, shared by the hook and `keys.py`), `optin.py` (task 7)
+- `scripts/.shared/hub/l10n/locales/en/keys.json` (the `keys` catalog area, per the WS21 layout)
 - `scripts/keys.py` (new entry point: `list` present/absent, `set` with hidden prompt, `delete`)
 - `scripts/hooks/secret_guard.py` (new; the one-line call in `.githooks/pre-commit` is added by WS01 in
   the same PR, per contributor rules 7)
@@ -89,8 +91,35 @@ DPAPI and `%LOCALAPPDATA%` are Windows-only: LOCAL-VERIFY. Tests always pass an 
 
 ## Open items found
 
-(Contributor appends here.)
+- Task 5 hook line: `.githooks/pre-commit` is WS01's file (WS01 task 6). Proposed line, after the spelling
+  gate: `$PY scripts/hooks/secret_guard.py --staged $(echo "$all_files")` (or the same `xargs -0` form the
+  spelling gate uses). `--staged` scans the index content, which is what the commit holds.
+- Task 6: the registry field `needs_key` is WS17 task 10 (WS17 owns `model_registry.json`), and the screen is
+  WS08 (not started). Both use `KeyStore.status_view(engine_ids)`, which carries status and allowed actions
+  only and never unprotects a value.
+- Task 7: WS07 (C15 settings) stores `allow_cloud_engines` per project (default off); WS10 cloud engines call
+  `require_cloud_opt_in(project_id, project_settings)` before any request; the screen shows
+  `optin.disclosure()` before the toggle can be switched on.
+- Redaction limits: values are matched as exact text and as their percent-encoded form. `set_key` accepts
+  printable ASCII without spaces or quotes (8 to 4096 characters) so `repr` and JSON forms equal the value.
+  A key transformed another way (base64 in a Basic auth header) is not matched; WS10 engines should pass
+  keys only in headers and route errors through `guard` / `guarded`.
+- `guard()` (a `with` block) cannot stop Python linking the original exception as context; it scrubs the
+  original in place (message redacted, traceback and frame locals dropped) and suppresses the link.
+  `guarded(func, ...)` raises with no link at all and is the safer choice for engine calls.
+- Open item 2 (environment-variable override) is not built: the store has no override.
+- The per-machine default path (`%LOCALAPPDATA%\saropa-translate\keys.dpapi`) exists on Windows only; WS18
+  may move it (proposal P5).
 
 ## Status log
 
-(Contributor appends dated lines here.)
+- 2026-11-29: Tasks 1, 3, 4, 7 done (cloud); task 5 scan and tests done, the hook line is WS01 task 6
+  (now unblocked); task 2 written with the call wiring tested against fake
+  Windows libraries (real DPAPI LOCAL-VERIFY); task 6 keystore half done (`status_view`), registry field and
+  screen open. Tests: `test_keystore_store.py` (26), `test_keystore_cli.py` (12),
+  `test_keystore_redaction.py` (11), `test_keystore_optin.py` (5), `test_keystore_secret_guard.py` (9).
+  Evidence, Python 3.13.18 on Linux: `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub
+  models`: tooling 23, bench 37, hub 470, models 24, 0 failures (2 store tests skip on Windows only);
+  `python3 -B scripts/check.py` passed; `secret_guard.py` over every tracked file: 0 findings.
+  Unverified: DPAPI protect and unprotect on Windows, a blob from another Windows user failing,
+  `%LOCALAPPDATA%` default path, `os.replace` over an open store file, `getpass` in the Windows console.
