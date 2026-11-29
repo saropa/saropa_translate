@@ -1,0 +1,23 @@
+{
+  "write.set.written": "Wrote {string} [{locale}] in {path}.",
+  "write.set.removed": "Removed {string} [{locale}] from {path}; the app shows English.",
+  "write.set.unchanged": "{string} [{locale}] already has this value; nothing written.",
+  "write.set.accepted": "Recorded the accepted finding {finding} for {string} [{locale}].",
+  "write.set.refused": "Refused: {reason}",
+  "write.set.finding": "  {check}: {detail}",
+  "write.set.soft": "  note (not blocking) {check}: {detail}",
+  "write.set.no_resource": "No configured {locale} file has the key {string}.",
+  "write.set.ambiguous": "The key {string} is in more than one {locale} file; pass --resource with one of: {paths}",
+  "write.set.value_and_remove": "Give a value or --remove, not both.",
+  "write.set.reason_needed": "--accept-finding needs --reason.",
+  "write.set.verify_failed": "Run-end check restored a value: {line}",
+  "write.config.error": "Project config error: {error}",
+  "write.check.ok": "check: {count} catalog files checked, no new hard finding.",
+  "write.check.nothing_staged": "check: no staged catalog file.",
+  "write.check.failed": "check: {count} hard findings not in the baseline; the commit is blocked.",
+  "write.check.error": "check could not judge the files: {error}",
+  "write.check.baseline_error": "Baseline error: {error}",
+  "write.check.shrunk": "Baseline: removed {count} fixed entries.",
+  "write.check.initialized": "Baseline created with {count} entries.",
+  "write.check.staged_baseline": "--staged cannot change the baseline; run without --staged."
+}

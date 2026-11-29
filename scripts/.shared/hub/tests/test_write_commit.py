@@ -1,0 +1,362 @@
+"""commit_value and the run-end re-verify (WS09 tasks 3 and 4; invariants 1, 4, 6, 11, 12).
+
+Synthetic ``vscode_l10n_bundle`` projects in temp folders; the backup root
+is inside the temp folder. Golden records run with the adapter's profile
+set to the record's profile, so every record goes through the real write
+path (validation, render, atomic write) under its own span profile.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+sys.path.insert(0, str(_hub_env.fixture_dir("write")))
+import write_project as wp  # noqa: E402
+
+from hub.adapters import vscode_l10n_bundle  # noqa: E402
+from hub.adapters.base import ResourceRef  # noqa: E402
+from hub.memory._common import StringId  # noqa: E402
+from hub.memory.known_bad import KnownBadStore  # noqa: E402
+from hub.memory.levels import LevelStore  # noqa: E402
+from hub.memory.protected import ProtectedStore  # noqa: E402
+from hub.memory.provenance import Provenance, history  # noqa: E402
+from hub.validate import VALIDATOR_VERSION  # noqa: E402
+from hub.write import commit  # noqa: E402
+from hub.write.commit import RefusedWrite, commit_value, end_run  # noqa: E402
+
+GOLDEN = _hub_env.REPO / "tests" / "golden" / "placeholders"
+INCIDENTS = _hub_env.REPO / "tests" / "incidents"
+
+
+def _incident(prefix: str) -> dict:
+    """The incident fixture whose file name starts with *prefix*."""
+    path = next(INCIDENTS.glob(f"{prefix}_*.json"))
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _golden() -> list[tuple[str, dict]]:
+    """Every golden record as ("file:line", record)."""
+    out = []
+    for path in sorted(GOLDEN.glob("*.jsonl")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            out.append((f"{path.name}:{number}", json.loads(line)))
+    return out
+
+
+class _Base(unittest.TestCase):
+    """A temp folder per test and a unique run id."""
+
+    def setUp(self):
+        """Temp folder; runs left open by a failed test are closed in tearDown."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        """Close open runs and remove the temp folder."""
+        for run_id in commit.open_runs():
+            end_run(run_id)
+        self._tmp.cleanup()
+
+    def project(self, english, locales, **kw):
+        """A synthetic project under this test's temp folder."""
+        return wp.make_project(self.tmp, english, locales, **kw)
+
+
+class GoldenTests(_Base):
+    """Every golden reject is refused with its finding; every accept is written."""
+
+    def test_golden_records(self):
+        """Plan 3.12 through commit_value, engine provenance."""
+        records = _golden()
+        self.assertGreaterEqual(len(records), 65)
+        for number, (where, rec) in enumerate(records):
+            with self.subTest(record=where, note=rec["note"]):
+                ctx = rec.get("context") or {}
+                project = wp.make_project(
+                    self.tmp / f"g{number}", {"k": rec["english"]}, {rec["locale"]: {}},
+                    dnt_terms=ctx.get("dnt_terms", ()),
+                    parity_exceptions=("k",) if ctx.get("parity_exception") else ())
+                ref = wp.ref(rec["locale"])
+                sid = StringId(ref.path, "k", rec["locale"])
+                for bad in ctx.get("known_bad_values", ()):
+                    KnownBadStore.for_project(project.root).reject(sid, bad, "golden", "owner")
+                before = (project.root / ref.path).read_bytes()
+                with mock.patch.object(vscode_l10n_bundle.ADAPTER, "profile", rec["profile"]):
+                    if rec["expected"] == "reject":
+                        with self.assertRaises(RefusedWrite) as cm:
+                            commit_value(project, ref, "k", rec["locale"], rec["value"], wp.engine(),
+                                         run_id=f"g{number}")
+                        ids = [f.check_id for f in cm.exception.findings]
+                        stated = rec["finding"]
+                        self.assertTrue(any(i == stated or (stated.endswith(".") and i.startswith(stated))
+                                            for i in ids), f"stated {stated}, got {ids}")
+                        self.assertEqual((project.root / ref.path).read_bytes(), before)
+                    else:
+                        result = commit_value(project, ref, "k", rec["locale"], rec["value"], wp.engine(),
+                                              run_id=f"g{number}")
+                        self.assertTrue(result.changed)
+                        self.assertEqual(wp.locale_values(project, rec["locale"]), {"k": rec["value"]})
+                end_run(f"g{number}")
+
+
+class CommitTests(_Base):
+    """The rules of commit_value."""
+
+    def test_write_records_provenance_and_level(self):
+        """A clean value is written; provenance and the C12 record follow; backup made first."""
+        project = self.project({"a": "Save", "b": "Open"}, {"de": {"b": "Öffnen"}})
+        before = (project.root / wp.ref("de").path).read_bytes()
+        result = commit_value(project, wp.ref("de"), "a", "de", "Speichern", wp.engine(), run_id="r1")
+        self.assertTrue(result.changed)
+        self.assertEqual((result.level_from, result.level_to), ("missing", "translated"))
+        self.assertEqual(wp.locale_values(project, "de"), {"b": "Öffnen", "a": "Speichern"})
+        self.assertEqual(result.backup.read_bytes(), before)
+        sid = StringId(wp.ref("de").path, "a", "de")
+        self.assertEqual(len(history(project.root, sid)), 1)
+        self.assertEqual(LevelStore.for_project(project.root).level(sid), "translated")
+        # The second write of the run keeps the pre-run backup.
+        commit_value(project, wp.ref("de"), "a", "de", "Sichern", wp.engine(), run_id="r1")
+        self.assertEqual(result.backup.read_bytes(), before)
+        self.assertTrue(end_run("r1").ok)
+
+    def test_same_value_is_noop(self):
+        """Writing the current value changes nothing and records nothing."""
+        project = self.project({"a": "Save"}, {"de": {"a": "Speichern"}})
+        before = (project.root / wp.ref("de").path).read_bytes()
+        result = commit_value(project, wp.ref("de"), "a", "de", "Speichern", wp.engine(), run_id="r1")
+        self.assertFalse(result.changed)
+        self.assertEqual((project.root / wp.ref("de").path).read_bytes(), before)
+        self.assertFalse((project.root / ".saropa-translate" / "provenance").exists())
+
+    def test_incident_5_english_and_empty_refused(self):
+        """Invariant 1: English and empty never replace a translation; bytes stay."""
+        fx = _incident("5")["setup"]
+        project = self.project({fx["key"]: fx["english"]}, {fx["locale"]: {fx["key"]: fx["on_disk"]}})
+        ref = wp.ref(fx["locale"])
+        before = (project.root / ref.path).read_bytes()
+        for value in fx["candidates"]:
+            for prov in (wp.engine(), wp.importer(), wp.owner()):
+                with self.subTest(value=value, actor=prov.actor), self.assertRaises(RefusedWrite) as cm:
+                    commit_value(project, ref, fx["key"], fx["locale"], value, prov, run_id="r5")
+                self.assertTrue(cm.exception.reasons)
+        self.assertEqual((project.root / ref.path).read_bytes(), before)
+
+    def test_incident_t5_every_candidate_refused(self):
+        """Invariant 12: each candidate is refused with its finding whatever its source; no append."""
+        fx = _incident("T5")["setup"]
+        project = self.project({fx["key"]: fx["english"]}, {fx["locale"]: {}})
+        ref = wp.ref(fx["locale"])
+        before = (project.root / ref.path).read_bytes()
+        prov = {"engine": wp.engine(), "manual": wp.owner(), "import": wp.importer()}
+        for cand in fx["candidates"]:
+            with self.subTest(source=cand["source"]), self.assertRaises(RefusedWrite) as cm:
+                commit_value(project, ref, fx["key"], fx["locale"], cand["value"], prov[cand["source"]],
+                             run_id="rt5")
+            self.assertIn(cand["finding"], [f.check_id for f in cm.exception.findings])
+        self.assertEqual((project.root / ref.path).read_bytes(), before)
+
+    def test_incident_2_bytes_preserved(self):
+        """Invariant 6: only the changed value's bytes change (CRLF, order, punctuation kept)."""
+        fx = _incident("2")["setup"]
+        english = {"z.last": "Last…", "a.label": "{0}: ", "m.quote": fx["english"]}
+        project = self.project(english, {fx["locale"]: {}})
+        ref = wp.ref(fx["locale"])
+        path = project.root / ref.path
+        path.write_bytes(fx["file_text"].encode("utf-8"))
+        commit_value(project, ref, fx["key"], fx["locale"], fx["value"], wp.engine(), run_id="r2")
+        want = fx["file_text"].replace('"„Zitat“"', json.dumps(fx["value"], ensure_ascii=False))
+        self.assertEqual(path.read_bytes(), want.encode("utf-8"))
+
+    def test_protected_value_not_overwritten_by_machine(self):
+        """A manual value stays when an engine or import writes; the owner may change it."""
+        project = self.project({"a": "Save"}, {"de": {}})
+        ref = wp.ref("de")
+        commit_value(project, ref, "a", "de", "Sichern", wp.owner(), run_id="r1")
+        sid = StringId(ref.path, "a", "de")
+        self.assertIsNotNone(ProtectedStore.for_project(project.root).protection(sid))
+        for prov in (wp.engine(), wp.importer()):
+            with self.subTest(actor=prov.actor), self.assertRaises(RefusedWrite) as cm:
+                commit_value(project, ref, "a", "de", "Speichern", prov, run_id="r1")
+            self.assertEqual(cm.exception.reasons, [commit.PROTECTED])
+        with self.assertRaises(RefusedWrite):
+            commit_value(project, ref, "a", "de", None, wp.engine(), run_id="r1")
+        commit_value(project, ref, "a", "de", "Speichern", wp.owner(), run_id="r1")
+        self.assertEqual(wp.locale_values(project, "de"), {"a": "Speichern"})
+
+    def test_reviewed_value_never_overwritten_by_machine(self):
+        """A reviewed (native_approved) value is never replaced or removed by the machine."""
+        project = self.project({"a": "Save"}, {"de": {"a": "Speichern"}})
+        ref = wp.ref("de")
+        sid = StringId(ref.path, "a", "de")
+        reviewed = Provenance("reviewed", None, None, None, None, VALIDATOR_VERSION, "owner")
+        ProtectedStore.for_project(project.root).protect(sid, "Speichern", reviewed.tier, "owner")
+        LevelStore.for_project(project.root).transition(sid, "approve_native", "native_reviewer", "reviewer-de",
+                                                         initial="translated")
+        before = (project.root / ref.path).read_bytes()
+        for value in ("Sichern", None):
+            with self.subTest(value=value), self.assertRaises(RefusedWrite) as cm:
+                commit_value(project, ref, "a", "de", value, wp.engine(), run_id="rr")
+            self.assertEqual(cm.exception.reasons, [commit.APPROVED])
+        self.assertEqual((project.root / ref.path).read_bytes(), before)
+
+    def test_removal(self):
+        """value=None removes the key (English shows); the owner gives a reason."""
+        project = self.project({"a": "Save", "b": "Open"}, {"de": {"a": "Speichern", "b": "Öffnen"}})
+        ref = wp.ref("de")
+        with self.assertRaises(RefusedWrite):
+            commit_value(project, ref, "a", "de", None, wp.owner(), run_id="rm")
+        result = commit_value(project, ref, "a", "de", None, wp.owner(), run_id="rm", reason="wrong term")
+        self.assertEqual((result.value, result.level_to), (None, "missing"))
+        self.assertEqual(wp.locale_values(project, "de"), {"b": "Öffnen"})
+
+    def test_failed_value_removed_bad_text_kept(self):
+        """C12: a failed value leaves the file through render; history keeps its text."""
+        project = self.project({"a": "Open {0}"}, {"de": {"a": "Öffnen"}})
+        ref = wp.ref("de")
+        sid = StringId(ref.path, "a", "de")
+        levels = LevelStore.for_project(project.root)
+        levels.transition(sid, "fail", "validator", "hub", reason="scan", finding_id="parity.count",
+                          initial="translated")
+        result = commit_value(project, ref, "a", "de", None, wp.engine(), run_id="rf")
+        self.assertEqual((result.level_from, result.level_to), ("failed", "failed"))
+        self.assertEqual(wp.locale_values(project, "de"), {})
+        last = levels.history(sid)[-1]
+        self.assertEqual((last["action"], last["value_before"], last["finding_id"]),
+                         ("remove_failed", "Öffnen", "parity.count"))
+
+    def test_blocked_refused(self):
+        """A blocked string is never written or removed, by anyone."""
+        project = self.project({"a": "Save"}, {"de": {"a": "Speichern"}})
+        ref = wp.ref("de")
+        sid = StringId(ref.path, "a", "de")
+        LevelStore.for_project(project.root).transition(sid, "block", "owner", "owner", reason="legal text",
+                                                         initial="translated")
+        for value, prov in (("Sichern", wp.owner()), ("Sichern", wp.engine()), (None, wp.owner())):
+            with self.subTest(value=value, actor=prov.actor), self.assertRaises(RefusedWrite) as cm:
+                commit_value(project, ref, "a", "de", value, prov, run_id="rb", reason="x")
+            self.assertEqual(cm.exception.reasons, [commit.BLOCKED])
+
+    def test_known_bad_store_refuses(self):
+        """A value in known_bad.jsonl is refused as the hard finding known_bad."""
+        project = self.project({"a": "Gate passing"}, {"de": {}})
+        ref = wp.ref("de")
+        KnownBadStore.for_project(project.root).reject(StringId(ref.path, "a", "de"), "Tor vorbei", "meaning",
+                                                       "owner")
+        with self.assertRaises(RefusedWrite) as cm:
+            commit_value(project, ref, "a", "de", "Tor vorbei", wp.engine(), run_id="rk")
+        self.assertEqual([f.check_id for f in cm.exception.findings], ["known_bad"])
+
+    def test_accept_finding(self):
+        """Plan 3.11: the owner override needs a real finding id and a reason; engines cannot use it."""
+        project = self.project({"a": "Open {"}, {"de": {}})
+        ref = wp.ref("de")
+        value = "Öffnen {{"
+        with self.assertRaises(RefusedWrite) as cm:
+            commit_value(project, ref, "a", "de", value, wp.owner(), run_id="ra")
+        self.assertIn("brace.imbalance", [f.check_id for f in cm.exception.findings])
+        with self.assertRaises(RefusedWrite) as cm:
+            commit_value(project, ref, "a", "de", value, wp.engine(), run_id="ra",
+                         accept_finding=("brace.imbalance", "x"))
+        self.assertEqual(cm.exception.reasons, [commit.ACCEPT_REFUSED])
+        for bad in (("brace.imbalance", " "), ("residue.mask", "not this value's finding")):
+            with self.subTest(accept=bad), self.assertRaises(RefusedWrite):
+                commit_value(project, ref, "a", "de", value, wp.owner(), run_id="ra", accept_finding=bad)
+        result = commit_value(project, ref, "a", "de", value, wp.owner(), run_id="ra",
+                              accept_finding=("brace.imbalance", "literal brace in the UI"))
+        self.assertTrue(result.changed)
+        sid = StringId(ref.path, "a", "de")
+        self.assertEqual(ProtectedStore.for_project(project.root).accepted_findings(sid, value),
+                         frozenset({"brace.imbalance"}))
+
+    def test_owner_english_copy_needs_override(self):
+        """The owner may keep the English text only through --accept-finding english_copy."""
+        project = self.project({"a": "Saropa"}, {"de": {}})
+        ref = wp.ref("de")
+        with self.assertRaises(RefusedWrite) as cm:
+            commit_value(project, ref, "a", "de", "Saropa", wp.owner(), run_id="re")
+        self.assertEqual(cm.exception.reasons, [commit.ENGLISH_COPY])
+        commit_value(project, ref, "a", "de", "Saropa", wp.owner(), run_id="re",
+                     accept_finding=("english_copy", "brand name"))
+        self.assertEqual(wp.locale_values(project, "de"), {"a": "Saropa"})
+
+    def test_bad_targets_refused(self):
+        """English file, unknown key, unconfigured file and missing locale file are refused."""
+        project = self.project({"a": "Save"}, {"de": {}, "fr": None})
+        source = ResourceRef(wp.ADAPTER, wp.SOURCE, "en", "en", True)
+        cases = [
+            (source, "a", "en", commit.SOURCE_LOCALE),
+            (wp.ref("de"), "zzz", "de", commit.UNKNOWN_KEY),
+            (ResourceRef(wp.ADAPTER, "other/de.json", "de", "de", False), "a", "de", commit.UNKNOWN_KEY),
+            (wp.ref("fr"), "a", "fr", commit.MISSING_FILE),
+        ]
+        for ref, key, locale, reason in cases:
+            with self.subTest(path=ref.path, key=key), self.assertRaises(RefusedWrite) as cm:
+                commit_value(project, ref, key, locale, "Sichern", wp.engine(), run_id="rx")
+            self.assertEqual(cm.exception.reasons, [reason])
+
+    def test_history_failure_restores_file(self):
+        """When the history cannot be appended, the file goes back to its previous bytes."""
+        project = self.project({"a": "Save"}, {"de": {}})
+        ref = wp.ref("de")
+        before = (project.root / ref.path).read_bytes()
+        with mock.patch.object(commit.prov, "record", side_effect=OSError("disk full")), \
+                self.assertRaises(OSError):
+            commit_value(project, ref, "a", "de", "Speichern", wp.engine(), run_id="rh")
+        self.assertEqual((project.root / ref.path).read_bytes(), before)
+
+
+class RunEndTests(_Base):
+    """Task 4: re-read every changed value; restore on mismatch."""
+
+    def test_clean_run(self):
+        """Nothing tampered: report ok, run closed."""
+        project = self.project({"a": "Save", "b": "Open"}, {"de": {}})
+        commit_value(project, wp.ref("de"), "a", "de", "Speichern", wp.engine(), run_id="v1")
+        commit_value(project, wp.ref("de"), "b", "de", "Öffnen", wp.engine(), run_id="v1")
+        report = end_run("v1")
+        self.assertEqual((report.ok, report.verified), (True, 2))
+        self.assertNotIn("v1", commit.open_runs())
+
+    def test_tampered_value_restored(self):
+        """A value changed on disk mid-run is put back to its pre-run value; other changes stay."""
+        project = self.project({"a": "Save", "b": "Open"}, {"de": {"a": "Speichern"}})
+        ref = wp.ref("de")
+        commit_value(project, ref, "a", "de", "Sichern", wp.engine(), run_id="v2")
+        commit_value(project, ref, "b", "de", "Öffnen", wp.engine(), run_id="v2")
+        path = project.root / ref.path
+        path.write_bytes(path.read_bytes().replace("Sichern".encode(), "Sichern __PH0__".encode()))
+        report = end_run("v2")
+        self.assertFalse(report.ok)
+        self.assertEqual(len(report.restored), 1)
+        self.assertIn(" a [de]", report.restored[0])
+        self.assertEqual(wp.locale_values(project, "de"), {"a": "Speichern", "b": "Öffnen"})
+
+    def test_unreadable_file_restored_whole(self):
+        """A file that no longer parses comes back whole from the run backup."""
+        project = self.project({"a": "Save"}, {"de": {"a": "Speichern"}})
+        ref = wp.ref("de")
+        before = (project.root / ref.path).read_bytes()
+        commit_value(project, ref, "a", "de", "Sichern", wp.engine(), run_id="v3")
+        (project.root / ref.path).write_bytes(b'{"a": "Sich')
+        report = end_run("v3")
+        self.assertFalse(report.ok)
+        self.assertIn("run backup", report.restored[0])
+        self.assertEqual((project.root / ref.path).read_bytes(), before)
+
+    def test_unknown_run(self):
+        """A run that never wrote reports zero."""
+        self.assertEqual(end_run("never").verified, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
