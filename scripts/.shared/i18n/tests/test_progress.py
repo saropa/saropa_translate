@@ -71,9 +71,14 @@ class TestPrefetchProgressCallback(unittest.TestCase):
             )
 
         # One call per string, monotonically increasing done, constant total.
+        # done is counted on the calling thread, so it is ordered even though
+        # the workers finish in arbitrary order.
         self.assertEqual([d for d, _, _ in calls], [1, 2, 3])
         self.assertTrue(all(t == 3 for _, t, _ in calls))
-        self.assertEqual([s for _, _, s in calls], texts)
+        # The reported src is in completion order (parallel translation via a
+        # thread pool), not submission order, so compare as multisets: every
+        # pending string must be reported exactly once, and nothing else.
+        self.assertEqual(sorted(s for _, _, s in calls), sorted(texts))
 
     def test_no_callback_when_progress_is_none(self) -> None:
         # Backward-compatible: the parameter is optional and defaults to no-op.
