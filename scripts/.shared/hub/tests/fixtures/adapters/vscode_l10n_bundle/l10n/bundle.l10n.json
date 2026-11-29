@@ -1,0 +1,8 @@
+{
+  "Found {0} errors in {1}": "Found {0} errors in {1}",
+  "Copy": "Copy",
+  "Saved/button": {
+    "message": "Saved",
+    "comment": "Button label after saving"
+  }
+}

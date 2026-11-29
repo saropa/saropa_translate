@@ -1,0 +1,19 @@
+{
+  "@@locale": "en",
+  "inboxCount": "{count, plural, =0{No messages} =1{One message} other{{count} messages}}",
+  "@inboxCount": {
+    "description": "Number of unread messages",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "greeting": "{gender, select, male{Welcome, sir} female{Welcome, madam} other{Welcome}}",
+  "@greeting": {
+    "description": "Greeting by grammatical gender",
+    "context": "home screen"
+  },
+  "searchHint": "Search for $_keyword",
+  "plain": "Contacts"
+}

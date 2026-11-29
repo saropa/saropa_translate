@@ -1,0 +1,10 @@
+{
+  "status": {
+    "ready": "Bereit",
+    "count": "{count} Probleme in {file}"
+  },
+  "menu": {
+    "open": "„Einstellungen“ öffnen…"
+  },
+  "plain": "Saropa Lints"
+}

@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "items": [
+    {"id": "a1", "title": "Erster Eintrag", "tags": ["eins", "zwei"]},
+    {"id": "a2", "title": "Zweiter Eintrag", "enabled": true}
+  ]
+}

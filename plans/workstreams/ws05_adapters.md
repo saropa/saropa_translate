@@ -1,6 +1,6 @@
 # WS05: Catalog format adapters
 
-Status: not started. Wave 1 (read side), wave 3 (write side). Mode: CLOUD with synthetic fixtures;
+Status: tasks 1-4 and the cloud half of 6 in review (one PR); task 5 and the LOCAL half of 6 open. Wave 1 (read side), wave 3 (write side). Mode: CLOUD with synthetic fixtures;
 LOCAL for reading real projects. Branch: `ws05-adapters`. Plan phases 1 and 5. Hub plan sections: 2
 (formats per project), 3.5 (format-aware parsing), 11 (adapter list), 11.1 invariants 2, 4, 6, 7.
 
@@ -92,6 +92,41 @@ letters on the owner's PC: accept both separators. Both are LOCAL-VERIFY.
 
 (Contributor appends here.)
 
+1. **Branch and PR split (2026-11-29).** The cloud session could push only to its assigned branch
+   (`claude/project-thread-jarmbr`, not `ws05-adapters`), so tasks 1-4 and 6 are in one PR. The
+   contract (task 1) is its own first commit (`base.py`, `__init__.py`, `test_adapters_contract.py`),
+   so it can be cherry-picked and merged alone if the owner wants the contract-first order.
+2. **Config keys (needs WS06 agreement).** `discover` reads `source`, `pattern` (with `{file_tag}`),
+   `locales`, `file_tags` (hub tag to file tag), `source_tag` (default `en`), plus `catalogs`
+   (html_tm) and `registries` (ts_registry), each a glob or list of globs. Absolute paths and drive
+   letters are refused (both separators are accepted), so a committed config cannot tie a project to
+   one machine; the plan's Windows note says "accept drive letters". Owner: confirm refusing them.
+3. **Contract additions.** Beyond the plan's C4 text: `AdapterError` (base), `MissingResourceError`
+   (subclass of `AdapterReadError`: a configured file that does not exist), `AdapterConfigError`,
+   `AdapterRenderError`, `Entry.meta` defaulting to empty, `FILE_KEY` and `file_key(entry)` (the key
+   `render` expects; differs from `Entry.key` only for ts_registry), `PROFILES` (the WS02 names, until
+   WS02 merges), and each adapter module exposing `name`, `discover`, `read`, `render` at module level.
+4. **Extra keys are not visible through `read`.** `read` returns entries for English keys only, so a
+   key that exists only in a locale file (verify_locales "extra", saropa.com orphan TM keys) is not
+   reported. WS07 needs it; proposal: a `locale_keys(root, ref)` method in a later contract change.
+5. **Insert position.** `render` appends a new key at the end of its parent object (nested parents are
+   created). English order would need the source in `render`; owner to decide if appending is fine.
+6. **drift web English.** drift has no `web.en.json` (its web English is in TS registries), and
+   `web_json` needs an English JSON `source`. Options: read web English with `ts_registry`, or have
+   the project generate an English JSON. Decide at drift migration (task 5 evidence first).
+7. **static_json ids.** Every string leaf is an entry, ids included (`"id": "a1"`), because `read`
+   has no config to name translatable fields. Needs a field list in config bound into the adapter.
+8. **Unverified shapes (task 5).** html_tm catalogs are assumed flat `hash -> English`; ts_registry
+   assumes object-literal properties after `{` or `,` (nested identifier keys joined with dots; regex
+   literals holding quotes and computed keys are not supported). Both stop on anything else rather
+   than guess; the LOCAL read of real files (task 5) confirms or corrects them.
+
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 1, 2, 3, 4 done; task 6 cloud half done
+  (LOCAL-VERIFY: CRLF and BOM cases are built from bytes in tests; real catalogs not read). Evidence:
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models` exit 0: tooling 23,
+  bench 34, hub 106 (75 new in `test_adapters_*.py`, 1 skipped Windows-only storage test), models 24;
+  `python3 -B scripts/check.py` passed. Task 5 (LOCAL) not started. Branch based on WS01 PR #1.
