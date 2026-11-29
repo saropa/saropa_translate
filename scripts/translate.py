@@ -129,6 +129,12 @@ COMMANDS: tuple[Command, ...] = (
             "Hub settings: show, set, history (C15)", "set writes hub settings files only"),
     Command("keyscan", "hub", "keyscan",
             "Two-way key scan of a project; remove unused keys after a preview", "none; remove needs a typed yes"),
+    # WS07 task 8: quality levels (C12). list and dry runs are read only;
+    # --apply writes level history (and clear removes values through
+    # commit_value) in registered projects whose migration is approved.
+    Command("levels", "hub", "levels",
+            "Quality level per string: list, queue, clear, approve, reject, block, unblock, detect",
+            "dry run unless --apply; --apply needs an approved project"),
     # WS09: the gate and the manual write, both through hub.write.
     # Named catalog_check because "check" is the build.py step (repo checks).
     Command("catalog_check", "hub", "catalog_check",
