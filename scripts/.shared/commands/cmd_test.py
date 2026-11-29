@@ -35,7 +35,8 @@ SUITES = {"tooling": SHARED / "tests", "i18n": SHARED / "i18n" / "tests", "bench
           "hub": SHARED / "hub" / "tests",
           # "models" covers model licenses, ranking and the stored choice:
           # temp settings and fake Ollama stores only, network blocked.
-          "models": SHARED / "hub" / "models" / "tests"}
+          "models": SHARED / "hub" / "models" / "tests",
+          "daemon": SHARED / "daemon" / "tests"}  # WS11: queue, admission, scheduler on fakes
 # Suites whose files run one child process each (see _patterns): the hub
 # suite, because _hub_env patches socket and subprocess for its whole process
 # and hub streams opt into it file by file.

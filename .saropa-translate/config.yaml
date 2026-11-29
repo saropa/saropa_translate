@@ -62,6 +62,13 @@
       "profile": "generic"
     },
     {
+      "name": "hub_daemon",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/daemon.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/daemon.json",
+      "profile": "generic"
+    },
+    {
       "name": "dashboard",
       "adapter": "web_json",
       "source": "dashboard/strings.en.json",
