@@ -1,0 +1,165 @@
+"""Tests for scripts/hooks/secret_guard.py and hub/keystore/shapes (WS20 task 5).
+
+Why: R23 makes the repository public, so a committed key is a leaked key.
+The acceptance: fixture strings are caught, normal files pass. Fixture keys
+are assembled at run time from pieces, so this file itself passes the scan
+it tests. Files are written to a temp folder; the staged mode (which runs
+git) is not exercised because hub tests block subprocesses.
+"""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import secrets
+import sys
+import tempfile
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+import unittest  # noqa: E402
+from hub.keystore import shapes  # noqa: E402
+
+# Load the hook script by path: scripts/hooks is not a package.
+_SPEC = importlib.util.spec_from_file_location("secret_guard", _hub_env.REPO / "scripts" / "hooks" / "secret_guard.py")
+secret_guard = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(secret_guard)
+
+# Body characters for fake provider keys: fixed, mixed, never a real key.
+BODY = "Ab3dE6gH9jK2mN5p" + "Q8sT1vW4yZ7cF0hJ"
+
+
+def fixtures() -> dict[str, str]:
+    """Provider-shaped fake keys, one per provider pattern, assembled at run time."""
+    j = "".join
+    return {
+        "anthropic": j(["sk", "-ant-", "api03-", BODY]),
+        "openai": j(["sk", "-proj-", BODY]),
+        "aws-access-key": j(["AK", "IA", "ABCDEFGHIJKLMNOP"]),
+        "github": j(["gh", "p_", BODY, "abcd"]),
+        "github-fine-grained": j(["github", "_pat_", BODY, "_", BODY[:10]]),
+        "slack": j(["xo", "xb-", "1234567890-", BODY]),
+        "google": j(["AI", "za", BODY, "abc"]),
+        "huggingface": j(["h", "f_", BODY]),
+        "gitlab": j(["gl", "pat-", BODY[:20]]),
+        "stripe": j(["sk", "_live_", BODY[:24]]),
+        "deepl": j(["12345678-abcd-", "1234-abcd-", "1234567890ab", ":fx"]),
+        "private-key": j(["-----BEGIN ", "RSA PRIVATE", " KEY-----"]),
+    }
+
+
+class ShapeTests(unittest.TestCase):
+    """Each detector catches its fixture and leaves ordinary text alone."""
+
+    def test_every_provider_fixture_caught(self):
+        """Each provider fixture gives exactly one provider finding with the provider's name."""
+        for name, key in fixtures().items():
+            found = shapes.scan_line(f'value = "{key}"', 1)
+            kinds = [(f.kind, f.detail) for f in found]
+            self.assertIn((shapes.PROVIDER, name), kinds, name)
+            self.assertEqual(len(found), 1, (name, kinds))
+
+    def test_assignment_caught_placeholder_not(self):
+        """A secret-named long literal is caught; placeholders are not."""
+        value = "".join(["q7Lw", "Mx2P", "zr9T", "kd4V"])
+        self.assertEqual([f.kind for f in shapes.scan_line(f'api_key = "{value}"', 1)], [shapes.ASSIGNMENT])
+        self.assertEqual([f.kind for f in shapes.scan_line(f'"token": "{value}"', 1)], [shapes.ASSIGNMENT])
+        for safe in ("your-api-key-goes-here", "EXAMPLE_KEY_1234567890", "${DEEPL_API_KEY_VALUE}"):
+            self.assertEqual(shapes.scan_line(f'api_key = "{safe}"', 1), [], safe)
+
+    def test_random_token_caught(self):
+        """A random 40-character urlsafe token is caught as entropy."""
+        hits = 0
+        for _ in range(50):
+            token = secrets.token_urlsafe(30)
+            # token_urlsafe can, rarely, give a token without all three classes; skip those draws.
+            if not (any(c.isupper() for c in token) and any(c.islower() for c in token)
+                    and any(c.isdigit() for c in token)):
+                continue
+            hits += 1
+            self.assertEqual([f.kind for f in shapes.scan_line("x " + token, 1)], [shapes.ENTROPY], token)
+        self.assertGreater(hits, 0)
+
+    def test_ordinary_text_passes(self):
+        """Identifiers, paths, URLs, hex digests and prose are not findings."""
+        lines = [
+            "def test_keystore_redaction_in_every_output_path(self):",
+            "PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models",
+            "see plans/deferred/ADD_15_PROGRAMMER_LOCALES.md and docs/deferred/l10n/PLAN_MT_GAP_FILL",
+            "https://huggingface.co/tencent/Hy-MT2-7B/blob/main/LICENSE",
+            "commit " + "0123456789abcdef" * 4,
+            "password = input()",
+            "token = get_key(engine_id)",
+            "The skeleton key opened the door.",
+        ]
+        for line in lines:
+            self.assertEqual(shapes.scan_line(line, 1), [], line)
+
+    def test_allow_marker(self):
+        """A line with the allow marker is skipped."""
+        key = fixtures()["openai"]
+        self.assertEqual(shapes.scan_line(f'"{key}"  # {shapes.ALLOW_MARKER}', 1), [])
+
+    def test_looks_like_key(self):
+        """looks_like_key flags keys and passes engine names."""
+        self.assertTrue(shapes.looks_like_key(fixtures()["anthropic"]))
+        for name in ("deepl", "openai", "anthropic", "hy-mt2-7b", "index-translate-9b"):
+            self.assertFalse(shapes.looks_like_key(name), name)
+
+
+class GuardTests(unittest.TestCase):
+    """The hook script blocks a fixture key, passes a normal file, and never prints the key."""
+
+    def setUp(self):
+        """A temp folder with one leaking file and one clean file."""
+        self._tmp = tempfile.TemporaryDirectory(prefix="hub_secret_guard_")
+        root = Path(self._tmp.name)
+        self.key = fixtures()["anthropic"]
+        self.leak = root / "config.py"
+        self.leak.write_text(f'ENGINE = "anthropic"\nAPI = "{self.key}"\n', encoding="utf-8")
+        self.clean = root / "notes.md"
+        self.clean.write_text("# Notes\n\nRun `scripts/keys.py set deepl` to store a key.\n", encoding="utf-8")
+        self.binary = root / "blob.bin"
+        self.binary.write_bytes(b"\0" + self.key.encode())
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    def run_guard(self, paths):
+        """Run main() on *paths*; return (exit code, stderr text)."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = secret_guard.main([str(p) for p in paths])
+        return code, err.getvalue()
+
+    def test_leak_blocked_without_echo(self):
+        """A staged fixture key exits 2 and the report names line and kind, not the key."""
+        code, err = self.run_guard([self.leak, self.clean])
+        self.assertEqual(code, 2)
+        self.assertIn("config.py:2:8: provider (anthropic)", err)
+        self.assertNotIn(self.key, err)
+        self.assertNotIn(self.key[:12], err)
+
+    def test_clean_and_binary_pass(self):
+        """A normal file and a binary file pass; a missing path is skipped."""
+        code, err = self.run_guard([self.clean, self.binary, Path(self._tmp.name) / "gone.txt"])
+        self.assertEqual((code, err), (0, ""))
+
+    def test_tracked_hub_files_pass(self):
+        """The keystore package, its tests, keys.py and this hook pass their own scan."""
+        repo = _hub_env.REPO
+        paths = sorted((repo / "scripts" / ".shared" / "hub" / "keystore").glob("*.py"))
+        paths += sorted((repo / "scripts" / ".shared" / "hub" / "tests").glob("test_keystore_*.py"))
+        paths += [repo / "scripts" / "keys.py", repo / "scripts" / "hooks" / "secret_guard.py"]
+        code, err = self.run_guard(paths)
+        self.assertEqual(code, 0, err)
+
+
+if __name__ == "__main__":
+    unittest.main()
