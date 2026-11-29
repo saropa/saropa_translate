@@ -1,0 +1,322 @@
+"""The job queue: order, priority, the plan 6.9 controls, limits and resume (WS11 task 2).
+
+The queue's state is never kept only in memory: every change is a journal
+event (``journal.py``), and ``JobQueue.open`` rebuilds the same state from
+the journal after a restart or a crash.
+
+Order. One list holds every job that has not ended. Priority (lower runs
+first) decides where a job goes when it is added or its priority changes:
+after the last job whose priority is the same or lower, so equal
+priorities run in the order they were queued. Reorder moves a job to an
+exact place, which wins until the next priority change. The next job to run
+is the first runnable one in the list.
+
+Controls (plan 6.9): run now, pause, resume, cancel, priority, reorder.
+Limits per job: ``max_strings``, ``max_gpu_hours``, ``max_attempts`` (the
+worker parks a string after that many consecutive validation failures).
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from . import clock as _clock
+from . import journal as jn
+from . import schema
+from . import status as st
+
+# Outcomes of a finished string.
+OK = "ok"              # validated value, written or waiting for the batch write
+PARKED = "parked"      # stopped after max_attempts failures, or stalled (plan 6.7)
+REFUSED = "refused"    # the write path refused the value (WS09 RefusedWrite)
+OUTCOMES = (OK, PARKED, REFUSED)
+# Stop reasons recorded with a final state.
+CANCELED = "canceled"
+LIMIT_STRINGS = "limit_strings"
+LIMIT_HOURS = "limit_hours"
+EXPIRED = "expired"
+# Allowed state changes; anything else is a QueueError.
+_MOVES: dict[str, frozenset[str]] = {
+    st.QUEUED: frozenset({st.RUNNING, st.JOB_PAUSED, st.STOPPED}),
+    st.RUNNING: frozenset({st.QUEUED, st.JOB_PAUSED, st.DONE, st.FAILED, st.STOPPED}),
+    st.JOB_PAUSED: frozenset({st.QUEUED, st.STOPPED}),
+}
+
+
+class QueueError(ValueError):
+    """A control that cannot apply; ``code`` is an ``api`` error code."""
+
+    def __init__(self, code: str, message: str):
+        """Keep the API error code beside the message."""
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass
+class JobEntry:
+    """One job and everything the journal says about it.
+
+    Fields:
+        job: the ``job.v1`` record.
+        state: one of ``status.JOB_STATES``.
+        reason: why it is in that state (stop reason, yield reason), or None.
+        run_now: the owner pressed Run now (skips the window; see admission).
+        total: strings in scope when the worker counted them (0 until then).
+        finished: (locale, key) -> the ``string_done`` record (latest wins).
+        pending: (locale, key) of OK strings not yet written to the catalog.
+        attempts: (locale, key, source_hash) -> consecutive validation failures.
+        gpu_seconds: model time used by this job.
+        started_at, updated_at: stamps.
+    """
+
+    job: dict
+    state: str = st.QUEUED
+    reason: str | None = None
+    run_now: bool = False
+    total: int = 0
+    finished: dict = field(default_factory=dict)
+    pending: set = field(default_factory=set)
+    attempts: dict = field(default_factory=dict)
+    gpu_seconds: float = 0.0
+    started_at: str | None = None
+    updated_at: str | None = None
+
+    @property
+    def job_id(self) -> str:
+        """The job's id."""
+        return self.job["job_id"]
+
+    def count(self, outcome: str) -> int:
+        """Finished strings with *outcome*."""
+        return sum(1 for r in self.finished.values() if r["outcome"] == outcome)
+
+    def is_finished(self, locale: str, key: str, source_hash: str, context_hash: str) -> bool:
+        """True when this exact string (same English and context) already has an outcome."""
+        rec = self.finished.get((locale, key))
+        # A changed English or context makes an earlier result stale: translate again.
+        return bool(rec) and rec.get("source_hash") == source_hash and rec.get("context_hash") == context_hash
+
+
+class JobQueue:
+    """The daemon's jobs, rebuilt from and written to one journal."""
+
+    def __init__(self, journal: jn.Journal):
+        """Use ``JobQueue.open``; this constructor expects a loaded journal."""
+        self.journal = journal
+        self.clock = journal.clock
+        self.entries: dict[str, JobEntry] = {}
+        self.order: list[str] = []
+        # GPU seconds per local calendar day ("YYYY-MM-DD"), for the daily cap.
+        self.gpu_by_day: dict[str, float] = {}
+        # Every record replayed or written, in order (morning summary, window caps).
+        self.history: list[dict] = []
+
+    # ---- loading -------------------------------------------------------
+
+    @classmethod
+    def open(cls, path: Path, clock: _clock.Clock) -> JobQueue:
+        """Load the journal at *path* and replay it into a queue."""
+        journal = jn.Journal(path, clock)
+        queue = cls(journal)
+        for record in journal.load():
+            queue._apply(record)
+        # A job that was running when the process died is runnable again:
+        # nothing finished is lost, and the worker resumes it.
+        for entry in queue.entries.values():
+            if entry.state == st.RUNNING:
+                entry.state = st.QUEUED
+                entry.reason = "resumed"
+        return queue
+
+    def _apply(self, rec: Mapping) -> None:
+        """Replay one journal record (the same code path as a live change)."""
+        event = rec["event"]
+        self.history.append(dict(rec))
+        # job_added creates the entry; every other job event needs it.
+        if event == jn.JOB_ADDED:
+            entry = JobEntry(job=dict(rec["job"]), updated_at=rec["time"])
+            self.entries[entry.job_id] = entry
+            self._place(entry.job_id)
+            return
+        if event == jn.JOB_ORDER:
+            self.order = [j for j in rec["order"] if j in self.entries]
+            return
+        if event == jn.TORN_TAIL:
+            return
+        entry = self.entries.get(rec.get("job_id"))
+        # An event for an unknown job means the journal was edited; refuse to guess.
+        if entry is None:
+            raise jn.JournalError(f"journal record {rec.get('seq')}: unknown job {rec.get('job_id')!r}")
+        entry.updated_at = rec["time"]
+        if event == jn.JOB_STATE:
+            entry.state = rec["state"]
+            entry.reason = rec.get("reason")
+            entry.run_now = bool(rec.get("run_now", entry.run_now))
+            # The first move to running is the job's start time.
+            if entry.state == st.RUNNING and entry.started_at is None:
+                entry.started_at = rec["time"]
+            # An ended job leaves the run order.
+            if entry.state in st.FINAL_STATES and entry.job_id in self.order:
+                self.order.remove(entry.job_id)
+        elif event == jn.JOB_PRIORITY:
+            entry.job["priority"] = rec["priority"]
+            self.order.remove(entry.job_id)
+            self._place(entry.job_id)
+        elif event == jn.JOB_TOTAL:
+            entry.total = rec["total"]
+        elif event == jn.STRING_DONE:
+            sid = jn.string_id(rec)
+            entry.finished[sid] = dict(rec)
+            entry.attempts = {k: v for k, v in entry.attempts.items() if k[:2] != sid}
+            # Only a validated value waits for the batch write.
+            if rec["outcome"] == OK:
+                entry.pending.add(sid)
+            else:
+                entry.pending.discard(sid)
+        elif event == jn.ATTEMPT_FAILED:
+            akey = (rec["locale"], rec["key"], rec["source_hash"])
+            entry.attempts[akey] = entry.attempts.get(akey, 0) + 1
+        elif event == jn.BATCH_COMMITTED:
+            for key in rec["keys"]:
+                entry.pending.discard((rec["locale"], key))
+            # A refused write is a final outcome for that string (it is not retried blindly).
+            for key, why in (rec.get("refused") or {}).items():
+                sid = (rec["locale"], key)
+                if sid in entry.finished:
+                    entry.finished[sid] = dict(entry.finished[sid], outcome=REFUSED, reason=why)
+                entry.pending.discard(sid)
+        elif event == jn.GPU_TIME:
+            entry.gpu_seconds += rec["seconds"]
+            day = _clock.parse(rec["time"]).astimezone(self.clock.now().tzinfo).date().isoformat()
+            self.gpu_by_day[day] = self.gpu_by_day.get(day, 0.0) + rec["seconds"]
+
+    def _place(self, job_id: str) -> None:
+        """Insert *job_id* after the last job with the same or a lower priority."""
+        priority = self.entries[job_id].job["priority"]
+        index = 0
+        for i, other in enumerate(self.order):
+            # Equal priorities keep queue order, so a new job goes behind them.
+            if self.entries[other].job["priority"] <= priority:
+                index = i + 1
+        self.order.insert(index, job_id)
+
+    def record(self, event: str, **fields: object) -> dict:
+        """Journal one event, then apply it, so memory never differs from disk."""
+        rec = self.journal.append(event, **fields)
+        self._apply(rec)
+        return rec
+
+    # ---- controls (plan 6.9) ------------------------------------------
+
+    def add(self, job: Mapping) -> JobEntry:
+        """Queue a job record; raises ``schema.JobRefused`` when it is not valid or has expired."""
+        problems = schema.check_job(job)
+        if not problems and schema.is_expired(job, self.clock.now()):
+            problems = ["expires_at: the job expired before it was queued"]
+        if problems:
+            raise schema.JobRefused(problems)
+        # The same job queued twice would run twice.
+        if job["job_id"] in self.entries:
+            raise QueueError("refused", f"job {job['job_id']} is already queued")
+        self.record(jn.JOB_ADDED, job=dict(job))
+        return self.entries[job["job_id"]]
+
+    def get(self, job_id: str) -> JobEntry:
+        """The entry for *job_id*; ``QueueError("not_found")`` when there is none."""
+        entry = self.entries.get(job_id)
+        if entry is None:
+            raise QueueError("not_found", f"no job {job_id}")
+        return entry
+
+    def set_state(self, job_id: str, state: str, reason: str | None = None, **extra: object) -> JobEntry:
+        """Move a job to *state* when the move is allowed (``_MOVES``)."""
+        entry = self.get(job_id)
+        if state not in _MOVES.get(entry.state, frozenset()):
+            raise QueueError("refused", f"job {job_id} is {entry.state}; it cannot become {state}")
+        self.record(jn.JOB_STATE, job_id=job_id, state=state, reason=reason, **extra)
+        return entry
+
+    def pause(self, job_id: str) -> JobEntry:
+        """Hold a queued or running job (the worker stops at the next string)."""
+        return self.set_state(job_id, st.JOB_PAUSED, "owner")
+
+    def resume(self, job_id: str) -> JobEntry:
+        """Make a paused job runnable again."""
+        return self.set_state(job_id, st.QUEUED, "owner")
+
+    def cancel(self, job_id: str) -> JobEntry:
+        """End a job; finished strings stay finished."""
+        return self.set_state(job_id, st.STOPPED, CANCELED)
+
+    def run_now(self, job_id: str) -> JobEntry:
+        """Move a queued or paused job to the front and mark it Run now."""
+        entry = self.get(job_id)
+        if entry.state not in (st.QUEUED, st.JOB_PAUSED):
+            raise QueueError("refused", f"job {job_id} is {entry.state}; Run now needs a queued or paused job")
+        self.reorder(job_id, 0)
+        # A paused job is resumed by Run now; a queued one only gains the flag.
+        self.record(jn.JOB_STATE, job_id=job_id, state=st.QUEUED, reason="run_now", run_now=True)
+        return entry
+
+    def set_priority(self, job_id: str, priority: int) -> JobEntry:
+        """Change a job's priority and place it again by the priority rule."""
+        entry = self.get(job_id)
+        if not (schema.whole(priority) and priority >= 0):
+            raise QueueError("invalid", "priority must be a whole number of 0 or more")
+        if entry.state in st.FINAL_STATES:
+            raise QueueError("refused", f"job {job_id} has ended")
+        self.record(jn.JOB_PRIORITY, job_id=job_id, priority=priority)
+        return entry
+
+    def reorder(self, job_id: str, position: int) -> JobEntry:
+        """Move a job to *position* in the run order (0 is next; past the end is last)."""
+        entry = self.get(job_id)
+        if job_id not in self.order:
+            raise QueueError("refused", f"job {job_id} has ended")
+        if not (schema.whole(position) and position >= 0):
+            raise QueueError("invalid", "position must be a whole number of 0 or more")
+        order = [j for j in self.order if j != job_id]
+        order.insert(min(position, len(order)), job_id)
+        self.record(jn.JOB_ORDER, order=order)
+        return entry
+
+    # ---- worker hooks --------------------------------------------------
+
+    def next_job(self, runnable: Iterable[str] | None = None) -> JobEntry | None:
+        """The first queued job in run order (optionally only among *runnable* ids)."""
+        allowed = None if runnable is None else set(runnable)
+        for job_id in self.order:
+            entry = self.entries[job_id]
+            if entry.state == st.QUEUED and (allowed is None or job_id in allowed):
+                return entry
+        return None
+
+    def gpu_seconds_on(self, when: datetime) -> float:
+        """GPU seconds used on the local calendar day of *when* (the daily cap, plan 6.4)."""
+        return self.gpu_by_day.get(when.date().isoformat(), 0.0)
+
+    def gpu_seconds_between(self, start: datetime, stop: datetime) -> float:
+        """GPU seconds journaled at or after *start* and before *stop* (the overnight cap, plan 9.3)."""
+        return sum(r["seconds"] for r in self.history
+                   if r["event"] == jn.GPU_TIME and start <= _clock.parse(r["time"]) < stop)
+
+    def status_rows(self) -> list[dict]:
+        """The ``jobs`` rows of the status document, in run order, then ended jobs."""
+        ended = [j for j in self.entries if j not in self.order]
+        rows = []
+        for job_id in self.order + ended:
+            entry = self.entries[job_id]
+            scope = entry.job["scope"]
+            done = entry.count(OK)
+            failed = entry.count(PARKED) + entry.count(REFUSED)
+            rows.append({"job_id": job_id, "project": scope["project"], "locales": list(scope["locales"]),
+                         "state": entry.state, "reason": entry.reason, "priority": entry.job["priority"],
+                         "window": entry.job["window"], "run_now": entry.run_now,
+                         "position": self.order.index(job_id) if job_id in self.order else 0,
+                         "done": done, "failed": failed, "parked": entry.count(PARKED),
+                         # total is at least what finished, so done + failed never exceeds it.
+                         "total": max(entry.total, done + failed),
+                         "started_at": entry.started_at, "updated_at": entry.updated_at, "eta": None})
+        return rows

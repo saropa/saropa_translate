@@ -1,0 +1,229 @@
+"""Admission, yield and back-off: may a job start or keep running now (WS11 task 3, plan 6.4-6.5).
+
+``decide`` checks every plan 6.4 rule against one snapshot (plus the
+history for the timed rules) and returns every rule that fails, in the plan
+6.5 preemption order (``status.REASONS``). The first reason is the one the
+status bar names ("waiting: GPU busy"). A job is admitted only when no rule
+fails. The daemon calls ``decide`` before a job starts and before every
+string while it runs (the worker's ``should_yield``).
+
+Starting versus running:
+
+* user input: to start, the user must be idle for ``idle_seconds``; while
+  running, any input since the previous poll yields (``GetLastInputInfo``
+  delta, plan 6.5).
+* GPU: before our model is loaded, utilization must stay under the limit
+  for the quiet window and free VRAM must cover the model's need plus the
+  margin; once it is loaded, its own use is expected (V5), so only other
+  processes' dedicated memory counts.
+
+Run now (proposal; whether admission applies to Run now is open in D1): the
+owner pressed the button at the PC, so the idle wait, the window and the
+back-off do not apply. Every other rule does, so a Run now job still never
+starts under a game or a build and still yields to them.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from . import signals as sg
+from . import status as st
+
+GIB = 1024 ** 3
+GB = 1000 ** 3
+
+
+@dataclass(frozen=True)
+class Thresholds:
+    """Plan 6.4 starting values; user settings (task 7) replace them.
+
+    Fields:
+        idle_seconds: user idle time before a start (5 minutes).
+        vram_margin_bytes: free VRAM beyond the model's need (0.5 GiB).
+        gpu_util_pct: other GPU load limit while our model is not loaded (15%).
+        gpu_quiet_seconds: how long the GPU must stay under that limit (2 minutes).
+        other_gpu_process_bytes: dedicated memory one other process may hold (1 GiB).
+        free_ram_bytes: free RAM needed (8 GB).
+        offload_ram_extra_bytes: added to the model's RAM share for an offload model (6 GB).
+        cpu_pct: other-process CPU limit, averaged (40%).
+        cpu_window_seconds: the averaging window (5 minutes).
+        daily_cap_hours: GPU-hours per day (4).
+        require_ac: refuse on battery.
+    """
+
+    idle_seconds: float = 300.0
+    vram_margin_bytes: int = GIB // 2
+    gpu_util_pct: float = 15.0
+    gpu_quiet_seconds: float = 120.0
+    other_gpu_process_bytes: int = GIB
+    free_ram_bytes: int = 8 * GB
+    offload_ram_extra_bytes: int = 6 * GB
+    cpu_pct: float = 40.0
+    cpu_window_seconds: float = 300.0
+    daily_cap_hours: float = 4.0
+    require_ac: bool = True
+
+
+@dataclass(frozen=True)
+class Context:
+    """What admission needs to know about the job and the daemon besides the signals.
+
+    Fields:
+        owner_ok: the job's owner record passed ``schema.check_owner`` (D1).
+        running: the job is running now (yield rules) rather than waiting to start.
+        run_now: the owner pressed Run now (see module doc).
+        model_loaded: our model is in VRAM.
+        model_vram_bytes: the model's VRAM need (plan 5.4; measured after the first load), or None.
+        offload_ram_bytes: the model's RAM share when it is configured as an offload model, else None.
+        repo_reason: ``debounce.repo_busy`` result for the job's project (None when clean).
+        gpu_seconds_today: GPU time used today, all jobs.
+        in_window: the job's run window is open (``scheduler``).
+        night_cap_left: True unless the overnight GPU-hours cap is used up.
+        backoff_until: no start before this time (plan 6.5 back-off), or None.
+        expired: the job's expiry passed.
+    """
+
+    owner_ok: bool
+    running: bool = False
+    run_now: bool = False
+    model_loaded: bool = False
+    model_vram_bytes: int | None = None
+    offload_ram_bytes: int | None = None
+    repo_reason: str | None = None
+    gpu_seconds_today: float = 0.0
+    in_window: bool = True
+    night_cap_left: bool = True
+    backoff_until: datetime | None = None
+    expired: bool = False
+
+
+@dataclass(frozen=True)
+class Decision:
+    """The result: admitted, and every failing rule in preemption order.
+
+    Fields:
+        admitted: True when no rule fails.
+        reasons: failing reason codes (``status.REASONS``), first one shown.
+        params: values for the status text per reason (for example the GPU process name).
+    """
+
+    admitted: bool
+    reasons: tuple = ()
+    params: dict = field(default_factory=dict)
+
+    @property
+    def reason(self) -> str | None:
+        """The reason to show: the first in preemption order, or None."""
+        return self.reasons[0] if self.reasons else None
+
+
+# Reasons Run now does not apply (module doc).
+RUN_NOW_EXEMPT = frozenset({"user_input", "window", "backoff"})
+
+
+def _user_input(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context, th: Thresholds) -> bool:
+    """True when the user is (or became) active: the start and the running rule differ."""
+    if snap.idle_seconds is None:
+        return True
+    if not ctx.running:
+        return snap.idle_seconds < th.idle_seconds
+    prev = history.previous()
+    # Input since the previous poll: idle time is shorter than the time between polls.
+    if prev is None:
+        return snap.idle_seconds < th.idle_seconds
+    return snap.idle_seconds < (snap.time - prev.time).total_seconds()
+
+
+def decide(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context,
+           th: Thresholds | None = None) -> Decision:
+    """Every failing plan 6.4 rule for one snapshot; see the module doc.
+
+    *history* must already hold *snap* as its newest entry (the daemon adds
+    each reading before deciding), so the timed rules include it.
+    """
+    th = th or Thresholds()
+    failing: dict[str, dict] = {}
+    if not ctx.owner_ok:
+        failing["owner_record"] = {}
+    if ctx.expired:
+        failing["expired"] = {}
+    # Unknown notification state counts as fullscreen: it cannot be ruled out.
+    if snap.notification_state is None or snap.notification_state in sg.FULLSCREEN_STATES:
+        failing["fullscreen"] = {"state": snap.notification_state or "unknown"}
+    if _user_input(snap, history, ctx, th):
+        failing["user_input"] = {}
+    if not ctx.model_loaded:
+        need = (ctx.model_vram_bytes or 0) + th.vram_margin_bytes
+        if snap.free_vram_bytes is None or snap.free_vram_bytes < need:
+            failing["vram"] = {"free": snap.free_vram_bytes, "need": need}
+    others = {name: size for name, size in (snap.other_gpu_process_bytes or {}).items()
+              if size > th.other_gpu_process_bytes}
+    # Utilization counts only while our model is not loaded (V5: its own use is expected).
+    gpu_load = not ctx.model_loaded and not history.gpu_quiet(th.gpu_quiet_seconds, th.gpu_util_pct)
+    if others or gpu_load:
+        top = max(others.items(), key=lambda kv: kv[1]) if others else None
+        failing["gpu_busy"] = {"process": top[0], "bytes": top[1]} if top else {"util": snap.gpu_util_pct}
+    ram_need = th.free_ram_bytes
+    # An offload model keeps part of itself in RAM: its share plus 6 GB (plan 6.4).
+    if ctx.offload_ram_bytes is not None:
+        ram_need = max(ram_need, ctx.offload_ram_bytes + th.offload_ram_extra_bytes)
+    if snap.free_ram_bytes is None or snap.free_ram_bytes < ram_need:
+        failing["ram"] = {"free": snap.free_ram_bytes, "need": ram_need}
+    cpu = history.cpu_average(th.cpu_window_seconds)
+    if cpu is None or cpu >= th.cpu_pct:
+        failing["cpu"] = {"pct": cpu}
+    if snap.busy_processes:
+        failing["busy_process"] = {"process": snap.busy_processes[0]}
+    if ctx.repo_reason:
+        failing["repo_state"] = {"state": ctx.repo_reason}
+    if th.require_ac and snap.on_ac is not True:
+        failing["power"] = {}
+    if ctx.gpu_seconds_today >= th.daily_cap_hours * 3600:
+        failing["daily_cap"] = {"hours": th.daily_cap_hours}
+    if not ctx.in_window:
+        failing["window"] = {}
+    if not ctx.night_cap_left:
+        failing["night_cap"] = {}
+    if ctx.backoff_until is not None and snap.time < ctx.backoff_until:
+        failing["backoff"] = {"until": ctx.backoff_until.isoformat(timespec="seconds")}
+    if ctx.run_now:
+        for name in RUN_NOW_EXEMPT:
+            failing.pop(name, None)
+    reasons = tuple(r for r in st.REASONS if r in failing)
+    return Decision(admitted=not reasons, reasons=reasons, params={r: failing[r] for r in reasons})
+
+
+class YieldBackoff:
+    """Plan 6.5: after 3 yields in 30 minutes, wait 10, 20, 40 minutes, capped at 2 hours.
+
+    The step count goes back to zero once 30 minutes pass without a yield.
+    """
+
+    def __init__(self, burst: int = 3, span_minutes: float = 30.0, first_minutes: float = 10.0,
+                 cap_minutes: float = 120.0):
+        """Defaults are the plan 6.5 values."""
+        self.burst = burst
+        self.span = timedelta(minutes=span_minutes)
+        self.first = timedelta(minutes=first_minutes)
+        self.cap = timedelta(minutes=cap_minutes)
+        self._yields: list[datetime] = []
+        self._steps = 0
+        self.until: datetime | None = None
+
+    def record_yield(self, when: datetime) -> datetime | None:
+        """Note a yield at *when*; returns the time before which no start is allowed, or None."""
+        # A quiet half hour since the last yield ends the back-off sequence.
+        if self._yields and when - self._yields[-1] >= self.span:
+            self._steps = 0
+        self._yields = [t for t in self._yields if when - t < self.span] + [when]
+        if len(self._yields) >= self.burst:
+            wait = min(self.first * (2 ** self._steps), self.cap)
+            self._steps += 1
+            self.until = when + wait
+        # An old back-off that already ended is not returned as current.
+        return self.active_until(when)
+
+    def active_until(self, now: datetime) -> datetime | None:
+        """The back-off end if it is still in the future, else None."""
+        return self.until if self.until is not None and now < self.until else None
