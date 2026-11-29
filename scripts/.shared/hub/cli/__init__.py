@@ -4,10 +4,12 @@ Subcommands are modules of this package, found at run time: every module
 whose name does not start with ``_`` and that defines ``NAME``, ``HELP``
 (a catalog key), ``configure(parser)`` and ``run(args) -> int`` becomes a
 subcommand. Other workstreams add their own module here (``run.py`` WS10,
-``set.py`` and ``check.py`` WS09, ``report.py`` WS08) and never edit this
+``set.py`` and ``check.py`` WS09, ``report.py`` WS08, ``setup.py`` WS22) and never edit this
 file (WS07 plan, "Subcommand rule").
 
-No subcommand means read-only status (owner ruling R3). An unknown
+No subcommand here means read-only status. (Owner ruling R3: the
+``translate.py`` entry point itself opens its menu when given no command;
+``translate.py status`` reaches this status.) An unknown
 subcommand exits 2 (argparse). Every user-facing string goes through
 ``hub.l10n.t`` (WS21); the UI language comes from ``--ui-locale``, then the
 ``ui_locale`` setting (C15), then the environment and the OS.
@@ -24,7 +26,8 @@ from types import ModuleType
 from hub import l10n
 from hub.l10n import t
 
-# The subcommand used when none is given (R3: read-only status).
+# The subcommand used when hub.cli.main gets none (read-only status). Not
+# reachable from translate.py, which opens its menu instead (owner ruling R3).
 DEFAULT_COMMAND = "status"
 # Attributes a module needs to be a subcommand; one place, so the test and
 # the dispatcher agree.

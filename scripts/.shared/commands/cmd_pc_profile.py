@@ -2,11 +2,17 @@
 
 Usage::
 
-    python scripts/pc_profile.py              # human summary and gaps (nothing saved)
-    python scripts/pc_profile.py --json       # profile plus gaps as JSON on stdout
-    python scripts/pc_profile.py --write      # also save profile.json outside the repo
-    python scripts/pc_profile.py --show       # print the stored profile
-    python scripts/pc_profile.py --gaps       # gaps only
+    python scripts/translate.py pc_profile              # human summary and gaps (nothing saved)
+    python scripts/translate.py pc_profile --json       # profile plus gaps as JSON on stdout
+    python scripts/translate.py pc_profile --write      # also save profile.json outside the repo
+    python scripts/translate.py pc_profile --show       # print the stored profile
+    python scripts/translate.py pc_profile --gaps       # gaps only
+
+Formerly ``scripts/pc_profile.py``; moved here so ``scripts/`` keeps only the
+``translate.py`` and ``build.py`` entry points. ``translate.py`` runs this file
+as ``__main__`` with the arguments after ``pc_profile`` unchanged, and the
+``SystemExit`` from ``sys.exit(main())`` carries the exit code (0, 1 for an
+error-severity gap, 2 for no stored profile or a usage error) out unchanged.
 
 Why: the web and VS Code configuration screens read this output to show
 what is installed and what to do. It never runs or contacts Ollama, never
@@ -21,7 +27,13 @@ import sys
 from pathlib import Path
 
 # Library modules live in scripts/.shared, imported flat (repo layout).
-sys.path.insert(0, str(Path(__file__).resolve().parent / ".shared"))
+# This file is scripts/.shared/commands/cmd_pc_profile.py, so .shared is
+# parents[1] (the old scripts/pc_profile.py used parent / ".shared"). Guarded
+# so a run through translate.py, which already added it, or a test that loads
+# this file as a module does not stack duplicate path entries.
+_SHARED = Path(__file__).resolve().parents[1]
+if str(_SHARED) not in sys.path:
+    sys.path.insert(0, str(_SHARED))
 
 from hub.pc_profile import collect, gaps, loader, schema  # noqa: E402
 
@@ -87,7 +99,10 @@ def gaps_text(found: list) -> str:
 
 def main(argv: list | None = None) -> int:
     """Entry point; returns 0, or 1 when an error-severity gap exists."""
-    p = argparse.ArgumentParser(prog="pc_profile.py", description=__doc__.splitlines()[0])
+    # prog names the translate.py command, as the other moved commands do:
+    # runpy points argv[0] at this file, so argparse's default would print
+    # "cmd_pc_profile.py" in usage lines. Flags and exit codes are unchanged.
+    p = argparse.ArgumentParser(prog="translate.py pc_profile", description=__doc__.splitlines()[0])
     p.add_argument("--write", action="store_true", help="save profile.json outside the repository")
     p.add_argument("--show", action="store_true", help="print the stored profile and exit")
     p.add_argument("--gaps", action="store_true", help="print gaps only")
