@@ -1,7 +1,7 @@
 # WS12: Translation memory service (Dart, Drift)
 
-Status: blocked on owner decisions D19 (single writer), D20 (location and export repo), D21 (reuse
-rules). Mode: CLOUD only if the cloud session provides a Dart SDK (not stated; unverified); native
+Status: D19 decided 2026-11-29 (Dart service as the only writer, read-only readers); D20 and D21 are
+user settings with defaults (task 8). Mode: CLOUD only if the cloud session provides a Dart SDK (not stated; unverified); native
 SQLite on Windows, imports from real caches and the export repository are LOCAL. Branch:
 `ws12-tm-service`. Plan phase 5. Hub plan section 7 (all), D3, D19-D21.
 
@@ -16,8 +16,8 @@ Hub plan 7.1-7.7.
 
 ## Rulings that bind it
 
-D3 decided: Dart (Drift) translation memory service. D19, D20, D21 open: do not start tasks 2-6 until
-the owner decides them. Invariants 3 and 4 (loud failure, backup before write).
+D3 decided: Dart (Drift) translation memory service. D19 decided: the service is the only writer.
+D20 and D21 are settings (task 8). Invariants 3 and 4 (loud failure, backup before write).
 
 ## Owns
 
@@ -53,7 +53,7 @@ Python client API (task 1 freezes it): `lookup(source_sha256, context_key, local
 
 ## Dependencies and parallelism
 
-Blocked on D19-D21. Task 1 may start after WS09 task 3 defines how `commit_value` records values.
+D19-D21 settled. Task 1 may start after WS09 task 3 defines how `commit_value` records values.
 
 ## Windows-specific notes
 
@@ -61,10 +61,10 @@ Native SQLite library setup for a desktop Dart CLI on Windows is new work (plan 
 
 ## Open items found
 
-1. **D19 still open.** Task 1 is built on the plan 7.2 recommendation (Dart service as the only
-   writer, Python and TypeScript read with `mode=ro`). Every caller goes through the `Transport`
-   protocol in `tm_client.py`, so another answer changes only the transport (`tm/API.md`, "Who
-   writes the database").
+1. **D19 decided (owner, 2026-11-29): option A with B-ro reads.** The Dart service is the only
+   writer; Python and TypeScript read the file with `mode=ro`. This is what task 1 built. The
+   owner's session updates `docs/OPEN_ITEMS.md` D19, plan 7.2 and R18 (read-only for workstreams).
+   Every caller still goes through the `Transport` protocol in `tm_client.py`.
 2. **Transport decided as loopback HTTP** with a per-start token in `tm.service.json`, the WS11
    dashboard model, over a named pipe (reasons in `tm/API.md`). Named pipes stay possible as a
    second transport.
@@ -89,3 +89,5 @@ Native SQLite library setup for a desktop Dart CLI on Windows is new work (plan 
   `test_tmclient_settings` 21. Tasks 2, 3 and 7 need the Dart SDK (none in the cloud): written up
   in `bugs/human/WS12_DART_TM_SERVICE.md`. Unverified: Windows paths and file permissions of
   `tm.service.json` (LOCAL-VERIFY).
+- 2026-11-29: D19 decided by the owner: Dart service as the only writer, read-only readers. No
+  code change; tasks 2, 3 and 7 stay LOCAL (Dart SDK) as in `bugs/human/WS12_DART_TM_SERVICE.md`.
