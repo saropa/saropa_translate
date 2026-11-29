@@ -1,0 +1,238 @@
+"""Benchmark report: hard-check rates, W/A/G, speed, memory, pass or fail (plan 5.7, E1).
+
+Reads a run folder (run_meta.json, results.jsonl, loads.jsonl, timing.jsonl)
+and, optionally, a filled judgments.csv with its blind_key.json. Writes one
+Markdown file. Every threshold is in ``THRESHOLDS`` so the owner's D17
+answers change one place.
+
+A criterion with no data says "not measured" and the candidate's overall
+verdict is then "incomplete", never "pass": reports never round up
+(plan 4.4).
+"""
+from __future__ import annotations
+
+import csv
+import json
+import statistics
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from bench import blind
+
+# Plan E1 and 5.7 pass criteria (starting values; owner confirms in D17).
+THRESHOLDS = {
+    "min_spare_gib": 0.5,
+    "max_hard_fail_after_retry": 0.005,
+    "max_icu_breaks": 0,
+    "max_prompt_leaks": 0,
+    "max_w_rate": 0.03,
+    "max_median_s": 3.0,
+    # Decision rule: a challenger needs at least 30% fewer W rows than A.
+    "min_w_reduction_vs_a": 0.30,
+}
+ICU_IDS = frozenset({"icu_parse", "icu_skeleton", "icu_branch_spans", "icu_category_invalid", "icu_pound"})
+BASELINE = "A"
+MIB_PER_GIB = 1024
+
+
+def _jsonl(path: Path) -> list[dict]:
+    """Lines of a JSONL file, or [] when it does not exist yet."""
+    if not path.is_file():
+        return []
+    with open(path, encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle if line.strip()]
+
+
+def load_judgments(csv_path: Path, key_path: Path | None = None) -> dict[tuple, str]:
+    """(candidate, mode, output, locale, row_id) to verdict W/A/G from a filled judgments.csv."""
+    key_path = key_path or csv_path.parent / "blind_key.json"
+    key = json.loads(key_path.read_text(encoding="utf-8"))
+    verdicts: dict[tuple, str] = {}
+    with open(csv_path, encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            verdict = (row.get("verdict") or "").strip().upper()
+            item = key["items"].get(row.get("item_id", ""))
+            # Unjudged rows and unknown IDs are left out, not counted as G.
+            if verdict in ("W", "A", "G") and item:
+                verdicts[(item["candidate"], item["mode"], item["output"], item["locale"], item["row_id"])] = verdict
+    return verdicts
+
+
+def _pct(n: int, d: int) -> str:
+    """'3/120 (2.5%)', or 'n/a' with no denominator."""
+    return f"{n}/{d} ({100 * n / d:.1f}%)" if d else "n/a"
+
+
+def summarize(run_dir: Path, verdicts: dict[tuple, str] | None = None) -> dict:
+    """All numbers the Markdown shows, per system (candidate, mode, output)."""
+    run_dir = Path(run_dir)
+    meta = json.loads((run_dir / "run_meta.json").read_text(encoding="utf-8")) if (run_dir / "run_meta.json").is_file() else {}
+    results = _jsonl(run_dir / "results.jsonl")
+    loads = {r["candidate"]: r for r in _jsonl(run_dir / "loads.jsonl")}
+    timing = _jsonl(run_dir / "timing.jsonl")
+    final = blind.final_answers(results)
+    first = {(r["candidate"], r["mode"], r["output"], r["locale"], r["row_id"]): r
+             for r in results if r.get("attempt") == 1 and r.get("phase") in ("matrix", "full")}
+    errors = Counter(r["candidate"] for r in results if r.get("attempt") == 0)
+    systems: dict[tuple, dict] = defaultdict(lambda: {
+        "rows": 0, "first_fail": 0, "final_fail": 0, "icu_breaks": 0, "leaks": 0,
+        "finding_ids": Counter(), "walls": [], "tps": [], "verdicts": Counter(),
+        "locale_verdicts": defaultdict(Counter)})
+    for ident, rec in final.items():
+        s = systems[ident[:3]]
+        s["rows"] += 1
+        f1 = first.get(ident)
+        if f1 and f1.get("hard"):
+            s["first_fail"] += 1
+        ids = {f["id"] for f in rec.get("findings", []) if f["severity"] == "hard"}
+        if ids:
+            s["final_fail"] += 1
+            s["finding_ids"].update(ids)
+        if ids & ICU_IDS:
+            s["icu_breaks"] += 1
+        # Leaks count on any attempt: a leaked prompt is a defect even if the retry fixed it.
+        if any(f["id"] == "prompt_leak" for r in (f1, rec) if r for f in r.get("findings", [])):
+            s["leaks"] += 1
+        if f1:
+            s["walls"].append(f1["wall_s"])
+            t = f1.get("timings") or {}
+            if t.get("eval_count") and t.get("eval_duration"):
+                s["tps"].append(t["eval_count"] / (t["eval_duration"] / 1e9))
+        if verdicts and ident in verdicts:
+            s["verdicts"][verdicts[ident]] += 1
+            s["locale_verdicts"][ident[3]][verdicts[ident]] += 1
+    return {"meta": meta, "systems": systems, "loads": loads, "timing": timing, "errors": errors}
+
+
+def _p90(values: list[float]) -> float | None:
+    """90th percentile (inclusive method), None for fewer than two values."""
+    return statistics.quantiles(values, n=10, method="inclusive")[-1] if len(values) >= 2 else None
+
+
+def _verdict(system: tuple, s: dict, load: dict | None, baseline: dict | None) -> tuple[str, list[str]]:
+    """(pass | fail | incomplete, reasons) for one system against THRESHOLDS."""
+    t = THRESHOLDS
+    reasons: list[str] = []
+    incomplete = False
+    if not load or load.get("fits_gpu") is None:
+        reasons.append("GPU fit: not measured")
+        incomplete = True
+    elif not load.get("fits_gpu"):
+        reasons.append("GPU fit: FAIL (size_vram != size)")
+    else:
+        spare = (load.get("gpu") or {}).get("spare_at_peak_mib")
+        if spare is None:
+            reasons.append("spare VRAM: not measured")
+            incomplete = True
+        elif spare / MIB_PER_GIB < t["min_spare_gib"]:
+            reasons.append(f"spare VRAM: FAIL ({spare / MIB_PER_GIB:.2f} GiB)")
+    if s["rows"] and s["final_fail"] / s["rows"] > t["max_hard_fail_after_retry"]:
+        reasons.append(f"hard failures after retry: FAIL ({_pct(s['final_fail'], s['rows'])})")
+    if s["icu_breaks"] > t["max_icu_breaks"]:
+        reasons.append(f"ICU breaks: FAIL ({s['icu_breaks']})")
+    if s["leaks"] > t["max_prompt_leaks"]:
+        reasons.append(f"prompt leaks: FAIL ({s['leaks']})")
+    if s["walls"]:
+        med = statistics.median(s["walls"])
+        if med > t["max_median_s"]:
+            reasons.append(f"median latency: FAIL ({med:.2f} s)")
+    else:
+        reasons.append("latency: not measured")
+        incomplete = True
+    judged = sum(s["verdicts"].values())
+    if not judged:
+        reasons.append("blind W rate: not judged")
+        incomplete = True
+    else:
+        w_rate = s["verdicts"]["W"] / judged
+        if w_rate > t["max_w_rate"]:
+            reasons.append(f"W rate: FAIL ({w_rate:.1%})")
+        if baseline and system[0] != BASELINE:
+            for locale, counts in s["locale_verdicts"].items():
+                base = baseline["locale_verdicts"].get(locale)
+                if base and sum(base.values()) and sum(counts.values()):
+                    if counts["W"] / sum(counts.values()) > base["W"] / sum(base.values()):
+                        reasons.append(f"locale {locale}: FAIL (W rate worse than {BASELINE})")
+    failed = any("FAIL" in r for r in reasons)
+    return ("fail" if failed else "incomplete" if incomplete else "pass"), reasons
+
+
+def render(summary: dict) -> str:
+    """The Markdown report."""
+    meta, systems, loads = summary["meta"], summary["systems"], summary["loads"]
+    combos = meta.get("full_combo", {})
+    lines = ["# Benchmark report", ""]
+    if meta:
+        lines += [f"- Round {meta.get('round')}, set `{meta.get('set')}` (sha256 `{str(meta.get('set_sha256'))[:16]}`)",
+                  f"- num_ctx {meta.get('num_ctx')}, locales {', '.join(meta.get('locales', []))}",
+                  f"- started {meta.get('started')}, Ollama {meta.get('ollama_version')}", ""]
+    lines += ["## Hard checks per system", "",
+              "| System | Rows | Fail 1st attempt | Fail after retry | ICU breaks | Prompt leaks | Median s | p90 s | Tokens/s | Top findings |",
+              "|---|---|---|---|---|---|---|---|---|---|"]
+    for system in sorted(systems):
+        s = systems[system]
+        med = f"{statistics.median(s['walls']):.2f}" if s["walls"] else "n/a"
+        p90 = _p90(s["walls"])
+        tps = f"{statistics.median(s['tps']):.1f}" if s["tps"] else "n/a"
+        top = ", ".join(f"{k} {v}" for k, v in s["finding_ids"].most_common(4)) or "none"
+        lines.append(f"| {'/'.join(system)} | {s['rows']} | {_pct(s['first_fail'], s['rows'])} | "
+                     f"{_pct(s['final_fail'], s['rows'])} | {s['icu_breaks']} | {s['leaks']} | {med} | "
+                     f"{f'{p90:.2f}' if p90 is not None else 'n/a'} | {tps} | {top} |")
+    lines += ["", "## Memory per candidate", "",
+              "| Candidate | Model | size | size_vram | Fits GPU | Load s | Peak used MiB | Spare MiB | Unloaded | Note |",
+              "|---|---|---|---|---|---|---|---|---|---|"]
+    for cid, load in sorted(loads.items()):
+        gpu = load.get("gpu") or {}
+        lines.append(f"| {cid} | {load.get('model')} | {load.get('size')} | {load.get('size_vram')} | "
+                     f"{load.get('fits_gpu')} | {load.get('load_wall_s', 0) or 0:.1f} | {gpu.get('peak_used_mib')} | "
+                     f"{gpu.get('spare_at_peak_mib')} | {load.get('unloaded')} | {load.get('skipped', '')} |")
+    if summary["timing"]:
+        lines += ["", "## Throughput (timing subset)", "", "| Candidate | Slots | Repeat | Requests | Errors | Elapsed s | Strings/s | Median s |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for t in summary["timing"]:
+            sps = f"{t['strings_per_s']:.2f}" if t.get("strings_per_s") else "n/a"
+            med = f"{t['median_s']:.2f}" if t.get("median_s") else "n/a"
+            lines.append(f"| {t['candidate']} | {t['slots']} | {t['repeat']} | {t['requests']} | {t['errors']} | "
+                         f"{t['elapsed_s']:.1f} | {sps} | {med} |")
+    if summary["errors"]:
+        lines += ["", "Transient errors (not counted as attempts): "
+                  + ", ".join(f"{k} {v}" for k, v in sorted(summary["errors"].items()))]
+    lines += ["", "## Blind judgments (W/A/G)", ""]
+    any_judged = any(sum(s["verdicts"].values()) for s in systems.values())
+    if not any_judged:
+        lines.append("Not judged: no filled judgments.csv was given.")
+    else:
+        lines += ["| System | Judged | W | A | G | W rate |", "|---|---|---|---|---|---|"]
+        for system in sorted(systems):
+            v = systems[system]["verdicts"]
+            n = sum(v.values())
+            lines.append(f"| {'/'.join(system)} | {n} | {v['W']} | {v['A']} | {v['G']} | "
+                         f"{(v['W'] / n):.1%} |" if n else f"| {'/'.join(system)} | 0 | | | | n/a |")
+    lines += ["", "## Pass or fail against plan 5.7 (full-set system per candidate)", ""]
+    full_systems = {}
+    for system in systems:
+        combo = combos.get(system[0])
+        if combo and (system[1], system[2]) == tuple(combo):
+            full_systems[system[0]] = system
+    base_sys = full_systems.get(BASELINE)
+    baseline = systems.get(base_sys) if base_sys else None
+    verdict_of: dict[str, str] = {}
+    for cid, system in sorted(full_systems.items()):
+        verdict, reasons = _verdict(system, systems[system], loads.get(cid), baseline)
+        verdict_of[cid] = verdict
+        lines.append(f"- **{cid}** ({'/'.join(system)}): **{verdict}**" + (f"; {'; '.join(reasons)}" if reasons else ""))
+    lines += ["", "## Decision rule (EARLY TEST E1)", ""]
+    if "B" in full_systems and baseline:
+        b = systems[full_systems["B"]]
+        wa, wb = baseline["verdicts"]["W"], b["verdicts"]["W"]
+        if not sum(baseline["verdicts"].values()) or not sum(b["verdicts"].values()):
+            lines.append("Not decided: A and B both need blind judgments.")
+        else:
+            reduction = (wa - wb) / wa if wa else 0.0
+            ok = verdict_of.get("B") == "pass" and reduction >= THRESHOLDS["min_w_reduction_vs_a"]
+            lines.append(f"W rows: A {wa}, B {wb}; reduction {reduction:.0%} (needs at least "
+                         f"{THRESHOLDS['min_w_reduction_vs_a']:.0%}) and B must pass every criterion. "
+                         f"Result: {'B replaces A' if ok else 'A stays'}.")
+    else:
+        lines.append("Not decided: the run lacks a full-set system for A or B.")
+    return "\n".join(lines) + "\n"
