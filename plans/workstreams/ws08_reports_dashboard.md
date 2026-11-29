@@ -108,8 +108,11 @@ None.
 
 - 2026-11-29 (cloud, Python 3.13.18, Linux): tasks 1, 2, 3, 4, 4b, 6, 7, 8, 9, 10 and 11 built (static
   side and view models; live wiring per open items 5 and 6); task 5 LOCAL. Evidence:
-  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models` exit 0, 770 tests in all (hub 683,
-  70 new in `test_report_*.py`); `python3 -B scripts/check.py` passed. Browser check: headless Chromium,
+  after merging main (scripts consolidated into `translate.py` and `build.py`),
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py full` exit 0: check passed, all five suites
+  1227 tests passed (70 new in `test_report_*.py`). `report` is registered as a `translate.py` command
+  (one row, plus the dispatch test's expected set and `scripts/README.md`), and `report/render.py` is
+  listed in WS09's `NON_CATALOG_WRITERS` (it writes report files, never a catalog). Browser check: headless Chromium,
   12 routes x 2 themes x 2 widths for populated, empty and error reports, plus a live fixture-transport
   run of the level, key, setup, key-scan and model actions (the typed key never appeared in the page).
   Unverified: the pages inside a VS Code webview (WS13), the daemon transport (WS11), Windows

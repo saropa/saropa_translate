@@ -55,7 +55,7 @@
   "report.cli.opt.out": "Folder to write the report files into.",
   "report.cli.opt.levels": "A levels.v1 file (quality levels, C12) to include.",
   "report.cli.opt.page_locale": "Language of the HTML pages (default: the interface language).",
-  "report.cli.no_audit": "No audit file yet. Run: saropa-translate audit <project>",
+  "report.cli.no_audit": "No audit file yet. Run: translate.py audit <project>",
   "report.cli.bad_audit": "The audit file cannot be used: {detail}",
   "report.cli.unknown_project": "The audit has no project named {name}.",
   "report.cli.no_csv_for_error": "No CSV is written for an unreadable audit.",

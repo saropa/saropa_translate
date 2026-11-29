@@ -5,7 +5,7 @@ The reporting and configuration pages of the translation hub. One set of files s
 
 | Host | How it loads the pages | Transport (`js/data.js`) |
 |---|---|---|
-| Static report (`saropa-translate report --format html`) | `hub.report.html_out` inlines every file into one `report.html` with the data embedded | `embeddedTransport`, never live |
+| Static report (`translate.py report --format html`) | `hub.report.html_out` inlines every file into one `report.html` with the data embedded | `embeddedTransport`, never live |
 | Live dashboard (WS11 daemon, loopback only) | the daemon serves this folder | `browserTransport` (proposal for the WS11 API below) |
 | VS Code webview (WS13) | the extension loads this folder and sets `window.saropaTransport` | WS13's `postMessage` bridge with the same three calls |
 

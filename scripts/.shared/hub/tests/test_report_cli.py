@@ -1,4 +1,4 @@
-"""``saropa-translate report`` (WS08 task 4, hub plan 10.2).
+"""``translate.py report`` (WS08 task 4, hub plan 10.2).
 
 Why these tests: the subcommand is how scripts and the owner make reports,
 so its exit codes must say whether the audit was usable, a typo in a

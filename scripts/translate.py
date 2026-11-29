@@ -129,6 +129,9 @@ COMMANDS: tuple[Command, ...] = (
             "Hub settings: show, set, history (C15)", "set writes hub settings files only"),
     Command("keyscan", "hub", "keyscan",
             "Two-way key scan of a project; remove unused keys after a preview", "none; remove needs a typed yes"),
+    # WS08: reports from an audit file; writes report files into --out only.
+    Command("report", "hub", "report",
+            "Report from an audit file: html, md, csv or json", "none; writes into --out only"),
     # WS09: the gate and the manual write, both through hub.write.
     # Named catalog_check because "check" is the build.py step (repo checks).
     Command("catalog_check", "hub", "catalog_check",

@@ -41,6 +41,7 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "memory/_jsonl.py": "hub state stores under .saropa-translate/: protected, known_bad, provenance, levels (WS09)",
     "project_config/_io.py": "JSON helpers for hub settings, the project registry and audit output (WS07)",
     "audit/c5.py": "audit JSON (C5) under the hub folder (WS07)",
+    "report/render.py": "report files (md, csv, json, html) into the --out folder only (WS08)",
 }
 # Folders whose modules write hub settings, not catalogs (C15, WS07; not merged yet).
 NON_CATALOG_FOLDERS: dict[str, str] = {
