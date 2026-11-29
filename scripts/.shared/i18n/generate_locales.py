@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import target_paths  # noqa: E402
 from dictionaries import COGNATES, DO_NOT_TRANSLATE, TRANSLATIONS
 from json_io import read_json, write_json
+from rule_locales import drop_rule_locales
 from check_locale_garbage import scan_catalog
 from locale_catalog_check import (
     catalog_paths,
@@ -1279,7 +1280,12 @@ def main() -> int:
     if args.show or args.set or args.unset:
         return _run_key_command(args, root)
 
-    locales = split_locales(args.locales)
+    # WS24: en-GB, en-AU, en-NZ, en-IE and en-CA come from spelling rules
+    # (translate.py variants), never from a model; drop them from the run.
+    locales, rule_made = drop_rule_locales(split_locales(args.locales))
+    if rule_made:
+        print(c("yellow", f"Skipping {', '.join(rule_made)}: made from US English by spelling rules "
+                          "(translate.py variants), not by a model."))
     if not locales:
         print(c("red", "No locales provided."))
         return 1

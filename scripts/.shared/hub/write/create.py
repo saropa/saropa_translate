@@ -1,0 +1,75 @@
+"""``create_locale_file``: make an empty locale catalog so values can be written into it (WS24, WS09 open item 4).
+
+``commit_value`` refuses a value for a locale whose file does not exist
+(``missing_file``), because creating a file is a separate step from
+writing a value. This module is that step, kept inside ``hub/write/`` so
+the rule "no catalog write outside hub/write" (plan 3.9) still holds.
+
+What it does, and why:
+
+* Only a configured, non-source locale file of the project can be
+  created: the ref must be one the adapter discovers from the config
+  (the same check ``commit_value`` makes), so nothing is written outside
+  the configured catalogs, and the US English source is never touched.
+* An existing file is never replaced; the call returns None.
+* The content is an empty JSON object, plus ``@@locale`` for ARB (the
+  adapter checks that tag against the file name). Line endings follow the
+  US English source, so the new file matches the project's style.
+* After the atomic write the adapter reads the file back against the
+  source. If it cannot (a format whose locale file is not a JSON object),
+  the file is deleted again and ``RefusedWrite`` is raised, so a file the
+  hub cannot read is never left behind.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from hub.adapters import base as adapter_base
+
+from .atomic import atomic_write_bytes
+from .commit import MISSING_FILE, SOURCE_LOCALE, ProjectRef, RefusedWrite, _resolve
+
+# The ARB key naming the file's locale (hub.adapters.arb.LOCALE_KEY); kept
+# here as text so this module does not reach into one adapter's internals.
+_ARB_LOCALE_KEY = "@@locale"
+
+
+def empty_catalog(adapter_name: str, ref: adapter_base.ResourceRef, newline: str) -> bytes:
+    """Bytes of an empty locale catalog for *adapter_name* (UTF-8, trailing newline)."""
+    body: dict[str, str] = {}
+    # ARB files name their locale; the adapter refuses a file whose tag disagrees.
+    if adapter_name == "arb":
+        body[_ARB_LOCALE_KEY] = ref.file_tag
+    text = json.dumps(body, ensure_ascii=False, indent=2) + "\n"
+    return text.replace("\n", newline).encode("utf-8")
+
+
+def create_locale_file(project: ProjectRef, resource: adapter_base.ResourceRef) -> Path | None:
+    """Create *resource*'s empty file; returns its path, or None when it already exists.
+
+    Raises RefusedWrite for the source file, for a ref the config does not
+    name, and when the adapter cannot read the new file.
+    """
+    # The US English file is the source; it is never created or replaced here.
+    if resource.is_source:
+        raise RefusedWrite(f"{resource.path} is the source file", reasons=[SOURCE_LOCALE])
+    adapter, sources, _res = _resolve(project, resource)
+    path = Path(project.root) / resource.path
+    # Never replace a file: its values may be human work.
+    if path.exists():
+        return None
+    # No source, nothing to read the new file against.
+    if not sources:
+        raise RefusedWrite(f"{resource.path}: the resource has no source file", reasons=[MISSING_FILE])
+    source_bytes = adapter_base.read_bytes(project.root, sources[0])
+    newline = "\r\n" if b"\r\n" in source_bytes else "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(path, empty_catalog(resource.adapter, resource, newline))
+    try:
+        adapter.read(project.root, resource, sources[0])
+    except adapter_base.AdapterError as exc:
+        # The format's locale file is not a plain JSON object: undo the create.
+        path.unlink(missing_ok=True)
+        raise RefusedWrite(f"cannot create {resource.path}: {exc}", reasons=[MISSING_FILE]) from exc
+    return path
