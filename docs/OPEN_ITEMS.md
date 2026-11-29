@@ -20,7 +20,7 @@ every unverified fact in one list. A taken decision shows it in the Status colum
 | D9 | Ollama settings: stop network exposure, context 4096, max loaded models 1, parallel from benchmark, remove Machine-scope `OLLAMA_MODELS` | safe runs | open; owner's action; **nothing changed** |
 | D10 | NVIDIA Sysmem Fallback "Prefer No Sysmem Fallback" | honest VRAM fit | open; owner's action |
 | D11 | Pull for round 1 | E1b | decided: download only Index-Translate-9B (about 6 GB, estimate); the pull command is shown first; the owner starts benchmark runs from a command we give |
-| D12 | Hy-MT2 license (EU exclusion) | Hy-MT2 beyond benchmark | open; the owner says to read the Hy-MT2 license first. Read 2026-11-29 at <https://huggingface.co/tencent/Hy-MT2-7B/blob/main/LICENSE.txt> (source, via a fetch summary): Apache 2.0, worldwide grant, no territory exclusion; model card metadata agrees; GitHub and ModelScope copies not checked; conflicts with the earlier EU-exclusion statement (plan 5.3). Not in the round-1 download |
+| D12 | Model licenses (Hy-MT2) | none | decided: licenses are handled by the app, not by per-model owner decisions; it learns model licenses, prefers engines accordingly, shows a table and lets users choose the model and version (plan 5.11) |
 | D13 | Who judges quality; named native reviewers | locale certification | decided: blind judge from a different model family, plus native speakers for de, ar, ja, zh, he, hi; judge model and reviewers not yet named |
 | D14 | Repair policy for committed damage | none | decided: clear (remove) bad translations; retranslation goes through the normal job queue |
 | D15 | Benchmark allowed before section 0 closes | none | decided: the benchmark may go ahead now, before the cache-loss fixes; not an approval for any run |
@@ -70,6 +70,19 @@ D35 (plan 8.7):
 - Default value of the `report.bugs_folder` setting (plan 8.3).
 - Whether a wrong string in a consumer's English source is a "language bug" under D35
   (`bugs\ISSUE_REPORT_GUIDE.md` keeps it out of scope).
+
+License handling and model choice (D12, plan 5.11):
+- How the app learns a license.
+- The preference rules.
+- The table's columns.
+- Where the model and version choice is made and stored.
+- The phase that delivers it.
+
+Drive profiling (plan 11.2):
+- What is measured and when profiling runs.
+- How each choice is stored and overridden.
+- What happens to existing data when a choice changes.
+- The phase that delivers it.
 
 Other:
 - Whether "no new NLLB runs" (D4) also covers `nllb_engine --setup` and `--probe`.
