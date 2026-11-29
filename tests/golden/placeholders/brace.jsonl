@@ -1,0 +1,2 @@
+{"project": "synthetic", "file": "synthetic", "key": "synthetic/brace.imbalance/reject", "locale": "de", "english": "Open {file}", "value": "{file} öffnen {", "profile": "generic", "expected": "reject", "finding": "brace.imbalance", "note": "a stray opening brace", "origin": "synthetic"}
+{"project": "synthetic", "file": "synthetic", "key": "synthetic/brace.imbalance/accept", "locale": "de", "english": "Open {file}", "value": "{file} öffnen", "profile": "generic", "expected": "accept", "finding": null, "note": "braces balanced", "origin": "synthetic"}

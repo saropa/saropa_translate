@@ -1,0 +1,29 @@
+{
+  "incident": "C10",
+  "invariant": 3,
+  "summary": "Cache and provenance loads swallowed a read or parse error and returned an empty store; the next save replaced the file with that empty store and destroyed the records.",
+  "setup": {
+    "action": "load_then_save",
+    "variants": [
+      {
+        "format": "json",
+        "file_text": "{\"Save\": \"Speichern\", \"Cancel\": \"Abbre"
+      },
+      {
+        "format": "jsonl",
+        "file_text": "{\"key\": \"app.save\", \"locale\": \"de\", \"value\": \"Speichern\"}\n{\"key\": \"app.cancel\", \"loc"
+      }
+    ],
+    "then_save": {
+      "Open": "Öffnen"
+    }
+  },
+  "expect": "Each load raises a loud error naming the file; nothing is saved and the file bytes are unchanged.",
+  "outcome": "abort_run",
+  "sources": [
+    "bugs/infra_cache_load_error_returns_empty_then_overwrites.md"
+  ],
+  "related_incidents": [
+    "18"
+  ]
+}

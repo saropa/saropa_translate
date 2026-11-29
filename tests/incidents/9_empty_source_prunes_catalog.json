@@ -1,0 +1,26 @@
+{
+  "incident": "9",
+  "invariant": 2,
+  "summary": "Key extraction returned nothing (missing folder or empty glob), every locale entry counted as an orphan and was pruned, so a sync emptied the catalogs.",
+  "setup": {
+    "action": "sync",
+    "profile": "web_json",
+    "locale": "de",
+    "english_keys_extracted": [],
+    "head": {
+      "app.title": "Titel",
+      "app.save": "Speichern",
+      "app.cancel": "Abbrechen"
+    },
+    "max_key_loss_percent": 1
+  },
+  "expect": "The run refuses because the output would lose 3 of 3 keys against HEAD (above 1 percent); the file is not written and keeps its 3 keys.",
+  "outcome": "refuse_write",
+  "sources": [
+    "bugs/saropa_drift_advisor_sync_can_empty_catalogs.md"
+  ],
+  "related_incidents": [
+    "13",
+    "15"
+  ]
+}

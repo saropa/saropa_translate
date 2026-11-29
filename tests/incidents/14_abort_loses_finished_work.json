@@ -1,0 +1,41 @@
+{
+  "incident": "14",
+  "invariant": 5,
+  "summary": "Translations finished but were not saved before the run stopped (a crash before the cache save; a stop request mid-locale), so paid work was lost or the stop did not take effect.",
+  "setup": {
+    "action": "run",
+    "profile": "vscode_l10n",
+    "locale": "de",
+    "batch": [
+      {
+        "key": "a",
+        "english": "Save",
+        "engine_returns": "Speichern"
+      },
+      {
+        "key": "b",
+        "english": "Open",
+        "engine_returns": "Öffnen"
+      },
+      {
+        "key": "c",
+        "english": "Close",
+        "engine_returns": "Schließen"
+      },
+      {
+        "key": "d",
+        "english": "Delete {0}",
+        "engine_returns": "Löschen"
+      }
+    ],
+    "abort_at_key": "d",
+    "abort_reason": "hard finding parity.count, then the run's failure limit is reached"
+  },
+  "expect": "Keys a, b and c are checkpointed and saved before the abort takes effect; key d is not written; no further engine call starts after the abort.",
+  "outcome": "keep_finished_work",
+  "sources": [
+    "plans/history/2026.08/2026.08.16/mt-cache-save-memory-error.md",
+    "plans/history/2026.06/2026.06.14/translation_generator_cancel_finishes_locale.md"
+  ],
+  "related_incidents": []
+}
