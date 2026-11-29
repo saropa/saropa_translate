@@ -1,0 +1,29 @@
+# Owner requirements and plan coverage
+
+Requirements the owner stated on 2026-11-29, checked one by one against
+[PLAN_translation_hub.md](../plans/PLAN_translation_hub.md) (section numbers below). "Thin"
+names what the plan does not yet settle. Nothing in the plan is built except the pipeline port
+under `scripts/.shared/i18n`.
+
+| # | Requirement | Where the plan covers it | Thin spots |
+|---|---|---|---|
+| R1 | **`{template_value}` preservation is the biggest issue** | Section 3 (first priority): damage counts 3.1, every form 3.2, existing techniques T1-T20 3.3, span model 3.5, prompt contract and modes 3.6, ICU 3.7, multiset parity 3.8, retry ladder and one write path 3.9, gates 3.10, manual-fix validation 3.11, golden corpus 3.12, per-project repairs 3.13 | Nothing is implemented; `tests\golden\` does not exist. The raw/tag/sentinel choice (D8) waits on E1. The counting method behind 3.1 lives only in `D:\tmp` (D28) and compares ICU branch tokens as sets. jupiter-tablet is not counted. No repair bug is filed in any project (D14, D22) |
+| R2 | **Native readability**, equal in weight to R1 | Section 4: judging layers 4.1, glossary and context 4.2, review loop 4.3, locale thresholds 4.4; E1 measures readability per language | No native reviewers are named (D13), and without them no locale can be certified. The judge model is not chosen. All thresholds are starting values (D17). The only quality data so far is model-judged and not blind. Hebrew and short-label meaning stay unsolved (section 14) |
+| R3 | **List all translation scripts** | `plans\SCRIPT_INVENTORY.md`: 846 in `d:\src`, 279 in `D:\tmp`, one row each, with method and exclusions | Completeness unverified: selection was by name and content terms. Worktree copies (435) are excluded by rule |
+| R4 | **Background work and memory management** | Section 6 (host, locks, debounce, admission, yield within 5 s, checkpoint, crash and out-of-memory recovery, status UI); VRAM budget and KV math 5.2-5.6 | Every admission threshold is a starting value. None of the Windows signals (idle, fullscreen, per-process GPU memory) has been prototyped. D1 (standing consent) conflicts with the global "run it" rule and must be decided before any background translation |
+| R5 | **MAXIMUM best model for the 8 GB GPU** | Section 5: ceiling is a 9B-class model at Q4 fully on GPU (5.1); candidates 5.3; memory per candidate 5.4; quantization 5.5; offload and two-pass 5.6; benchmark 5.7-5.9; licenses 5.10 | The ranking rests on vendor claims. Index-Translate-9B and Hy-MT2 quant tags are unverified. Larger models only as offload reviewers (D16), with speed unmeasured |
+| R6 | **qwen3.5:9b vs Index-Translate-9B as a clearly stated early test** | "EARLY TEST E1" at the top of the plan, before section 1; phases E1a (harness) and E1b (run) in 12.1; README section | The harness (`bench\`) and test set do not exist. The pull needs D11 and a "run it". Pass criteria await D17 |
+| R7 | **Drift database as translation memory, with fix propagation** | Section 7: measured value 7.1, architecture options 7.2 (Dart service as single writer, D19), advisor inspection 7.2.1, schema 7.3, reuse rules 7.4, fix propagation 7.5, durability 7.6, acceptance 7.7 | **Cross-project reuse saves about 2% of calls (1.6-2.6%, estimate)**; the case for the database is durability, fix propagation and one data source, not saved calls. No pure-Dart Drift CLI exists on this PC; native SQLite setup and IPC latency are unverified. Writing change sets into other projects needs D22 |
+| R8 | **Automatic invalidate, retry n times, bug reports, toasts** | Section 8: scan modes 8.1, actions 8.2 (invalidate, retry with `max_attempts` and backoff, report per cause, toast with batching and rate limits), settings 8.3, findings list 8.4, audit log and undo 8.5 | Retry needs D1 consent; bug reports into other projects need D22; defaults are D23. Detector precision is unmeasured, so automatic removal is blocked until sampled (3.13) |
+| R9 | **Timing and estimates** | Section 9.1-9.2: per-request timing rows, median and p90 per length bucket, live revision, `plan --window` | Only one figure is measured (2.6-2.7 s per short string, 1 slot). Retry rate, long strings, ICU and slot speedup are unmeasured |
+| R10 | **QA and reports** | Section 10.1-10.2: completeness, validity, quality, trends, gates; on-demand and scheduled reports in HTML, Markdown, CSV, JSON | Quality columns depend on R2's reviewers and judge |
+| R11 | **Project selection** | Section 9.3: per-machine registry with active flag, locales, priority, window | The registry format is a sketch; no consent record format beyond D1's description |
+| R12 | **Overnight runs** | Section 9.4: window, keep-awake (D25), stop-by, sleep and reboot behavior, morning summary; enabled only by a D1 consent record | No run happens after a reboot until someone logs on (by design). D24 (which projects, window, cap) is open |
+| R13 | **Web dashboard for all active projects** | Section 10.3-10.5: static HTML from Phase 3, live loopback server from Phase 7, seven pages, themes, 380 px, empty and error states; D26, D27 | Earliest version is static and read-only (Phase 3); run controls wait for the daemon (Phase 7) |
+| R14 | **`scripts\` with a `.shared` subfolder** | Built: `scripts\` holds entry points, `scripts\.shared\` the library and the ported `i18n` package (commit `2e2e880`, `scripts\README.md`) | **Not in the plan**: plan section 11's layout (`core/`, `bench/`, `daemon/`, `cli/`) ignores the `scripts\.shared` convention. Decision D29 reconciles them |
+
+## Not stated by the owner but carried by the plan
+
+Standing safety rules (no run without "run it", other projects read-only, test isolation,
+loud failure on unreadable state), the hard data invariants in 11.1, and the migration order in
+section 12.

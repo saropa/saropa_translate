@@ -1,0 +1,31 @@
+# Docs index
+
+Start here. Written 2026-11-29 for the owner and for a fresh Claude session opened on this
+repo. These files summarize what is known and point into the plan and the inventory for the
+detail; they do not repeat them.
+
+## Read in this order
+
+| # | File | What it holds |
+|---|---|---|
+| 1 | [HAZARDS_AND_SAFETY.md](HAZARDS_AND_SAFETY.md) | What can destroy data or misuse the GPU, and the rules every session follows |
+| 2 | [FINDINGS.md](FINDINGS.md) | The research findings in one place, each with its evidence label and source |
+| 3 | [DAMAGED_CATALOG_COUNTS.md](DAMAGED_CATALOG_COUNTS.md) | Placeholder damage counts per project and the exact method behind them |
+| 4 | [OWNER_REQUIREMENTS.md](OWNER_REQUIREMENTS.md) | Every requirement the owner stated, where the plan covers it, and where the plan is thin |
+| 5 | [OPEN_ITEMS.md](OPEN_ITEMS.md) | Unverified facts and open decisions D1 onward |
+| 6 | [../plans/PLAN_translation_hub.md](../plans/PLAN_translation_hub.md) | The plan (sections 0-17) |
+| 7 | [../plans/SCRIPT_INVENTORY.md](../plans/SCRIPT_INVENTORY.md) | Every translation script found (846 in `d:\src`, 279 in `D:\tmp`) |
+| 8 | [PROVENANCE.md](PROVENANCE.md) | Every file copied from saropa_lints, with commit and hash; unadapted entry points |
+| 9 | [INTEGRATION_saropa_lints.md](INTEGRATION_saropa_lints.md) | How saropa_lints would consume the hub; no lints change now |
+
+## Labels used
+
+Same as the plan: **measured** (read from a file, log or command on this PC), **source**
+(vendor or web page), **estimate** (computed, not measured), **unverified** (no confirmation).
+
+## Local-only material
+
+`research\` is git-ignored and exists on this machine only. It holds the evidence the plan
+cites: per-project inventories, the history report, the benchmark review, background and model
+notes, and copies of the damaged saropa_lints cache. Links into it from these docs work only
+on this machine. The handover prompt lives in `docs\handover\` (also git-ignored).

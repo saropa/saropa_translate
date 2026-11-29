@@ -7,3 +7,9 @@
 - Added sections on a Drift translation memory database, corruption handling policy, timing and overnight runs, and quality reports with a web dashboard.
 - Made the qwen3.5:9b versus Index-Translate-9B comparison a named early test (E1) at the top of the plan and in the README, with phases E1a (harness) and E1b (run) ahead of model-dependent work.
 - Added `plans/SCRIPT_INVENTORY.md`: 846 translation scripts in `d:\src` (33 not in the earlier inventories) and 279 throwaway scripts in `D:\tmp`, one row each.
+- Ported the saropa_lints translation pipeline (engines, MT fallback, validators, curated dictionaries, 20 test files) into `scripts/.shared/i18n` from commit 77846a46e; translation entry points stay disabled until adapted. Provenance is in `docs/PROVENANCE.md`.
+- Added path and run gates: a configured target, saropa_lints refused as target, and the owner's per-run go-ahead for any model or MT action.
+- Added process-wide cache isolation for the translation tests.
+- Added `.gitignore` rules that keep AI-agent material out of git, plus commit hooks that reject AI attribution and block force-added agent files.
+- Added `scripts/check.py`, `scripts/test.py`, contributing, security, license, code of conduct, issue templates, the bug guide and template, and saropa_lints translation plans with their original dates.
+- Added `docs/` index with hazards and safety rules, research findings, damaged-catalog counts with their method, owner requirements mapped to the plan, and open items (unverified facts, decisions D1-D34); README layout and safety gates updated.

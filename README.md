@@ -6,8 +6,11 @@ a web dashboard and a VS Code extension planned.
 
 ## Status
 
-Proposed. Nothing is built. Local repository only.
-Read the standing rules at the top of the plan before any translation run in any project.
+Proposed. The hub itself is not built. The saropa_lints translation pipeline is ported into
+`scripts/.shared/i18n` with its translation entry points disabled until adapted. Local
+repository only.
+Start with `docs/README.md`. Read the standing rules at the top of the plan before any
+translation run in any project.
 
 ## Early test E1: model comparison (first test of the project)
 
@@ -37,4 +40,20 @@ prompt and cannot test it fairly. The model tag must also be verified first.
 | `plans/PLAN_translation_hub.md` | The plan (tracked): placeholder preservation, native readability, model and memory selection, background operation, translation memory (Drift), corruption handling, timing and overnight runs, reports and dashboard, migration, decisions |
 | `plans/SCRIPT_INVENTORY.md` | Every translation script found across `d:\src` (846) and `D:\tmp` (279), one row each, with method and exclusions (tracked) |
 | `research/` | Research notes, inventories, benchmark script and results, cache backups (git-ignored, this machine only) |
+| `scripts/` | Entry points (`check.py`, `test.py`, validators, `translate.py` disabled) |
+| `scripts/.shared/` | Library modules; `i18n/` is the pipeline ported from saropa_lints |
+| `docs/README.md` | Docs index: hazards, findings, damage counts, owner requirements, open items |
+| `docs/PROVENANCE.md` | Source path, commit and hash of every copied file; unadapted entry points |
+| `docs/INTEGRATION_saropa_lints.md` | How saropa_lints would consume the hub; no lints change needed now |
+| `bugs/` | Issue report guide and bug report template |
+| `plans/history/` | Finished items by date, including saropa_lints translation history |
+| `.githooks/` | Commit hooks (`git config core.hooksPath .githooks`) |
 | `CHANGELOG.md` | Change history |
+
+## Safety gates
+
+- Model start, pull, download and MT runs need `SAROPA_TRANSLATE_OWNER_GO=run-it`
+  for that run (the owner's "run it").
+- The target comes from `SAROPA_TRANSLATE_TARGET`; saropa_lints is always refused.
+- Tests are set up to run with a temporary MT cache (`scripts/.shared/i18n/tests/_isolation.py`);
+  they have not been run in this repository yet.
