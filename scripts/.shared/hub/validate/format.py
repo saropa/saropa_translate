@@ -1,0 +1,104 @@
+"""Whole-value checks: empty, brace balance, known-bad, length ratio, button labels.
+
+Hard (plan 3.10): ``empty``, ``brace.imbalance``, ``known_bad``.
+Soft (plan 4.1, WS03 task 7): ``length.ratio`` outside 0.3-3.0 and
+``label.infinitive`` for es, fr, it and pt button labels, where UI
+convention is the infinitive ("Guardar", "Enregistrer", "Salvare").
+"""
+from __future__ import annotations
+
+import re
+
+from .findings import Finding, ValidateContext, finding
+
+# Plan 3.10 soft rule: length ratio outside 0.3-3.0.
+RATIO_MIN, RATIO_MAX = 0.3, 3.0
+# Ratios of very short strings are noise ("OK" -> "Aceptar" is 3.5), so a
+# value this short or shorter is not judged; a short English label that
+# grew into a sentence is longer than this and still is.
+_RATIO_MIN_VALUE_LEN = 12
+
+
+def is_empty(english: str, value: str) -> bool:
+    """True when the value is empty or only whitespace while English has text."""
+    return not value.strip() and bool(english.strip())
+
+
+def empty(english: str, value: str) -> list[Finding]:
+    """empty: nothing translated for a non-empty source."""
+    if is_empty(english, value):
+        return [finding("empty", "value is empty or whitespace for a non-empty English source")]
+    return []
+
+
+def braces(english: str, value: str) -> list[Finding]:
+    """brace.imbalance: the net brace depth differs from English's.
+
+    Raw count on purpose: in a non-ICU format a stray ``{`` is not any span,
+    so the span counts cannot see it. English with an odd brace sets the
+    baseline rather than failing every value.
+    """
+    want = english.count("{") - english.count("}")
+    got = value.count("{") - value.count("}")
+    if want == got:
+        return []
+    return [finding("brace.imbalance", f"net braces: English {want:+d}, value {got:+d}", expected=want, actual=got)]
+
+
+def known_bad(value: str, ctx: ValidateContext) -> list[Finding]:
+    """known_bad: a value a reviewer already rejected for this string (plan 4.3 step 4)."""
+    if value in ctx.known_bad_values:
+        return [finding("known_bad", "value is on the known-bad list for this string")]
+    return []
+
+
+def length_ratio(english: str, value: str) -> list[Finding]:
+    """length.ratio (soft): value length over English length outside 0.3-3.0."""
+    # Short values are not judged (see _RATIO_MIN_VALUE_LEN); nor is empty English.
+    if len(value) <= _RATIO_MIN_VALUE_LEN or not english:
+        return []
+    ratio = len(value) / len(english)
+    if RATIO_MIN <= ratio <= RATIO_MAX:
+        return []
+    return [finding("length.ratio", f"length {len(value)} is {ratio:.2f} times English {len(english)}",
+                    expected=len(english), actual=len(value))]
+
+
+# English verbs that start a button or command label. Source:
+# scripts/.shared/i18n/verify_locales.py LABELS (verbs only; "ok", "yes",
+# "no", "done", "back", "next" and "later" are not verbs in a label),
+# plus common command verbs of the Saropa extensions.
+_LABEL_VERBS = frozenset(["dismiss", "cancel", "close", "ignore", "open", "apply", "save", "delete", "remove", "retry", "refresh", "copy", "edit", "add", "show", "hide", "undo", "reset", "clear", "confirm", "continue", "install", "update", "export", "import", "rename", "search", "run", "stop", "start", "send", "share", "select", "download", "upload", "create", "view", "accept", "reject", "approve", "browse", "change", "choose", "connect", "disable", "enable", "fix", "filter", "find", "load", "merge", "move", "pause", "print", "publish", "restart", "restore", "resume", "scan", "sort", "submit", "sync", "test", "translate", "try", "uninstall", "unlock", "lock", "verify", "check", "collapse", "expand", "discard", "keep", "replace", "skip"])
+# Infinitive endings per language, with the clitic forms a label can take
+# ("Guardarlo", "Salvarlo"); words are compared lower-cased.
+_INFINITIVE = {
+    "es": re.compile(r"(?:ar|er|ir|ír)(?:lo|la|los|las|le|les|se|me|te|nos)?$"),
+    "pt": re.compile(r"(?:ar|er|ir|or|ôr)(?:-(?:lo|la|los|las|se|me|te|nos))?$"),
+    "fr": re.compile(r"(?:er|ir|re|oir)$"),
+    "it": re.compile(r"(?:are|ere|ire|rre|ar|er|ir)(?:lo|la|li|le|si|mi|ti|ci|ne)?$"),
+}
+_SENTENCE_END = re.compile(r"[.!?;:…]\s*$")
+_WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
+
+
+def label_infinitive(english: str, value: str, locale: str) -> list[Finding]:
+    """label.infinitive (soft): an es, fr, it or pt button label with no infinitive in it.
+
+    A label is English of one to three words, starting with an action verb,
+    without sentence punctuation. The value passes when any of its words
+    ends like an infinitive ("Tout effacer" passes); an imperative such as
+    "Guarda" or "Enregistrez" is reported for review.
+    """
+    pattern = _INFINITIVE.get(locale.replace("_", "-").split("-")[0].lower())
+    # Only the four languages whose UI convention is the infinitive.
+    if pattern is None:
+        return []
+    words = english.strip().split()
+    # Not a short action label: a sentence, a long phrase, or no leading verb.
+    if not 1 <= len(words) <= 3 or _SENTENCE_END.search(english) or words[0].lower() not in _LABEL_VERBS:
+        return []
+    value_words = [w.lower() for w in _WORD.findall(value)]
+    # A value with no words (symbols only) is someone else's finding.
+    if not value_words or any(pattern.search(w) for w in value_words):
+        return []
+    return [finding("label.infinitive", f"button label {value!r} has no infinitive ({locale} UI convention)")]
