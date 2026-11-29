@@ -56,8 +56,8 @@ estimate, unverified) and where the full evidence is. Plan sections are in
 - The comparison is **early test E1**, the first test of the project (plan, top). The existing
   `research\compare_qwen_models.py` forces the Qwen prompt and cannot test Index-Translate-9B
   fairly; the harness (plan 5.9) is not built.
-- Other candidates and their limits (plan 5.3-5.5): Hy-MT2-7B (license conflict with an EU
-  exclusion; no Swahili), translategemma:4b (fast draft), translategemma:12b and MoE models
+- Other candidates and their limits (plan 5.3-5.5): Hy-MT2-7B (conflicting license
+  statements, plan 5.3; no Swahili; not in the round-1 download), translategemma:4b (fast draft), translategemma:12b and MoE models
   (do not fit).
 - NLLB-200 is CC-BY-NC 4.0, non-commercial (source, not re-read).
 

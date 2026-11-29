@@ -19,8 +19,8 @@ every unverified fact in one list. A taken decision shows it in the Status colum
 | D8 | Placeholder representation default (raw, tag, sentinel) | prompt adapters | waits on E1 |
 | D9 | Ollama settings: stop network exposure, context 4096, max loaded models 1, parallel from benchmark, remove Machine-scope `OLLAMA_MODELS` | safe runs | open; owner's action; **nothing changed** |
 | D10 | NVIDIA Sysmem Fallback "Prefer No Sysmem Fallback" | honest VRAM fit | open; owner's action |
-| D11 | Pull round-1 candidates (about 13 GB) | E1b | open |
-| D12 | Hy-MT2 license (EU exclusion) | Hy-MT2 beyond benchmark | open; the owner says to read the Hy-MT2 license first |
+| D11 | Pull for round 1 | E1b | decided: download only Index-Translate-9B (about 6 GB, estimate); the pull command is shown first; the owner starts benchmark runs from a command we give |
+| D12 | Hy-MT2 license (EU exclusion) | Hy-MT2 beyond benchmark | open; the owner says to read the Hy-MT2 license first. Read 2026-11-29 at <https://huggingface.co/tencent/Hy-MT2-7B/blob/main/LICENSE.txt> (source, via a fetch summary): Apache 2.0, worldwide grant, no territory exclusion; model card metadata agrees; GitHub and ModelScope copies not checked; conflicts with the earlier EU-exclusion statement (plan 5.3). Not in the round-1 download |
 | D13 | Who judges quality; named native reviewers | locale certification | decided: blind judge from a different model family, plus native speakers for de, ar, ja, zh, he, hi; judge model and reviewers not yet named |
 | D14 | Repair policy for committed damage | none | decided: clear (remove) bad translations; retranslation goes through the normal job queue |
 | D15 | Benchmark allowed before section 0 closes | none | decided: the benchmark may go ahead now, before the cache-loss fixes; not an approval for any run |
