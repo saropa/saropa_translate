@@ -13,7 +13,7 @@ Usage:
     py -3 scripts/test.py i18n       # pipeline suite only
     py -3 scripts/test.py tooling    # spelling/hook tooling only
     py -3 scripts/test.py bench      # benchmark harness (fake engine, no sockets)
-    py -3 scripts/test.py hub        # hub library (storage profiling on temp folders)
+    py -3 scripts/test.py hub        # hub library (one child process per test file)
 """
 from __future__ import annotations
 
@@ -33,6 +33,10 @@ SUITES = {"tooling": SHARED / "tests", "i18n": SHARED / "i18n" / "tests", "bench
           # "models" covers model licenses, ranking and the stored choice:
           # temp settings and fake Ollama stores only, network blocked.
           "models": SHARED / "hub" / "models" / "tests"}
+# Suites whose files run one child process each (see _patterns): the hub
+# suite, because _hub_env patches socket and subprocess for its whole process
+# and hub streams opt into it file by file.
+PER_FILE = {"hub"}
 
 
 def main(argv: list[str]) -> int:
@@ -53,13 +57,32 @@ def main(argv: list[str]) -> int:
         env["PYTHONUTF8"] = "1"
         for name in names:
             start = SUITES[name]
-            # -s start dir doubles as top-level dir, so the tests folder (and
-            # its _isolation.py) is on sys.path for every test module.
-            cmd = [sys.executable, "-m", "unittest", "discover", "-s", str(start), "-v"]
             print(f"[test] {name}: {start}", flush=True)
-            result = subprocess.run(cmd, env=env, cwd=str(start))
-            status = status or result.returncode
+            for pattern in _patterns(name, start):
+                # -s start dir doubles as top-level dir, so the tests folder (and
+                # its _isolation.py) is on sys.path for every test module.
+                cmd = [sys.executable, "-m", "unittest", "discover", "-s", str(start), "-p", pattern, "-v"]
+                result = subprocess.run(cmd, env=env, cwd=str(start), check=False)
+                status = status or result.returncode
     return status
+
+
+def _patterns(name: str, start: Path) -> list[str]:
+    """Discovery patterns for one suite: one per file for PER_FILE suites, else the default.
+
+    A PER_FILE suite runs each test file in its own child process, so the
+    process-wide socket and subprocess blocks of ``_hub_env`` apply exactly
+    to the files that import it. Fix: with one shared process, importing
+    ``_hub_env`` in one file also blocked ``subprocess`` for
+    ``test_storage.py``, whose ``platform.platform()`` call runs ``uname -p``
+    on Linux, and two storage tests failed depending on discovery order.
+    """
+    if name not in PER_FILE:
+        return ["test*.py"]
+    # Sorted for a stable run order; an empty folder still runs discovery
+    # once so the suite reports "Ran 0 tests" instead of printing nothing.
+    files = sorted(p.name for p in start.glob("test*.py"))
+    return files or ["test*.py"]
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # WS01: Foundation for parallel work
 
-Status: not started. Wave 1, start first (a few hours of work). Mode: CLOUD (one LOCAL-VERIFY item).
+Status: tasks 1, 2, 3 (CLOUD half) and 5 done in the cloud, task 4 declined by the owner (no CI), task 6 waits for WS20. Wave 1, start first (a few hours of work). Mode: CLOUD (one LOCAL-VERIFY item).
 Branch: `ws01-foundation`.
 
 ## Goal
@@ -25,7 +25,7 @@ permission (rule 3.5).
 - `scripts/.shared/hub/tests/_hub_env.py` (new)
 - `changelog.d/README.md` (new), `changelog.d/ws01.md`
 - `scripts/check.py`, `scripts/test.py`, `.gitattributes`, `.githooks/` (ongoing owner of these files)
-- `.github/workflows/` (only if the owner approves task 4)
+- `.github/workflows/` (owner declined task 4 on 2026-11-29: no CI)
 
 Does not touch: `scripts/.shared/hub/__init__.py`, `hub/storage.py`, `hub/tests/test_storage.py`,
 anything under `bench/`, `i18n/`, `hub/models/`.
@@ -70,6 +70,34 @@ order. Expected length: under one day.
 
 (Contributor appends here.)
 
+- 2026-11-29, WS01: `_hub_env` patches `socket` and `subprocess` for its whole process. In one shared
+  discovery process this also broke two `test_storage.py` tests on Linux, because
+  `platform.platform()` (called by `storage.main`) runs `uname -p` through `subprocess`. Resolved for
+  WS01 by running each hub test file in its own child process (`PER_FILE` in `scripts/test.py`).
+  When `test_storage.py` adopts `_hub_env` (its owner's change, not WS01's), it must mock
+  `platform.platform` in its two `MainTests` run tests, or they fail on Linux. On Windows
+  `platform.processor()` takes no subprocess path in 3.12 and later (source: CPython `platform.py`);
+  unverified on the owner's PC.
+- 2026-11-29, WS01: the cloud session had to push to its session branch `claude/project-thread-ra2oay`
+  instead of the plan's `ws01-foundation`. The owner may rename the branch on merge.
+- 2026-11-29, WS01: the hub suite's 1 skip on Linux is `test_storage` "unbuffered reads are implemented
+  for Windows" (`skipUnless(os.name == "nt")`), Windows-only by design.
+
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-29, cloud, Python 3.13.18 (Linux). Task 1 done: `_hub_env.py` and `test_hubenv_guard.py`
+  (8 tests); hub suite 31 ran, 30 passed, 1 skipped (Windows-only), 23 storage tests included. Task 2
+  done: `changelog.d/README.md` and `changelog.d/ws01.md`; `check.py` exit 0; the guard reads
+  `CHANGELOG.md` only. Task 3 CLOUD half done: `test_check_console.py` passes, and fails (exit 1,
+  `UnicodeEncodeError`) against the unfixed `check.py`; Windows console check is LOCAL-VERIFY. Task 4
+  proposed in the PR description, no workflow file added. Task 5 done: before changes, tooling 22,
+  bench 34, hub 23 (1 skipped), models 24, all passed; after, tooling 23, bench 34, hub 31 (1 skipped),
+  models 24, all passed; `check.py` passed both times. Command:
+  `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models`. Task 6 not started
+  (waits for WS20 task 5).
+- 2026-11-29, owner declined task 4: no CI workflow, because CI breaks builds, runs out of tokens and
+  blocks builds, and is slow. Checks run through local scripts (`scripts/check.py`, `scripts/test.py`)
+  called by publish scripts. This repository has no publish script yet, so there is nothing to wire
+  them into; `.github/workflows/` stays empty.
