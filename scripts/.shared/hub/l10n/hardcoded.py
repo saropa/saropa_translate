@@ -21,7 +21,10 @@ JavaScript and TypeScript (``.js``, ``.ts``, line based)
     ``innerHTML``.
 
 "Text" means a literal with a run of two letters; ``"-" * 40`` and
-``f"{a}: {b}"`` are not text. Raised exceptions are not checked: their
+``f"{a}: {b}"`` are not text, and neither is a literal made only of the
+repository's do-not-translate terms (``dnt_terms`` of
+``.saropa-translate/config.yaml``, such as the product name in a page
+title), because a catalog would hold the same text in every language. Raised exceptions are not checked: their
 messages are details that a catalog template wraps (open item in the WS21
 plan). A line may opt out with ``l10n-ignore: <reason>`` in a comment
 (machine output such as JSON); the reason is required.
@@ -258,12 +261,39 @@ def _files(repo: Path, roots: Iterable[str]) -> list[Path]:
     return sorted(found)
 
 
-def scan_tree(repo: Path, roots: Iterable[str] = SCAN_ROOTS) -> list[Finding]:
-    """Every finding under *roots* of the repository at *repo*."""
+def dnt_terms(repo: Path) -> tuple[str, ...]:
+    """The ``dnt_terms`` of the repository's project config; empty without one."""
+    for name in ("config.yaml", "config.json"):
+        path = Path(repo) / ".saropa-translate" / name
+        # Same lookup order as hub.project_config; the first file wins.
+        if path.is_file():
+            terms = json.loads(path.read_text(encoding="utf-8")).get("dnt_terms", [])
+            return tuple(t for t in terms if isinstance(t, str) and t.strip())
+    return ()
+
+
+def _only_terms(text: str, terms: Iterable[str]) -> bool:
+    """True when *text* has no words left once every do-not-translate term is removed."""
+    rest = text
+    # Longest first, so "Saropa Translate" goes before "Saropa".
+    for term in sorted(terms, key=len, reverse=True):
+        rest = rest.replace(term, " ")
+    return not is_text(rest)
+
+
+def scan_tree(repo: Path, roots: Iterable[str] = SCAN_ROOTS,
+              terms: Iterable[str] | None = None) -> list[Finding]:
+    """Every finding under *roots* of the repository at *repo*.
+
+    *terms* are the do-not-translate terms (default: the repository's
+    config); text made only of them is not a finding.
+    """
+    keep = tuple(dnt_terms(repo) if terms is None else terms)
     out: list[Finding] = []
     for path in _files(Path(repo), roots):
         rel = path.relative_to(repo).as_posix()
-        out.extend(_SCANNERS[path.suffix](path.read_text(encoding="utf-8"), rel))
+        found = _SCANNERS[path.suffix](path.read_text(encoding="utf-8"), rel)
+        out.extend(f for f in found if not _only_terms(f.text, keep))
     return out
 
 

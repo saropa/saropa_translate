@@ -75,7 +75,7 @@ above. Design open: the proposal table, for the owner to confirm.
   through `locale.windows_locale`), tested only with the call mocked (LOCAL-VERIFY).
 
 - 2026-11-29: Tasks 2-4 done (cloud). Task 2: `.saropa-translate/config.yaml` (JSON content, as
-  WS07 reads it) with one `vscode_en_json` resource per hub area file, profile `generic`, locales
+  WS07 reads it) with one `vscode_en_json` resource per hub area file (seven) plus the WS08 dashboard catalog (`web_json`), profile `generic`, locales
   `["fr"]`; `test_l10n_config.py` (7 tests) audits a temp copy of it. Task 3: `hub.l10n.picker`
   (`language_picker`, `change_request`, schema `language-picker.v1`) over WS07's C15 fields
   `ui_locale` and `shared.languages`; `test_l10n_picker.py` (10 tests) with the C15 fixture
@@ -100,11 +100,11 @@ library validates and records history. No screen keeps its own language list.
   (`configure(settings_locale=...)`); WS07 calls it once the settings are read.
 - `locales/` holds only a README: area files are created by their owning workstreams (WS07, WS08,
   ...). The catalogs use span profile `generic`; a dedicated `hub_l10n` profile would need WS02.
-- The dashboard (WS08, `dashboard/strings.en.json`) and extension (WS13, `package.nls.json`,
-  `l10n/bundle.l10n.json`) catalog sets are not in `config.yaml` yet, because their files do not
-  exist and the audit stops on a missing English file. `test_l10n_config.py` fails once one of them
-  exists without an entry, so WS08 and WS13 add their entry to `config.yaml` in their PR (an edit to
-  a WS21 file the owner may want to allow).
+- The extension (WS13, `package.nls.json`, `l10n/bundle.l10n.json`) catalog sets are not in
+  `config.yaml` yet: their files do not exist and the audit stops on a missing English file.
+  `test_l10n_config.py` fails once one exists without an entry, so WS13 adds its entry in its PR
+  (an edit to a WS21 file the owner may want to allow). The dashboard set (WS08) and the `report`
+  and `write` areas are listed, added after WS08 and WS09 merged.
 - Hard-coded UI text that predates the catalogs: 41 strings in `hub/models/models_cli.py` (WS17) and
   20 in `hub/storage.py` (WS18), listed in `hub/l10n/hardcoded_baseline.json`. Their owners move
   them into `model` and `profile` area files and delete the baseline lines.

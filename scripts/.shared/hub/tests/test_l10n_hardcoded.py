@@ -115,6 +115,14 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(new, [])
         self.assertEqual(stale, [("dashboard/page.html", "html", "Old heading")])
 
+    def test_do_not_translate_terms_alone_pass(self):
+        """A page title that is only the product name is not text to translate."""
+        page = self.repo / "dashboard" / "title.html"
+        page.write_text("<title>Saropa Translate</title><h1>Saropa Translate status</h1>", encoding="utf-8")
+        found = [f.text for f in hardcoded.scan_tree(self.repo, ["dashboard"], terms=["Saropa", "Saropa Translate"])
+                 if f.path == "dashboard/title.html"]
+        self.assertEqual(found, ["Saropa Translate status"])
+
     def test_missing_roots_are_skipped(self):
         """dashboard/ and extension/ may not exist yet."""
         shutil.rmtree(self.repo / "dashboard")

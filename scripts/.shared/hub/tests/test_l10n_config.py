@@ -97,6 +97,11 @@ class AuditOnOwnCatalogsTests(unittest.TestCase):
         target = self.root / DEFAULT_ROOT.relative_to(REPO) / "en"
         shutil.copytree(DEFAULT_ROOT / "en", target)
         self.locales = target.parent
+        # The other catalog sets the config lists (dashboard, extension), when they exist.
+        self.others = [s for s in OTHER_SETS if (REPO / s).is_file()]
+        for source in self.others:
+            (self.root / source).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REPO / source, self.root / source)
 
     def tearDown(self):
         """Remove the temp project."""
@@ -111,8 +116,9 @@ class AuditOnOwnCatalogsTests(unittest.TestCase):
         return block
 
     def _english_count(self) -> int:
-        """Keys over every English area file."""
-        return sum(len(json.loads(p.read_text(encoding="utf-8"))) for p in (self.locales / "en").glob("*.json"))
+        """Keys over every English area file and every other English catalog copied in."""
+        files = [*(self.locales / "en").glob("*.json"), *(self.root / s for s in self.others)]
+        return sum(len(json.loads(p.read_text(encoding="utf-8"))) for p in files)
 
     def test_no_french_yet_every_key_missing(self):
         """Before the French run (task 5, LOCAL) every key is missing, one config finding per file."""
@@ -121,7 +127,7 @@ class AuditOnOwnCatalogsTests(unittest.TestCase):
         self.assertEqual(row["total"], self._english_count())
         self.assertEqual(row["missing"], row["total"])
         missing = [f for f in block["config_findings"] if f["rule_id"] == audit_run.MISSING_FILE_RULE]
-        self.assertEqual(len(missing), len(_english_areas()))
+        self.assertEqual(len(missing), len(_english_areas()) + len(self.others))
         self.assertEqual(block["findings"], [])
 
     def test_french_fixture_counts_and_findings(self):

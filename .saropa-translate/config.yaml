@@ -34,11 +34,31 @@
       "profile": "generic"
     },
     {
+      "name": "hub_report",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/report.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/report.json",
+      "profile": "generic"
+    },
+    {
       "name": "hub_setup",
       "adapter": "vscode_en_json",
       "source": "scripts/.shared/hub/l10n/locales/en/setup.json",
       "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/setup.json",
       "profile": "generic"
+    },
+    {
+      "name": "hub_write",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/write.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/write.json",
+      "profile": "generic"
+    },
+    {
+      "name": "dashboard",
+      "adapter": "web_json",
+      "source": "dashboard/strings.en.json",
+      "pattern": "dashboard/strings.{file_tag}.json"
     }
   ],
   "dnt_terms": [
