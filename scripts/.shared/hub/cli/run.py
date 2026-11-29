@@ -1,14 +1,13 @@
-"""``translate`` subcommand (the plan's ``run``): translate a project's strings, estimate first,
-write only through C6 (WS10 task 6).
+"""``run`` subcommand: translate a project's strings, estimate first, write only through C6 (WS10 task 6).
 
-The plan calls this command ``run``; ``translate.py run`` is still the
-disabled legacy port (``cmd_translate.py``), so the hub command is named
-``translate`` and so is this module (the dispatch tests require the module
-name to equal the command name; WS10 plan, "Open items found").
+The disabled legacy port that used to hold ``translate.py run``
+(``cmd_translate.py``) is retired, so this is the plan's ``run``.
+``translate.py translate`` stays as an alias of it (``scripts/translate.py``
+row aliases), because the first WS10 runs and docs used that name.
 
-Command (``scripts/translate.py translate ...``)::
+Command (``scripts/translate.py run ...``)::
 
-    translate <project> [--locale TAG ...] [--level missing|failed|outdated ...] [--key PATTERN ...]
+    run <project> [--locale TAG ...] [--level missing|failed|outdated ...] [--key PATTERN ...]
                   [--limit N] [--model TAG] [--dry-run] [--json] [--backup-root DIR]
 
 Order of work:
@@ -54,7 +53,7 @@ from hub.write.commit import ProjectRef
 
 from . import _common
 
-NAME = "translate"
+NAME = "run"
 HELP = "engine.run.help"
 EXIT_OK, EXIT_STOPPED, EXIT_USAGE = _common.OK, _common.FAILED, _common.USAGE
 LEVEL_CHOICES = ("missing", "failed", "outdated")

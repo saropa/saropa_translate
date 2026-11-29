@@ -42,7 +42,7 @@ run has happened. The model tag must also be verified first.
 | `plans/PLAN_translation_hub.md` | The plan (tracked): placeholder preservation, native readability, model and memory selection, background operation, translation memory (Drift), corruption handling, timing and overnight runs, reports and dashboard, migration, decisions |
 | `plans/SCRIPT_INVENTORY.md` | Every translation script found across `d:\src` (846) and `D:\tmp` (279), one row each, with method and exclusions (tracked) |
 | `research/` | Research notes, inventories, benchmark script and results, cache backups (git-ignored, this machine only) |
-| `scripts/` | Two entry points and a README: `translate.py` (translation tools: validators, engine status, models, bench, `run` disabled; numbered menu or `translate.py <command>`) and `build.py` (checks, then tests) |
+| `scripts/` | Two entry points and a README: `translate.py` (translation tools: validators, engine status, models, bench, `run` translates through the hub engine; numbered menu or `translate.py <command>`) and `build.py` (checks, then tests) |
 | `scripts/.shared/` | Library modules; `commands/` holds the command files, `hooks/` the git hook helpers, `i18n/` the pipeline ported from saropa_lints |
 | `docs/README.md` | Docs index: hazards, findings, damage counts, owner requirements, open items |
 | `docs/PROVENANCE.md` | Source path, commit and hash of every copied file; unadapted entry points |

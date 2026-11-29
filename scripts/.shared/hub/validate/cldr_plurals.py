@@ -119,6 +119,59 @@ OPTIONAL_CARDINAL: dict[str, frozenset[str]] = {
 }
 
 
+# Integer examples per category, from the ``@integer`` sample lists of the
+# same CLDR 49 rules (plan 3.7 item 3: the prompt for a form English lacks
+# says which counts use it, "this form is used for 2-4, 22-24, ..."). "~"
+# is CLDR's range mark; ``examples`` prints it as "-". Only integer samples
+# are kept (UI counts are whole numbers), so a category used only for
+# fractions (Polish, Russian and Ukrainian "other") has none, and the
+# prompt then names no numbers rather than wrong ones. Locales with only
+# "other" need no entry: nothing is ever added for them. Recorded from the
+# CLDR sample lists, not computed; the WS10 pilot checklist (bugs/human)
+# compares them with plurals.xml once on the owner's PC.
+CARDINAL_EXAMPLES: dict[str, dict[str, str]] = {
+    "ar": {"zero": "0", "one": "1", "two": "2", "few": "3~10, 103~110, 1003", "many": "11~26, 111, 1011",
+           "other": "100~102, 200~202, 300~302"},
+    "bn": {"one": "0, 1", "other": "2~17, 100, 1000"},
+    "de": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "en": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "es": {"one": "1", "many": "1000000", "other": "0, 2~16, 100, 1000"},
+    "fa": {"one": "0, 1", "other": "2~17, 100, 1000"},
+    "fil": {"one": "0~3, 5, 7, 8, 10~13, 15, 17, 18", "other": "4, 6, 9, 14, 16, 19, 24, 26"},
+    "fr": {"one": "0, 1", "many": "1000000", "other": "2~17, 100, 1000"},
+    "he": {"one": "1", "two": "2", "other": "0, 3~17, 100, 1000"},
+    "hi": {"one": "0, 1", "other": "2~17, 100, 1000"},
+    "it": {"one": "1", "many": "1000000", "other": "0, 2~16, 100, 1000"},
+    "nl": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "pl": {"one": "1", "few": "2~4, 22~24, 32~34, 42~44", "many": "0, 5~19, 100, 1000"},
+    "pt": {"one": "0, 1", "many": "1000000", "other": "2~17, 100, 1000"},
+    "pt-PT": {"one": "1", "many": "1000000", "other": "0, 2~16, 100, 1000"},
+    "ru": {"one": "1, 21, 31, 41, 51", "few": "2~4, 22~24, 32~34", "many": "0, 5~19, 100, 1000"},
+    "sw": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "tr": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "uk": {"one": "1, 21, 31, 41, 51", "few": "2~4, 22~24, 32~34", "many": "0, 5~19, 100, 1000"},
+    "ur": {"one": "1", "other": "0, 2~16, 100, 1000"},
+    "vi": {"one": "0, 1", "other": "2~17, 100, 1000"},
+}
+ORDINAL_EXAMPLES: dict[str, dict[str, str]] = {
+    "bn": {"one": "1, 5, 7~10", "two": "2, 3", "few": "4", "many": "6", "other": "0, 11~24, 100"},
+    "en": {"one": "1, 21, 31, 41", "two": "2, 22, 32, 42", "few": "3, 23, 33, 43", "other": "0, 4~18, 100"},
+    "fil": {"one": "1", "other": "0, 2~16, 100"},
+    "fr": {"one": "1", "other": "0, 2~16, 100"},
+    "hi": {"one": "1", "two": "2, 3", "few": "4", "many": "6", "other": "0, 5, 7~20, 100"},
+    "it": {"many": "8, 11, 80, 800", "other": "0~7, 9, 10, 12~17, 100"},
+    "uk": {"few": "3, 23, 33, 43", "other": "0~2, 4~16, 100"},
+    "vi": {"one": "1", "other": "0, 2~16, 100"},
+}
+
+
+def examples(locale: str, category: str, ordinal: bool = False) -> str | None:
+    """Counts that use *category* in *locale* ("2-4, 22-24, 32-34"), or None when no integer sample is kept."""
+    table = _lookup(ORDINAL_EXAMPLES if ordinal else CARDINAL_EXAMPLES, locale) or {}
+    sample = table.get(category)
+    return sample.replace("~", "-") if sample else None
+
+
 def _lookup(table: dict, locale: str):
     """Entry for *locale*: exact tag first, then the language subtag; None when absent."""
     tag = locale.replace("_", "-")

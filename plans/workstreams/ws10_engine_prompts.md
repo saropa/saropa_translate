@@ -80,14 +80,15 @@ None in code beyond HTTP; real Ollama behavior (Windows build at `D:\Ollama`) is
 
 ## Open items found
 
-1. **Command name.** `translate.py run` is still the disabled legacy port (`cmd_translate.py`,
-   WS01's dispatch test keeps it refusing), and the dispatch tests require a hub module's name to
-   equal its command name. The plan's `run` is therefore `translate.py translate` in
-   `hub/cli/translate.py`. When the legacy port is retired, the row can be renamed `run`.
-2. **Added CLDR categories get no number examples.** Plan 3.7 item 3 wants "this form is used for 2,
-   3, 4". The repository has CLDR category names only (`hub.validate.cldr_plurals`), not the sample
-   numbers; the branch hint names the category and says it is written from English `other`.
-   Adding the CLDR `@integer` samples is a new data asset (owner permission, contributor rule 3.6).
+1. **Command name.** Done (follow-up PR): the disabled legacy port (`cmd_translate.py`) is
+   retired and removed; the hub module is `hub/cli/run.py` and the command is `translate.py run`,
+   with `translate.py translate` kept as an alias (`Command.aliases` in `scripts/translate.py`).
+2. **Added CLDR categories get number examples.** Done (follow-up PR): `cldr_plurals`
+   holds the CLDR 49 `@integer` samples per locale and category (`CARDINAL_EXAMPLES`,
+   `ORDINAL_EXAMPLES`, `examples()`; fractions-only categories have none), and the hint of an added
+   branch says "In Russian this form is used for numbers such as 2-4, 22-24, 32-34."
+   `PROMPT_VERSION` is 2. The samples were written from the CLDR lists, not read from the file in
+   this session; the pilot checklist has a one-time comparison with `plurals.xml`.
 3. **Stall detection.** Done (follow-up PR): chat answers are streamed (`engine.stream`, default
    on); no first token within `timeout_seconds` is transient, no token for `stall_seconds` (30)
    mid-answer parks the string as `stalled`, and reading stops once an answer passes the runaway
@@ -149,3 +150,6 @@ None in code beyond HTTP; real Ollama behavior (Windows build at `D:\Ollama`) is
   Items 1 and 2 stay open: the command name waits for the legacy port's retirement, and CLDR
   sample numbers are a new data asset that needs the owner's permission (contributor rule 3.6).
   New tests: `hub/tests/test_engine_followups.py` (34) and 2 daemon service tests.
+- 2026-11-29 (cloud): open items 1 and 2 closed. The legacy `run` port was retired and the hub
+  command renamed `run` (alias `translate`), and CLDR integer samples were added to the hints of
+  added plural branches (`PROMPT_VERSION` 2). No WS10 open item is left; task 7 stays LOCAL.

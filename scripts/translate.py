@@ -25,8 +25,7 @@ a library module are rows of the ``COMMANDS`` table below.
 This script sets no environment variable and relaxes no gate: model, network
 and translation actions still need the owner's per-run go-ahead
 (``SAROPA_TRANSLATE_OWNER_GO=run-it``, see ``scripts/.shared/i18n/target_paths.py``),
-and the translation run (``run``, the former disabled ``scripts/translate.py``)
-stays disabled.
+and the translation run (``run``, alias ``translate``) checks it itself.
 """
 from __future__ import annotations
 
@@ -68,6 +67,8 @@ class Command:
     target: str
     summary: str
     gate: str
+    # Other names that dispatch to this row (not listed in the menu).
+    aliases: tuple[str, ...] = ()
 
 
 # Single source of truth for the command names, order, help text and gates;
@@ -92,10 +93,6 @@ COMMANDS: tuple[Command, ...] = (
             "none; runs no model"),
     Command("profile_storage", "storage", "hub.storage",
             "Profile candidate folders; recommend where engines and the cache go", "none; moves nothing"),
-    # The former disabled scripts/translate.py. Named "run" because the entry
-    # point itself is now translate.py; "translate.py translate" would read oddly.
-    Command("run", "file", "cmd_translate.py",
-            "Translation run (generate translated locale files)", "UNADAPTED, exits"),
     Command("bench_run", "file", "cmd_bench_run.py",
             "Benchmark E1; --dry-run prints every request and contacts nothing",
             "real run: no agent env vars + --i-said-run-it + owner go-ahead"),
@@ -173,15 +170,18 @@ COMMANDS: tuple[Command, ...] = (
     Command("variants", "hub", "variants",
             "Make the English variant locales from US English by spelling rules; --dry-run reports only",
             "writes variant values through commit_value, with a backup; no model"),
-    # WS10: translate through the model (the plan's "run"). Named
-    # "translate" because "run" is the disabled legacy port above. --dry-run
+    # WS10: translate through the model (the plan's "run"); the disabled legacy
+    # port that held the name is retired. "translate" stays as an alias. --dry-run
     # prints the estimate and every request and contacts nothing; a real run
     # needs the owner's go-ahead.
-    Command("translate", "hub", "translate",
+    Command("run", "hub", "run",
             "Translate a project's strings: estimate first, then the model; --dry-run contacts nothing",
-            "real run: owner go-ahead, no agent env vars; writes through commit_value with a backup"),
+            "real run: owner go-ahead, no agent env vars; writes through commit_value with a backup",
+            ("translate",)),
 )
 BY_NAME = {cmd.name: cmd for cmd in COMMANDS}
+# Aliases dispatch to their row; a name is never both a command and an alias.
+BY_NAME.update({alias: cmd for cmd in COMMANDS for alias in cmd.aliases if alias not in BY_NAME})
 
 # Options of the hub CLI's own parser, which it accepts only before the
 # subcommand name. translate.py takes the command name first, so these are
@@ -205,7 +205,8 @@ def usage() -> str:
         "",
         "commands:",
     ]
-    lines += [f"  {cmd.name.ljust(width)}  {cmd.summary} [gate: {cmd.gate}]" for cmd in COMMANDS]
+    lines += [f"  {cmd.name.ljust(width)}  {cmd.summary} [gate: {cmd.gate}]"
+              + (f" (also: {', '.join(cmd.aliases)})" if cmd.aliases else "") for cmd in COMMANDS]
     return "\n".join(lines)
 
 

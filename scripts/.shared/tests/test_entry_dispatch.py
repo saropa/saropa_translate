@@ -94,17 +94,16 @@ class TranslateTableTests(unittest.TestCase):
                 "variants",
                 # WS11: the background daemon.
                 "daemon",
-                # WS10: translate through the model (the plan's "run").
-                "translate"}
+                }
 
     def test_commands_present_once(self):
-        """The 32 commands are subcommands, each named once.
+        """The 31 commands are subcommands, each named once.
 
         keys is the former scripts/keys.py and pc_profile the former
         scripts/pc_profile.py; status, audit, scan, findings, doctor and
         settings are the former scripts/saropa_translate.py; setup is WS22's;
         keyscan is WS23's; catalog_check and set are WS09's; report is WS08's;
-        levels and projects are WS07's; variants is WS24's; daemon is WS11's; translate is WS10's. check and test are build steps, not translate.py
+        levels and projects are WS07's; variants is WS24's; daemon is WS11's; run is WS10's (the retired legacy port held the name, and translate is its alias). check and test are build steps, not translate.py
         commands.
         """
         names = [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS]
@@ -218,11 +217,23 @@ class TranslateDispatchTests(unittest.TestCase):
         self.assertEqual(sub.returncode, 0, sub.stderr)
         self.assertIn("--profile", sub.stdout)
 
-    def test_run_stays_disabled(self):
-        """run (the old translate.py) refuses: the dispatcher adds no go-ahead and opens no gate."""
-        result = _run(TRANSLATE, "run")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("UNADAPTED", result.stderr + result.stdout)
+    def test_run_is_the_hub_run_and_translate_its_alias(self):
+        """run and its alias translate both reach the hub's run parser; --help runs nothing."""
+        self.assertIs(TRANSLATE_MODULE.BY_NAME["translate"], TRANSLATE_MODULE.BY_NAME["run"])
+        self.assertNotIn("translate", [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS])
+        for name in ("run", "translate"):
+            with self.subTest(name=name):
+                result = _run(TRANSLATE, name, "--help")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("--dry-run", result.stdout)
+                self.assertNotIn("UNADAPTED", result.stderr + result.stdout)
+
+    def test_aliases_never_shadow_a_command(self):
+        """No alias is also a command name, and none repeats."""
+        names = {cmd.name for cmd in TRANSLATE_MODULE.COMMANDS}
+        aliases = [a for cmd in TRANSLATE_MODULE.COMMANDS for a in cmd.aliases]
+        self.assertEqual(len(aliases), len(set(aliases)))
+        self.assertFalse(names & set(aliases))
 
     def test_entry_points_set_no_environment(self):
         """Neither entry point writes an environment variable (so never the owner go-ahead)."""

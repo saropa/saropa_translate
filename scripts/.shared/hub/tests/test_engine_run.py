@@ -23,7 +23,7 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 from daemon import schema, worker  # noqa: E402
-from hub.cli import translate as run_cli  # noqa: E402
+from hub.cli import run as run_cli  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
 from hub.engines.fake import FakeBackend  # noqa: E402
 from hub.l10n import configure  # noqa: E402
