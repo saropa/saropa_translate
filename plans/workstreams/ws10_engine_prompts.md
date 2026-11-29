@@ -88,22 +88,28 @@ None in code beyond HTTP; real Ollama behavior (Windows build at `D:\Ollama`) is
    3, 4". The repository has CLDR category names only (`hub.validate.cldr_plurals`), not the sample
    numbers; the branch hint names the category and says it is written from English `other`.
    Adding the CLDR `@integer` samples is a new data asset (owner permission, contributor rule 3.6).
-3. **Stall detection.** Plan 6.7's "no tokens for 30 s" needs streaming responses. The client sends
-   `stream: false`, so a request that runs past `timeout_seconds` is a transient failure (C7), not a
-   park. A runaway answer (over 4x the source) parks at once.
-4. **Step-down to a smaller model** (plan 6.7) is not built: a model that fails to load twice (the
-   second at half `num_ctx`) or is not fully on the GPU stops the run for that model. A step-down
-   list must only hold models the project allows; it needs the owner's model list after E1b.
-5. **Batches.** One string per request. Plan 3.6 batch requests with structured `items` output are
-   not built; the D9 slot count decides whether batching or parallel requests pay off.
-6. **Daemon model unload.** `hub.translate.jobs.JobRunner.end(job_id)` unloads a job's models, but
-   WS11's `RunParts` has no end-of-job hook, so the daemon relies on `keep_alive` (10 minutes).
-   WS11 can call `end` from `service._run` after `worker.run_job` returns.
-7. **Agent variable list.** The go-ahead gate imports `bench.gates.agent_variables` (as the daemon
-   does) so the agent markers stay in one place; the plan says the hub does not import `bench` at
-   run time. Moving the list to a shared module (WS01 or WS15) would end the exception.
-8. **Glossary.** Only the shared glossary (C15 `shared.glossary`) feeds the prompt; the project
-   glossary block (`glossary` in the project settings, plan 4.2) is not read yet.
+3. **Stall detection.** Done (follow-up PR): chat answers are streamed (`engine.stream`, default
+   on); no first token within `timeout_seconds` is transient, no token for `stall_seconds` (30)
+   mid-answer parks the string as `stalled`, and reading stops once an answer passes the runaway
+   limit. `stream: false` turns it off if the pilot shows a problem with streaming.
+4. **Step-down to a smaller model.** Done (follow-up PR): `engine.step_down` maps a model to the
+   smaller models to try, in order, when its load is refused (`hub.translate.loading`). Only tags
+   the owner wrote there are ever tried; with no entry a refused load stops that model's strings as
+   before. Provenance names the model that answered. The owner fills the list after E1b.
+5. **Batches.** Done (follow-up PR): `engine.batch_size` (default 1, off) sends up to that many
+   short single-unit strings of one locale and model in one request with `{"items": [...]}` output
+   (`LadderEngine.translate_many`, `builder.batch_messages`). Each answer is checked exactly like a
+   single answer; any string whose batch answer fails climbs the single ladder, so a batch never
+   lowers the bar. Default stays 1 until the pilot or E1b shows batches keep quality (D9).
+6. **Daemon model unload.** Done (follow-up PR): `RunParts.end` is called whenever a job stops
+   running (done, yielded, failed), and `JobRunner.end` unloads the job's model. A job whose
+   project cannot be read now fails with the GPU lock released instead of raising out of the poll.
+7. **Agent variable list.** Done (follow-up PR): the list lives in `i18n/target_paths.py`
+   (`agent_variables`, the repository's gate module); `bench.gates`, the daemon and the engine gate
+   read it there, and the hub no longer imports `bench` at run time.
+8. **Glossary.** Done (follow-up PR): the project's `glossary` block (C15 project settings) is
+   merged over the shared glossary, per term and locale (`runner.merged_glossary`), for both the
+   CLI and daemon jobs; the project's settings also feed the cloud opt-in check.
 9. **Cross-workstream lines in this PR** (each one line or a test expectation): `hub/settings/fields.py`
    (WS07, the C15 `engine` section, as WS11 added `daemon`), `hub/tests/test_cli_settings.py`
    (WS07, the section list), `scripts/translate.py` and `tests/test_entry_dispatch.py` (WS01, the
@@ -138,3 +144,8 @@ None in code beyond HTTP; real Ollama behavior (Windows build at `D:\Ollama`) is
     encode 24, ladder 28, ollama 26, run 18.
   - Unverified: any real model answer, real Ollama behavior on Windows, real VRAM readings; task 7
     in `bugs/human/WS10_PILOT_RUN.md`.
+- 2026-11-29 (cloud, Python 3.13.18, Linux): follow-up PR for open items 3-8 (stall detection by
+  streaming, step-down list, batches, daemon unload hook, one agent list, project glossary).
+  Items 1 and 2 stay open: the command name waits for the legacy port's retirement, and CLDR
+  sample numbers are a new data asset that needs the owner's permission (contributor rule 3.6).
+  New tests: `hub/tests/test_engine_followups.py` (34) and 2 daemon service tests.

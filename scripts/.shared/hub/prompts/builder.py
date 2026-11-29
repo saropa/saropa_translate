@@ -42,6 +42,16 @@ STRUCTURED_SCHEMA: dict = {
     "properties": {"translation": {"type": "string"}},
     "required": ["translation"],
 }
+# Batch output (plan 3.6 "batch requests use structured output with items"):
+# one entry per string, numbered from 1 in the order the prompt lists them.
+BATCH_SCHEMA: dict = {
+    "type": "object",
+    "properties": {"items": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"id": {"type": "integer"}, "translation": {"type": "string"}},
+        "required": ["id", "translation"]}}},
+    "required": ["items"],
+}
 DEFAULT_PRODUCT = "a software product"
 SYSTEM = "You are a professional software localization translator."
 
@@ -222,6 +232,72 @@ class IndexTranslateAdapter(Adapter):
         lines += [f"{i}. {item}" for i, item in enumerate(items, 1)]
         lines.append(self.CLOSING)
         return [{"role": "user", "content": "\n".join(lines)}]
+
+
+# Adapters that can word a batch (several strings in one request).
+BATCH_ADAPTERS = ("default",)
+
+
+def batch_messages(inputs: Sequence[PromptInput]) -> list[dict]:
+    """One request for several strings of one locale (default adapter wording, plan 3.6).
+
+    Each string is numbered and keeps its own element list and context, so
+    every contract point of a single prompt holds per string. Stand-ins are
+    numbered per string (``<x1/>`` in string 1 and string 2 are different
+    elements); the JSON answer keeps them apart.
+    """
+    if not inputs:
+        raise ValueError("a batch needs at least one string")
+    locale = inputs[0].locale
+    if any(p.locale != locale for p in inputs):
+        raise ValueError("a batch holds one locale")
+    lang = languages.name(locale)
+    product = inputs[0].context.get("product") or DEFAULT_PRODUCT
+    lines = [(f"Translate each English UI string below into {lang} ({locale}), for {product}. "
+              "Translate each string on its own."),
+             ("Where a string lists fixed elements, copy each one exactly, the stated number of times, and "
+              f"place it where {lang} grammar needs it. Do not translate, change, add or remove any.")]
+    if any(p.encoded.has_pairs for p in inputs):
+        lines.append("Each <gN>...</gN> pair wraps words: translate the words between them and keep both markers.")
+    for n, p in enumerate(inputs, 1):
+        lines.append("")
+        lines.append(f"String {n}:")
+        lines += ["  " + line for line in _context_lines(context_for_model(p.context, p.encoded))]
+        if p.encoded.elements:
+            lines.append("  Fixed elements: " + element_list(p.encoded))
+        if p.encoded.newlines:
+            lines.append(f"  Keep exactly {_times(p.encoded.newlines).replace('time', 'line break')}.")
+        lines.append("  English source string:")
+        lines.append("  " + p.encoded.text.replace("\n", "\n  "))
+    lines.append("")
+    lines.append('Answer with JSON only: {"items": [{"id": 1, "translation": "<the translation of string 1>"}, '
+                 '...]}, one entry per string, ids as numbered above.')
+    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "\n".join(lines)}]
+
+
+def parse_batch(content: str, count: int) -> list[str | None]:
+    """The translations of a batch answer by position; None where an entry is missing or unreadable.
+
+    A body that is not the batch JSON gives None for every string (each
+    then goes through the single-string ladder).
+    """
+    out: list[str | None] = [None] * count
+    try:
+        data = json.loads(content)
+    except ValueError:
+        return out
+    items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return out
+    for entry in items:
+        if not isinstance(entry, dict):
+            continue
+        ident, text = entry.get("id"), entry.get("translation")
+        # An id outside 1..count, a repeated id or a non-text answer is ignored, never guessed.
+        if isinstance(ident, int) and not isinstance(ident, bool) and 1 <= ident <= count \
+                and isinstance(text, str) and out[ident - 1] is None:
+            out[ident - 1] = text
+    return out
 
 
 ADAPTERS: dict[str, Adapter] = {a.name: a for a in (DefaultAdapter(), IndexTranslateAdapter())}

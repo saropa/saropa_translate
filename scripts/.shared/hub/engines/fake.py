@@ -17,10 +17,13 @@ behavior name applied to the unit the call carries:
 * ``runaway``: ``ok`` repeated far past four times the source length;
 * ``truncated``: ``ok`` with ``done_reason`` "length";
 * ``bad_json``: not JSON (for structured calls);
-* ``timeout``, ``down``: raise ``Transient`` (not attempts).
+* ``timeout``, ``down``: raise ``Transient`` (not attempts);
+* ``stall``: raise ``Stalled`` (a streamed answer that stopped mid-answer).
 
 Structured calls get ``{"translation": ...}`` around the answer, except
-``bad_json``. Every call is recorded in ``calls`` for assertions.
+``bad_json``. A batch call (``ModelCall.batch``) gets ``{"items": [...]}``
+with the behavior applied to every string of the batch. Every call is
+recorded in ``calls`` for assertions.
 """
 from __future__ import annotations
 
@@ -29,12 +32,12 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from .base import ModelCall, ModelReply, Transient
+from .base import ModelCall, ModelReply, Stalled, Transient
 
 FAKE_SUFFIX = "ë"
 FAKE_DIGEST = "sha256:fake"
 BEHAVIORS = ("ok", "echo", "drop", "duplicate", "residue", "preamble", "empty", "runaway",
-             "truncated", "bad_json", "timeout", "down")
+             "truncated", "bad_json", "timeout", "down", "stall")
 # A mangled sentinel the C2 residue check reports.
 MANGLED = "ZZ 9 ZZ"
 # Prompt wording the C2 leak check reports (a phrase from the contract).
@@ -67,12 +70,30 @@ class FakeBackend:
         entry = self.script[min(len(self.calls), len(self.script)) - 1]
         # A callable entry computes its answer from the call (tests that need the prompt).
         if callable(entry):
+            # A batch answer is returned as the callable wrote it (the test builds the items JSON).
+            if call.batch:
+                return ModelReply(entry(call), "stop", {})
             return self._wrap(call, entry(call), None)
         if entry in ("timeout", "down"):
             raise Transient(entry)
+        if entry == "stall":
+            raise Stalled("no token for stall_seconds")
         if entry not in BEHAVIORS:
             return self._wrap(call, entry, None)
+        if call.batch:
+            return self._batch(call, entry)
         return self._behave(call, entry)
+
+    def _batch(self, call: ModelCall, entry: str) -> ModelReply:
+        """A batch answer: the behavior applied to each string, as ``{"items": [...]}``."""
+        if entry == "bad_json":
+            return ModelReply("{not json", "stop", {})
+        items = []
+        for n, (text, forms) in enumerate(call.batch, 1):
+            one = ModelCall(call.model, call.messages, call.options, False, call.keep_alive, text, forms)
+            items.append({"id": n, "translation": self._behave(one, entry).content})
+        return ModelReply(json.dumps({"items": items}, ensure_ascii=False), "stop",
+                          {"prompt_tokens": 10 * len(items), "output_tokens": 5 * len(items), "model_ms": len(items)})
 
     def model_digest(self, model: str) -> str | None:
         """The fake digest, so provenance tests see one."""

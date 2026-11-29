@@ -84,7 +84,7 @@ def owner_record(surface: str, now: datetime, *, agent_env: Iterable[str] = (),
     """The owner record for a job a person just created on *surface*.
 
     *agent_env* is the list of agent variables found when the job was
-    created (``bench.gates.agent_variables``); any name there makes the
+    created (``target_paths.agent_variables``); any name there makes the
     record invalid, so it is kept rather than dropped to show why.
     """
     if surface not in SURFACES:

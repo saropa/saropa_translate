@@ -7,7 +7,9 @@ Two phases, so nothing runs before the owner has seen what will:
    its context (description, register, glossary terms present in the
    string) and the model's adapter and modes from the engine settings. No
    model, no socket; the dry run prints this and stops.
-2. ``execute``: send each request through an ``Engine`` (the ladder), commit
+2. ``execute``: send each request through an ``Engine`` (the ladder; with
+   ``batch_size`` above 1, consecutive strings of one locale and model go
+   through ``translate_many`` together), commit
    every ``ok`` value through ``hub.write.commit_value`` (C6, the only
    catalog writer), park what fails (``parking``), and stop at the first
    transient failure (plan 3.9: not an attempt; the run is resumed later).
@@ -134,6 +136,33 @@ def _english_entries(project: ProjectRef) -> dict[tuple[str, str], adapter_base.
     return out
 
 
+def merged_glossary(shared: Sequence[Mapping], project: Sequence[Mapping]) -> list[dict]:
+    """The shared glossary (C15 ``shared.glossary``) with the project's block over it (plan 4.2).
+
+    A project entry for a term the shared glossary also has wins per
+    locale: its translations replace the shared ones for those locales, and
+    the shared ones stay for the others.
+    """
+    out: dict[str, dict] = {}
+    for item in list(shared or []) + list(project or []):
+        term = item.get("term") if isinstance(item, Mapping) else None
+        if not term:
+            continue
+        slot = out.setdefault(term, {"term": term, "translations": {}})
+        slot["translations"].update(dict(item.get("translations") or {}))
+    return list(out.values())
+
+
+def project_settings(hub_root, name: str) -> dict:
+    """One project's C15 settings (glossary, cloud opt-in); empty when unknown or the file is damaged."""
+    from hub import settings as hub_settings  # noqa: PLC0415 - the settings view, loaded on use
+    try:
+        view = hub_settings.view(hub_root)
+    except hub_settings.SettingsError:
+        return {}
+    return next((dict(p.get("settings") or {}) for p in view.get("projects") or [] if p.get("name") == name), {})
+
+
 def glossary_for(english: str, locale: str, glossary: Sequence[Mapping]) -> str:
     """Approved terms present in *english* with their *locale* translation (plan 4.2: only those)."""
     found = {}
@@ -228,23 +257,41 @@ def engine_provenance(model: str, model_digest: str | None, prompt_version: str 
                       prompt_version=prompt_version, validator_version=VALIDATOR_VERSION, actor="engine")
 
 
+def chunk(items: Sequence[WorkItem], start: int, size: int) -> list[WorkItem]:
+    """Consecutive items from *start* with the first one's locale and model, at most *size*."""
+    first = items[start]
+    out = [first]
+    for item in items[start + 1:]:
+        if len(out) >= size or item.locale != first.locale or item.request.model != first.request.model:
+            break
+        out.append(item)
+    return out
+
+
 def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
-            on_item: Callable[[WorkItem, str, str | None], None] | None = None) -> RunReport:
+            on_item: Callable[[WorkItem, str, str | None], None] | None = None,
+            batch_size: int = 1) -> RunReport:
     """Translate, commit through C6 and park, in plan order; stops at the first transient failure."""
     report = RunReport(run_id)
     parking = ParkingLot.for_project(plan.project.root)
-    for index, item in enumerate(plan.items):
-        result = engine.translate(item.request)
-        if result.status == eb.TRANSIENT:
-            # Plan 3.9: not an attempt; the rest of the run waits for a later resume.
-            report.stopped = result.reason or "transient"
-            for rest in plan.items[index:]:
-                report.outcomes.append((rest, NOT_SENT, report.stopped))
-            break
-        outcome, detail = _settle(plan.project, item, result, parking, run_id)
-        report.outcomes.append((item, outcome, detail))
-        if on_item is not None:
-            on_item(item, outcome, detail)
+    many = getattr(engine, "translate_many", None)
+    index = 0
+    while index < len(plan.items):
+        group = chunk(plan.items, index, batch_size if many is not None else 1)
+        results = many([i.request for i in group]) if len(group) > 1 else [engine.translate(group[0].request)]
+        for offset, (item, result) in enumerate(zip(group, results)):
+            if result.status == eb.TRANSIENT:
+                # Plan 3.9: not an attempt; the rest of the run waits for a later resume.
+                report.stopped = result.reason or "transient"
+                for rest in plan.items[index + offset:]:
+                    report.outcomes.append((rest, NOT_SENT, report.stopped))
+                report.restored = end_run(run_id).restored
+                return report
+            outcome, detail = _settle(plan.project, item, result, parking, run_id)
+            report.outcomes.append((item, outcome, detail))
+            if on_item is not None:
+                on_item(item, outcome, detail)
+        index += len(group)
     report.restored = end_run(run_id).restored
     return report
 

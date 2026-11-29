@@ -333,6 +333,40 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.gpu.calls, ["acquire", "release"])
         self.assertEqual(self.awake.calls, ["hold", "release"])
 
+    def test_end_hook_after_every_run(self):
+        """RunParts.end gets the job id when a job stops, done or failed (model unload, plan 5.6)."""
+        self.make(n=2)
+        ended = []
+        self.svc.parts = service.RunParts(self.svc.parts.translate, lambda job, loc, vals: {},
+                                          lambda job: items(2), end=ended.append)
+        job_id = self.add()
+        self.warm()
+        self.svc.tick()
+        self.assertEqual(ended, [job_id])
+
+        def broken_end(_job_id):
+            raise RuntimeError("unload failed")
+
+        self.svc.parts = service.RunParts(self.svc.parts.translate, lambda job, loc, vals: {},
+                                          lambda job: items(1), end=broken_end)
+        second = self.add()
+        self.assertEqual(self.svc.tick()["state"], st.IDLE)
+        self.assertEqual(self.svc.queue.get(second).state, st.DONE)
+
+    def test_unreadable_job_fails_and_frees_the_gpu(self):
+        """items() raising (project gone) fails that job; the GPU lock is released, the daemon goes on."""
+        self.make()
+        job_id = self.add()
+        self.warm()
+
+        def gone(job):
+            raise LookupError("project 'demo' is not registered")
+
+        self.svc.parts = service.RunParts(self.svc.parts.translate, lambda job, loc, vals: {}, gone)
+        self.assertEqual(self.svc.tick()["state"], st.IDLE)
+        self.assertEqual(self.svc.queue.get(job_id).state, st.FAILED)
+        self.assertEqual(self.gpu.calls, ["acquire", "release"])
+
     def test_morning_summary_when_window_closes(self):
         self.clock.set(env.START.replace(hour=23, minute=40))
         self.make(n=3)

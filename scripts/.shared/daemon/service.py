@@ -15,8 +15,11 @@
   closes, write the morning summary.
 
 What a run needs from WS10 (the C7 engine) and WS09 (the catalog write) is
-passed in as ``RunParts``. Until WS10 lands there are none, so a queued job
-waits with the reason ``engine`` and no model is ever started here.
+passed in as ``RunParts`` (``hub.translate.jobs.make_run_parts``, which
+``translate.py daemon serve`` passes). A service built without them (tests
+of other parts) keeps a queued job waiting with the reason ``engine``, and
+no model is ever started here. When a job stops running, for any reason,
+``RunParts.end`` is called so the job's model is unloaded.
 """
 from __future__ import annotations
 
@@ -85,12 +88,15 @@ class RunParts:
         commit: the catalog write (WS09 ``commit_value``), as ``worker.Commit``.
         items: the strings a job translates now (``levels_jobs.items_for`` over fresh rows).
         model_vram_bytes: the model's VRAM need, when measured (plan 5.4).
+        end: called with the job id whenever a job stops running (done,
+            yielded, failed): the engine unloads the job's model (plan 5.6).
     """
 
     translate: worker.Translate
     commit: worker.Commit
     items: Callable[[Mapping], list]
     model_vram_bytes: int | None = None
+    end: Callable[[str], None] | None = None
 
 
 class Service:
@@ -213,7 +219,15 @@ class Service:
         if not self.gpu.acquire(0):
             return self._set(st.WAITING, "gpu_lock")
         job = entry.job
-        items = self.parts.items(job)
+        try:
+            items = self.parts.items(job)
+        except Exception as exc:  # noqa: BLE001 - an unreadable project fails its job, never the daemon
+            self.gpu.release()
+            # A queued job reaches failed through running (the queue's allowed moves).
+            self.queue.set_state(entry.job_id, st.RUNNING)
+            self.queue.set_state(entry.job_id, st.FAILED, type(exc).__name__)
+            self.log.log("error", "job_error", job_id=entry.job_id, error=type(exc).__name__)
+            return self._set(st.IDLE)
         if self.settings.keep_awake == "while_running":
             self.awake.update(True)
         self._set(st.TRANSLATING)
@@ -247,6 +261,7 @@ class Service:
             self.log.log("error", "job_error", job_id=entry.job_id, error=type(exc).__name__)
             result = worker.RunResult(entry.state, type(exc).__name__)
         finally:
+            self._end_parts(entry.job_id)
             self.gpu.release()
             self.awake.update(False)
         self.log.log("info", "job_end", job_id=entry.job_id, state=result.state, reason=result.reason)
@@ -257,6 +272,15 @@ class Service:
                                        max(entry.total, len(entry.finished)), self.clock.now()))
         return self._set(st.WAITING, result.reason) if result.state == st.QUEUED and result.reason \
             in st.REASONS else self._set(st.IDLE)
+
+    def _end_parts(self, job_id: str) -> None:
+        """Tell the run parts the job stopped (model unload); a failure there is logged, never raised."""
+        if self.parts is None or self.parts.end is None:
+            return
+        try:
+            self.parts.end(job_id)
+        except Exception as exc:  # noqa: BLE001 - an unload problem must not kill the daemon
+            self.log.log("warning", "job_end_hook", job_id=job_id, error=type(exc).__name__)
 
     def _housekeeping(self) -> None:
         """Daily log pruning and the morning summary when an overnight window closes."""

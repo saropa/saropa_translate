@@ -1,23 +1,35 @@
 """The daemon's run parts (WS11 ``service.RunParts``) built on the WS10 runner.
 
-``make_run_parts(hub_root)`` returns the three callables the daemon worker
-needs:
+``make_run_parts(hub_root)`` returns the callables the daemon worker needs:
 
 * ``items(job)``: the job's strings from fresh level rows
   (``daemon.levels_jobs.items_for``: blocked strings never enter);
 * ``translate(job, item)``: one string through the ladder, mapped to the
   worker's outcome kinds. ``ok`` carries the validated value; ``parked``
-  (the ladder already climbed every step) becomes the worker's "park and
-  continue" kind with the reason, and the park is recorded for review;
-  ``transient`` stays transient (not an attempt, C7);
+  (the ladder already climbed every step, or the answer stalled or ran
+  away) becomes the worker's "park and continue" kind with the reason, and
+  the park is recorded for review; ``transient`` stays transient (not an
+  attempt, C7). With ``batch_size`` above 1 the call also translates the
+  next strings of the job's order that share the locale and model, in one
+  request (``LadderEngine.translate_many``), and keeps their results for
+  the worker's next calls;
 * ``commit(job, locale, values)``: every value through ``commit_value``
-  (C6), with engine provenance; returns the refused keys and reasons.
+  (C6), with engine provenance naming the model that really answered;
+  returns the refused keys and reasons;
+* ``end(job_id)``: unload the job's model and forget its state. The daemon
+  calls it whenever a job stops running (done, yielded, failed), so the GPU
+  is free for whatever made the job yield; the next run of the job plans
+  again from fresh rows.
 
 The go-ahead of a daemon job is its owner record (ruling D1,
 ``GoAhead.owner_job``); a job without a valid one, or a daemon running in
 an agent session, raises ``NoGoAhead`` before any request, and the daemon
-marks the job failed. The model is loaded once per job and model, checked
-for full GPU residency, and left to ``keep_alive`` between strings.
+marks the job failed. The model is loaded once per job and model (with the
+owner's ``step_down`` list, ``hub.translate.loading``), checked for full GPU
+residency, and unloaded by ``end``.
+
+The prompt's glossary is the shared one with the project's block over it
+(plan 4.2); the project's own settings also feed the cloud opt-in check.
 
 Tests pass ``backend_factory`` so no client is built; the default factory
 builds the Ollama backend with the WS18 live readers.
@@ -36,7 +48,7 @@ from hub.memory._common import StringId
 from hub.settings import registry
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
 
-from . import runner
+from . import loading, runner
 from .ladder import LadderEngine
 from .parking import ParkingLot
 
@@ -54,18 +66,22 @@ def ollama_backend(job: Mapping, settings: engine_settings.EngineSettings):
     from hub.pc_profile.live import SystemResources  # noqa: PLC0415 - WS18 live readers
     client = OllamaClient(GoAhead.owner_job(job), port=settings.port, timeout=float(settings.timeout_seconds))
     return OllamaBackend(client, resources=SystemResources(), think_off=settings.think_off,
-                         offload_ok=tuple(settings.offload_models))
+                         offload_ok=tuple(settings.offload_models), stream=settings.stream,
+                         stall_seconds=float(settings.stall_seconds))
 
 
 @dataclass
 class _JobState:
-    """What one job keeps between strings: its project, plan, backend and loaded models."""
+    """What one job keeps between strings: project, plan, backend, loaded models and batch results."""
 
     project: ProjectRef
+    settings: engine_settings.EngineSettings
     plan: dict[tuple[str, str], runner.WorkItem]
     backend: object
     engine: LadderEngine
-    prepared: set[str] = field(default_factory=set)
+    loaded: dict[str, loading.Loaded] = field(default_factory=dict)
+    sent: dict[tuple[str, str], runner.WorkItem] = field(default_factory=dict)
+    ready: dict[tuple[str, str], eb.TranslateResult] = field(default_factory=dict)
     batches: int = 0
 
 
@@ -79,6 +95,7 @@ class JobRunner:
         self.backend_factory = backend_factory
         self.backup_root = backup_root
         self._jobs: dict[str, _JobState] = {}
+        self._order: dict[str, list[tuple[str, str]]] = {}
 
     def _project(self, job: Mapping) -> ProjectRef:
         """The job's project from the registry (C5 name)."""
@@ -95,7 +112,8 @@ class JobRunner:
             return self._jobs[job_id]
         project = self._project(job)
         settings = engine_settings.load(self.hub_root)
-        require_allowed(runner.ENGINE_NAME, project.name, project.config.extra, None)
+        own = runner.project_settings(self.hub_root, project.name)
+        require_allowed(runner.ENGINE_NAME, project.name, project.config.extra, own)
         scope = job["scope"]
         models_dir = self.hub_root / "models"
         from hub.variants.generate import (
@@ -104,13 +122,13 @@ class JobRunner:
         plan = runner.plan_run(project, locales=scope["locales"], settings=settings,
                                model_for=lambda loc: engine_settings.model_for(settings, loc, models_dir),
                                levels=scope["levels"], keys=list(scope.get("keys") or []),
-                               glossary=_glossary(self.hub_root), skip_locales=variant_locales(project))
+                               glossary=runner.merged_glossary(_glossary(self.hub_root), own.get("glossary") or []),
+                               skip_locales=variant_locales(project))
         backend = self.backend_factory(job, settings)
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)
-        state = _JobState(project, {(i.locale, i.key): i for i in plan.items}, backend, engine)
+        state = _JobState(project, settings, {(i.locale, i.key): i for i in plan.items}, backend, engine)
         self._jobs[job_id] = state
-        self._settings = settings
         return state
 
     def items(self, job: Mapping) -> list:
@@ -119,30 +137,72 @@ class JobRunner:
 
         from hub.audit import levels as audit_levels  # noqa: PLC0415
         project = self._project(job)
-        return levels_jobs.items_for(job, audit_levels.collect(project.root, project.config))
+        found = levels_jobs.items_for(job, audit_levels.collect(project.root, project.config))
+        # Kept so a batch can look ahead in the order the worker will ask.
+        self._order[job["job_id"]] = [(i.locale, i.key) for i in found]
+        return found
+
+    def _ready(self, state: _JobState, work: runner.WorkItem) -> runner.WorkItem:
+        """*work* on the model that loaded for it (loaded once per job and model, with step-down)."""
+        asked = work.request.model
+        if asked not in state.loaded:
+            # NoModelLoaded propagates: the daemon marks the job failed with the reason.
+            state.loaded[asked] = loading.prepare(state.backend, asked, state.settings)
+        project_modes = (state.project.config.extra or {}).get("placeholder_modes")
+        return loading.retarget(work, state.loaded[asked], state.settings, project_modes)
+
+    def _companions(self, job: Mapping, state: _JobState, work: runner.WorkItem) -> list[runner.WorkItem]:
+        """The next strings of the job's order that can share *work*'s request (same locale and model)."""
+        size = int(state.settings.batch_size)
+        if size <= 1 or not state.engine.batchable(work.request):
+            return []
+        order = self._order.get(job["job_id"]) or []
+        here = (work.locale, work.key)
+        start = order.index(here) + 1 if here in order else len(order)
+        out: list[runner.WorkItem] = []
+        for pos in order[start:]:
+            if len(out) >= size - 1:
+                break
+            other = state.plan.get(pos)
+            if other is None or pos in state.ready or pos in state.sent or other.locale != work.locale \
+                    or other.request.model != work.request.model:
+                continue
+            if state.engine.batchable(other.request):
+                out.append(other)
+        return out
 
     def translate(self, job: Mapping, item) -> object:
         """One string through the ladder, as a worker ``Outcome``."""
         from daemon import worker  # noqa: PLC0415 - outcome kinds live with the worker
         state = self._state(job)
-        work = state.plan.get((item.locale, item.key))
+        pos = (item.locale, item.key)
+        work = state.plan.get(pos)
         # The string left the plan (level changed, blocked since): park it with the reason, never guess.
         if work is None:
             return worker.Outcome(worker.OUT_STALLED, None, NOT_PLANNED)
-        model = work.request.model
-        prepare = getattr(state.backend, "prepare", None)
-        # Load and residency check once per model and job (plan 5.6).
-        if model not in state.prepared and prepare is not None:
-            prepare(model, work.request.options["num_ctx"], self._settings.keep_alive)
-            state.prepared.add(model)
-        result = state.engine.translate(work.request)
+        result = state.ready.pop(pos, None)
+        if result is None:
+            sent = self._ready(state, work)
+            companions = [self._ready(state, c) for c in self._companions(job, state, work)]
+            if companions:
+                results = state.engine.translate_many([sent.request] + [c.request for c in companions])
+                for comp, res in zip(companions, results[1:]):
+                    state.ready[(comp.locale, comp.key)] = res
+                    state.sent[(comp.locale, comp.key)] = comp
+                result = results[0]
+            else:
+                result = state.engine.translate(sent.request)
+            state.sent[pos] = sent
+        sent = state.sent.get(pos, work)
         if result.status == eb.OK:
             return worker.Outcome(worker.OUT_OK, result.value)
         if result.status == eb.TRANSIENT:
+            # A transient result is not kept: the string is asked again later.
+            state.sent.pop(pos, None)
             return worker.Outcome(worker.OUT_TRANSIENT, None, result.reason)
         ParkingLot.for_project(state.project.root).park(
             StringId(work.ref.path, work.key, work.locale), work.request.english, result.reason or "parked",
-            result.findings, attempts=result.attempts, model=model,
+            result.findings, attempts=result.attempts, model=sent.request.model,
             prompt_version=result.meta.get("prompt_version", ""), run_id=job["job_id"])
         return worker.Outcome(worker.OUT_STALLED, None, f"parked:{result.reason}")
 
@@ -157,8 +217,9 @@ class JobRunner:
             if work is None:
                 refused[key] = NOT_PLANNED
                 continue
-            provenance = runner.engine_provenance(work.request.model, _digest(state.backend, work.request.model),
-                                                  _prompt_version())
+            # Provenance names the model that answered (a step-down model when one was used).
+            model = state.sent.get((locale, key), work).request.model
+            provenance = runner.engine_provenance(model, _digest(state.backend, model), _prompt_version())
             try:
                 commit_value(state.project, work.ref, key, locale, value, provenance, run_id=run_id)
             except RefusedWrite as exc:
@@ -170,8 +231,9 @@ class JobRunner:
         return refused
 
     def end(self, job_id: str) -> None:
-        """Unload the job's models and forget its state (for a daemon hook; see the WS10 open items)."""
+        """Unload the job's models and forget its state (the daemon calls this when a job stops running)."""
         state = self._jobs.pop(job_id, None)
+        self._order.pop(job_id, None)
         finish = getattr(state.backend, "finish", None) if state else None
         if finish is not None:
             finish()
@@ -202,5 +264,5 @@ def make_run_parts(hub_root: Path, **kwargs):
     """The daemon's ``RunParts`` for *hub_root* (see the module doc)."""
     from daemon.service import RunParts  # noqa: PLC0415 - the daemon's own type
     jobs = JobRunner(hub_root, **kwargs)
-    parts = RunParts(translate=jobs.translate, commit=jobs.commit, items=jobs.items)
+    parts = RunParts(translate=jobs.translate, commit=jobs.commit, items=jobs.items, end=jobs.end)
     return parts, jobs

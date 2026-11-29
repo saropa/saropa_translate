@@ -19,7 +19,15 @@ decoder only swaps stand-ins), write English as a translation, or count a
 transient failure (timeout, server down, yield) as an attempt: a
 ``Transient`` from the backend ends the request with status ``transient``
 and the caller tries again later. An answer over four times the source
-length is a runaway (plan 6.7) and parks at once.
+length is a runaway (plan 6.7) and parks at once; so does a streamed
+answer that stops sending tokens mid-answer (``Stalled``, plan 6.7).
+
+``translate_many`` sends several short strings of one locale in one request
+(plan 3.6 batches, ``batch_size`` setting). Each answer of the batch is
+checked exactly as a single answer is; a string whose batch answer fails,
+or that cannot be batched (ICU branches, longer than ``split_chars``, an
+adapter without batch wording), climbs the single-string ladder instead,
+so a batch only ever saves calls and never lowers the bar.
 
 The ladder never writes; callers commit ``ok`` values through C6.
 """
@@ -35,10 +43,13 @@ from hub.engines.base import (
     REASON_FINDINGS,
     REASON_FORMAT,
     REASON_RUNAWAY,
+    REASON_STALLED,
+    RUNAWAY_DONE,
     RUNAWAY_FACTOR,
     TRANSIENT,
     Backend,
     ModelCall,
+    Stalled,
     Transient,
     TranslateRequest,
     TranslateResult,
@@ -116,6 +127,7 @@ class LadderEngine:
         self.retry_temperature = retry_temperature
         self.split_chars = split_chars
         self.keep_alive = keep_alive
+        self._batch_reason = "transient"
 
     # -- public ---------------------------------------------------------------
     def translate(self, req: TranslateRequest) -> TranslateResult:
@@ -142,6 +154,13 @@ class LadderEngine:
             return self._result(None, [], tally, TRANSIENT, exc.reason, started, tally.step)
         except _Runaway:
             return self._result(None, last.findings if last else [], tally, PARKED, REASON_RUNAWAY, started, 5)
+        except Stalled:
+            return self._result(None, last.findings if last else [], tally, PARKED, REASON_STALLED, started, 5)
+        return self._whole(req, level, answers, ctx, tally, started)
+
+    def _whole(self, req: TranslateRequest, level, answers, ctx: ValidateContext, tally: _Tally,
+               started: float) -> TranslateResult:
+        """Assemble the units' answers and check the whole string (C2, English copy)."""
         value = units.assemble(level, answers)
         findings = validate(req.english, value, ctx)
         hard = [f for f in findings if f.severity == HARD]
@@ -151,6 +170,108 @@ class LadderEngine:
         if _english_copy(req.english, value) and not req.identical_ok:
             return self._result(None, findings, tally, PARKED, builder.ENGLISH_COPY, started, 5)
         return self._result(value, findings, tally, OK, None, started, tally.step)
+
+    # -- batches ----------------------------------------------------------------
+    def batchable(self, req: TranslateRequest) -> bool:
+        """True when *req* can share a request: one unit, short, an adapter with batch wording."""
+        if req.adapter not in builder.BATCH_ADAPTERS:
+            return False
+        level = units.plan(req.parsed, req.locale)
+        unit_list = level.units()
+        return len(unit_list) == 1 and unit_list[0].needs_model and len(unit_list[0].text) <= self.split_chars
+
+    def translate_many(self, reqs: Sequence[TranslateRequest]) -> list[TranslateResult]:
+        """Results in *reqs* order; batchable strings of one model and locale share one call (module doc)."""
+        results: list[TranslateResult | None] = [None] * len(reqs)
+        groups: dict[tuple, list[int]] = {}
+        for i, req in enumerate(reqs):
+            if self.batchable(req):
+                groups.setdefault((req.model, req.locale, req.mode, tuple(sorted(req.kind_modes.items()))),
+                                  []).append(i)
+        for indexes in groups.values():
+            # One string alone gains nothing from the batch wording.
+            if len(indexes) < 2:
+                continue
+            batch = self._batch([reqs[i] for i in indexes])
+            if batch is None:
+                # Transient: every string of the request waits for a later try (not attempts).
+                return [r if r is not None else self._transient(reqs[i]) for i, r in enumerate(results)]
+            for i, result in zip(indexes, batch):
+                results[i] = result
+        for i, req in enumerate(reqs):
+            if results[i] is None:
+                results[i] = self.translate(req)
+        return [r for r in results if r is not None]
+
+    def _transient(self, req: TranslateRequest, reason: str | None = None) -> TranslateResult:
+        """A transient result for a string a failed batch request carried."""
+        return self._result(None, [], _Tally(), TRANSIENT, reason or self._batch_reason, time.perf_counter(), 1)
+
+    def _batch(self, reqs: Sequence[TranslateRequest]) -> list[TranslateResult | None] | None:
+        """One call for *reqs*; an ok result per string whose answer passed, None for the rest.
+
+        Returns None when the call was transient (the caller marks every
+        string transient). A stalled, runaway or unreadable batch answer
+        gives None for every string, so each climbs the single ladder.
+        """
+        started = time.perf_counter()
+        first = reqs[0]
+        self._model = first.model
+        modes = md.ModeConfig(first.mode, first.kind_modes)
+        output = builder.STRUCTURED
+        prepared = []
+        for req in reqs:
+            level = units.plan(req.parsed, req.locale)
+            unit = level.units()[0]
+            encoded = enc.encode(unit.items, modes)
+            prepared.append((req, level, unit, encoded))
+        inputs = [builder.PromptInput(e, r.locale, r.context, u.hint, output) for r, _lv, u, e in prepared]
+        messages = builder.batch_messages(inputs)
+        texts = "\n".join(u.text for _r, _lv, u, _e in prepared)
+        options = self._options(first, messages, texts, False)
+        # The JSON frame adds about this many tokens per string.
+        options["num_predict"] += 24 * len(prepared)
+        limit = sum(RUNAWAY_FACTOR * max(len(e.text), RUNAWAY_FLOOR) + 40 for *_x, e in prepared)
+        batch = tuple((e.text, _forms(e)) for *_x, e in prepared)
+        call = ModelCall(first.model, tuple(messages), options, True, self.keep_alive, texts, (), batch, limit)
+        try:
+            reply = self.backend.complete(call)
+        except Transient as exc:
+            self._batch_reason = exc.reason
+            return None
+        except Stalled:
+            return [None] * len(prepared)
+        if reply.done_reason in ("length", RUNAWAY_DONE):
+            return [None] * len(prepared)
+        answers = builder.parse_batch(reply.content, len(prepared))
+        share = {k: int(v) // len(prepared) for k, v in reply.timings.items()}
+        out: list[TranslateResult | None] = []
+        for (req, level, unit, encoded), raw in zip(prepared, answers):
+            out.append(self._batch_one(req, level, unit, encoded, raw, share, started))
+        return out
+
+    def _batch_one(self, req: TranslateRequest, level, unit, encoded: enc.Encoded, raw: str | None,
+                   share: Mapping[str, int], started: float) -> TranslateResult | None:
+        """The ok result of one batch answer, or None when it must climb the single ladder."""
+        if raw is None:
+            return None
+        text, problem = builder.parse_answer(raw, builder.PLAIN, encoded)
+        if text is None or problem or len(text) > RUNAWAY_FACTOR * max(len(encoded.text), RUNAWAY_FLOOR):
+            return None
+        ctx = req.validate_context()
+        decoded = enc.decode(text, encoded)
+        outcome = self._check(unit.text, decoded.text, decoded.leftovers, ctx, req.identical_ok, [],
+                              _masks(unit.items))
+        if not outcome.passed:
+            return None
+        tally = _Tally(attempts=1)
+        tally.add(share)
+        result = self._whole(req, level, {unit.path: outcome.text}, ctx, tally, started)
+        # A batch answer that fails as a whole string gets the full ladder too, never a park from the batch.
+        if result.status != OK:
+            return None
+        return TranslateResult(result.value, result.findings, result.attempts, result.status, result.reason,
+                               {**result.timings, "batch": 1}, result.step, result.meta)
 
     # -- one unit ---------------------------------------------------------------
     def _unit(self, req: TranslateRequest, unit: units.Unit, modes: md.ModeConfig, ctx: ValidateContext,
@@ -204,14 +325,16 @@ class LadderEngine:
         prompt = builder.PromptInput(encoded, req.locale, req.context, hint, output, tuple(defects))
         messages = adapter.messages(prompt)
         options = self._options(req, messages, unit_text, retry)
-        forms = tuple(e.form.split("...", 1)[0] for e in encoded.elements) + tuple(
-            s for s, _o in encoded.mapping if s.startswith("</g"))
+        limit = RUNAWAY_FACTOR * max(len(encoded.text), RUNAWAY_FLOOR) + 40
         call = ModelCall(req.model, tuple(messages), options, req.structured, self.keep_alive,
-                         encoded.text, forms)
+                         encoded.text, _forms(encoded), (), limit)
         reply = self.backend.complete(call)
         # Counted only after an answer arrived: a Transient above is not an attempt.
         tally.attempts += 1
         tally.add(reply.timings)
+        if reply.done_reason == RUNAWAY_DONE:
+            # The streaming backend cut the answer at the limit: a runaway (plan 6.7).
+            raise _Runaway()
         text, problem = builder.parse_answer(reply.content, output, encoded)
         problems = [problem] if problem else []
         if reply.done_reason == "length":
@@ -283,6 +406,12 @@ class LadderEngine:
         getter = getattr(self.backend, "model_digest", None)
         model = getattr(self, "_model", None)
         return getter(model) if getter and model else None
+
+
+def _forms(encoded: enc.Encoded) -> tuple[str, ...]:
+    """The stand-in forms a fake keeps byte for byte: element heads and pair closes."""
+    return tuple(e.form.split("...", 1)[0] for e in encoded.elements) + tuple(
+        s for s, _o in encoded.mapping if s.startswith("</g"))
 
 
 def _masks(items) -> list[tuple[str, str]]:
