@@ -160,7 +160,25 @@ class TestPosixKillShape(unittest.TestCase):
         self.run_cmd.assert_not_called()
 
 
-class TestOrphanDetection(unittest.TestCase):
+class _WindowsDetection(unittest.TestCase):
+    """Run orphan detection as on Windows, the only platform it supports.
+
+    ``find_orphan_model_hosts`` returns [] on every non-Windows platform before
+    it looks at the snapshot (see its docstring: POSIX reparents orphans to
+    PID 1, which defeats the "parent gone" test). These classes exercise the
+    Windows decision logic, so on the Linux cloud runner they failed 8 tests
+    (WS14 task 2). Pinning ``sys.platform`` keeps them meaningful everywhere;
+    it is safe because every OS boundary they reach (snapshot, liveness probe,
+    endpoint probe, tree kill) is mocked by the test itself.
+    """
+
+    def setUp(self) -> None:
+        patcher = mock.patch.object(qe.sys, "platform", "win32")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class TestOrphanDetection(_WindowsDetection):
     """Parent liveness is the ONLY thing that makes a model host killable."""
 
     SNAPSHOT = [
@@ -195,7 +213,17 @@ class TestOrphanDetection(unittest.TestCase):
         self.assertIn("PID 1", text)
 
 
-class TestOrphanConfirmationCannotMisfire(unittest.TestCase):
+class TestPosixDetectionIsDeclared(unittest.TestCase):
+    """On POSIX detection is a declared no-op, never a guess from the snapshot."""
+
+    def test_posix_returns_empty_without_reading_the_table(self) -> None:
+        with mock.patch.object(qe.sys, "platform", "linux"), \
+                mock.patch.object(qe, "_snapshot_processes") as snap:
+            self.assertEqual(qe.find_orphan_model_hosts(), [])
+        snap.assert_not_called()
+
+
+class TestOrphanConfirmationCannotMisfire(_WindowsDetection):
     """The three directions in which orphan detection must never be wrong.
 
     Nobody has ever run this path against a real orphan, so its defensibility
@@ -397,7 +425,7 @@ class TestPortConflictReusesForeignDaemon(unittest.TestCase):
         restart.assert_called_once()
 
 
-class TestSweepSafety(unittest.TestCase):
+class TestSweepSafety(_WindowsDetection):
     def test_sweep_terminates_only_the_orphan(self) -> None:
         with mock.patch.object(qe, "_endpoint_up", return_value=False), \
                 mock.patch.object(qe, "_snapshot_processes",
@@ -442,7 +470,7 @@ class TestMachineWideKillIsOptIn(unittest.TestCase):
                     self.assertFalse(qe._env_flag("SAROPA_QWEN_ALLOW_GLOBAL_KILL"))
 
 
-class TestPreflight(unittest.TestCase):
+class TestPreflight(_WindowsDetection):
     def test_refuses_to_start_and_reports_memory(self) -> None:
         with mock.patch.dict(qe.os.environ, {}, clear=False), \
                 mock.patch.object(qe, "_snapshot_processes",

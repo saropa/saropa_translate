@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import threading
@@ -153,14 +154,89 @@ def _mt_env_enabled() -> bool:
     }
 
 
-def load_mt_cache() -> dict[str, str]:
-    if not _CACHE_PATH.is_file():
-        return {}
+class CacheLoadError(RuntimeError):
+    """A cache or provenance file exists but could not be read as a JSON object.
+
+    Raised instead of returning an empty dict (WS14 task 1, hazard H2): an empty
+    load followed by the run's next save used to replace the file on disk,
+    destroying cached translations or the provenance that protects manual values.
+    Unreadable state stops the run (hub invariant 3); the file is left untouched.
+    """
+
+
+# Paths whose last load failed. The matching save refuses to write while a path
+# is listed, so even a caller that catches CacheLoadError and carries on cannot
+# overwrite the unread file with its empty in-memory state.
+_unreadable_paths: set[Path] = set()
+
+
+def _read_json_object(path: Path) -> dict | None:
+    """Return the JSON object stored at *path*, or None when the file is absent.
+
+    Absent is the only case that means "start empty" (a first run). A file that
+    exists but fails to read, decode or parse, or that holds JSON that is not an
+    object, raises CacheLoadError and marks the path unreadable for the save
+    guard. UnicodeDecodeError is caught here too: it is a ValueError, not an
+    OSError, and a truncated multi-byte sequence is the same damage as bad JSON.
+    """
+    if not path.exists():
+        # Nothing on disk yet: the empty state cannot overwrite anything.
+        _unreadable_paths.discard(path)
+        return None
     try:
-        raw = json.loads(_CACHE_PATH.read_text(encoding="utf-8"))
-        return raw if isinstance(raw, dict) else {}
-    except (json.JSONDecodeError, OSError):
-        return {}
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        _unreadable_paths.add(path)
+        raise CacheLoadError(
+            f"{path.name} exists but could not be read ({type(exc).__name__}); "
+            "refusing to start empty and overwrite it. Restore it from "
+            f"{path.name}.bak or move it aside, then re-run."
+        ) from exc
+    if not isinstance(raw, dict):
+        # Valid JSON of the wrong shape is damage as well, never "no entries".
+        _unreadable_paths.add(path)
+        raise CacheLoadError(
+            f"{path.name} holds JSON {type(raw).__name__}, not an object; "
+            "refusing to start empty and overwrite it."
+        )
+    _unreadable_paths.discard(path)
+    return raw
+
+
+def load_mt_cache() -> dict[str, str]:
+    """Load the value cache. Empty only when the file is absent.
+
+    Raises CacheLoadError when the file exists but is unreadable (hazard H2).
+    """
+    raw = _read_json_object(_CACHE_PATH)
+    return {} if raw is None else raw
+
+
+def _backup_before_write(target: Path) -> None:
+    """Copy *target* to ``<name>.bak`` atomically; do nothing when it is absent.
+
+    The copy goes to a temp file in the same folder and is then moved over the
+    old backup with ``os.replace``, so a crash mid-copy leaves the previous
+    backup intact rather than a half-written one. A copy failure raises: saving
+    without the backup would break invariant 4. On Windows, ``os.replace`` over
+    a backup another process holds open is LOCAL-VERIFY (WS14 task 4).
+    """
+    if not target.is_file():
+        # First save: there is nothing to back up yet.
+        return
+    backup = target.with_name(target.name + ".bak")
+    fd, tmp = tempfile.mkstemp(dir=str(target.parent), suffix=".bak.tmp", prefix=target.stem)
+    try:
+        with os.fdopen(fd, "wb") as out, open(target, "rb") as src:
+            shutil.copyfileobj(src, out)
+        os.replace(tmp, str(backup))
+    except BaseException:
+        # Remove the partial temp copy; the existing backup is untouched.
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _stream_dict_to_json(target: Path, data: dict[str, str]) -> None:
@@ -175,7 +251,16 @@ def _stream_dict_to_json(target: Path, data: dict[str, str]) -> None:
     corrupts the existing cache file — the old file stays intact until
     the new one is fully flushed and closed.
     """
+    if target in _unreadable_paths:
+        # The last load of this file failed, so memory does not hold its
+        # content; writing now would replace real data with a partial dict.
+        raise CacheLoadError(
+            f"{target.name} was not loaded (last load failed); refusing to save over it."
+        )
     target.parent.mkdir(parents=True, exist_ok=True)
+    # Invariant 4 (backup before write): keep the current file as <name>.bak
+    # before replacing it, so a bad save can be undone by copying it back.
+    _backup_before_write(target)
     # Write to a temp file in the same directory so os.replace is atomic
     # (same-filesystem rename).
     fd, tmp = tempfile.mkstemp(
@@ -235,15 +320,18 @@ _CHECKPOINT_EVERY = 25
 
 
 def load_provenance() -> None:
-    """Load the provenance sidecar into the module dict. Call once per run."""
+    """Load the provenance sidecar into the module dict. Call once per run.
+
+    Empty only when the file is absent. Raises CacheLoadError when it exists but
+    is unreadable (hazard H2); provenance is what protects manual values, so a
+    silent empty load followed by a save would erase that protection.
+    """
+    # Clear first so a failed load never leaves the previous run's records in
+    # memory looking current; the save guard blocks writing this empty state.
     _provenance.clear()
-    if _PROVENANCE_PATH.is_file():
-        try:
-            raw = json.loads(_PROVENANCE_PATH.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                _provenance.update({str(k): str(v) for k, v in raw.items()})
-        except (json.JSONDecodeError, OSError):
-            pass
+    raw = _read_json_object(_PROVENANCE_PATH)
+    if raw is not None:
+        _provenance.update({str(k): str(v) for k, v in raw.items()})
 
 
 def save_provenance() -> None:

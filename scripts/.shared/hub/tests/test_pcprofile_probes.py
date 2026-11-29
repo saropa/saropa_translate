@@ -1,0 +1,263 @@
+"""Tests for the PC profile probes (WS18, C14) with fixtures and fake runners.
+
+Why these tests: the macOS probes cannot run on the owner's PC, so recorded
+command output (synthetic values) drives them through the injectable
+runner. Every store, app database and log is built in a temp folder; no
+test reads the real machine, starts a process or opens a socket.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment (WS01).
+_TESTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(_TESTS.parents[1] / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+sys.path.insert(0, str(_TESTS))
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+import json  # noqa: E402
+import plistlib  # noqa: E402
+import sqlite3  # noqa: E402
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
+
+from hub.pc_profile import collect, loader, model_store, probes_common, probes_windows, schema  # noqa: E402
+from hub.pc_profile.probes_common import Context  # noqa: E402
+
+FIX = _hub_env.fixture_dir("pcprofile")
+NOW = "2026-01-01T10:00:00+00:00"
+
+
+def fixture(name: str) -> str:
+    """Text of one synthetic fixture file."""
+    return (FIX / name).read_text(encoding="utf-8")
+
+
+def fake_runner(table: dict):
+    """Runner answering from *table* keyed by the first two argv items; others fail."""
+    calls = []
+
+    def run(argv, timeout):
+        """Record the call and replay its recorded output."""
+        calls.append(list(argv))
+        # Unknown commands behave like a missing tool.
+        return table.get(tuple(argv[:3]), table.get(tuple(argv[:2]), (-1, "not found")))
+    run.calls = calls
+    return run
+
+
+def write_manifest(store: Path, repo: str, tag: str, weight_digest: str, with_blob: bool):
+    """Create one manifest (config, weights, license) and optionally its weight blob."""
+    folder = store / "manifests" / "registry.ollama.ai" / "library" / repo
+    folder.mkdir(parents=True, exist_ok=True)
+    manifest = {"config": {"digest": "sha256:c0", "size": 10},
+                "layers": [{"mediaType": "application/vnd.ollama.image.model",
+                            "digest": weight_digest, "size": 1000},
+                           {"mediaType": "application/vnd.ollama.image.license",
+                            "digest": "sha256:11", "size": 5}]}
+    (folder / tag).write_text(json.dumps(manifest), encoding="utf-8")
+    (store / "blobs").mkdir(exist_ok=True)
+    # The missing-blob case leaves the weight file out on purpose.
+    if with_blob:
+        (store / "blobs" / weight_digest.replace(":", "-")).write_bytes(b"x" * 16)
+
+
+def write_app_db(path: Path, expose: int, context: int, models: str):
+    """Synthetic Ollama app database with the columns the probe reads plus a private one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE settings (id INTEGER PRIMARY KEY, device_id TEXT, expose BOOLEAN, "
+                "models TEXT, context_length INTEGER, airplane_mode BOOLEAN)")
+    con.execute("INSERT INTO settings VALUES (1, 'device-secret', ?, ?, ?, 0)",
+                (expose, models, context))
+    con.commit()
+    con.close()
+
+
+class MacTests(unittest.TestCase):
+    """macOS probes driven entirely by fixtures."""
+
+    def _ctx(self, tmp: Path, arm: bool, env: dict | None = None) -> Context:
+        """macOS context with a fixture root, home and recorded commands."""
+        home, root = tmp / "home", tmp / "root"
+        home.mkdir()
+        table = {("sysctl", "machdep.cpu.brand_string"):
+                 (0, fixture("macos_sysctl_arm64.txt" if arm else "macos_sysctl_intel.txt")),
+                 ("vm_stat",): (0, fixture("macos_vm_stat.txt")),
+                 ("system_profiler", "SPDisplaysDataType"):
+                 (0, fixture("macos_displays_arm64.json" if arm else "macos_displays_intel.json")),
+                 ("launchctl", "getenv", "OLLAMA_MODELS"): (0, "/Volumes/Models/ollama\n"),
+                 ("launchctl", "getenv", "OLLAMA_API_KEY"): (0, "fake-key\n")}
+        return Context(platform_name="macos", env=env or {}, home=home, root=root,
+                       runner=fake_runner(table), now=lambda: NOW, which=lambda n: None,
+                       python={"executable": "/usr/bin/python3", "version": "3.12.1"})
+
+    def test_apple_silicon_unified_memory(self):
+        """Apple Silicon: GPU memory is the unified RAM total; available from vm_stat."""
+        with tempfile.TemporaryDirectory() as t:
+            p = collect.build_profile(self._ctx(Path(t), arm=True))
+        self.assertEqual(p["system"]["cpu"], "Apple M2 Pro")
+        self.assertTrue(p["system"]["apple_silicon"])
+        self.assertTrue(p["ram"]["unified_memory"])
+        self.assertEqual(p["ram"]["visible_total_bytes"], 32 * 1024 ** 3)
+        self.assertEqual(p["ram"]["available_bytes"], 350000 * 16384)
+        gpu = p["gpu"]["devices"][0]
+        self.assertEqual(gpu["vram_total_mib"], 32 * 1024)
+        self.assertTrue(gpu["unified_memory"])
+        self.assertEqual(schema.validate(p), [])
+
+    def test_intel_mac_discrete_vram(self):
+        """Intel Mac: VRAM parsed from MB and GB strings; no arm64 flag."""
+        with tempfile.TemporaryDirectory() as t:
+            p = collect.build_profile(self._ctx(Path(t), arm=False))
+        self.assertFalse(p["system"]["apple_silicon"])
+        self.assertEqual([d["vram_total_mib"] for d in p["gpu"]["devices"]], [1536, 8192])
+
+    def test_launchctl_and_app_bundle(self):
+        """launchctl values land in the user scope; the version comes from Info.plist."""
+        with tempfile.TemporaryDirectory() as t:
+            ctx = self._ctx(Path(t), arm=True)
+            plist = ctx.root / "Applications" / "Ollama.app" / "Contents" / "Info.plist"
+            plist.parent.mkdir(parents=True)
+            plist.write_bytes(plistlib.dumps({"CFBundleShortVersionString": "0.13.0"}))
+            p = collect.build_profile(ctx)
+        self.assertEqual(p["environment"]["user"], {"OLLAMA_MODELS": "/Volumes/Models/ollama"})
+        self.assertTrue(p["ollama"]["installed"])
+        self.assertEqual(p["ollama"]["version"], "0.13.0")
+        # The launchctl store counts as a candidate store (inactive, missing).
+        paths = [s["path"] for s in p["model_store"]["stores"]]
+        self.assertIn(str(Path("/Volumes/Models/ollama")), paths)
+
+    def test_mac_store_and_app_settings(self):
+        """~/.ollama/models manifests and the app database under Application Support."""
+        with tempfile.TemporaryDirectory() as t:
+            ctx = self._ctx(Path(t), arm=True)
+            write_manifest(ctx.home / ".ollama" / "models", "qwen3", "8b", "sha256:aa", True)
+            write_app_db(ctx.home / "Library" / "Application Support" / "Ollama" / "db.sqlite",
+                         1, 8192, "")
+            p = collect.build_profile(ctx)
+        store = p["model_store"]["stores"][0]
+        self.assertTrue(store["active"])
+        self.assertEqual(store["models"][0]["name"], "qwen3:8b")
+        self.assertTrue(store["models"][0]["weight_blobs_present"])
+        self.assertEqual(p["ollama_settings"]["app"]["expose"], True)
+        self.assertNotIn("device_id", json.dumps(p))
+
+    def test_failing_command_fails_its_section_only(self):
+        """system_profiler failing gives gpu.error; the other sections stay filled."""
+        with tempfile.TemporaryDirectory() as t:
+            ctx = self._ctx(Path(t), arm=True)
+            ctx.runner = fake_runner({("sysctl", "machdep.cpu.brand_string"):
+                                      (0, fixture("macos_sysctl_arm64.txt"))})
+            p = collect.build_profile(ctx)
+        self.assertIn("error", p["gpu"])
+        self.assertNotIn("error", p["system"])
+        self.assertEqual(schema.validate(p), [])
+
+
+class WindowsLogicTests(unittest.TestCase):
+    """Windows parsing and registry logic with a fake registry (no winreg)."""
+
+    class FakeReg:
+        """Registry stand-in: {(hive, path): values} and subkey lists."""
+
+        def __init__(self, values: dict, subkeys: dict):
+            """Store the canned keys."""
+            self._v, self._s = values, subkeys
+
+        def values(self, hive, path):
+            """Canned values or empty."""
+            return dict(self._v.get((hive, path), {}))
+
+        def subkeys(self, hive, path):
+            """Canned subkeys or empty."""
+            return list(self._s.get((hive, path), []))
+
+    def test_nvidia_smi_parse(self):
+        """One device per CSV line; junk lines are skipped."""
+        rows = probes_windows.parse_nvidia_smi("Fake GPU 12GB, 555.10, 12288, 9000\nwarning\n")
+        self.assertEqual(rows, [{"name": "Fake GPU 12GB", "driver_version": "555.10",
+                                 "vram_total_mib": 12288, "vram_free_mib": 9000}])
+
+    def test_install_and_env_scopes(self):
+        """Uninstall entry gives the version; env scopes are filtered separately."""
+        u = probes_windows.UNINSTALL_KEY
+        reg = self.FakeReg(
+            {("HKCU", u + "\\Ollama_is1"): {"DisplayName": "Ollama version 0.13.0",
+                                           "DisplayVersion": "0.13.0", "InstallLocation": ""},
+             ("HKCU", "Environment"): {"OLLAMA_MODELS": "X:\\Store", "PATH": "x",
+                                       "OLLAMA_API_KEY": "fake"},
+             ("HKLM", probes_windows.MACHINE_ENV_KEY): {"OLLAMA_MODELS": "Y:\\Other"}},
+            {("HKCU", u): ["Other", "Ollama_is1"]})
+        info = probes_windows.find_ollama_install(reg, {})
+        self.assertEqual((info["installed"], info["version"]), (True, "0.13.0"))
+        with tempfile.TemporaryDirectory() as t:
+            ctx = Context(platform_name="windows", env={"LOCALAPPDATA": t, "SAROPA_X": "1",
+                                                        "USERNAME": "someone"},
+                          home=Path(t), runner=fake_runner({}), now=lambda: NOW,
+                          which=lambda n: None)
+            parts = probes_windows.collect(ctx, reg)
+        env = parts["environment"]
+        self.assertEqual(env["user"], {"OLLAMA_MODELS": "X:\\Store"})
+        self.assertEqual(env["machine"], {"OLLAMA_MODELS": "Y:\\Other"})
+        self.assertEqual(env["process"], {"SAROPA_X": "1"})
+        self.assertEqual(parts["gpu"]["devices"], [])
+        self.assertIn("nvidia-smi unavailable", parts["gpu"]["note"])
+
+
+class CommonTests(unittest.TestCase):
+    """Env filter, server log, store reader and profile file location."""
+
+    def test_env_filter_drops_credentials(self):
+        """Only hub prefixes, never credential-looking names (R26)."""
+        kept = probes_common.filter_env({"OLLAMA_HOST": "a", "OLLAMA_API_KEY": "k",
+                                         "SAROPA_TOKEN_X": "t", "HOME": "h",
+                                         "SAROPA_AUTH": "z", "SAROPA_TRANSLATE_CACHE_DIR": "c"})
+        self.assertEqual(kept, {"OLLAMA_HOST": "a", "SAROPA_TRANSLATE_CACHE_DIR": "c"})
+
+    def test_server_log_values(self):
+        """The server config line gives host, context and store; backslashes unescaped."""
+        with tempfile.TemporaryDirectory() as t:
+            log = Path(t) / "server.log"
+            log.write_text(fixture("server_log_exposed.txt"), encoding="utf-8")
+            server = probes_common.read_server_log(log)["server"]
+        self.assertEqual(server["OLLAMA_HOST"], "http://0.0.0.0:11434")
+        self.assertEqual(server["OLLAMA_CONTEXT_LENGTH"], "262144")
+        self.assertEqual(server["OLLAMA_MODELS"], "X:\\ModelStore")
+
+    def test_store_missing_blob(self):
+        """One complete model and one with its weight blob missing."""
+        with tempfile.TemporaryDirectory() as t:
+            store = Path(t)
+            write_manifest(store, "good", "1b", "sha256:aa", True)
+            write_manifest(store, "bad", "1b", "sha256:bb", False)
+            info = model_store.read_store(store, True)
+        present = {m["name"]: m["weight_blobs_present"] for m in info["models"]}
+        self.assertEqual(present, {"bad:1b": False, "good:1b": True})
+
+    def test_profile_paths_outside_repo_and_atomic_save(self):
+        """Per-platform locations; save then load round trip."""
+        home = Path("/h")
+        self.assertEqual(loader.default_profile_path("windows", {"LOCALAPPDATA": "L:\\A"}, home),
+                         Path("L:\\A") / "saropa-translate" / "profile.json")
+        self.assertEqual(loader.default_profile_path("macos", {}, home),
+                         home / "Library" / "Application Support" / "saropa-translate"
+                         / "profile.json")
+        with tempfile.TemporaryDirectory() as t:
+            path = Path(t) / "sub" / "profile.json"
+            loader.save_profile({"profile_version": 1}, path)
+            self.assertEqual(loader.load_profile(path), {"profile_version": 1})
+            self.assertFalse(path.with_suffix(".json.tmp").exists())
+
+    def test_schema_flags_missing_source(self):
+        """A section without source and a wrong version are both reported."""
+        problems = schema.validate({"profile_version": 2, "created": NOW,
+                                    "system": {"measured": NOW}})
+        self.assertTrue(any("profile_version" in x for x in problems))
+        self.assertIn("system: source missing", problems)
+
+
+if __name__ == "__main__":
+    unittest.main()
