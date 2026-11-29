@@ -4,6 +4,3 @@ out/
 # The VS Code copy @vscode/test-electron downloads for the integration test.
 .vscode-test/
 *.vsix
-# Not tracked: its integrity hashes trip the secret guard (WS20). The four dev packages are pinned
-# to exact versions in package.json; tracking the lock file is proposed in the WS13 PR.
-package-lock.json
