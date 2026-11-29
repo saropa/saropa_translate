@@ -1,0 +1,144 @@
+{
+  "schema": "audit.v1",
+  "generated_at": "2026-12-01T10:00:00Z",
+  "hub_version": "0.0.0-dev",
+  "validator_version": "1",
+  "projects": [
+    {
+      "name": "app_one",
+      "locales": [
+        {
+          "locale": "de",
+          "total": 2427,
+          "present": 2426,
+          "missing": 1,
+          "identical_allowed": 3,
+          "findings_by_check": {}
+        },
+        {
+          "locale": "fr",
+          "total": 2427,
+          "present": 2427,
+          "missing": 0,
+          "identical_allowed": 0,
+          "findings_by_check": {
+            "length.ratio": 2,
+            "parity.count": 1
+          }
+        },
+        {
+          "locale": "ja",
+          "total": 2427,
+          "present": 2427,
+          "missing": 0,
+          "identical_allowed": 0,
+          "findings_by_check": {}
+        }
+      ],
+      "findings": [
+        {
+          "resource": "lib/l10n/app_fr.arb",
+          "key": "greeting",
+          "locale": "fr",
+          "check_id": "parity.count",
+          "severity": "hard",
+          "english": "Hello {name}",
+          "value": "Bonjour",
+          "detail": "'{name}' (brace): English 1, value 0"
+        },
+        {
+          "resource": "lib/l10n/app_fr.arb",
+          "key": "greeting",
+          "locale": "fr",
+          "check_id": "length.ratio",
+          "severity": "soft",
+          "english": "Hello {name}",
+          "value": "Bonjour",
+          "detail": "length ratio 0.58 below 0.6"
+        },
+        {
+          "resource": "lib/l10n/app_fr.arb",
+          "key": "save",
+          "locale": "fr",
+          "check_id": "length.ratio",
+          "severity": "soft",
+          "english": "Save",
+          "value": "Enregistrer les modifications",
+          "detail": "length ratio 5.80 above 3.0"
+        }
+      ],
+      "config_findings": []
+    },
+    {
+      "name": "web_two",
+      "locales": [
+        {
+          "locale": "de",
+          "total": 3,
+          "present": 2,
+          "missing": 1,
+          "identical_allowed": 1,
+          "findings_by_check": {
+            "residue.qmark": 1
+          }
+        }
+      ],
+      "findings": [
+        {
+          "resource": "web/i18n/de.json",
+          "key": "nav.home",
+          "locale": "de",
+          "check_id": "residue.qmark",
+          "severity": "hard",
+          "english": "Home | Start",
+          "value": "Start ⁇ </script><b>x</b>\nzwei",
+          "detail": "'⁇': English 0, value 1"
+        }
+      ],
+      "config_findings": [
+        {
+          "rule_id": "audit.locale_file_missing",
+          "severity": "high",
+          "evidence": "web/i18n/fr.json",
+          "detail": "resource web: configured locale fr has no file"
+        }
+      ],
+      "key_scan": {
+        "missing_from_catalog": [
+          {
+            "key": "nav.about",
+            "file": "web/index.html",
+            "line": 12
+          }
+        ],
+        "unused_in_source": [
+          {
+            "key": "nav.old",
+            "resource": "web/i18n/en.json"
+          },
+          {
+            "key": "nav.legacy",
+            "resource": "web/i18n/en.json"
+          }
+        ],
+        "possibly_used": [
+          {
+            "key": "status.ok",
+            "pattern": "status.*",
+            "file": "web/app.js",
+            "line": 3
+          }
+        ],
+        "undetermined_calls": [
+          {
+            "file": "web/app.js",
+            "line": 40,
+            "expression": "t(prefix + name)"
+          }
+        ],
+        "scanned_files": 7,
+        "scanner_version": "fixture-1"
+      }
+    }
+  ]
+}

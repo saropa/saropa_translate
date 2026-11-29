@@ -1,0 +1,164 @@
+"""Markdown and CSV renderers (WS08 task 2, hub plan 10.2).
+
+Markdown: one ``report.md`` with the Overview, one section per project
+(locale table, findings by check, configuration findings, quality levels
+when given) and the findings list. Headings and column names come from the
+``report`` catalog (WS21), so the file follows the UI language.
+
+CSV (machine formats, English column ids, never translated):
+``report_locales.csv`` has one row per project and locale,
+``report_findings.csv`` one row per finding (plan 10.2).
+
+Every number comes from ``c5_views`` and ``numbers``, the same values the
+HTML pages show.
+"""
+from __future__ import annotations
+
+import csv
+import io
+from collections.abc import Mapping
+
+from hub.audit import c5
+from hub.l10n import t
+
+from . import c5_views, levels
+
+# Columns of the locale CSV, in order (stable ids for scripts).
+LOCALE_COLUMNS = ("project", "locale", "total", "present", "missing", "identical_allowed", "hard", "soft",
+                  "flagged", "clean", "clean_pct", "is_clean")
+FINDING_COLUMNS = ("project", *c5.FINDING_FIELDS)
+# Columns of the Markdown locale tables (catalog keys report.col.<id>).
+_TABLE_COLUMNS = ("total", "present", "missing", "clean", "clean_pct", "hard", "soft", "identical_allowed")
+
+
+def pct_text(share: str | None) -> str:
+    """A floored share as display text, or the "no keys" text when there is no share."""
+    # No total means no share; never print 0% or 100% for an empty set.
+    if share is None:
+        return t("report.fmt.no_keys")
+    return t("report.fmt.pct", value=share)
+
+
+def md_cell(value: object) -> str:
+    """Text safe inside one Markdown table cell (pipes escaped, line breaks shown as \\n)."""
+    text = str(value)
+    return text.replace("\\", "\\\\").replace("|", "\\|").replace("\r", "\\r").replace("\n", "\\n")
+
+
+def _table(head: list[str], rows: list[list[object]]) -> list[str]:
+    """Markdown table lines."""
+    lines = ["| " + " | ".join(md_cell(h) for h in head) + " |", "|" + "---|" * len(head)]
+    lines += ["| " + " | ".join(md_cell(c) for c in row) + " |" for row in rows]
+    return lines
+
+
+def _numbers(row: Mapping) -> list[object]:
+    """The numeric cells of one locale or totals row, in ``_TABLE_COLUMNS`` order."""
+    return [pct_text(row["clean_pct"]) if col == "clean_pct" else row[col] for col in _TABLE_COLUMNS]
+
+
+def _head(first: list[str]) -> list[str]:
+    """Column titles: *first* catalog ids, then the numeric columns."""
+    return [t(f"report.col.{c}") for c in (*first, *_TABLE_COLUMNS)]
+
+
+def _overview(view: Mapping) -> list[str]:
+    """The Overview section."""
+    rows = [[p["name"], p["locales"], *_numbers(p), p["config_findings"]] for p in view["projects"]]
+    rows.append([t("report.md.all_projects"), len(view["locales"]), *_numbers(view["totals"]), ""])
+    head = _head(["project", "locales"]) + [t("report.col.config_findings")]
+    return [f"## {t('report.page.overview')}", "", *_table(head, rows), ""]
+
+
+def _levels_section(doc: Mapping, project: str) -> list[str]:
+    """Quality level counts of one project (C12), or nothing when the project has none."""
+    rows = [r for r in levels.counts(doc) if r["project"] == project]
+    # A project without level records gets no empty table.
+    if not rows:
+        return []
+    head = [t("report.col.locale"), *[t(f"report.level.{lv}") for lv in levels.LEVELS]]
+    body = [[r["locale"], *[r["counts"][lv] for lv in levels.LEVELS]] for r in rows]
+    return [f"### {t('report.section.levels')}", "", *_table(head, body), ""]
+
+
+def _project(view: Mapping, levels_doc: Mapping | None) -> list[str]:
+    """One project's section."""
+    out = [f"## {t('report.page.project', name=view['name'])}", ""]
+    rows = [[r["locale"], *_numbers(r)] for r in view["locales"]]
+    out += [*_table(_head(["locale"]), rows), ""]
+    out += [f"### {t('report.section.by_check')}", ""]
+    # A project with no findings says so in words, not with an empty table.
+    if view["by_check"]:
+        body = [[c["check_id"], t(f"report.severity.{c['severity']}"), c["count"]] for c in view["by_check"]]
+        out += [*_table([t("report.col.check_id"), t("report.col.severity"), t("report.col.count")], body)]
+    else:
+        out.append(t("report.none.findings"))
+    out += ["", f"### {t('report.section.config')}", ""]
+    if view["config_findings"]:
+        body = [[c["rule_id"], c["severity"], c["evidence"], c["detail"]] for c in view["config_findings"]]
+        head = [t(f"report.col.{c}") for c in ("rule_id", "severity", "evidence", "detail")]
+        out += _table(head, body)
+    else:
+        out.append(t("report.none.config"))
+    out.append("")
+    # Level counts only when a levels document was given (WS09 stores them).
+    if levels_doc is not None:
+        out += _levels_section(levels_doc, view["name"])
+    return out
+
+
+def _findings(rows: list[dict]) -> list[str]:
+    """The findings list (plan 8.4)."""
+    out = [f"## {t('report.page.findings')}", ""]
+    if not rows:
+        return [*out, t("report.none.findings"), ""]
+    head = [t(f"report.col.{c}") for c in FINDING_COLUMNS]
+    body = [[r["project"], *[t(f"report.severity.{r[c]}") if c == "severity" else r[c]
+                             for c in c5.FINDING_FIELDS]] for r in rows]
+    return [*out, *_table(head, body), "", t("report.md.finding_count", count=len(rows)), ""]
+
+
+def markdown(doc: Mapping | None, *, levels_doc: Mapping | None = None, error: str | None = None) -> str:
+    """The whole Markdown report for a checked C5 document, or its error state when *doc* is None."""
+    out = [f"# {t('report.title')}", ""]
+    # Unreadable or invalid audit: one error paragraph, never an empty table that looks clean.
+    if doc is None:
+        return "\n".join([*out, t("report.state.error", detail=error or ""), ""])
+    out += [t("report.md.generated", at=doc["generated_at"], hub=doc["hub_version"],
+              validator=doc["validator_version"]), "", t("report.md.rule"), ""]
+    # No projects: the empty state.
+    if not doc["projects"]:
+        return "\n".join([*out, t("report.state.empty"), ""])
+    out += _overview(c5_views.overview(doc))
+    for name in sorted(p["name"] for p in doc["projects"]):
+        out += _project(c5_views.project_view(doc, name), levels_doc)
+    out += _findings(c5_views.all_findings(doc))
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def _csv(columns: tuple, rows: list[Mapping]) -> str:
+    """CSV text with *columns*; booleans written as ``true``/``false``, None as empty."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(columns)
+    for row in rows:
+        cells = []
+        for col in columns:
+            value = row[col]
+            # Lowercase booleans and empty for "no value" are what spreadsheet imports expect.
+            if isinstance(value, bool):
+                cells.append("true" if value else "false")
+            else:
+                cells.append("" if value is None else value)
+        writer.writerow(cells)
+    return buffer.getvalue()
+
+
+def locales_csv(doc: Mapping) -> str:
+    """One row per project and locale."""
+    return _csv(LOCALE_COLUMNS, c5_views.locale_rows(doc))
+
+
+def findings_csv(doc: Mapping) -> str:
+    """One row per finding."""
+    return _csv(FINDING_COLUMNS, c5_views.all_findings(doc))
