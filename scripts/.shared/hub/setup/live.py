@@ -7,10 +7,12 @@ LOCAL-VERIFY: only the owner's Windows PC can confirm it.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable, Mapping
 
 from .tools import WINGET, command_text
 
@@ -91,5 +93,63 @@ def winget_upgrade_available(package_id: str) -> str | None:
     return parse_upgrade_listing(out.stdout or "", package_id)
 
 
-__all__ = ["SubprocessRunner", "command_text", "parse_upgrade_listing", "which",
-           "winget_upgrade_available"]
+def _client(surface: str, environ: Mapping[str, str] | None, transport):
+    """A WS10 ``OllamaClient`` whose go-ahead is the person on *surface* (ruling R30).
+
+    The owner record lists the agent variables found right now, so a call
+    from an agent session is refused by the gate (``NoGoAhead``), never sent.
+    """
+    from daemon import schema  # noqa: PLC0415 - the D1 owner record, loaded on use
+    from hub.engines.gate import GoAhead, agent_variables  # noqa: PLC0415
+    from hub.engines.ollama import OllamaClient, urllib_transport  # noqa: PLC0415
+
+    env = os.environ if environ is None else environ
+    record = schema.owner_record(surface, _dt.datetime.now(_dt.timezone.utc),
+                                 agent_env=agent_variables(env), session_verified=surface != "cli")
+    return OllamaClient(GoAhead.owner_action(record, environ),
+                        transport=transport or urllib_transport)
+
+
+class OllamaPull:
+    """``PullClient`` over the WS10 Ollama client, built only when a confirmed fix calls ``pull``.
+
+    The client (and its go-ahead) is created at the moment of the pull,
+    after ``apply`` has checked the confirmation and logged the go-ahead
+    record, so a check or a preview never contacts Ollama.
+    """
+
+    def __init__(self, surface: str = "cli", *, environ: Mapping[str, str] | None = None,
+                 transport=None):
+        """*surface*: ``cli``, ``dashboard`` or ``extension``; *transport* for tests."""
+        self.surface = surface
+        self.environ = environ
+        self.transport = transport
+
+    def pull(self, tag: str) -> None:
+        """Download *tag*; raises NoGoAhead, OllamaError or OllamaUnavailable on failure."""
+        _client(self.surface, self.environ, self.transport).pull(tag)
+
+
+def ollama_probe(surface: str = "cli", *, environ: Mapping[str, str] | None = None,
+                 transport=None) -> Callable[[], bool | None]:
+    """A live "is the server up" probe for ``SetupContext.ollama_up``.
+
+    Returns True or False from WS10 ``is_up`` (GET /api/version on
+    127.0.0.1), or None when the go-ahead does not hold (an agent session),
+    which the check shows as "could not be checked".
+    """
+    def probe() -> bool | None:
+        """One GET /api/version, behind the go-ahead."""
+        from hub.engines.gate import NoGoAhead  # noqa: PLC0415
+
+        try:
+            return _client(surface, environ, transport).is_up()
+        except NoGoAhead:
+            # No person's go-ahead: say unknown instead of guessing.
+            return None
+
+    return probe
+
+
+__all__ = ["OllamaPull", "SubprocessRunner", "command_text", "ollama_probe",
+           "parse_upgrade_listing", "which", "winget_upgrade_available"]

@@ -315,5 +315,64 @@ class C15BridgeTests(unittest.TestCase):
         self.assertIs(ctx.upgrade_available, live.winget_upgrade_available)
 
 
+class Ws10BindingTests(unittest.TestCase):
+    """Model pulls and the server probe through the WS10 Ollama client, behind its go-ahead."""
+
+    CLEAN = {"PATH": "x"}
+
+    def transport(self, answers):
+        """A fake transport answering from *answers* (path -> (status, body)); records every call."""
+        calls: list[tuple] = []
+
+        def send(method, url, body, timeout):
+            """Record and answer; a missing path means the server is down."""
+            calls.append((method, url, json.loads(body) if body else None, timeout))
+            path = url.split("11434", 1)[1]
+            if path not in answers:
+                from hub.engines.ollama import OllamaUnavailable
+                raise OllamaUnavailable("down")
+            status, data = answers[path]
+            return status, json.dumps(data).encode()
+
+        return send, calls
+
+    def test_pull_sends_api_pull(self):
+        """A clean environment: POST /api/pull to 127.0.0.1 with the tag, no streaming."""
+        send, calls = self.transport({"/api/pull": (200, {"status": "success"})})
+        live.OllamaPull("cli", environ=self.CLEAN, transport=send).pull("fake-new:9b")
+        method, url, body, _timeout = calls[0]
+        self.assertEqual((method, url), ("POST", "http://127.0.0.1:11434/api/pull"))
+        self.assertEqual(body, {"model": "fake-new:9b", "stream": False})
+
+    def test_pull_refused_in_agent_session(self):
+        """Agent variables present: the gate refuses and nothing is sent."""
+        from hub.engines.gate import NoGoAhead
+        send, calls = self.transport({"/api/pull": (200, {"status": "success"})})
+        with self.assertRaises(NoGoAhead):
+            live.OllamaPull("cli", environ={"CLAUDECODE": "1"}, transport=send).pull("x:1b")
+        self.assertEqual(calls, [])
+
+    def test_failed_pull_raises(self):
+        """A pull Ollama does not finish is an error (apply turns it into a failed result)."""
+        from hub.engines.ollama import OllamaError
+        send, _calls = self.transport({"/api/pull": (200, {"status": "pulling manifest"})})
+        with self.assertRaises(OllamaError):
+            live.OllamaPull("cli", environ=self.CLEAN, transport=send).pull("x:1b")
+
+    def test_probe(self):
+        """Up, down, and no go-ahead (unknown)."""
+        up, _ = self.transport({"/api/version": (200, {"version": "0.13.0"})})
+        down, _ = self.transport({})
+        self.assertIs(live.ollama_probe(environ=self.CLEAN, transport=up)(), True)
+        self.assertIs(live.ollama_probe(environ=self.CLEAN, transport=down)(), False)
+        self.assertIsNone(live.ollama_probe(environ={"CLAUDECODE": "1"}, transport=up)())
+
+    def test_probe_unknown_makes_item_unknown(self):
+        """A probe answering None leaves ollama.running unknown."""
+        ctx = SetupContext(localizer=Localizer(locale="en", read_os=False), ollama_up=lambda: None)
+        item = find_item(check_all(load("profile_ok"), {}, ctx), "ollama.running")
+        self.assertEqual(item.state, UNKNOWN)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -175,8 +175,9 @@ class SetupContext:
         command_runner: runs installer and start commands; None turns those
             fixes into instructions with the same command.
         which: finds a program on PATH (``winget``); None means none is found.
-        ollama_up: live "is the Ollama server answering" probe; None leaves
-            the server check unknown.
+        ollama_up: live "is the Ollama server answering" probe; it returns
+            None when it could not ask. None (or a None answer) leaves the
+            server check unknown.
         upgrade_available: package id to the newer version the package manager
             offers, or None; set only when the user asked to check for updates.
     """
@@ -192,7 +193,7 @@ class SetupContext:
     clock: Callable[[], str] = _utc_now
     command_runner: CommandRunner | None = None
     which: Callable[[str], str | None] | None = None
-    ollama_up: Callable[[], bool] | None = None
+    ollama_up: Callable[[], bool | None] | None = None
     upgrade_available: Callable[[str], str | None] | None = None
 
     def t(self, key: str, **params: object) -> str:

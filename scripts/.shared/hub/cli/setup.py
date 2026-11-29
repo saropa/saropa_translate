@@ -24,9 +24,9 @@ presence only; no key value is ever read here) and, with ``--updates``,
 winget for newer Ollama and Python versions. Fixes act through: C15 change
 requests (settings), ``WindowsEnvWriter`` (user variables), winget
 (installs and upgrades) and a detached start of the Ollama app (server).
-No Ollama download client is bound yet (WS10), so a model download is
-shown as the ``ollama pull`` command until it is. Every live piece is
-LOCAL-VERIFY.
+Model downloads and the server probe go through the WS10 Ollama client
+(``hub.engines.ollama``), whose go-ahead is the person at this console
+(R30). Every live piece is LOCAL-VERIFY.
 """
 from __future__ import annotations
 
@@ -97,13 +97,19 @@ def _registry() -> list[dict]:
 
 
 def default_context(settings: dict, *, root: Path | None = None, from_hub: bool = False,
-                    updates: bool = False) -> SetupContext:
+                    updates: bool = False, interactive: bool | None = None) -> SetupContext:
     """The context for a real run: what this install can actually change.
 
     *from_hub*: the settings came from the hub settings library (C15), so a
     setting fix writes a C15 change request. *updates*: the user asked to
     look up newer versions (winget's online source is contacted only then).
+    *interactive*: a person is at this console (default: stdin is a
+    terminal). Only then does the check ask the Ollama server whether it is
+    up, through the WS10 client and its go-ahead; otherwise that line is
+    "could not be checked". Model downloads always use the WS10 client,
+    built at the moment of the confirmed pull.
     """
+    person = sys.stdin.isatty() if interactive is None else interactive
     logs = ((settings.get("paths") or {}).get("logs")
             or ((settings.get("paths") or {}).get("root")
                 and str(Path(settings["paths"]["root"]) / "logs")))
@@ -114,6 +120,8 @@ def default_context(settings: dict, *, root: Path | None = None, from_hub: bool 
                         settings_writer=c15.settings_writer(root) if from_hub else None,
                         command_runner=live.SubprocessRunner(), which=live.which,
                         upgrade_available=live.winget_upgrade_available if updates else None,
+                        pull_client=live.OllamaPull("cli"),
+                        ollama_up=live.ollama_probe("cli") if person else None,
                         log_path=Path(logs) / LOG_FILE if logs else None,
                         registry=_registry())
 

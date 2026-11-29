@@ -133,9 +133,11 @@ def start_command(plat: str, ollama: dict) -> list[str] | None:
 def _running_item(ctx: SetupContext, plat: str, ollama: dict) -> SetupItem:
     """The Ollama server answers on 127.0.0.1; if not, start it after the click."""
     # No live probe in this context: the server state is unknown.
-    if ctx.ollama_up is None:
+    up = ctx.ollama_up() if ctx.ollama_up is not None else None
+    # No probe, or the probe could not ask (no go-ahead): unknown, never fixable.
+    if up is None:
         return SetupItem("ollama.running", UNKNOWN, "setup.ollama.running_unknown")
-    if ctx.ollama_up():
+    if up:
         return SetupItem("ollama.running", OK, "setup.ollama.running")
     argv = start_command(plat, ollama)
     # The executable is unknown: say how to start it by hand.
