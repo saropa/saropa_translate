@@ -1,0 +1,80 @@
+{
+  "profile_version": 1,
+  "created": "2026-01-01T10:00:00+00:00",
+  "platform_name": "windows",
+  "system": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "cpu": "Fake CPU"
+  },
+  "python": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "error": "python probe failed (fixture)"
+  },
+  "gpu": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "devices": [
+      {
+        "name": "Fake GPU",
+        "vram_total_mib": 12288
+      }
+    ],
+    "sysmem_fallback": "prefer_no_sysmem_fallback"
+  },
+  "ram": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "visible_total_bytes": 34359738368
+  },
+  "ollama": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "error": "ollama probe failed (fixture)"
+  },
+  "ollama_settings": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "app": {
+      "expose": false,
+      "context_length": 4096,
+      "models": ""
+    },
+    "server": {
+      "OLLAMA_HOST": "http://127.0.0.1:11434"
+    }
+  },
+  "model_store": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "error": "model_store probe failed (fixture)"
+  },
+  "environment": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "process": {
+      "OLLAMA_MODELS": "S:\\store"
+    },
+    "user": {
+      "OLLAMA_MODELS": "S:\\store"
+    },
+    "machine": {}
+  },
+  "disk": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "volumes": [
+      {
+        "role": "model_store",
+        "free_bytes": 214748364800
+      }
+    ]
+  },
+  "tools": {
+    "measured": "2026-01-01T10:00:00+00:00",
+    "source": "fixture",
+    "error": "tools probe failed (fixture)"
+  },
+  "_comment": "failed probes: every dependent check is unknown"
+}
