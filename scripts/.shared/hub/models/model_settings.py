@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -22,6 +23,8 @@ SELECTION_FILE = "selection.json"
 LEARNED_FILE = "learned.json"
 LICENSE_DIR = "licenses"
 SCHEMA = 1
+# Locale codes accepted for per-language choices (language, then subtags such as zh-TW).
+LOCALE_PATTERN = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
 
 
 def settings_dir(explicit: str | os.PathLike | None = None) -> Path:
@@ -77,13 +80,84 @@ def load_selection(folder: Path) -> dict | None:
     return data.get("selection")
 
 
+def _choice(model_id: str, tag: str, quant: str | None, chosen_on: str, tier: str) -> dict:
+    """One stored choice; the global and the per-language choices share this shape."""
+    return {"model": model_id, "version": tag, "quant": quant,
+            "chosen_on": chosen_on, "tier_at_choice": tier}
+
+
 def save_selection(folder: Path, model_id: str, tag: str, quant: str | None,
                    chosen_on: str, tier: str) -> dict:
-    """Store the user's model and version choice; returns what was stored."""
-    selection = {"model": model_id, "version": tag, "quant": quant,
-                 "chosen_on": chosen_on, "tier_at_choice": tier}
-    _write_json(folder / SELECTION_FILE, {"schema": SCHEMA, "selection": selection})
+    """Store the user's global model and version choice; returns what was stored.
+
+    Per-language choices in the same file are kept: changing the global
+    model must not drop a language the user routed to another model.
+    """
+    data = _read_json(folder / SELECTION_FILE, {})
+    selection = _choice(model_id, tag, quant, chosen_on, tier)
+    _write_json(folder / SELECTION_FILE, {**data, "schema": SCHEMA, "selection": selection})
     return selection
+
+
+def _locale_key(locale: str) -> str:
+    """Validate a locale code and return its stored (lowercase) form.
+
+    Lowercase so ``zh-TW`` and ``zh-tw`` name one setting; the pattern keeps
+    path separators and other junk out of the settings file.
+    """
+    # A plain BCP 47 style code only: language, then optional subtags.
+    if not isinstance(locale, str) or not LOCALE_PATTERN.fullmatch(locale.strip()):
+        raise ValueError("locale must be a code such as de or zh-TW")
+    return locale.strip().lower()
+
+
+def load_locale_selections(folder: Path) -> dict:
+    """Return the per-language choices (locale -> choice); empty when none is set."""
+    return dict(_read_json(folder / SELECTION_FILE, {}).get("per_locale", {}))
+
+
+def save_locale_selection(folder: Path, locale: str, model_id: str, tag: str, quant: str | None,
+                          chosen_on: str, tier: str) -> dict:
+    """Route one language to its own model and version (WS17 task 7); returns what was stored."""
+    key = _locale_key(locale)
+    data = _read_json(folder / SELECTION_FILE, {})
+    per_locale = dict(data.get("per_locale", {}))
+    per_locale[key] = _choice(model_id, tag, quant, chosen_on, tier)
+    _write_json(folder / SELECTION_FILE, {**data, "schema": SCHEMA, "per_locale": per_locale})
+    return per_locale[key]
+
+
+def clear_locale_selection(folder: Path, locale: str) -> bool:
+    """Send a language back to the global model; True when a per-language choice was removed."""
+    key = _locale_key(locale)
+    data = _read_json(folder / SELECTION_FILE, {})
+    per_locale = dict(data.get("per_locale", {}))
+    # Nothing set for that language: it already follows the global model.
+    if key not in per_locale:
+        return False
+    del per_locale[key]
+    _write_json(folder / SELECTION_FILE, {**data, "schema": SCHEMA, "per_locale": per_locale})
+    return True
+
+
+def selection_for_locale(folder: Path, locale: str) -> dict | None:
+    """The model a language uses: its own choice, else the global one, else None.
+
+    The result carries ``applies``: ``"locale"`` for a per-language choice,
+    ``"global"`` when the language follows the global selection (the default
+    for every language).
+    """
+    key = _locale_key(locale)
+    data = _read_json(folder / SELECTION_FILE, {})
+    own = data.get("per_locale", {}).get(key)
+    # A per-language choice wins over the global one.
+    if own:
+        return {**own, "locale": key, "applies": "locale"}
+    selection = data.get("selection")
+    # No language choice: the global model applies, if the user chose one.
+    if selection:
+        return {**selection, "locale": key, "applies": "global"}
+    return None
 
 
 def load_learned(folder: Path) -> dict:
