@@ -1,0 +1,482 @@
+"""Setup checks: a C14 profile plus the hub settings in, C16 setup items out (WS22 task 1).
+
+Why: the configuration screens show one line per check, either green, a
+fix the hub can make after a click (with its preview), or instructions.
+Nothing here changes anything: ``check_all`` only reads the profile, the
+settings and the folders it names. ``fixes.apply`` re-runs these checks
+before it acts, so a fix always works on live state, never a stale screen.
+
+Settings fields read (C15 is not merged yet; WS07 owns it, so these names
+are this module's proposal, recorded in the plan's open items)::
+
+    {"paths": {"root": ..., "settings": ..., "logs": ..., "backups": ..., "cache": ...},
+     "model": {"tag": "qwen3.5:9b"},
+     "engines_needing_keys": ["deepl"],
+     "storage_recommendation": {"engines": {"folder": ...}, "cache": {"folder": ...}}}
+
+``paths.<name>`` falls back to ``paths.root / <name>``. The recommendation
+is WS18's storage report ``recommend()`` output (C10).
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from hub.l10n import get_localizer
+from hub.pc_profile.gaps import find_gaps
+
+from . import instructions as ins
+from .items import (
+    CREATE_FOLDER,
+    DOWNLOAD_MODEL,
+    FIXABLE,
+    INSTRUCTIONS,
+    OK,
+    SET_USER_ENV,
+    UNKNOWN,
+    WRITE_SETTING,
+    SetupContext,
+    SetupItem,
+)
+
+# Hub folders every install needs (plan "Checks": settings, logs, backups, cache).
+HUB_FOLDERS = ("settings", "logs", "backups", "cache")
+# Gap ids that a dedicated item below replaces; the rest become generic items.
+_HANDLED_GAPS = {
+    "ollama.not_installed", "python.old", "tools.nvidia_smi_missing", "models.missing",
+    "store.blob_missing", "store.active_missing", "env.ollama_models_machine_project",
+    "ollama.network_exposed", "gpu.sysmem_fallback",
+}
+# Hosts that accept connections from other machines (same list as WS18).
+_EXPOSED = ("0.0.0.0", "[::]", "::")
+# A registry size such as "6.6 GB" or "about 6 GB (estimate)".
+_SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(KB|MB|GB|TB)", re.IGNORECASE)
+# Ollama and the registry use decimal units.
+_UNIT = {"KB": 10 ** 3, "MB": 10 ** 6, "GB": 10 ** 9, "TB": 10 ** 12}
+
+
+def _ok(section) -> bool:
+    """True when the profile section exists and its probe did not fail."""
+    return isinstance(section, dict) and "error" not in section
+
+
+def _inside_git_repo(path: Path) -> bool:
+    """True when *path* sits inside a git working tree (another project or this one).
+
+    The hub never creates its folders, or a model store, inside a source
+    project: weights and logs must not land next to code.
+    """
+    # A relative path (or another platform's path) has no parents to walk;
+    # walking it would test the current folder instead.
+    if not path.is_absolute():
+        return False
+    for folder in (path, *path.parents):
+        # The first .git found going up marks a project folder.
+        if (folder / ".git").exists():
+            return True
+    return False
+
+
+def gb_text(n: int) -> str:
+    """Bytes as decimal gigabytes with one decimal, the unit Ollama shows."""
+    return f"{n / 10 ** 9:.1f} GB"
+
+
+def registry_size(registry: list[dict] | None, tag: str) -> tuple[int | None, bool]:
+    """Download size of *tag* from the model registry, and whether it is an estimate.
+
+    Returns ``(None, False)`` when the registry does not list the tag or its
+    size has no number.
+    """
+    for model in registry or []:
+        for version in model.get("versions") or []:
+            # Only the exact tag; another quant of the same model differs in size.
+            if version.get("tag") != tag:
+                continue
+            text = str(version.get("size") or "")
+            match = _SIZE.search(text)
+            # A size without a number ("unknown") gives no bytes.
+            if not match:
+                return None, False
+            size = int(float(match.group(1)) * _UNIT[match.group(2).upper()])
+            estimate = "estimate" in text.lower() or "about" in text.lower()
+            return size, estimate
+    return None, False
+
+
+def _size_text(ctx: SetupContext, size: int | None, estimate: bool) -> str:
+    """The size line shown before a download click."""
+    # Unknown size is said plainly; the click still shows the download.
+    if size is None:
+        return ctx.t("setup.size.unknown")
+    if estimate:
+        return ctx.t("setup.size.estimate", size=gb_text(size))
+    return gb_text(size)
+
+
+def _store_free(profile: dict) -> int | None:
+    """Free bytes on the model store drive, when the profile measured it (point in time)."""
+    for vol in (profile.get("disk") or {}).get("volumes") or []:
+        # The WS18 disk probe tags the store's volume with this role.
+        if vol.get("role") == "model_store" and isinstance(vol.get("free_bytes"), int):
+            return vol["free_bytes"]
+    return None
+
+
+def _active_store(profile: dict) -> tuple[str | None, set[str], list[dict]]:
+    """Active store path, installed model names there, and every store record."""
+    store = profile.get("model_store") or {}
+    stores = store.get("stores") or []
+    installed = {m.get("name") for s in stores if s.get("active") for m in s.get("models") or []}
+    return store.get("active_path"), installed, stores
+
+
+def _folder_paths(settings: dict) -> dict[str, str | None]:
+    """Each hub folder's path from settings: explicit, else under ``paths.root``, else None."""
+    paths = settings.get("paths") or {}
+    root = paths.get("root")
+    out: dict[str, str | None] = {}
+    for name in HUB_FOLDERS:
+        # An explicit path wins; the root default keeps one setting enough.
+        if paths.get(name):
+            out[name] = str(paths[name])
+        elif root:
+            out[name] = str(Path(root) / name)
+        else:
+            out[name] = None
+    return out
+
+
+def _folder_item(ctx: SetupContext, item_id: str, detail_ok: str, path: str) -> SetupItem:
+    """A folder that must exist: ok, fixable (create), or instructions when inside a project."""
+    p = Path(path)
+    # Present: nothing to do.
+    if p.is_dir():
+        return SetupItem(item_id, OK, detail_ok, {"path": path})
+    # A relative path would be created under whatever folder the hub runs in.
+    if not p.is_absolute():
+        return SetupItem(item_id, INSTRUCTIONS, "setup.folder.not_absolute", {"path": path},
+                         instructions=[ctx.t("setup.instr.folder_absolute", path=path)])
+    # A file in the way cannot be fixed by creating a folder.
+    if p.exists():
+        return SetupItem(item_id, INSTRUCTIONS, "setup.folder.not_a_folder", {"path": path},
+                         instructions=[ctx.t("setup.instr.folder_blocked", path=path)])
+    # Never create hub data inside a source project (rule 3.1: no writes into projects).
+    if _inside_git_repo(p):
+        return SetupItem(item_id, INSTRUCTIONS, "setup.folder.in_project", {"path": path},
+                         instructions=[ctx.t("setup.instr.folder_in_project", path=path)])
+    return SetupItem(item_id, FIXABLE, "setup.folder.missing", {"path": path},
+                     preview=[ctx.t("setup.preview.create_folder", path=path)],
+                     fix_kind=CREATE_FOLDER, fix_args={"path": path})
+
+
+def _download_item(ctx: SetupContext, profile: dict, item_id: str, detail: str,
+                   tag: str, store: str | None) -> SetupItem:
+    """A model to download: fixable through the hub's client, else instructions."""
+    size, estimate = registry_size(ctx.registry, tag)
+    size_text = _size_text(ctx, size, estimate)
+    params = {"tag": tag, "size": size_text}
+    free = _store_free(profile)
+    ollama = profile.get("ollama") or {}
+    # Not enough room on the store drive: a download would fail half way.
+    if size is not None and free is not None and free < size:
+        return SetupItem(item_id, INSTRUCTIONS, detail, params, download_bytes=size,
+                         instructions=[ins.free_space(ctx, size_text, gb_text(free)),
+                                       *ins.pull_command(ctx, tag, size_text)])
+    # No client in this install, or no Ollama to pull with: show the command instead.
+    if ctx.pull_client is None or not ollama.get("installed"):
+        return SetupItem(item_id, INSTRUCTIONS, detail, params, download_bytes=size,
+                         instructions=ins.pull_command(ctx, tag, size_text))
+    preview = [ctx.t("setup.preview.download", tag=tag, size=size_text)]
+    # The store folder is named when the profile knows it.
+    if store:
+        preview.append(ctx.t("setup.preview.download_store", store=store))
+    # R30: the click is the go-ahead for this one download, and it is recorded.
+    preview.append(ctx.t("setup.preview.download_goahead"))
+    return SetupItem(item_id, FIXABLE, detail, params, preview=preview, download_bytes=size,
+                     fix_kind=DOWNLOAD_MODEL, fix_args={"tag": tag, "download_bytes": size})
+
+
+def _model_items(ctx: SetupContext, profile: dict, settings: dict) -> list[SetupItem]:
+    """The selected model is installed; models with missing weights get downloaded again."""
+    out: list[SetupItem] = []
+    store_section = profile.get("model_store")
+    tag = (settings.get("model") or {}).get("tag")
+    active, installed, stores = _active_store(profile)
+    # No selection yet: the user picks one (scripts/models.py choose).
+    if not tag:
+        out.append(SetupItem("models.selected", INSTRUCTIONS, "setup.models.none_selected",
+                             instructions=ins.choose_model(ctx)))
+    # The store probe failed or is missing: installed models are unknown.
+    elif not _ok(store_section):
+        out.append(SetupItem("models.selected", UNKNOWN, "setup.models.unknown", {"tag": tag}))
+    elif tag in installed:
+        out.append(SetupItem("models.selected", OK, "setup.models.installed", {"tag": tag}))
+    else:
+        out.append(_download_item(ctx, profile, f"models.missing:{tag}", "setup.models.missing",
+                                  tag, active))
+    for s in stores:
+        # Only the active store matters: Ollama loads from there.
+        if not s.get("active"):
+            continue
+        for m in s.get("models") or []:
+            # A manifest without its weight file fails at load; pulling again repairs it.
+            if m.get("weight_blobs_present") is False and m.get("name"):
+                out.append(_download_item(ctx, profile, f"store.blob_missing:{m['name']}",
+                                          "setup.models.blob_missing", m["name"], active))
+    return out
+
+
+def _store_items(ctx: SetupContext, profile: dict) -> list[SetupItem]:
+    """The active model store folder exists (WS18 gap store.active_missing)."""
+    active, _installed, stores = _active_store(profile)
+    for s in stores:
+        # A configured store that does not exist makes Ollama download again.
+        if s.get("active") and not s.get("exists") and active:
+            item = _folder_item(ctx, "store.active_missing", "setup.store.present", active)
+            return [item]
+    return []
+
+
+def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
+    """OLLAMA_MODELS agrees across scopes and points outside every project.
+
+    The Machine scope needs administrator rights, so a Machine value is only
+    ever instructions. A user value the hub can set itself, after the click.
+    """
+    env = profile.get("environment") or {}
+    # Without the environment probe nothing can be said.
+    if not _ok(env):
+        return []
+    values = {scope: (env.get(scope) or {}).get("OLLAMA_MODELS")
+              for scope in ("process", "user", "machine")}
+    distinct = {v for v in values.values() if v}
+    active, _installed, _stores = _active_store(profile)
+    target = active or values["process"] or values["user"]
+    in_project = [scope for scope, v in values.items() if v and _inside_git_repo(Path(v))]
+    # One value (or none) and outside projects: nothing to report.
+    if len(distinct) <= 1 and not in_project:
+        return []
+    item_id = "env.ollama_models"
+    # The store itself sits inside a project: moving it is the user's job.
+    if in_project:
+        current = values[in_project[0]] or ""
+        return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_in_project",
+                          {"path": current},
+                          instructions=ins.move_store_out_of_project(ctx, plat, current))]
+    # A Machine value that differs: administrator rights, instructions only.
+    if values["machine"] and target and values["machine"] != target:
+        return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_differ",
+                          {"values": ", ".join(sorted(distinct))}, needs_admin=True,
+                          instructions=ins.machine_env_set(ctx, plat, "OLLAMA_MODELS", target))]
+    # The hub writes user-scope variables on Windows only (HKCU\Environment).
+    if target and ctx.env_writer is not None and plat == "windows":
+        old = values["user"] or ctx.t("setup.value.unset")
+        return [SetupItem(item_id, FIXABLE, "setup.env.models_differ",
+                          {"values": ", ".join(sorted(distinct))},
+                          preview=[ctx.t("setup.preview.user_env", name="OLLAMA_MODELS",
+                                         value=target, old=old),
+                                   ins.restart_ollama(ctx, plat)],
+                          fix_kind=SET_USER_ENV,
+                          fix_args={"name": "OLLAMA_MODELS", "value": target})]
+    # No writer here (or no target known): the same change by hand.
+    lines = (ins.user_env_set(ctx, plat, "OLLAMA_MODELS", target) if target
+             else [ctx.t("setup.instr.env_unknown_target")])
+    return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_differ",
+                      {"values": ", ".join(sorted(distinct))}, instructions=lines)]
+
+
+def _network_items(ctx: SetupContext, plat: str, gap_ids: set[str],
+                   profile: dict) -> list[SetupItem]:
+    """Ollama network exposure: always instructions; admin when a Machine variable sets it."""
+    # Only when WS18 found the exposure.
+    if "ollama.network_exposed" not in gap_ids:
+        return []
+    env = profile.get("environment") or {}
+    app = ((profile.get("ollama_settings") or {}).get("app") or {})
+    scopes = [scope for scope in ("machine", "user")
+              if any(h in str((env.get(scope) or {}).get("OLLAMA_HOST") or "") for h in _EXPOSED)]
+    return [SetupItem("ollama.network_exposed", INSTRUCTIONS, "setup.ollama.network_exposed",
+                      needs_admin="machine" in scopes,
+                      instructions=ins.network_exposure(ctx, plat, bool(app.get("expose")),
+                                                        scopes))]
+
+
+def _key_items(ctx: SetupContext, settings: dict) -> list[SetupItem]:
+    """Each engine that needs an API key has one (C13 ``key_status``, presence only)."""
+    out: list[SetupItem] = []
+    for engine in settings.get("engines_needing_keys") or []:
+        item_id = f"keys.present:{engine}"
+        # WS20's key store is not available: presence cannot be checked.
+        if ctx.key_status is None:
+            out.append(SetupItem(item_id, UNKNOWN, "setup.keys.unknown", {"engine": engine}))
+            continue
+        try:
+            status = ctx.key_status(engine)
+        except Exception:  # noqa: BLE001 - a damaged or unreadable store must not stop the check
+            # KeyStoreError (damaged file, no protector, bad engine id): say it could not be
+            # read. The error text is not shown; C13 errors never hold a value, but the
+            # screen needs none of it.
+            out.append(SetupItem(item_id, UNKNOWN, "setup.keys.unreadable", {"engine": engine}))
+            continue
+        if status == "present":
+            out.append(SetupItem(item_id, OK, "setup.keys.present", {"engine": engine}))
+        else:
+            # Keys go in only through the key store's hidden prompt, never through a fix.
+            out.append(SetupItem(item_id, INSTRUCTIONS, "setup.keys.absent", {"engine": engine},
+                                 instructions=ins.set_key(ctx, engine)))
+    return out
+
+
+def _storage_items(ctx: SetupContext, plat: str, profile: dict,
+                   settings: dict) -> list[SetupItem]:
+    """The C10 drive recommendation is applied: model store and hub cache folders."""
+    rec = settings.get("storage_recommendation")
+    # No storage report yet: nothing to compare.
+    if not isinstance(rec, dict):
+        return []
+    out: list[SetupItem] = []
+    engines = (rec.get("engines") or {}).get("folder")
+    active, _installed, _stores = _active_store(profile)
+    env = profile.get("environment") or {}
+    machine_scope = bool((env.get("machine") or {}).get("OLLAMA_MODELS"))
+    # Engines: the model store should sit in the recommended folder.
+    if engines and active:
+        if Path(engines) == Path(active):
+            out.append(SetupItem("storage.engines", OK, "setup.storage.engines_applied",
+                                 {"path": active}))
+        else:
+            out.append(SetupItem("storage.engines", INSTRUCTIONS,
+                                 "setup.storage.engines_differ",
+                                 {"path": active, "recommended": engines},
+                                 needs_admin=machine_scope and plat == "windows",
+                                 instructions=ins.move_store(ctx, plat, active, engines,
+                                                             machine_scope)))
+    cache = (rec.get("cache") or {}).get("folder")
+    current = _folder_paths(settings)["cache"]
+    # Cache: a hub setting, so the hub can change it after the click.
+    if cache:
+        if current and Path(cache) == Path(current):
+            out.append(SetupItem("storage.cache", OK, "setup.storage.cache_applied",
+                                 {"path": current}))
+        elif ctx.settings_writer is not None:
+            old = current or ctx.t("setup.value.unset")
+            out.append(SetupItem("storage.cache", FIXABLE, "setup.storage.cache_differ",
+                                 {"path": old, "recommended": cache},
+                                 preview=[ctx.t("setup.preview.setting", setting="paths.cache",
+                                                old=old, new=cache),
+                                          ctx.t("setup.preview.cache_left")],
+                                 fix_kind=WRITE_SETTING,
+                                 fix_args={"key": "paths.cache", "value": cache}))
+        else:
+            old = current or ctx.t("setup.value.unset")
+            out.append(SetupItem("storage.cache", INSTRUCTIONS, "setup.storage.cache_differ",
+                                 {"path": old, "recommended": cache},
+                                 instructions=[ctx.t("setup.instr.setting", setting="paths.cache",
+                                                     new=cache)]))
+    return out
+
+
+def check_all(profile: dict, settings: dict, context: SetupContext | None = None) -> list[SetupItem]:
+    """Every setup item for *profile* (C14) and *settings* (C15 fields above), in screen order.
+
+    Read only: nothing is created, written, downloaded or started.
+    """
+    ctx = context or SetupContext(localizer=get_localizer())
+    plat = ctx.platform_name or profile.get("platform_name") or "windows"
+    tag = (settings.get("model") or {}).get("tag")
+    gap_list = find_gaps(profile, [tag] if tag else [])
+    gap_ids = {g["gap_id"] for g in gap_list}
+    items: list[SetupItem] = []
+
+    # Probe failures first: the screen must say what could not be checked.
+    for g in gap_list:
+        if g["gap_id"].startswith("probe."):
+            items.append(SetupItem(g["gap_id"], UNKNOWN, "setup.probe_failed",
+                                   {"section": g["evidence"].split(".")[0], "error": g["detail"]}))
+
+    folders = _folder_paths(settings)
+    for name in HUB_FOLDERS:
+        path = folders[name]
+        # No root and no explicit path: where the folder belongs is unknown.
+        if path is None:
+            items.append(SetupItem(f"folders.{name}", UNKNOWN, "setup.folder.unset",
+                                   {"name": name}))
+        else:
+            items.append(_folder_item(ctx, f"folders.{name}", "setup.folder.present", path))
+
+    ollama = profile.get("ollama")
+    # Ollama: installed, missing (the installer is the user's to run), or unknown.
+    if not _ok(ollama):
+        items.append(SetupItem("ollama.installed", UNKNOWN, "setup.ollama.unknown"))
+    elif ollama.get("installed"):
+        items.append(SetupItem("ollama.installed", OK, "setup.ollama.installed",
+                               {"version": str(ollama.get("version") or "")}))
+    else:
+        items.append(SetupItem("ollama.installed", INSTRUCTIONS, "setup.ollama.missing",
+                               instructions=ins.install_ollama(ctx, plat)))
+
+    python = profile.get("python")
+    version = str((python or {}).get("version") or "")
+    # Python: the WS18 rule decides old; a missing version is unknown.
+    if not _ok(python) or not version:
+        items.append(SetupItem("python.version", UNKNOWN, "setup.python.unknown"))
+    elif "python.old" in gap_ids:
+        items.append(SetupItem("python.version", INSTRUCTIONS, "setup.python.old",
+                               {"version": version}, instructions=ins.install_python(ctx, plat)))
+    else:
+        items.append(SetupItem("python.version", OK, "setup.python.ok", {"version": version}))
+
+    # nvidia-smi matters on Windows only (free VRAM before a load).
+    if plat == "windows":
+        tools = profile.get("tools")
+        if not _ok(tools):
+            items.append(SetupItem("tools.nvidia_smi", UNKNOWN, "setup.nvidia_smi.unknown"))
+        elif "tools.nvidia_smi_missing" in gap_ids:
+            items.append(SetupItem("tools.nvidia_smi", INSTRUCTIONS, "setup.nvidia_smi.missing",
+                                   instructions=ins.install_nvidia_driver(ctx)))
+        else:
+            items.append(SetupItem("tools.nvidia_smi", OK, "setup.nvidia_smi.ok"))
+
+    items.extend(_model_items(ctx, profile, settings))
+    items.extend(_store_items(ctx, profile))
+    items.extend(_env_items(ctx, plat, profile))
+    items.extend(_network_items(ctx, plat, gap_ids, profile))
+    # D10 Sysmem Fallback: an NVIDIA Control Panel setting, administrator rights.
+    if "gpu.sysmem_fallback" in gap_ids:
+        items.append(SetupItem("gpu.sysmem_fallback", INSTRUCTIONS, "setup.gpu.sysmem_fallback",
+                               needs_admin=True, instructions=ins.sysmem_fallback(ctx, plat)))
+    items.extend(_key_items(ctx, settings))
+    items.extend(_storage_items(ctx, plat, profile, settings))
+
+    # Every other WS18 gap: shown with its own "what to do" text.
+    for g in gap_list:
+        gid = g["gap_id"]
+        if gid in _HANDLED_GAPS or gid.startswith("probe."):
+            continue
+        items.append(SetupItem(gid, INSTRUCTIONS, "setup.gap.other",
+                               {"detail": g["detail"], "severity": g["severity"]},
+                               instructions=ins.from_profile(ctx, g["fix"])))
+    return _dedupe(items)
+
+
+def _dedupe(items: list[SetupItem]) -> list[SetupItem]:
+    """Keep the first item per id: one gap rule can fire twice on the same evidence."""
+    seen: set[str] = set()
+    out: list[SetupItem] = []
+    for item in items:
+        # A repeated id would give the screen two buttons for one fix.
+        if item.item_id in seen:
+            continue
+        seen.add(item.item_id)
+        out.append(item)
+    return out
+
+
+def find_item(items: list[SetupItem], item_id: str) -> SetupItem | None:
+    """The item with *item_id*, or None."""
+    for item in items:
+        # Ids are unique after _dedupe.
+        if item.item_id == item_id:
+            return item
+    return None
