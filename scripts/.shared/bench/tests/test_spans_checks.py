@@ -1,0 +1,139 @@
+"""Span tokenizer, codec round trip, and hard checks (incl. the plan 3.12 golden values)."""
+import sys
+from pathlib import Path
+
+# Repo rule: the isolation helper is imported first, before any pipeline module.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _bench_env  # noqa: E402
+
+import unittest  # noqa: E402
+
+from bench import checks, codec, icu, testset  # noqa: E402
+from bench import spans as sp  # noqa: E402
+
+
+def ids(findings, severity=checks.HARD):
+    """Finding IDs of one severity."""
+    return {f.id for f in findings if f.severity == severity}
+
+
+class TokenizeTest(unittest.TestCase):
+    """The tokenizer finds each span type once, in priority order."""
+
+    def test_code_span_swallows_inner_brace(self):
+        """A brace inside backticks is part of the code span, not a second span."""
+        found = sp.tokenize("Delete `{filePath}` now")
+        self.assertEqual([s.type for s in found], ["code"])
+
+    def test_edges_icu_and_codicon(self):
+        """Edge whitespace, an ICU block, a codicon and a dollar variable are all found."""
+        found = sp.tokenize(" $(warning) {n, plural, one{x} other{y}} $_keyword ")
+        self.assertEqual([s.type for s in found], ["lead_ws", "codicon", "icu", "dollar", "trail_ws"])
+
+    def test_printf_not_inside_words(self):
+        """'50%ige' and '{pct}% scanned' hold no printf token; '%1$s' is one."""
+        self.assertEqual(sp.tokenize("50%ige"), [])
+        self.assertEqual([s.type for s in sp.tokenize("{pct}% scanned")], ["brace"])
+        self.assertEqual([s.text for s in sp.tokenize("Got %1$s")], ["%1$s"])
+
+    def test_url_stops_before_punctuation(self):
+        """Plan 3.2: a URL ends before trailing sentence punctuation."""
+        found = sp.tokenize("See https://example.com/a.")
+        self.assertEqual(found[0].text, "https://example.com/a")
+
+    def test_markdown_link_halves_pair(self):
+        """'[' and '](url)' are linked spans around translatable link text."""
+        found = sp.tokenize("Read the [guide](https://pub.dev/x) now")
+        self.assertEqual([s.type for s in found], ["md_link_open", "md_link_target"])
+
+
+class CodecTest(unittest.TestCase):
+    """Encoding then decoding the unchanged text gives back the English exactly."""
+
+    def test_round_trip_every_set_row(self):
+        """For all 167 rows and all three modes, decode(encode(s)) == s."""
+        for row in testset.load(_bench_env.SET_PATH):
+            for mode in codec.MODES:
+                enc = codec.encode(row["english"], mode)
+                self.assertEqual(codec.decode(enc.text, enc), row["english"], (row["id"], mode))
+
+    def test_tag_mode_keeps_braces_raw_and_tags_the_rest(self):
+        """Plan 3.6: braces raw; URL becomes <x1/>; markup pairs become <gN>...</gN>."""
+        enc = codec.encode("[[a]]Hi {name}[[/a]] at https://x.org", "tag")
+        self.assertEqual(enc.text, "<g1>Hi {name}</g1> at <x2/>")
+
+    def test_decode_never_appends_or_deletes(self):
+        """A dropped stand-in stays dropped; a mangled one stays as residue."""
+        enc = codec.encode("Open {count} at https://x.org", "sentinel")
+        self.assertEqual(codec.decode("Ouvrir ZZ0ZZ", enc), "Ouvrir {count}")
+        self.assertIn("Z Z1", codec.decode("Ouvrir ZZ0ZZ Z Z1ZZ", enc))
+
+
+class ChecksTest(unittest.TestCase):
+    """Hard findings fire on real damage and stay quiet on a faithful copy."""
+
+    def test_identical_copy_has_no_hard_finding(self):
+        """The English itself as 'translation' breaks no hard rule (echo is soft)."""
+        for row in testset.load(_bench_env.SET_PATH):
+            found = checks.check(row["english"], row["english"], "de")
+            self.assertEqual(ids(found), set(), row["id"])
+
+    def test_golden_bad_values_are_rejected(self):
+        """Every committed bad value from plan 3.12 gets its expected finding."""
+        rows = [r for r in testset.load(_bench_env.SET_PATH) if "golden" in r]
+        self.assertEqual(len(rows), 16)
+        for row in rows:
+            g = row["golden"]
+            found = checks.check(row["english"], g["bad_value"], g["locale"])
+            self.assertIn(g["expected_finding"], ids(found), (row["id"], [f.as_dict() for f in found]))
+
+    def test_duplicate_token_is_caught(self):
+        """Counts matter, not sets: a repeated {name} fails (defect T4)."""
+        self.assertIn("span_multiset", ids(checks.check("Hi {name}", "Hallo {name} {name}", "de")))
+
+    def test_icu_good_translation_passes(self):
+        """A frame-preserving German plural passes every hard check."""
+        en = "{count, plural, =0{No files} one{1 file} other{{count} files}}"
+        de = "{count, plural, =0{Keine Dateien} one{1 Datei} other{{count} Dateien}}"
+        self.assertEqual(ids(checks.check(en, de, "de")), set())
+
+    def test_icu_rules(self):
+        """Translated keyword, invalid category, renamed argument and broken braces are hard."""
+        en = "{count, plural, one{1 file} other{{count} files}}"
+        self.assertIn("icu_category_invalid", ids(checks.check(en, "{count, plural, one{1} other{{count}}}", "ja")))
+        self.assertIn("icu_skeleton", ids(checks.check(en, "{n, plural, one{1 Datei} other{{n} Dateien}}", "de")))
+        self.assertIn("icu_parse", ids(checks.check(en, "{count, plural, one{1 Datei} other{{count} Dateien}", "de")))
+        sel = "{g, select, male{he} other{they}}"
+        self.assertIn("icu_skeleton", ids(checks.check(sel, "{g, select, maschile{lui} other{loro}}", "it")))
+
+    def test_icu_missing_category_is_soft(self):
+        """Russian needs few/many; keeping only English categories is reported, not failed."""
+        en = "{count, plural, one{1 file} other{{count} files}}"
+        ru = "{count, plural, one{1 файл} other{{count} файлов}}"
+        found = checks.check(en, ru, "ru")
+        self.assertEqual(ids(found), set())
+        self.assertIn("icu_category_missing", ids(found, checks.SOFT))
+
+    def test_leak_control_and_residue(self):
+        """Prompt leaks, think tags and leftover tags are hard."""
+        self.assertIn("prompt_leak", ids(checks.check("Open", "Return only the translation: Öffnen", "de")))
+        self.assertIn("control_token", ids(checks.check("Open", "<think></think>Öffnen", "de")))
+        self.assertIn("residue", ids(checks.check("See {x}", "Siehe {x} <x2/>", "de")))
+
+    def test_pair_order(self):
+        """A close before its open fails nesting even when counts match."""
+        found = checks.check("[[a]]x[[/a]] [[b]]y[[/b]]", "[[/a]]x[[a]] [[b]]y[[/b]]", "de")
+        self.assertIn("pair_order", ids(found))
+
+    def test_icu_parser_round_trip_on_set(self):
+        """Every ICU block in the set parses (the source must be readable)."""
+        for row in testset.load(_bench_env.SET_PATH):
+            for span in sp.tokenize(row["english"]):
+                if span.type == "icu":
+                    icu.parse(span.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

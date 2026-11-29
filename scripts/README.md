@@ -16,6 +16,9 @@ folder to `sys.path` and import modules flat.
 | `qwen_status.py` | Read-only Qwen/Ollama status and orphan report | none |
 | `nllb_status.py` | NLLB status; `--setup`/`--probe` | owner go-ahead for setup/probe |
 | `translate.py` | Translation run | **UNADAPTED, exits** |
+| `bench_run.py` | Benchmark E1 (plan 5.7, 5.9); `--dry-run` prints every request and contacts nothing | real run: no agent env vars + `--i-said-run-it` + owner go-ahead |
+| `bench_blind_export.py` | Blind judge and native-review CSVs from a run folder | none (offline) |
+| `bench_report.py` | Report against the E1 pass criteria | none (offline) |
 | `hooks/` | Git hook helpers (spelling, changelog) | none |
 
 Environment:
