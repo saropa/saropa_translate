@@ -152,7 +152,14 @@ def _load_translate_entry():
     # Registered before exec: the @dataclass in translate.py looks its module
     # up in sys.modules and fails on a module that is not there.
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    # Fix: without -B, exec_module writes scripts/__pycache__/translate.*.pyc
+    # at the scripts/ root. Bytecode writing is off for this import only.
+    saved = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = saved
     return module
 
 

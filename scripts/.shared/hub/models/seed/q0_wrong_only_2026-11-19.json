@@ -1,0 +1,40 @@
+[
+  {
+    "schema": "quality.v1",
+    "test_id": "q0-wrong-only-2026-11-19",
+    "test_label": "Q0",
+    "test_date": "2026-11-19",
+    "domain": "40 strings per locale (de, ar, ja)",
+    "judge": "not recorded in docs/MEASURED_QUALITY.md",
+    "rubric": "wrong or not wrong only",
+    "source": "measured",
+    "source_ref": "docs/MEASURED_QUALITY.md, test Q0",
+    "locale": "*",
+    "metric": "wrong_rate",
+    "denominator": 120,
+    "model_id": "qwen3",
+    "model_tag": "qwen3:8b",
+    "numerator": 25,
+    "value": 0.2083
+  },
+  {
+    "schema": "quality.v1",
+    "test_id": "q0-wrong-only-2026-11-19",
+    "test_label": "Q0",
+    "test_date": "2026-11-19",
+    "domain": "40 strings per locale (de, ar, ja)",
+    "judge": "not recorded in docs/MEASURED_QUALITY.md",
+    "rubric": "wrong or not wrong only",
+    "source": "measured",
+    "source_ref": "docs/MEASURED_QUALITY.md, test Q0",
+    "locale": "*",
+    "metric": "wrong_rate",
+    "denominator": 120,
+    "model_id": "nllb-200",
+    "model_tag": null,
+    "numerator": 71,
+    "value": 0.5917,
+    "approximate": true,
+    "notes": "The source gives an approximate count (about 71 of 120); the exact NLLB build is not recorded, so no model_tag."
+  }
+]

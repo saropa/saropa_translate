@@ -11,7 +11,8 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
-import secrets
+import random
+import string
 import sys
 import tempfile
 from pathlib import Path
@@ -24,6 +25,9 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 
 import unittest  # noqa: E402
 from hub.keystore import shapes  # noqa: E402
+
+# The alphabet of secrets.token_urlsafe (base64 for URLs).
+URLSAFE = string.ascii_letters + string.digits + "-_"
 
 # Load the hook script by path: scripts/.shared/hooks is not a package. It
 # moved there from scripts/hooks with the other hook helpers.
@@ -75,17 +79,30 @@ class ShapeTests(unittest.TestCase):
             self.assertEqual(shapes.scan_line(f'api_key = "{safe}"', 1), [], safe)
 
     def test_random_token_caught(self):
-        """A random 40-character urlsafe token is caught as entropy."""
-        hits = 0
-        for _ in range(50):
-            token = secrets.token_urlsafe(30)
-            # token_urlsafe can, rarely, give a token without all three classes; skip those draws.
+        """Random 40-character urlsafe tokens are caught as entropy.
+
+        Fix (flaky test): tokens came from ``secrets.token_urlsafe`` and every
+        one had to be caught, but about 1 in 3,000 random 40-character tokens
+        scores under the 4.3-bit threshold (for example 4.24 bits), so the test
+        failed now and then. Now a seeded generator over the same alphabet
+        draws the same 200 tokens on every run, and the test allows the
+        measured miss rate (5 to 7 in 20,000 draws) with margin: at most 2.
+        """
+        rng = random.Random(20261129)
+        hits = misses = 0
+        for _ in range(200):
+            token = "".join(rng.choice(URLSAFE) for _ in range(40))
+            # A draw without all three character classes is outside the rule; skip it.
             if not (any(c.isupper() for c in token) and any(c.islower() for c in token)
                     and any(c.isdigit() for c in token)):
                 continue
             hits += 1
-            self.assertEqual([f.kind for f in shapes.scan_line("x " + token, 1)], [shapes.ENTROPY], token)
-        self.assertGreater(hits, 0)
+            kinds = [f.kind for f in shapes.scan_line("x " + token, 1)]
+            # Anything other than one entropy finding is a miss.
+            if kinds != [shapes.ENTROPY]:
+                misses += 1
+        self.assertGreater(hits, 190)
+        self.assertLessEqual(misses, 2)
 
     def test_ordinary_text_passes(self):
         """Identifiers, paths, URLs, hex digests and prose are not findings."""

@@ -21,14 +21,14 @@ tracked, commented, tested code. The owner's actual values are not reproduced in
 - Suite `hub` re-run on the owner's PC (`python -B scripts/test.py hub`, Windows, Python 3.14): 23
   ran, all passed. The non-Windows code paths ran on Linux 2026-11-29 (task 2, status log).
 - The tracked profiler has not run on the owner's real drives (tasks 3-5).
-- `scripts/pc_profile.py` and `scripts/.shared/hub/pc_profile/` built 2026-11-29 (tasks 6-9 done, task 10
-  partly done, task 11 not started; see the status log). Tasks 1-2 done 2026-11-29 in the cloud
+- `translate.py pc_profile` (`scripts/.shared/commands/cmd_pc_profile.py`, formerly `scripts/pc_profile.py`) and `scripts/.shared/hub/pc_profile/` built 2026-11-29 (tasks 6-9 done, task 10
+  partly done, task 11 done in the cloud 2026-11-29; see the status log). Tasks 1-2 done 2026-11-29 in the cloud
   (Linux, Python 3.13.18; status log). Tasks 3-5 (LOCAL): not started.
 
 ## Owns (from now on)
 
 - the `profile_storage` row of `scripts/translate.py`, `scripts/.shared/hub/storage.py`, `scripts/.shared/hub/tests/test_storage.py`
-- `scripts/pc_profile.py` (new entry point: `--write`, `--show`, `--gaps`)
+- `scripts/.shared/commands/cmd_pc_profile.py`, run as `translate.py pc_profile` (`--write`, `--show`, `--gaps`)
 - `scripts/.shared/hub/pc_profile/` (new package: `schema.py`, `loader.py`, `probes_windows.py`,
   `model_store.py`, `gaps.py`)
 - `scripts/.shared/hub/tests/test_pcprofile_*.py`, `scripts/.shared/hub/tests/fixtures/pcprofile/`
@@ -110,7 +110,7 @@ count as numbers. `read_mode` is `unbuffered` (OS cache bypassed), `fadvise` or 
 | `random_read` | `count` int, `p50_ms`, `p95_ms` number or null, `block_bytes` int, `iops` number or null, `read_mode`, `possibly_cached`, `time_limited` |
 | `fsync` | `count` int, `p50_ms`, `p95_ms` number or null, `time_limited` bool |
 
-## Setup gaps (reported by `pc_profile.py --gaps`)
+## Setup gaps (reported by `translate.py pc_profile --gaps`)
 
 Each gap: `gap_id`, `severity`, `evidence` (section and field), `detail`, `fix` (a command or a
 setting to hand to the owner, never applied by the hub). Gap rules found on the owner's PC so far:
@@ -138,7 +138,7 @@ setting to hand to the owner, never applied by the hub). Gap rules found on the 
 | 7 | Model-store reader working on a fixture store tree (manifests and blobs) | CLOUD | Fixture with one complete model and one missing blob |
 | 8 | Environment filter (prefixes and credential-looking names) | CLOUD | A fixture `OLLAMA_API_KEY`-style name is never copied |
 | 9 | Gap rules above, each with a triggering and a passing fixture profile | CLOUD | One test pair per gap id |
-| 10 | Windows probes (registry, ctypes, `nvidia-smi`, CIM, Ollama app settings), each section failing alone | CLOUD (written, import-guarded), LOCAL-VERIFY | Owner runs `pc_profile.py --write` and `--gaps`; output reviewed; no owner value enters a tracked file |
+| 10 | Windows probes (registry, ctypes, `nvidia-smi`, CIM, Ollama app settings), each section failing alone | CLOUD (written, import-guarded), LOCAL-VERIFY | Owner runs `translate.py pc_profile --write` and `--gaps`; output reviewed; no owner value enters a tracked file |
 | 11 | Live readers for free VRAM, RAM and disk for WS11 and WS10 | CLOUD (interface and fake), LOCAL-VERIFY | Consumers never read these from the stored profile |
 
 ## Windows-specific notes
@@ -151,9 +151,13 @@ Drive type and bus detection, registry, ctypes and CIM probes are Windows-only: 
   `platform.platform()` subprocess in `test_storage.py`. Task 2 removed that subprocess and
   `test_storage.py` now imports `_hub_env` itself, so the docstring's example is out of date; the
   per-file runs stay useful for other files. For WS01 to reword.
-- `test_keystore_secret_guard.ShapeTests.test_random_token_caught` (WS20) failed once on Linux with the
-  random token `9EEgDADBpfEnHZGNkk2nPmjgG9GWgHBd48GkDGHf` (no entropy finding), then passed in 6 reruns
-  of that file: the test draws random tokens, so it fails intermittently. For WS20 to make deterministic.
+- WS20 `shapes` entropy rule misses about 1 in 3,000 random 40-character urlsafe tokens (5 to 7 in
+  20,000 draws score under the 4.3-bit threshold; example `9EEgDADBpfEnHZGNkk2nPmjgG9GWgHBd48GkDGHf`, 4.24
+  bits). That made `test_random_token_caught` flaky; this workstream made the test seeded (coordinator
+  request, 2026-11-29). Whether the rule itself should catch those tokens is for WS20 to decide.
+- Live VRAM uses the `nvidia-smi` query (one short process per read). Plan 6.4 names NVML
+  (`nvmlDeviceGetMemoryInfo`); an NVML reader through ctypes would avoid the process. For WS11 to decide
+  when admission runs every batch.
 - Whether `profile.json` and the storage report should merge into one file or stay two (the first
   profile copied the storage report into the `storage` section).
 
@@ -201,3 +205,14 @@ Drive type and bus detection, registry, ctypes and CIM probes are Windows-only: 
     `_hub_env` (it lacked it, contributor rules 2.2). Non-Windows paths otherwise give `unknown` drive
     labels and the root volume for `--list`, as designed.
   - Unverified: `_platform_text()` on Windows (the branch is `platform.platform()`, as before), LOCAL-VERIFY.
+- 2026-11-29: `scripts/pc_profile.py` moved to `translate.py pc_profile` (`scripts/.shared/commands/cmd_pc_profile.py`), same flags, output and exit codes. Tests: `scripts/build.py test` tooling 52, i18n 278, bench 43, hub 620, models 24, all passed (8 skipped); Python 3.14, Windows.
+- 2026-11-29 (cloud, Linux, Python 3.13.18): task 11.
+  - Task 11: done for the CLOUD part. `hub/pc_profile/live.py`: `LiveResources` interface (`free_vram()`,
+    `free_ram()`, `free_disk(folder)`), `LiveReading` (kind, target, free and total bytes, `measured`,
+    `source`, `error`), `has_room()` that refuses unknown values, `SystemResources` (reads on every call:
+    `nvidia-smi` query on Windows and Linux, unified memory on macOS; `GlobalMemoryStatusEx`, `vm_stat`
+    or `/proc/meminfo`; `shutil.disk_usage`) and `FakeResources` for WS11 and WS10 tests (values, read
+    log, failures on demand). Readers never open `profile.json`. `test_pcprofile_live.py`: 18 tests.
+  - WS20 `test_random_token_caught` made deterministic (seeded draws, measured miss rate allowed).
+  - LOCAL-VERIFY: `bugs/human/ws18_live_readers_windows_check.md` (real GPU, RAM and the PR #23
+    platform text).

@@ -17,7 +17,8 @@ import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from bench import blind
+from bench import blind, server_settings
+from bench.adapters import CANDIDATES
 
 # Plan E1 and 5.7 pass criteria (starting values; owner confirms in D17).
 THRESHOLDS = {
@@ -30,7 +31,12 @@ THRESHOLDS = {
     # Decision rule: a challenger needs at least 30% fewer W rows than A.
     "min_w_reduction_vs_a": 0.30,
 }
-ICU_IDS = frozenset({"icu_parse", "icu_skeleton", "icu_branch_spans", "icu_category_invalid", "icu_pound"})
+# ICU structure finding IDs: the benchmark's own, then the hub validator's
+# (WS15 task 7), so a re-scored run folder is counted the same way.
+ICU_IDS = frozenset({"icu_parse", "icu_skeleton", "icu_branch_spans", "icu_category_invalid", "icu_pound",
+                     "icu.parse", "icu.skeleton", "icu.categories", "icu.hash_count", "icu.keyword_translated"})
+# Prompt-leak finding IDs, benchmark and hub forms.
+LEAK_IDS = frozenset({"prompt_leak", "leak.prompt"})
 BASELINE = "A"
 MIB_PER_GIB = 1024
 
@@ -74,34 +80,55 @@ def summarize(run_dir: Path, verdicts: dict[tuple, str] | None = None) -> dict:
     first = {(r["candidate"], r["mode"], r["output"], r["locale"], r["row_id"]): r
              for r in results if r.get("attempt") == 1 and r.get("phase") in ("matrix", "full")}
     errors = Counter(r["candidate"] for r in results if r.get("attempt") == 0)
-    systems: dict[tuple, dict] = defaultdict(lambda: {
-        "rows": 0, "first_fail": 0, "final_fail": 0, "icu_breaks": 0, "leaks": 0,
-        "finding_ids": Counter(), "walls": [], "tps": [], "verdicts": Counter(),
-        "locale_verdicts": defaultdict(Counter)})
+    systems: dict[tuple, dict] = defaultdict(_new_stats)
+    # The same numbers per (system, locale), for the per-locale quality
+    # records of contract C11; the Markdown shows only the system totals.
+    per_locale: dict[tuple, dict] = defaultdict(_new_stats)
     for ident, rec in final.items():
-        s = systems[ident[:3]]
-        s["rows"] += 1
+        verdict = verdicts.get(ident) if verdicts else None
         f1 = first.get(ident)
-        if f1 and f1.get("hard"):
-            s["first_fail"] += 1
-        ids = {f["id"] for f in rec.get("findings", []) if f["severity"] == "hard"}
-        if ids:
-            s["final_fail"] += 1
-            s["finding_ids"].update(ids)
-        if ids & ICU_IDS:
-            s["icu_breaks"] += 1
-        # Leaks count on any attempt: a leaked prompt is a defect even if the retry fixed it.
-        if any(f["id"] == "prompt_leak" for r in (f1, rec) if r for f in r.get("findings", [])):
-            s["leaks"] += 1
-        if f1:
-            s["walls"].append(f1["wall_s"])
-            t = f1.get("timings") or {}
-            if t.get("eval_count") and t.get("eval_duration"):
-                s["tps"].append(t["eval_count"] / (t["eval_duration"] / 1e9))
-        if verdicts and ident in verdicts:
-            s["verdicts"][verdicts[ident]] += 1
-            s["locale_verdicts"][ident[3]][verdicts[ident]] += 1
-    return {"meta": meta, "systems": systems, "loads": loads, "timing": timing, "errors": errors}
+        for s in (systems[ident[:3]], per_locale[(ident[:3], ident[3])]):
+            _accumulate(s, rec, f1, verdict, ident[3])
+    return {"meta": meta, "systems": systems, "per_locale": per_locale, "loads": loads, "timing": timing,
+            "errors": errors, "models": {r["candidate"]: r.get("model") for r in results if r.get("model")}}
+
+
+def _new_stats() -> dict:
+    """Empty counters for one system (or one system in one locale)."""
+    return {"rows": 0, "first_fail": 0, "final_fail": 0, "icu_breaks": 0, "leaks": 0,
+            "finding_ids": Counter(), "walls": [], "tps": [], "verdicts": Counter(),
+            "locale_verdicts": defaultdict(Counter)}
+
+
+def _accumulate(s: dict, rec: dict, f1: dict | None, verdict: str | None, locale: str) -> None:
+    """Add one row's final record *rec* and first attempt *f1* to the counters *s*."""
+    s["rows"] += 1
+    if f1 and f1.get("hard"):
+        s["first_fail"] += 1
+    ids = {f["id"] for f in rec.get("findings", []) if f["severity"] == "hard"}
+    if ids:
+        s["final_fail"] += 1
+        s["finding_ids"].update(ids)
+    if ids & ICU_IDS:
+        s["icu_breaks"] += 1
+    # Leaks count on any attempt: a leaked prompt is a defect even if the retry fixed it.
+    if any(f["id"] in LEAK_IDS for r in (f1, rec) if r for f in r.get("findings", [])):
+        s["leaks"] += 1
+    if f1:
+        s["walls"].append(f1["wall_s"])
+        t = f1.get("timings") or {}
+        if t.get("eval_count") and t.get("eval_duration"):
+            s["tps"].append(t["eval_count"] / (t["eval_duration"] / 1e9))
+    if verdict:
+        s["verdicts"][verdict] += 1
+        s["locale_verdicts"][locale][verdict] += 1
+
+
+def _parallel_text(recorded: dict | None) -> str:
+    """'4 (process environment)', or 'not recorded' for runs made before WS15 task 4."""
+    if not recorded:
+        return "not recorded"
+    return f"{recorded.get('value')} ({recorded.get('source')})"
 
 
 def _p90(values: list[float]) -> float | None:
@@ -157,15 +184,27 @@ def _verdict(system: tuple, s: dict, load: dict | None, baseline: dict | None) -
     return ("fail" if failed else "incomplete" if incomplete else "pass"), reasons
 
 
+def full_set_systems(summary: dict) -> dict[str, tuple]:
+    """Candidate ID to its full-set system (candidate, mode, output), from run_meta's full_combo."""
+    combos = summary["meta"].get("full_combo", {})
+    found = {}
+    for system in summary["systems"]:
+        combo = combos.get(system[0])
+        if combo and (system[1], system[2]) == tuple(combo):
+            found[system[0]] = system
+    return found
+
+
 def render(summary: dict) -> str:
     """The Markdown report."""
     meta, systems, loads = summary["meta"], summary["systems"], summary["loads"]
-    combos = meta.get("full_combo", {})
     lines = ["# Benchmark report", ""]
     if meta:
         lines += [f"- Round {meta.get('round')}, set `{meta.get('set')}` (sha256 `{str(meta.get('set_sha256'))[:16]}`)",
                   f"- num_ctx {meta.get('num_ctx')}, locales {', '.join(meta.get('locales', []))}",
-                  f"- started {meta.get('started')}, Ollama {meta.get('ollama_version')}", ""]
+                  f"- started {meta.get('started')}, Ollama {meta.get('ollama_version')}",
+                  # WS15 task 4: the server slot setting decides what the slot rows measure.
+                  f"- server {server_settings.NAME}: {_parallel_text(meta.get('ollama_num_parallel'))}", ""]
     lines += ["## Hard checks per system", "",
               "| System | Rows | Fail 1st attempt | Fail after retry | ICU breaks | Prompt leaks | Median s | p90 s | Tokens/s | Top findings |",
               "|---|---|---|---|---|---|---|---|---|---|"]
@@ -187,13 +226,16 @@ def render(summary: dict) -> str:
                      f"{load.get('fits_gpu')} | {load.get('load_wall_s', 0) or 0:.1f} | {gpu.get('peak_used_mib')} | "
                      f"{gpu.get('spare_at_peak_mib')} | {load.get('unloaded')} | {load.get('skipped', '')} |")
     if summary["timing"]:
-        lines += ["", "## Throughput (timing subset)", "", "| Candidate | Slots | Repeat | Requests | Errors | Elapsed s | Strings/s | Median s |",
-                  "|---|---|---|---|---|---|---|---|"]
+        lines += ["", "## Throughput (timing subset)", "",
+                  "| Candidate | Slots | Repeat | Requests | Errors | Elapsed s | Strings/s | Median s | Measures |",
+                  "|---|---|---|---|---|---|---|---|---|"]
+        recorded = meta.get("ollama_num_parallel")
         for t in summary["timing"]:
             sps = f"{t['strings_per_s']:.2f}" if t.get("strings_per_s") else "n/a"
             med = f"{t['median_s']:.2f}" if t.get("median_s") else "n/a"
             lines.append(f"| {t['candidate']} | {t['slots']} | {t['repeat']} | {t['requests']} | {t['errors']} | "
-                         f"{t['elapsed_s']:.1f} | {sps} | {med} |")
+                         f"{t['elapsed_s']:.1f} | {sps} | {med} | "
+                         f"{'queueing only' if server_settings.queueing_only(t['slots'], recorded) else 'throughput'} |")
     if summary["errors"]:
         lines += ["", "Transient errors (not counted as attempts): "
                   + ", ".join(f"{k} {v}" for k, v in sorted(summary["errors"].items()))]
@@ -209,11 +251,7 @@ def render(summary: dict) -> str:
             lines.append(f"| {'/'.join(system)} | {n} | {v['W']} | {v['A']} | {v['G']} | "
                          f"{(v['W'] / n):.1%} |" if n else f"| {'/'.join(system)} | 0 | | | | n/a |")
     lines += ["", "## Pass or fail against plan 5.7 (full-set system per candidate)", ""]
-    full_systems = {}
-    for system in systems:
-        combo = combos.get(system[0])
-        if combo and (system[1], system[2]) == tuple(combo):
-            full_systems[system[0]] = system
+    full_systems = full_set_systems(summary)
     base_sys = full_systems.get(BASELINE)
     baseline = systems.get(base_sys) if base_sys else None
     verdict_of: dict[str, str] = {}
@@ -236,3 +274,83 @@ def render(summary: dict) -> str:
     else:
         lines.append("Not decided: the run lacks a full-set system for A or B.")
     return "\n".join(lines) + "\n"
+
+
+# Contract C11 (WS15 task 1): quality.v1.json, read by the model registry (WS17).
+QUALITY_SCHEMA = "quality.v1"
+QUALITY_FILE = "quality.v1.json"
+CHECK_JUDGE = "automatic hard checks (bench.checks)"
+TIMING_JUDGE = "wall time per request, first attempt"
+DEFAULT_JUDGE = "blind judge (name not given)"
+ALL_LOCALES = "*"
+
+
+def _record(base: dict, locale: str, metric: str, numerator, denominator: int, value, judge: str) -> dict:
+    """One C11 record; the common fields come from *base*."""
+    return {**base, "locale": locale, "metric": metric, "numerator": numerator, "denominator": denominator,
+            "value": value, "judge": judge, "source": "measured"}
+
+
+def _metric_records(base: dict, locale: str, s: dict, judge: str) -> list[dict]:
+    """Every C11 metric for one counter set; a metric with no denominator is left out (invalid record)."""
+    out: list[dict] = []
+    judged = sum(s["verdicts"].values())
+    if judged:
+        for metric, letter in (("good_rate", "G"), ("awkward_rate", "A"), ("wrong_rate", "W")):
+            n = s["verdicts"][letter]
+            out.append(_record(base, locale, metric, n, judged, n / judged, judge))
+    if s["rows"]:
+        out.append(_record(base, locale, "hard_fail_after_retry_rate", s["final_fail"], s["rows"],
+                           s["final_fail"] / s["rows"], CHECK_JUDGE))
+        # Counts: the value is the count itself; the denominator gives the rows it came from.
+        out.append(_record(base, locale, "icu_break_count", s["icu_breaks"], s["rows"], s["icu_breaks"], CHECK_JUDGE))
+        out.append(_record(base, locale, "prompt_leak_count", s["leaks"], s["rows"], s["leaks"], CHECK_JUDGE))
+    if s["walls"]:
+        # A median has no natural numerator: numerator and denominator both give
+        # the sample size, so the record still says how many requests it rests on.
+        n = len(s["walls"])
+        out.append(_record(base, locale, "median_s_per_string", n, n, statistics.median(s["walls"]), TIMING_JUDGE))
+    return out
+
+
+def quality_records(summary: dict, judge: str = "") -> list[dict]:
+    """C11 records for each candidate's full-set system: all locales ("*") first, then each locale.
+
+    Matrix-only systems are left out: they cover the placeholder and markup
+    rows only, and a registry record for them would read as whole-set quality.
+    """
+    meta = summary["meta"]
+    started = str(meta.get("started") or "")
+    test_date = started[:10] or "unknown"
+    set_name = Path(str(meta.get("set") or "round1.jsonl")).name
+    judge = judge.strip() or DEFAULT_JUDGE
+    out: list[dict] = []
+    for cid, system in sorted(full_set_systems(summary).items()):
+        cand = CANDIDATES.get(cid)
+        load = summary["loads"].get(cid) or {}
+        base = {"schema": QUALITY_SCHEMA, "test_id": f"bench-round{meta.get('round', '?')}-{test_date}",
+                "test_date": test_date, "domain": f"Saropa UI strings, bench/sets/{set_name}",
+                "model_id": cand.model_id if cand else cid,
+                "model_tag": load.get("model") or summary["models"].get(cid) or (cand.model if cand else ""),
+                # The digest comes from /api/tags at run time; a run without it says so.
+                "model_digest": load.get("digest") or "not recorded",
+                # The C11 importer (hub.models.model_quality) refuses fields it
+                # does not know and identifies a figure by test, model, tag,
+                # mode, locale and metric. A and A0 (and C and C0) share model
+                # and tag, so the mode names the output and the candidate too.
+                "mode": f"{system[1]}/{system[2]}/{cid}",
+                "notes": f"benchmark candidate {cid}: {cand.note if cand else cid}"}
+        out += _metric_records(base, ALL_LOCALES, summary["systems"][system], judge)
+        for (sys_key, locale), stats in sorted(summary["per_locale"].items()):
+            if sys_key == system:
+                out += _metric_records(base, locale, stats, judge)
+    return out
+
+
+def write_quality(summary: dict, folder: Path, judge: str = "") -> Path:
+    """Write quality.v1.json (a JSON list of records) into *folder*; returns its path."""
+    target = Path(folder) / QUALITY_FILE
+    with open(target, "w", encoding="utf-8") as handle:
+        json.dump(quality_records(summary, judge), handle, ensure_ascii=False, indent=1)
+        handle.write("\n")
+    return target

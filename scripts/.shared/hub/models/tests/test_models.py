@@ -235,7 +235,8 @@ class CliTests(unittest.TestCase):
 
     def test_choose_refuses_untagged_version(self):
         """A version without a known tag cannot be chosen."""
-        code, _, err = run_cli("choose", "hy-mt2-7b", "--version", "Q4_K_M",
+        # Qingqiu-MT-9B is the untagged example: Hy-MT2 gained its GGUF tags in WS15.
+        code, _, err = run_cli("choose", "qingqiu-mt-9b", "--version", "Q4",
                                "--settings-dir", str(self.settings))
         self.assertEqual(code, 2)
         self.assertIn("no known tag", err)

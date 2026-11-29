@@ -2,9 +2,9 @@
 
 * ``GpuMutex``: the named mutex ``Local\\saropa-gpu-llm`` every Saropa tool
   that loads a model takes (plan 6.2). Windows frees an abandoned mutex when
-  its holder dies, so a crashed run never blocks the next one. Taken without
-  waiting: if another tool holds it, the run stops instead of competing for
-  the 8 GB card.
+  its holder dies, so a crashed run never blocks the next one. If another
+  tool holds it, the run waits up to a time limit (WS15 task 3, polling in
+  ``admission``) and then stops instead of competing for the 8 GB card.
 * ``GpuSampler``: ``nvidia-smi`` once per second in a thread (plan 5.7: "peak
   memory.used sampled every second"). Under WDDM nvidia-smi cannot report
   per-process memory, so it samples whole-card used and total.
@@ -33,9 +33,11 @@ class GpuBusy(RuntimeError):
 class GpuMutex:
     """Context manager over the Windows named mutex; Windows only (plan scope)."""
 
-    def __init__(self, name: str = MUTEX_NAME):
-        """Remember the name; nothing is created until ``__enter__``."""
+    def __init__(self, name: str = MUTEX_NAME, wait_s: float = 0.0, log=print):
+        """Remember the name and the wait limit (0: do not wait); nothing is created until ``__enter__``."""
         self.name = name
+        self.wait_s = wait_s
+        self.log = log
         self._handle = None
         self._kernel32 = None
 
@@ -57,11 +59,23 @@ class GpuMutex:
         handle = k32.CreateMutexW(None, False, self.name)
         if not handle:
             raise GpuBusy(f"CreateMutexW failed for {self.name} (error {ctypes.get_last_error()})")
-        state = k32.WaitForSingleObject(handle, 0)
-        # WAIT_ABANDONED means the previous holder died; ownership passes to us.
-        if state not in (_WAIT_OBJECT_0, _WAIT_ABANDONED):
+        from bench import admission  # noqa: PLC0415 - kept next to its only use
+
+        def probe() -> str | None:
+            """Try to take the mutex without blocking; the reason when another tool holds it."""
+            state = k32.WaitForSingleObject(handle, 0)
+            # WAIT_ABANDONED means the previous holder died; ownership passes to us.
+            if state in (_WAIT_OBJECT_0, _WAIT_ABANDONED):
+                return None
+            return f"{self.name} is held by another tool"
+
+        # Polled in short steps, not one long native wait, so Ctrl-C still
+        # stops the run while it waits (LOCAL-VERIFY on Windows).
+        try:
+            admission.wait_until_clear([probe], self.wait_s, log=self.log)
+        except admission.AdmissionTimeout as exc:
             k32.CloseHandle(handle)
-            raise GpuBusy(f"{self.name} is held by another tool; wait for it to finish")
+            raise GpuBusy(f"{exc}; wait for the other tool to finish") from exc
         self._handle, self._kernel32 = handle, k32
         return self
 

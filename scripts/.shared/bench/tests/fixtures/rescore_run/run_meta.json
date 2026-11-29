@@ -1,0 +1,19 @@
+{
+ "round": 1,
+ "set": "bench/sets/round1.jsonl",
+ "started": "2026-12-01T10:00:00",
+ "candidates": [
+  "A"
+ ],
+ "locales": [
+  "de"
+ ],
+ "num_ctx": 2048,
+ "full_combo": {
+  "A": [
+   "raw",
+   "plain"
+  ]
+ },
+ "note": "synthetic fixture for WS15 task 7; no model produced these answers"
+}

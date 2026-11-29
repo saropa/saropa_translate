@@ -72,6 +72,16 @@ class Adapter:
     name = "base"
     modes: tuple[str, ...] = ()
     default_mode = "raw"
+    # Output forms this family can be asked for. A model whose required
+    # message format has no room for a JSON instruction narrows this.
+    outputs: tuple[str, ...] = OUTPUTS
+    # Whether to send "think": false. Only hybrid thinking models accept the
+    # field meaningfully; families without a thinking mode leave it out, so
+    # the server never sees an option the model does not have.
+    send_think = True
+    # Locales the model does not support (plan 5.7: Hy-MT2 is excluded for
+    # sw). The planner skips them and the dry run says so.
+    excluded_locales: frozenset[str] = frozenset()
 
     def messages(self, row: dict, locale: str, encoded: codec.Encoded, mode: str,
                  output: str, defect_lines: list[str]) -> list[dict]:
@@ -88,8 +98,11 @@ class Adapter:
         """Full request body for *row* in *locale*; deterministic for identical inputs."""
         if mode not in self.modes:
             raise ValueError(f"{self.name} has no mode {mode!r}; it supports {self.modes}")
-        if output not in OUTPUTS:
-            raise ValueError(f"unknown output {output!r}; choose from {OUTPUTS}")
+        if output not in self.outputs:
+            raise ValueError(f"{self.name} has no output {output!r}; it supports {self.outputs}")
+        # A locale the model does not support is refused, never sent anyway.
+        if locale in self.excluded_locales:
+            raise ValueError(f"{self.name} does not support locale {locale!r}")
         encoded = codec.encode(row["english"], self.encode_mode(mode))
         if row.get("context") and encoded.mapping:
             # The context must name spans in the form the model sees (plan 3.6:
@@ -110,13 +123,13 @@ class Adapter:
             "model": model,
             "messages": msgs,
             "stream": False,
-            # Both candidate families are Qwen3.5-based hybrid thinkers; the
-            # Index-Translate card requires thinking off, and the 2026-11-29
-            # Qwen run used think:false too.
-            "think": False,
             "keep_alive": RUN_KEEP_ALIVE,
             "options": options,
         }
+        if self.send_think:
+            # Qwen3.5-based hybrid thinkers: the Index-Translate card requires
+            # thinking off, and the 2026-11-29 Qwen run used think:false too.
+            body["think"] = False
         if output == "structured":
             body["format"] = STRUCTURED_SCHEMA
         est = sum(estimate_tokens(m["content"]) for m in msgs) + 16 * len(msgs)

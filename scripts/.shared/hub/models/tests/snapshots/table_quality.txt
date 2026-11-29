@@ -1,0 +1,16 @@
+Rank  Model   Version    Quant   Size  License     Commercial  Territory excl.  Output limits  Verification  Checked  Tier                  Inst  Sel  Quality (measured)               Key
+----  ------  ---------  ------  ----  ----------  ----------  ---------------  -------------  ------------  -------  --------------------  ----  ---  -------------------------------  -------
+1     alpha   alpha:1b   Q4_K_M  1 GB  Apache 2.0  yes         none             none           unverified    -        permitted-unverified             75.0% good n=40 (t1) +1 test(s)  -
+1     alpha   alpha:2b   Q4_K_M  2 GB  Apache 2.0  yes         none             none           unverified    -        permitted-unverified             vendor only, not tested          -
+2     beta    beta:7b    Q4_K_M  5 GB  Apache 2.0  yes         none             none           unverified    -        permitted-unverified             ~50.0% wrong n=120 (t1)          -
+3     cloudy  cloudy-v1  -       -     Apache 2.0  yes         none             none           unverified    -        permitted-unverified             not tested                       present
+4     stormy  stormy-v1  -       -     Apache 2.0  yes         none             none           unverified    -        permitted-unverified             not tested                       absent
+Quality: newest measured test, all locales, with sample size; other tests are never merged in. ~ = the source gives an approximate count. Details: translate.py models quality <model>.
+
+Why each tier:
+  alpha: permitted-unverified - permitted by statement; license text not read
+  beta: permitted-unverified - permitted by statement; license text not read
+  cloudy: permitted-unverified - permitted by statement; license text not read
+  stormy: permitted-unverified - permitted by statement; license text not read
+
+Selected: none (use: translate.py models choose <model> --version <tag>)
