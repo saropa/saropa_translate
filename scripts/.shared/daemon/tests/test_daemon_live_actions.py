@@ -34,7 +34,7 @@ from daemon import status as st  # noqa: E402
 
 PORT = 47124
 HOST = f"127.0.0.1:{PORT}"
-TOKEN = "live-actions-token"
+TOKEN = "live-actions-token"  # secret-guard: allow (fake test session token)
 SEEDED = _hub_env.fixture_dir("audit") / "seeded"
 ARB = _hub_env.fixture_dir("keyscan") / "arb"
 

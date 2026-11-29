@@ -1,0 +1,316 @@
+"""The attempt ladder (WS10 task 4, hub plan 3.9): the ``Engine`` of contract C7.
+
+For one string, each translation unit (``hub.prompts.units``: the top level
+and every ICU branch) climbs the ladder on its own and stops at the first
+answer that passes:
+
+1. the configured mode and prompt;
+2. the same mode again, the prompt naming the exact defect, temperature raised;
+3. the alternate mode for the failing span kinds (raw to tag, tag to raw);
+4. a sentence split for a unit longer than ``split_chars``: each sentence
+   climbs steps 1-3, then the joined unit is checked again;
+5. park: status ``parked``, the reason and findings kept, no value.
+
+The assembled string is then validated as a whole (C2) and checked against
+the English copy rule; any hard finding parks it.
+
+Never (plan 3.9): append a missing token or strip an unknown one (the
+decoder only swaps stand-ins), write English as a translation, or count a
+transient failure (timeout, server down, yield) as an attempt: a
+``Transient`` from the backend ends the request with status ``transient``
+and the caller tries again later. An answer over four times the source
+length is a runaway (plan 6.7) and parks at once.
+
+The ladder never writes; callers commit ``ok`` values through C6.
+"""
+from __future__ import annotations
+
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+
+from hub.engines.base import (
+    OK,
+    PARKED,
+    REASON_FINDINGS,
+    REASON_FORMAT,
+    REASON_RUNAWAY,
+    RUNAWAY_FACTOR,
+    TRANSIENT,
+    Backend,
+    ModelCall,
+    Transient,
+    TranslateRequest,
+    TranslateResult,
+)
+from hub.prompts import PROMPT_VERSION, builder, units
+from hub.prompts import encode as enc
+from hub.prompts import modes as md
+from hub.spans import IcuBlock, Parsed
+from hub.validate import HARD, Finding, ValidateContext, finding, validate
+
+DEFAULT_RETRY_TEMPERATURE = 0.3
+DEFAULT_SPLIT_CHARS = 200
+DEFAULT_KEEP_ALIVE = "10m"
+# num_ctx grows in these steps when a prompt does not fit (plan 5.6).
+CTX_STEP = 1024
+# A short unit still gets room for a longer language: runaway is measured
+# against at least this many characters.
+RUNAWAY_FLOOR = 8
+
+
+class _Runaway(Exception):
+    """An answer far longer than its source (plan 6.7): park now, no further step."""
+
+
+@dataclass
+class _Tally:
+    """Counters across all calls of one request."""
+
+    attempts: int = 0
+    calls: int = 0
+    prompt_tokens: int = 0
+    output_tokens: int = 0
+    model_ms: int = 0
+    step: int = 1
+
+    def add(self, timings: Mapping[str, int]) -> None:
+        """Add one reply's counters."""
+        self.calls += 1
+        self.prompt_tokens += int(timings.get("prompt_tokens", 0))
+        self.output_tokens += int(timings.get("output_tokens", 0))
+        self.model_ms += int(timings.get("model_ms", 0))
+
+
+@dataclass
+class _Outcome:
+    """One unit's result: the decoded answer, or why it failed."""
+
+    text: str | None
+    findings: list[Finding] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+    raw: str | None = None
+    encoded: enc.Encoded | None = None
+
+    @property
+    def passed(self) -> bool:
+        """True when the answer has no hard finding and no format problem."""
+        return self.text is not None and not self.problems and all(f.severity != HARD for f in self.findings)
+
+    def failing_kinds(self) -> set[str]:
+        """Span kinds the failure is about: from findings, and elements whose count changed."""
+        kinds = {f.span_kind for f in self.findings if f.span_kind and f.severity == HARD}
+        if self.encoded is not None and self.raw is not None:
+            counts = builder.count_forms(self.encoded, self.raw)
+            kinds |= {e.kind for e in self.encoded.elements if counts[e.form] != e.count}
+        return kinds
+
+
+class LadderEngine:
+    """C7 ``Engine`` over a ``Backend`` (the Ollama backend or the fake)."""
+
+    def __init__(self, backend: Backend, *, retry_temperature: float = DEFAULT_RETRY_TEMPERATURE,
+                 split_chars: int = DEFAULT_SPLIT_CHARS, keep_alive: str = DEFAULT_KEEP_ALIVE) -> None:
+        """Bind the backend and the ladder's settings (``hub.engines.settings`` supplies them)."""
+        self.backend = backend
+        self.retry_temperature = retry_temperature
+        self.split_chars = split_chars
+        self.keep_alive = keep_alive
+
+    # -- public ---------------------------------------------------------------
+    def translate(self, req: TranslateRequest) -> TranslateResult:
+        """Climb the ladder for *req*; never raises for a model failure (see the module doc)."""
+        started = time.perf_counter()
+        self._model = req.model
+        tally = _Tally()
+        ctx = req.validate_context()
+        level = units.plan(req.parsed, req.locale)
+        modes = md.ModeConfig(req.mode, req.kind_modes)
+        answers: dict[tuple[str, ...], str] = {}
+        last: _Outcome | None = None
+        try:
+            for unit in level.units():
+                outcome = self._unit(req, unit, modes, ctx, tally)
+                last = outcome
+                if not outcome.passed:
+                    return self._result(None, outcome.findings, tally, PARKED,
+                                        REASON_FORMAT if outcome.problems and not outcome.findings else REASON_FINDINGS,
+                                        started, 5)
+                answers[unit.path] = outcome.text
+        except Transient as exc:
+            # Plan 3.9: not an attempt; the caller retries the string later.
+            return self._result(None, [], tally, TRANSIENT, exc.reason, started, tally.step)
+        except _Runaway:
+            return self._result(None, last.findings if last else [], tally, PARKED, REASON_RUNAWAY, started, 5)
+        value = units.assemble(level, answers)
+        findings = validate(req.english, value, ctx)
+        hard = [f for f in findings if f.severity == HARD]
+        # The whole string must pass too: a branch can pass alone and the block still lack a category.
+        if hard:
+            return self._result(None, findings, tally, PARKED, REASON_FINDINGS, started, 5)
+        if _english_copy(req.english, value) and not req.identical_ok:
+            return self._result(None, findings, tally, PARKED, builder.ENGLISH_COPY, started, 5)
+        return self._result(value, findings, tally, OK, None, started, tally.step)
+
+    # -- one unit ---------------------------------------------------------------
+    def _unit(self, req: TranslateRequest, unit: units.Unit, modes: md.ModeConfig, ctx: ValidateContext,
+              tally: _Tally, *, allow_split: bool = True) -> _Outcome:
+        """Steps 1-4 for one unit; returns the passing outcome or the last failing one."""
+        # Nothing to translate (only spans and punctuation): code keeps it as it is.
+        if not unit.needs_model:
+            return _Outcome(unit.text)
+        first = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, (), retry=False)
+        if first.passed:
+            return first
+        tally.step = max(tally.step, 2)
+        defects = builder.defect_lines(first.encoded, first.raw, first.findings, first.problems,
+                                       _lang(req.locale))
+        second = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, defects, retry=True)
+        if second.passed:
+            return second
+        last = second
+        alt = modes.alternate_for(first.failing_kinds() | second.failing_kinds())
+        # Step 3 only when an alternate exists for a failing kind.
+        if alt is not None:
+            tally.step = max(tally.step, 3)
+            third = self._call(req, unit.items, unit.text, unit.hint, alt, ctx, tally, (), retry=False)
+            if third.passed:
+                return third
+            last = third
+        if allow_split and len(unit.text) > self.split_chars:
+            split = units.split_sentences(unit)
+            if split is not None:
+                tally.step = max(tally.step, 4)
+                parts: list[str] = []
+                for items in split.parts:
+                    part_unit = units.Unit(unit.path, items, "", "", unit.hint)
+                    part = self._unit(req, part_unit, modes, ctx, tally, allow_split=False)
+                    if not part.passed:
+                        return part
+                    parts.append(part.text)
+                joined = split.join(parts)
+                whole = self._check(unit.text, joined, None, ctx, req.identical_ok, [], _masks(unit.items))
+                if whole.passed:
+                    return whole
+                last = whole
+        return last
+
+    def _call(self, req: TranslateRequest, items, unit_text: str, hint: str, modes: md.ModeConfig,
+              ctx: ValidateContext, tally: _Tally, defects: Sequence[str], *, retry: bool) -> _Outcome:
+        """One model call for one unit, decoded and checked."""
+        encoded = enc.encode(items, modes)
+        adapter = builder.get_adapter(req.adapter)
+        output = builder.STRUCTURED if req.structured else builder.PLAIN
+        prompt = builder.PromptInput(encoded, req.locale, req.context, hint, output, tuple(defects))
+        messages = adapter.messages(prompt)
+        options = self._options(req, messages, unit_text, retry)
+        forms = tuple(e.form.split("...", 1)[0] for e in encoded.elements) + tuple(
+            s for s, _o in encoded.mapping if s.startswith("</g"))
+        call = ModelCall(req.model, tuple(messages), options, req.structured, self.keep_alive,
+                         encoded.text, forms)
+        reply = self.backend.complete(call)
+        # Counted only after an answer arrived: a Transient above is not an attempt.
+        tally.attempts += 1
+        tally.add(reply.timings)
+        text, problem = builder.parse_answer(reply.content, output, encoded)
+        problems = [problem] if problem else []
+        if reply.done_reason == "length":
+            problems.append(builder.FORMAT_TRUNCATED)
+        if text is None:
+            return _Outcome(None, [], problems, reply.content, encoded)
+        if len(text) > RUNAWAY_FACTOR * max(len(encoded.text), RUNAWAY_FLOOR):
+            raise _Runaway()
+        decoded = enc.decode(text, encoded)
+        outcome = self._check(unit_text, decoded.text, decoded.leftovers, ctx, req.identical_ok, problems,
+                              _masks(items))
+        outcome.raw, outcome.encoded = text, encoded
+        return outcome
+
+    @staticmethod
+    def _check(unit_text: str, value: str, leftovers, ctx: ValidateContext, identical_ok: bool,
+               problems: list[str], masks: Sequence[tuple[str, str]] = ()) -> _Outcome:
+        """C2 findings of one unit's decoded answer, plus decode leftovers and the English copy rule.
+
+        *masks* replace each ICU block of the unit, on both sides, with a
+        plain brace token before validating: at this point the block is
+        still the English block (its branches are separate units), so its
+        CLDR categories must not be judged here. The count of the token
+        still catches a dropped or doubled block; the whole string is
+        validated with the real blocks afterwards.
+        """
+        checked_en, checked_value = unit_text, value
+        for block_text, token in masks:
+            checked_en = checked_en.replace(block_text, token)
+            checked_value = checked_value.replace(block_text, token)
+        findings = validate(checked_en, checked_value, ctx)
+        # A stand-in left after decode is residue, reported even if the C2 patterns missed its shape.
+        if leftovers and not any(f.check_id == "residue.mask" for f in findings):
+            findings.append(finding("residue.mask", "stand-ins left after decode: " + ", ".join(leftovers),
+                                    actual=len(leftovers)))
+        problems = list(problems)
+        if _english_copy(unit_text, value) and not identical_ok:
+            problems.append(builder.ENGLISH_COPY)
+        return _Outcome(value, findings, problems)
+
+    def _options(self, req: TranslateRequest, messages: Sequence[dict], unit_text: str, retry: bool) -> dict:
+        """Model options for one call: request options, num_predict, num_ctx sized to fit (plan 5.6)."""
+        options = dict(req.options)
+        num_predict = 4 * builder.estimate_tokens(unit_text) + 64
+        prompt_tokens = sum(builder.estimate_tokens(m["content"]) for m in messages) + 16 * len(messages)
+        need = prompt_tokens + num_predict
+        # Plan 5.6: num_ctx always sent; raised in CTX_STEP steps when the prompt would not fit.
+        if need > options["num_ctx"]:
+            options["num_ctx"] = -(-need // CTX_STEP) * CTX_STEP
+        options["num_predict"] = num_predict
+        if retry:
+            # Plan 3.9 step 2: temperature raised for the retry.
+            options["temperature"] = max(float(options.get("temperature", 0.0)), self.retry_temperature)
+        return options
+
+    def _result(self, value, findings, tally: _Tally, status, reason, started, step) -> TranslateResult:
+        """The C7 result with timings and provenance details."""
+        timings = {"total_ms": int((time.perf_counter() - started) * 1000), "model_ms": tally.model_ms,
+                   "prompt_tokens": tally.prompt_tokens, "output_tokens": tally.output_tokens,
+                   "calls": tally.calls}
+        meta = {"prompt_version": PROMPT_VERSION}
+        digest = self._digest()
+        if digest:
+            meta["model_digest"] = digest
+        return TranslateResult(value, list(findings), tally.attempts, status, reason, timings, step, meta)
+
+    def _digest(self) -> str | None:
+        """Model digest for provenance; a backend without one gives None."""
+        getter = getattr(self.backend, "model_digest", None)
+        model = getattr(self, "_model", None)
+        return getter(model) if getter and model else None
+
+
+def _masks(items) -> list[tuple[str, str]]:
+    """(ICU block text, brace token) for each ICU block among *items* (see ``_check``)."""
+    return [(i.text, f"{{icu_block_{n}}}") for n, i in enumerate((i for i in items if isinstance(i, IcuBlock)), 1)]
+
+
+def _english_copy(english: str, value: str) -> bool:
+    """True when the value is the English text (plan 3.9: never written as a translation)."""
+    return bool(value.strip()) and value.strip() == english.strip()
+
+
+def _lang(locale: str) -> str:
+    """Language name for retry lines; the tag when the name table lacks it."""
+    from hub.prompts import (
+        languages,  # noqa: PLC0415 - small table, keeps the import list short
+    )
+    try:
+        return languages.name(locale)
+    except languages.UnknownLanguage:
+        return locale
+
+
+def request_for(english: str, parsed: Parsed, locale: str, *, model: str, plan, options: Mapping,
+                context: Mapping[str, str] | None = None, validate_ctx: ValidateContext | None = None,
+                identical_ok: bool = False) -> TranslateRequest:
+    """A C7 request from an engine-settings ``ModelPlan`` (adapter, modes, output form)."""
+    return TranslateRequest(english=english, parsed=parsed, locale=locale, context=dict(context or {}),
+                            mode=plan.modes.base, structured=plan.structured, model=model, options=dict(options),
+                            kind_modes=dict(plan.modes.per_kind), adapter=plan.adapter, validate=validate_ctx,
+                            identical_ok=identical_ok)

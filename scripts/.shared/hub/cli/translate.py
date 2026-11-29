@@ -1,0 +1,216 @@
+"""``translate`` subcommand (the plan's ``run``): translate a project's strings, estimate first,
+write only through C6 (WS10 task 6).
+
+The plan calls this command ``run``; ``translate.py run`` is still the
+disabled legacy port (``cmd_translate.py``), so the hub command is named
+``translate`` and so is this module (the dispatch tests require the module
+name to equal the command name; WS10 plan, "Open items found").
+
+Command (``scripts/translate.py translate ...``)::
+
+    translate <project> [--locale TAG ...] [--level missing|failed|outdated ...] [--key PATTERN ...]
+                  [--limit N] [--model TAG] [--dry-run] [--json] [--backup-root DIR]
+
+Order of work:
+
+1. Plan (``hub.translate.runner.plan_run``): the strings at the asked levels
+   (default ``missing``, ``failed``, ``outdated``) and locales (default the
+   project's), with blocked strings and rule-made English variants left out.
+2. Print the estimate: strings and estimated tokens per locale and the model
+   each uses. Seconds per string are not measured yet (E1b), so no time is
+   printed as if it were known.
+3. ``--dry-run``: print every request (resource, key, locale, model,
+   adapter, modes, ``num_ctx``) and stop. Nothing is contacted or written.
+4. Otherwise the go-ahead is checked (``hub.engines.gate``: the owner's
+   ``SAROPA_TRANSLATE_OWNER_GO`` for this run, no agent session), each model
+   is loaded and checked for full GPU residency, the ladder translates, every
+   ``ok`` value goes through ``commit_value`` and every failure is parked.
+   Each model is unloaded when its strings are done.
+
+Exit codes: 0 the run finished (parked strings are not an error: they are
+in the review queue); 1 the run stopped early (transient failure, a model
+that did not load) or a write was restored at run end; 2 usage, config or
+go-ahead refusal.
+"""
+from __future__ import annotations
+
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from hub import settings as hub_settings
+from hub.engines import EngineNotAllowed, require_allowed
+from hub.engines import settings as engine_settings
+from hub.engines.gate import GoAhead, NoGoAhead
+from hub.l10n import t
+from hub.project_config import ConfigError
+from hub.settings import registry
+from hub.translate import runner
+from hub.translate.ladder import LadderEngine
+from hub.write.backup import BackupError
+from hub.write.commit import ProjectRef
+
+from . import _common
+
+NAME = "translate"
+HELP = "engine.run.help"
+EXIT_OK, EXIT_STOPPED, EXIT_USAGE = _common.OK, _common.FAILED, _common.USAGE
+LEVEL_CHOICES = ("missing", "failed", "outdated")
+
+
+def configure(parser) -> None:
+    """Arguments of ``translate``."""
+    parser.add_argument("project", help=t("engine.run.opt.project"))
+    parser.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("engine.run.opt.locale"))
+    parser.add_argument("--level", action="append", default=[], choices=LEVEL_CHOICES,
+                        help=t("engine.run.opt.level"))
+    parser.add_argument("--key", action="append", default=[], metavar="PATTERN", help=t("engine.run.opt.key"))
+    parser.add_argument("--limit", type=int, default=None, metavar="N", help=t("engine.run.opt.limit"))
+    parser.add_argument("--model", default=None, metavar="TAG", help=t("engine.run.opt.model"))
+    parser.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engine.run.opt.dry_run"))
+    parser.add_argument("--json", action="store_true", help=t("engine.run.opt.json"))
+    parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
+                        help=t("engine.run.opt.backup_root"))
+
+
+def new_run_id() -> str:
+    """A run id: time plus a short random part (a safe folder name for backups)."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"run-{stamp}-{uuid.uuid4().hex[:8]}"
+
+
+def _say(text: str) -> None:
+    """One output line."""
+    sys.stdout.write(text + "\n")
+
+
+def _shared(root: Path) -> dict:
+    """The C15 shared settings (glossary); empty when the settings file is damaged."""
+    try:
+        return dict(hub_settings.view(root).get("shared") or {})
+    except hub_settings.SettingsError:
+        return {}
+
+
+def _rule_locales(project: ProjectRef) -> tuple[str, ...]:
+    """English variants made by rules (WS24), never sent to a model."""
+    from hub.variants.generate import (
+        variant_locales,  # noqa: PLC0415 - WS24, loaded on use
+    )
+    return variant_locales(project)
+
+
+def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSettings, runner.RunPlan]:
+    """Resolve the project and settings and plan the run (no model, no socket)."""
+    target = _common.resolve_project(args.project, root)
+    project = ProjectRef.load(target.root, target.name, args.backup_root)
+    settings = engine_settings.load(root)
+    # --model overrides D7 for this run only; the settings file is not changed.
+    if args.model:
+        settings = engine_settings.resolve({**settings.data, "model": args.model})
+    require_allowed(runner.ENGINE_NAME, project.name, project.config.extra, None)
+    models_dir = Path(root) / "models"
+    locales = args.locale or list(project.config.locales)
+    plan = runner.plan_run(project, locales=locales, settings=settings,
+                           model_for=lambda loc: engine_settings.model_for(settings, loc, models_dir),
+                           levels=args.level or runner.DEFAULT_LEVELS, keys=args.key,
+                           glossary=_shared(root).get("glossary") or [], skip_locales=_rule_locales(project),
+                           limit=args.limit)
+    return project, settings, plan
+
+
+def _print_estimate(plan: runner.RunPlan) -> None:
+    """The estimate lines: totals, then one line per locale."""
+    est = plan.estimate()
+    _say(t("engine.run.estimate", strings=est["strings"], locales=len(est["locales"])))
+    for locale, row in est["locales"].items():
+        _say(t("engine.run.estimate_locale", locale=locale, strings=row["strings"], model=row["model"],
+               prompt_tokens=row["prompt_tokens"], output_tokens=row["output_tokens"]))
+    for reason, count in sorted(est["skipped"].items()):
+        _say(t("engine.run.skipped", reason=reason, count=count))
+    _say(t("engine.run.time_unmeasured"))
+
+
+def run(args) -> int:
+    """Run ``translate``; returns the exit code."""
+    root = _common.hub_root(args)
+    try:
+        project, settings, plan = build_plan(args, root)
+    except (LookupError, registry.RegistryError, ConfigError, runner.RunRefused, EngineNotAllowed,
+            OSError, ValueError) as exc:
+        _common.err(t("engine.run.error", error=str(exc)))
+        return EXIT_USAGE
+    if args.json and args.dry_run:
+        _common.print_json({"schema": "run-dry.v1", "project": project.name, "estimate": plan.estimate(),
+                            "requests": plan.request_list()})
+        return EXIT_OK
+    _print_estimate(plan)
+    if args.dry_run:
+        for line in plan.request_list():
+            _say(t("engine.run.request", resource=line["resource"], string=line["key"], locale=line["locale"],
+                   model=line["model"], adapter=line["adapter"], mode=line["mode"], num_ctx=line["num_ctx"]))
+        _say(t("engine.run.dry_run_done"))
+        return EXIT_OK
+    if not plan.items:
+        _say(t("engine.run.nothing"))
+        return EXIT_OK
+    try:
+        go = GoAhead.owner_run()
+    except NoGoAhead as exc:
+        _common.err(t("engine.run.no_go", error=str(exc)))
+        return EXIT_USAGE
+    return _dispatch(plan, settings, go)
+
+
+def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go: GoAhead) -> int:
+    """Real run, one model at a time (plan 5.6: one model loaded at once). Owner's PC only."""
+    from hub.engines.ollama import (  # noqa: PLC0415
+        LoadRefused,
+        OllamaBackend,
+        OllamaClient,
+    )
+    from hub.pc_profile.live import SystemResources  # noqa: PLC0415 - WS18 live readers
+    client = OllamaClient(go, port=settings.port, timeout=float(settings.timeout_seconds))
+    backend = OllamaBackend(client, resources=SystemResources(), think_off=settings.think_off,
+                            offload_ok=tuple(settings.offload_models))
+    run_id = new_run_id()
+    code = EXIT_OK
+    for model in sorted(set(plan.models.values())):
+        items = [i for i in plan.items if i.request.model == model]
+        sub = runner.RunPlan(plan.project, items, {}, {i.locale: model for i in items})
+        try:
+            backend.prepare(model, settings.num_ctx, settings.keep_alive)
+        except LoadRefused as exc:
+            _common.err(t("engine.run.load_refused", model=model, error=str(exc)))
+            code = EXIT_STOPPED
+            continue
+        engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
+                              split_chars=settings.split_chars, keep_alive=settings.keep_alive)
+        try:
+            report = runner.execute(sub, engine, run_id=run_id, on_item=_print_item)
+        except BackupError as exc:
+            _common.err(t("engine.run.backup_error", error=str(exc)))
+            return EXIT_USAGE
+        finally:
+            backend.finish()
+        _print_report(report)
+        if report.stopped or report.restored:
+            code = EXIT_STOPPED
+    return code
+
+
+def _print_item(item: runner.WorkItem, outcome: str, detail: str | None) -> None:
+    """One line per finished string."""
+    _say(t("engine.run.item", string=item.key, locale=item.locale, outcome=outcome, detail=detail or ""))
+
+
+def _print_report(report: runner.RunReport) -> None:
+    """Counts, a stop reason and any value the run-end check restored."""
+    counts = report.counts()
+    _say(t("engine.run.done", written=counts.get(runner.WRITTEN, 0), parked=counts.get(runner.PARKED, 0),
+           refused=counts.get(runner.REFUSED, 0), not_sent=counts.get(runner.NOT_SENT, 0)))
+    if report.stopped:
+        _say(t("engine.run.stopped", reason=report.stopped))
+    for line in report.restored:
+        _say(t("engine.run.restored", line=line))

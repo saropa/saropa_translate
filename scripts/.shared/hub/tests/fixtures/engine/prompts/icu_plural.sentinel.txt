@@ -1,0 +1,33 @@
+### unit count:=0
+[system]
+You are a professional software localization translator.
+[user]
+Translate the English UI text below into German (de), for a software product.
+This is the "=0" plural form for count. The English forms are: =0, one, other.
+Translate every other word. Return only the translation.
+English source string:
+No files
+
+### unit count:one
+[system]
+You are a professional software localization translator.
+[user]
+Translate the English UI text below into German (de), for a software product.
+This is the "one" plural form for count. The English forms are: =0, one, other.
+The text contains these fixed elements. Copy each one exactly, the stated number of times, and place it where German grammar needs it. Do not translate, change, add or remove any:
+  # (1 time, the number)
+Translate every other word. Return only the translation.
+English source string:
+# file left
+
+### unit count:other
+[system]
+You are a professional software localization translator.
+[user]
+Translate the English UI text below into German (de), for a software product.
+This is the "other" plural form for count. The English forms are: =0, one, other.
+The text contains these fixed elements. Copy each one exactly, the stated number of times, and place it where German grammar needs it. Do not translate, change, add or remove any:
+  # (1 time, the number)
+Translate every other word. Return only the translation.
+English source string:
+# files left
