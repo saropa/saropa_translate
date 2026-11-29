@@ -1,6 +1,6 @@
 # WS13: VS Code extension: cross-project reporting and configuration
 
-Status: not started. Wave 5 for daemon-backed features; the webview host and the read-only reporting
+Status: tasks 1-5 and 7 done in the cloud (2026-11-29); task 6 LOCAL (bugs/human/WS13_EXTENSION_SCREENSHOTS.md). Wave 5 for daemon-backed features; the webview host and the read-only reporting
 pages can start in wave 3 against fixtures. Mode: CLOUD for TypeScript code and unit tests if Node is
 available in the session (not stated; unverified); the real Extension Development Host check is LOCAL.
 Branch: `ws13-extension`. Plan phase 8. Hub plan sections: 6.8, 6.9, 8.2-8.4, 10.3, 10.4, D3, D26, D27.
@@ -113,6 +113,38 @@ A named-pipe transport to the daemon (if WS11 chooses it) is Windows-specific: L
    only; settings are not covered).
 6. Where settings history is stored before the translation memory exists (WS12 blocked).
 
+## Open items found
+
+1. Open item 1 (shared pages): built that way. The webview loads `dashboard/` unchanged through
+   `media/webviewTransport.js`; the extension needed one WS08 fix (PC profile page, list values).
+2. Open item 3 (token): decided in code. The webview never holds the D27 token and makes no network
+   request; only the extension reads `daemon/session.json` and talks to the daemon. A session file
+   that names any host other than `127.0.0.1` is ignored.
+3. Open item 4 (writes without the daemon): decided no. Without the daemon the pages are read only
+   (the bridge refuses every action); the one exception is a setup fix, which runs the CLI in a
+   terminal where `setup fix` asks for a typed "yes" (owner request, 2026-11-29).
+4. Plan 6.9 open detail "whether the toast limits in 8.2 apply to job alerts": decided yes for
+   batching and the hourly cap; job events (success, failure, 25/50/75%) skip the severity filter
+   and have their own switch, `saropaTranslate.toast.jobs` (default on). Daemon alerts map error to
+   hard, warning to soft, info to info.
+5. The Jobs page (WS08) has no job-control buttons; job controls are in the extension's status menu
+   (run now, pause, resume, cancel, priority, position). `jobs.queue` has no extension UI yet: it
+   needs the scope and window form (plan 6.9 "Scope and reorder"), which belongs on the dashboard.
+6. The plan 6.8 status file under `%LOCALAPPDATA%` and a named pipe are not used: the daemon serves
+   `GET /api/status` on loopback (WS11), which the extension polls every 5 s.
+7. Proposal: `scripts/build.py test` could run `npm test` in `extension/` when Node is present, so
+   the extension tests join the local publish checks. Not done: `cmd_test.py` belongs to WS01.
+8. The extension tests cannot start VS Code in the cloud (the VS Code download is blocked), so the
+   integration test is LOCAL (bugs/human/WS13_EXTENSION_HOST_CHECKS.md).
+
 ## Status log
 
-(Contributor appends dated lines here.)
+- 2026-11-29 (cloud, Linux, Node 22.23.5, Python 3.13.18): tasks 1-5 and 7 done, plus the setup
+  check and fixes on consent (owner request). Evidence: `cd extension && npm test`: 124 tests, 124
+  pass (status bar states, daemon client, bridge with fixture C5, C11, C12, C14, C15 data and every
+  action kind, the non-editable and preview-first gates, read-only fallback rendering every
+  reporting page, toast limits including 1,000 and 5,000 findings, webview policy, setup consent,
+  API drift against `daemon/api.py`, l10n completeness). `scripts/build.py test hub tooling`: 1232
+  ran, all pass; `scripts/build.py check`: pass. Measured: the real `translate.py report --format
+  json` over a temp hub folder with the fixture audit gave a fresh bundle the fallback loads.
+  Unverified: everything inside a real VS Code (LOCAL-VERIFY, bugs/human/WS13_EXTENSION_HOST_CHECKS.md).

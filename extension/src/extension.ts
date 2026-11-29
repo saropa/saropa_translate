@@ -1,0 +1,508 @@
+/*
+ * Saropa Translate for VS Code (WS13): status bar, toasts, commands, the dashboard webview and the
+ * setup check. The extension holds no translation logic (hub plan 11): every number, check and
+ * write is the Python core's, reached through the daemon's loopback API (WS11) or, without the
+ * daemon, through read-only hub commands.
+ *
+ * Every user-facing string goes through vscode.l10n.t (bundles in l10n/, manifest strings in
+ * package.nls.json); no first-person voice; every command gives a visible outcome.
+ */
+import { execFile } from "child_process";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import * as vscode from "vscode";
+
+import { Bridge } from "./bridge";
+import { loadDataLayer } from "./dashboardScripts";
+import { DaemonClient, readSession } from "./daemonClient";
+import { FileBackend, Runner, childEnv, errorBundle, loadFallback, pageStrings, pythonCommand, readBundle } from "./fallback";
+import { LimitOptions, Severity, ToastLimiter, statusEvents } from "./notifier";
+import { dashboardFolder, dataRoot, hubCatalog, repoRoot, sessionFile } from "./paths";
+import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
+import { catalogReasons, statusModel } from "./statusBar";
+import { DashboardPanel } from "./panel";
+import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
+
+/** vscode.l10n.t with the one signature the shared modules use ({name} placeholders). */
+const t: Translate = (message, args) => (args ? vscode.l10n.t(message, args) : vscode.l10n.t(message));
+const SECTION = "saropaTranslate";
+/** Snooze length for the toast button (plan 8.2: Snooze 24 h). */
+const SNOOZE_MS = 24 * 60 * 60 * 1000;
+/** How often waiting toast events are offered again (the batch window is checked inside). */
+const FLUSH_MS = 60_000;
+/** Largest output read from a hub command (a setup check is a few kilobytes). */
+const MAX_OUTPUT = 8 * 1024 * 1024;
+/** Job states that never change again (daemon/status.py FINAL_STATES). */
+const FINAL = new Set(["done", "failed", "stopped"]);
+
+/** Run a hub command without a shell, collecting its standard output. */
+const runner: Runner = (file, args, env, timeoutMs) => new Promise((resolve, reject) => {
+  execFile(file, args, { env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT, windowsHide: true, encoding: "utf8" },
+    (err, stdout) => {
+      // A non-zero exit is an answer (the report command exits 1 for an error-state report).
+      if (err && typeof (err as NodeJS.ErrnoException & { code?: unknown }).code !== "number") {
+        reject(err);
+        return;
+      }
+      resolve({ code: err ? Number((err as { code?: unknown }).code) : 0, stdout: String(stdout || "") });
+    });
+});
+
+/** Everything one activation holds. */
+class Extension {
+  private readonly bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
+  private readonly log = vscode.window.createOutputChannel("Saropa Translate");
+  private readonly client: DaemonClient;
+  private readonly limiter: ToastLimiter;
+  private readonly panel: DashboardPanel;
+  private lastStatus: StatusDoc | null = null;
+  private liveBridge: Bridge | null = null;
+  private fileBridge: Bridge | null = null;
+  private setupItems: SetupItem[] | null = null;
+  private timers: NodeJS.Timeout[] = [];
+
+  constructor(private readonly context: vscode.ExtensionContext) {
+    this.client = new DaemonClient(() => readSession(sessionFile(this.data())));
+    this.limiter = new ToastLimiter(this.limits(), () => Date.now(), t);
+    this.panel = new DashboardPanel(context.extensionUri, t);
+    this.bar.command = "saropaTranslate.statusMenu";
+    this.bar.name = t("Saropa Translate status");
+    this.bar.show();
+  }
+
+  // ---- settings and paths --------------------------------------------------
+
+  private config(): vscode.WorkspaceConfiguration {
+    return vscode.workspace.getConfiguration(SECTION);
+  }
+
+  /** The per-machine hub data folder (settings, audits, daemon session). */
+  private data(): string {
+    return dataRoot(this.config().get<string>("dataPath", ""), process.env, os.homedir());
+  }
+
+  /** The hub repository, or null with a message saying how to set it. */
+  private repo(): string | null {
+    const folders = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
+    return repoRoot(this.config().get<string>("repoPath", ""), this.context.extensionPath, folders, fs.existsSync);
+  }
+
+  private python(): string[] {
+    return pythonCommand(this.config().get<string>("pythonPath", ""), process.platform);
+  }
+
+  /** Whether the setup check also looks for newer Ollama and Python versions (WS22 --updates). */
+  private updates(): boolean {
+    return this.config().get<boolean>("setup.checkUpdates", true);
+  }
+
+  private limits(): LimitOptions {
+    const c = this.config();
+    return { batchMinutes: c.get<number>("toast.batchMinutes", 10), maxPerHour: c.get<number>("toast.maxPerHour", 3),
+      minSeverity: c.get<Severity>("toast.minSeverity", "hard"), jobs: c.get<boolean>("toast.jobs", true) };
+  }
+
+  // ---- start ---------------------------------------------------------------
+
+  start(): void {
+    const register = (id: string, fn: () => unknown) =>
+      this.context.subscriptions.push(vscode.commands.registerCommand(id, fn));
+    register("saropaTranslate.openDashboard", () => this.openDashboard());
+    register("saropaTranslate.openFindings", () => this.openDashboard("findings"));
+    register("saropaTranslate.openInBrowser", () => this.openInBrowser());
+    register("saropaTranslate.refresh", () => this.refresh(true));
+    register("saropaTranslate.statusMenu", () => this.statusMenu());
+    register("saropaTranslate.runJobNow", () => this.jobCommand("jobs.run_now"));
+    register("saropaTranslate.pauseJob", () => this.jobCommand("jobs.pause"));
+    register("saropaTranslate.resumeJob", () => this.jobCommand("jobs.resume"));
+    register("saropaTranslate.cancelJob", () => this.jobCommand("jobs.cancel"));
+    register("saropaTranslate.setJobPriority", () => this.jobCommand("jobs.priority"));
+    register("saropaTranslate.moveJob", () => this.jobCommand("jobs.reorder"));
+    register("saropaTranslate.snoozeToasts", () => this.snooze());
+    register("saropaTranslate.checkSetup", () => this.checkSetup(true));
+    register("saropaTranslate.fixSetupItem", () => this.fixSetupItem());
+    this.context.subscriptions.push(this.bar, this.log, { dispose: () => this.stop() },
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration(SECTION)) {
+          this.limiter.configure(this.limits());
+          this.schedule();
+          void this.refresh(false);
+        }
+      }));
+    this.schedule();
+    void this.refresh(false);
+    // The setup check on start (owner: prerequisites are managed like the original scripts did).
+    void this.checkSetup(false);
+  }
+
+  /** (Re)start the status poll and the toast flush timers. */
+  private schedule(): void {
+    this.stop();
+    const seconds = Math.max(2, this.config().get<number>("statusPollSeconds", 5));
+    this.timers.push(setInterval(() => void this.refresh(false), seconds * 1000));
+    this.timers.push(setInterval(() => this.showToast(this.limiter.flush()), FLUSH_MS));
+  }
+
+  private stop(): void {
+    this.timers.forEach(clearInterval);
+    this.timers = [];
+  }
+
+  // ---- status bar and toasts ------------------------------------------------
+
+  /** One poll: status bar, toasts, and the panel's mode when the daemon came or went. */
+  private async refresh(fromCommand: boolean): Promise<void> {
+    let doc: StatusDoc | null = null;
+    let failure: HubError | null = null;
+    try {
+      doc = await this.client.status();
+    } catch (err) {
+      failure = err instanceof HubError ? err : new HubError(String(err), "offline");
+    }
+    const wasLive = this.lastStatus !== null;
+    for (const event of doc ? statusEvents(this.lastStatus, doc, t) : []) {
+      this.showToast(this.limiter.offer(event));
+    }
+    this.lastStatus = doc;
+    const model = statusModel(doc, failure, t, this.reasons());
+    this.bar.text = model.text;
+    this.bar.tooltip = model.tooltip;
+    this.bar.backgroundColor = model.alert ? new vscode.ThemeColor(`statusBarItem.${model.alert}Background`) : undefined;
+    // Going live or offline changes what the pages may do: reload an open panel in the new mode.
+    if (this.panel.open && (wasLive !== (doc !== null) || fromCommand)) {
+      if (fromCommand) {
+        this.fileBridge = null;
+      }
+      await this.openDashboard();
+    }
+    if (fromCommand) {
+      void vscode.window.showInformationMessage(doc ? t("Status refreshed: {state}.", { state: model.state })
+        : t("The translation daemon is not running; reports are read only."));
+    }
+  }
+
+  /** Reason words from the hub catalog in the display language, English last. */
+  private reasons() {
+    const repo = this.repo();
+    const read = (tag: string): Record<string, string> => {
+      try {
+        return repo ? JSON.parse(fs.readFileSync(hubCatalog(repo, tag), "utf8")) : {};
+      } catch {
+        return {};
+      }
+    };
+    return catalogReasons([read(vscode.env.language), read("en")]);
+  }
+
+  /** Show one toast with the plan 8.2 buttons. */
+  private showToast(toast: ReturnType<ToastLimiter["flush"]>): void {
+    if (!toast) {
+      return;
+    }
+    const show = toast.severity === "hard" ? vscode.window.showErrorMessage
+      : toast.severity === "soft" ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+    const findings = t("Show findings");
+    const snooze = t("Snooze 24 h");
+    const pause = t("Pause automatic actions");
+    void show(toast.text, findings, snooze, pause).then((choice) => {
+      if (choice === findings) {
+        void this.openDashboard("findings");
+      } else if (choice === snooze) {
+        void this.snooze();
+      } else if (choice === pause) {
+        void this.config().update("corruption.pauseAutomaticActions", true, vscode.ConfigurationTarget.Global)
+          .then(() => vscode.window.showInformationMessage(t("Automatic actions are paused.")));
+      }
+    });
+  }
+
+  private snooze(): Thenable<unknown> {
+    this.limiter.snooze(SNOOZE_MS);
+    return vscode.window.showInformationMessage(t("Translation notifications are snoozed for 24 hours."));
+  }
+
+  // ---- dashboard -------------------------------------------------------------
+
+  /** The bridge for the current mode: live through the daemon, else read only from files. */
+  private async bridge(): Promise<Bridge | null> {
+    const logAction = (kind: string, outcome: string, code: string) =>
+      this.log.appendLine(`${new Date().toISOString()} action ${kind}: ${outcome}${code ? " (" + code + ")" : ""}`);
+    if (this.lastStatus) {
+      if (!this.liveBridge) {
+        const client = this.client;
+        const live: Backend = { live: true, load: (r) => client.load(r), act: (a) => client.act(a) };
+        this.liveBridge = new Bridge(live, logAction);
+      }
+      return this.liveBridge;
+    }
+    this.liveBridge = null;
+    if (!this.fileBridge) {
+      const backend = await this.fileBackend();
+      this.fileBridge = backend ? new Bridge(backend, logAction) : null;
+    }
+    return this.fileBridge;
+  }
+
+  /** The read-only backend from the report command (task 3). */
+  private async fileBackend(): Promise<Backend | null> {
+    const repo = this.repo();
+    if (!repo) {
+      void vscode.window.showErrorMessage(t("The saropa_translate folder was not found. Set saropaTranslate.repoPath."));
+      return null;
+    }
+    const dashboard = dashboardFolder(repo);
+    const storage = this.context.globalStorageUri.fsPath;
+    fs.mkdirSync(storage, { recursive: true });
+    const setupFile = path.join(storage, "setup.json");
+    const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window,
+      title: t("Reading the latest translation report") }, () => loadFallback({
+      repo, dataOverride: this.config().get<string>("dataPath", ""), outDir: storage, python: this.python(),
+      pageLocale: vscode.env.language, run: runner, env: process.env,
+      setupFile: fs.existsSync(setupFile) ? setupFile : undefined,
+    }));
+    if (result.problem) {
+      this.log.appendLine(`${new Date().toISOString()} report: ${result.problem}`);
+      void vscode.window.showWarningMessage(result.source === "cached"
+        ? t("The report could not be refreshed; showing the last one. {problem}", { problem: result.problem })
+        : t("No report could be read. {problem}", { problem: result.problem }));
+    }
+    const read = (f: string) => fs.readFileSync(f, "utf8");
+    const template = readBundle(path.join(this.context.extensionPath, "media", "error-bundle.json"), read) || {};
+    const bundle = result.bundle || errorBundle(template, result.problem || "");
+    return new FileBackend(bundle, loadDataLayer(dashboard), (locale) => pageStrings(dashboard, locale, read));
+  }
+
+  private async openDashboard(route?: string): Promise<void> {
+    const repo = this.repo();
+    const bridge = await this.bridge();
+    if (!repo || !bridge) {
+      return;
+    }
+    this.panel.show(dashboardFolder(repo), bridge, route);
+  }
+
+  /** The live dashboard in the system browser, through a one-time link (no token in the URL). */
+  private async openInBrowser(): Promise<void> {
+    try {
+      const url = await this.client.openUrl();
+      await vscode.env.openExternal(vscode.Uri.parse(url));
+      void vscode.window.showInformationMessage(t("The dashboard opened in the browser."));
+    } catch (err) {
+      void vscode.window.showWarningMessage(this.failText(err));
+    }
+  }
+
+  // ---- job controls (task 4, plan 6.9) ----------------------------------------
+
+  private async statusMenu(): Promise<void> {
+    const items: { label: string; command: string }[] = [
+      { label: t("Open dashboard"), command: "saropaTranslate.openDashboard" },
+      { label: t("Check translation setup"), command: "saropaTranslate.checkSetup" },
+      { label: t("Refresh status"), command: "saropaTranslate.refresh" },
+    ];
+    if (this.lastStatus) {
+      items.push({ label: t("Run a job now"), command: "saropaTranslate.runJobNow" },
+        { label: t("Pause a job"), command: "saropaTranslate.pauseJob" },
+        { label: t("Resume a job"), command: "saropaTranslate.resumeJob" },
+        { label: t("Cancel a job"), command: "saropaTranslate.cancelJob" },
+        { label: t("Set a job's priority"), command: "saropaTranslate.setJobPriority" },
+        { label: t("Move a job in the queue"), command: "saropaTranslate.moveJob" },
+        { label: t("Open the dashboard in the browser"), command: "saropaTranslate.openInBrowser" });
+    }
+    items.push({ label: t("Snooze notifications for 24 hours"), command: "saropaTranslate.snoozeToasts" });
+    const pick = await vscode.window.showQuickPick(items, { placeHolder: this.bar.tooltip as string });
+    if (pick) {
+      await vscode.commands.executeCommand(pick.command);
+    }
+  }
+
+  /** Jobs one control applies to (a paused job resumes; a final job takes no control). */
+  private jobsFor(kind: string): JobRow[] {
+    const jobs = this.lastStatus?.jobs || [];
+    const open = jobs.filter((j) => !FINAL.has(j.state));
+    if (kind === "jobs.resume") {
+      return open.filter((j) => j.state === "paused");
+    }
+    if (kind === "jobs.pause") {
+      return open.filter((j) => j.state === "running" || j.state === "queued");
+    }
+    if (kind === "jobs.run_now") {
+      return open.filter((j) => j.state !== "running");
+    }
+    return open;
+  }
+
+  /** One job control through the live bridge, with its outcome shown. */
+  private async jobCommand(kind: string): Promise<void> {
+    if (!this.lastStatus) {
+      void vscode.window.showWarningMessage(t("Job controls need the translation daemon, which is not running."));
+      return;
+    }
+    const jobs = this.jobsFor(kind);
+    if (!jobs.length) {
+      void vscode.window.showInformationMessage(t("No job can take this action right now."));
+      return;
+    }
+    const pick = await vscode.window.showQuickPick(jobs.map((j) => ({
+      label: `${j.project} (${(j.locales || []).join(", ")})`, description: t("{state}, {done} of {total}", { state: j.state, done: j.done, total: j.total }),
+      job: j })), { placeHolder: t("Choose a job") });
+    if (!pick) {
+      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      return;
+    }
+    const action: Action = { kind, job_id: pick.job.job_id };
+    if (kind === "jobs.priority" || kind === "jobs.reorder") {
+      const value = await vscode.window.showInputBox({ prompt: kind === "jobs.priority" ? t("Priority (0 or more)")
+        : t("Queue position (0 is first)"), validateInput: (v) => /^\d+$/.test(v.trim()) ? null : t("Enter a whole number of 0 or more.") });
+      if (value === undefined) {
+        void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+        return;
+      }
+      action[kind === "jobs.priority" ? "priority" : "position"] = Number(value.trim());
+    }
+    // Before a translation starts, the setup must be ready (owner: prerequisites first, with consent).
+    if ((kind === "jobs.run_now" || kind === "jobs.resume") && !(await this.setupReady())) {
+      return;
+    }
+    const bridge = await this.bridge();
+    const answer = await bridge!.handle({ type: "act", id: 0, request: action });
+    if (answer?.ok) {
+      void vscode.window.showInformationMessage(t("Done: {action} for {job}.", { action: kind, job: pick.label }));
+      void this.refresh(false);
+    } else {
+      void vscode.window.showErrorMessage(t("Refused: {problems}", { problems: (answer?.error?.problems || [answer?.error?.code || ""]).join("; ") }));
+    }
+  }
+
+  // ---- setup check and fixes (prerequisites) --------------------------------
+
+  /** Run the read-only setup check; tell the user when something needs attention. */
+  private async checkSetup(fromCommand: boolean): Promise<SetupItem[] | null> {
+    const repo = this.repo();
+    if (!repo) {
+      if (fromCommand) {
+        void vscode.window.showErrorMessage(t("The saropa_translate folder was not found. Set saropaTranslate.repoPath."));
+      }
+      return null;
+    }
+    const cmd = checkCommand(repo, this.python(), this.config().get<string>("dataPath", ""), this.updates());
+    let items: SetupItem[] | null = null;
+    let output = "";
+    try {
+      // The same child environment as the report: the owner go-ahead is never passed on.
+      const result = await runner(cmd.file, cmd.args, childEnv(process.env), 60_000);
+      output = result.stdout;
+      items = parseItems(result.stdout);
+    } catch (err) {
+      output = String((err as Error)?.message || err);
+    }
+    if (!items) {
+      this.log.appendLine(`${new Date().toISOString()} setup check: ${output.trim().slice(0, 500)}`);
+      void vscode.window.showWarningMessage(t("The translation setup could not be checked. {detail}", { detail: output.trim().split("\n")[0] || "" }));
+      return null;
+    }
+    this.setupItems = items;
+    // The Setup page of the read-only dashboard shows this check.
+    const storage = this.context.globalStorageUri.fsPath;
+    fs.mkdirSync(storage, { recursive: true });
+    fs.writeFileSync(path.join(storage, "setup.json"), JSON.stringify(items), "utf8");
+    this.fileBridge = null;
+    const attention = needsAttention(items);
+    if (attention.length) {
+      const fix = t("Fix now");
+      const show = t("Show setup");
+      const buttons = fixable(attention).length ? [fix, show] : [show];
+      void vscode.window.showWarningMessage(attentionText(attention, t), ...buttons).then((choice) => {
+        if (choice === fix) {
+          void this.fixSetupItem();
+        } else if (choice === show) {
+          void this.openDashboard("setup");
+        }
+      });
+    } else if (fromCommand) {
+      void vscode.window.showInformationMessage(t("The translation setup is ready."));
+    }
+    return items;
+  }
+
+  /** True when the setup has nothing to act on, or the user chose to run anyway. */
+  private async setupReady(): Promise<boolean> {
+    const items = await this.checkSetup(false);
+    const attention = items ? needsAttention(items) : [];
+    if (!attention.length) {
+      return true;
+    }
+    const run = t("Run anyway");
+    const show = t("Show setup");
+    const choice = await vscode.window.showWarningMessage(attentionText(attention, t), { modal: true }, show, run);
+    if (choice === show) {
+      void this.openDashboard("setup");
+    }
+    return choice === run;
+  }
+
+  /** Pick a fixable item, show its preview, and fix it only after the user's click. */
+  private async fixSetupItem(): Promise<void> {
+    const items = fixable(this.setupItems || (await this.checkSetup(false)) || []);
+    if (!items.length) {
+      void vscode.window.showInformationMessage(t("No setup item can be fixed with a click right now."));
+      return;
+    }
+    const pick = await vscode.window.showQuickPick(items.map((i) => ({ label: i.item_id, detail: i.preview.join(" "), item: i })),
+      { placeHolder: t("Choose a setup item to fix") });
+    if (!pick) {
+      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      return;
+    }
+    const apply = t("Apply fix");
+    // The preview (and the download size) is shown before anything changes (WS22, R30).
+    const choice = await vscode.window.showWarningMessage(consentText(pick.item, t), { modal: true }, apply);
+    if (choice !== apply) {
+      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      return;
+    }
+    if (this.lastStatus) {
+      const bridge = await this.bridge();
+      const answer = await bridge!.handle({ type: "act", id: 0,
+        request: { kind: "setup.apply", item_id: pick.item.item_id, confirmed_by: "click" } });
+      const result = answer?.result as { applied?: boolean; text?: string } | undefined;
+      if (answer?.ok && result?.applied) {
+        void vscode.window.showInformationMessage(result.text || t("Fixed: {item}.", { item: pick.item.item_id }));
+      } else {
+        void vscode.window.showErrorMessage(result?.text || t("Not fixed: {problems}", {
+          problems: (answer?.error?.problems || []).join("; ") || pick.item.item_id }));
+      }
+      void this.checkSetup(false);
+      return;
+    }
+    // Without the daemon the CLI applies the fix after its own typed "yes" in a terminal.
+    const repo = this.repo()!;
+    const terminal = vscode.window.createTerminal({ name: t("Saropa Translate setup"), cwd: repo });
+    terminal.show();
+    terminal.sendText(terminalText(fixCommand(repo, this.python(), this.config().get<string>("dataPath", ""), pick.item.item_id, this.updates())));
+    void vscode.window.showInformationMessage(t("The fix is waiting in the terminal: type yes there to apply it."));
+  }
+
+  /** The words for a failed call. */
+  private failText(err: unknown): string {
+    if (err instanceof HubError && err.code === "offline") {
+      return t("The translation daemon is not running.");
+    }
+    const problems = err instanceof HubError ? err.problems.join("; ") : String((err as Error)?.message || err);
+    return t("Refused: {problems}", { problems });
+  }
+}
+
+let current: Extension | null = null;
+
+/** VS Code entry: start the status bar, the poll, the commands and the setup check. */
+export function activate(context: vscode.ExtensionContext): void {
+  current = new Extension(context);
+  current.start();
+}
+
+/** VS Code exit: timers and items are disposed through the context subscriptions. */
+export function deactivate(): void {
+  current = null;
+}

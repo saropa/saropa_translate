@@ -1,0 +1,41 @@
+/*
+ * The daemon API names the extension checks against (WS13; source of truth: scripts/.shared/daemon/api.py).
+ *
+ * Why a copy: the bridge refuses a malformed or unknown action before it leaves VS Code, and the
+ * unit test test/unit/contract.test.ts reads api.py and fails when these lists drift from it.
+ */
+
+/** View names a page may load (api.py VIEWS, dashboard/js/data.js VIEWS). */
+export const VIEWS = ["meta", "overview", "project", "language", "findings", "levels", "models", "config",
+  "jobs", "pc", "setup", "keyscan"] as const;
+
+/** Action kinds and their required fields (api.py ACTIONS). */
+export const ACTIONS: Record<string, readonly string[]> = {
+  "levels.preview": ["action", "filters"],
+  "levels.apply": ["action", "filters", "reason"],
+  "settings.change": ["request"],
+  "keys.set": ["engine", "value"],
+  "keys.delete": ["engine"],
+  "setup.apply": ["item_id", "confirmed_by"],
+  "keyscan.preview_remove": ["project", "keys"],
+  "keyscan.remove": ["project", "keys"],
+  "jobs.queue": ["project", "locales", "levels", "window"],
+  "jobs.run_now": ["job_id"],
+  "jobs.pause": ["job_id"],
+  "jobs.resume": ["job_id"],
+  "jobs.cancel": ["job_id"],
+  "jobs.priority": ["job_id", "priority"],
+  "jobs.reorder": ["job_id", "position"],
+};
+
+/** The header that carries the session token (api.py TOKEN_HEADER); never a URL parameter. */
+export const TOKEN_HEADER = "X-Saropa-Session";
+
+/** Fields an answer never carries back (api.py NEVER_ECHOED; C13: a key is never echoed). */
+export const NEVER_ECHOED = ["value"] as const;
+
+/** The session file schema written by daemon/server.py session_file_data. */
+export const SESSION_SCHEMA = "daemon-session.v1";
+
+/** The status document schema (daemon/status.py SCHEMA). */
+export const STATUS_SCHEMA = "jobs.v1";

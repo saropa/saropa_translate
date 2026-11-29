@@ -18,11 +18,15 @@ WS07 dispatcher finds it and ``scripts/translate.py`` has a ``setup`` row.
 (``python scripts/.shared/hub/cli/setup.py check``); both paths share one
 parser and one runner, so they behave the same.
 
-Key presence comes from the WS20 key store (C13 ``key_status``, presence
-only; no key value is ever read here). The hub has no settings library
-(C15, WS07) or Ollama download client (WS10) yet, so from the CLI a
-setting change or a download is shown as instructions. User-scope
-variables use ``WindowsEnvWriter`` on Windows.
+Sources: the hub settings library (C15, ``hub.setup.c15``; ``--settings``
+reads a JSON file instead), the WS20 key store (C13 ``key_status``,
+presence only; no key value is ever read here) and, with ``--updates``,
+winget for newer Ollama and Python versions. Fixes act through: C15 change
+requests (settings), ``WindowsEnvWriter`` (user variables), winget
+(installs and upgrades) and a detached start of the Ollama app (server).
+Model downloads and the server probe go through the WS10 Ollama client
+(``hub.engines.ollama``), whose go-ahead is the person at this console
+(R30). Every live piece is LOCAL-VERIFY.
 """
 from __future__ import annotations
 
@@ -38,7 +42,9 @@ if __package__ in (None, ""):
 
 from hub.keystore import key_status  # noqa: E402
 from hub.l10n import get_localizer  # noqa: E402
+from hub.settings import SettingsError  # noqa: E402
 from hub.pc_profile.loader import default_profile_path, load_profile  # noqa: E402
+from hub.setup import c15, live  # noqa: E402
 from hub.setup import (  # noqa: E402
     FIXABLE,
     INSTRUCTIONS,
@@ -90,8 +96,20 @@ def _registry() -> list[dict]:
     return list((data or {}).get("models") or [])
 
 
-def default_context(settings: dict) -> SetupContext:
-    """The context for a real run: what this install can actually change."""
+def default_context(settings: dict, *, root: Path | None = None, from_hub: bool = False,
+                    updates: bool = False, interactive: bool | None = None) -> SetupContext:
+    """The context for a real run: what this install can actually change.
+
+    *from_hub*: the settings came from the hub settings library (C15), so a
+    setting fix writes a C15 change request. *updates*: the user asked to
+    look up newer versions (winget's online source is contacted only then).
+    *interactive*: a person is at this console (default: stdin is a
+    terminal). Only then does the check ask the Ollama server whether it is
+    up, through the WS10 client and its go-ahead; otherwise that line is
+    "could not be checked". Model downloads always use the WS10 client,
+    built at the moment of the confirmed pull.
+    """
+    person = sys.stdin.isatty() if interactive is None else interactive
     logs = ((settings.get("paths") or {}).get("logs")
             or ((settings.get("paths") or {}).get("root")
                 and str(Path(settings["paths"]["root"]) / "logs")))
@@ -99,6 +117,11 @@ def default_context(settings: dict) -> SetupContext:
     return SetupContext(localizer=get_localizer(), platform_name=_platform(),
                         key_status=key_status,
                         env_writer=WindowsEnvWriter() if sys.platform == "win32" else None,
+                        settings_writer=c15.settings_writer(root) if from_hub else None,
+                        command_runner=live.SubprocessRunner(), which=live.which,
+                        upgrade_available=live.winget_upgrade_available if updates else None,
+                        pull_client=live.OllamaPull("cli"),
+                        ollama_up=live.ollama_probe("cli") if person else None,
                         log_path=Path(logs) / LOG_FILE if logs else None,
                         registry=_registry())
 
@@ -111,7 +134,12 @@ def configure(p: argparse.ArgumentParser) -> None:
     for name in ("check", "fix"):
         s = sub.add_parser(name)
         s.add_argument("--profile", type=Path, default=None)
+        # Default: the hub settings (C15). --settings reads a JSON file instead (tests, screens).
         s.add_argument("--settings", type=Path, default=None)
+        s.add_argument("--root", type=Path, default=None)
+        s.add_argument("--storage-report", type=Path, default=None)
+        # Looking up newer Ollama and Python versions contacts winget's source.
+        s.add_argument("--updates", action="store_true")
         # Only check has a JSON form; fix prints for a person at a terminal.
         if name == "check":
             s.add_argument("--json", action="store_true")
@@ -154,8 +182,15 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
     out = stdout or sys.stdout
     profile_path = args.profile or default_profile_path(_platform(), dict(os.environ), Path.home())
     profile = _load_json(profile_path) if args.profile else load_profile(profile_path)
-    settings = _load_json(args.settings) if args.settings else {}
     loc = (context.localizer if context else get_localizer())
+    report = _load_json(args.storage_report) if args.storage_report else None
+    from_hub = not args.settings
+    try:
+        # The hub settings library is the source unless a settings file is named.
+        settings = _load_json(args.settings) if args.settings else c15.settings_from_hub(args.root, report)
+    except SettingsError as exc:
+        out.write(loc.t("setup.cli.settings_error", error=str(exc)) + "\n")
+        return EXIT_FAIL
     # The check needs a stored profile (WS18 writes it).
     if profile is None:
         out.write(loc.t("setup.cli.no_profile") + "\n")
@@ -164,7 +199,8 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
     if settings is None:
         out.write(loc.t("setup.cli.bad_json", name=str(args.settings)) + "\n")
         return EXIT_FAIL
-    ctx = context or default_context(settings)
+    ctx = context or default_context(settings, root=args.root, from_hub=from_hub,
+                                     updates=args.updates)
     items = check_all(profile, settings, ctx)
 
     if getattr(args, ACTION_DEST) == "check":

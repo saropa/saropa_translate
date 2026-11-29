@@ -1,0 +1,83 @@
+/* The daemon client against a fake HTTP layer (WS13 tasks 1, 2, 4; D27 loopback and token rules). */
+import * as assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { DaemonClient, HttpCall, HttpRequest, checkSession, readSession } from "../../src/daemonClient";
+import { HubError, Session } from "../../src/types";
+
+const SESSION: Session = { schema: "daemon-session.v1", url: "http://127.0.0.1:41234", port: 41234, token: "tok-fake" };
+const STATUS = { schema: "jobs.v1", generated_at: "x", daemon: { state: "idle" }, jobs: [], alerts: [] };
+
+/** A fake HTTP layer that records calls and answers from a function. */
+function fake(answer: (c: HttpCall) => { status: number; body: unknown }): { calls: HttpCall[]; request: HttpRequest } {
+  const calls: HttpCall[] = [];
+  return { calls, request: async (c) => { calls.push(c); const a = answer(c); return { status: a.status, body: JSON.stringify(a.body) }; } };
+}
+
+describe("session file", () => {
+  it("accepts a loopback daemon-session.v1 with a token", () => {
+    assert.deepEqual(checkSession(SESSION), SESSION);
+  });
+
+  it("refuses any other host, a port mismatch, no token or another schema", () => {
+    for (const bad of [{ ...SESSION, url: "http://192.168.1.5:41234" }, { ...SESSION, url: "http://localhost:41234" },
+      { ...SESSION, url: "https://127.0.0.1:41234" }, { ...SESSION, port: 1 }, { ...SESSION, token: "" },
+      { ...SESSION, schema: "other" }, null, "text"]) {
+      assert.equal(checkSession(bad), null, JSON.stringify(bad));
+    }
+  });
+
+  it("a missing or broken file is no session", () => {
+    assert.equal(readSession("x", () => { throw new Error("ENOENT"); }), null);
+    assert.equal(readSession("x", () => "{half"), null);
+    assert.deepEqual(readSession("x", () => JSON.stringify(SESSION)), SESSION);
+  });
+});
+
+describe("requests", () => {
+  it("sends the token in the header, never in the URL, with the loopback Host", async () => {
+    const f = fake(() => ({ status: 200, body: STATUS }));
+    await new DaemonClient(() => SESSION, f.request).status();
+    assert.equal(f.calls[0].url, "http://127.0.0.1:41234/api/status");
+    assert.equal(f.calls[0].headers["X-Saropa-Session"], "tok-fake");
+    assert.equal(f.calls[0].headers.Host, "127.0.0.1:41234");
+    assert.ok(!f.calls[0].url.includes("tok-fake"));
+  });
+
+  it("views, strings and actions use the WS11 routes", async () => {
+    const f = fake(() => ({ status: 200, body: { ok: 1 } }));
+    const c = new DaemonClient(() => SESSION, f.request);
+    await c.load({ view: "project", params: { name: "app one" } });
+    await c.load({ strings: true, locale: "pt-BR" });
+    await c.act({ kind: "jobs.pause", job_id: "j1" });
+    assert.deepEqual(f.calls.map((x) => `${x.method} ${x.url.slice(SESSION.url.length)}`),
+      ["GET /api/view/project?name=app+one", "GET /api/strings?locale=pt-BR", "POST /api/action"]);
+    assert.equal(f.calls[2].headers["Content-Type"], "application/json");
+    assert.deepEqual(JSON.parse(f.calls[2].body!), { kind: "jobs.pause", job_id: "j1" });
+  });
+
+  it("a refused action keeps the envelope's code and problems", async () => {
+    const f = fake(() => ({ status: 409, body: { ok: false, kind: "settings.change", error: { code: "refused", problems: ["no", 3] } } }));
+    await assert.rejects(new DaemonClient(() => SESSION, f.request).act({ kind: "settings.change", request: {} }),
+      (e: HubError) => e.code === "refused" && e.status === 409 && e.problems.length === 1 && e.problems[0] === "no");
+  });
+
+  it("no session or a refused connection is offline", async () => {
+    await assert.rejects(new DaemonClient(() => null, fake(() => ({ status: 200, body: {} })).request).status(),
+      (e: HubError) => e.code === "offline");
+    const down: HttpRequest = async () => { throw new Error("ECONNREFUSED"); };
+    await assert.rejects(new DaemonClient(() => SESSION, down).status(), (e: HubError) => e.code === "offline");
+  });
+
+  it("a status answer that is not jobs.v1 is refused", async () => {
+    const f = fake(() => ({ status: 200, body: { schema: "other" } }));
+    await assert.rejects(new DaemonClient(() => SESSION, f.request).status(), (e: HubError) => e.code === "invalid");
+  });
+
+  it("the browser link must point back at the same loopback server", async () => {
+    const good = fake(() => ({ status: 200, body: { url: SESSION.url + "/open?code=abc" } }));
+    assert.equal(await new DaemonClient(() => SESSION, good.request).openUrl(), SESSION.url + "/open?code=abc");
+    const bad = fake(() => ({ status: 200, body: { url: "http://evil.example/open?code=abc" } }));
+    await assert.rejects(new DaemonClient(() => SESSION, bad.request).openUrl());
+  });
+});

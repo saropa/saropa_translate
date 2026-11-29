@@ -1,0 +1,2557 @@
+{
+ "audit": {
+  "error": null,
+  "state": "ok"
+ },
+ "generated_at": "2026-12-01T10:00:00Z",
+ "mode": "live",
+ "schema": "report-data.v1",
+ "views": {
+  "config": {
+   "cloud_disclosure": "Cloud engines send this project's strings to an outside service. Turn this on only if that is allowed for this project.",
+   "error": null,
+   "keys": [
+    {
+     "actions": [
+      "replace",
+      "delete"
+     ],
+     "engine": "cloud-a",
+     "status": "present"
+    },
+    {
+     "actions": [
+      "set"
+     ],
+     "engine": "cloud-b",
+     "status": "absent"
+    }
+   ],
+   "keys_available": true,
+   "keys_source": "key store",
+   "languages": {
+    "choices": [
+     "de",
+     "fr",
+     "ja",
+     "pt-BR"
+    ],
+    "path": "shared.languages",
+    "scope": "shared",
+    "value": [
+     "fr",
+     "de"
+    ]
+   },
+   "model_selection": {
+    "model": "model-measured",
+    "version": "fixture/measured:q4"
+   },
+   "projects": [
+    {
+     "cloud_engines": false,
+     "config_findings": [],
+     "editable": true,
+     "editable_reason": null,
+     "name": "app_one",
+     "sections": [
+      {
+       "path": "settings.locales",
+       "scope": "project:app_one",
+       "section": "locales",
+       "value": [
+        "de",
+        "fr",
+        "ja"
+       ]
+      },
+      {
+       "path": "settings.glossary",
+       "scope": "project:app_one",
+       "section": "glossary",
+       "value": []
+      },
+      {
+       "path": "settings.do_not_translate",
+       "scope": "project:app_one",
+       "section": "do_not_translate",
+       "value": []
+      },
+      {
+       "path": "settings.parity_exceptions",
+       "scope": "project:app_one",
+       "section": "parity_exceptions",
+       "value": []
+      },
+      {
+       "path": "settings.allow_cloud_engines",
+       "scope": "project:app_one",
+       "section": "allow_cloud_engines",
+       "value": false
+      }
+     ]
+    },
+    {
+     "cloud_engines": false,
+     "config_findings": [
+      {
+       "detail": "fixture problem",
+       "rule_id": "config.invalid",
+       "severity": "high"
+      }
+     ],
+     "editable": false,
+     "editable_reason": "migration not approved",
+     "name": "web_two",
+     "sections": [
+      {
+       "path": "settings.locales",
+       "scope": "project:web_two",
+       "section": "locales",
+       "value": [
+        "de",
+        "pt-BR"
+       ]
+      },
+      {
+       "path": "settings.glossary",
+       "scope": "project:web_two",
+       "section": "glossary",
+       "value": []
+      },
+      {
+       "path": "settings.do_not_translate",
+       "scope": "project:web_two",
+       "section": "do_not_translate",
+       "value": []
+      },
+      {
+       "path": "settings.parity_exceptions",
+       "scope": "project:web_two",
+       "section": "parity_exceptions",
+       "value": []
+      },
+      {
+       "path": "settings.allow_cloud_engines",
+       "scope": "project:web_two",
+       "section": "allow_cloud_engines",
+       "value": false
+      }
+     ]
+    }
+   ],
+   "schema": "settings.v1",
+   "shared": [
+    {
+     "path": "shared.glossary",
+     "scope": "shared",
+     "section": "glossary",
+     "value": []
+    },
+    {
+     "path": "shared.do_not_translate",
+     "scope": "shared",
+     "section": "do_not_translate",
+     "value": [
+      "Saropa"
+     ]
+    },
+    {
+     "path": "shared.schedule",
+     "scope": "shared",
+     "section": "schedule",
+     "value": {}
+    },
+    {
+     "path": "shared.limits",
+     "scope": "shared",
+     "section": "limits",
+     "value": {}
+    },
+    {
+     "path": "shared.storage",
+     "scope": "shared",
+     "section": "storage",
+     "value": {}
+    }
+   ],
+   "ui_locale": {
+    "choices": [
+     "en",
+     "fr"
+    ],
+    "path": "ui_locale",
+    "scope": "shared",
+    "value": null
+   }
+  },
+  "findings": {
+   "filters": {
+    "check_id": [
+     "length.ratio",
+     "parity.count",
+     "residue.qmark"
+    ],
+    "locale": [
+     "de",
+     "fr"
+    ],
+    "project": [
+     "app_one",
+     "web_two"
+    ],
+    "severity": [
+     "hard",
+     "soft"
+    ]
+   },
+   "findings": [
+    {
+     "check_id": "length.ratio",
+     "detail": "length ratio 0.58 below 0.6",
+     "english": "Hello {name}",
+     "key": "greeting",
+     "locale": "fr",
+     "project": "app_one",
+     "resource": "lib/l10n/app_fr.arb",
+     "severity": "soft",
+     "value": "Bonjour"
+    },
+    {
+     "check_id": "parity.count",
+     "detail": "'{name}' (brace): English 1, value 0",
+     "english": "Hello {name}",
+     "key": "greeting",
+     "locale": "fr",
+     "project": "app_one",
+     "resource": "lib/l10n/app_fr.arb",
+     "severity": "hard",
+     "value": "Bonjour"
+    },
+    {
+     "check_id": "length.ratio",
+     "detail": "length ratio 5.80 above 3.0",
+     "english": "Save",
+     "key": "save",
+     "locale": "fr",
+     "project": "app_one",
+     "resource": "lib/l10n/app_fr.arb",
+     "severity": "soft",
+     "value": "Enregistrer les modifications"
+    },
+    {
+     "check_id": "residue.qmark",
+     "detail": "'⁇': English 0, value 1",
+     "english": "Home | Start",
+     "key": "nav.home",
+     "locale": "de",
+     "project": "web_two",
+     "resource": "web/i18n/de.json",
+     "severity": "hard",
+     "value": "Start ⁇ </script><b>x</b>\nzwei"
+    }
+   ],
+   "generated_at": "2026-12-01T10:00:00Z"
+  },
+  "jobs": {
+   "alerts": [
+    {
+     "severity": "error",
+     "text": "Job j4 stopped after 3 validation failures.",
+     "time": "2026-11-30T23:40:00Z"
+    },
+    {
+     "severity": "info",
+     "text": "Job j1 reached 50 percent.",
+     "time": "2026-12-01T10:00:00Z"
+    }
+   ],
+   "available": true,
+   "generated_at": "2026-12-01T10:05:00Z",
+   "jobs": [
+    {
+     "done": 1213,
+     "eta": {
+      "high_s": 3600,
+      "low_s": 1800
+     },
+     "failed": 2,
+     "job_id": "j1",
+     "locales": [
+      "fr"
+     ],
+     "progress_pct": "49.9",
+     "project": "app_one",
+     "started_at": "2026-12-01T09:00:00Z",
+     "state": "running",
+     "total": 2427,
+     "updated_at": "2026-12-01T10:05:00Z"
+    },
+    {
+     "done": 0,
+     "eta": null,
+     "failed": 0,
+     "job_id": "j2",
+     "locales": [
+      "de"
+     ],
+     "progress_pct": "0.0",
+     "project": "web_two",
+     "started_at": null,
+     "state": "queued",
+     "total": 3,
+     "updated_at": "2026-12-01T10:05:00Z"
+    },
+    {
+     "done": 2427,
+     "eta": null,
+     "failed": 0,
+     "job_id": "j3",
+     "locales": [
+      "ja"
+     ],
+     "progress_pct": "100.0",
+     "project": "app_one",
+     "started_at": "2026-11-30T23:30:00Z",
+     "state": "done",
+     "total": 2427,
+     "updated_at": "2026-12-01T01:10:00Z"
+    },
+    {
+     "done": 10,
+     "eta": null,
+     "failed": 3,
+     "job_id": "j4",
+     "locales": [
+      "de"
+     ],
+     "progress_pct": "0.4",
+     "project": "app_one",
+     "started_at": "2026-11-30T23:30:00Z",
+     "state": "failed",
+     "total": 2427,
+     "updated_at": "2026-11-30T23:40:00Z"
+    },
+    {
+     "done": 5,
+     "eta": null,
+     "failed": 0,
+     "job_id": "j5",
+     "locales": [
+      "de"
+     ],
+     "progress_pct": "25.0",
+     "project": "app_one",
+     "started_at": "2026-11-30T23:30:00Z",
+     "state": "paused",
+     "total": 20,
+     "updated_at": "2026-11-30T23:41:00Z"
+    }
+   ]
+  },
+  "keyscan": {
+   "kinds": [
+    "missing_from_catalog",
+    "unused_in_source",
+    "possibly_used",
+    "undetermined_calls"
+   ],
+   "projects": [
+    {
+     "counts": {
+      "missing_from_catalog": 1,
+      "possibly_used": 1,
+      "undetermined_calls": 1,
+      "unused_in_source": 2
+     },
+     "kinds": {
+      "missing_from_catalog": [
+       {
+        "file": "web/index.html",
+        "key": "nav.about",
+        "line": 12
+       }
+      ],
+      "possibly_used": [
+       {
+        "file": "web/app.js",
+        "key": "status.ok",
+        "line": 3,
+        "pattern": "status.*"
+       }
+      ],
+      "undetermined_calls": [
+       {
+        "expression": "t(prefix + name)",
+        "file": "web/app.js",
+        "line": 40
+       }
+      ],
+      "unused_in_source": [
+       {
+        "key": "nav.old",
+        "resource": "web/i18n/en.json"
+       },
+       {
+        "key": "nav.legacy",
+        "resource": "web/i18n/en.json"
+       }
+      ]
+     },
+     "name": "web_two",
+     "scanned_files": 7,
+     "scanner_version": "fixture-1"
+    }
+   ],
+   "removable_kind": "unused_in_source",
+   "unscanned": [
+    "app_one"
+   ]
+  },
+  "languages": {
+   "de": {
+    "by_check": [
+     {
+      "check_id": "residue.qmark",
+      "count": 1,
+      "severity": "hard"
+     }
+    ],
+    "findings": [
+     {
+      "check_id": "residue.qmark",
+      "detail": "'⁇': English 0, value 1",
+      "english": "Home | Start",
+      "key": "nav.home",
+      "locale": "de",
+      "project": "web_two",
+      "resource": "web/i18n/de.json",
+      "severity": "hard",
+      "value": "Start ⁇ </script><b>x</b>\nzwei"
+     }
+    ],
+    "generated_at": "2026-12-01T10:00:00Z",
+    "locale": "de",
+    "projects": [
+     {
+      "clean": 2426,
+      "clean_pct": "99.9",
+      "findings_by_check": {},
+      "flagged": 0,
+      "hard": 0,
+      "identical_allowed": 3,
+      "is_clean": false,
+      "locale": "de",
+      "missing": 1,
+      "present": 2426,
+      "project": "app_one",
+      "soft": 0,
+      "total": 2427
+     },
+     {
+      "clean": 1,
+      "clean_pct": "33.3",
+      "findings_by_check": {
+       "residue.qmark": 1
+      },
+      "flagged": 1,
+      "hard": 1,
+      "identical_allowed": 1,
+      "is_clean": false,
+      "locale": "de",
+      "missing": 1,
+      "present": 2,
+      "project": "web_two",
+      "soft": 0,
+      "total": 3
+     }
+    ],
+    "totals": {
+     "clean": 2427,
+     "clean_pct": "99.8",
+     "flagged": 1,
+     "hard": 1,
+     "identical_allowed": 4,
+     "is_clean": false,
+     "missing": 2,
+     "present": 2428,
+     "soft": 0,
+     "total": 2430
+    }
+   },
+   "fr": {
+    "by_check": [
+     {
+      "check_id": "parity.count",
+      "count": 1,
+      "severity": "hard"
+     },
+     {
+      "check_id": "length.ratio",
+      "count": 2,
+      "severity": "soft"
+     }
+    ],
+    "findings": [
+     {
+      "check_id": "length.ratio",
+      "detail": "length ratio 0.58 below 0.6",
+      "english": "Hello {name}",
+      "key": "greeting",
+      "locale": "fr",
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "severity": "soft",
+      "value": "Bonjour"
+     },
+     {
+      "check_id": "parity.count",
+      "detail": "'{name}' (brace): English 1, value 0",
+      "english": "Hello {name}",
+      "key": "greeting",
+      "locale": "fr",
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "severity": "hard",
+      "value": "Bonjour"
+     },
+     {
+      "check_id": "length.ratio",
+      "detail": "length ratio 5.80 above 3.0",
+      "english": "Save",
+      "key": "save",
+      "locale": "fr",
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "severity": "soft",
+      "value": "Enregistrer les modifications"
+     }
+    ],
+    "generated_at": "2026-12-01T10:00:00Z",
+    "locale": "fr",
+    "projects": [
+     {
+      "clean": 2425,
+      "clean_pct": "99.9",
+      "findings_by_check": {
+       "length.ratio": 2,
+       "parity.count": 1
+      },
+      "flagged": 2,
+      "hard": 1,
+      "identical_allowed": 0,
+      "is_clean": false,
+      "locale": "fr",
+      "missing": 0,
+      "present": 2427,
+      "project": "app_one",
+      "soft": 2,
+      "total": 2427
+     }
+    ],
+    "totals": {
+     "clean": 2425,
+     "clean_pct": "99.9",
+     "flagged": 2,
+     "hard": 1,
+     "identical_allowed": 0,
+     "is_clean": false,
+     "missing": 0,
+     "present": 2427,
+     "soft": 2,
+     "total": 2427
+    }
+   },
+   "ja": {
+    "by_check": [],
+    "findings": [],
+    "generated_at": "2026-12-01T10:00:00Z",
+    "locale": "ja",
+    "projects": [
+     {
+      "clean": 2427,
+      "clean_pct": "100.0",
+      "findings_by_check": {},
+      "flagged": 0,
+      "hard": 0,
+      "identical_allowed": 0,
+      "is_clean": true,
+      "locale": "ja",
+      "missing": 0,
+      "present": 2427,
+      "project": "app_one",
+      "soft": 0,
+      "total": 2427
+     }
+    ],
+    "totals": {
+     "clean": 2427,
+     "clean_pct": "100.0",
+     "flagged": 0,
+     "hard": 0,
+     "identical_allowed": 0,
+     "is_clean": true,
+     "missing": 0,
+     "present": 2427,
+     "soft": 0,
+     "total": 2427
+    }
+   }
+  },
+  "levels": {
+   "actions": [
+    "queue",
+    "clear",
+    "approve",
+    "reject",
+    "block",
+    "unblock"
+   ],
+   "counts": [
+    {
+     "counts": {
+      "blind_approved": 0,
+      "blocked": 0,
+      "failed": 0,
+      "missing": 0,
+      "native_approved": 0,
+      "outdated": 0,
+      "translated": 1
+     },
+     "locale": "de",
+     "project": "app_one",
+     "total": 1
+    },
+    {
+     "counts": {
+      "blind_approved": 1,
+      "blocked": 1,
+      "failed": 1,
+      "missing": 1,
+      "native_approved": 1,
+      "outdated": 1,
+      "translated": 1
+     },
+     "locale": "fr",
+     "project": "app_one",
+     "total": 7
+    },
+    {
+     "counts": {
+      "blind_approved": 0,
+      "blocked": 0,
+      "failed": 1,
+      "missing": 0,
+      "native_approved": 0,
+      "outdated": 0,
+      "translated": 0
+     },
+     "locale": "de",
+     "project": "web_two",
+     "total": 1
+    }
+   ],
+   "generated_at": "2026-12-01T10:00:00Z",
+   "levels": [
+    "missing",
+    "failed",
+    "outdated",
+    "translated",
+    "blind_approved",
+    "native_approved",
+    "blocked"
+   ],
+   "needs_reason": [
+    "block",
+    "reject",
+    "unblock"
+   ],
+   "strings": [
+    {
+     "key": "key_0",
+     "level": "missing",
+     "locale": "fr",
+     "project": "app_one",
+     "reason": "",
+     "resource": "lib/l10n/app_fr.arb"
+    },
+    {
+     "key": "key_1",
+     "level": "failed",
+     "locale": "fr",
+     "project": "app_one",
+     "reason": "",
+     "resource": "lib/l10n/app_fr.arb"
+    },
+    {
+     "key": "key_2",
+     "level": "outdated",
+     "locale": "fr",
+     "project": "app_one",
+     "reason": "",
+     "resource": "lib/l10n/app_fr.arb"
+    },
+    {
+     "key": "key_3",
+     "level": "translated",
+     "locale": "fr",
+     "project": "app_one",
+     "reason": "",
+     "resource": "lib/l10n/app_fr.arb"
+    },
+    {
+     "key": "key_4",
+     "level": "blind_approved",
+     "locale": "fr",
+     "project": "app_one",
+     "reason": "",
+     "resource": "lib/l10n/app_fr.arb"
+    },
+    {
+     "key": "key_5",
+     "level": "native_approved",
+     "locale": "fr",
+     "project": "app_one",
+     "reason": "",
+     "resource": "lib/l10n/app_fr.arb"
+    },
+    {
+     "key": "key_6",
+     "level": "blocked",
+     "locale": "fr",
+     "project": "app_one",
+     "reason": "fixture",
+     "resource": "lib/l10n/app_fr.arb"
+    },
+    {
+     "key": "key_0",
+     "level": "translated",
+     "locale": "de",
+     "project": "app_one",
+     "reason": "",
+     "resource": "lib/l10n/app_de.arb"
+    },
+    {
+     "key": "nav.home",
+     "level": "failed",
+     "locale": "de",
+     "project": "web_two",
+     "reason": "",
+     "resource": "web/i18n/de.json"
+    }
+   ],
+   "totals": {
+    "blind_approved": 1,
+    "blocked": 1,
+    "failed": 2,
+    "missing": 1,
+    "native_approved": 1,
+    "outdated": 1,
+    "translated": 2
+   }
+  },
+  "models": {
+   "available": true,
+   "models": [
+    {
+     "engine": "ollama",
+     "hidden": 0,
+     "locales": [
+      "*"
+     ],
+     "model_id": "index-translate-9b",
+     "name": "Index-Translate-9B",
+     "records": [
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "flores_comet22",
+       "model_tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.8789,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "flores_comet22_low_resource",
+       "model_tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.7992,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "instrans_ifscore",
+       "model_tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.8209,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "wmt26_judge",
+       "model_tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 75.35,
+       "vendor": true
+      }
+     ],
+     "status": "vendor-only",
+     "status_id": "vendor_only",
+     "versions": [
+      {
+       "quant": "Q4_K_M",
+       "tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M"
+      }
+     ]
+    },
+    {
+     "engine": "ollama",
+     "hidden": 0,
+     "locales": [
+      "*",
+      "ar",
+      "de",
+      "ja",
+      "zh"
+     ],
+     "model_id": "qwen3.5",
+     "name": "Qwen3.5",
+     "records": [
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "*",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 55,
+       "sample_size": 160,
+       "share": "34.3",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "*",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 47,
+       "sample_size": 160,
+       "share": "29.3",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "flores_comet22",
+       "model_tag": "qwen3.5:9b",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.8316,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "flores_comet22_low_resource",
+       "model_tag": "qwen3.5:9b",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.6774,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "*",
+       "metric": "good_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 82,
+       "sample_size": 160,
+       "share": "51.2",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "*",
+       "metric": "good_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 104,
+       "sample_size": 160,
+       "share": "65.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "instrans_ifscore",
+       "model_tag": "qwen3.5:9b",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.0609,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "wmt26_judge",
+       "model_tag": "qwen3.5:9b",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 60.31,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "*",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 23,
+       "sample_size": 160,
+       "share": "14.3",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "*",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 9,
+       "sample_size": 160,
+       "share": "5.6",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ar",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 19,
+       "sample_size": 40,
+       "share": "47.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ar",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 16,
+       "sample_size": 40,
+       "share": "40.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ar",
+       "metric": "good_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 13,
+       "sample_size": 40,
+       "share": "32.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ar",
+       "metric": "good_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 23,
+       "sample_size": 40,
+       "share": "57.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ar",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 8,
+       "sample_size": 40,
+       "share": "20.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ar",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 1,
+       "sample_size": 40,
+       "share": "2.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "de",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 11,
+       "sample_size": 40,
+       "share": "27.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "de",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 14,
+       "sample_size": 40,
+       "share": "35.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "de",
+       "metric": "good_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 21,
+       "sample_size": 40,
+       "share": "52.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "de",
+       "metric": "good_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 24,
+       "sample_size": 40,
+       "share": "60.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "de",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 8,
+       "sample_size": 40,
+       "share": "20.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "de",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 2,
+       "sample_size": 40,
+       "share": "5.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ja",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 17,
+       "sample_size": 40,
+       "share": "42.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ja",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 10,
+       "sample_size": 40,
+       "share": "25.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ja",
+       "metric": "good_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 18,
+       "sample_size": 40,
+       "share": "45.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ja",
+       "metric": "good_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 26,
+       "sample_size": 40,
+       "share": "65.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ja",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 5,
+       "sample_size": 40,
+       "share": "12.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ja",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 4,
+       "sample_size": 40,
+       "share": "10.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "zh",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 8,
+       "sample_size": 40,
+       "share": "20.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "zh",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 7,
+       "sample_size": 40,
+       "share": "17.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "zh",
+       "metric": "good_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 30,
+       "sample_size": 40,
+       "share": "75.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "zh",
+       "metric": "good_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 31,
+       "sample_size": 40,
+       "share": "77.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "zh",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3.5:4b",
+       "numerator": 2,
+       "sample_size": 40,
+       "share": "5.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "zh",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3.5:9b",
+       "numerator": 2,
+       "sample_size": 40,
+       "share": "5.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      }
+     ],
+     "status": "measured",
+     "status_id": "measured",
+     "versions": [
+      {
+       "quant": "Q4_K_M",
+       "tag": "qwen3.5:9b"
+      },
+      {
+       "quant": "Q4",
+       "tag": "qwen3.5:4b"
+      }
+     ]
+    },
+    {
+     "engine": "ollama",
+     "hidden": 0,
+     "locales": [
+      "*"
+     ],
+     "model_id": "hy-mt2-7b",
+     "name": "Hy-MT2-7B",
+     "records": [
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "flores_comet22",
+       "model_tag": "",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.8747,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "flores_comet22_low_resource",
+       "model_tag": "",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.4626,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "instrans_ifscore",
+       "model_tag": "",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.6079,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "wmt26_judge",
+       "model_tag": "",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 60.51,
+       "vendor": true
+      }
+     ],
+     "status": "vendor-only",
+     "status_id": "vendor_only",
+     "versions": [
+      {
+       "quant": "Q4_K_M",
+       "tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M"
+      },
+      {
+       "quant": "Q5_K_M",
+       "tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M"
+      }
+     ]
+    },
+    {
+     "engine": "ollama",
+     "hidden": 0,
+     "locales": [
+      "*"
+     ],
+     "model_id": "translategemma",
+     "name": "TranslateGemma",
+     "records": [
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "flores_comet22",
+       "model_tag": "translategemma:12b",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.8732,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "flores_comet22_low_resource",
+       "model_tag": "translategemma:12b",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.8021,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "instrans_ifscore",
+       "model_tag": "translategemma:12b",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 0.3068,
+       "vendor": true
+      },
+      {
+       "approximate": false,
+       "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+       "judge": "vendor-reported",
+       "locale": "*",
+       "metric": "wmt26_judge",
+       "model_tag": "translategemma:12b",
+       "numerator": null,
+       "sample_size": null,
+       "share": null,
+       "source": "vendor",
+       "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+       "test_date": "2026-11-29",
+       "test_id": "vendor-index-translate-9b-card",
+       "value": 71.19,
+       "vendor": true
+      }
+     ],
+     "status": "vendor-only",
+     "status_id": "vendor_only",
+     "versions": [
+      {
+       "quant": "Q4",
+       "tag": "translategemma:4b"
+      },
+      {
+       "quant": "Q4",
+       "tag": "translategemma:12b"
+      }
+     ]
+    },
+    {
+     "engine": "ollama",
+     "hidden": 0,
+     "locales": [],
+     "model_id": "qingqiu-mt-9b",
+     "name": "Qingqiu-MT-9B",
+     "records": [],
+     "status": "not tested",
+     "status_id": "not_tested",
+     "versions": []
+    },
+    {
+     "engine": "ollama",
+     "hidden": 0,
+     "locales": [
+      "*",
+      "ar",
+      "de",
+      "ja",
+      "zh"
+     ],
+     "model_id": "qwen3",
+     "name": "Qwen3",
+     "records": [
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "*",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 62,
+       "sample_size": 160,
+       "share": "38.7",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "*",
+       "metric": "good_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 72,
+       "sample_size": 160,
+       "share": "45.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "40 strings per locale (de, ar, ja)",
+       "judge": "not recorded in docs/MEASURED_QUALITY.md",
+       "locale": "*",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 25,
+       "sample_size": 120,
+       "share": "20.8",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q0",
+       "test_date": "2026-11-19",
+       "test_id": "q0-wrong-only-2026-11-19",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "*",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 26,
+       "sample_size": 160,
+       "share": "16.2",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ar",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 21,
+       "sample_size": 40,
+       "share": "52.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ar",
+       "metric": "good_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 10,
+       "sample_size": 40,
+       "share": "25.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ar",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 9,
+       "sample_size": 40,
+       "share": "22.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "de",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 17,
+       "sample_size": 40,
+       "share": "42.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "de",
+       "metric": "good_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 18,
+       "sample_size": 40,
+       "share": "45.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "de",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 5,
+       "sample_size": 40,
+       "share": "12.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ja",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 14,
+       "sample_size": 40,
+       "share": "35.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ja",
+       "metric": "good_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 17,
+       "sample_size": 40,
+       "share": "42.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "ja",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 9,
+       "sample_size": 40,
+       "share": "22.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "zh",
+       "metric": "awkward_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 10,
+       "sample_size": 40,
+       "share": "25.0",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "zh",
+       "metric": "good_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 27,
+       "sample_size": 40,
+       "share": "67.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      },
+      {
+       "approximate": false,
+       "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+       "judge": "Claude Opus 5.5, not blind, not native",
+       "locale": "zh",
+       "metric": "wrong_rate",
+       "model_tag": "qwen3:8b",
+       "numerator": 3,
+       "sample_size": 40,
+       "share": "7.5",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+       "test_date": "2026-11-29",
+       "test_id": "q1-qwen-comparison-2026-11-29",
+       "value": null,
+       "vendor": false
+      }
+     ],
+     "status": "measured",
+     "status_id": "measured",
+     "versions": [
+      {
+       "quant": "Q4",
+       "tag": "qwen3:8b"
+      }
+     ]
+    },
+    {
+     "engine": "ollama",
+     "hidden": 0,
+     "locales": [],
+     "model_id": "qwen2.5",
+     "name": "Qwen2.5",
+     "records": [],
+     "status": "not tested",
+     "status_id": "not_tested",
+     "versions": [
+      {
+       "quant": "Q4",
+       "tag": "qwen2.5:7b"
+      }
+     ]
+    },
+    {
+     "engine": "ollama",
+     "hidden": 0,
+     "locales": [],
+     "model_id": "gemma4",
+     "name": "Gemma 4",
+     "records": [],
+     "status": "not tested",
+     "status_id": "not_tested",
+     "versions": [
+      {
+       "quant": "Q4",
+       "tag": "gemma4:12b"
+      }
+     ]
+    },
+    {
+     "engine": "nllb",
+     "hidden": 0,
+     "locales": [
+      "*"
+     ],
+     "model_id": "nllb-200",
+     "name": "NLLB-200",
+     "records": [
+      {
+       "approximate": true,
+       "domain": "40 strings per locale (de, ar, ja)",
+       "judge": "not recorded in docs/MEASURED_QUALITY.md",
+       "locale": "*",
+       "metric": "wrong_rate",
+       "model_tag": "",
+       "numerator": 71,
+       "sample_size": 120,
+       "share": "59.1",
+       "source": "measured",
+       "source_ref": "docs/MEASURED_QUALITY.md, test Q0",
+       "test_date": "2026-11-19",
+       "test_id": "q0-wrong-only-2026-11-19",
+       "value": null,
+       "vendor": false
+      }
+     ],
+     "status": "measured",
+     "status_id": "measured",
+     "versions": [
+      {
+       "quant": "float16",
+       "tag": "JustFrederik/nllb-200-3.3B-ct2-float16"
+      }
+     ]
+    }
+   ],
+   "selection": {
+    "model": "model-measured",
+    "version": "fixture/measured:q4"
+   }
+  },
+  "overview": {
+   "generated_at": "2026-12-01T10:00:00Z",
+   "hub_version": "0.0.0-dev",
+   "locales": [
+    "de",
+    "fr",
+    "ja"
+   ],
+   "projects": [
+    {
+     "clean": 7278,
+     "clean_pct": "99.9",
+     "config_findings": 0,
+     "flagged": 2,
+     "hard": 1,
+     "identical_allowed": 3,
+     "is_clean": false,
+     "key_scan": null,
+     "locales": 3,
+     "missing": 1,
+     "name": "app_one",
+     "present": 7280,
+     "soft": 2,
+     "total": 7281
+    },
+    {
+     "clean": 1,
+     "clean_pct": "33.3",
+     "config_findings": 1,
+     "flagged": 1,
+     "hard": 1,
+     "identical_allowed": 1,
+     "is_clean": false,
+     "key_scan": {
+      "missing_from_catalog": 1,
+      "possibly_used": 1,
+      "undetermined_calls": 1,
+      "unused_in_source": 2
+     },
+     "locales": 1,
+     "missing": 1,
+     "name": "web_two",
+     "present": 2,
+     "soft": 0,
+     "total": 3
+    }
+   ],
+   "totals": {
+    "clean": 7279,
+    "clean_pct": "99.9",
+    "flagged": 3,
+    "hard": 2,
+    "identical_allowed": 4,
+    "is_clean": false,
+    "missing": 2,
+    "present": 7282,
+    "soft": 2,
+    "total": 7284
+   },
+   "validator_version": "1"
+  },
+  "pc": {
+   "created": "2026-12-01T09:00:00+00:00",
+   "gaps": [
+    {
+     "detail": "nvidia-smi is not on PATH, so free VRAM cannot be read before a load.",
+     "evidence": "tools.found.nvidia-smi",
+     "fix": "Install the NVIDIA driver; it adds nvidia-smi to C:\\Windows\\System32.",
+     "gap_id": "tools.nvidia_smi_missing",
+     "severity": "info"
+    }
+   ],
+   "platform": "windows",
+   "problems": [],
+   "sections": [
+    {
+     "error": null,
+     "measured": "2026-12-01T09:00:00+00:00",
+     "name": "system",
+     "rows": [
+      {
+       "field": "cpu",
+       "point_in_time": false,
+       "value": "Fake CPU"
+      },
+      {
+       "field": "os",
+       "point_in_time": false,
+       "value": "Windows 11"
+      }
+     ],
+     "source": "fixture"
+    },
+    {
+     "error": null,
+     "measured": "2026-12-01T09:00:00+00:00",
+     "name": "gpu",
+     "rows": [
+      {
+       "field": "devices",
+       "point_in_time": false,
+       "value": [
+        {
+         "name": "Fake GPU",
+         "vram_total_mib": 12288
+        }
+       ]
+      },
+      {
+       "field": "vram_free_mib",
+       "point_in_time": true,
+       "value": 9000
+      }
+     ],
+     "source": "fixture"
+    },
+    {
+     "error": null,
+     "measured": "2026-12-01T09:00:00+00:00",
+     "name": "ram",
+     "rows": [
+      {
+       "field": "visible_total_bytes",
+       "point_in_time": false,
+       "value": 34359738368
+      },
+      {
+       "field": "available_bytes",
+       "point_in_time": true,
+       "value": 17179869184
+      }
+     ],
+     "source": "fixture"
+    },
+    {
+     "error": null,
+     "measured": "2026-12-01T09:00:00+00:00",
+     "name": "python",
+     "rows": [
+      {
+       "field": "version",
+       "point_in_time": false,
+       "value": "3.14.0"
+      }
+     ],
+     "source": "fixture"
+    },
+    {
+     "error": null,
+     "measured": "2026-12-01T09:00:00+00:00",
+     "name": "ollama",
+     "rows": [
+      {
+       "field": "installed",
+       "point_in_time": false,
+       "value": true
+      },
+      {
+       "field": "version",
+       "point_in_time": false,
+       "value": "0.13.0"
+      }
+     ],
+     "source": "fixture"
+    },
+    {
+     "error": null,
+     "measured": "2026-12-01T09:00:00+00:00",
+     "name": "ollama_settings",
+     "rows": [
+      {
+       "field": "app.expose",
+       "point_in_time": false,
+       "value": false
+      },
+      {
+       "field": "app.context_length",
+       "point_in_time": false,
+       "value": 4096
+      },
+      {
+       "field": "app.models",
+       "point_in_time": false,
+       "value": ""
+      },
+      {
+       "field": "server.OLLAMA_HOST",
+       "point_in_time": false,
+       "value": "http://127.0.0.1:11434"
+      }
+     ],
+     "source": "fixture"
+    },
+    {
+     "error": null,
+     "measured": "2026-12-01T09:00:00+00:00",
+     "name": "model_store",
+     "rows": [
+      {
+       "field": "active_path",
+       "point_in_time": false,
+       "value": "S:\\store"
+      },
+      {
+       "field": "stores",
+       "point_in_time": false,
+       "value": [
+        {
+         "active": true,
+         "exists": true,
+         "models": [],
+         "path": "S:\\store"
+        }
+       ]
+      }
+     ],
+     "source": "fixture"
+    },
+    {
+     "error": null,
+     "measured": "2026-12-01T09:00:00+00:00",
+     "name": "environment",
+     "rows": [],
+     "source": "fixture"
+    },
+    {
+     "error": null,
+     "measured": "2026-12-01T09:00:00+00:00",
+     "name": "disk",
+     "rows": [
+      {
+       "field": "volumes",
+       "point_in_time": false,
+       "value": [
+        {
+         "free_bytes": 214748364800,
+         "role": "model_store"
+        }
+       ]
+      },
+      {
+       "field": "free_bytes",
+       "point_in_time": true,
+       "value": 214748364800
+      }
+     ],
+     "source": "fixture"
+    },
+    {
+     "error": null,
+     "measured": "2026-12-01T09:00:00+00:00",
+     "name": "tools",
+     "rows": [
+      {
+       "field": "nvidia_smi",
+       "point_in_time": false,
+       "value": true
+      }
+     ],
+     "source": "fixture"
+    }
+   ],
+   "state": "ok"
+  },
+  "projects": {
+   "app_one": {
+    "by_check": [
+     {
+      "check_id": "parity.count",
+      "count": 1,
+      "severity": "hard"
+     },
+     {
+      "check_id": "length.ratio",
+      "count": 2,
+      "severity": "soft"
+     }
+    ],
+    "config_findings": [],
+    "findings": [
+     {
+      "check_id": "length.ratio",
+      "detail": "length ratio 0.58 below 0.6",
+      "english": "Hello {name}",
+      "key": "greeting",
+      "locale": "fr",
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "severity": "soft",
+      "value": "Bonjour"
+     },
+     {
+      "check_id": "parity.count",
+      "detail": "'{name}' (brace): English 1, value 0",
+      "english": "Hello {name}",
+      "key": "greeting",
+      "locale": "fr",
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "severity": "hard",
+      "value": "Bonjour"
+     },
+     {
+      "check_id": "length.ratio",
+      "detail": "length ratio 5.80 above 3.0",
+      "english": "Save",
+      "key": "save",
+      "locale": "fr",
+      "project": "app_one",
+      "resource": "lib/l10n/app_fr.arb",
+      "severity": "soft",
+      "value": "Enregistrer les modifications"
+     }
+    ],
+    "generated_at": "2026-12-01T10:00:00Z",
+    "key_scan": null,
+    "locales": [
+     {
+      "clean": 2426,
+      "clean_pct": "99.9",
+      "findings_by_check": {},
+      "flagged": 0,
+      "hard": 0,
+      "identical_allowed": 3,
+      "is_clean": false,
+      "locale": "de",
+      "missing": 1,
+      "present": 2426,
+      "project": "app_one",
+      "soft": 0,
+      "total": 2427
+     },
+     {
+      "clean": 2425,
+      "clean_pct": "99.9",
+      "findings_by_check": {
+       "length.ratio": 2,
+       "parity.count": 1
+      },
+      "flagged": 2,
+      "hard": 1,
+      "identical_allowed": 0,
+      "is_clean": false,
+      "locale": "fr",
+      "missing": 0,
+      "present": 2427,
+      "project": "app_one",
+      "soft": 2,
+      "total": 2427
+     },
+     {
+      "clean": 2427,
+      "clean_pct": "100.0",
+      "findings_by_check": {},
+      "flagged": 0,
+      "hard": 0,
+      "identical_allowed": 0,
+      "is_clean": true,
+      "locale": "ja",
+      "missing": 0,
+      "present": 2427,
+      "project": "app_one",
+      "soft": 0,
+      "total": 2427
+     }
+    ],
+    "name": "app_one",
+    "totals": {
+     "clean": 7278,
+     "clean_pct": "99.9",
+     "flagged": 2,
+     "hard": 1,
+     "identical_allowed": 3,
+     "is_clean": false,
+     "missing": 1,
+     "present": 7280,
+     "soft": 2,
+     "total": 7281
+    }
+   },
+   "web_two": {
+    "by_check": [
+     {
+      "check_id": "residue.qmark",
+      "count": 1,
+      "severity": "hard"
+     }
+    ],
+    "config_findings": [
+     {
+      "detail": "resource web: configured locale fr has no file",
+      "evidence": "web/i18n/fr.json",
+      "rule_id": "audit.locale_file_missing",
+      "severity": "high"
+     }
+    ],
+    "findings": [
+     {
+      "check_id": "residue.qmark",
+      "detail": "'⁇': English 0, value 1",
+      "english": "Home | Start",
+      "key": "nav.home",
+      "locale": "de",
+      "project": "web_two",
+      "resource": "web/i18n/de.json",
+      "severity": "hard",
+      "value": "Start ⁇ </script><b>x</b>\nzwei"
+     }
+    ],
+    "generated_at": "2026-12-01T10:00:00Z",
+    "key_scan": {
+     "missing_from_catalog": [
+      {
+       "file": "web/index.html",
+       "key": "nav.about",
+       "line": 12
+      }
+     ],
+     "possibly_used": [
+      {
+       "file": "web/app.js",
+       "key": "status.ok",
+       "line": 3,
+       "pattern": "status.*"
+      }
+     ],
+     "scanned_files": 7,
+     "scanner_version": "fixture-1",
+     "undetermined_calls": [
+      {
+       "expression": "t(prefix + name)",
+       "file": "web/app.js",
+       "line": 40
+      }
+     ],
+     "unused_in_source": [
+      {
+       "key": "nav.old",
+       "resource": "web/i18n/en.json"
+      },
+      {
+       "key": "nav.legacy",
+       "resource": "web/i18n/en.json"
+      }
+     ]
+    },
+    "locales": [
+     {
+      "clean": 1,
+      "clean_pct": "33.3",
+      "findings_by_check": {
+       "residue.qmark": 1
+      },
+      "flagged": 1,
+      "hard": 1,
+      "identical_allowed": 1,
+      "is_clean": false,
+      "locale": "de",
+      "missing": 1,
+      "present": 2,
+      "project": "web_two",
+      "soft": 0,
+      "total": 3
+     }
+    ],
+    "name": "web_two",
+    "totals": {
+     "clean": 1,
+     "clean_pct": "33.3",
+     "flagged": 1,
+     "hard": 1,
+     "identical_allowed": 1,
+     "is_clean": false,
+     "missing": 1,
+     "present": 2,
+     "soft": 0,
+     "total": 3
+    }
+   }
+  },
+  "setup": {
+   "available": true,
+   "items": [
+    {
+     "download_bytes": null,
+     "fixable": false,
+     "instructions": [
+      "Right-click the desktop and open NVIDIA Control Panel (administrator rights needed)."
+     ],
+     "item_id": "gpu.sysmem_fallback",
+     "needs_admin": true,
+     "preview": [],
+     "state": "instructions",
+     "state_label": "Action needed",
+     "text": "NVIDIA Sysmem Fallback lets models spill into system RAM, which is slow."
+    },
+    {
+     "download_bytes": null,
+     "fixable": true,
+     "instructions": [],
+     "item_id": "folders.cache",
+     "needs_admin": false,
+     "preview": [
+      "Create folder S:\\hub\\cache."
+     ],
+     "state": "fixable",
+     "state_label": "Can be fixed",
+     "text": "Folder S:\\hub\\cache does not exist yet."
+    },
+    {
+     "download_bytes": 6442450944,
+     "fixable": true,
+     "instructions": [],
+     "item_id": "models.installed:fixture/measured:q4",
+     "needs_admin": false,
+     "preview": [
+      "Download fixture/measured:q4 with ollama pull (about 6 GB (estimate))."
+     ],
+     "state": "fixable",
+     "state_label": "Can be fixed",
+     "text": "The selected model fixture/measured:q4 is not installed (about 6 GB (estimate))."
+    },
+    {
+     "download_bytes": null,
+     "fixable": false,
+     "instructions": [],
+     "item_id": "nvidia_smi",
+     "needs_admin": false,
+     "preview": [],
+     "state": "unknown",
+     "state_label": "Not checked",
+     "text": "Whether nvidia-smi is available could not be checked."
+    },
+    {
+     "download_bytes": null,
+     "fixable": false,
+     "instructions": [],
+     "item_id": "python",
+     "needs_admin": false,
+     "preview": [],
+     "state": "ok",
+     "state_label": "OK",
+     "text": "Python 3.14.0 is new enough."
+    }
+   ]
+  }
+ }
+}
