@@ -1,0 +1,126 @@
+# Issue Report Guide
+
+How to file, investigate, and close bugs and feature requests in `saropa_translate`.
+Adapted from the saropa_lints `bugs/ISSUE_REPORT_GUIDE.md` (commit `77846a46e`); the
+lint-rule sections (AST context, fixtures, tiers) were replaced with translation ones.
+
+---
+
+## Scope
+
+In scope: the translation engines (Qwen via Ollama, NLLB, Google fallback), the MT
+cache and provenance, validators (`verify_locales`, `bad_translations`,
+`check_locale_garbage`, `semantic_check`), curated dictionaries and repair data, path
+and run gates (`target_paths.py`), and repo tooling under `scripts/`.
+
+Out of scope: a wrong string in a consumer project's English source, or a bug in a
+consumer's own code. File those in that project's `bugs/`.
+
+### Confirm attribution before filing
+
+Paste the grep that proves the code lives here:
+
+```bash
+grep -rn "<function_or_flag>" scripts/
+```
+
+Zero matches means the code is not in this repo; file it where it lives.
+
+---
+
+## File Naming
+
+| Type | Pattern | Example |
+|------|---------|---------|
+| Bad translation class | `mt_<locale or all>_<description>.md` | `mt_ur_sindhi_letters_in_values.md` |
+| Engine / process | `engine_<name>_<description>.md` | `engine_qwen_orphan_model_hosts.md` |
+| Validator false positive | `<validator>_false_positive_<description>.md` | `bad_translations_false_positive_cjk_doubling.md` |
+| Infrastructure | `infra_<description>.md` | `infra_cache_save_memory_error.md` |
+| Feature request | `proposal_<description>.md` | `proposal_shared_translation_memory.md` |
+
+Lowercase with underscores. Check existing files (and `plans/history/`) first.
+
+---
+
+## Templates
+
+Bug reports: copy [BUG_REPORT_TEMPLATE.md](BUG_REPORT_TEMPLATE.md).
+
+Feature requests:
+
+````markdown
+# PROPOSAL: Short, Specific Title
+
+**Status: Open**
+
+<!-- Status values: Open → Accepted → In Progress → Closed (or Declined) -->
+
+Created: YYYY-MM-DD
+Type: Engine / Validator / Cache / Tooling / Integration
+
+## Summary
+
+## Motivation
+
+## Behavior
+
+## Alternatives Considered
+
+## Decision
+
+## Commits
+````
+
+---
+
+## Hard rules during investigation
+
+- **No translation, model run, pull or download without the owner's explicit "run
+  it" for that run.** Gated in code by `SAROPA_TRANSLATE_OWNER_GO=run-it`.
+  Reproduce with cached values, mocks, or a small JSON fixture instead.
+- **Never run translation tests without cache isolation.** Every test imports
+  `tests/_isolation.py` first; `scripts/test.py` adds the same env as a second layer.
+- **saropa_lints and other projects are read-only.** `target_paths.is_protected`
+  refuses them as targets.
+
+---
+
+## Lifecycle
+
+Bugs: `Open → Investigating → Fix Ready → Closed`.
+Proposals: `Open → Accepted → In Progress → Closed`, or `Declined`.
+
+When closed, `git mv` the file to the shared history root, dated by the close date:
+
+```
+bugs/<name>.md → plans/history/YYYY.MM/YYYY.MM.DD/<name>.md
+```
+
+Lowercase name, no date prefix, no `_done` suffix. Never `plans/done/`.
+
+---
+
+## Fix Requirements
+
+- Root cause fixed, with a comment saying what was wrong and why the fix holds.
+- A unit test that reproduces the defect, using the isolation import.
+- `CHANGELOG.md` entry appended to the single `## Unreleased` section.
+- Report updated with root cause, changes and commit hashes; status `Closed`.
+
+---
+
+## Severity Guide
+
+| Severity | Meaning | Examples |
+|----------|---------|---------|
+| Critical | Data loss or a write outside the target | Cache overwritten by a test, write into a protected project |
+| High | Wrong translations ship or a gate passes them | Placeholder dropped, prompt leak not flagged |
+| Medium | A validator misses or mis-flags a class | False positive on legitimate doubling |
+| Low | Cosmetic | Report wording, progress display |
+
+---
+
+## Policy Note
+
+This file is process documentation only. Every concrete bug or request lives in its
+own file under `bugs/`.
