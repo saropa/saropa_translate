@@ -43,7 +43,7 @@ const SERIOUS = new Set(["setup.ollama.missing", "setup.ollama.not_running", "se
 const OUT_OF_DATE = new Set(["setup.python.old", "setup.update.available"]);
 /** Fix kinds that download or start something, so the click hands on the owner go-ahead. */
 const NEEDS_GO = new Set(["download_model", "start_ollama", "run_installer"]);
-const BUILD_MODES = ["full", "check", "test", "package"];
+const BUILD_MODES = ["full", "check", "test", "package", "screens"];
 
 /** Every control of the tab, by inventory id (owner rule R34). */
 const controls: ControlSpec[] = [
@@ -66,6 +66,7 @@ const controls: ControlSpec[] = [
   { fn: "build.check", label: "Check Only", gate: "dev" },
   { fn: "build.test", label: "Test Only", gate: "dev" },
   { fn: "build.package", label: "Make Install File", gate: "dev" },
+  { fn: "build.screens", label: "Capture Screens", gate: "dev" },
 ];
 
 /** What the tab keeps between calls (TabContext.memory). */
@@ -81,7 +82,7 @@ interface Memory {
 }
 
 /** What a confirm click does. */
-type Pending = { op: "fix"; id: string } | { op: "approve" | "revoke"; name: string } | { op: "package" };
+type Pending = { op: "fix"; id: string } | { op: "approve" | "revoke"; name: string } | { op: "package" } | { op: "screens" };
 
 const memoryOf = (ctx: TabContext): Memory => ctx.memory as Memory;
 
@@ -444,7 +445,7 @@ async function testSpeed(ctx: TabContext): Promise<void> {
 /** Run one of the tool's own build steps (developer only). */
 async function build(ctx: TabContext, mode: string): Promise<void> {
   const labels: Record<string, string> = { full: ctx.t("Checking and testing the tool"), check: ctx.t("Checking the tool"),
-    test: ctx.t("Testing the tool"), package: ctx.t("Making the install file") };
+    test: ctx.t("Testing the tool"), package: ctx.t("Making the install file"), screens: ctx.t("Capturing the screens") };
   const outcome = await ctx.run({ label: labels[mode], script: "build", args: [mode], log: "always" });
   noteRefusal(ctx, outcome);
   ctx.refresh();
@@ -526,6 +527,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       ask(ctx, "dev", ctx.t("Make the install file? It is written into the tool folder."), ctx.t("Make Install File"), { op: "package" });
       return;
     }
+    // Capturing opens another VS Code window and saves pictures, so it asks first.
+    if (a.mode === "screens") {
+      ask(ctx, "dev", ctx.t("Capture the screens? Another VS Code window opens and pictures are saved in the tool folder."),
+        ctx.t("Capture Screens"), { op: "screens" });
+      return;
+    }
     return build(ctx, a.mode as string);
   }
   ctx.refresh();
@@ -547,8 +554,8 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
       noteRefusal(ctx, outcome);
       ctx.requestCheck("pc", "fix applied");
     }
-  } else if (ctx.dev && pending.op === "package") {
-    await build(ctx, "package");
+  } else if (ctx.dev && (pending.op === "package" || pending.op === "screens")) {
+    await build(ctx, pending.op);
     return;
   } else if (ctx.dev && (pending.op === "approve" || pending.op === "revoke")) {
     // --yes carries the owner's click (ruling O1); the command still refuses agent sessions and protected folders.

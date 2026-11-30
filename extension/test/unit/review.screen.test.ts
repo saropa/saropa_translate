@@ -95,7 +95,7 @@ describe("review screen", () => {
     const s = load();
     s.tab(viewOf(READY));
     const chips = byClass(s.screen, "kit-chip");
-    assert.deepEqual(chips.map((c) => c.textContent), ["Held back1", "English changed1", "Made by an old engine2", "Redone, not accepted1",
+    assert.deepEqual(chips.map((c) => c.textContent), ["Held back1", "English changed1", "Made by an old engine2", "Redone, not accepted1", "Fails a newer check0",
       "Approved2", "Locked1"]);
     assert.equal(chips[2].getAttribute("aria-pressed"), "true");
     const primary = primaries(s.screen);
@@ -134,7 +134,7 @@ describe("review screen", () => {
     assert.ok(compare[0].textContent.includes("ホーム"));
     buttons(s.screen, "Restore Old")[0].click();
     assert.equal(s.ops().pop()!.op, "restore");
-    byClass(s.screen, "kit-chip")[5].click();
+    byClass(s.screen, "kit-chip")[6].click();
     assert.equal(primaries(s.screen)[0].textContent, "Unlock 1 Text");
   });
 
@@ -233,4 +233,31 @@ describe("review screen-state fixtures", () => {
       assert.ok(primaries(s.screen).length <= 1);
     });
   }
+});
+
+describe("review screen: projects picker and restore", () => {
+  it("the picker defaults to this project and sends the choice", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const pick = byClass(s.screen, "review-scope-select")[0];
+    assert.equal(pick.value, "this");
+    pick.value = "every";
+    pick.dispatch("change");
+    const op = s.ops().pop()!;
+    assert.deepEqual([op.op, op.args], ["scope", { scope: "every" }]);
+    assert.ok(!shown(byClass(s.screen, "review-restore")[0]));
+  });
+
+  it("restore shows the preview with one button naming the count", () => {
+    const s = load();
+    const state = viewOf(READY) as Record<string, unknown>;
+    s.tab({ ...state, restore: { runs: [{ run: "r1", savedAt: new Date(NOW).toISOString(), files: "app_de.arb" }], run: "r1",
+      loading: false, refused: null, error: null, items: [{ id: "i1", key: "save", locale: "de", status: "ready", current: "x", before: "y" }] } });
+    assert.ok(s.screen.textContent.includes("Restore From Backup"));
+    buttons(s.screen, "Restore 1 Text")[0].click();
+    const op = s.ops().pop()!;
+    assert.deepEqual([op.op, op.args], ["restoreBackup", { ids: [], includeProtected: false }]);
+    assert.equal(primaries(s.screen).length, 1);
+    assert.deepEqual(s.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
+  });
 });
