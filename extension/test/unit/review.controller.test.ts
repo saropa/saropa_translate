@@ -150,7 +150,9 @@ describe("review check kind", () => {
     assert.equal(data.levels, null);
     assert.deepEqual(data.approval, { approved: null, name: null });
     const broken = checkCtx({ "redo attention": { code: 1, stderr: "Traceback\nJournal damaged" } });
-    await assert.rejects(reviewKind.run(broken.ctx), (err: unknown) => err instanceof CheckFailed && /Journal damaged/.test((err as Error).message));
+    // The line a screen draws is plain; the command's own words go to the failure log only.
+    await assert.rejects(reviewKind.run(broken.ctx), (err: unknown) => err instanceof CheckFailed
+      && err.message === "The list of texts to review could not be read." && /Journal damaged/.test(err.output));
   });
 
   it("runs after every project check, reads the project, and never runs by a button", () => {
@@ -181,7 +183,8 @@ describe("review tab: view model", () => {
     const v = rig({ checks: { review: failed } }).view();
     assert.equal(v.status, "ready");
     assert.equal(v.lastGood, true);
-    assert.deepEqual(v.failure, { line: "The list could not be read.", logRef: "ref:D:\\src\\my_app\\reports\\x.log" });
+    assert.deepEqual(v.failure, { line: "The list could not be read.", log: "D:\\src\\my_app\\reports\\x.log",
+      logRef: "ref:D:\\src\\my_app\\reports\\x.log" });
     assert.equal(v.rows.length > 0, true);
     const none = rig({ checks: { review: { ...failed, lastGood: null } } }).view();
     assert.equal(none.status, "failed");

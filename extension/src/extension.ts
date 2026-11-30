@@ -273,6 +273,8 @@ class Extension {
     this.queueView();
     return {
       project: this.projectRef(), repo, data: this.data(), python, previous, progress, exists: fs.existsSync,
+      // A part of a check that fails alone still has a log to open (the screen never shows its output).
+      failureLog: (text: string) => this.checkFailureLog(kind, text),
       exec: (args: string[]) => child(args),
       // Without the tool files there is no script; the prerequisite check gates every kind that calls this.
       cli: (args: string[]) => child([path.join(repo || "", "scripts", "translate.py"), ...args]),

@@ -21,8 +21,8 @@
   "totals": {
     "languages": 8,
     "texts": 1380,
-    "broken": 9,
-    "warnings": 4,
+    "broken": 0,
+    "warnings": 0,
     "missing": 48,
     "unused": 2,
     "unused_pending": false
@@ -32,34 +32,34 @@
       "locale": "de",
       "name": "German",
       "total": 1380,
-      "clean": 1361,
-      "warnings": 3,
-      "broken": 7,
+      "clean": 1371,
+      "warnings": 0,
+      "broken": 0,
       "missing": 6,
       "english_fallback": 3,
-      "clean_pct": "98.6"
+      "clean_pct": "99.3"
     },
     {
       "locale": "es",
       "name": "Spanish",
       "total": 1380,
-      "clean": 1370,
-      "warnings": 1,
+      "clean": 1371,
+      "warnings": 0,
       "broken": 0,
       "missing": 6,
       "english_fallback": 3,
-      "clean_pct": "99.2"
+      "clean_pct": "99.3"
     },
     {
       "locale": "fr",
       "name": "French",
       "total": 1380,
-      "clean": 1370,
+      "clean": 1371,
       "warnings": 0,
-      "broken": 1,
+      "broken": 0,
       "missing": 6,
       "english_fallback": 3,
-      "clean_pct": "99.2"
+      "clean_pct": "99.3"
     },
     {
       "locale": "it",
@@ -76,12 +76,12 @@
       "locale": "ja",
       "name": "Japanese",
       "total": 1380,
-      "clean": 1370,
+      "clean": 1371,
       "warnings": 0,
-      "broken": 1,
+      "broken": 0,
       "missing": 6,
       "english_fallback": 3,
-      "clean_pct": "99.2"
+      "clean_pct": "99.3"
     },
     {
       "locale": "ko",
@@ -119,78 +119,6 @@
   ],
   "groups": [
     {
-      "kind": "placeholder_changed",
-      "severity": "broken",
-      "count": 3,
-      "checks": [
-        "parity.count"
-      ]
-    },
-    {
-      "kind": "plural_broken",
-      "severity": "broken",
-      "count": 2,
-      "checks": [
-        "icu.categories"
-      ]
-    },
-    {
-      "kind": "markup_broken",
-      "severity": "broken",
-      "count": 1,
-      "checks": [
-        "parity.count"
-      ]
-    },
-    {
-      "kind": "garbage",
-      "severity": "broken",
-      "count": 1,
-      "checks": [
-        "leak.prompt"
-      ]
-    },
-    {
-      "kind": "brand_changed",
-      "severity": "broken",
-      "count": 1,
-      "checks": [
-        "dnt.count"
-      ]
-    },
-    {
-      "kind": "script_wrong",
-      "severity": "broken",
-      "count": 1,
-      "checks": [
-        "script.foreign_letters"
-      ]
-    },
-    {
-      "kind": "plural_broken",
-      "severity": "warning",
-      "count": 1,
-      "checks": [
-        "icu.categories_extra"
-      ]
-    },
-    {
-      "kind": "english_left",
-      "severity": "warning",
-      "count": 2,
-      "checks": [
-        "english.leftover"
-      ]
-    },
-    {
-      "kind": "garbage",
-      "severity": "warning",
-      "count": 1,
-      "checks": [
-        "length.ratio"
-      ]
-    },
-    {
       "kind": "missing",
       "severity": "missing",
       "count": 48,
@@ -204,274 +132,6 @@
     }
   ],
   "problems": [
-    {
-      "id": "p-d68b22b2b420118f",
-      "kind": "placeholder_changed",
-      "severity": "broken",
-      "checks": [
-        "parity.count"
-      ],
-      "resource": "lib/l10n/app_de.arb",
-      "key": "appTitleCount",
-      "locale": "de",
-      "english": "{count} contacts",
-      "value": "{anzahl} Kontakte",
-      "detail": "brace '{count}': English 1, value 0",
-      "known": false,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
-    {
-      "id": "p-07a8a3536d3d47fe",
-      "kind": "placeholder_changed",
-      "severity": "broken",
-      "checks": [
-        "parity.count"
-      ],
-      "resource": "lib/l10n/app_de.arb",
-      "key": "greetingName",
-      "locale": "de",
-      "english": "Hello {name}",
-      "value": "Hallo",
-      "detail": "brace '{name}': English 1, value 0",
-      "known": false,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
-    {
-      "id": "p-49665fd5d8e4caa7",
-      "kind": "placeholder_changed",
-      "severity": "broken",
-      "checks": [
-        "parity.count"
-      ],
-      "resource": "lib/l10n/app_fr.arb",
-      "key": "appTitleCount",
-      "locale": "fr",
-      "english": "{count} contacts",
-      "value": "{anzahl} Kontakte",
-      "detail": "brace '{count}': English 1, value 0",
-      "known": false,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
-    {
-      "id": "p-7690cf30b2fb2895",
-      "kind": "plural_broken",
-      "severity": "broken",
-      "checks": [
-        "icu.categories"
-      ],
-      "resource": "lib/l10n/app_de.arb",
-      "key": "itemsSelected",
-      "locale": "de",
-      "english": "{count, plural, one{# item selected} other{# items selected}}",
-      "value": "{count, plural, other{# Elemente ausgewählt}}",
-      "detail": "count: de needs one",
-      "known": false,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
-    {
-      "id": "p-2de8a0a9b0ded8bb",
-      "kind": "plural_broken",
-      "severity": "broken",
-      "checks": [
-        "icu.categories"
-      ],
-      "resource": "lib/l10n/app_ja.arb",
-      "key": "itemsSelected",
-      "locale": "ja",
-      "english": "{count, plural, one{# item selected} other{# items selected}}",
-      "value": "{count, plural, other{# Elemente ausgewählt}}",
-      "detail": "count: de needs one",
-      "known": true,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
-    {
-      "id": "p-95e1947823bf598c",
-      "kind": "markup_broken",
-      "severity": "broken",
-      "checks": [
-        "parity.count"
-      ],
-      "resource": "lib/l10n/app_de.arb",
-      "key": "termsAccept",
-      "locale": "de",
-      "english": "Accept the <b>terms</b>",
-      "value": "Akzeptiere die <b>Bedingungen",
-      "detail": "markup_close '</b>': English 1, value 0",
-      "known": false,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
-    {
-      "id": "p-53e425ea32d96edc",
-      "kind": "garbage",
-      "severity": "broken",
-      "checks": [
-        "leak.prompt"
-      ],
-      "resource": "lib/l10n/app_de.arb",
-      "key": "buttonSave",
-      "locale": "de",
-      "english": "Save",
-      "value": "Translation: Speichern",
-      "detail": "prompt wording in value: 'Translation:'",
-      "known": false,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
-    {
-      "id": "p-cc6898e454a8e98c",
-      "kind": "brand_changed",
-      "severity": "broken",
-      "checks": [
-        "dnt.count"
-      ],
-      "resource": "lib/l10n/app_de.arb",
-      "key": "aboutSaropa",
-      "locale": "de",
-      "english": "About Saropa Contacts",
-      "value": "Über Saropas Kontakte",
-      "detail": "'Saropa': English 1, value 0",
-      "known": false,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
-    {
-      "id": "p-917b931b8e1fe04f",
-      "kind": "script_wrong",
-      "severity": "broken",
-      "checks": [
-        "script.foreign_letters"
-      ],
-      "resource": "lib/l10n/app_de.arb",
-      "key": "labelHome",
-      "locale": "de",
-      "english": "Home",
-      "value": "Дом",
-      "detail": "Cyrillic letters",
-      "known": false,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
-    {
-      "id": "p-7c6d50e865d1bab9",
-      "kind": "plural_broken",
-      "severity": "warning",
-      "checks": [
-        "icu.categories_extra"
-      ],
-      "resource": "lib/l10n/app_de.arb",
-      "key": "daysLeft",
-      "locale": "de",
-      "english": "{n, plural, one{# day} other{# days}}",
-      "value": "{n, plural, zero{keine Tage} one{# Tag} other{# Tage}}",
-      "detail": "n: de does not use zero",
-      "known": false,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
-    {
-      "id": "p-395ab343889d3764",
-      "kind": "english_left",
-      "severity": "warning",
-      "checks": [
-        "english.leftover"
-      ],
-      "resource": "lib/l10n/app_de.arb",
-      "key": "weatherFahrenheit",
-      "locale": "de",
-      "english": "Fahrenheit",
-      "value": "Fahrenheit",
-      "detail": "value text is identical to English",
-      "known": false,
-      "where": []
-    },
-    {
-      "id": "p-ffe803dc4b73baca",
-      "kind": "english_left",
-      "severity": "warning",
-      "checks": [
-        "english.leftover"
-      ],
-      "resource": "lib/l10n/app_es.arb",
-      "key": "weatherFahrenheit",
-      "locale": "es",
-      "english": "Fahrenheit",
-      "value": "Fahrenheit",
-      "detail": "value text is identical to English",
-      "known": false,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
-    {
-      "id": "p-c2507137c4c90585",
-      "kind": "garbage",
-      "severity": "warning",
-      "checks": [
-        "length.ratio"
-      ],
-      "resource": "lib/l10n/app_de.arb",
-      "key": "labelOk",
-      "locale": "de",
-      "english": "OK",
-      "value": "In Ordnung, einverstanden",
-      "detail": "length 12.50 times English 2",
-      "known": false,
-      "where": [
-        {
-          "file": "lib/views/home_view.dart",
-          "line": 42
-        }
-      ]
-    },
     {
       "id": "p-094351ea00edde06",
       "kind": "missing",

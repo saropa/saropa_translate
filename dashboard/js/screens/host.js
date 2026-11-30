@@ -173,13 +173,19 @@
     const impl = impls[tab];
     const ctx = mounted[tab];
     if (!impl || !ctx || states[tab] === undefined) { return; }
+    const panel = frame.panel(tab);
+    const before = root.document.activeElement;
+    const held = Boolean(before && before !== panel && panel.contains && panel.contains(before));
     try {
       impl.update(states[tab], ctx);
     } catch (err) {
       // One broken tab must not take the frame down; the console names it for the tab's builder.
       warn("tab " + tab + " update failed: " + (err && err.message));
     }
-    kit.clearBusy(frame.panel(tab));
+    kit.clearBusy(panel);
+    // A redraw can remove the control that had the keyboard (a confirm bar after Cancel, a row after
+    // its action); focus then falls to the page and Tab starts over. The tab's panel takes it instead.
+    if (held && !panel.contains(before) && panel.focus) { panel.focus(); }
     checkPrimary(tab);
   }
 

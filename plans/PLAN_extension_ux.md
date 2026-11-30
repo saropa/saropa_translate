@@ -1,15 +1,15 @@
 # Saropa Translate in VS Code: user experience plan
 
-**Status (2026-11-30): in build, not on `main`.** The owner's rulings of 2026-11-29 (O1, O2, O7; no
-Project tab; Overview as the dashboard; Setup flowchart) override this text where they differ. Built
-on `build/integ` (Waves 1 and 2: screen host, check scheduler, run service, UI kit, all nine tabs less
-Project, the Python commands `health`, `repair`, `render`, `lookup`, `projconf`, `guard`, `engines`,
-the hover and the screenshot tool), tested with fakes and unit tests only. Unmerged: the per-tab visual
-pass (`build/v-overview`, `v-problems`, `v-reports-review`, `v-run-frame`, `v-setup`, `build/visual`),
-the click path for typed-yes commands (`build/w3-1`) and the walkthrough (`build/w3-3`). Not started:
-folding the old checks into the project check (W3-2), removing the old pages and the strict inventory
-test (step 14, W4-1), the release build with screenshots for the owner (W4-Z). The work breakdown
-and rulings are in `d:\tmp\st_wt\BUILD_PLAN.md` (outside the repository).
+**Status (2026-11-30): in build.** The owner's rulings of 2026-11-29 (O1, O2, O7; no Project tab;
+Overview as the dashboard; Setup flowchart) override this text where they differ. On `main`: Waves 1 and 2
+(screen host, check scheduler, run service, UI kit, all nine tabs less Project, the Python commands
+`health`, `repair`, `render`, `lookup`, `projconf`, `guard`, `engines`, the hover and the screenshot
+tool), the per-tab visual pass, the click path for typed-yes commands (7f30b12), the walkthrough (2a1770a)
+the old checks folded into the project check (W3-2, 84202c2), and removal of the old pages with the
+strict inventory test (step 14, W4-1; gaps in `plans/sidebar_unwired_functions.md`). Unverified: the release build with screenshots for the owner
+(W4-Z, no record) and any check in a real VS Code window (tests use fakes;
+`bugs/human/EXTENSION_ON_REAL_PC.md`). The work breakdown and rulings are in `d:\tmp\st_wt\BUILD_PLAN.md`
+(outside the repository).
 Written 2026-11-29 against `origin/main` at `464f8e5`. Companion documents:
 [docs/UI_STYLE_GUIDE.md](../docs/UI_STYLE_GUIDE.md) (the checkable rules and the 10/10 score sheet) and
 [PLAN_wow_features.md](PLAN_wow_features.md) (the ranked list of standout features).

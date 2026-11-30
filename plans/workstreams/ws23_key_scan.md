@@ -127,3 +127,5 @@ that project's extractor (which would run its code and is not allowed without ap
   Removing an unused text from the extension waits on the unmerged `build/w3-1` (owner ruling O1; the
   command still wants a typed "yes"). Writing a change set into a D35 bug file (open item 4) is not
   built.
+- 2026-11-30: `build/w3-1` is on `main` (7f30b12): `keyscan remove` accepts the confirm click. This
+  supersedes the extension wait in the entry above. Not checked in a real VS Code window.

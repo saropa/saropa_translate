@@ -47,8 +47,9 @@ export interface ReleaseView {
   warnings: number;
   unusedPending: boolean;
   blockers: { kind: string; count: number }[];
-  /** The failure line and a token for its log. */
+  /** The failure line, its log's path and a token to open it. */
   error: string | null;
+  log?: string | null;
   logRef: string | null;
   /** The last good readiness, shown below a failure. */
   lastGood: ReleaseView | null;
@@ -70,6 +71,8 @@ export interface ReportsView {
     /** Whose reports folder it is, so the screen can name it without showing a path. */
     where: "project" | "tool";
     error: string | null;
+    /** The failed listing's log path, shown on its card. */
+    log?: string | null;
     logRef: string | null;
   };
   guard: { state: "loading" | "unknown" | "installed" | "absent"; refused: Refusal[]; preview: GuardStatus["preview"]; note: Note | null };
@@ -143,6 +146,7 @@ export function releaseView(ctx: TabContext): ReleaseView {
     return readiness(result.data, result.at);
   }
   return { ...empty, state: "failed", error: result.error?.line || null,
+    log: result.error?.log || null,
     logRef: result.error?.log ? ctx.ref(result.error.log) : null,
     lastGood: result.lastGood ? readiness(result.lastGood.data, result.lastGood.at) : null };
 }
@@ -196,6 +200,7 @@ function filesView(ctx: TabContext, data: ReportsData | null): ReportsView["file
   const where = data?.toolReports && data.folder === data.toolReports ? "tool" : "project";
   return { state: failed ? "failed" : result ? "ready" : "loading", rows, total: data?.total || 0, folder: data?.folder || null, where,
     error: failed ? result!.error?.line || null : null,
+    log: failed ? result!.error?.log || null : null,
     logRef: failed && result!.error?.log ? ctx.ref(result!.error.log) : null };
 }
 

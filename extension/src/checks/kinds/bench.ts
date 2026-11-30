@@ -94,6 +94,8 @@ export interface BenchRun {
   report: BenchReport | null;
   /** One plain line when this folder's numbers could not be read; the other folders still show. */
   error: string | null;
+  /** The failure log of that folder; absent when none was written. */
+  errorLog?: string;
 }
 
 /** The data of this check. */
@@ -255,7 +257,11 @@ async function readReport(ctx: CheckContext, files: BenchFiles, run: BenchRun): 
     return { ...run, report: doc };
   }
   const line = result.stderr.trim().split("\n").pop() || "bench_report";
-  return { ...run, error: line };
+  // One log per unreadable folder: a recheck with the same answer keeps the log already written.
+  const before = ctx.previous?.ok ? (ctx.previous.data as BenchData | null)?.runs.find((r) => r.name === run.name) : undefined;
+  const errorLog = before?.error === line && before.errorLog ? before.errorLog
+    : ctx.failureLog?.(`comparison results ${run.name}: ${line}\n--- stderr ---\n${result.stderr}`);
+  return { ...run, error: line, errorLog };
 }
 
 /** Build the kind over a set of file reads and a clock (the real ones in the extension). */

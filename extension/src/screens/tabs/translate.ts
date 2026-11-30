@@ -52,6 +52,12 @@ export interface LanguageRow {
   model: string | null;
 }
 
+/** The log of a failed part: its path as text, and the token Open Log sends back. */
+export interface LogView {
+  log: string | null;
+  logRef: string | null;
+}
+
 /** How a run of this tab ended, as the result card shows it. */
 export interface ResultView {
   kind: "translate" | "regional" | "manifest";
@@ -60,16 +66,18 @@ export interface ResultView {
   phase: "counting" | "finished" | "stopped" | "failed" | "unknown";
   written: number;
   left: number;
-  /** The run's own line, for a failure. */
+  /** Why nothing ran (the tool's own plain sentence for a refused start); "" otherwise. */
   line: string;
+  /** The run's log, shown on the card of a run that did not finish. */
+  log: string | null;
 }
 
 /** The tab's view model. */
 export interface TranslateState {
   status: "not_checked" | "unavailable" | "failed" | "ready";
   unavailable: "no_folder" | "no_python" | "old_python" | "no_tool" | "no_files" | "only_english" | null;
-  /** Why the languages could not be counted, with a token for the log. */
-  error: { line: string; log: string | null; logRef: string | null } | null;
+  /** Set when the languages could not be counted. The command's own words stay in the log. */
+  error: LogView | null;
   checkedAt: string | null;
   /** False in a build without translation runs. */
   translation: boolean;
@@ -83,9 +91,9 @@ export interface TranslateState {
   running: string[] | null;
   result: ResultView | null;
   regional: (RegionalFacts & { names: Record<string, string> }) | null;
-  regionalError: string | null;
+  regionalError: LogView | null;
   manifest: { stale: boolean; differences: { id: "list" | "texts" | "format" | "language"; name: string }[] } | null;
-  manifestError: string | null;
+  manifestError: LogView | null;
 }
 
 /** What a run of this tab leaves in memory until the check after it has been read. */
@@ -96,6 +104,7 @@ interface Ended {
   ok: boolean;
   stopped: boolean;
   line: string;
+  log: string | null;
   /** The languages of the run and how many texts waited in them before it. */
   locales: string[];
   before: number;
@@ -241,7 +250,7 @@ function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
   if (ended.view) {
     return ended.view;
   }
-  const base = { kind: ended.kind, written: 0, left: 0, line: ended.line };
+  const base = { kind: ended.kind, written: 0, left: 0, line: ended.line, log: ended.log };
   const check = ctx.check<TranslateFacts>("flutter");
   // The check on hand when the run ended says nothing about what the run wrote.
   if (!check || check.at === ended.previous) {
@@ -292,6 +301,11 @@ function unavailableReason(ctx: TabContext): TranslateState["unavailable"] {
   return project && (project.state === "no_files" || project.state === "only_english") ? project.state : null;
 }
 
+/** A failed part's log as the screen gets it. */
+function logView(ctx: TabContext, log: string | undefined): LogView {
+  return { log: log || null, logRef: log ? ctx.ref(log) : null };
+}
+
 /** The whole view model. */
 export function translateState(ctx: TabContext): TranslateState {
   const check = ctx.check<TranslateFacts>("flutter");
@@ -300,14 +314,14 @@ export function translateState(ctx: TabContext): TranslateState {
   const picked = selection(rows);
   const unavailable = unavailableReason(ctx);
   // The languages could not be counted: the check failed, or the planning command did.
-  const line = check && !check.ok ? check.error?.line || "" : facts?.planError || "";
-  const log = check?.error?.log;
-  const status: TranslateState["status"] = unavailable ? "unavailable" : !check ? "not_checked" : line ? "failed" : "ready";
+  const uncounted = !!check && (!check.ok || !!facts?.planError);
+  const log = check && !check.ok ? check.error?.log : facts?.planLog;
+  const status: TranslateState["status"] = unavailable ? "unavailable" : !check ? "not_checked" : uncounted ? "failed" : "ready";
   const names = languageNames(ctx);
   return {
     status, unavailable,
-    // The failed state shows the log's path as text; Open Log goes through the token.
-    error: line ? { line, log: log || null, logRef: log ? ctx.ref(log) : null } : null,
+    // Fix: the command's last line ("no model chosen for de") was drawn on the card; only the log is sent.
+    error: uncounted ? logView(ctx, log) : null,
     checkedAt: check ? (check.ok ? check.at : check.lastGood?.at || null) : null,
     translation: ctx.translation,
     engine: engineReadiness(ctx, rows),
@@ -318,9 +332,9 @@ export function translateState(ctx: TabContext): TranslateState {
     running: (ctx.memory.running as string[] | undefined) || null,
     result: resultView(ctx, rows),
     regional: facts?.regional ? { ...facts.regional, names: Object.fromEntries(names) } : null,
-    regionalError: facts?.regionalError || null,
+    regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog) : null,
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
-    manifestError: facts?.manifestError || null,
+    manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog) : null,
   };
 }
 
@@ -428,11 +442,14 @@ async function startRun(ctx: TabContext, data: ConfirmData): Promise<void> {
     // the marks go back to what the run under way had.
     ctx.memory.running = outcome.reason === "busy" ? underWay : undefined;
   }
+  // A refused start has the tool's own plain sentence; a run that failed says why only in its log
+  // (its summary can quote the command's raw last line).
+  const refused = outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled";
   const ended: Ended = { kind: data.kind, previous: ctx.check("flutter")?.at ?? null, ok: outcome.ok, stopped: outcome.reason === "cancel",
-    line: outcome.summary, locales, before };
+    line: refused ? outcome.summary : "", log: outcome.log ?? null, locales, before };
   // Nothing ran at all: there is nothing to count, only the reason to show.
-  if (outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled") {
-    ended.view = { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: outcome.summary };
+  if (refused) {
+    ended.view = { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: outcome.summary, log: null };
   }
   ctx.memory.ended = ended;
   // The run service asks for the project check; this tab's own facts are asked for here.
