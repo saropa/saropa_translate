@@ -47,6 +47,16 @@ class CheckVsixTests(unittest.TestCase):
         }), [])
         self.assertEqual(len(self._problems({"extension/media/saropa-translate-app.svg": ""})), 1)
 
+    def test_walkthrough_pages_pass_and_are_listed(self):
+        """The Get Started pages ship, translated copies too; other notes in media do not."""
+        self.assertEqual(self._problems({
+            "extension/media/walkthrough/overview.md": "",
+            "extension/media/walkthrough/overview.pt-br.md": "",
+        }), [])
+        self.assertEqual(len(self._problems({"extension/media/notes.md": ""})), 1)
+        lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("!media/walkthrough/*.md", lines)
+
     def test_screen_folders_and_icon_font_pass(self):
         """The compiled screen folders and the three icon font files ship; the rest of the package does not."""
         self.assertEqual(self._problems({

@@ -58,5 +58,20 @@
   "config.audit.warningsAsProblems": "Count warnings as problems in the sidebar and status bar.",
   "config.run.notifyOnEnd": "Show a notification when a run ends while its screen is hidden.",
   "config.run.backgroundWhenIdle": "Translate in the background when the PC is idle. Not available yet.",
-  "config.notifyNewProblems": "Show a notification when new broken text is found while no Saropa screen is visible."
+  "config.notifyNewProblems": "Show a notification when new broken text is found while no Saropa screen is visible.",
+  "command.getStarted": "Get Started",
+  "walkthrough.title": "Get Started with Saropa Translate",
+  "walkthrough.description": "Four optional steps, from checking the project to reviewing translations.",
+  "walkthrough.overview.title": "See what needs work",
+  "walkthrough.overview.description": "The open folder is the project, and it is checked by itself.\n[Open Overview](command:saropaTranslate.openScreen?%5B%22overview%22%5D)",
+  "walkthrough.overview.media": "media/walkthrough/overview.md",
+  "walkthrough.engines.title": "Get the translation model ready",
+  "walkthrough.engines.description": "Translating needs Ollama and a model on this PC. Checking needs neither.\n[Open Engines](command:saropaTranslate.openScreen?%5B%22engines%22%5D)",
+  "walkthrough.engines.media": "media/walkthrough/engines.md",
+  "walkthrough.translate.title": "Translate missing texts",
+  "walkthrough.translate.description": "Choose languages, then click the Translate button.\n[Open Translate](command:saropaTranslate.openScreen?%5B%22translate%22%5D)",
+  "walkthrough.translate.media": "media/walkthrough/translate.md",
+  "walkthrough.review.title": "Review the results",
+  "walkthrough.review.description": "Approve a translation or have it redone.\n[Open Review](command:saropaTranslate.openScreen?%5B%22review%22%5D)",
+  "walkthrough.review.media": "media/walkthrough/review.md"
 }

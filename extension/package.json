@@ -177,6 +177,65 @@
         "command": "saropaTranslate.openLastLog",
         "title": "%command.openLastLog%",
         "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.getStarted",
+        "title": "%command.getStarted%",
+        "category": "Saropa Translate"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "getStarted",
+        "title": "%walkthrough.title%",
+        "description": "%walkthrough.description%",
+        "when": "saropaTranslate.getStarted",
+        "steps": [
+          {
+            "id": "overview",
+            "title": "%walkthrough.overview.title%",
+            "description": "%walkthrough.overview.description%",
+            "media": {
+              "markdown": "%walkthrough.overview.media%"
+            },
+            "completionEvents": [
+              "onContext:saropaTranslate.opened.overview"
+            ]
+          },
+          {
+            "id": "engines",
+            "title": "%walkthrough.engines.title%",
+            "description": "%walkthrough.engines.description%",
+            "media": {
+              "markdown": "%walkthrough.engines.media%"
+            },
+            "completionEvents": [
+              "onContext:saropaTranslate.opened.engines"
+            ]
+          },
+          {
+            "id": "translate",
+            "title": "%walkthrough.translate.title%",
+            "description": "%walkthrough.translate.description%",
+            "media": {
+              "markdown": "%walkthrough.translate.media%"
+            },
+            "completionEvents": [
+              "onContext:saropaTranslate.opened.translate"
+            ]
+          },
+          {
+            "id": "review",
+            "title": "%walkthrough.review.title%",
+            "description": "%walkthrough.review.description%",
+            "media": {
+              "markdown": "%walkthrough.review.media%"
+            },
+            "completionEvents": [
+              "onContext:saropaTranslate.opened.review"
+            ]
+          }
+        ]
       }
     ],
     "configuration": {
@@ -438,6 +497,11 @@
           "command": "saropaTranslate.openLastLog",
           "when": "view == saropaTranslate.run",
           "group": "1_actions@3"
+        },
+        {
+          "command": "saropaTranslate.getStarted",
+          "when": "view == saropaTranslate.run",
+          "group": "1_actions@4"
         }
       ]
     },
