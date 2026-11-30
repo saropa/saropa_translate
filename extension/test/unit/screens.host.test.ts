@@ -106,11 +106,11 @@ function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixture
       lookup: { request: () => Promise.reject(new ServiceNotBuilt("lookup")), dispose: () => undefined } }),
     project: () => ({ name: "proj", folder: FOLDER }), dev: () => false, translation: false,
     options: () => ({ "run.confirmWrites": false }), strings: () => ({ "kit.title": "Saropa Translate" }), lang: "en",
-    openFile: (file, line) => { opened.push(`${file}:${line ?? ""}`); }, executeCommand: (c) => { commands.push(c); },
+    openFile: (file, line) => { opened.push(`${file}:${line ?? ""}`); }, executeCommand: (c, ...args) => { commands.push([c, ...args.map((x) => String(x))].join(" ")); },
     newId, fixtures: opts.fixtures || null, log: () => undefined,
     controllers: (tab) => (tab === "problems" ? custom : controllerOf(tab)),
   });
-  return { host, panels, spawn, timers, scheduler, runs, opened, commands, logs, outcomes, checkRuns };
+  return { host, panels, spawn, timers, scheduler, runs, opened, commands, logs, outcomes, checkRuns, custom };
 }
 
 /** Messages of one type a panel got. */
@@ -128,7 +128,22 @@ describe("protocol (contract C-B)", () => {
       { type: "command", command: "workbench.action.terminal.new" }, { type: "openRef", ref: "" }, { type: "stop" }]) {
       assert.equal(parseFromScreen(bad), null, JSON.stringify(bad));
     }
-    assert.deepEqual(parseFromScreen({ type: "command", command: "vscode.openFolder" }), { type: "command", command: "vscode.openFolder" });
+    assert.deepEqual(parseFromScreen({ type: "command", command: "vscode.openFolder" }), { type: "command", command: "vscode.openFolder", args: [] });
+  });
+
+  // Integrator fix: openScreen's arguments used to be dropped (Open Engines landed on Overview).
+  it("openScreen keeps its target and focus; no other command takes arguments", () => {
+    assert.deepEqual(parseFromScreen({ type: "command", command: "saropaTranslate.openScreen", args: "engines" }),
+      { type: "command", command: "saropaTranslate.openScreen", args: ["engines"] });
+    assert.deepEqual(parseFromScreen({ type: "command", command: "saropaTranslate.openScreen", args: ["problems", { key: "k", locale: "de" }] }),
+      { type: "command", command: "saropaTranslate.openScreen", args: ["problems", { key: "k", locale: "de" }] });
+    for (const bad of [{ type: "command", command: "vscode.openFolder", args: ["C:/x"] },
+      { type: "command", command: "saropaTranslate.openScreen", args: [1] },
+      { type: "command", command: "saropaTranslate.openScreen", args: ["problems", "x"] },
+      { type: "command", command: "saropaTranslate.openScreen", args: ["problems", {}, 3] },
+      { type: "command", command: "saropaTranslate.openScreen", args: ["problems", { big: "x".repeat(3000) }] }]) {
+      assert.equal(parseFromScreen(bad), null, JSON.stringify(bad).slice(0, 80));
+    }
   });
 
   it("three screens of three tabs; every tab in exactly one", () => {
@@ -323,6 +338,26 @@ describe("screen host", () => {
     await flush();
     assert.equal(r.checkRuns.length, n + 2, "prereq and project, though both were fresh");
     assert.ok(of(p.posted, "frame").pop()!.frame.checkedAt);
+  });
+
+  it("open with a focus hands it to the tab's controller and passes command args on", async () => {
+    const r = rig();
+    const focused: unknown[] = [];
+    // The test controller has no focus(); give it one for this test only.
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    // The test controller has no focus(); give it one for this test only.
+    const custom = r.custom;
+    custom.focus = (f) => { focused.push(f); };
+    r.host.open("problems", { problemId: "p1", key: "k", locale: "de" });
+    assert.deepEqual(focused, [{ problemId: "p1", key: "k", locale: "de" }]);
+    // A screen id with a focus opens the screen and drops the focus.
+    r.host.open("audit", { problemId: "p2" });
+    assert.equal(focused.length, 1);
+    delete custom.focus;
+    await p.send({ type: "command", command: "saropaTranslate.openScreen", args: ["engines"] });
+    assert.deepEqual(r.commands, ["saropaTranslate.openScreen engines"]);
   });
 
   it("a project change drops open confirmations", async () => {

@@ -138,4 +138,10 @@ export interface TabController {
   handle(op: string, args: unknown, ctx: TabContext): Promise<void>;
   /** The click on this tab's confirm bar, already checked by the host to be the one it issued. */
   confirm?(confirmId: string, ctx: TabContext): Promise<void>;
+  /**
+   * The tab was opened to show one item: the openScreen command's second argument, for example a
+   * hover's {problemId, key, locale} for Problems. Untrusted shape: the controller checks it, keeps
+   * what it needs in ctx.memory and the host redraws the tab.
+   */
+  focus?(focus: unknown, ctx: TabContext): void;
 }

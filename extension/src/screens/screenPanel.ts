@@ -65,7 +65,7 @@ export interface ScreenHostDeps {
   strings(): Record<string, string>;
   lang: string;
   openFile(file: string, line?: number): void | Promise<void>;
-  executeCommand(command: string): void | PromiseLike<unknown>;
+  executeCommand(command: string, ...args: unknown[]): void | PromiseLike<unknown>;
   newId(): string;
   fixtures: Fixtures | null;
   log(line: string): void;
@@ -101,8 +101,35 @@ export class ScreenHost {
 
   // ---- outside calls ---------------------------------------------------------------
 
-  /** Open a screen at a tab (a sidebar entry, a command, a link). A screen id opens its current tab. */
-  open(target: SectionId | TabId): void {
+  /**
+   * Open a screen at a tab (a sidebar entry, a command, a link). A screen id opens its current tab.
+   * `focus` (a hover's {problemId, key, locale}, for example) goes to the tab's controller, so the
+   * tab can select that row; it is ignored for a screen id or a controller without focus().
+   */
+  open(target: SectionId | TabId, focus?: unknown): void {
+    this.openOnly(target);
+    if (focus !== undefined && focus !== null && isTabId(target)) {
+      this.focusTab(target, focus);
+    }
+  }
+
+  /** Hand a focus to a tab's controller and redraw the tab; a throwing controller never breaks open(). */
+  private focusTab(tab: TabId, focus: unknown): void {
+    const controller = this.controller(tab);
+    if (!controller.focus) {
+      return;
+    }
+    try {
+      controller.focus(focus, this.ctx(tab, false, null));
+    } catch (err) {
+      this.deps.log(`focus ${tab}: ${String((err as Error)?.message || err)}`);
+    }
+    // Before the screen is ready this sends nothing; the state on ready then carries the focus.
+    this.sendTab(tab);
+  }
+
+  /** Open or reveal a screen at a tab, without a focus. */
+  private openOnly(target: SectionId | TabId): void {
     const section = isTabId(target) ? sectionOf(target) : target;
     const screen = this.screens.get(section);
     const tab = isTabId(target) ? target : screen?.active || firstTab(section);
@@ -264,7 +291,8 @@ export class ScreenHost {
         return;
       }
       case "command":
-        await this.deps.executeCommand(m.command);
+        // args were checked by parseFromScreen: openScreen's target and focus, else none.
+        await this.deps.executeCommand(m.command, ...m.args);
         return;
     }
   }

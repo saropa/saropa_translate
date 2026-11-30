@@ -146,7 +146,8 @@ export type FromScreen =
   | { type: "confirm"; tab: TabId; confirmId: string }
   | { type: "cancelConfirm"; tab: TabId; confirmId: string }
   | { type: "service"; id: string | number; name: ServiceName; request: unknown }
-  | { type: "command"; command: string };
+  /** args: only for saropaTranslate.openScreen (see commandArgs); empty for every other command. */
+  | { type: "command"; command: string; args: unknown[] };
 
 /**
  * VS Code commands a screen may run by name. Only commands that open something or change nothing in
@@ -158,6 +159,41 @@ export const SCREEN_COMMANDS: readonly string[] = [
   "saropaTranslate.openScreen",
   "saropaTranslate.refreshScreen",
 ];
+
+/** The one allowed command that takes arguments: a tab or screen id and an optional focus object. */
+export const OPEN_SCREEN_COMMAND = "saropaTranslate.openScreen";
+/** Largest focus object accepted, as JSON text; a problem id, a key and a locale fit easily. */
+const MAX_COMMAND_ARGS = 2048;
+
+/**
+ * The arguments of a command message, or null when they are not acceptable.
+ * Integrator fix: the screens' "Open Engines" link sent args that this parser dropped, so the
+ * command opened Audit > Overview instead. Only openScreen takes arguments (a target id, then an
+ * optional plain object), because the extension checks that target itself; any other command gets
+ * none, so a screen can never pass a path or URI to vscode.openFolder or the like.
+ */
+function commandArgs(command: string, raw: unknown): unknown[] | null {
+  if (raw === undefined || raw === null) {
+    return [];
+  }
+  if (command !== OPEN_SCREEN_COMMAND) {
+    return null;
+  }
+  // A single value is the target alone (translate.js sends args: "engines").
+  const list = Array.isArray(raw) ? raw : [raw];
+  if (list.length > 2 || typeof list[0] !== "string" || (list.length === 2
+    && (!list[1] || typeof list[1] !== "object" || Array.isArray(list[1])))) {
+    return null;
+  }
+  // Plain JSON only, and small: the focus is a few ids, never a document.
+  let text: string;
+  try {
+    text = JSON.stringify(list);
+  } catch {
+    return null;
+  }
+  return text.length <= MAX_COMMAND_ARGS ? JSON.parse(text) as unknown[] : null;
+}
 
 /** Longest op name or token accepted; a longer one is not something this extension issued. */
 const MAX_ID = 64;
@@ -211,8 +247,14 @@ export function parseFromScreen(raw: unknown): FromScreen | null {
       return { type: "service", id: callId, name: name as ServiceName, request: m.request ?? null };
     }
     case "command":
+    {
       // The allow-list is checked here, so no caller can forget it.
-      return typeof m.command === "string" && SCREEN_COMMANDS.includes(m.command) ? { type: "command", command: m.command } : null;
+      if (typeof m.command !== "string" || !SCREEN_COMMANDS.includes(m.command)) {
+        return null;
+      }
+      const args = commandArgs(m.command, m.args);
+      return args ? { type: "command", command: m.command, args } : null;
+    }
     default:
       return null;
   }

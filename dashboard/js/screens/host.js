@@ -18,7 +18,7 @@
  * sends a file path: Open Log names a run, openRef names a token the extension issued.
  *
  * The ctx a tab gets: {tab, section, dev, features, kit, t, tp, frame(), run(), send(msg),
- *   op(op, args), confirm(id), cancelConfirm(id), confirmBar(spec), openRef(ref), command(name),
+ *   op(op, args), confirm(id), cancelConfirm(id), confirmBar(spec), openRef(ref), command(name, args?),
  *   service(name, request) -> Promise, ui: {get(), set(value)}}.
  */
 (function (root) {
@@ -126,7 +126,11 @@
         });
       },
       openRef: function (ref) { return send({ type: "openRef", ref: ref }); },
-      command: function (command) { return send({ type: "command", command: command }); },
+      // args only reach the extension for saropaTranslate.openScreen (a tab id, then an optional
+      // focus object); protocol.ts refuses them on any other command.
+      command: function (command, args) {
+        return send(args === undefined ? { type: "command", command: command } : { type: "command", command: command, args: args });
+      },
       /** Ask a long-lived service (render, lookup); the promise settles on its serviceReply. */
       service: function (name, request) {
         const id = "s" + (nextServiceId++);

@@ -178,7 +178,7 @@ class Extension {
       project: () => this.projectRef(), dev: () => this.developerFunctions(), translation: TRANSLATION_FEATURES,
       options: () => this.gearOptions(), strings: () => this.screenStrings(), lang: vscode.env.language,
       flags: () => this.config().get<Record<string, string>>("flags", {}),
-      openFile: (file, line) => this.openFile(file, line), executeCommand: (command) => vscode.commands.executeCommand(command),
+      openFile: (file, line) => this.openFile(file, line), executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
       newId, fixtures, log: (line) => this.log.appendLine(line),
     });
   }
@@ -317,10 +317,14 @@ class Extension {
     }
   }
 
-  /** The openScreen command: a tab id or a screen id; from the palette (no id) the Audit screen. */
-  private openScreen(target: unknown): void {
+  /**
+   * The openScreen command: a tab id or a screen id; from the palette (no id) the Audit screen.
+   * The second argument is a focus for the tab (the hover's {problemId, key, locale} for Problems);
+   * it used to be dropped, so the hover's problem link only opened the tab.
+   */
+  private openScreen(target: unknown, focus?: unknown): void {
     const id: SectionId | TabId = isTabId(target) || isSectionId(target) ? target : "overview";
-    this.screens.open(id);
+    this.screens.open(id, focus);
   }
 
   // ---- project of this window ----------------------------------------------------
@@ -646,7 +650,7 @@ class Extension {
     register("saropaTranslate.auditOptions", () => this.sectionOptions("audit"));
     register("saropaTranslate.runOptions", () => this.sectionOptions("run"));
     // The three screens (W1-A): open at a tab or screen, stop a screen's run, recheck what it shows.
-    register("saropaTranslate.openScreen", (target?: unknown) => this.openScreen(target));
+    register("saropaTranslate.openScreen", (target?: unknown, focus?: unknown) => this.openScreen(target, focus));
     register("saropaTranslate.stopRun", (section?: unknown) => this.screens.stopRun(isSectionId(section) ? section : undefined));
     register("saropaTranslate.refreshScreen", (section?: unknown) => this.screens.refresh(isSectionId(section) ? section : undefined));
     this.startChecks();
