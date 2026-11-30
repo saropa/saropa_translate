@@ -23,6 +23,8 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(SHARED))
 
 from bench import paths, rescore, testset  # noqa: E402
+from hub.cli._common import progress  # noqa: E402
+from hub.l10n import t  # noqa: E402
 
 DEFAULT_SET = REPO / "bench" / "sets" / "round1.jsonl"
 
@@ -38,7 +40,10 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     out = paths.require_out_dir(args.out, "bench_rescore")
     try:
+        # Both steps are indeterminate: rescore reads and writes in one pass.
+        progress(t("bench.progress.read"), step="read")
         rows = {r["id"]: r for r in testset.load(args.set)}
+        progress(t("bench.progress.write"), step="write")
         counts = rescore.rescore(Path(args.run_dir), out, rows)
     except (OSError, ValueError) as exc:
         # A missing run folder, a bad set or in-place output: say what and stop.

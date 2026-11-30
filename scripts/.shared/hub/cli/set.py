@@ -5,13 +5,16 @@ Commands (``scripts/translate.py set ...``)::
     set <project> <key> <locale> "<value>" [--resource PATH]
     set <project> <key> <locale> "<value>" --accept-finding <finding-id> --reason "<text>"
     set <project> <key> <locale> --remove --reason "<text>"
+    set <project> <key> <locale> --unaccept-finding <finding-id> [--reason "<text>"]
 
 ``<project>`` is a registered project name or a folder holding
 ``.saropa-translate/`` (WS07 ``resolve_project``). A damaged manual value is
 refused with the reason, exactly as a machine value is (plan 3.11,
 invariant 12). The owner override ``--accept-finding`` needs ``--reason``
 and is stored in ``protected.jsonl``; the value is then protected from the
-next machine run.
+next machine run. ``--unaccept-finding`` undoes that override for the value the
+file holds now: it changes no catalog file, the finding is reported again, and
+the protection the override had added to a machine value is lifted.
 
 Who runs it: a person at a terminal. Values typed here carry provenance
 tier ``manual`` and actor ``owner``. Backups go to ``--backup-root`` or the
@@ -26,6 +29,9 @@ from pathlib import Path
 
 from hub.adapters import get as get_adapter
 from hub.l10n import t
+from hub.memory._common import StringId
+from hub.memory._jsonl import StoreReadError
+from hub.memory.protected import ProtectedStore
 from hub.memory.provenance import Provenance
 from hub.project_config import ConfigError
 from hub.settings import registry
@@ -51,6 +57,8 @@ def configure(parser) -> None:
     parser.add_argument("--remove", action="store_true", help=t("write.set.opt.remove"))
     parser.add_argument("--accept-finding", dest="accept_finding", metavar="ID", default=None,
                         help=t("write.set.opt.accept_finding"))
+    parser.add_argument("--unaccept-finding", dest="unaccept_finding", metavar="ID", default=None,
+                        help=t("write.set.opt.unaccept_finding"))
     parser.add_argument("--reason", default=None, help=t("write.set.opt.reason"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("write.set.opt.backup_root"))
@@ -92,10 +100,49 @@ def _say(text: str) -> None:
     sys.stdout.write(text + "\n")
 
 
+def _current_value(project: ProjectRef, ref, key: str) -> str | None:
+    """The value the locale file holds now for *key*; None when it has none."""
+    for res in project.config.resources:
+        adapter = get_adapter(res.adapter)
+        refs = adapter.discover(project.root, res.cfg)
+        # Only the resource that owns this file can read it.
+        if not any(r.path == ref.path and r.locale == ref.locale for r in refs):
+            continue
+        for source in (r for r in refs if r.is_source):
+            for entry in adapter.read(project.root, ref, source):
+                if entry.key == key:
+                    return entry.value
+    return None
+
+
+def _unaccept(args, project: ProjectRef, ref) -> int:
+    """``--unaccept-finding``: undo "It's fine" for the current value; no catalog file changes."""
+    sid = StringId(ref.path, args.key, args.locale)
+    try:
+        value = _current_value(project, ref, args.key)
+        store = ProtectedStore.for_project(project.root)
+        # Accepted findings belong to one exact value: a changed or missing value has none to undo.
+        if value is None or args.unaccept_finding not in store.accepted_findings(sid, value):
+            _say(t("write.set.not_accepted", finding=args.unaccept_finding, string=args.key, locale=args.locale))
+            return EXIT_REFUSED
+        store.unaccept_finding(sid, value, args.unaccept_finding, owner_provenance().actor, args.reason or "")
+    except (OSError, ValueError, RuntimeError, StoreReadError) as exc:
+        # An unreadable file or history is reported; nothing is guessed or rewritten.
+        _common.err(t("write.config.error", error=str(exc)))
+        return EXIT_USAGE
+    _say(t("write.set.unaccepted", finding=args.unaccept_finding, string=args.key, locale=args.locale))
+    return EXIT_OK
+
+
 def run(args) -> int:
     """Run ``set``; returns the exit code."""
+    # The undo writes no value, so it takes none and no other write option.
+    if args.unaccept_finding:
+        if args.value is not None or args.remove or args.accept_finding:
+            _common.err(t("write.set.unaccept_alone"))
+            return EXIT_USAGE
     # A value and --remove contradict each other; one of them is required.
-    if (args.value is None) == (not args.remove):
+    elif (args.value is None) == (not args.remove):
         _common.err(t("write.set.value_and_remove"))
         return EXIT_USAGE
     # Plan 3.11: an override without a reason is refused before anything runs.
@@ -120,6 +167,8 @@ def run(args) -> int:
                       paths=", ".join(r.path for r in targets)))
         return EXIT_USAGE
     ref = targets[0]
+    if args.unaccept_finding:
+        return _unaccept(args, project, ref)
     accept = (args.accept_finding, args.reason) if args.accept_finding else None
     run_id = new_run_id()
     try:

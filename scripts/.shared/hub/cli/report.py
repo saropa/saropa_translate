@@ -132,6 +132,8 @@ def run(args) -> int:
     except ValueError as exc:
         _common.err(t("report.cli.bad_input", detail=str(exc)))
         return _common.USAGE
+    # Indeterminate: the report is built and written in one step.
+    _common.progress(t("report.cli.progress.build"), step="build")
     # --out inside a protected project goes to the tool's reports folder instead.
     written = report.render(doc, args.format, _target_paths().redirect_output(args.out), extras=more, audit_error=error,
                             locale=args.page_locale or l10n.get_localizer().locale)

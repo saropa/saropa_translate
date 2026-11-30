@@ -31,5 +31,6 @@
   "projects.approve.prompt": "Allow the hub to change the translation files of {name}? Type yes to approve: ",
   "projects.approve.canceled": "Not approved; nothing changed.",
   "projects.approve.done": "Approved: the hub may now change the translation files of {name}.",
-  "projects.revoke.done": "Approval taken back: the hub no longer changes the translation files of {name}."
+  "projects.revoke.done": "Approval taken back: the hub no longer changes the translation files of {name}.",
+  "projects.opt.json": "Print the list as JSON."
 }

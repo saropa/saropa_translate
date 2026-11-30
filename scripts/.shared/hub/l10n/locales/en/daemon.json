@@ -71,5 +71,7 @@
   "daemon.summary.stopped": "Stopped because: {reason}",
   "daemon.summary.table_head": "| Project | Language | Done | Parked | Refused | Findings |",
   "daemon.summary.title": "# Overnight run {date}",
-  "daemon.summary.window": "Window: {start} to {stop}"
+  "daemon.summary.window": "Window: {start} to {stop}",
+  "daemon.cli.opt.json": "Print whether the daemon runs, and its status file, as one JSON document.",
+  "daemon.cli.status_damaged": "The daemon status file cannot be read: {path}"
 }

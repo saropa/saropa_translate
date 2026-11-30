@@ -142,5 +142,6 @@
   "cli.levels.error.select": "The selection file cannot be used: {detail}",
   "cli.levels.error.not_registered": "Not applied: {project} is not a registered project, so no migration approval is recorded for it.",
   "cli.levels.error.not_approved": "Not applied: the migration of {project} is not approved, so the hub does not write into it.",
-  "cli.levels.none": "No strings match."
+  "cli.levels.none": "No strings match.",
+  "cli.settings.opt.json": "Print as JSON (this action always does)."
 }

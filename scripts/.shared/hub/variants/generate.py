@@ -29,7 +29,7 @@ Rules the plan follows, and why:
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from hub.adapters import base as adapter_base
@@ -195,11 +195,14 @@ def _note_stale(entry, ref, plan: VariantPlan) -> None:
         plan.stale.append((ref.path, entry.key, ref.locale))
 
 
-def apply_plan(project: ProjectRef, plan: VariantPlan, run_id: str) -> ApplyResult:
+def apply_plan(project: ProjectRef, plan: VariantPlan, run_id: str,
+               on_item: Callable[[PlannedWrite], None] | None = None) -> ApplyResult:
     """Write every planned value through ``commit_value``; refusals are collected, not raised.
 
     The caller ends the run with ``hub.write.commit.end_run(run_id)`` so the
     run-end re-verify (WS09 task 4) checks every value written here.
+    *on_item* is called once per planned value, refused ones included, so a
+    caller can show done of total.
     """
     result = ApplyResult()
     provenance = rule_provenance()
@@ -209,9 +212,12 @@ def apply_plan(project: ProjectRef, plan: VariantPlan, run_id: str) -> ApplyResu
         except RefusedWrite as exc:
             # A protected, approved or blocked string, or a hard finding: keep going.
             result.refused.append((w.ref.path, w.key, w.locale, ", ".join(exc.reasons) or str(exc)))
-            continue
-        if done.changed:
-            result.written += 1
+        else:
+            # An unchanged value is handled but not counted as written.
+            result.written += int(done.changed)
+        # Outside the try: a refused value is still one handled value of the total.
+        if on_item is not None:
+            on_item(w)
     return result
 
 

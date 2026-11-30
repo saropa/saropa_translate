@@ -1,0 +1,4 @@
+{
+  "storage.opt.json": "print the report as JSON instead of the tables (needs folders)",
+  "storage.json_needs_folders": "--json needs one or more folders to test, without --list or --dry-run."
+}

@@ -190,7 +190,9 @@ class CheckCliTests(_Base):
         options = {o for a in parser._actions for o in a.option_strings}
         self.assertEqual(options, {"-h", "--help", "--staged", "--fail-on", "--fail-on-missing",
                                    "--fail-on-orphans",
-                                   "--shrink-baseline", "--init-baseline"})
+                                   "--shrink-baseline", "--init-baseline",
+                                   # Output form only; the verdict and exit code stay the same.
+                                   "--format"})
 
     def test_cannot_judge_is_an_error(self):
         """Unreadable staged file or a broken config exit 2 (blocks the commit)."""

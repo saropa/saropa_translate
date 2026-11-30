@@ -1,5 +1,5 @@
 {
-  "keys.usage": "Usage: translate.py keys list | set ENGINE | delete ENGINE  [--file PATH]\nA key is typed at a hidden prompt; it is never accepted on the command line.",
+  "keys.usage": "Usage: translate.py keys list [--json] | set ENGINE | delete ENGINE  [--file PATH]\nA key is typed at a hidden prompt; it is never accepted on the command line.",
   "keys.refused_argument": "Refused: a key is never accepted on the command line (it would stay in the shell history and the process list). Run 'translate.py keys set ENGINE' and type the key at the hidden prompt.",
   "keys.unknown_command": "Unknown command. Choose list, set or delete.",
   "keys.missing_engine": "Name the engine, for example: translate.py keys set deepl",

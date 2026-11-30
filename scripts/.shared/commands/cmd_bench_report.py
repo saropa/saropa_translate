@@ -6,12 +6,16 @@ read from the same folder unless --key is given). Writes one Markdown file
 and, next to it, quality.v1.json (contract C11) for the model registry.
 Contacts nothing; no model runs.
 
+With --json one bench-report.v1 document is printed
+(docs/contracts/bench-report.v1.md); without --out nothing is written.
+
 Usage:
     D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_report --in D:\\tmp\\bench_round1 --judgments D:\\tmp\\bench_round1_blind\\judgments.csv --out D:\\tmp\\bench_round1\\report.md --judge "blind model judge <name>"
 """
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -22,6 +26,8 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(SHARED))
 
 from bench import paths, report  # noqa: E402
+from hub.cli._common import progress  # noqa: E402
+from hub.l10n import t  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,20 +39,48 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--in", dest="run_dir", required=True, help="run folder")
     ap.add_argument("--judgments", default="", help="filled judgments.csv (optional)")
     ap.add_argument("--key", default="", help="blind_key.json (default: next to judgments.csv)")
-    ap.add_argument("--out", required=True, help="Markdown file to write")
+    ap.add_argument("--out", default="", help="Markdown file to write (required without --json)")
     ap.add_argument("--judge", default="", help="who judged W/A/G, recorded in quality.v1.json")
+    ap.add_argument("--json", action="store_true", help="print the result as one JSON document")
     args = ap.parse_args(argv)
-    out_file = Path(args.out)
-    folder = paths.require_out_dir(out_file.parent, "bench_report")
-    verdicts = None
-    if args.judgments:
-        verdicts = report.load_judgments(Path(args.judgments), Path(args.key) if args.key else None)
-    summary = report.summarize(Path(args.run_dir), verdicts)
-    target = folder / out_file.name
-    target.write_text(report.render(summary), encoding="utf-8")
+    # The text form has nothing to show without a file to write.
+    if not args.out and not args.json:
+        ap.error("--out is required without --json")
+    run_dir = Path(args.run_dir)
+    # A missing folder would otherwise summarize as an empty run, which reads as a result.
+    if args.json and not run_dir.is_dir():
+        sys.stderr.write(f"bench_report: no run folder {run_dir}\n")
+        return 2
+    out_file = Path(args.out) if args.out else None
+    folder = paths.require_out_dir(out_file.parent, "bench_report") if out_file else None
+    progress(t("bench.progress.read"), step="read")
+    try:
+        verdicts = None
+        if args.judgments:
+            verdicts = report.load_judgments(Path(args.judgments), Path(args.key) if args.key else None)
+        summary = report.summarize(run_dir, verdicts)
+    except (OSError, ValueError, KeyError) as exc:
+        # The text form keeps its traceback; a screen gets exit 2 and nothing on stdout.
+        if not args.json:
+            raise
+        sys.stderr.write(f"bench_report: cannot read the run: {exc}\n")
+        return 2
+    target = quality = None
+    if out_file:
+        progress(t("bench.progress.write"), step="write")
+        target = folder / out_file.name
+        target.write_text(report.render(summary), encoding="utf-8")
+        # Same folder as the Markdown, so the pair travels together (C11).
+        quality = report.write_quality(summary, folder, args.judge)
+    if args.json:
+        doc = report.json_view(summary)
+        # Absolute, so the caller can open the files from any working directory.
+        doc["report"] = str(target.resolve()) if target else None
+        doc["quality"] = str(quality.resolve()) if quality else None
+        print(json.dumps(doc, indent=2, ensure_ascii=False))
+        return 0
     print(f"wrote {target}")
-    # Same folder as the Markdown, so the pair travels together (C11).
-    print(f"wrote {report.write_quality(summary, folder, args.judge)}")
+    print(f"wrote {quality}")
     return 0
 
 

@@ -130,6 +130,8 @@ def run(args) -> int:
     except (LookupError, registry.RegistryError) as exc:
         _common.err(str(exc))
         return _common.USAGE
+    # One indeterminate line: audit_project reads every language in one call and reports no steps.
+    _common.progress(t("audit.progress.read"), step="read_locale")
     try:
         block = project_block(target, doctor=args.doctor)
     except project_config.ConfigError as exc:

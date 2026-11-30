@@ -1,0 +1,6 @@
+{
+  "bench.progress.load": "Getting the first model ready",
+  "bench.progress.compare": "Comparing models",
+  "bench.progress.read": "Reading the results",
+  "bench.progress.write": "Writing the files"
+}

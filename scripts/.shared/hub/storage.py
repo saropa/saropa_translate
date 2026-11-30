@@ -46,6 +46,8 @@ if str(_I18N_DIR) not in sys.path:
     sys.path.insert(0, str(_I18N_DIR))
 import target_paths  # noqa: E402
 
+from hub.l10n import t  # noqa: E402
+
 # Bumped when the JSON layout changes, so old reports stay readable.
 REPORT_VERSION = 1
 
@@ -1024,6 +1026,7 @@ def _parser() -> argparse.ArgumentParser:
                    help=f"free space the cache folder needs (default {DEFAULT_CACHE_GIB:g})")
     p.add_argument("--out", type=Path, default=None,
                    help="JSON report path (default reports/storage_profile_<time>.json)")
+    p.add_argument("--json", action="store_true", help=t("storage.opt.json"))
     return p
 
 
@@ -1032,6 +1035,11 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     size_mib = max(1, min(args.size_mib, MAX_SIZE_MIB))
     max_seconds = max(0.1, min(args.max_seconds, MAX_MAX_SECONDS))
+
+    # --json is the report of a real test: a drive list or a dry run has none to print.
+    if args.json and (args.list or args.dry_run or not args.folders):
+        print(t("storage.json_needs_folders"), file=sys.stderr)
+        return 2
 
     # --list, or no folders at all: show drives only, never measure or save.
     if args.list or not args.folders:
@@ -1051,8 +1059,10 @@ def main(argv: list[str] | None = None) -> int:
         if skip:
             entry["skipped"] = skip
         elif not args.dry_run:
-            print(f"[profile] measuring {folder} ({size_mib} MiB, <= {max_seconds:g} s) ...",
-                  flush=True)
+            # stdout holds only the document in JSON mode.
+            if not args.json:
+                print(f"[profile] measuring {folder} ({size_mib} MiB, <= {max_seconds:g} s) ...",
+                      flush=True)
             entry["measure"] = measure(folder, size_mib, max_seconds, args.random_reads,
                                        args.fsync_writes, info.sector_bytes)
             # Loud warning if the probe folder could not be removed.
@@ -1074,16 +1084,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     rec = recommend(entries, args.model_gib, args.cache_gib)
-    print()
-    print(results_table(entries))
-    print("\n* possibly cached: the OS file cache could not be bypassed for this read.")
-    print(f"\nEngines (model files): {rec['engines']['folder'] or 'none'}\n"
-          f"  {rec['engines']['reason']}")
-    print(f"Cache / translation memory: {rec['cache']['folder'] or 'none'}\n"
-          f"  {rec['cache']['reason']}")
-    for role, items in rec["excluded"].items():
-        for item in items:
-            print(f"  excluded for {role}: {item['folder']}: {item['reason']}")
+    # The tables are the text form of the report; JSON mode prints the report itself.
+    if not args.json:
+        print()
+        print(results_table(entries))
+        print("\n* possibly cached: the OS file cache could not be bypassed for this read.")
+        print(f"\nEngines (model files): {rec['engines']['folder'] or 'none'}\n"
+              f"  {rec['engines']['reason']}")
+        print(f"Cache / translation memory: {rec['cache']['folder'] or 'none'}\n"
+              f"  {rec['cache']['reason']}")
+        for role, items in rec["excluded"].items():
+            for item in items:
+                print(f"  excluded for {role}: {item['folder']}: {item['reason']}")
 
     report = {
         "version": REPORT_VERSION,
@@ -1100,5 +1112,9 @@ def main(argv: list[str] | None = None) -> int:
     }
     # --out inside a protected project goes to the tool's reports folder instead.
     path = save_report(report, target_paths.redirect_output(args.out or default_report_path()))
+    if args.json:
+        # Added to the printed copy only: the saved file keeps the version 1 layout.
+        print(json.dumps({**report, "saved_to": str(path.resolve())}, indent=2, ensure_ascii=False))
+        return 0
     print(f"\nReport: {path}")
     return 0
