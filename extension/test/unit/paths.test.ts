@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { bundledTool, isRepo, REPO_MARKER, repoRoot } from "../../src/paths";
+import {
+  buildCheckout, bundledTool, exportDataRoot, isRepo, REPO_MARKER, repoRoot, SETTINGS_ENV, writableRoot,
+} from "../../src/paths";
 
 /** A fake file check in which exactly the given folders are tool folders. */
 function withTools(...folders: string[]): (file: string) => boolean {
@@ -59,5 +61,40 @@ describe("bundled tool", () => {
   it("is not taken from a relative extension path", () => {
     // A relative path would resolve against the folder VS Code was started in.
     assert.equal(bundledTool("ext", () => true), null);
+  });
+});
+
+describe("writable data", () => {
+  const checkout = path.resolve("checkout");
+  const installed = path.resolve("extensions", "saropa.saropa-translate-0.1.0");
+  const bundled = path.join(installed, "tool");
+  const data = path.resolve("data");
+
+  /** Tool folders, plus the two files only a developer checkout has. */
+  function withCheckout(): (file: string) => boolean {
+    const tools = withTools(checkout, bundled);
+    const extra = new Set([path.join(checkout, "scripts", "build.py"), path.join(checkout, "extension", "package.json")]);
+    return (file) => tools(file) || extra.has(file);
+  }
+
+  it("leaves the bundled tool for the data folder and keeps a checkout", () => {
+    assert.equal(writableRoot(bundled, installed, data, withCheckout()), data);
+    assert.equal(writableRoot(checkout, installed, data, withCheckout()), checkout);
+  });
+
+  it("hands the setting to children and restores the start value", () => {
+    const env: Record<string, string | undefined> = {};
+    exportDataRoot(data, env, undefined);
+    assert.equal(env[SETTINGS_ENV], data);
+    exportDataRoot("", env, undefined);
+    assert.equal(SETTINGS_ENV in env, false);
+    exportDataRoot("", env, "start");
+    assert.equal(env[SETTINGS_ENV], "start");
+  });
+
+  it("runs build commands only in a checkout, never in the bundle", () => {
+    assert.equal(buildCheckout("", installed, [checkout], withCheckout()), checkout);
+    assert.equal(buildCheckout(checkout, installed, [], withCheckout()), checkout);
+    assert.equal(buildCheckout(bundled, installed, [bundled], withCheckout()), null);
   });
 });

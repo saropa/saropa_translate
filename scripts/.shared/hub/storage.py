@@ -806,9 +806,9 @@ def _platform_text() -> str:
 
 
 def default_report_path() -> Path:
-    """reports/storage_profile_<timestamp>.json in this repo (git-ignored)."""
+    """storage_profile_<timestamp>.json in the tool's reports folder (see data_paths)."""
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return target_paths.REPO_ROOT / "reports" / f"storage_profile_{stamp}.json"
+    return target_paths.TOOL_REPORTS / f"storage_profile_{stamp}.json"
 
 
 def save_report(report: dict, path: Path) -> Path:

@@ -25,6 +25,9 @@ step, marks the rest skipped and prints a summary either way. With no
 arguments and no interactive console (a pipe, a scheduler, CI) the full build
 runs without asking, the same safe default as the menu's first choice.
 
+Every mode is for developers and needs a checkout: the copy bundled inside the
+installed extension has no tests, extension sources or git, so it refuses.
+
 Nothing here publishes, commits, translates or starts a model; it sets no
 owner go-ahead. Translation tools are ``scripts/translate.py``.
 
@@ -51,6 +54,7 @@ REPO = SCRIPTS.parent
 if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
 
+import data_paths  # noqa: E402 - tells a bundled copy from a checkout
 import suite_table  # noqa: E402 - data only: the test suite names
 from entry_console import split_args, stdin_is_console  # noqa: E402
 
@@ -220,6 +224,12 @@ def menu() -> int:
 def main(argv: list[str] | None = None) -> int:
     """Pick the mode from ``argv``, the menu, or the non-interactive default."""
     argv = sys.argv[1:] if argv is None else list(argv)
+    # A bundled copy has no tests or extension sources; a build there would "pass" with zero tests.
+    # --help still answers, so the refusal is not the only thing a person can read.
+    if data_paths.is_bundled() and argv[:1] not in (["-h"], ["--help"], ["help"]):
+        print(f"{ENTRY}: this is the copy bundled in the extension; run build.py from a "
+              "saropa_translate checkout.", file=sys.stderr)
+        return USAGE_ERROR
     if not argv:
         # A person at a console chooses; anything else gets the full build,
         # which only reads the repo and writes temp files, so it is safe unasked.

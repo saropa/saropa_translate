@@ -3,7 +3,8 @@ r"""Where benchmark output may go: never into a project, never into a cache.
 Plan 5.9: the harness "never writes any project cache". Rather than list
 caches to avoid, the harness allows only three kinds of output location:
 
-1. this repo's git-ignored ``reports\`` folder;
+1. the tool's ``reports\`` folder (``data_paths.reports_dir``: git-ignored in
+   a checkout, in the data folder for a bundled copy);
 2. the system temp folder;
 3. any folder that is not inside a git work tree at all (``D:\tmp\...``,
    which the plan's commands use).
@@ -16,10 +17,11 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
+import data_paths
 from bench import gates
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-REPORTS_DIR = REPO_ROOT / "reports"
+# Never inside an installed extension: an update would delete the run results.
+REPORTS_DIR = data_paths.reports_dir()
 
 
 def _inside(path: Path, root: Path) -> bool:

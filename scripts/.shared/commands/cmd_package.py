@@ -11,7 +11,9 @@ benchmark test set) into ``extension/tool`` for the duration of the packaging,
 ``vsce package``, then open the .vsix and refuse it when it holds a file outside
 the allowlist, a local path or a secret.
 
-A new tool file must be ``git add``-ed before it ships.
+A new tool file must be ``git add``-ed before it ships. The copy also gets a
+marker file, so the bundled tool writes its data outside the extension folder
+(``data_paths``).
 
 Needs ``npm install`` in ``extension/`` once. Nothing is installed into VS
 Code, published or uploaded; no model, translation or owner go-ahead is used.
@@ -32,6 +34,12 @@ from pathlib import Path
 
 # scripts/.shared/commands/cmd_package.py: the repo root is parents[3].
 REPO = Path(__file__).resolve().parents[3]
+# The marker's name has one source, data_paths, which reads it at run time.
+if str(REPO / "scripts" / ".shared") not in sys.path:
+    sys.path.append(str(REPO / "scripts" / ".shared"))
+
+import data_paths  # noqa: E402 - needs the path entry above
+
 EXTENSION = REPO / "extension"
 # vsce's own entry script, run with node so no global install or npx lookup is involved.
 VSCE = EXTENSION / "node_modules" / "@vscode" / "vsce" / "vsce"
@@ -142,6 +150,10 @@ def copy_tool(repo: Path, dest: Path, names: list[str]) -> int:
         else:
             shutil.copyfile(source, target)
         copied += 1
+    # Written, never tracked: a checkout must not have it, or it would move its own data.
+    marker = dest / "scripts" / ".shared" / data_paths.BUNDLE_MARKER
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text('{"bundled": true}\n', encoding="utf-8")
     return copied
 
 

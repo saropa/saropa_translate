@@ -126,7 +126,8 @@ class CheckVsixTests(unittest.TestCase):
             count = cmd_package.copy_tool(repo, dest, wanted + unwanted + ["scripts/deleted.py"])
             self.assertEqual(count, len(wanted))
             files = sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file())
-            self.assertEqual(files, sorted(wanted + [".gitignore"]))
+            # The bundle marker is added by the copy, so the bundled tool writes outside the extension.
+            self.assertEqual(files, sorted(wanted + [".gitignore", "scripts/.shared/bundled.json"]))
 
     def test_vscodeignore_lists_every_bundled_suffix(self):
         """A suffix the copy takes but .vscodeignore omits would be missing from the .vsix."""

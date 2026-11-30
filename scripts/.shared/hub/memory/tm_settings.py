@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
+import data_paths
 from hub.project_config import schema as _config_schema
 from hub.project_config._io import JsonFileError, read_object
 
@@ -202,7 +203,8 @@ def resolve(root: Path, shared: Mapping | None) -> TmPaths:
     if tm.get("export_repo"):
         export, export_source = Path(tm["export_repo"]), SOURCE_SETTING
     else:
-        export, export_source = HUB_REPO.parent / EXPORT_FOLDER, SOURCE_NEXT_TO_HUB
+        # data_paths keeps the export out of an installed extension, whose folder an update deletes.
+        export, export_source = data_paths.beside_tool(EXPORT_FOLDER), SOURCE_NEXT_TO_HUB
     return TmPaths(database, source, export, export_source)
 
 

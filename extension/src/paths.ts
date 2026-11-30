@@ -76,7 +76,8 @@ export function devCheckout(extensionPath: string, exists: (file: string) => boo
  * Null when none of these is a tool folder.
  *
  * Open workspace folders are never used by themselves: the extension runs Python from this folder,
- * so it must be the extension's own files or a folder the user chose.
+ * so it must be the extension's own files or a folder the user chose. The one exception is a
+ * developer build the user clicks (buildCheckout).
  */
 export function repoRoot(explicit: string, extensionPath: string, exists: (file: string) => boolean): string | null {
   const bundled = bundledTool(extensionPath, exists);
@@ -92,6 +93,45 @@ export function repoRoot(explicit: string, extensionPath: string, exists: (file:
   const folder = explicit.trim();
   // An installed copy with no bundled tool and no saved folder has nothing to run; the caller shows the picker state.
   return folder && isRepo(folder, exists) ? folder : null;
+}
+
+/**
+ * Where the tool's own data (logs, reports) goes: the data root when the tool is the copy inside the
+ * installed extension, which every update deletes; else the checkout itself. The twin of
+ * scripts/.shared/data_paths.py writable_root().
+ */
+export function writableRoot(repo: string, extensionPath: string, data: string,
+                             exists: (file: string) => boolean): string {
+  return repo === bundledTool(extensionPath, exists) ? data : repo;
+}
+
+/**
+ * Hand the data folder setting to every child process, so a bundled tool writes where the extension
+ * looks. `original` is the variable's value before the first call; a cleared setting restores it.
+ */
+export function exportDataRoot(explicit: string, env: Record<string, string | undefined>,
+                               original: string | undefined): void {
+  const value = explicit.trim() || original;
+  // Assigning undefined to process.env stores the text "undefined", so the variable is removed instead.
+  if (value) {
+    env[SETTINGS_ENV] = value;
+  } else {
+    delete env[SETTINGS_ENV];
+  }
+}
+
+/**
+ * The checkout the developer build commands run in, or null. The bundled tool has no tests or
+ * extension sources, so build.py needs a real checkout: the one the extension runs from, else an open
+ * folder, else the saved setting. Running an open folder's script is limited to a clicked build, and
+ * VS Code keeps this extension off in untrusted workspaces (the manifest claims no support for them).
+ */
+export function buildCheckout(explicit: string, extensionPath: string, workspaceFolders: readonly string[],
+                              exists: (file: string) => boolean): string | null {
+  // These two files are what a build needs and a bundled copy lacks.
+  const full = (folder: string): boolean => isRepo(folder, exists)
+    && exists(path.join(folder, "scripts", "build.py")) && exists(path.join(folder, "extension", "package.json"));
+  return [path.dirname(extensionPath), ...workspaceFolders, explicit.trim()].find(full) || null;
 }
 
 /** Where the folder picker opens: the first open workspace folder that is a checkout, else none. */

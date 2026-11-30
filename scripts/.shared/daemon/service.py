@@ -31,6 +31,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+import data_paths
+
 from . import admission as adm
 from . import alerts as al
 from . import clock as _clock
@@ -47,8 +49,9 @@ FOLDER = "daemon"
 JOURNAL = "journal.jsonl"
 SESSION = "session.json"
 STATUS = "status.json"
-# The morning summary goes under the hub repository's git-ignored reports folder (plan 9.4).
-NIGHTLY = Path(__file__).resolve().parents[3] / "reports" / "nightly"
+# The morning summary goes under the tool's reports folder (plan 9.4); data_paths moves it out of a
+# bundled copy.
+NIGHTLY = data_paths.reports_dir() / "nightly"
 
 
 def daemon_folder(hub_root: Path) -> Path:

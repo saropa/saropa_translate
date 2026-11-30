@@ -65,6 +65,8 @@ export interface RunOutcome {
 export interface RunServiceDeps {
   t: Translate;
   repo(): string | null;
+  /** The checkout for build.py runs (paths.buildCheckout); absent means repo(). */
+  buildRepo?(): string | null;
   python(): string[];
   /** Where a tab's logs go (logFile.logRoot): the project, or the tool's own folder. */
   logRoot(tab: string): string;
@@ -207,9 +209,12 @@ export class RunService {
     if (this.busy(section)) {
       return refuse("busy", t("Another run is under way on this screen. Stop it or wait for it to end."));
     }
-    const repo = this.deps.repo();
+    // build.py needs a checkout; the bundled tool has no tests or extension sources.
+    const isBuild = request.script === "build";
+    const repo = isBuild && this.deps.buildRepo ? this.deps.buildRepo() : this.deps.repo();
     if (!repo) {
-      return refuse("no_tool", t("The Saropa Translate tool files are not on this PC."));
+      return refuse("no_tool", isBuild ? t("Open your saropa_translate checkout to run this.")
+        : t("The Saropa Translate tool files are not on this PC."));
     }
     return this.spawnRun(request, section, repo);
   }

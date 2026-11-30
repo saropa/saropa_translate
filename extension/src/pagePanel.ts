@@ -32,6 +32,8 @@ export interface PageHost {
   t: Translate;
   /** The saropa_translate checkout, or null when it is not set (the pages then say so). */
   repo(): string | null;
+  /** The checkout for build.py runs (paths.buildCheckout); absent means repo(). */
+  buildRepo?(): string | null;
   /** The hub data folder (registry, audits). */
   data(): string;
   /** The data folder override passed to the CLI, or "". */
@@ -328,7 +330,9 @@ export class PagePanels {
       this.show("problems");
     } else if ((what === "file" && file) || (what === "log" && card.result?.log)) {
       // Only paths the extension itself put on the card are opened, never one from the page message.
-      const full = what === "log" ? card.result!.log! : path.resolve(this.host.repo() || "", file!.path);
+      // A build's file names are relative to the checkout it ran in, not to the running tool.
+      const base = card.result?.action.startsWith("build.") && this.host.buildRepo ? this.host.buildRepo() : this.host.repo();
+      const full = what === "log" ? card.result!.log! : path.resolve(base || "", file!.path);
       try {
         const at = new vscode.Position(what === "file" ? Math.max(0, file!.line - 1) : 0, 0);
         await vscode.window.showTextDocument(vscode.Uri.file(full), { selection: new vscode.Range(at, at) });
@@ -438,7 +442,14 @@ export class PagePanels {
       this.render(view);
       return;
     }
-    const script = path.join(repo, "scripts", decision.built.script === "build" ? "build.py" : "translate.py");
+    // build.py is for developers and needs a checkout; the bundled tool has no tests or extension sources.
+    const isBuild = decision.built.script === "build";
+    const root = isBuild && this.host.buildRepo ? this.host.buildRepo() : repo;
+    if (!root) {
+      await show(t("Open your saropa_translate checkout to run this."), "", false);
+      return;
+    }
+    const script = path.join(root, "scripts", isBuild ? "build.py" : "translate.py");
     const python = this.host.python();
     if (decision.terminal) {
       // These commands accept only a person typing at their own console; no terminal is opened here.
@@ -451,7 +462,7 @@ export class PagePanels {
     }
     this.host.log(`${new Date().toISOString()} page ${view.spec.id}: ${action.id} started`);
     const env = childEnvFor(process.env, decision.ownerGo, clicked);
-    const result = await this.stream(view, cardId, action, python[0], [...python.slice(1), script, ...decision.built.args], env, repo);
+    const result = await this.stream(view, cardId, action, python[0], [...python.slice(1), script, ...decision.built.args], env, root);
     const started = card.running!.started;
     this.host.log(`${new Date().toISOString()} page ${view.spec.id}: ${action.id} ended with ${result.reason} ${result.code}`);
     // Exit 0 is done; 1 means the command ran and found problems (checks and dry runs report that way).

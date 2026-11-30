@@ -28,7 +28,8 @@ import { DaemonClient, readSession } from "./daemonClient";
 import { FileBackend, Runner, childEnv, errorBundle, loadFallback, pageStrings, pythonCommand, readBundle } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
 import { LimitOptions, Severity, ToastLimiter, statusEvents } from "./notifier";
-import { dashboardFolder, dataRoot, hubCatalog, isRepo, repoRoot, sessionFile, suggestedRepo } from "./paths";
+import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo, repoRoot,
+  sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
 import { catalogReasons, statusModel } from "./statusBar";
 import { DashboardPanel } from "./panel";
@@ -112,7 +113,11 @@ class Extension {
   /** The three screens (Setup, Audit, Run); the old pages above stay reachable until Wave 4. */
   private readonly screens: ScreenHost;
 
+  /** The settings folder variable as VS Code was started with it, restored when the setting is cleared. */
+  private readonly startSettingsEnv = process.env[SETTINGS_ENV];
+
   constructor(private readonly context: vscode.ExtensionContext) {
+    this.exportDataFolder();
     this.client = new DaemonClient(() => readSession(sessionFile(this.data())));
     this.limiter = new ToastLimiter(this.limits(), () => Date.now(), t);
     this.panel = new DashboardPanel(context.extensionUri, t);
@@ -125,7 +130,7 @@ class Extension {
       return folder ? this.projectName(folder) || path.basename(folder) : t("no folder open");
     });
     this.pages = new PagePanels({
-      t, repo: () => this.repo(), data: () => this.data(), settingsDir: () => this.config().get<string>("dataPath", "").trim(),
+      t, repo: () => this.repo(), buildRepo: () => this.buildRepo(), data: () => this.data(), settingsDir: () => this.config().get<string>("dataPath", "").trim(),
       python: () => this.python(), folder: () => this.projectFolder(), projectName: (folder) => this.projectName(folder),
       logRoot: (page) => this.logRootFor(page),
       openFolders: () => this.openFolders().length, problems: () => this.problemCount,
@@ -160,7 +165,8 @@ class Extension {
       frozen: fixtures ? fixtures.checks : null,
     });
     this.runs = new RunService({
-      t, repo: () => this.repo(), python: () => this.python(), logRoot: (tab) => this.logRootFor(tab),
+      t, repo: () => this.repo(), buildRepo: () => this.buildRepo(), python: () => this.python(),
+      logRoot: (tab) => this.logRootFor(tab),
       env: () => process.env, now: () => new Date(), suspendWatch: () => this.scheduler.suspendWatch(),
       requestCheck: (kind, reason) => this.scheduler.request(kind, reason),
       onChange: (section) => this.screens.runChanged(section),
@@ -194,7 +200,8 @@ class Extension {
   /** Developer functions: the Setup gear option, or on by itself when the open folder is the tool (C-F). */
   private developerFunctions(): boolean {
     const folder = this.projectFolder();
-    const repo = this.repo();
+    // The build checkout, not the running tool: an installed copy runs its bundle, never the open folder.
+    const repo = this.buildRepo();
     return this.config().get<boolean>("setup.developerFunctions", false) || (!!folder && !!repo && samePath(folder, repo));
   }
 
@@ -234,8 +241,11 @@ class Extension {
 
   /** Where logs about `about` (page, tab or check kind) go; never into a protected project. */
   private logRootFor(about: string): string {
+    const repo = this.repo();
+    // A bundled tool's own logs go to the data folder: an update deletes the extension folder.
+    const tool = repo && writableRoot(repo, this.context.extensionPath, this.data(), fs.existsSync);
     return logRoot(about, {
-      project: this.projectFolder(), tool: this.repo(), data: this.data(),
+      project: this.projectFolder(), tool, data: this.data(),
       isProtected: (folder) => isProtectedFolder(folder, this.repo(), this.python()),
     });
   }
@@ -496,6 +506,20 @@ class Extension {
     return repoRoot(this.config().get<string>("repoPath", ""), this.context.extensionPath, fs.existsSync);
   }
 
+  /** The checkout the developer build commands run in, or null (paths.buildCheckout). */
+  private buildRepo(): string | null {
+    return buildCheckout(this.config().get<string>("repoPath", ""), this.context.extensionPath, this.openFolders(),
+      fs.existsSync);
+  }
+
+  /** Give child processes the data folder setting; only a bundled tool decides its write folder by it. */
+  private exportDataFolder(): void {
+    // A checkout writes beside its own code, so its children keep the environment as it was.
+    if (bundledTool(this.context.extensionPath, fs.existsSync)) {
+      exportDataRoot(this.config().get<string>("dataPath", ""), process.env, this.startSettingsEnv);
+    }
+  }
+
   /**
    * Say that the folder is unset or wrong and offer the picker, at most once per session.
    *
@@ -695,6 +719,8 @@ class Extension {
     if (!e.affectsConfiguration(SECTION)) {
       return;
     }
+    // Before anything below starts a child, so it sees the new data folder.
+    this.exportDataFolder();
     // A panel keeps the resource roots it was created with, so a new folder needs a new panel.
     if (["repoPath", "dataPath", "pythonPath"].some((key) => e.affectsConfiguration(`${SECTION}.${key}`))) {
       this.fileBridge = null;
