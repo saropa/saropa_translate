@@ -83,3 +83,5 @@ Thumbs.db
 # Node and packaged extensions (planned VS Code extension)
 node_modules/
 *.vsix
+# Copy of the root LICENSE that build.py package writes only while packaging.
+/extension/LICENSE

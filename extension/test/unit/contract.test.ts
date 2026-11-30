@@ -9,7 +9,8 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import { ACTIONS, NEVER_ECHOED, TOKEN_HEADER, VIEWS } from "../../src/contract";
-import { dataRoot, repoRoot, sessionFile } from "../../src/paths";
+import { TRANSLATION_COMMANDS, TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "../../src/features";
+import { dataRoot, repoRoot, sessionFile, suggestedRepo } from "../../src/paths";
 import { EXTENSION, REPO, data } from "./helpers";
 
 const API = fs.readFileSync(path.join(REPO, "scripts", ".shared", "daemon", "api.py"), "utf8");
@@ -75,10 +76,27 @@ describe("paths follow hub/settings/paths.py", () => {
     assert.equal(sessionFile("D"), path.join("D", "daemon", "session.json"));
   });
 
-  it("the repository is the first candidate that holds scripts/translate.py", () => {
-    const has = (f: string) => f === path.join("W2", "scripts", "translate.py");
-    assert.equal(repoRoot("", path.join("ext", "extension"), ["W1", "W2"], has), "W2");
-    assert.equal(repoRoot("", "x", ["W1"], has), null);
-    assert.equal(repoRoot("", path.join(REPO, "extension"), [], fs.existsSync), REPO);
+  it("the repository is the setting, else the folder above the extension; never a workspace by itself", () => {
+    const good = path.resolve("W2");
+    const has = (f: string) => f === path.join(good, "scripts", "translate.py")
+      || f === path.join(good, "dashboard", "index.html");
+    assert.equal(repoRoot(good, "x", has), good);
+    // A wrong or relative setting is reported (null), not replaced by the folder above the extension.
+    assert.equal(repoRoot(path.resolve("W1"), path.join(good, "extension"), has), null);
+    assert.equal(repoRoot("W2", "x", has), null);
+    assert.equal(repoRoot("", path.resolve("installed", "ext"), has), null);
+    assert.equal(repoRoot("", path.join(REPO, "extension"), fs.existsSync), REPO);
+    // An open workspace folder is only the picker's starting point.
+    assert.equal(suggestedRepo([path.resolve("W1"), good], has), good);
+    assert.equal(suggestedRepo([], has), null);
+  });
+});
+
+describe("report-only build (features.ts)", () => {
+  it("translation features are off, and the palette hides every translation command behind the key", () => {
+    assert.equal(TRANSLATION_FEATURES, false);
+    const hidden = JSON.parse(MANIFEST).contributes.menus.commandPalette as { command: string; when: string }[];
+    assert.deepEqual(hidden.map((h) => h.command), TRANSLATION_COMMANDS.map((n) => "saropaTranslate." + n));
+    assert.deepEqual([...new Set(hidden.map((h) => h.when))], [TRANSLATION_CONTEXT]);
   });
 });

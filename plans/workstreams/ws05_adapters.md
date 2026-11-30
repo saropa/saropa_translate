@@ -1,6 +1,6 @@
 # WS05: Catalog format adapters
 
-Status: tasks 1-4 and the cloud half of 6 in review (one PR); task 5 and the LOCAL half of 6 open. Wave 1 (read side), wave 3 (write side). Mode: CLOUD with synthetic fixtures;
+Status: tasks 1-4 and the cloud half of 6 built; task 5 and the LOCAL half of 6 open. Wave 1 (read side), wave 3 (write side). Mode: CLOUD with synthetic fixtures;
 LOCAL for reading real projects. Branch: `ws05-adapters`. Plan phases 1 and 5. Hub plan sections: 2
 (formats per project), 3.5 (format-aware parsing), 11 (adapter list), 11.1 invariants 2, 4, 6, 7.
 

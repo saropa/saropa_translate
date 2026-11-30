@@ -35,20 +35,29 @@ export function dataRoot(explicit: string, env: Record<string, string | undefine
   return path.join(home, "." + APP_FOLDER);
 }
 
+/** True for a saropa_translate checkout: it has both files the extension uses from it. */
+export function isRepo(folder: string, exists: (file: string) => boolean): boolean {
+  // A relative path would resolve against whatever folder VS Code was started in.
+  return path.isAbsolute(folder) && exists(path.join(folder, REPO_MARKER))
+    && exists(path.join(folder, "dashboard", "index.html"));
+}
+
 /**
- * The hub repository root: the setting, else the folder above this extension (it ships inside the
- * repository), else the first workspace folder that holds scripts/translate.py. Null when none does.
+ * The hub repository root: the setting when it is set, else the folder above this extension (a run
+ * from source). Null when that folder is not a checkout.
+ *
+ * Open workspace folders are never used by themselves: the extension runs Python from this folder,
+ * so an installed copy takes only a folder the user chose. A wrong setting is reported, not silently
+ * replaced by another folder.
  */
-export function repoRoot(explicit: string, extensionPath: string, workspaceFolders: readonly string[],
-                         exists: (file: string) => boolean): string | null {
-  const candidates = [explicit.trim(), path.dirname(extensionPath)].concat(workspaceFolders).filter(Boolean);
-  for (const folder of candidates) {
-    // Only a folder with the entry script is the hub; anything else would load the wrong pages.
-    if (exists(path.join(folder, REPO_MARKER))) {
-      return folder;
-    }
-  }
-  return null;
+export function repoRoot(explicit: string, extensionPath: string, exists: (file: string) => boolean): string | null {
+  const folder = explicit.trim() || path.dirname(extensionPath);
+  return isRepo(folder, exists) ? folder : null;
+}
+
+/** Where the folder picker opens: the first open workspace folder that is a checkout, else none. */
+export function suggestedRepo(workspaceFolders: readonly string[], exists: (file: string) => boolean): string | null {
+  return workspaceFolders.find((folder) => isRepo(folder, exists)) || null;
 }
 
 /** The daemon's session file (daemon/service.py daemon_folder + SESSION). */

@@ -2,17 +2,19 @@
 
 Central translation hub for Saropa projects: one place for engines, settings, prompts,
 validators, a translation memory database and reporting, with a background scheduler,
-a web dashboard and a VS Code extension planned.
+a web dashboard and a VS Code extension.
 
 ## Status
 
-In development. The hub core (span model, validators, adapters, CLI, write path, daemon) is not
-built; the build is split into workstreams in `plans/README.md`. Built so far: the saropa_lints
-translation pipeline ported into `scripts/.shared/i18n` (translation entry points disabled until
-adapted), the E1a benchmark harness, the model license table and the storage profiler. Private
-GitHub repository; a public release is planned later (WS19).
-Start with `docs/README.md`. Read the standing rules at the top of the plan before any
-translation run in any project.
+In development. Built in the cloud against fixtures and fakes: the span model, validators, adapters,
+CLI, audit, write path, daemon, engine client and prompts, reports and dashboard, key store, setup
+check, key scan, PC profile, English variants and the VS Code extension (workstream table in
+`plans/README.md`). Open: the runs on this PC and on real projects (`bugs/human/`), the E1
+benchmark run, and the Dart translation memory service (only its Python client is built). The VS Code
+extension packages as a private install file limited to audit reports
+(`py -3 scripts/build.py package`, `extension/README.md`). Private GitHub repository; a public
+release is planned later (WS19). Start with `docs/README.md`. Read the standing rules at the top of
+the plan before any translation run in any project.
 
 ## Early test E1: model comparison (first test of the project)
 
@@ -42,7 +44,7 @@ run has happened. The model tag must also be verified first.
 | `plans/PLAN_translation_hub.md` | The plan (tracked): placeholder preservation, native readability, model and memory selection, background operation, translation memory (Drift), corruption handling, timing and overnight runs, reports and dashboard, migration, decisions |
 | `plans/SCRIPT_INVENTORY.md` | Every translation script found across `d:\src` (846) and `D:\tmp` (279), one row each, with method and exclusions (tracked) |
 | `research/` | Research notes, inventories, benchmark script and results, cache backups (git-ignored, this machine only) |
-| `scripts/` | Two entry points and a README: `translate.py` (translation tools: validators, engine status, models, bench, `run` translates through the hub engine; numbered menu or `translate.py <command>`) and `build.py` (checks, then tests) |
+| `scripts/` | Two entry points and a README: `translate.py` (translation tools: validators, engine status, models, bench, `run` translates through the hub engine; numbered menu or `translate.py <command>`) and `build.py` (checks, then tests; `package` builds the VS Code install file) |
 | `scripts/.shared/` | Library modules; `commands/` holds the command files, `hooks/` the git hook helpers, `i18n/` the pipeline ported from saropa_lints |
 | `docs/README.md` | Docs index: hazards, findings, damage counts, owner requirements, open items |
 | `docs/PROVENANCE.md` | Source path, commit and hash of every copied file; unadapted entry points |
@@ -57,6 +59,6 @@ run has happened. The model tag must also be verified first.
 - Model start, pull, download and MT runs need `SAROPA_TRANSLATE_OWNER_GO=run-it`
   for that run (the owner's "run it").
 - The target comes from `SAROPA_TRANSLATE_TARGET`; saropa_lints is always refused.
-- Tests run with a temporary MT cache (`scripts/.shared/i18n/tests/_isolation.py`). Last
-  recorded runs: i18n at commit `4ab17f7` (256 ran, 247 passed, 1 failed, 3 errors, 5 skipped);
-  tooling, bench, hub and models on 2026-11-29 (103 ran, all passed; Windows, Python 3.14).
+- Tests run with a temporary MT cache (`scripts/.shared/i18n/tests/_isolation.py`). Last recorded
+  full build: 2026-11-29, Windows, Python 3.14: 2007 Python tests ran, none failed, 11 skipped;
+  extension 125 tests, all passed.

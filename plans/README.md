@@ -26,80 +26,44 @@ A finished workstream plan moves to `history/` under the same rule.
 
 | ID | Plan | Goal in one line | Mode | Status |
 |---|---|---|---|---|
-| WS01 | [ws01_foundation.md](workstreams/ws01_foundation.md) | Hub test environment, changelog fragments, Unicode-safe `check.py`, CI proposal | CLOUD | not started |
-| WS02 | [ws02_spans.md](workstreams/ws02_spans.md) | One span parser and renderer with a byte-identical round trip | CLOUD (1 LOCAL run) | not started |
-| WS03 | [ws03_validate.md](workstreams/ws03_validate.md) | Validators: multiset parity, ICU and CLDR categories, residue, leaks, soft checks | CLOUD (precision sample LOCAL) | not started |
-| WS04 | [ws04_golden_corpus.md](workstreams/ws04_golden_corpus.md) | Golden reject/accept records and incident fixtures with a verdict runner | CLOUD (real export LOCAL) | not started |
-| WS05 | [ws05_adapters.md](workstreams/ws05_adapters.md) | Read and byte-preserving render for every catalog format | CLOUD (real projects LOCAL) | not started |
-| WS06 | [ws06_config_check.md](workstreams/ws06_config_check.md) | The configuration audit's findings as repeatable read-only rules | CLOUD (real projects LOCAL) | not started |
-| WS07 | [ws07_cli_audit.md](workstreams/ws07_cli_audit.md) | `translate.py` audit subcommands, project config, read-only audit, scan, findings | CLOUD (3.1 reproduction LOCAL) | not started |
-| WS08 | [ws08_reports_dashboard.md](workstreams/ws08_reports_dashboard.md) | Reports, and the reporting and configuration pages shared by the browser and VS Code (proposal) | CLOUD (screenshots LOCAL) | not started |
-| WS09 | [ws09_write_path.md](workstreams/ws09_write_path.md) | `commit_value`, protected and known-bad stores, shrink-only baseline, `check --staged` | CLOUD, LOCAL-VERIFY | not started |
-| WS10 | [ws10_engine_prompts.md](workstreams/ws10_engine_prompts.md) | Prompt contract, placeholder modes, retry ladder, Ollama client, `run` | CLOUD with fakes; runs LOCAL | waits on E1 (D7, D8) |
-| WS11 | [ws11_daemon.md](workstreams/ws11_daemon.md) | Background daemon, admission, yield, job control, alerts, live dashboard | CLOUD logic; Windows code LOCAL-VERIFY | not started |
-| WS12 | [ws12_tm_service.md](workstreams/ws12_tm_service.md) | Dart (Drift) translation memory service and Python client | CLOUD only with a Dart SDK (unverified); else LOCAL | blocked on D19-D21 |
-| WS13 | [ws13_extension.md](workstreams/ws13_extension.md) | VS Code extension: cross-project reporting and configuration in webviews, status bar, toasts | CLOUD only with Node (unverified); visuals LOCAL | not started |
-| WS14 | [ws14_port_hardening.md](workstreams/ws14_port_hardening.md) | Loud-fail cache loads, failing ported tests, no token append, qwen3.5 in the ladder | CLOUD | not started |
-| WS15 | [ws15_bench_followup.md](workstreams/ws15_bench_followup.md) | E1 benchmark: harness status, quality output (C11), missing adapters, E1b run | CLOUD follow-ups; E1b LOCAL | harness built; follow-ups not started |
-| WS16 | [ws16_owner_local.md](workstreams/ws16_owner_local.md) | Section 0 safety, data exports, Ollama settings, bug filing, migrations | LOCAL only | task 2 (section 0 bugs) filed; rest not started |
-| WS17 | [ws17_model_table.md](workstreams/ws17_model_table.md) | Model table and licenses; expected quality per model from measured results | CLOUD follow-ups; license checks LOCAL | table built; follow-ups not started |
-| WS18 | [ws18_storage_profile.md](workstreams/ws18_storage_profile.md) | Full PC setup profile (C14) and setup gaps; drive profiling follow-ups | CLOUD format, loader, gap rules; Windows probes LOCAL | drive profiler built; PC profile not started |
+| WS01 | [ws01_foundation.md](workstreams/ws01_foundation.md) | Hub test environment, changelog fragments, Unicode-safe `check.py`, CI proposal | CLOUD | tasks 1-3, 5, 6 done; task 4 declined; Windows console check open |
+| WS02 | [ws02_spans.md](workstreams/ws02_spans.md) | One span parser and renderer with a byte-identical round trip | CLOUD (1 LOCAL run) | tasks 1-5 built; task 6 (LOCAL) open |
+| WS03 | [ws03_validate.md](workstreams/ws03_validate.md) | Validators: multiset parity, ICU and CLDR categories, residue, leaks, soft checks | CLOUD (precision sample LOCAL) | tasks 1-7 and 9 built; task 8 (LOCAL) open |
+| WS04 | [ws04_golden_corpus.md](workstreams/ws04_golden_corpus.md) | Golden reject/accept records and incident fixtures with a verdict runner | CLOUD (real export LOCAL) | tasks 1-4 built; task 5 (LOCAL) open |
+| WS05 | [ws05_adapters.md](workstreams/ws05_adapters.md) | Read and byte-preserving render for every catalog format | CLOUD (real projects LOCAL) | tasks 1-4 and cloud half of 6 built; LOCAL parts open |
+| WS06 | [ws06_config_check.md](workstreams/ws06_config_check.md) | The configuration audit's findings as repeatable read-only rules | CLOUD (real projects LOCAL) | tasks 1-5 built; LOCAL checks open |
+| WS07 | [ws07_cli_audit.md](workstreams/ws07_cli_audit.md) | `translate.py` audit subcommands, project config, read-only audit, scan, findings | CLOUD (3.1 reproduction LOCAL) | tasks 1-6, 8, 9 built; task 7 (LOCAL) open |
+| WS08 | [ws08_reports_dashboard.md](workstreams/ws08_reports_dashboard.md) | Reports, and the reporting and configuration pages shared by the browser and VS Code (proposal) | CLOUD (screenshots LOCAL) | tasks 1-4, 4b, 6-11 built; LOCAL checks open |
+| WS09 | [ws09_write_path.md](workstreams/ws09_write_path.md) | `commit_value`, protected and known-bad stores, shrink-only baseline, `check --staged` | CLOUD, LOCAL-VERIFY | tasks 1-7 and 9 built; task 8 (LOCAL) open |
+| WS10 | [ws10_engine_prompts.md](workstreams/ws10_engine_prompts.md) | Prompt contract, placeholder modes, retry ladder, Ollama client, `run` | CLOUD with fakes; runs LOCAL | tasks 1-6 built on fakes; task 7 (LOCAL) open; D7, D8 wait on E1 |
+| WS11 | [ws11_daemon.md](workstreams/ws11_daemon.md) | Background daemon, admission, yield, job control, alerts, live dashboard | CLOUD logic; Windows code LOCAL-VERIFY | tasks 1-8 and 10 built; Windows checks and task 9 open |
+| WS12 | [ws12_tm_service.md](workstreams/ws12_tm_service.md) | Dart (Drift) translation memory service and Python client | CLOUD only with a Dart SDK (unverified); else LOCAL | tasks 1 and 8 built (Python client, settings); Dart service not built |
+| WS13 | [ws13_extension.md](workstreams/ws13_extension.md) | VS Code extension: cross-project reporting and configuration in webviews, status bar, toasts | CLOUD only with Node (unverified); visuals LOCAL | tasks 1-5 and 7 built; report-only private .vsix packaged; host checks and task 6 open |
+| WS14 | [ws14_port_hardening.md](workstreams/ws14_port_hardening.md) | Loud-fail cache loads, failing ported tests, no token append, qwen3.5 in the ladder | CLOUD | tasks 1-3 and 3b done; task 4 (LOCAL) open |
+| WS15 | [ws15_bench_followup.md](workstreams/ws15_bench_followup.md) | E1 benchmark: harness status, quality output (C11), missing adapters, E1b run | CLOUD follow-ups; E1b LOCAL | harness and tasks 1-8 done; task 9 (E1b run) not started |
+| WS16 | [ws16_owner_local.md](workstreams/ws16_owner_local.md) | Section 0 safety, data exports, Ollama settings, bug filing, migrations | LOCAL only | task 2 (bug reports) done; other tasks open |
+| WS17 | [ws17_model_table.md](workstreams/ws17_model_table.md) | Model table and licenses; expected quality per model from measured results | CLOUD follow-ups; license checks LOCAL | table built, tasks 1-3, 7, 8, 10 done; LOCAL tasks open |
+| WS18 | [ws18_storage_profile.md](workstreams/ws18_storage_profile.md) | Full PC setup profile (C14) and setup gaps; drive profiling follow-ups | CLOUD format, loader, gap rules; Windows probes LOCAL | drive profiler and PC profile built; task 10 partly; tasks 3-5 (LOCAL) open |
 | WS19 | [ws19_public_release.md](workstreams/ws19_public_release.md) | Later phase: public repository, saropa_suite, saropa.com page | CLOUD prep; LOCAL per-project | later phase |
-| WS20 | [ws20_api_keys.md](workstreams/ws20_api_keys.md) | API keys for engines that need them: encrypted file outside the repo, never shown or logged | CLOUD with a fake protector; DPAPI LOCAL-VERIFY | not started |
-| WS21 | [ws21_hub_localization.md](workstreams/ws21_hub_localization.md) | This project is the first one translated: every UI string in catalogs, French first, language picker | CLOUD; French run LOCAL | not started |
-| WS22 | [ws22_setup_check.md](workstreams/ws22_setup_check.md) | Configuration screens check the setup and fix on click after a preview; admin items as instructions | CLOUD; fixes LOCAL-VERIFY | not started |
-| WS23 | [ws23_key_scan.md](workstreams/ws23_key_scan.md) | Two-way key scan per project: used but missing, present but unused, undetermined dynamic keys | CLOUD; real projects LOCAL | not started |
+| WS20 | [ws20_api_keys.md](workstreams/ws20_api_keys.md) | API keys for engines that need them: encrypted file outside the repo, never shown or logged | CLOUD with a fake protector; DPAPI LOCAL-VERIFY | tasks 1, 3, 4, 5, 7 done; task 6 half; DPAPI check open |
+| WS21 | [ws21_hub_localization.md](workstreams/ws21_hub_localization.md) | This project is the first one translated: every UI string in catalogs, French first, language picker | CLOUD; French run LOCAL | tasks 1-4 done; task 5 (French run) open |
+| WS22 | [ws22_setup_check.md](workstreams/ws22_setup_check.md) | Configuration screens check the setup and fix on click after a preview; admin items as instructions | CLOUD; fixes LOCAL-VERIFY | tasks 1-4 built; LOCAL checks and tasks 5, 6 open |
+| WS23 | [ws23_key_scan.md](workstreams/ws23_key_scan.md) | Two-way key scan per project: used but missing, present but unused, undetermined dynamic keys | CLOUD; real projects LOCAL | tasks 1-4 built; task 5 (LOCAL) open |
+| WS24 | [ws24_english_variants.md](workstreams/ws24_english_variants.md) | Rule-made US-to-regional English variants | CLOUD; first run LOCAL | tasks 1-4, 6, 7 built; task 5 (LOCAL) open |
 | C12 | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Shared contract: quality level per string and language, transitions, actors, history, controls | owner's session edits it | ruling R25 plus two decisions; 11 open points |
 | BUGS | `bugs/` | Hub defect reports; project translation reports in `bugs/qa_queue/` (master here, stubs in projects, D35) | LOCAL | 108 filed, all open; see below |
 
-## Status of work done before the split (2026-11-29)
+## State of the code (2026-11-29)
 
-Test counts below are from `python -B scripts/test.py tooling bench hub models` on the owner's PC
-(Windows, Python 3.14), 2026-11-29: tooling 22, bench 34, hub 23, models 24; 103 ran, all passed. The
-`i18n` suite was not part of that run. No suite has run on Linux yet.
+The status column above is per task; each workstream plan has its status log. The code is under
+`scripts/.shared/` (`hub/`, `daemon/`, `bench/`, `i18n/`), `dashboard/` and `extension/`. Last full
+build (`py -3 scripts/build.py full`, Windows, Python 3.14): 2007 Python tests ran, none failed, 11
+skipped. No real model run, pull or translation is recorded; the Dart translation memory service
+(WS12) is not built.
 
-### Benchmark harness (E1a): WS15
-
-Built: commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`, `cacd3ca`. Commands
-`bench_run`, `bench_blind_export`, `bench_report` (`scripts/.shared/commands/`); library
-`scripts/.shared/bench/`; test set `bench/sets/round1.jsonl` (167 rows); suite `bench`, 34 fake-engine
-tests pass. No real run and no pull is recorded. Open: WS15 tasks 1-9 (C11 `quality.v1.json`, adapters
-C, C5 and D, busy-GPU wait, slot check, bold spans, CLDR table, re-score, plan command names, E1b).
-
-### Model table and licenses: WS17
-
-Built: commit `04b06d9`. `translate.py models` and `scripts/.shared/hub/models/` (registry, license
-learning, ranking, stored choice); suite `models`, 24 tests pass. `learn` and `fetch-license` have never
-run against the real model store or a real URL. Open: WS17 tasks 1-10; Gemma 4 license conflict (task 5).
-
-### Storage profiling: WS18
-
-Built: commit `68769bb`. `translate.py profile_storage` and `scripts/.shared/hub/storage.py`; suite `hub`,
-23 tests pass on temp folders. Never run against the owner's real drives from the tracked script. The
-full PC profile (C14) is not built. Open: WS18 tasks 1-11.
-
-### Bug reports (`bugs/`)
-
-Filed: commits `91d7b10`, `2af4f7f`, `7c4f38c`, `c51eceb`; 108 reports plus the guide and template.
-
-- Configuration audit (`docs/CONFIG_AUDIT_2026-11-29.md`): all 154 findings handled; 152 filed in
-  hub reports (findings with one cause share a report) and 2 not filed because saropa_drift_advisor
-  already has open reports for them. Per project: contacts, saropa.com, saropa_kykto,
-  saropa_radiance_vector (`2af4f7f`); saropa_lints, saropa_workspace, jupiter-tablet,
-  claude-chat-explorer, web.app.dotnet, web.prototype.vb (`7c4f38c`); saropa_drift_advisor,
-  saropa-log-capture (`c51eceb`).
-- Plan section 0 (D33, WS16 task 2): loud-fail cache loads in saropa_lints and saropa_workspace,
-  workspace test isolation, provenance-loss cause (`7c4f38c`); the hub's own copy of the cache-load bug
-  (`91d7b10`).
-- Cross-project: the contacts owner-run gate that only blocks agent sessions (`2af4f7f`).
-- Each report has a stub in the owning project's `bugs/` (D35); status lives only here. Every report
-  is **Open**; none is fixed.
-
-### CHANGELOG
-
-`CHANGELOG.md` has one `## Unreleased` section covering the work above. No `changelog.d/` fragments
-exist yet; WS01 task 2 creates the folder. From now on workstreams write `changelog.d/<ws-id>.md`
-fragments (contributor rules 7) and the owner's session folds them (WS16 task 9).
+Bug reports: hub defects in `bugs/`, project translation reports in `bugs/qa_queue/` as input for the
+hub's audit and repair work (no stubs in the projects), owner checks in `bugs/human/`. `CHANGELOG.md`
+has one `## Unreleased` section.
 
 ## Where workstreams meet (contracts)
 

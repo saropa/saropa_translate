@@ -31,6 +31,8 @@ export const REPORT_TIMEOUT_MS = 120_000;
 export interface RunResult {
   code: number;
   stdout: string;
+  /** Where the hub CLI says why it refused (for example "No audit file yet."). */
+  stderr?: string;
 }
 /** Runs one command without a shell and without input; the report command exits 1 for an error-state report. */
 export type Runner = (file: string, args: string[], env: Record<string, string>, timeoutMs: number) => Promise<RunResult>;
@@ -117,10 +119,12 @@ export async function loadFallback(o: FallbackOptions): Promise<FallbackResult> 
   const cmd = reportCommand(o);
   let problem: string | null = null;
   try {
-    const { code } = await o.run(cmd.file, cmd.args, childEnv(o.env), REPORT_TIMEOUT_MS);
+    const { code, stderr } = await o.run(cmd.file, cmd.args, childEnv(o.env), REPORT_TIMEOUT_MS);
     // 0: written; 1: the audit is damaged and the error-state report was written (cli/report.py).
     if (code !== 0 && code !== 1) {
-      problem = `report command exited ${code}`;
+      // The last line of the error output is the CLI's reason (a traceback ends with the error itself).
+      const reason = (stderr || "").trim().split("\n").pop() || "";
+      problem = `report command exited ${code}${reason ? ": " + reason.trim().slice(0, 300) : ""}`;
     }
   } catch (err) {
     problem = String((err as Error)?.message || err);

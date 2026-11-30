@@ -182,8 +182,13 @@
 - Changed `catalog_check` to fail on a key that two TypeScript registry files of one bundle define; the baseline does not cover it. With `--staged`, an untracked registry file does not block an unrelated commit.
 - Changed `audit`, the reports and the dashboard to count recorded English fallbacks apart from present values, and to report duplicate registry keys and orphan keys.
 - Fixed `translate.py run` silently doing nothing for a `--locale` the project does not list; it is refused with the configured locales.
-- Added `Marketplace` and `Logcat` to the default do-not-translate terms.
+- Added `Logcat` to the default do-not-translate terms. `Marketplace` is an ordinary word and is not on the shared list; a project that keeps it in English adds it to `dnt_terms`.
 - Added the config check rule `manifest.literal_string` for literal user-facing text in a VS Code `package.json`.
 - Added `translate.py import_overrides` (alias `import`): manual override files become protected `manual` values; `--dry-run` writes nothing; orphan keys, drift and conflicts are reported; a drifted `reviewed` value is not overwritten, and an error part-way still re-verifies what was written.
 - Added `translate.py manifest`: rebuilds a project's ARB translation manifest locally; `--check` reports a stale one; nothing is uploaded.
 - Fixed reading large JSON catalogs taking quadratic time (33 s for a 26,000-key ARB): object members are now indexed.
+- Fixed the report's clean count being too low when partly translated English-fallback values had findings; the audit now records `english_fallback_flagged`.
+- Fixed `catalog_check --init-baseline` passing without looking at repeated keys or, with `--fail-on-missing`, missing keys: the baseline is written, then they are listed and the command exits 1.
+- Fixed `import_overrides`: an error part-way reports the completed items and restored lines (exit 2); a locale file shared by two English files is written once; locale tags match in any case or separator, and file tags are accepted.
+- Changed the prompt names and the `script.variant` check to share one Traditional Chinese rule; a Chinese tag with a script other than `Hant` is not Traditional in either.
+- Added the private VS Code install file: `build.py package` compiles and tests the extension, writes `extension/saropa-translate-0.1.0.vsix` and refuses it when it holds a file outside the allowlist, a drive path or a secret. This build shows audit reports only: job controls, the live dashboard, notifications and the setup check and fixes are off (`extension/src/features.ts`). The saropa_translate folder is chosen with a folder picker and is no longer taken from an open workspace by itself, and a failed report now shows the command's reason. Corrected stale build status in `README.md`, `plans/README.md` and workstream plans.

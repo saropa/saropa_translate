@@ -2,8 +2,7 @@
 
 Requirements the owner stated on 2026-11-29, checked one by one against
 [PLAN_translation_hub.md](../plans/PLAN_translation_hub.md) (section numbers below). "Thin"
-names what the plan does not yet settle. Nothing in the plan is built except the pipeline port
-under `scripts/.shared/i18n`.
+names what the plan does not yet settle. Build state per workstream: `plans/README.md`.
 
 | # | Requirement | Where the plan covers it | Thin spots |
 |---|---|---|---|
@@ -39,6 +38,7 @@ under `scripts/.shared/i18n`.
 | R30 | **The configuration screens check the setup (models, settings, drives, keys, prerequisites) and either set it up or tell the user what to do.** Fix on click: show what will change and act after the click (for example create folders, download a model); anything needing administrator rights is shown as instructions. A model download started by that click is the owner's go-ahead for it | `plans/workstreams/ws22_setup_check.md`, contract C16; gap rules from WS18 | Agents never click a fix on the owner's behalf (contributor rule 1) |
 | R31 | **Reporting includes a two-way key scan per project**: keys or strings used in source but missing from the catalogs, and catalog keys the project does not use. Dynamically built keys are reported as undetermined and never auto-deleted; any removal is an explicit user action under the approval rules | `plans/workstreams/ws23_key_scan.md`, contract C17; shown in the CLI, reports (WS08) and VS Code screens (WS13) | Scanner patterns per format are proposals; the saropa.com hash approach is a design question |
 | R32 | **Guidance for all plans: user-facing choices (languages, models, locations, schedules and the like) are not open questions for the owner; each is an interface where the user chooses, with a stated default.** Only real design or safety decisions stay open | `plans/README.md` "User choices with stated defaults" lists the conversions made in the plans and the `OPEN_ITEMS.md` items for the owner's session to convert | The listed `OPEN_ITEMS.md` rows are converted (D1 job-control values, D13 judge model, D16, D20, D21, D23, D24, D25) |
+| R33 | **The first published build is a private install file (.vsix) of the VS Code extension for the owner's own VS Code, limited to audit and reports (no translation runs)** | `extension/`, `extension/src/features.ts`, `scripts/build.py package` | |
 
 ## Not stated by the owner but carried by the plan
 

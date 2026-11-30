@@ -1,0 +1,13 @@
+# What goes into the .vsix: everything is excluded, then only the shipped files are listed.
+# Tests, TypeScript sources, source maps, node_modules, caches and anything new stay out until
+# listed here (scripts/.shared/commands/cmd_package.py checks the built file against the same set).
+**
+!package.json
+!package.nls.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!l10n/bundle.l10n*.json
+!media/error-bundle.json
+!media/webviewTransport.js
+!out/src/*.js

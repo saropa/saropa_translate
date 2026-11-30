@@ -1,45 +1,67 @@
-# Saropa Translate for VS Code (WS13)
+# Saropa Translate for VS Code
 
-The VS Code side of the translation hub: status bar, notifications, job controls, the shared
-dashboard pages in a webview, and the setup check with fixes on consent. It holds no translation
-logic (hub plan 11): every number, check and write comes from the Python core, through the daemon's
-loopback API (WS11) or, without the daemon, through read-only `translate.py` commands.
+The VS Code side of the Saropa translation hub. This build shows **audit reports only, read only**:
+the dashboard and findings pages built from the newest audit of a saropa_translate checkout. It runs
+no translation, and it offers no job control, setup fix, notification or live dashboard.
 
-## Build and test
+It holds no translation logic: every number and check comes from the Python core in the checkout,
+through the read-only command `scripts/translate.py report`. Audits are made outside the extension
+(`scripts/translate.py audit` in the checkout).
+
+## Set up
+
+1. The extension asks for the saropa_translate folder with a folder picker when it is unset or wrong
+   (command **Saropa Translate: Choose the saropa_translate folder**). It runs Python from that
+   folder, so choose only a checkout you trust.
+2. Python: the `saropaTranslate.pythonPath` setting; empty means `py -3` on Windows, `python3`
+   elsewhere.
+3. Hub data (audits, settings): the `saropaTranslate.dataPath` setting; empty means
+   `SAROPA_TRANSLATE_SETTINGS_DIR`, then `%LOCALAPPDATA%\saropa-translate`.
+
+Commands: **Open dashboard**, **Show findings**, **Refresh**, **Status menu**, **Choose the
+saropa_translate folder**.
+
+The notification, poll and setup-check settings apply only to builds with translation features.
+
+## Build, test and package
 
 ```bat
 cd extension
 npm install
 npm test                    :: compile, then the unit tests (Node's built-in runner)
-npm run test:integration    :: a real Extension Development Host (downloads VS Code once; LOCAL)
-code --extensionDevelopmentPath="%CD%"   :: run it from source
+npm run test:integration    :: a real Extension Development Host (downloads VS Code once; local)
+cd ..
+py -3 scripts/build.py package
 ```
 
-Dev packages (owner-approved, 2026-11-29): `typescript`, `@types/vscode`, `@types/node`,
-`@vscode/test-electron`. Nothing else ships; the extension has no runtime dependency.
+`build.py package` compiles, tests and writes `extension/saropa-translate-<version>.vsix`, then
+refuses the file if it holds anything outside the allowlist, a drive path or a secret.
+
+Dev packages: `typescript`, `@types/vscode`, `@types/node`, `@vscode/test-electron`,
+`@vscode/vsce`. The extension has no runtime dependency.
 
 Test bundles in `test/fixtures/` and `media/error-bundle.json` are written by the Python core from
-the WS08 fixtures: `python3 extension/test/make_fixtures.py` after a change to the report views.
+the report fixtures: run `extension/test/make_fixtures.py` after a change to the report views.
+
+## Translation features flag
+
+`src/features.ts`, `TRANSLATION_FEATURES`: `false` in this build. `true` turns the daemon status
+poll, notifications, job controls, live dashboard, setup check and fixes back on.
 
 ## Files
 
 | File | What |
 |---|---|
-| `src/extension.ts` | Activation, commands, the status poll, toasts, the setup check and fixes |
-| `src/statusBar.ts` | Status bar states (pure) and the hub catalog's reason words |
-| `src/daemonClient.ts` | The loopback API client; the token stays in the extension (D27) |
-| `src/bridge.ts` | The webview `postMessage` bridge and its gate (C12, C13, C15, C16, WS23 rules) |
-| `src/fallback.ts` | Read-only pages without the daemon (`translate.py report --format json`) |
-| `src/notifier.ts` | Plan 8.2 toast limits and the events between two status documents |
+| `src/extension.ts` | Activation, commands, the folder picker, reports, and the translation features |
+| `src/features.ts` | The flag for translation features and the commands it hides |
+| `src/paths.ts` | Where the checkout and the hub data are |
+| `src/statusBar.ts` | Status bar states and the hub catalog's reason words |
+| `src/daemonClient.ts` | The loopback API client; the token stays in the extension |
+| `src/bridge.ts` | The webview `postMessage` bridge and its gate |
+| `src/fallback.ts` | Read-only pages from `translate.py report --format json` |
+| `src/notifier.ts` | Notification limits and the events between two status documents |
 | `src/setup.ts` | Setup check items, consent text, fix command lines |
 | `src/webviewHtml.ts`, `src/panel.ts` | The webview page with its content security policy |
 | `src/contract.ts` | Daemon API names (a test checks them against `daemon/api.py`) |
 | `media/webviewTransport.js` | The pages' data transport inside the webview |
-| `l10n/bundle.l10n.json`, `package.nls.json` | Every user-facing string (`vscode.l10n.t`) |
-
-## Settings
-
-`saropaTranslate.repoPath`, `dataPath` and `pythonPath` locate the hub (defaults: the folder above
-this extension, `%LOCALAPPDATA%\saropa-translate`, `py -3`). `statusPollSeconds` (5),
-`toast.minSeverity` (hard), `toast.batchMinutes` (10), `toast.maxPerHour` (3), `toast.jobs` (on),
-`corruption.pauseAutomaticActions` (off) and `setup.checkUpdates` (on) are in the Settings UI.
+| `l10n/bundle.l10n.json`, `package.nls.json` | Every user-facing string |

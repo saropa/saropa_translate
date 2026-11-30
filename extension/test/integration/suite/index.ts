@@ -6,15 +6,20 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
 
+import { TRANSLATION_COMMANDS, TRANSLATION_FEATURES } from "../../../src/features";
+
 /** The test runner VS Code calls: resolves when every check passed. */
 export async function run(): Promise<void> {
   const ext = vscode.extensions.getExtension("saropa.saropa-translate");
   assert.ok(ext, "the extension is installed in the development host");
   await ext!.activate();
   const commands = await vscode.commands.getCommands(true);
-  for (const id of ["openDashboard", "openFindings", "refresh", "statusMenu", "runJobNow", "pauseJob", "resumeJob",
-    "cancelJob", "setJobPriority", "moveJob", "snoozeToasts", "checkSetup", "fixSetupItem", "openInBrowser"]) {
+  // The report commands exist in every build; the translation ones only with the flag on (features.ts).
+  for (const id of ["openDashboard", "openFindings", "refresh", "statusMenu", "chooseRepoFolder"]) {
     assert.ok(commands.includes("saropaTranslate." + id), id + " is registered");
+  }
+  for (const id of TRANSLATION_COMMANDS) {
+    assert.equal(commands.includes("saropaTranslate." + id), TRANSLATION_FEATURES, id + " follows the flag");
   }
   // Opening the dashboard without a daemon must not throw (read-only fallback, task 3).
   await vscode.commands.executeCommand("saropaTranslate.openDashboard");

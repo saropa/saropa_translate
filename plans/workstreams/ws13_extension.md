@@ -1,6 +1,6 @@
 # WS13: VS Code extension: cross-project reporting and configuration
 
-Status: tasks 1-5 and 7 done in the cloud (2026-11-29); task 6 LOCAL (bugs/human/WS13_EXTENSION_SCREENSHOTS.md). Wave 5 for daemon-backed features; the webview host and the read-only reporting
+Status: tasks 1-5 and 7 done in the cloud (2026-11-29); task 6 LOCAL (bugs/human/WS13_EXTENSION_SCREENSHOTS.md); private report-only .vsix packaged (`build.py package`; translation features off in `extension/src/features.ts`), not yet checked inside VS Code. Wave 5 for daemon-backed features; the webview host and the read-only reporting
 pages can start in wave 3 against fixtures. Mode: CLOUD for TypeScript code and unit tests if Node is
 available in the session (not stated; unverified); the real Extension Development Host check is LOCAL.
 Branch: `ws13-extension`. Plan phase 8. Hub plan sections: 6.8, 6.9, 8.2-8.4, 10.3, 10.4, D3, D26, D27.

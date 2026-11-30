@@ -46,7 +46,6 @@
   "The dashboard opened in the browser.": "The dashboard opened in the browser.",
   "The fix is waiting in the terminal: type yes there to apply it.": "The fix is waiting in the terminal: type yes there to apply it.",
   "The report could not be refreshed; showing the last one. {problem}": "The report could not be refreshed; showing the last one. {problem}",
-  "The saropa_translate folder was not found. Set saropaTranslate.repoPath.": "The saropa_translate folder was not found. Set saropaTranslate.repoPath.",
   "The translation daemon is not running.": "The translation daemon is not running.",
   "The translation daemon is not running. Reports show the latest audit, read only.": "The translation daemon is not running. Reports show the latest audit, read only.",
   "The translation daemon is not running; reports are read only.": "The translation daemon is not running; reports are read only.",
@@ -73,5 +72,17 @@
   "unknown reason": "unknown reason",
   "{project}, {locale}": "{project}, {locale}",
   "{state}, {done} of {total}": "{state}, {done} of {total}",
-  "{text} (and {count} more translation updates)": "{text} (and {count} more translation updates)"
+  "{text} (and {count} more translation updates)": "{text} (and {count} more translation updates)",
+  "Translate: reports": "Translate: reports",
+  "Audit reports, read only. Click for the menu.": "Audit reports, read only. Click for the menu.",
+  "Translate: set folder": "Translate: set folder",
+  "The saropa_translate folder is not set or is not valid. Choose it to see reports.": "The saropa_translate folder is not set or is not valid. Choose it to see reports.",
+  "Choose folder": "Choose folder",
+  "Choose the saropa_translate folder": "Choose the saropa_translate folder",
+  "Use this folder": "Use this folder",
+  "That folder is not a saropa_translate checkout: {folder}": "That folder is not a saropa_translate checkout: {folder}",
+  "saropa_translate folder set to {folder}.": "saropa_translate folder set to {folder}.",
+  "Refresh report": "Refresh report",
+  "Report reloaded.": "Report reloaded.",
+  "The latest report is read when the dashboard opens.": "The latest report is read when the dashboard opens."
 }

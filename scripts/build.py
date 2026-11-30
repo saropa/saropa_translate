@@ -6,6 +6,7 @@ Run (from the repo root):
     py -3 scripts/build.py full [suite ...]   checks, then tests (default mode)
     py -3 scripts/build.py check              static checks only
     py -3 scripts/build.py test [suite ...]   unit tests only (suite names: --help)
+    py -3 scripts/build.py package            private VS Code install file (.vsix) from extension/
     py -3 scripts/build.py --help
 
 Steps:
@@ -14,6 +15,9 @@ Steps:
     test   scripts/.shared/commands/cmd_test.py: unit tests with cache
            isolation (temporary cache folder, owner go-ahead and target
            variables removed); no suite names means every suite.
+    package scripts/.shared/commands/cmd_package.py: compile and test the
+           extension, write the .vsix and check its content. Never part of
+           "full"; needs npm install in extension/.
 
 Each step runs in its own child process with this interpreter and ``-B`` (no
 ``__pycache__`` left in the repo). A full build stops at the first failing
@@ -29,6 +33,7 @@ Exit codes:
     1  checks failed
     2  usage error (unknown mode or suite, unreadable menu answer)
     3  tests failed
+    4  packaging failed
 """
 from __future__ import annotations
 
@@ -56,12 +61,15 @@ ENTRY = "build.py"
 STEPS: dict[str, tuple[str, int]] = {
     "check": ("cmd_check.py", 1),
     "test": ("cmd_test.py", 3),
+    "package": ("cmd_package.py", 4),
 }
 # Mode -> steps it runs, in order. "full" is the default build.
 MODES: dict[str, tuple[str, ...]] = {
     "full": ("check", "test"),
     "check": ("check",),
     "test": ("test",),
+    # Asked for by name only: it needs Node and writes a file, so "full" leaves it out.
+    "package": ("package",),
 }
 USAGE_ERROR = 2
 
@@ -79,10 +87,11 @@ def _suite_names() -> tuple[str, ...]:
 
 def usage() -> str:
     """Short usage text for --help and for an unknown mode."""
-    return (f"usage: {ENTRY} [full|check|test] [suite ...]\n"
+    return (f"usage: {ENTRY} [full|check|test|package] [suite ...]\n"
             "  full   checks, then tests (default; stops at the first failure)\n"
             "  check  static checks only\n"
             f"  test   unit tests only; suites: {', '.join(_suite_names())} (default: all)\n"
+            "  package  the private VS Code install file (.vsix) from extension/\n"
             "With no arguments on a console a numbered menu opens; without a console the full build runs.")
 
 
@@ -166,7 +175,8 @@ def menu() -> int:
     """Numbered menu of build modes; runs the chosen one once."""
     choices = (("full", "Full build: checks, then tests"),
                ("check", "Checks only"),
-               ("test", "Tests only (choose suites)"))
+               ("test", "Tests only (choose suites)"),
+               ("package", "Package the VS Code extension (.vsix)"))
     print("build.py modes:")
     for number, (_mode, text) in enumerate(choices, start=1):
         print(f"  {number}. {text}")
@@ -218,8 +228,8 @@ def main(argv: list[str] | None = None) -> int:
     if mode in ("-h", "--help", "help"):
         print(usage())
         return 0
-    # Unknown mode, or extra words after "check" (which takes none): usage error.
-    if mode not in MODES or (mode == "check" and rest):
+    # Unknown mode, or extra words after "check" or "package" (which take none): usage error.
+    if mode not in MODES or (mode in ("check", "package") and rest):
         print(f"{ENTRY}: unknown mode or arguments {argv!r}\n\n{usage()}", file=sys.stderr)
         return USAGE_ERROR
     # Suite names are checked up front so a typo exits 2 without running the checks.

@@ -4,6 +4,9 @@
  * write is the Python core's, reached through the daemon's loopback API (WS11) or, without the
  * daemon, through read-only hub commands.
  *
+ * features.ts decides which of that this build offers: with TRANSLATION_FEATURES off it is audit
+ * reports only (no daemon, no job control, no setup check or fix).
+ *
  * Every user-facing string goes through vscode.l10n.t (bundles in l10n/, manifest strings in
  * package.nls.json); no first-person voice; every command gives a visible outcome.
  */
@@ -17,8 +20,9 @@ import { Bridge } from "./bridge";
 import { loadDataLayer } from "./dashboardScripts";
 import { DaemonClient, readSession } from "./daemonClient";
 import { FileBackend, Runner, childEnv, errorBundle, loadFallback, pageStrings, pythonCommand, readBundle } from "./fallback";
+import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
 import { LimitOptions, Severity, ToastLimiter, statusEvents } from "./notifier";
-import { dashboardFolder, dataRoot, hubCatalog, repoRoot, sessionFile } from "./paths";
+import { dashboardFolder, dataRoot, hubCatalog, isRepo, repoRoot, sessionFile, suggestedRepo } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
 import { catalogReasons, statusModel } from "./statusBar";
 import { DashboardPanel } from "./panel";
@@ -39,13 +43,14 @@ const FINAL = new Set(["done", "failed", "stopped"]);
 /** Run a hub command without a shell, collecting its standard output. */
 const runner: Runner = (file, args, env, timeoutMs) => new Promise((resolve, reject) => {
   execFile(file, args, { env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT, windowsHide: true, encoding: "utf8" },
-    (err, stdout) => {
+    (err, stdout, stderr) => {
       // A non-zero exit is an answer (the report command exits 1 for an error-state report).
       if (err && typeof (err as NodeJS.ErrnoException & { code?: unknown }).code !== "number") {
         reject(err);
         return;
       }
-      resolve({ code: err ? Number((err as { code?: unknown }).code) : 0, stdout: String(stdout || "") });
+      resolve({ code: err ? Number((err as { code?: unknown }).code) : 0, stdout: String(stdout || ""),
+        stderr: String(stderr || "") });
     });
 });
 
@@ -82,10 +87,49 @@ class Extension {
     return dataRoot(this.config().get<string>("dataPath", ""), process.env, os.homedir());
   }
 
-  /** The hub repository, or null with a message saying how to set it. */
+  /** The hub repository, or null when it is unset or wrong (callers then offer the folder picker). */
   private repo(): string | null {
+    return repoRoot(this.config().get<string>("repoPath", ""), this.context.extensionPath, fs.existsSync);
+  }
+
+  /** Say that the folder is unset or wrong and offer the picker. */
+  private promptForRepo(): void {
+    const choose = t("Choose folder");
+    void vscode.window.showWarningMessage(
+      t("The saropa_translate folder is not set or is not valid. Choose it to see reports."), choose).then((choice) => {
+      // A dismissed message changes nothing; the status bar keeps showing that the folder is needed.
+      if (choice === choose) {
+        void this.chooseRepoFolder();
+      }
+    });
+  }
+
+  /** Pick the checkout folder and store it in the user settings, refusing a folder that is not one. */
+  private async chooseRepoFolder(): Promise<void> {
     const folders = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
-    return repoRoot(this.config().get<string>("repoPath", ""), this.context.extensionPath, folders, fs.existsSync);
+    // Open the picker at the best known default: the current checkout, else one open in this window.
+    const start = this.repo() || suggestedRepo(folders, fs.existsSync);
+    const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false,
+      canSelectMany: false, title: t("Choose the saropa_translate folder"), openLabel: t("Use this folder"),
+      defaultUri: start ? vscode.Uri.file(start) : undefined });
+    if (!picked || !picked.length) {
+      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      return;
+    }
+    const folder = picked[0].fsPath;
+    // Checked before saving, so a wrong pick never becomes the setting.
+    if (!isRepo(folder, fs.existsSync)) {
+      const again = t("Choose folder");
+      const choice = await vscode.window.showErrorMessage(
+        t("That folder is not a saropa_translate checkout: {folder}", { folder }), again);
+      if (choice === again) {
+        await this.chooseRepoFolder();
+      }
+      return;
+    }
+    // The setting is machine scoped, so it is written to the user (global) settings.
+    await this.config().update("repoPath", folder, vscode.ConfigurationTarget.Global);
+    void vscode.window.showInformationMessage(t("saropa_translate folder set to {folder}.", { folder }));
   }
 
   private python(): string[] {
@@ -110,9 +154,34 @@ class Extension {
       this.context.subscriptions.push(vscode.commands.registerCommand(id, fn));
     register("saropaTranslate.openDashboard", () => this.openDashboard());
     register("saropaTranslate.openFindings", () => this.openDashboard("findings"));
-    register("saropaTranslate.openInBrowser", () => this.openInBrowser());
     register("saropaTranslate.refresh", () => this.refresh(true));
     register("saropaTranslate.statusMenu", () => this.statusMenu());
+    register("saropaTranslate.chooseRepoFolder", () => this.chooseRepoFolder());
+    // The palette hides the translation commands until this key is true (package.json menus).
+    void vscode.commands.executeCommand("setContext", TRANSLATION_CONTEXT, TRANSLATION_FEATURES);
+    if (TRANSLATION_FEATURES) {
+      this.registerTranslation(register);
+    }
+    this.context.subscriptions.push(this.bar, this.log, { dispose: () => this.stop() },
+      vscode.workspace.onDidChangeConfiguration((e) => this.settingsChanged(e)));
+    // The daemon poll feeds job status and toasts; the report build never contacts the daemon.
+    if (TRANSLATION_FEATURES) {
+      this.schedule();
+    }
+    void this.refresh(false);
+    // The setup check on start (owner: prerequisites are managed like the original scripts did).
+    if (TRANSLATION_FEATURES) {
+      void this.checkSetup(false);
+    }
+    // First run of an installed copy: the folder is unset, so offer the picker.
+    if (!this.repo()) {
+      this.promptForRepo();
+    }
+  }
+
+  /** Commands that start, steer or prepare a translation (features.ts TRANSLATION_COMMANDS). */
+  private registerTranslation(register: (id: string, fn: () => unknown) => void): void {
+    register("saropaTranslate.openInBrowser", () => this.openInBrowser());
     register("saropaTranslate.runJobNow", () => this.jobCommand("jobs.run_now"));
     register("saropaTranslate.pauseJob", () => this.jobCommand("jobs.pause"));
     register("saropaTranslate.resumeJob", () => this.jobCommand("jobs.resume"));
@@ -122,18 +191,23 @@ class Extension {
     register("saropaTranslate.snoozeToasts", () => this.snooze());
     register("saropaTranslate.checkSetup", () => this.checkSetup(true));
     register("saropaTranslate.fixSetupItem", () => this.fixSetupItem());
-    this.context.subscriptions.push(this.bar, this.log, { dispose: () => this.stop() },
-      vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration(SECTION)) {
-          this.limiter.configure(this.limits());
-          this.schedule();
-          void this.refresh(false);
-        }
-      }));
-    this.schedule();
+  }
+
+  /** React to a settings edit: new folders drop the cached report; limits and poll apply at once. */
+  private settingsChanged(e: vscode.ConfigurationChangeEvent): void {
+    if (!e.affectsConfiguration(SECTION)) {
+      return;
+    }
+    // A panel keeps the resource roots it was created with, so a new folder needs a new panel.
+    if (["repoPath", "dataPath", "pythonPath"].some((key) => e.affectsConfiguration(`${SECTION}.${key}`))) {
+      this.fileBridge = null;
+      this.panel.dispose();
+    }
+    if (TRANSLATION_FEATURES) {
+      this.limiter.configure(this.limits());
+      this.schedule();
+    }
     void this.refresh(false);
-    // The setup check on start (owner: prerequisites are managed like the original scripts did).
-    void this.checkSetup(false);
   }
 
   /** (Re)start the status poll and the toast flush timers. */
@@ -153,6 +227,11 @@ class Extension {
 
   /** One poll: status bar, toasts, and the panel's mode when the daemon came or went. */
   private async refresh(fromCommand: boolean): Promise<void> {
+    // The report build has no daemon to poll; lastStatus stays null, so every page stays read only.
+    if (!TRANSLATION_FEATURES) {
+      await this.refreshReport(fromCommand);
+      return;
+    }
     let doc: StatusDoc | null = null;
     let failure: HubError | null = null;
     try {
@@ -179,6 +258,30 @@ class Extension {
     if (fromCommand) {
       void vscode.window.showInformationMessage(doc ? t("Status refreshed: {state}.", { state: model.state })
         : t("The translation daemon is not running; reports are read only."));
+    }
+  }
+
+  /** The report build's status bar, and on request a fresh read of the newest audit. */
+  private async refreshReport(fromCommand: boolean): Promise<void> {
+    const ready = this.repo() !== null;
+    const missing = t("The saropa_translate folder is not set or is not valid. Choose it to see reports.");
+    this.bar.text = ready ? `$(graph) ${t("Translate: reports")}` : `$(warning) ${t("Translate: set folder")}`;
+    this.bar.tooltip = ready ? t("Audit reports, read only. Click for the menu.") : missing;
+    this.bar.backgroundColor = ready ? undefined : new vscode.ThemeColor("statusBarItem.warningBackground");
+    // Only an explicit Refresh drops the cached report; a settings change already did.
+    if (!fromCommand) {
+      return;
+    }
+    if (!ready) {
+      this.promptForRepo();
+      return;
+    }
+    this.fileBridge = null;
+    if (this.panel.open) {
+      await this.openDashboard();
+      void vscode.window.showInformationMessage(t("Report reloaded."));
+    } else {
+      void vscode.window.showInformationMessage(t("The latest report is read when the dashboard opens."));
     }
   }
 
@@ -248,7 +351,7 @@ class Extension {
   private async fileBackend(): Promise<Backend | null> {
     const repo = this.repo();
     if (!repo) {
-      void vscode.window.showErrorMessage(t("The saropa_translate folder was not found. Set saropaTranslate.repoPath."));
+      this.promptForRepo();
       return null;
     }
     const dashboard = dashboardFolder(repo);
@@ -275,8 +378,13 @@ class Extension {
 
   private async openDashboard(route?: string): Promise<void> {
     const repo = this.repo();
+    // Checked first: without the folder there are no pages, so offer the picker instead.
+    if (!repo) {
+      this.promptForRepo();
+      return;
+    }
     const bridge = await this.bridge();
-    if (!repo || !bridge) {
+    if (!bridge) {
       return;
     }
     this.panel.show(dashboardFolder(repo), bridge, route);
@@ -298,9 +406,13 @@ class Extension {
   private async statusMenu(): Promise<void> {
     const items: { label: string; command: string }[] = [
       { label: t("Open dashboard"), command: "saropaTranslate.openDashboard" },
-      { label: t("Check translation setup"), command: "saropaTranslate.checkSetup" },
-      { label: t("Refresh status"), command: "saropaTranslate.refresh" },
+      { label: TRANSLATION_FEATURES ? t("Refresh status") : t("Refresh report"), command: "saropaTranslate.refresh" },
+      { label: t("Choose the saropa_translate folder"), command: "saropaTranslate.chooseRepoFolder" },
     ];
+    // The setup check prepares translation runs, so the report build does not list it.
+    if (TRANSLATION_FEATURES) {
+      items.push({ label: t("Check translation setup"), command: "saropaTranslate.checkSetup" });
+    }
     if (this.lastStatus) {
       items.push({ label: t("Run a job now"), command: "saropaTranslate.runJobNow" },
         { label: t("Pause a job"), command: "saropaTranslate.pauseJob" },
@@ -310,7 +422,10 @@ class Extension {
         { label: t("Move a job in the queue"), command: "saropaTranslate.moveJob" },
         { label: t("Open the dashboard in the browser"), command: "saropaTranslate.openInBrowser" });
     }
-    items.push({ label: t("Snooze notifications for 24 hours"), command: "saropaTranslate.snoozeToasts" });
+    // Notifications come from the daemon poll, so there is nothing to snooze without it.
+    if (TRANSLATION_FEATURES) {
+      items.push({ label: t("Snooze notifications for 24 hours"), command: "saropaTranslate.snoozeToasts" });
+    }
     const pick = await vscode.window.showQuickPick(items, { placeHolder: this.bar.tooltip as string });
     if (pick) {
       await vscode.commands.executeCommand(pick.command);
@@ -381,8 +496,9 @@ class Extension {
   private async checkSetup(fromCommand: boolean): Promise<SetupItem[] | null> {
     const repo = this.repo();
     if (!repo) {
+      // Only a clicked check interrupts; start() shows the start-up prompt once.
       if (fromCommand) {
-        void vscode.window.showErrorMessage(t("The saropa_translate folder was not found. Set saropaTranslate.repoPath."));
+        this.promptForRepo();
       }
       return null;
     }

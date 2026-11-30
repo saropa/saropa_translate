@@ -5,7 +5,12 @@
   "version": "0.1.0",
   "publisher": "saropa",
   "private": true,
-  "license": "SEE LICENSE IN ../LICENSE",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/saropa/saropa_translate.git",
+    "directory": "extension"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -22,6 +27,11 @@
       {
         "command": "saropaTranslate.openDashboard",
         "title": "%command.openDashboard%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.chooseRepoFolder",
+        "title": "%command.chooseRepoFolder%",
         "category": "Saropa Translate"
       },
       {
@@ -156,6 +166,50 @@
           "markdownDescription": "%config.setup.checkUpdates%"
         }
       }
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "saropaTranslate.openInBrowser",
+          "when": "saropaTranslate.translationFeatures"
+        },
+        {
+          "command": "saropaTranslate.runJobNow",
+          "when": "saropaTranslate.translationFeatures"
+        },
+        {
+          "command": "saropaTranslate.pauseJob",
+          "when": "saropaTranslate.translationFeatures"
+        },
+        {
+          "command": "saropaTranslate.resumeJob",
+          "when": "saropaTranslate.translationFeatures"
+        },
+        {
+          "command": "saropaTranslate.cancelJob",
+          "when": "saropaTranslate.translationFeatures"
+        },
+        {
+          "command": "saropaTranslate.setJobPriority",
+          "when": "saropaTranslate.translationFeatures"
+        },
+        {
+          "command": "saropaTranslate.moveJob",
+          "when": "saropaTranslate.translationFeatures"
+        },
+        {
+          "command": "saropaTranslate.snoozeToasts",
+          "when": "saropaTranslate.translationFeatures"
+        },
+        {
+          "command": "saropaTranslate.checkSetup",
+          "when": "saropaTranslate.translationFeatures"
+        },
+        {
+          "command": "saropaTranslate.fixSetupItem",
+          "when": "saropaTranslate.translationFeatures"
+        }
+      ]
     }
   },
   "scripts": {
@@ -167,6 +221,7 @@
     "@types/node": "22.20.7",
     "@types/vscode": "1.90.0",
     "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.1",
     "typescript": "5.9.3"
   }
 }

@@ -1,6 +1,6 @@
 # WS20: API keys for engines that need them
 
-Status: CLOUD tasks 1, 3, 4 and 7 done (2026-11-29); task 5 scan done, hook line waits on WS01 task 6; task 6 keystore half done, registry field and screen open (WS17 task 10, WS08); task 2 LOCAL-VERIFY. Wave 3 (no dependency except WS01; needed before any cloud-API engine in WS10).
+Status: CLOUD tasks 1, 3, 4 and 7 done (2026-11-29); task 5 done (secret scan in the pre-commit hook); task 6 keystore half done, registry field and screen open (WS17 task 10, WS08); task 2 LOCAL-VERIFY. Wave 3 (no dependency except WS01; needed before any cloud-API engine in WS10).
 Mode: CLOUD with a fake protector; DPAPI behavior is LOCAL-VERIFY. Branch: `ws20-api-keys`. Owner
 requirement R26. Hub plan sections: 5.11 (model choice), 6.1 (daemon host), 11 (per-machine state).
 
