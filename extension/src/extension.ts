@@ -53,7 +53,7 @@ import { GEAR_OPTIONS, SectionId, TabId, isSectionId, isTabId } from "./screens/
 import { RunService } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
 import { ServiceRouter } from "./screens/services";
-import { LookupService } from "./services/lookup";
+import { LookupContext, LookupService } from "./services/lookup";
 import { RenderService } from "./services/render";
 import { buildScreenHtml, makeNonce } from "./webviewHtml";
 
@@ -174,7 +174,13 @@ class Extension {
     });
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
-      services: new ServiceRouter({ render: new RenderService(), lookup: new LookupService() }),
+      // Integrator fix: both services were made without their deps. RenderService then answered
+      // "not available yet" to every preview, and LookupService guessed the folder from the active
+      // editor instead of using this window's project (the same folder the screens show).
+      services: new ServiceRouter({
+        render: new RenderService({ repo: () => this.repo(), python: () => this.python(), log: (l) => this.log.appendLine(l) }),
+        lookup: new LookupService(() => this.lookupContext()),
+      }),
       project: () => this.projectRef(), dev: () => this.developerFunctions(), translation: TRANSLATION_FEATURES,
       options: () => this.gearOptions(), strings: () => this.screenStrings(), lang: vscode.env.language,
       flags: () => this.config().get<Record<string, string>>("flags", {}),
@@ -349,6 +355,17 @@ class Extension {
   }
 
   /** The project folder of this window (owner rule R37): derived, never asked for. */
+  /** Where a screen's lookup runs: this window's project and tool, or null without either. */
+  private lookupContext(): LookupContext | null {
+    const folder = this.projectFolder();
+    const repo = this.repo();
+    if (!folder || !repo) {
+      return null;
+    }
+    // The same plain trim the rest of the extension applies to the dataPath setting.
+    return { folder, repo, python: this.python(), dataOverride: this.config().get<string>("dataPath", "").trim() };
+  }
+
   private projectFolder(): string | null {
     return currentFolder(this.openFolders(), this.activeFolder, this.context.workspaceState.get<string>(Extension.SWITCH_KEY));
   }
