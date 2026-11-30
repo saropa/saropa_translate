@@ -1,6 +1,8 @@
 # Preview of a stricter check
 
-Status: not built.
+Status: built and on `main` (7921f9c; Review screen group 799fc29). Tasks 1-4 have code and tests
+(`hub/tests/test_cli_levels_preview.py`, not re-run); task 6 is in `scripts/README.md` and the changelog.
+Task 5 (measured time on 140,000 values) has no recorded result: unverified.
 
 ## Problem
 
