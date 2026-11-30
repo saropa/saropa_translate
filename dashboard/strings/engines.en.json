@@ -51,7 +51,7 @@
   "engines.node.ready.ok": "Ready",
   "engines.node.ready.ok_detail": "Everything is in place. Run > Translate starts a translation.",
   "engines.node.ready.checking_detail": "Waits for the checks above to finish.",
-  "engines.node.ready.waiting_detail": "Fix the step marked Problem first.",
+  "engines.node.ready.waiting_detail": "Fix this step first: {step}.",
   "engines.files.kind.flutter": "Flutter translation files",
   "engines.files.kind.vscode_extension": "VS Code extension translation files",
   "engines.files.kind.web_json": "JSON translation files",

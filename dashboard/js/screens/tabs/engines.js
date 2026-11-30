@@ -568,6 +568,12 @@
           // With a full-row node the left-to-right arrows would point nowhere; the step numbers keep the order.
           el("ol", { class: kit.names("engines-flow", view.flow.some(hasStep) && "has-steps"), "aria-label": ctx.t("engines.flow.title") }, view.flow.map(function (n) { return flowNode(ctx, view, n); }))];
       });
+      // One marker for the group (owner ruling): the chart's headline badge names the chain's warning,
+      // so the chart itself carries the border and settleMarkers draws the steps of the same severity
+      // plain (their own words stay as text). A failed check has its own failure card instead, and a
+      // green chain keeps each step's green marks, since only warnings are deduplicated.
+      const flowWarn = view.flow.length && view.status !== "failed" && (view.status === "problem" || view.status === "attention");
+      kit.statusFrame(part("flow"), flowWarn ? view.status : null);
       redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary } : null, function (d) { return upgradeCard(ctx, view, d.card); });
       redraw("follow", view.followUps, function (f) { return followUps(ctx, view, f); });
       // Engines: one keyed list; a row changes only when its own data does (kit groupedList). The

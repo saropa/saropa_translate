@@ -258,7 +258,7 @@
       p.restoreFold = kit.fold({ id: "review.restore", title: t("review.restore.title"), class: "review-restore",
         titleClass: "review-restore-title", onToggle: function (open) {
           // Opening asks for the preview again if an earlier question got no answer.
-          if (open) { restoreAsked = null; readPreview(); }
+          if (open) { restoreAsked = null; readPreview(true); }
         },
         children: [
           el("p", { class: "kit-muted", text: t("review.restore.hint") }),
@@ -273,10 +273,12 @@
     /**
      * Read the newest backup's preview by itself while the section is open: after a click, and also
      * when the section comes back already open (the user left it that way). Asked once per backup.
+     * `retry` is true for the user's own opening: a preview that failed (for example refused because
+     * another run was under way) is then asked for again; a redraw never retries by itself.
      */
-    function readPreview() {
+    function readPreview(retry) {
       const r = state && state.restore;
-      if (p.restoreFold.isOpen() && r && !r.items && !r.loading && !r.error && restoreAsked !== r.run) {
+      if (p.restoreFold.isOpen() && r && !r.items && !r.loading && (retry || !r.error) && restoreAsked !== r.run) {
         restoreAsked = r.run;
         ctx.op("restoreOpen", { run: r.run });
       }
@@ -296,6 +298,11 @@
       return item.status === "ready" || (restoreProtected && item.status === "protected");
     }
 
+    /** One backup text's level, shared by its row and the section header's one marker. */
+    function restoreLevel(item) {
+      return restorable(item) ? "attention" : item.status === "same" ? "ok" : "problem";
+    }
+
     /** The backups, the preview of the picked one and the button naming how many texts it puts back. */
     function drawRestore() {
       const r = state && state.status === "ready" ? state.restore : null;
@@ -306,10 +313,7 @@
       // The header says when the preview failed or the project refuses the write. Otherwise it carries
       // the worst listed text's status: one marker for the group (owner ruling), so the rows below it
       // are drawn plain instead of each repeating the same yellow border and badge.
-      const listed = (r.items || []).map(function (item) {
-        return restorable(item) ? "attention" : item.status === "same" ? "ok" : "problem";
-      });
-      const worst = listed.indexOf("problem") >= 0 ? "problem" : listed.indexOf("attention") >= 0 ? "attention" : null;
+      const worst = kit.worstWarning((r.items || []).map(restoreLevel));
       p.restoreFold.update({ count: r.runs.length, level: r.error ? "problem" : r.refused ? "attention" : worst });
       readPreview();
       p.restoreRun.replaceChildren();
@@ -351,7 +355,7 @@
           if (box.checked) { restoreTicked[item.id] = true; } else { delete restoreTicked[item.id]; }
           drawRestoreButton(items, r);
         });
-        const level = can ? "attention" : item.status === "same" ? "ok" : "problem";
+        const level = restoreLevel(item);
         const entry = el("li", { class: "review-restore-item" }, [box,
           el("div", { class: "review-restore-text" }, [
             el("p", { class: "review-id", text: where }),

@@ -82,6 +82,11 @@ function showing(name: string, extra: Record<string, unknown> = {}) {
 }
 
 describe("engines screen: flowchart", () => {
+  it("names the step to fix by its title on the last step", () => {
+    const nodes = byClass(showing("stopped").screen, "engines-node");
+    assert.ok(nodes[3].textContent.includes("Fix this step first: Ollama."), nodes[3].textContent);
+  });
+
   it("draws the four steps with their status words and versions", () => {
     const l = showing("current");
     const nodes = byClass(l.screen, "engines-node");

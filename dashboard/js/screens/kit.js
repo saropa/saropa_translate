@@ -5,7 +5,7 @@
  *   window.SaropaKit = { el, icon, spinner, button, primary, iconButton, clearBusy, chips, filterChips,
  *     groupedList, skeleton, firstCheck, headline, failure, unavailable, approvalLine, empty, stateView, confirmBar,
  *     count, ring, bar, number, pct, relTime, relativeTime, clock, elapsed, refreshTimes, tp,
- *     reducedMotion, setNow, now, stubTab, settleMarkers }
+ *     reducedMotion, setNow, now, stubTab, settleMarkers, worstWarning }
  *
  * Rules every helper keeps:
  *   - Text goes in with textContent only. Values come from translation files and can hold markup.
@@ -809,12 +809,17 @@
           g.box.setAttribute("aria-label", t("kit.list.select_group", { group: group.title }));
         }
         g.rowIds = [];
+        // Set when a row of this group turns red in this update.
+        let failed = false;
         (group.rows || []).forEach(function (row) {
           seenRows[row.id] = true;
           const isNew = !rows[row.id];
           const r = rows[row.id] || (rows[row.id] = makeRow(row));
           r.group = group.id;
           g.rowIds.push(row.id);
+          // Only a new reason counts, so a group the user closes afterwards stays closed.
+          if (row.error && row.error !== r.error) { failed = true; }
+          r.error = row.error || null;
           fillRow(r, row);
           g.body.appendChild(r.node);
           // A new row (not the first draw) fades in, so the reader sees what arrived.
@@ -823,6 +828,9 @@
             nextFrame(function () { r.node.classList.remove("is-entering"); });
           }
         });
+        // Fix: a refused write inside a closed group was invisible. The group opens (not remembered
+        // as the user's choice), and its class drops the closed look set above.
+        if (failed) { g.node.classList.remove("is-collapsed"); collapsed.delete(group.id); }
         setOpen(g, !collapsed.has(group.id));
         node.appendChild(g.node);
         syncGroupBox(g);
@@ -973,6 +981,15 @@
   // Icon tones that are warning marks (kit.icon(name, {tone})); "missing" is something to do, so yellow.
   const ICON_SEVERITY = { "tone-warn": 1, "tone-missing": 1, "tone-bad": 2 };
 
+  /**
+   * The level a group's one marker takes from its rows' levels: "problem" over "attention", null when
+   * no row warns (green and checking rows never frame their group).
+   */
+  function worstWarning(levels) {
+    if (levels.indexOf("problem") >= 0) { return "problem"; }
+    return levels.indexOf("attention") >= 0 ? "attention" : null;
+  }
+
   /** The warning severity a level-* class gives node (0 for none, ok or checking). */
   function levelSeverity(node) {
     if (node.classList.contains("level-problem")) { return WARN_SEVERITY.problem; }
@@ -980,7 +997,8 @@
   }
 
   // Only these shapes are status marks; a red "worse" arrow or a toned chip icon is data, not a marker.
-  const MARK_ICONS = ["codicon-warning", "codicon-error", "codicon-circle-slash"];
+  // circle-outline is here because a "missing" headline draws it (toneIcon); untoned it never counts.
+  const MARK_ICONS = ["codicon-warning", "codicon-error", "codicon-circle-slash", "codicon-circle-outline"];
 
   /** The severity of a colored warning icon (a warning, error or blocked codicon with a tone); 0 otherwise. */
   function iconSeverity(node) {
@@ -1006,6 +1024,22 @@
       keep = severity > ctx.max;
     }
     node.classList.toggle("kit-quiet", !keep);
+    // A quieted badge of a LOWER level than the box around it (a yellow row in a red box) keeps its
+    // word as plain muted text: with every repeat unseen, yellow and red rows looked the same.
+    if (slot === "badge") { node.classList.toggle("is-lower", !keep && severity < ctx.max); }
+  }
+
+  /**
+   * True when a box's own content (not a nested box, a control or a hidden part) holds a badge of its
+   * severity. That badge, icon plus word, is then the box's one marker, so a separate large icon
+   * beside it (headline, failure, unavailable card) is a second one and is quieted.
+   */
+  function hasOwnBadge(node, severity) {
+    return Array.prototype.some.call(node.children || [], function (child) {
+      if (!child || child.nodeType !== 1 || !child.classList || child.hidden) { return false; }
+      if (String(child.tagName).toLowerCase() === "button" || child.classList.contains("kit-framed")) { return false; }
+      return child.classList.contains("kit-status") ? levelSeverity(child) === severity : hasOwnBadge(child, severity);
+    });
   }
 
   /**
@@ -1023,11 +1057,22 @@
       // A control (a filter chip, a button) colors itself by what it filters or does; that is not a
       // second marker of the box around it, so controls are left as they are.
       if (String(child.tagName).toLowerCase() === "button") { continue; }
+      // Nothing under a hidden element is on screen, so it marks nothing: without this, a badge in a
+      // hidden holder took the box's one badge or icon slot and the visible one was quieted. Showing
+      // it again settles it (host.js watches "hidden"), and long collapsed groups are not walked.
+      if (child.hidden) { continue; }
+      // A refused write is its own failure, not a repeat of the group's status: its line keeps the
+      // red icon even inside a red group (some tabs draw the row without a tint, so the icon is the cue).
+      if (child.classList.contains("kit-row-status")) { continue; }
       if (child.classList.contains("kit-status")) {
         const severity = levelSeverity(child);
-        // A hidden badge marks nothing, and must not take the box's one badge slot.
-        if (severity && !child.hidden) { settleMark(child, severity, ctx, "badge"); }
-        else { child.classList.toggle("kit-quiet", false); }
+        if (severity) {
+          settleMark(child, severity, ctx, "badge");
+        } else {
+          // Green and checking badges are never quiet, whatever they were before.
+          child.classList.toggle("kit-quiet", false);
+          child.classList.toggle("is-lower", false);
+        }
         continue;
       }
       const iconLevel = iconSeverity(child);
@@ -1044,7 +1089,8 @@
         // A plain box owns no marks, and the outer box's own marks live in its own content only: a
         // confirmation bar's warning icon inside a yellow card must not stand in as the card's icon.
         next = covered ? { max: ctx.max, owner: null }
-          : { max: frameLevel, owner: { severity: frameLevel, badge: false, icon: false } };
+          // With a badge of its own the box's icon slot counts as taken: border plus badge only.
+          : { max: frameLevel, owner: { severity: frameLevel, badge: false, icon: hasOwnBadge(child, frameLevel) } };
       } else {
         // A box that stopped being a warning (statusFrame(node, null) or "ok") loses an old quiet look.
         child.classList.toggle("kit-quiet", false);
@@ -1285,19 +1331,23 @@
    * "needed" carries Allow Changes, the tab's one primary action until writes are allowed (pass
    * primary: false while a confirm bar is open); "read_only" has no button, since nothing can be
    * allowed. Any other state returns null: no line.
-   * spec.switch ({allowed, token}, extension/src/screens/approval.ts approvalSwitch) with
+   * spec.switch ({allowed, token, busy?}, extension/src/screens/approval.ts approvalSwitch) with
    * spec.onSwitch(token): the one-click button. Allowed shows a green line with Disallow Changes;
    * not allowed shows Allow Changes. Either click is the act itself (owner ruling: one click each).
+   * Without a switch, Allow Changes calls spec.onAllow (the tab's op), which says why nothing changed.
    */
   function approvalLine(spec) {
     const s = spec || {};
     const sw = s.switch || null;
     // Fix (owner report): once allowed there was no way back on the screen. An allowed project now
     // shows that it is, with the one-click Disallow Changes beside it.
+    // sw.busy: the extension is acting on this button's click; it waits so a second click cannot start
+    // the same run again (the run bar shows the spinner meanwhile).
+    const waiting = Boolean(s.disabled) || Boolean(sw && sw.busy);
     if (sw && sw.allowed) {
       return el("div", { class: "kit-approval" }, [
         el("p", { class: "kit-approval-text" }, [status({ level: "ok" }).node, el("span", { text: t("kit.approval.allowed") })]),
-        button({ label: t("kit.approval.disallow"), kind: "secondary", disabled: s.disabled,
+        button({ label: t("kit.approval.disallow"), kind: "secondary", disabled: waiting,
           onClick: function (event) { switchClick(event, sw, s); } })
       ]);
     }
@@ -1310,7 +1360,7 @@
         el("span", { text: needed ? s.text || t("kit.approval.text") : t("kit.approval.read_only") })]),
       // With a switch token the click allows at once; without one (an older host) the tab's own op runs.
       needed ? button({ label: t("kit.approval.button"), kind: s.primary === false ? "secondary" : "primary",
-        disabled: s.disabled, onClick: sw ? function (event) { switchClick(event, sw, s); } : s.onAllow }) : null
+        disabled: waiting, onClick: sw ? function (event) { switchClick(event, sw, s); } : s.onAllow }) : null
     ]);
   }
 
@@ -1662,7 +1712,7 @@
     groupedList: groupedList, fold: fold, setFolds: setFolds,
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
     unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
-    confirmBar: confirmBar, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers,
+    confirmBar: confirmBar, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,
     number: number, pct: pct, tp: tp, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, toneIcon: toneIcon,
     reducedMotion: reducedMotion, nextFrame: nextFrame, later: later, setNow: setNow, now: now

@@ -183,6 +183,9 @@
       warn("tab " + tab + " update failed: " + (err && err.message));
     }
     kit.clearBusy(panel);
+    // One marker per status (owner ruling): every tab's redraw is settled here, so no tab has to
+    // remember to quiet a badge or border its outer card already shows.
+    kit.settleMarkers(panel);
     // A redraw can remove the control that had the keyboard (a confirm bar after Cancel, a row after
     // its action); focus then falls to the page and Tab starts over. The tab's panel takes it instead.
     if (held && !panel.contains(before) && panel.focus) { panel.focus(); }
@@ -200,7 +203,39 @@
     } catch (err) {
       warn("tab " + tab + " mount failed: " + (err && err.message));
     }
+    watchMarkers(frame.panel(tab));
     deliver(tab);
+  }
+
+  /** True when a mutation can add, remove or restyle a marker: a class, "hidden", or an element. */
+  function changesMarkers(record) {
+    if (record.type !== "childList") { return true; }
+    return [record.addedNodes, record.removedNodes].some(function (nodes) {
+      return Array.prototype.some.call(nodes, function (node) { return node.nodeType === 1; });
+    });
+  }
+
+  /**
+   * Tabs also redraw on their own (a service reply, typing in an editor, a fold opening), not only in
+   * deliver(). A MutationObserver settles markers after those too, once per animation frame. Where the
+   * observer is missing (the unit tests' fake DOM) deliver() and onFrame() still settle every redraw.
+   */
+  function watchMarkers(panel) {
+    if (!panel || typeof root.MutationObserver !== "function") { return; }
+    let queued = false;
+    const observer = new root.MutationObserver(function (records) {
+      // Many changes in one redraw need one pass. Rewritten text (rolling numbers, times) cannot move a
+      // marker, so it does not walk the whole panel on every animation frame.
+      if (queued || !records.some(changesMarkers)) { return; }
+      queued = true;
+      kit.nextFrame(function () {
+        queued = false;
+        kit.settleMarkers(panel);
+        // The classes this pass wrote are already settled; dropping their records avoids a second walk.
+        observer.takeRecords();
+      });
+    });
+    observer.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
   }
 
   /** Destroy every mounted tab and the frame (a new init rebuilds both). */
@@ -269,6 +304,10 @@
         } catch (err) {
           warn("tab " + tab + " frame failed: " + (err && err.message));
         }
+        // A tab that redraws on a frame message (a run started) is held to the one-marker rule too. In a
+        // browser the panel's observer does it, only when something changed; walking every mounted panel
+        // on each progress message would repeat that work.
+        if (typeof root.MutationObserver !== "function") { kit.settleMarkers(frame.panel(tab)); }
       }
     });
   }

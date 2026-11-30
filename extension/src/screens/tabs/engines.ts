@@ -399,6 +399,8 @@ function filesNode(project: CheckResult<ProjectCheck> | null, prereq: PrereqData
 /** Mark nodes after a broken one as waiting (owner ruling); the last node says whether all is ready. */
 function chain(nodes: FlowNode[]): FlowNode[] {
   let broken = false;
+  // The first step that stops the chain: the last node names it.
+  let blocker: FlowNode["id"] | null = null;
   const out = nodes.map((n) => {
     // A node after a broken one cannot be judged: it waits, keeping its version for reference.
     if (broken && n.level !== "waiting") {
@@ -409,12 +411,18 @@ function chain(nodes: FlowNode[]): FlowNode[] {
     // Blocking, not color, stops the chain: a stopped engine is only a warning.
     if (n.blocks || n.level === "waiting") {
       broken = true;
+      if (n.blocks) {
+        blocker = blocker || n.id;
+      }
     }
     return n;
   });
   const checking = out.some((n) => n.level === "checking");
+  // Fix: the sentence pointed at "the step marked Problem", but the chart carries the one warning
+  // marker and no step is marked that way; it now names the step by its title (translated by the page).
   const ready: FlowNode = broken
-    ? { id: "ready", level: "waiting", word: "engines.node.waiting", detail: "engines.node.ready.waiting_detail", params: {}, version: null,
+    ? { id: "ready", level: "waiting", word: "engines.node.waiting", detail: "engines.node.ready.waiting_detail",
+      params: { step: `engines.node.${blocker}.title` }, version: null,
       next: null, link: null, command: null, outdated: null, model: null }
     : checking
       ? { id: "ready", level: "checking", word: "engines.node.checking", detail: "engines.node.ready.checking_detail", params: {}, version: null,

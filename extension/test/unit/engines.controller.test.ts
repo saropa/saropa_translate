@@ -19,7 +19,7 @@ import { CheckContext, CheckFailed, CheckKind, CheckResult, CliResult } from "..
 import { EnginesView, buildView, controller } from "../../src/screens/tabs/engines";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
-import { FIXTURES, t } from "./helpers";
+import { DASHBOARD, FIXTURES, t } from "./helpers";
 
 const ENGINES = path.join(FIXTURES, "screens", "engines");
 const AT = "2026-11-30T19:14:00.000Z";
@@ -192,6 +192,16 @@ describe("engines view: the setup flowchart", () => {
     assert.deepEqual(v.primary, { op: "ollama", args: { step: "start" }, label: "engines.action.start" });
     // The start command is shown beside the button, from the status (one source).
     assert.equal(v.flow[0].command, fixtureData("stopped").cli.ollama_commands!.start.line);
+  });
+
+  it("the last step names the step that holds it back, not a mark no step carries", () => {
+    for (const name of ["stopped", "not-installed"]) {
+      const ready = view(name).flow[3];
+      assert.equal(ready.detail, "engines.node.ready.waiting_detail", name);
+      assert.deepEqual(ready.params, { step: "engines.node.ollama.title" }, name);
+    }
+    const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "engines.en.json"), "utf8"));
+    assert.equal(strings["engines.node.ready.waiting_detail"], "Fix this step first: {step}.");
   });
 
   it("no Ollama: Install Ollama runs the shown winget line", () => {

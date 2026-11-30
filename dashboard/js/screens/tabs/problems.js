@@ -384,6 +384,9 @@
               if (event && event.isTrusted === false) { kit.clearBusy(parts.notice); return; }
               ctx.confirm(n.approveToken);
             } }) : null,
+          // A failed approval change keeps its log reachable (the run bar is gone by now).
+          n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
+            onClick: function () { ctx.openRef(n.logRef); } }) : null,
           kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss"); })
         ]), n.tone));
       }
@@ -893,17 +896,20 @@
     function drawReports() {
       parts.reports.replaceChildren();
       const qa = state.qa;
-      if (!qa) { return; }
+      // Fix: the section is kept between draws, so with no reports left to show it must lose the last
+      // draw's frame, or an empty bordered, padded box stayed on screen.
+      if (!qa) { kit.statusFrame(parts.reports, null); return; }
       const reopen = qa.rows.filter(function (r) { return r.qa === "closed" && r.tool === "detected"; }).length;
       // One marker for the group (owner ruling): the section carries the worst report's status in its
       // title and border, and settleMarkers draws the rows beneath it plain instead of each repeating
       // the same yellow border and badge. A red report inside a yellow section still marks itself.
-      const levels = qa.rows.map(function (r) { return REPORT_LEVELS[r.tool] || "attention"; });
-      const worst = levels.indexOf("problem") >= 0 ? "problem" : levels.indexOf("attention") >= 0 ? "attention" : null;
+      // One rule for a report's level, shared by the section's marker and its rows.
+      const levelOf = function (r) { return REPORT_LEVELS[r.tool] || "attention"; };
+      const worst = kit.worstWarning(qa.rows.map(levelOf));
       kit.statusFrame(parts.reports, worst);
       const head = el("div", { class: "pr-reports-head" }, [
         el("h3", { class: "pr-card-title" }, [el("span", { text: qa.scope === "all" ? t("problems.reports.title_all") : t("problems.reports.title") }),
-          worst ? kit.status({ level: worst, compact: true }).node : null]),
+          worst ? kit.status({ level: worst }).node : null]),
         el("p", { class: "kit-muted", text: t("problems.reports.meaning") })]);
       const actions = el("div", { class: "kit-actions" });
       if (qa.closable) {
@@ -914,7 +920,7 @@
         actions.appendChild(el("p", { class: "kit-muted", text: t("problems.reports.nothing") }));
       }
       const list = el("ul", { class: "kit-rows pr-report-rows", role: "list" }, qa.rows.map(function (r) {
-        const level = REPORT_LEVELS[r.tool] || "attention";
+        const level = levelOf(r);
         const node = el("li", { class: "kit-row pr-report" }, [el("div", { class: "kit-row-main" }, [
           el("div", { class: "pr-row-head" }, [el("span", { class: "pr-report-title", text: r.title }),
             qa.scope === "all" ? el("span", { class: "kit-muted", text: r.project }) : null,

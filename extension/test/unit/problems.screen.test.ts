@@ -315,6 +315,20 @@ describe("Problems screen: other states", () => {
     assert.equal((s.posted.filter((x) => x.type === "openRef").pop() as { ref: string }).ref, m.qa!.rows[0].ref);
   });
 
+  it("Reported Bugs: the section drops its status frame when there are no reports left to show", () => {
+    const s = screen(true);
+    const m = model();
+    m.qa!.rows[0].tool = "detected";
+    s.show(m);
+    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Reported Bugs"))[0].click();
+    const section = s.panel().findAll((el) => el.classList.contains("pr-reports"))[0];
+    assert.ok(section.classList.contains("kit-framed"), "the section carries the group's one marker");
+    const badge = section.findAll((el) => el.classList.contains("kit-status") && el.parentNode!.classList.contains("pr-card-title"))[0];
+    assert.equal(badge.classList.contains("is-compact"), false, "its marker is a badge with icon and word");
+    s.show({ ...m, qa: null });
+    assert.equal(section.classList.contains("kit-framed"), false, "no empty bordered box is left behind");
+  });
+
   it("the saved bad translations card shows its count before the click", () => {
     const s = screen();
     s.show(model());

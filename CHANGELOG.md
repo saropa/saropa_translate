@@ -102,6 +102,8 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   the status word of each row.
 - Fixed Overview offering Save to Project and a suggestion card's button twice while their own
   confirmation was open.
+- Fixed the Setup step chart saying "Fix the step marked Problem first" when no step carries that
+  mark: it now names the step.
 - Fixed gaps in the calmer screens: a failed Allow or Disallow Changes on Problems, Translate and the
   developer settings offers Open Log again; a refused write opens the closed group that holds it;
   opening Restore From Backup again retries a failed preview; and "Changes are allowed" is removed
