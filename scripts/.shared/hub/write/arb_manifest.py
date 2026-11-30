@@ -15,8 +15,9 @@ English); ``updated`` is the last commit date of a clean tracked file, else
 the file time; ``hash`` is the first 16 hex digits of the file's sha256.
 Files with no strings are left out.
 
-One deliberate difference: an unreadable ARB stops the run (hub invariant 3)
-instead of being counted as empty and dropped from the manifest.
+Deliberate differences: an unreadable ARB stops the run (hub invariant 3)
+instead of being counted as empty and dropped from the manifest, and so does
+an ARB with a repeated key, which ``catalog_check`` and ``import`` refuse.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
+from hub.adapters._jsontext import _refuse_duplicates
 from i18n import target_paths
 
 from .atomic import atomic_write_bytes
@@ -50,7 +52,9 @@ def _read(path: Path) -> tuple[bytes, int]:
     """(bytes, number of strings) of one ARB; a file that cannot be read or parsed stops the run."""
     try:
         raw = path.read_bytes()
-        data = json.loads(raw.decode("utf-8-sig"))
+        # Fix: plain json.loads kept the last of two equal keys, so --check passed a file
+        # the other commands refuse. Same hook as the adapters, so the rule is one rule.
+        data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_refuse_duplicates)
     except (OSError, ValueError) as exc:
         raise ManifestError(f"cannot read {path.name}: {exc}") from exc
     if not isinstance(data, dict):

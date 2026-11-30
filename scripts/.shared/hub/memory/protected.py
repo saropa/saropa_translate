@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import _jsonl
-from ._common import STATE_FOLDER, StringId, new_id, ordered, utc_now, value_hash
+from ._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
 
 FILE_NAME = "protected.jsonl"
 SCHEMA = "protected.v1"
@@ -52,6 +52,8 @@ class ProtectedStore:
     def __init__(self, path: Path) -> None:
         """Bind to *path*; nothing is read until a query (so a bad file fails at use)."""
         self.path = Path(path)
+        # Read once, reread when the file changes (see _jsonl.CachedRecords).
+        self._cache = _jsonl.CachedRecords(self.path, self._check)
 
     @classmethod
     def for_project(cls, project_root: Path) -> ProtectedStore:
@@ -60,16 +62,18 @@ class ProtectedStore:
 
     def records(self) -> list[dict]:
         """Every record in history order; raises StoreReadError on a damaged file."""
-        recs = _jsonl.read_records(self.path)
-        for number, rec in enumerate(recs, start=1):
-            # An unknown action would be silently ignored by every query.
-            if rec.get("action") not in ACTIONS:
-                raise _jsonl.StoreReadError(f"{self.path}: record {number} has unknown action {rec.get('action')!r}")
-        return ordered(recs)
+        return self._cache.all()
+
+    @staticmethod
+    def _check(path: Path, number: int, rec: dict) -> None:
+        """Refuse a record no query could interpret."""
+        # An unknown action would be silently ignored by every query.
+        if rec.get("action") not in ACTIONS:
+            raise _jsonl.StoreReadError(f"{path}: record {number} has unknown action {rec.get('action')!r}")
 
     def _for(self, sid: StringId) -> list[dict]:
         """History of one string."""
-        return [r for r in self.records() if StringId.of(r) == sid]
+        return self._cache.of(sid)
 
     def protection(self, sid: StringId) -> Protection | None:
         """The current protection of *sid*, or None when not protected."""
@@ -121,4 +125,6 @@ class ProtectedStore:
         rec = {"schema": SCHEMA, "id": new_id(), "time": utc_now(), "action": action, "actor": actor,
                **sid.fields(), **extra}
         _jsonl.append_record(self.path, rec)
+        # The next query must include this record.
+        self._cache.forget()
         return rec

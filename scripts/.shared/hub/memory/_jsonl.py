@@ -16,13 +16,19 @@ Why this shape:
   ``plans/history/2026.11/2026.11.29/infra_cache_load_error_returns_empty_then_overwrites.md``).
 * **A missing file is empty.** A new project has no stores yet; that is
   the only case that reads as empty.
+* **Loaded once per store object, checked on every query** (``CachedRecords``).
+  The catalog gate asks about every string, so parsing the file per question
+  was quadratic. Each question still stats the file, and any change of it
+  (this process or another) makes the next question read it again.
 """
 from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
+
+from ._common import StringId, ordered
 
 
 class StoreReadError(RuntimeError):
@@ -64,6 +70,68 @@ def iter_records(path: Path) -> Iterator[dict]:
         if not isinstance(obj, dict):
             raise StoreReadError(f"{path}:{number}: not a JSON object")
         yield obj
+
+
+def _signature(path: Path) -> tuple | None:
+    """What identifies the current content of *path* without reading it; None when it does not exist.
+
+    Size catches appends; the file id catches an atomic replace (git, an
+    editor) that keeps size and time; mtime catches an edit in place.
+    """
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        # Unknown state must not fall back to the cached (possibly unprotected) answer.
+        raise StoreReadError(f"{path}: unreadable: {exc}") from exc
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+class CachedRecords:
+    """The validated, history-ordered records of one store file, indexed by string.
+
+    One per store object, never shared by the process: a new store object (as
+    ``commit_value`` makes for every write) always reads the disk.
+    """
+
+    def __init__(self, path: Path, check: Callable[[Path, int, dict], None]) -> None:
+        """Bind to *path*; *check* raises StoreReadError for a record the store cannot use."""
+        self.path = path
+        self._check = check
+        # (signature, records, records by string); None until the first load.
+        self._loaded: tuple | None = None
+
+    def _current(self) -> tuple:
+        """The cache entry for the file as it is now, loading it when it changed."""
+        # Taken before the read: a write that lands during the read leaves an
+        # old signature behind, so the next query reads again.
+        signature = _signature(self.path)
+        if self._loaded is None or self._loaded[0] != signature:
+            # Dropped first: a failed load must fail again, not serve the old data.
+            self._loaded = None
+            recs = read_records(self.path)
+            for number, rec in enumerate(recs, start=1):
+                self._check(self.path, number, rec)
+            recs = ordered(recs)
+            by_string: dict[StringId, list[dict]] = {}
+            # Indexed once so a query does not walk every record of the project.
+            for rec in recs:
+                by_string.setdefault(StringId.of(rec), []).append(rec)
+            self._loaded = (signature, recs, by_string)
+        return self._loaded
+
+    def all(self) -> list[dict]:
+        """Every record, as copies so a caller cannot change later answers."""
+        return [dict(r) for r in self._current()[1]]
+
+    def of(self, sid: StringId) -> list[dict]:
+        """History of one string, oldest first, as copies."""
+        return [dict(r) for r in self._current()[2].get(sid, ())]
+
+    def forget(self) -> None:
+        """Drop the cache after an own write, without relying on the file times."""
+        self._loaded = None
 
 
 def encode(record: Mapping) -> str:

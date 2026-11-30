@@ -57,9 +57,10 @@ Run during the review fixes:
 ## Known limits
 
 - Orphan keys fail the catalog gate only with `--fail-on-orphans` (off by default).
-- `catalog_check` took 268 s (294 s with `--fail-on-missing`) on a generated project of 28 locales and 5000 keys with about 300 protection records. A profile on 2 locales showed the cause: `ProtectedStore` re-reads and parses its whole file for every string. `KnownBadStore` and `LevelStore` read the same way. Not fixed.
+- Fixed after this report: the stores re-read their file for every string (`catalog_check` took 268 s on 28 locales and 5000 keys). On 500 strings with 300 protection and 300 known-bad records the scan went from 1.74 s to 0.18 s. The large project was not re-timed.
+- A store reread is triggered by a change of file id, size or modification time; an in-place edit that keeps all three is not seen by a store object already loaded.
 - A real `import` of 303 values on that project took 93 s.
-- `manifest --check` does not refuse an ARB with a duplicated key; `catalog_check` and `import` do.
+- Fixed after this report: `manifest` refuses an ARB with a duplicated key in check, dry run and real run.
 - Nothing rescans stored levels after a validator version change: a value with a recorded level keeps it.
 - Project reports in `bugs/qa_queue/` remain open; each needs its project's migration or verification.
 - `saropa_log_capture` needs `Marketplace` in its own `dnt_terms` to keep that word protected.

@@ -24,7 +24,7 @@ from pathlib import Path
 from hub.validate.levels import APPROVED, IMPORT, LEVELS
 
 from . import _jsonl
-from ._common import STATE_FOLDER, StringId, new_id, ordered, utc_now, value_hash
+from ._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
 
 FILE_NAME = "levels.jsonl"
 SCHEMA = "levels.v1"
@@ -163,6 +163,8 @@ class LevelStore:
     def __init__(self, path: Path) -> None:
         """Bind to *path*; nothing is read until a query."""
         self.path = Path(path)
+        # Read once, reread when the file changes (see _jsonl.CachedRecords).
+        self._cache = _jsonl.CachedRecords(self.path, self._check)
 
     @classmethod
     def for_project(cls, project_root: Path) -> LevelStore:
@@ -171,16 +173,18 @@ class LevelStore:
 
     def records(self) -> list[dict]:
         """Every record in history order; StoreReadError on a damaged file or level."""
-        recs = _jsonl.read_records(self.path)
-        for number, rec in enumerate(recs, start=1):
-            # A level outside C12 would make every later decision wrong.
-            if rec.get("level_to") not in LEVELS or rec.get("action") not in ACTIONS:
-                raise _jsonl.StoreReadError(f"{self.path}: record {number} has an unknown level or action")
-        return ordered(recs)
+        return self._cache.all()
+
+    @staticmethod
+    def _check(path: Path, number: int, rec: dict) -> None:
+        """Refuse a record no decision could be based on."""
+        # A level outside C12 would make every later decision wrong.
+        if rec.get("level_to") not in LEVELS or rec.get("action") not in ACTIONS:
+            raise _jsonl.StoreReadError(f"{path}: record {number} has an unknown level or action")
 
     def history(self, sid: StringId) -> list[dict]:
         """History of one string, oldest first."""
-        return [r for r in self.records() if StringId.of(r) == sid]
+        return self._cache.of(sid)
 
     def level(self, sid: StringId, initial: str = "missing") -> str:
         """Current level of *sid*; *initial* when the hub has recorded nothing yet."""
@@ -235,6 +239,8 @@ class LevelStore:
     def append(self, rec: dict) -> None:
         """Append a record built by ``transition(..., dry_run=True)``."""
         _jsonl.append_record(self.path, rec)
+        # The next query must include this record.
+        self._cache.forget()
 
     def undo(self, record_id: str, actor_name: str, reason: str) -> dict:
         """Reverse the latest record of a string by appending a new one (never deletes).
@@ -263,7 +269,8 @@ class LevelStore:
                "value_hash_before": target.get("value_hash_after"),
                "value_hash_after": target.get("value_hash_before"),
                "source_hash_before": None, "source_hash_after": None}
-        _jsonl.append_record(self.path, rec)
+        # Through append(), so the cache is dropped here too.
+        self.append(rec)
         return rec
 
     def _before_block(self, sid: StringId) -> str:

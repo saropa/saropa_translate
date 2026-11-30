@@ -103,6 +103,19 @@ class ManifestTests(unittest.TestCase):
         self.assertIn("app_de.arb", out)
         self.assertEqual(self.out.read_bytes(), before)
 
+    def test_duplicate_key_is_refused_in_every_mode(self):
+        """catalog_check and import refuse a repeated key; check, dry run and a real run do too."""
+        before = self.out.read_bytes()
+        # Written as text: a dict cannot hold the same key twice.
+        (self.assets / "app_de.arb").write_text('{"a": "x", "a": "y"}', encoding="utf-8")
+        for args in (("--check",), ("--dry-run",), ()):
+            with self.subTest(args=args):
+                code, out = self.cli(*args)
+                self.assertEqual(code, cli.EXIT_USAGE)
+                self.assertIn("app_de.arb", out)
+                self.assertIn("duplicate key", out)
+                self.assertEqual(self.out.read_bytes(), before)
+
     def test_protected_project_is_refused(self):
         """saropa_lints is never written."""
         with self.assertRaises(am.ManifestError):

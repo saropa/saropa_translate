@@ -14,7 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import _jsonl
-from ._common import STATE_FOLDER, StringId, new_id, ordered, utc_now, value_hash
+from ._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
 
 FILE_NAME = "known_bad.jsonl"
 SCHEMA = "known_bad.v1"
@@ -28,6 +28,8 @@ class KnownBadStore:
     def __init__(self, path: Path) -> None:
         """Bind to *path*; nothing is read until a query."""
         self.path = Path(path)
+        # Read once, reread when the file changes (see _jsonl.CachedRecords).
+        self._cache = _jsonl.CachedRecords(self.path, self._check)
 
     @classmethod
     def for_project(cls, project_root: Path) -> KnownBadStore:
@@ -36,20 +38,20 @@ class KnownBadStore:
 
     def records(self) -> list[dict]:
         """Every record in history order; raises StoreReadError on a damaged file."""
-        recs = _jsonl.read_records(self.path)
-        for number, rec in enumerate(recs, start=1):
-            # A record without its value cannot block anything; that is damage.
-            if rec.get("action") not in ACTIONS or not isinstance(rec.get("value"), str):
-                raise _jsonl.StoreReadError(f"{self.path}: record {number} is not a known-bad record")
-        return ordered(recs)
+        return self._cache.all()
+
+    @staticmethod
+    def _check(path: Path, number: int, rec: dict) -> None:
+        """Refuse a record no query could interpret."""
+        # A record without its value cannot block anything; that is damage.
+        if rec.get("action") not in ACTIONS or not isinstance(rec.get("value"), str):
+            raise _jsonl.StoreReadError(f"{path}: record {number} is not a known-bad record")
 
     def values_for(self, sid: StringId) -> frozenset[str]:
         """Values currently known bad for *sid* (for ``ValidateContext.known_bad_values``)."""
         live: dict[str, str] = {}
-        for rec in self.records():
-            # Other strings' rejections do not apply here.
-            if StringId.of(rec) != sid:
-                continue
+        # Only this string's records: other strings' rejections do not apply here.
+        for rec in self._cache.of(sid):
             if rec["action"] == REJECT:
                 live[rec["value"]] = rec["value"]
             else:
@@ -75,4 +77,6 @@ class KnownBadStore:
         rec = {"schema": SCHEMA, "id": new_id(), "time": utc_now(), "action": action, "actor": actor,
                "value": value, "value_hash": value_hash(value), **sid.fields(), **extra}
         _jsonl.append_record(self.path, rec)
+        # The next query must include this record.
+        self._cache.forget()
         return rec
