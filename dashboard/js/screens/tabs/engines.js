@@ -326,7 +326,10 @@
 
     /** A part's holder, made once and kept in order. */
     function part(name, tag) {
-      if (!parts[name]) { parts[name] = el(tag || "div", { class: "engines-part engines-" + name }); }
+      // The "engines-part-" prefix keeps a part's class apart from its content's classes: with the
+      // plain "engines-" prefix the "flow" part got the flowchart's own grid class, so the title and
+      // the step list became two cramped grid columns and the four steps were crushed to slivers.
+      if (!parts[name]) { parts[name] = el(tag || "div", { class: "engines-part engines-part-" + name }); }
       return parts[name];
     }
 
