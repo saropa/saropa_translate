@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.2.1] - 2026-11-30
 
 - Fixed the extension's Overview and Translate tabs refusing writes into a project whose changes are
   not approved: they now offer Allow Changes first (details in `extension/CHANGELOG.md`).

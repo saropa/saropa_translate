@@ -1,6 +1,6 @@
 # Saropa Translate extension changes
 
-## Unreleased
+## 0.2.1
 
 - Ready for the VS Code Marketplace and Open VSX: a README for users (features, requirements,
   getting started, settings), a current description, categories and keywords, and links to the
