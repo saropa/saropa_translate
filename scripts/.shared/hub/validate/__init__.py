@@ -37,6 +37,7 @@ from . import script as _script
 from .findings import (
     CHECKS,
     HARD,
+    HARD_CHECK_VERSIONS,
     HARD_IDS,
     SOFT,
     SOFT_IDS,
@@ -50,6 +51,7 @@ from .findings import (
 __all__ = [
     "CHECKS",
     "HARD",
+    "HARD_CHECK_VERSIONS",
     "HARD_IDS",
     "SOFT",
     "SOFT_IDS",
