@@ -96,9 +96,8 @@ class StubCommandTests(unittest.TestCase):
         # tested in test_render_preview.py and the repair tests, so they are no
         # longer stubs here.
         ("lookup", "--serve", "--project", "FOLDER"),
-        ("guard", "FOLDER", "status", "--json"),
-        ("guard", "FOLDER", "install", "--preview", "--json"),
-        ("guard", "FOLDER", "remove", "--json"),
+        # projconf (W2-16) and guard (W2-17) are built and tested in their own
+        # suites, so neither stays in this stub list.
     )
 
     def setUp(self):

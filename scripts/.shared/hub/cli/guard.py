@@ -4,20 +4,29 @@ Command (``scripts/translate.py guard ...``)::
 
     guard <folder> status|install|remove [--preview] --json   # guard.v1
 
-Stub: the command line is declared so callers and screens can be built
-against it; it does nothing yet and exits 2. The JSON it will print is
-specified in ``docs/contracts/``.
+The check is ``catalog_check <folder> --staged``. ``install`` adds two lines to
+the repository's pre-commit hook (an existing hook keeps working) and writes
+``saropa-translate-check`` beside it; ``remove`` takes both away. Both need the
+owner's approval of the project (D30). ``status`` and ``--preview`` only read.
+The logic is in ``hub.guard``; the document is in ``docs/contracts/guard.v1.md``.
+
+Exit codes: 0 done, 1 refused (the document is still printed), 2 not a folder
+or git, the registry or a file could not be used. A preview exits 0.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
+from hub.guard import repo, service
 from hub.l10n import t
+from hub.settings import registry
 
 from . import _common
 
 NAME = "guard"
 HELP = "guard.help"
 # What can be asked of the commit check (contract C-D).
-ACTIONS = ("status", "install", "remove")
+ACTIONS = (service.STATUS, service.INSTALL, service.REMOVE)
 
 
 def configure(parser) -> None:
@@ -28,7 +37,37 @@ def configure(parser) -> None:
     parser.add_argument("--json", action="store_true", help=t("guard.opt.json"))
 
 
+def _text(document: dict) -> None:
+    """The result for a person at a console."""
+    for item in document["refused"]:
+        _common.err(item["reason"])
+    change = document["preview"]
+    if change:
+        print(t(f"guard.would.{change['action']}", file=change["file"]))
+        for line in change["lines"]:
+            print("  " + line)
+    # Without a repository there is no hook to report on.
+    if document["hook"] is not None:
+        print(t("guard.state.on" if document["installed"] else "guard.state.off", file=document["hook"]))
+
+
 def run(args) -> int:
-    """Not built yet: say so and exit 2, so no caller mistakes it for a result."""
-    _common.err(t("guard.not_built"))
-    return _common.USAGE
+    """Run one ``guard`` action; see the module text for the exit codes."""
+    folder = Path(args.folder)
+    if not folder.is_dir():
+        _common.err(t("guard.error.not_folder", folder=args.folder))
+        return _common.USAGE
+    try:
+        document = service.run(args.action, folder, _common.hub_root(args), preview=args.preview)
+    except (repo.GitError, registry.RegistryError, OSError) as exc:
+        # No document: a half-known state must not be read as "not installed".
+        _common.err(t("guard.error.failed", detail=str(exc)))
+        return _common.USAGE
+    if args.json:
+        _common.print_json(document)
+    else:
+        _text(document)
+    # Status and previews only describe; a refusal fails a real install or remove.
+    if document["refused"] and not args.preview and args.action != service.STATUS:
+        return _common.FAILED
+    return _common.OK
