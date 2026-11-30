@@ -4,6 +4,12 @@ The queue's state is never kept only in memory: every change is a journal
 event (``journal.py``), and ``JobQueue.open`` rebuilds the same state from
 the journal after a restart or a crash.
 
+Retention. ``rotate`` removes the jobs that ended more than ``keep_days``
+days ago from the journal and from memory, so the file does not grow for
+ever. Jobs that have not ended are never removed. The daemon's server thread
+changes the queue while the poll thread rotates it, so ``record``, ``rotate``
+and ``status_rows`` hold one lock.
+
 Order. One list holds every job that has not ended. Priority (lower runs
 first) decides where a job goes when it is added or its priority changes:
 after the last job whose priority is the same or lower, so equal
@@ -17,9 +23,10 @@ worker parks a string after that many consecutive validation failures).
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import clock as _clock
@@ -112,6 +119,8 @@ class JobQueue:
         self.gpu_by_day: dict[str, float] = {}
         # Every record replayed or written, in order (morning summary, window caps).
         self.history: list[dict] = []
+        # Held while the journal and the state change together (see module doc).
+        self._lock = threading.RLock()
 
     # ---- loading -------------------------------------------------------
 
@@ -204,9 +213,38 @@ class JobQueue:
 
     def record(self, event: str, **fields: object) -> dict:
         """Journal one event, then apply it, so memory never differs from disk."""
-        rec = self.journal.append(event, **fields)
-        self._apply(rec)
+        with self._lock:
+            rec = self.journal.append(event, **fields)
+            self._apply(rec)
         return rec
+
+    # ---- retention -----------------------------------------------------
+
+    def rotate(self, keep_days: int) -> list[str]:
+        """Drop jobs that ended more than *keep_days* days ago; returns their ids.
+
+        The journal is rewritten first (atomically) and memory changes only
+        after that succeeded, so a failed write loses nothing.
+        """
+        with self._lock:
+            now = self.clock.now()
+            oldest = now - timedelta(days=keep_days)
+            # updated_at is the job's last event, so a late batch record keeps it longer.
+            gone = {job_id for job_id, entry in self.entries.items()
+                    if entry.state in st.FINAL_STATES and _clock.parse(entry.updated_at) < oldest}
+            # Nothing expired: the file is not touched.
+            if not gone:
+                return []
+            kept = [rec for rec in (_without(r, gone, oldest) for r in self.history) if rec is not None]
+            # Replaying an order that lacks the removed jobs can place a later job
+            # differently, so the current order is stated once at the end.
+            kept.append({"seq": max(int(r.get("seq") or 0) for r in self.history) + 1,
+                         "time": _clock.stamp(now), "event": jn.JOB_ORDER, "order": list(self.order)})
+            self.journal.rewrite(kept)
+            # New objects, not deletions: a reader that holds the old ones is not disturbed.
+            self.history = kept
+            self.entries = {job_id: e for job_id, e in self.entries.items() if job_id not in gone}
+        return sorted(gone)
 
     # ---- controls (plan 6.9) ------------------------------------------
 
@@ -304,6 +342,12 @@ class JobQueue:
 
     def status_rows(self) -> list[dict]:
         """The ``jobs`` rows of the status document, in run order, then ended jobs."""
+        # Locked so a rotation cannot remove a job halfway through the listing.
+        with self._lock:
+            return self._status_rows()
+
+    def _status_rows(self) -> list[dict]:
+        """The body of ``status_rows``; the caller holds the lock."""
         ended = [j for j in self.entries if j not in self.order]
         rows = []
         for job_id in self.order + ended:
@@ -320,3 +364,20 @@ class JobQueue:
                          "total": max(entry.total, done + failed),
                          "started_at": entry.started_at, "updated_at": entry.updated_at, "eta": None})
         return rows
+
+
+def _without(rec: Mapping, gone: set[str], oldest: datetime) -> dict | None:
+    """*rec* with every trace of the *gone* jobs removed, or None when nothing is left of it."""
+    event = rec["event"]
+    # job_added carries the id inside the job record; every other job event beside it.
+    job_id = rec["job"]["job_id"] if event == jn.JOB_ADDED else rec.get("job_id")
+    if job_id in gone:
+        return None
+    # A torn-tail note belongs to no job; it ages out by its own time.
+    if event == jn.TORN_TAIL and _clock.parse(rec["time"]) < oldest:
+        return None
+    # An order names several jobs: only the removed ones leave it.
+    if event == jn.JOB_ORDER:
+        order = [j for j in rec["order"] if j not in gone]
+        return dict(rec, order=order) if order else None
+    return dict(rec)
