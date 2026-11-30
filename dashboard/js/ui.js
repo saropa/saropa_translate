@@ -119,9 +119,9 @@
     ]);
   }
 
-  /** A titled page section. */
-  function section(title, children) {
-    return el("section", { class: "card" }, [el("h2", { text: title }), children]);
+  /** A titled page section; tone (ok, warn, bad, muted) adds a colored state edge. */
+  function section(title, children, tone) {
+    return el("section", { class: "card" + (tone ? " tone-" + tone : "") }, [el("h2", { text: title }), children]);
   }
 
   /** A link to another page of the dashboard (hash routes, so a static file works offline). */

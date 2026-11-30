@@ -16,6 +16,8 @@ The reporting and configuration pages of the translation hub. One set of files s
 | `index.html` | The shell. No visible text; `data-inline` marks the files the static report inlines |
 | `css/tokens.css` | Every color, light and dark (explicit `data-theme` and the system preference) |
 | `css/dashboard.css` | Layout; colors only through tokens; works at about 380 px, tables scroll in their own container |
+| `css/components.css` | Component styles, state colors and motion; motion stops for reduced-motion users |
+| `js/components.js` | Result tiles, coverage meters, progress bar, step tracker, activity log, job panel (usage note at the top) |
 | `strings.en.json` | Every visible string. A translation is `strings.<locale>.json` with the same keys; missing keys fall back to English |
 | `js/i18n.js` | `t(key, params)` |
 | `js/data.js` | The data layer and its transports; the only file that calls `fetch` |

@@ -12,6 +12,8 @@ html {
 
 body {
   margin: 0;
+  /* VS Code adds side padding to webview bodies; #app has its own. */
+  padding: 0;
   background: var(--color-bg);
   color: var(--color-text);
   font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -153,6 +155,8 @@ tr.row-clean td:first-child {
   font-size: 0.8rem;
   line-height: 1.6;
   margin-right: 4px;
+  /* The edge shows only in high contrast, where badge backgrounds are plain. */
+  border: 1px solid var(--color-bar-edge);
 }
 
 .badge-ok { color: var(--color-ok); background: var(--color-ok-bg); }

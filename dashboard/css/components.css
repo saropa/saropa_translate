@@ -1,0 +1,301 @@
+/*
+ * Styles of the shared components (js/components.js) and the state motion of the
+ * pages. Colors only through tokens.css. Usage: put a tone class (tone-ok,
+ * tone-warn, tone-bad, tone-info, tone-muted) on a component; it reads --tone.
+ * Motion is decoration only: every state is also text or a mark, and all motion
+ * stops for reduced-motion users (last rules in this file).
+ */
+
+/* One variable per tone, so each component is written once. */
+.tone-ok { --tone: var(--color-ok); }
+.tone-warn { --tone: var(--color-warn); }
+.tone-bad { --tone: var(--color-bad); }
+.tone-info { --tone: var(--color-info); }
+.tone-muted { --tone: var(--color-muted); }
+
+/* A section that carries a state gets a colored edge. */
+.card.tone-ok,
+.card.tone-warn,
+.card.tone-bad,
+.card.tone-muted {
+  border-left: 3px solid var(--tone);
+}
+
+/* Result tiles. */
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.tile {
+  flex: 1;
+  min-width: 110px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-top: 3px solid var(--tone);
+  border-radius: 6px;
+  padding: 6px 10px;
+  animation: pop 0.3s ease-out;
+}
+
+.tile-value {
+  display: block;
+  font-size: 1.5rem;
+  color: var(--tone);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bars: coverage meters and job progress. */
+.bar {
+  height: 8px;
+  border-radius: 4px;
+  border: 1px solid var(--color-bar-edge);
+  background: var(--color-muted-bg);
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background-color: var(--tone);
+  transition: width 0.4s ease, background-color 0.3s ease;
+  animation: grow 0.6s ease-out;
+}
+
+/* Moving stripes mark a bar that belongs to a running job. */
+.bar-live .bar-fill {
+  background-image: linear-gradient(45deg, var(--color-stripe) 25%, transparent 25%, transparent 50%,
+    var(--color-stripe) 50%, var(--color-stripe) 75%, transparent 75%);
+  background-size: 16px 16px;
+  animation: stripes 0.6s linear infinite;
+}
+
+.meters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.meter {
+  display: grid;
+  grid-template-columns: minmax(60px, 140px) minmax(60px, 1fr) minmax(52px, auto) minmax(0, 15em);
+  gap: 10px;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.meter-label {
+  overflow-wrap: anywhere;
+}
+
+.meter-share {
+  color: var(--tone);
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Job panel. */
+.job {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--tone);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 10px 0;
+  transition: border-color 0.3s ease;
+  animation: rise 0.25s ease-out;
+}
+
+.job-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.job-head h3 {
+  margin: 0 0 6px;
+}
+
+.job-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 6px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.job-failed {
+  color: var(--color-bad);
+  font-weight: 600;
+}
+
+.job-updated {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}
+
+/* Step tracker: the mark before each step repeats its state without color. */
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.step::before {
+  display: inline-block;
+  width: 1.2em;
+  content: "\25CB";
+}
+
+.step-state {
+  color: var(--color-muted);
+}
+
+.step-done { color: var(--color-ok); }
+.step-done::before { content: "\2713"; animation: pop 0.3s ease-out; }
+.step-current { color: var(--color-info); font-weight: 600; }
+.step-current::before { content: "\25CF"; animation: pulse 1.2s ease-in-out infinite; }
+.step-warning { color: var(--color-warn); }
+.step-warning::before { content: "!"; }
+.step-failed { color: var(--color-bad); }
+.step-failed::before { content: "\2715"; }
+.step-pending { color: var(--color-muted); }
+
+/* Activity log. */
+.log {
+  list-style: none;
+  margin: 6px 0;
+  padding: 6px 10px;
+  max-height: 11em;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-bg);
+  font: 0.8rem/1.7 ui-monospace, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.log-line {
+  border-left: 2px solid var(--tone);
+  padding-left: 6px;
+  animation: rise 0.2s ease-out;
+}
+
+/* Outcome lines after a click: working, success, warning and failed. */
+.outcome-ok::before,
+.outcome-warn::before,
+.outcome-bad::before {
+  display: inline-block;
+  width: 1.4em;
+  animation: pop 0.3s ease-out;
+}
+
+.outcome-ok::before { content: "\2713"; }
+.outcome-warn::before { content: "!"; }
+.outcome-bad::before { content: "\2715"; }
+.outcome-busy { color: var(--color-info); }
+
+/* A spinning ring while something is working. */
+.outcome-busy::before,
+.message-busy p::before {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.5em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  content: "";
+  animation: spin 0.8s linear infinite;
+}
+
+/* Page transitions. */
+.card,
+.message {
+  animation: rise 0.25s ease-out;
+}
+
+.btn,
+.nav a,
+tbody tr {
+  transition: background-color 0.15s ease, border-color 0.15s ease, filter 0.15s ease, transform 0.1s ease;
+}
+
+.btn:hover:enabled { filter: brightness(1.15); }
+.btn:active:enabled { transform: scale(0.97); }
+.nav a:hover { border-bottom-color: var(--color-border); }
+.nav a.active:hover { border-bottom-color: var(--color-accent); }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pop {
+  from { opacity: 0; transform: scale(0.8); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes grow {
+  from { width: 0; }
+}
+
+@keyframes stripes {
+  to { background-position: 16px 0; }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pulse {
+  50% { opacity: 0.3; }
+}
+
+@media (max-width: 600px) {
+  /* Name and share on one line, the bar and the detail under them. */
+  .meter {
+    grid-template-columns: 1fr auto;
+    gap: 2px 8px;
+  }
+
+  .meter .bar,
+  .meter .muted {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+}
+
+/* System high contrast without VS Code (browser): keep bar fills visible. */
+@media (forced-colors: active) {
+  .bar { border-color: CanvasText; }
+  .bar-fill { background-color: CanvasText; forced-color-adjust: none; }
+}
+
+/* Reduced motion: the system preference, or the VS Code setting (a body class). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+body.vscode-reduce-motion *,
+body.vscode-reduce-motion *::before,
+body.vscode-reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+}

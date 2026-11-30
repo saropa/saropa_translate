@@ -96,7 +96,7 @@ export class PageHarness {
         });
       },
     });
-    const js = ["i18n.js", "data.js", "ui.js", "pages.js", "app.js"].map((f) => path.join(DASHBOARD, "js", f));
+    const js = ["i18n.js", "data.js", "ui.js", "components.js", "pages.js", "app.js"].map((f) => path.join(DASHBOARD, "js", f));
     runScripts(this.win, [path.join(EXTENSION, "media", "webviewTransport.js")].concat(js));
     await settle();
   }

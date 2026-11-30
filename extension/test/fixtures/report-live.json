@@ -436,6 +436,7 @@
      {
       "clean": 2426,
       "clean_pct": "99.9",
+      "english_fallback": 0,
       "findings_by_check": {},
       "flagged": 0,
       "hard": 0,
@@ -451,6 +452,7 @@
      {
       "clean": 1,
       "clean_pct": "33.3",
+      "english_fallback": 0,
       "findings_by_check": {
        "residue.qmark": 1
       },
@@ -469,6 +471,7 @@
     "totals": {
      "clean": 2427,
      "clean_pct": "99.8",
+     "english_fallback": 0,
      "flagged": 1,
      "hard": 1,
      "identical_allowed": 4,
@@ -533,6 +536,7 @@
      {
       "clean": 2425,
       "clean_pct": "99.9",
+      "english_fallback": 0,
       "findings_by_check": {
        "length.ratio": 2,
        "parity.count": 1
@@ -552,6 +556,7 @@
     "totals": {
      "clean": 2425,
      "clean_pct": "99.9",
+     "english_fallback": 0,
      "flagged": 2,
      "hard": 1,
      "identical_allowed": 0,
@@ -571,6 +576,7 @@
      {
       "clean": 2427,
       "clean_pct": "100.0",
+      "english_fallback": 0,
       "findings_by_check": {},
       "flagged": 0,
       "hard": 0,
@@ -587,6 +593,7 @@
     "totals": {
      "clean": 2427,
      "clean_pct": "100.0",
+     "english_fallback": 0,
      "flagged": 0,
      "hard": 0,
      "identical_allowed": 0,
@@ -2010,6 +2017,50 @@
   "overview": {
    "generated_at": "2026-12-01T10:00:00Z",
    "hub_version": "0.0.0-dev",
+   "languages": [
+    {
+     "clean": 2427,
+     "clean_pct": "99.8",
+     "english_fallback": 0,
+     "flagged": 1,
+     "hard": 1,
+     "identical_allowed": 4,
+     "is_clean": false,
+     "locale": "de",
+     "missing": 2,
+     "present": 2428,
+     "soft": 0,
+     "total": 2430
+    },
+    {
+     "clean": 2425,
+     "clean_pct": "99.9",
+     "english_fallback": 0,
+     "flagged": 2,
+     "hard": 1,
+     "identical_allowed": 0,
+     "is_clean": false,
+     "locale": "fr",
+     "missing": 0,
+     "present": 2427,
+     "soft": 2,
+     "total": 2427
+    },
+    {
+     "clean": 2427,
+     "clean_pct": "100.0",
+     "english_fallback": 0,
+     "flagged": 0,
+     "hard": 0,
+     "identical_allowed": 0,
+     "is_clean": true,
+     "locale": "ja",
+     "missing": 0,
+     "present": 2427,
+     "soft": 0,
+     "total": 2427
+    }
+   ],
    "locales": [
     "de",
     "fr",
@@ -2020,6 +2071,7 @@
      "clean": 7278,
      "clean_pct": "99.9",
      "config_findings": 0,
+     "english_fallback": 0,
      "flagged": 2,
      "hard": 1,
      "identical_allowed": 3,
@@ -2036,6 +2088,7 @@
      "clean": 1,
      "clean_pct": "33.3",
      "config_findings": 1,
+     "english_fallback": 0,
      "flagged": 1,
      "hard": 1,
      "identical_allowed": 1,
@@ -2057,6 +2110,7 @@
    "totals": {
     "clean": 7279,
     "clean_pct": "99.9",
+    "english_fallback": 0,
     "flagged": 3,
     "hard": 2,
     "identical_allowed": 4,
@@ -2327,6 +2381,7 @@
      {
       "clean": 2426,
       "clean_pct": "99.9",
+      "english_fallback": 0,
       "findings_by_check": {},
       "flagged": 0,
       "hard": 0,
@@ -2342,6 +2397,7 @@
      {
       "clean": 2425,
       "clean_pct": "99.9",
+      "english_fallback": 0,
       "findings_by_check": {
        "length.ratio": 2,
        "parity.count": 1
@@ -2360,6 +2416,7 @@
      {
       "clean": 2427,
       "clean_pct": "100.0",
+      "english_fallback": 0,
       "findings_by_check": {},
       "flagged": 0,
       "hard": 0,
@@ -2377,6 +2434,7 @@
     "totals": {
      "clean": 7278,
      "clean_pct": "99.9",
+     "english_fallback": 0,
      "flagged": 2,
      "hard": 1,
      "identical_allowed": 3,
@@ -2457,6 +2515,7 @@
      {
       "clean": 1,
       "clean_pct": "33.3",
+      "english_fallback": 0,
       "findings_by_check": {
        "residue.qmark": 1
       },
@@ -2476,6 +2535,7 @@
     "totals": {
      "clean": 1,
      "clean_pct": "33.3",
+     "english_fallback": 0,
      "flagged": 1,
      "hard": 1,
      "identical_allowed": 1,

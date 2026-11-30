@@ -30,16 +30,17 @@ describe("webview HTML", () => {
 
   it("every script has the nonce and a webview URI; the transport comes first", () => {
     const scripts = [...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]);
-    assert.equal(scripts.length, 6);
+    assert.equal(scripts.length, 7);
     for (const s of scripts) {
       assert.ok(s.includes('nonce="N0nce"') && /src="vscode-resource:\/\//.test(s), s);
     }
     assert.ok(scripts[0].includes("webviewTransport.js"));
-    assert.ok(scripts[5].includes("js/app.js"));
+    assert.ok(scripts[6].includes("js/app.js"));
   });
 
   it("stylesheets come through webview URIs; nothing relative is left", () => {
     assert.ok(html.includes('href="vscode-resource://dash/css/tokens.css"'));
+    assert.ok(html.includes('href="vscode-resource://dash/css/components.css"'));
     assert.ok(!/(src|href)="(css|js)\//.test(html));
   });
 

@@ -23,6 +23,8 @@
   --color-muted-bg: #eceef2;
   --color-row-alt: #f1f2f5;
   --color-focus: #1f5fbf;
+  --color-bar-edge: transparent;
+  --color-stripe: rgba(255, 255, 255, 0.3);
   --color-scheme: light;
 }
 
@@ -45,6 +47,8 @@
   --color-muted-bg: #272a32;
   --color-row-alt: #22252c;
   --color-focus: #7fb0ff;
+  --color-bar-edge: transparent;
+  --color-stripe: rgba(0, 0, 0, 0.25);
   --color-scheme: dark;
 }
 
@@ -68,6 +72,109 @@
     --color-muted-bg: #272a32;
     --color-row-alt: #22252c;
     --color-focus: #7fb0ff;
+    --color-bar-edge: transparent;
+    --color-stripe: rgba(0, 0, 0, 0.25);
     --color-scheme: dark;
   }
+}
+
+/*
+ * VS Code webview: VS Code puts its theme kind on <body>, which can differ from the system
+ * preference, so each kind sets every token on body. Light and dark apply only while the
+ * page's own theme button is on "system"; high contrast always wins.
+ */
+html:not([data-theme]) body.vscode-light {
+  --color-bg: var(--vscode-editor-background, #ffffff);
+  --color-surface: var(--vscode-editorWidget-background, #f8f8f8);
+  --color-text: var(--vscode-editor-foreground, #1f1f1f);
+  --color-muted: var(--vscode-descriptionForeground, #5a5a5a);
+  --color-border: var(--vscode-widget-border, #d4d4d4);
+  --color-row-alt: var(--vscode-list-hoverBackground, #f1f2f5);
+  --color-accent: var(--vscode-textLink-foreground, #005fb8);
+  --color-accent-text: var(--vscode-editor-background, #ffffff);
+  --color-focus: var(--vscode-focusBorder, #005fb8);
+  --color-ok: #1a7f37;
+  --color-ok-bg: #e3f4e8;
+  --color-warn: #8a5a00;
+  --color-warn-bg: #fdf1d8;
+  --color-bad: #b3261e;
+  --color-bad-bg: #fbe4e2;
+  --color-info: #005fb8;
+  --color-info-bg: #e2ecfb;
+  --color-muted-bg: #e8e8ea;
+  --color-bar-edge: transparent;
+  --color-stripe: rgba(255, 255, 255, 0.3);
+  --color-scheme: light;
+}
+
+html:not([data-theme]) body.vscode-dark {
+  --color-bg: var(--vscode-editor-background, #1f1f1f);
+  --color-surface: var(--vscode-editorWidget-background, #252526);
+  --color-text: var(--vscode-editor-foreground, #d4d4d4);
+  --color-muted: var(--vscode-descriptionForeground, #a0a0a0);
+  --color-border: var(--vscode-widget-border, #333333);
+  --color-row-alt: var(--vscode-list-hoverBackground, #2a2d2e);
+  --color-accent: var(--vscode-textLink-foreground, #4daafc);
+  --color-accent-text: var(--vscode-editor-background, #1f1f1f);
+  --color-focus: var(--vscode-focusBorder, #4daafc);
+  --color-ok: #89d185;
+  --color-ok-bg: #173323;
+  --color-warn: #e2c08d;
+  --color-warn-bg: #3a2c0e;
+  --color-bad: #f48771;
+  --color-bad-bg: #3d1a18;
+  --color-info: #4daafc;
+  --color-info-bg: #172741;
+  --color-muted-bg: #313131;
+  --color-bar-edge: transparent;
+  --color-stripe: rgba(0, 0, 0, 0.25);
+  --color-scheme: dark;
+}
+
+body.vscode-high-contrast {
+  --color-bg: var(--vscode-editor-background, #000000);
+  --color-surface: var(--vscode-editor-background, #000000);
+  --color-row-alt: var(--vscode-editor-background, #000000);
+  --color-muted-bg: var(--vscode-editor-background, #000000);
+  --color-text: var(--vscode-editor-foreground, #ffffff);
+  --color-muted: var(--vscode-editor-foreground, #ffffff);
+  --color-border: var(--vscode-contrastBorder, #6fc3df);
+  --color-bar-edge: var(--vscode-contrastBorder, #6fc3df);
+  --color-accent: var(--vscode-textLink-foreground, #8ecbff);
+  --color-accent-text: var(--vscode-editor-background, #000000);
+  --color-focus: var(--vscode-focusBorder, #6fc3df);
+  --color-ok: #89d185;
+  --color-ok-bg: var(--vscode-editor-background, #000000);
+  --color-warn: #ffd37a;
+  --color-warn-bg: var(--vscode-editor-background, #000000);
+  --color-bad: #ff9c94;
+  --color-bad-bg: var(--vscode-editor-background, #000000);
+  --color-info: #8ecbff;
+  --color-info-bg: var(--vscode-editor-background, #000000);
+  --color-stripe: transparent;
+  --color-scheme: dark;
+}
+
+body.vscode-high-contrast.vscode-high-contrast-light {
+  --color-bg: var(--vscode-editor-background, #ffffff);
+  --color-surface: var(--vscode-editor-background, #ffffff);
+  --color-row-alt: var(--vscode-editor-background, #ffffff);
+  --color-muted-bg: var(--vscode-editor-background, #ffffff);
+  --color-text: var(--vscode-editor-foreground, #000000);
+  --color-muted: var(--vscode-editor-foreground, #000000);
+  --color-border: var(--vscode-contrastBorder, #0f4a85);
+  --color-bar-edge: var(--vscode-contrastBorder, #0f4a85);
+  --color-accent: var(--vscode-textLink-foreground, #0f4a85);
+  --color-accent-text: var(--vscode-editor-background, #ffffff);
+  --color-focus: var(--vscode-focusBorder, #0f4a85);
+  --color-ok: #0b5d1e;
+  --color-ok-bg: var(--vscode-editor-background, #ffffff);
+  --color-warn: #6b4400;
+  --color-warn-bg: var(--vscode-editor-background, #ffffff);
+  --color-bad: #8f0000;
+  --color-bad-bg: var(--vscode-editor-background, #ffffff);
+  --color-info: #0f4a85;
+  --color-info-bg: var(--vscode-editor-background, #ffffff);
+  --color-stripe: transparent;
+  --color-scheme: light;
 }

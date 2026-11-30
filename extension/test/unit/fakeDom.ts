@@ -55,6 +55,9 @@ export class FakeElement extends FakeNode {
   private valueState: string | null = null;
   private checkedState: boolean | null = null;
   focused = false;
+  /** The style object (CSSOM): the components set bar widths through it, which the page policy allows. */
+  readonly styles = new Map<string, string>();
+  readonly style = { setProperty: (name: string, value: string): void => { this.styles.set(name, value); } };
   readonly dataset: Record<string, string>;
   readonly classList: { add(c: string): void; remove(c: string): void; toggle(c: string, on?: boolean): boolean; contains(c: string): boolean };
 

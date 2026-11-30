@@ -119,9 +119,12 @@ def overview(doc: Mapping) -> dict:
                         "config_findings": len(project["config_findings"]),
                         "key_scan": _key_scan_counts(project)})
         projects.append(summary)
+    locales = sorted({r["locale"] for r in rows})
+    # One totals row per language across projects, for the overview's coverage meters.
+    languages = [{"locale": loc, **_sum([r for r in rows if r["locale"] == loc])} for loc in locales]
     return {"generated_at": doc["generated_at"], "hub_version": doc["hub_version"],
             "validator_version": doc["validator_version"], "projects": projects, "totals": _sum(rows),
-            "locales": sorted({r["locale"] for r in rows})}
+            "locales": locales, "languages": languages}
 
 
 def project_view(doc: Mapping, name: str) -> dict | None:

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added color and motion to the dashboard and VS Code web view pages: result tiles, per-language coverage meters, job panels with a progress bar (done of total, percent, time elapsed), step tracker and activity log, success, warning, failed and working states, and page transitions; the live jobs page now refreshes itself. Themes follow VS Code light, dark and both high-contrast kinds, motion stops for reduced-motion users, and the job time estimate is no longer shown. Shared components are in `dashboard/js/components.js` and `dashboard/css/components.css`.
 - Created the repository and moved the translation hub plan here from saropa_lints.
 - Rewrote the plan in depth: placeholder preservation first (every form found, each existing technique with file and line, one span model, raw/tag/sentinel and structured-output modes made testable in the benchmark, multiset parity, ICU, retry ladder, write and commit gates, manual-fix validation, golden corpus from real corrupted values, per-project damage counts and repair list); native readability; model selection and VRAM budget for the 8 GB GPU with verified Ollama settings; background operation; migration phases; decisions D1-D27.
 - Added sections on a Drift translation memory database, corruption handling policy, timing and overnight runs, and quality reports with a web dashboard.

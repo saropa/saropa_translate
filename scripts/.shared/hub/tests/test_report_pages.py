@@ -134,7 +134,7 @@ class TokenTests(unittest.TestCase):
     HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(")
 
     def test_no_raw_color_outside_the_token_block(self):
-        for path in [DASH / "css" / "dashboard.css", DASH / "index.html", *JS]:
+        for path in [DASH / "css" / "dashboard.css", DASH / "css" / "components.css", DASH / "index.html", *JS]:
             with self.subTest(file=path.name):
                 text = path.read_text(encoding="utf-8")
                 self.assertEqual(self.HEX.findall(text), [])
@@ -150,8 +150,24 @@ class TokenTests(unittest.TestCase):
     def test_every_token_used_is_defined(self):
         css = (DASH / "css" / "tokens.css").read_text(encoding="utf-8")
         defined = set(re.findall(r"(--[a-z-]+):", css))
-        used = set(re.findall(r"var\((--[a-z-]+)\)", (DASH / "css" / "dashboard.css").read_text(encoding="utf-8")))
-        self.assertEqual(used - defined, set())
+        sheets = "".join((DASH / "css" / n).read_text(encoding="utf-8") for n in ("dashboard.css", "components.css"))
+        used = set(re.findall(r"var\((--[a-z-]+)\)", sheets))
+        # --tone is set by the tone classes of components.css, not by the color tokens.
+        self.assertEqual(used - defined - {"--tone"}, set())
+
+    def test_motion_can_be_turned_off(self):
+        css = (DASH / "css" / "components.css").read_text(encoding="utf-8")
+        self.assertIn("@media (prefers-reduced-motion: reduce)", css)
+        self.assertIn("body.vscode-reduce-motion", css)
+
+    def test_vscode_themes_set_every_token(self):
+        css = (DASH / "css" / "tokens.css").read_text(encoding="utf-8")
+        light = set(re.findall(r"(--[a-z-]+):", re.search(r":root \{([^}]*)\}", css).group(1)))
+        blocks = re.findall(r"(body\.vscode[a-z.-]*) \{([^}]*)\}", css)
+        self.assertEqual(len(blocks), 4)
+        for selector, body in blocks:
+            with self.subTest(selector=selector):
+                self.assertEqual(set(re.findall(r"^\s*(--color-[a-z-]+):", body, flags=re.M)), light)
 
 
 class DataLayerTests(unittest.TestCase):
@@ -176,6 +192,17 @@ class DataLayerTests(unittest.TestCase):
             self.assertIn(name, views)
 
 
+class NoEstimateTests(unittest.TestCase):
+    """Owner requirement: the pages never show a time estimate or the time remaining."""
+
+    def test_no_estimate_in_pages_or_strings(self):
+        for path in JS:
+            self.assertIsNone(re.search(r"\beta\b|remaining|time left", js_without_comments(path), re.I), path.name)
+        for key, value in STRINGS.items():
+            with self.subTest(key=key):
+                self.assertIsNone(re.search(r"\beta\b|remaining|time left|estimat", f"{key} {value}", re.I))
+
+
 class CatalogTests(unittest.TestCase):
     """UI rules: every string from the catalog; no first person; no fixed percentages or language lists."""
 
@@ -190,6 +217,8 @@ class CatalogTests(unittest.TestCase):
             "level.": levels.LEVELS, "action.": levels.ACTIONS, "job.": ops_views.JOB_STATES,
             "alert.": ops_views.ALERT_SEVERITIES, "severity.": ("hard", "soft"), "mode.": bundle.MODES,
             "theme.": ("system", "light", "dark"), "keys.status.": ("present", "absent"),
+            "jobs.step.": ("queued", "running", "finished"),
+            "jobs.step_state.": ("done", "current", "pending", "failed", "warning"),
             "keys.action.": ("set", "replace", "delete"),
             "models.status.": ("measured", "vendor_only", "not_tested"),
             "metric.": (*report.quality.RATE_METRICS, *report.quality.COUNT_METRICS, "median_s_per_string"),

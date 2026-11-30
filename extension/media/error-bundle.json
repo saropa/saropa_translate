@@ -41,11 +41,13 @@
   "overview": {
    "generated_at": null,
    "hub_version": "",
+   "languages": [],
    "locales": [],
    "projects": [],
    "totals": {
     "clean": 0,
     "clean_pct": null,
+    "english_fallback": 0,
     "flagged": 0,
     "hard": 0,
     "identical_allowed": 0,

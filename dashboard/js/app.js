@@ -96,7 +96,7 @@
       a.classList.toggle("active", active);
       if (active) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); }
     });
-    parts.main.replaceChildren(ui.message("info", t("state.loading")));
+    parts.main.replaceChildren(ui.message("busy", t("state.loading")));
     pages.routes[route.name](layer, route.params, meta).then(function (node) {
       parts.main.replaceChildren(node);
       doc.title = t("app.title_page", { page: t("nav." + (route.name === "project" || route.name === "language"

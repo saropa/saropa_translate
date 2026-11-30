@@ -15,6 +15,10 @@
   const t = root.SaropaI18n.t;
   const ui = root.SaropaUi;
   const el = ui.el;
+  const parts = root.SaropaComponents;
+  // How often a live jobs page reads newer status, and redraws the elapsed time.
+  const JOBS_REFRESH_MS = 3000;
+  const ELAPSED_MS = 1000;
 
   // Numeric columns of every completeness table, in order (keys match hub.report.c5_views rows).
   const COUNT_COLUMNS = ["total", "present", "missing", "clean", "clean_pct", "hard", "soft", "identical_allowed"];
@@ -41,6 +45,18 @@
     // A clean row is the only one that may read 100%; mark it so the eye finds it.
     out._class = row.is_clean ? "row-clean" : null;
     return out;
+  }
+
+  /** One result tile for a count: its color only when the count is above zero, else muted. */
+  function countTile(key, value, tone) {
+    return { value: String(value), label: t("col." + key), tone: value ? tone : "muted" };
+  }
+
+  /** The headline tiles of one completeness totals row. */
+  function totalTiles(totals) {
+    return parts.tiles([countTile("total", totals.total, "info"), countTile("clean", totals.clean, "ok"),
+      countTile("missing", totals.missing, "warn"), countTile("hard", totals.hard, "bad"),
+      countTile("soft", totals.soft, "warn")]);
   }
 
   /** The audit-level empty or error message, or null when the audit has projects. */
@@ -141,10 +157,11 @@
       });
       rows.push(Object.assign(countCells(view.totals), { project: t("overview.all_projects"),
         locales: String(view.locales.length), config_findings: "", _class: "row-total" }));
-      const languages = el("p", { class: "chips" }, view.locales.map(function (loc) {
-        return ui.link(["language", loc], loc);
-      }));
+      const languages = parts.coverage(view.languages, function (row) {
+        return ui.link(["language", row.locale], row.locale);
+      });
       return el("div", null, page.concat([
+        totalTiles(view.totals),
         ui.section(t("section.projects"), ui.table(columns, rows, t("section.projects"))),
         ui.section(t("section.languages"), languages),
         el("p", { class: "muted", text: t("overview.live_only") })
@@ -173,6 +190,10 @@
       const levelRows = levels ? levels.counts.filter(function (r) { return r.project === view.name; }) : [];
       return el("div", null, [
         header(t("page.project", { name: view.name }), view.generated_at),
+        totalTiles(view.totals),
+        ui.section(t("section.coverage"), parts.coverage(view.locales, function (r) {
+          return ui.link(["language", r.locale], r.locale);
+        })),
         ui.section(t("section.locales"), ui.table(countColumns(["locale"], view.locales), rows, t("section.locales"))),
         ui.section(t("section.by_check"), byCheck(view.by_check)),
         ui.section(t("section.config"), configFindings(view.config_findings)),
@@ -203,6 +224,10 @@
       const levelRows = levels ? levels.counts.filter(function (r) { return r.locale === view.locale; }) : [];
       return el("div", null, [
         header(t("page.language", { locale: view.locale }), view.generated_at),
+        totalTiles(view.totals),
+        ui.section(t("section.coverage_projects"), parts.coverage(view.projects, function (r) {
+          return ui.link(["project", r.project], r.project);
+        })),
         ui.section(t("section.projects"), ui.table(countColumns(["project"], view.projects), rows, t("section.projects"))),
         ui.section(t("section.by_check"), byCheck(view.by_check)),
         ui.section(t("section.levels"), levelCounts(levels, levelRows, "project")),
@@ -240,7 +265,11 @@
         return ui.select(t("col." + k), options, "", function (value) { chosen[k] = value; redraw(); });
       }));
       redraw();
-      return el("div", null, page.concat([filters, count, holder]));
+      // Tiles count the whole list; the line under the filters counts what is shown.
+      const tiles = parts.tiles([["hard", "bad"], ["soft", "warn"]].map(function (pair) {
+        return countTile(pair[0], view.findings.filter(function (r) { return r.severity === pair[0]; }).length, pair[1]);
+      }));
+      return el("div", null, page.concat([tiles, filters, count, holder]));
     });
   }
 
@@ -279,6 +308,12 @@
       const totals = { project: t("overview.all_projects"), locale: "", _class: "row-total" };
       view.levels.forEach(function (lv) { totals[lv] = String(view.totals[lv]); });
       rows.push(totals);
+      const toneOfLevel = { missing: "warn", failed: "bad", translated: "info", blind_approved: "ok",
+        native_approved: "ok", outdated: "warn", blocked: "bad" };
+      page.push(parts.tiles(view.levels.map(function (lv) {
+        return { value: String(view.totals[lv]), label: t("level." + lv),
+          tone: view.totals[lv] ? toneOfLevel[lv] || "muted" : "muted" };
+      })));
       page.push(ui.section(t("section.levels"), ui.table(columns, rows, t("section.levels"))));
       // Static pages stop here: counts only, no action buttons (task 6 acceptance).
       if (!layer.live || !view.actions.length) {
@@ -336,7 +371,7 @@
 
     /** Ask the hub for the count first; the action itself waits for a second click. */
     function startAction(action) {
-      result.replaceChildren(ui.outcome("info", t("action.counting")));
+      result.replaceChildren(ui.outcome("busy", t("action.counting")));
       layer.act({ kind: "levels.preview", action: action, filters: scope() }).then(function (preview) {
         const reason = el("input", { type: "text", class: "input", "aria-label": t("levels.reason") });
         const confirm = ui.button(t("levels.confirm", { action: t("action." + action), count: preview.affected }),
@@ -469,7 +504,7 @@
 
   /** Send one C15 change request and show its result in holder. */
   function sendChange(layer, holder, scope, path, value, reason) {
-    holder.replaceChildren(ui.outcome("info", t("action.saving")));
+    holder.replaceChildren(ui.outcome("busy", t("action.saving")));
     layer.act({ kind: "settings.change", request: { scope: scope, path: path, value: value, reason: reason || "" } })
       .then(function (res) { holder.replaceChildren(settingsOutcome(res)); },
         function (err) { holder.replaceChildren(failed(err)); });
@@ -647,40 +682,91 @@
 
   // ---- Jobs, PC profile, setup, key scan (tasks 10 and 11) ----
 
-  /** Jobs and alerts: progress counts with the time they were true. */
+  /**
+   * Jobs and alerts: state tiles, one panel per job and the alerts as an activity log.
+   * A live page reads the status again while it is open, so bars and states move.
+   * Only counts, shares and time elapsed are shown, never a time estimate (R35).
+   */
   function jobs(layer) {
     return layer.view("jobs").then(function (view) {
       const page = [header(t("page.jobs"), view && view.generated_at)];
       if (!view || !view.available) {
         return el("div", null, page.concat([ui.message("empty", t("jobs.unavailable"))]));
       }
-      page.push(el("p", { class: "muted", text: t("jobs.as_of", { at: view.generated_at }) }));
-      page.push(ui.section(t("jobs.title"), view.jobs.length ? ui.table(["project", "locales", "state", "progress",
-        "failed", "eta", "updated_at"].map(function (k) {
-        return { key: k, label: t("col." + k), numeric: k === "failed" };
-      }), view.jobs.map(function (j) {
-        return { project: j.project, locales: j.locales.join(", "), state: ui.badge(jobKind(j.state), t("job." + j.state)),
-          progress: t("jobs.progress", { done: j.done, total: j.total, pct: ui.pct(j.progress_pct) }),
-          failed: String(j.failed), eta: j.eta ? t("jobs.eta", { low: minutes(j.eta.low_s), high: minutes(j.eta.high_s) })
-            : t("fmt.unknown"), updated_at: t("fmt.measured_at", { at: j.updated_at }) };
-      }), t("jobs.title")) : ui.message("empty", t("jobs.none"))));
-      page.push(ui.section(t("jobs.alerts"), view.alerts.length ? el("ul", { class: "list" }, view.alerts.map(function (a) {
-        return el("li", null, [ui.badge(a.severity === "error" ? "bad" : (a.severity === "warning" ? "warn" : "info"),
-          t("alert." + a.severity)), " ", el("span", { text: a.text }), " ",
-          el("span", { class: "muted", text: t("fmt.measured_at", { at: a.time || "" }) })]);
-      })) : ui.message("empty", t("jobs.no_alerts"))));
-      return el("div", null, page);
+      const asOf = el("p", { class: "muted" });
+      const summary = el("div");
+      const list = el("div");
+      const alerts = el("div");
+      const stale = el("div");
+      // Panels are kept by job id, so a newer status changes them in place.
+      const panels = new Map();
+      let shownIds = null;
+      let shownAlerts = null;
+
+      /** Draw one status document into the page. */
+      function show(next) {
+        asOf.textContent = t("jobs.as_of", { at: next.generated_at });
+        const states = ["running", "queued", "paused", "done", "failed", "stopped"];
+        summary.replaceChildren(parts.tiles(states.map(function (state) {
+          const count = next.jobs.filter(function (j) { return j.state === state; }).length;
+          return { value: String(count), label: t("job." + state),
+            tone: count ? parts.jobTone({ state: state, failed: 0 }) : "muted" };
+        })));
+        next.jobs.forEach(function (j) {
+          if (panels.has(j.job_id)) {
+            panels.get(j.job_id).update(j);
+          } else {
+            panels.set(j.job_id, parts.jobPanel(j, layer.live));
+          }
+        });
+        // The list is rebuilt only when jobs come, go or move, so panels do not replay their entrance.
+        const ids = next.jobs.map(function (j) { return j.job_id; }).join("\u0000");
+        if (ids !== shownIds) {
+          shownIds = ids;
+          list.replaceChildren.apply(list, next.jobs.length
+            ? next.jobs.map(function (j) { return panels.get(j.job_id).node; })
+            : [ui.message("empty", t("jobs.none"))]);
+        }
+        const seen = JSON.stringify(next.alerts);
+        if (seen !== shownAlerts) {
+          shownAlerts = seen;
+          if (!next.alerts.length) {
+            alerts.replaceChildren(ui.message("empty", t("jobs.no_alerts")));
+            return;
+          }
+          const log = parts.activityLog(t("jobs.alerts"), next.alerts.length);
+          next.alerts.forEach(function (a) {
+            const tone = a.severity === "error" ? "bad" : (a.severity === "warning" ? "warn" : "info");
+            // Alert text is untrusted; the log sets it with textContent.
+            log.add([t("alert." + a.severity), a.text, t("fmt.measured_at", { at: a.time || "" })].join(" - "), tone);
+          });
+          alerts.replaceChildren(log.node);
+        }
+      }
+
+      show(view);
+      const node = el("div", null, page.concat([asOf, summary, stale,
+        el("h2", { class: "group", text: t("jobs.title") }), list, ui.section(t("jobs.alerts"), alerts)]));
+      if (layer.live) {
+        // Both loops end by themselves once another page replaces this one.
+        parts.every(node, ELAPSED_MS, function () {
+          panels.forEach(function (panel) { panel.tick(); });
+        });
+        parts.every(node, JOBS_REFRESH_MS, function () {
+          return layer.view("jobs").then(function (next) {
+            if (!next || !next.available) {
+              throw new Error("unavailable");
+            }
+            stale.replaceChildren();
+            show(next);
+          }).catch(function () {
+            // The older values stay on screen, with a visible note that they are older.
+            stale.replaceChildren(ui.outcome("warn", t("jobs.refresh_failed")));
+          });
+        });
+      }
+      return node;
     });
-  }
-
-  /** Badge color per job state. */
-  function jobKind(state) {
-    return { running: "info", done: "ok", failed: "bad", paused: "warn" }[state] || "muted";
-  }
-
-  /** Seconds as whole minutes, rounded up (an ETA is never shorter than shown). */
-  function minutes(seconds) {
-    return typeof seconds === "number" ? String(Math.ceil(seconds / 60)) : "?";
   }
 
   /** PC profile and setup gaps (C14), each value with its measured time. */
@@ -740,7 +826,7 @@
         if (item.fixable) {
           body.push(fixControls(layer, item));
         }
-        page.push(ui.section(item.item_id, body));
+        page.push(ui.section(item.item_id, body, kind));
       });
       return el("div", null, page);
     });
@@ -757,7 +843,7 @@
     holder.appendChild(ui.button(t("setup.show_preview"), function () {
       holder.replaceChildren(el("p", { class: "muted", text: t("setup.would_change") }), previewList,
         ui.button(t("setup.apply"), function () {
-          holder.appendChild(ui.outcome("info", t("action.working")));
+          holder.appendChild(ui.outcome("busy", t("action.working")));
           layer.act({ kind: "setup.apply", item_id: item.item_id, confirmed_by: "click" }).then(function (res) {
             holder.replaceChildren(ui.outcome(res && res.applied ? "ok" : "bad", res && res.text
               ? res.text : t(res && res.applied ? "setup.done" : "action.failed")));
