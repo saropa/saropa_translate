@@ -20,7 +20,8 @@ Order of work:
    printed as if it were known.
 3. ``--dry-run``: print every request (resource, key, locale, model,
    adapter, modes, ``num_ctx``) and stop. Nothing is contacted or written.
-4. Otherwise the go-ahead is checked (``hub.engines.gate``: the owner's
+4. Otherwise the project must be named by its registered name and approved
+   for changes (``hub.write.approval``), then the go-ahead is checked (``hub.engines.gate``: the owner's
    ``SAROPA_TRANSLATE_OWNER_GO`` for this run, no agent session), each model
    is loaded and checked for full GPU residency (a refused load tries the
    smaller models the owner listed in ``step_down``, ``hub.translate.loading``),
@@ -29,8 +30,8 @@ Order of work:
 
 Exit codes: 0 the run finished (parked strings are not an error: they are
 in the review queue); 1 the run stopped early (transient failure, a model
-that did not load) or a write was restored at run end; 2 usage, config or
-go-ahead refusal.
+that did not load) or a write was restored at run end; 2 usage, config,
+approval or go-ahead refusal.
 """
 from __future__ import annotations
 
@@ -166,6 +167,13 @@ def run(args) -> int:
     if not plan.items:
         _say(t("engine.run.nothing"))
         return EXIT_OK
+    # Fix: a real run wrote translations into any registered project, approved or not (only redo
+    # run asked). It now needs the owner's approval of the project (hub.write.approval), checked
+    # before the go-ahead so no model is started for a run that could not write.
+    refusal = _common.write_refusal(_common.resolve_project(args.project, root), root)
+    if refusal:
+        _common.err(refusal)
+        return EXIT_USAGE
     try:
         go = GoAhead.owner_run()
     except NoGoAhead as exc:

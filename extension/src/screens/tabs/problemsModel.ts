@@ -43,15 +43,19 @@ const KEEP_KINDS: readonly ProblemKind[] = ["english_left", "brand_changed"];
 /** The short-label warnings: one group, dismissed by their own command (`findings accept`). */
 export const LABEL_KIND: ProblemKind = "short_label";
 
-/** `findings accept <folder> (--all | --select FILE)`: dismiss short-label warnings (dismiss.v1). */
-export function dismissLabelArgs(folder: string, selectFile: string | null, reason: string): string[] {
+/**
+ * `findings accept <project> (--all | --select FILE)`: dismiss short-label warnings (dismiss.v1).
+ * Fix: this sent the folder, and the tool now writes a project's own records only for a project named by
+ * its registered name (hub.write.approval); the caller passes the project argument (name when known).
+ */
+export function dismissLabelArgs(project: string, selectFile: string | null, reason: string): string[] {
   return ["findings", "accept", ...(selectFile ? ["--select", selectFile] : ["--all"]), "--reason", reason, "--format", "json",
-    "--", folder];
+    "--", project];
 }
 
-/** `findings unaccept <folder> --select FILE`: the undo. */
-export function restoreLabelArgs(folder: string, selectFile: string): string[] {
-  return ["findings", "unaccept", "--select", selectFile, "--format", "json", "--", folder];
+/** `findings unaccept <project> --select FILE`: the undo (named like the accept, for the same reason). */
+export function restoreLabelArgs(project: string, selectFile: string): string[] {
+  return ["findings", "unaccept", "--select", selectFile, "--format", "json", "--", project];
 }
 
 /** One dismissed text, as dismiss.v1 names it. */
@@ -158,7 +162,8 @@ export interface ProblemsState {
   busy: string[];
   errors: Record<string, string>;
   /** The last action's result line, with Undo when it can be undone. */
-  notice: { tone: "ok" | "warn" | "bad"; text: string; undo: boolean } | null;
+  /** `approve`: the notice says changes are not allowed yet and carries the Allow Changes button. */
+  notice: { tone: "ok" | "warn" | "bad"; text: string; undo: boolean; approve?: boolean } | null;
   /** Saved bad translations of the old tool, or null when unknown. */
   bad: { found: number; checked: number } | null;
   qa: QaStateView | null;

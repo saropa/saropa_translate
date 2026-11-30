@@ -374,6 +374,9 @@
           kit.status({ level: kit.level(n.tone), compact: true }).node,
           el("span", { class: "pr-notice-text", text: n.text }),
           n.undo ? kit.button({ label: t("problems.notice.undo"), kind: "link", onClick: function () { ctx.op("undo"); } }) : null,
+          // Changes to the project are not allowed yet: the same Allow Changes control as Review's approval line,
+          // so the notice is never a dead end (the extension asks the inline confirmation before anything runs).
+          n.approve ? kit.button({ label: t("problems.notice.approve"), kind: "link", onClick: function () { ctx.op("approveProject"); } }) : null,
           kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss"); })
         ]), n.tone));
       }

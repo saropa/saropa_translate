@@ -1,6 +1,6 @@
 {
   "projects.help": "Register projects with the hub: add, list.",
-  "projects.add.help": "Register one or more project folders and write each one's hub config from the catalogs found.",
+  "projects.add.help": "Register one or more project folders; the settings found from their catalogs stay in the hub data folder.",
   "projects.list.help": "List the registered projects.",
   "projects.opt.path": "Project folder.",
   "projects.opt.name": "Registry name (default: the folder name). Only with one folder.",
@@ -9,7 +9,7 @@
   "projects.add.already": "Already registered as {name} ({path}).",
   "projects.add.refused": "Not registered: {path}: {detail}",
   "projects.config.hub": "Kept the translation settings in the hub data folder; nothing was written into the project. Catalogs:",
-  "projects.opt.hub_config": "Keep detected settings in the hub data folder instead of writing them into the project.",
+  "projects.opt.hub_config": "Accepted for older scripts: detected settings always stay in the hub data folder.",
   "projects.config.written": "Wrote .saropa-translate/config.yaml with these catalogs:",
   "projects.config.kept": "Kept the existing .saropa-translate config:",
   "projects.config.invalid": "The .saropa-translate config has problems; fix them before an audit:",

@@ -9,9 +9,11 @@ Commands (``scripts/translate.py manifest ...``)::
 comes from the options, so no hub config is needed. The manifest is written
 to ``<arb-dir>/manifest.json`` only when its content (apart from the time
 stamp) differs. ``--check`` writes nothing and exits 1 when it is stale.
+A write needs a project named by its registered name whose changes the
+owner approved (``hub.write.approval``); a folder is only ever checked.
 
-Exit codes: 0 current or written; 1 ``--check`` found it stale; 2 usage or
-file error.
+Exit codes: 0 current or written; 1 ``--check`` found it stale; 2 usage,
+file error, or a project that may not be written.
 """
 from __future__ import annotations
 
@@ -42,14 +44,15 @@ def configure(parser) -> None:
                         help=t("write.manifest.opt.template"))
 
 
-def _root(args) -> Path:
-    """The project folder: a registered name wins, else the argument as a folder."""
+def _target(args) -> _common.Target:
+    """The project: a registered name wins, else the argument as a folder (which is never written)."""
     entry = registry.find(registry.load(_common.hub_root(args)), args.project)
     if entry is not None:
-        return Path(entry.path)
+        return _common.Target(entry.name, Path(entry.path), True)
     folder = Path(args.project)
+    # A plain folder needs no hub config to be read, but it carries no approval (registered=False).
     if folder.is_dir():
-        return folder
+        return _common.Target(folder.resolve().name, folder, False)
     raise LookupError(t("cli.error.no_project", project=args.project))
 
 
@@ -60,13 +63,20 @@ def run(args) -> int:
         _common.err(t("write.manifest.json_needs_check"))
         return EXIT_USAGE
     try:
-        root = _root(args)
+        target = _target(args)
+        root = Path(target.root)
         folder = root / args.arb_dir
         out = folder / arb_manifest.MANIFEST_NAME
         fresh = arb_manifest.build(folder, root / args.template)
         stale = arb_manifest.differences(arb_manifest.current(out), fresh)
         # Only a plain run writes, and only when something other than the time changed.
         if stale and not args.check and not args.dry_run:
+            # Fix: the manifest was written into any folder or registered project, approved or not.
+            # Writing it now needs the owner's approval (hub.write.approval); --check stays read only.
+            refusal = _common.write_refusal(target, _common.hub_root(args))
+            if refusal:
+                _common.err(refusal)
+                return EXIT_USAGE
             arb_manifest.write(out, fresh)
     except (LookupError, registry.RegistryError, arb_manifest.ManifestError, OSError, ValueError) as exc:
         _common.err(t("write.manifest.error", error=str(exc)))

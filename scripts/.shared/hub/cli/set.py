@@ -22,6 +22,10 @@ file holds now (``--accept-finding`` / ``--unaccept-finding``) is kept in the
 tool's data folder instead, the same store ``findings accept`` uses
 (``hub.health.labels.dismissal_store``), which the project check reads.
 
+Any other project is written only when it is named by its registered name
+and the owner approved changes to it (``hub.write.approval``); a folder path
+or an unapproved project is refused before anything is read for writing.
+
 Who runs it: a person at a terminal. Values typed here carry provenance
 tier ``manual`` and actor ``owner``. Backups go to ``--backup-root`` or the
 ``%LOCALAPPDATA%`` default (plan 6.6).
@@ -209,6 +213,15 @@ def run(args) -> int:
                       paths=", ".join(r.path for r in targets)))
         return EXIT_USAGE
     ref = targets[0]
+    # Fix: only read-only projects were refused, so a registered project whose changes the owner had
+    # not approved got values, removals and "It's fine" records written into it. A read-only project
+    # keeps its "It's fine" records in the tool's data folder (below), which needs no approval; every
+    # other project is written only when named by its registered name and approved (hub.write.approval).
+    if not is_read_only(project.root):
+        refusal = _common.write_refusal(target, hub)
+        if refusal:
+            _say(refusal)
+            return EXIT_REFUSED
     if args.unaccept_finding:
         return _unaccept(args, project, ref, hub)
     # Fix: a read-only project (saropa_lints) was written like any other. Only "It's fine" on the

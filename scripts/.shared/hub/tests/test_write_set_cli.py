@@ -44,16 +44,41 @@ class SetCliTests(unittest.TestCase):
         self.project = wp.make_project(tmp, {"a": "Open {0}", "b": "Save"}, {"de": {"b": "Speichern"}})
         self.backups = tmp / "backups"
         self.hub = tmp / "hub"
+        # Writes need a registered, approved project named by its name (hub.write.approval).
+        self.name = wp.approve(self.hub, self.project)
 
     def tearDown(self):
         """Remove the temp folder."""
         self._tmp.cleanup()
 
-    def run_set(self, *args) -> tuple[int, str]:
-        """Run ``set`` on the project; returns (exit code, stdout and stderr)."""
-        code, out, err = wp.run_cli(set_cli, ["--settings-dir", str(self.hub), str(self.project.root), *args,
+    def run_set(self, *args, project: str | None = None) -> tuple[int, str]:
+        """Run ``set`` on the project (by name unless *project* says otherwise); returns (exit code, output)."""
+        code, out, err = wp.run_cli(set_cli, ["--settings-dir", str(self.hub), project or self.name, *args,
                                               "--backup-root", str(self.backups)])
         return code, out + err
+
+    def test_unapproved_project_never_written(self):
+        """Fix: a registered project whose changes are not approved got the value; now nothing is written."""
+        from hub.settings import register  # noqa: PLC0415
+
+        register.set_approval(self.hub, self.name, False)
+        before = (self.project.root / wp.ref("de").path).read_bytes()
+        # A value, a removal and an "It's fine" record are all writes into the project.
+        for args in (("a", "de", "{0} öffnen"), ("b", "de", "--remove", "--reason", "x"),
+                     ("a", "de", "Öffnen", "--accept-finding", "parity.count", "--reason", "x")):
+            code, out = self.run_set(*args)
+            self.assertEqual(code, set_cli.EXIT_REFUSED, out)
+            self.assertIn("not approved yet", out)
+        self.assertEqual((self.project.root / wp.ref("de").path).read_bytes(), before)
+        self.assertFalse((self.project.root / ".saropa-translate" / "protected.jsonl").exists())
+
+    def test_folder_path_never_written(self):
+        """An approved project named by its folder is refused: a path carries no approval (D30)."""
+        before = (self.project.root / wp.ref("de").path).read_bytes()
+        code, out = self.run_set("a", "de", "{0} öffnen", project=str(self.project.root))
+        self.assertEqual(code, set_cli.EXIT_REFUSED, out)
+        self.assertIn("named by its folder", out)
+        self.assertEqual((self.project.root / wp.ref("de").path).read_bytes(), before)
 
     def test_clean_value_written_and_protected(self):
         """A clean value is written as manual and protected from the next machine run."""

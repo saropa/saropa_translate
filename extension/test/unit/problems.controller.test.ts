@@ -8,6 +8,7 @@
  * and the selection file are fakes. The JSON is the contract fixtures in test/fixtures/screens.
  */
 import * as assert from "node:assert/strict";
+import * as path from "path";
 import { describe, it } from "node:test";
 
 import { CheckResult, ProjectCheck } from "../../src/checks/types";
@@ -304,6 +305,43 @@ describe("Problems actions", () => {
       await controller.handle(op, { ids: ["nope"], id: "nope" }, r.ctx);
       assert.ok(r.runs.length + r.confirms.length + r.refreshes() > 0, op);
     }
+  });
+
+  // Fix: Edit, It's Fine, Remove and Hide Known Problems wrote into any registered project; the tool now
+  // refuses one whose changes are not allowed, so the tab says so first and offers Allow Changes.
+  it("writes into a project whose changes are not allowed stop at a notice with Allow Changes", async () => {
+    const review = (approved: boolean | null, exportFolder: string) =>
+      passed("review", { approval: { approved, name: "my_app" }, exportFolder } as unknown);
+    const r = rig({ checks: { review: review(false, path.join(FOLDER, "reports")) } });
+    for (const [op, args] of [["edit", { id: "p-07a8a3536d3d47fe", value: "Hallo {name}" }], ["fine", { ids: ["p-395ab343889d3764"] }],
+      ["remove", { ids: ["p-07a8a3536d3d47fe"] }], ["hideKnown", null], ["fix", { ids: [] }]] as const) {
+      await controller.handle(op, args, r.ctx);
+      assert.equal(r.runs.length + r.confirms.length, 0, op);
+      assert.equal(r.state().notice!.approve, true, op);
+      assert.match(r.state().notice!.text, /not approved yet\. Use Allow Changes first/);
+    }
+    // The notice's button asks the same question as Review's approval line, then records the approval.
+    await controller.handle("approveProject", null, r.ctx);
+    assert.equal(r.confirms[0].action, "Allow Changes");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["projects", "approve", "my_app", "--yes"]);
+    assert.ok(r.requested.includes("review"));
+    // A read-only project can never be allowed: its exports go to the tool's folder, and It's Fine runs (tool's store).
+    const lints = rig({ checks: { review: review(false, path.resolve("tool_reports")) } });
+    await controller.handle("fine", { ids: ["p-395ab343889d3764"], reason: "name" }, lints.ctx);
+    assert.equal(lints.runs[0].args[0], "set");
+    // Unknown approval: the tool decides, as before.
+    const unknown = rig({ checks: { review: review(null, path.join(FOLDER, "reports")) } });
+    await controller.handle("fine", { ids: ["p-395ab343889d3764"], reason: "name" }, unknown.ctx);
+    assert.equal(unknown.runs.length, 1);
+  });
+
+  it("short-label dismissals name the registered project, never the folder", async () => {
+    const r = rig({ checks: { project: passed("project", labelCheck()) },
+      outcome: () => ({ json: { schema: "dismiss.v1", items: [] } }) });
+    await controller.handle("dismissLabels", {}, r.ctx);
+    await r.click();
+    assert.equal(r.runs[0].args[r.runs[0].args.length - 1], "my_app");
   });
 
   it("uses the folder for a project the tool does not know by name", () => {

@@ -35,6 +35,7 @@
   "problems.head.languages.one": "{count} language checked.",
   "problems.head.languages.other": "{count} languages checked.",
   "problems.notice.undo": "Undo",
+  "problems.notice.approve": "Allow Changes",
   "problems.notice.dismiss": "Close this message",
   "problems.focus.gone": "That problem is not on the list any more. It may be fixed already.",
   "problems.bad.title": "Bad saved translations",

@@ -57,6 +57,23 @@ def make_project(tmp: Path, english: dict, locales: dict, *, name: str = "synthe
     return ProjectRef.load(root, name, backup_root=Path(tmp) / "backups")
 
 
+def approve(hub: Path, project: ProjectRef, approved: bool = True) -> str:
+    """Register *project* in the temp hub at *hub* and record the owner's approval; returns its name.
+
+    Every command that writes into a project needs a registered, approved
+    project named by its name (``hub.write.approval``), so write tests pass
+    this name instead of the folder. *approved* False registers it only.
+    """
+    from hub.settings import register  # noqa: PLC0415 - test helper only
+
+    Path(hub).mkdir(parents=True, exist_ok=True)
+    register.add(Path(hub), Path(project.root), project.name, hub_config=True)
+    # Only an approved project may be written; False leaves the registration as add made it.
+    if approved:
+        register.set_approval(Path(hub), project.name, True)
+    return project.name
+
+
 def ref(locale: str) -> ResourceRef:
     """The ResourceRef of one locale file of the synthetic project."""
     return ResourceRef(ADAPTER, PATTERN.replace("{file_tag}", locale), locale, locale, False)

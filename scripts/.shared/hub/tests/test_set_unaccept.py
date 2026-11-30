@@ -47,10 +47,12 @@ class UnacceptTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
         self.project = wp.make_project(self.tmp, {"a": "Open {0}", "b": "Save"}, {"de": {"a": BROKEN}})
+        # "It's fine" and its undo write the project's own records: a registered, approved project by name.
+        self.name = wp.approve(self.tmp / "hub", self.project)
 
     def run_set(self, *args) -> tuple[int, str]:
         """Run ``set`` for key a in German."""
-        code, out, err = wp.run_cli(set_cli, ["--settings-dir", str(self.tmp / "hub"), str(self.project.root),
+        code, out, err = wp.run_cli(set_cli, ["--settings-dir", str(self.tmp / "hub"), self.name,
                                               "a", "de", *args, "--backup-root", str(self.tmp / "backups")])
         return code, out + err
 

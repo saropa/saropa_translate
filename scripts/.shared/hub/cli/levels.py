@@ -51,7 +51,6 @@ from hub.memory import LevelStore, StoreReadError
 from hub.settings import registry
 from hub.validate import VALIDATOR_VERSION
 from hub.validate.levels import LEVELS
-from hub.write.commit import is_read_only
 
 from . import _common
 
@@ -214,17 +213,15 @@ def _load(name: str, root: Path):
 
 def _may_write(target: _common.Target, root: Path) -> str | None:
     """Why --apply may not write into this project, or None when it may (D30, contributor rule 3.1)."""
-    # A folder given by path has no recorded approval, so it is never written.
-    if not target.registered:
-        return t("cli.levels.error.not_registered", project=target.name)
-    # Fix: only the approval stood here, so a read-only project with an approval on record
-    # (saropa_lints) had detect --apply write its levels.jsonl. redo already asked this.
-    if is_read_only(target.root):
-        return t("cli.levels.error.protected", project=target.name)
-    entry = registry.find(registry.load(root), target.name)
-    if entry is None or not entry.migration_approved:
-        return t("cli.levels.error.not_approved", project=target.name)
-    return None
+    from hub.write import approval  # noqa: PLC0415 - the shared write gate, loaded on use
+
+    # The one gate every writing command shares (hub.write.approval): read only first (a read-only
+    # project with an approval on record, saropa_lints, once had detect --apply write its levels.jsonl),
+    # then a folder named by path (no recorded approval), then the approval itself. levels keeps its wording.
+    reason = approval.write_refusal(target, root)
+    keys = {approval.NOT_REGISTERED: "cli.levels.error.not_registered",
+            approval.PROTECTED_FOLDER: "cli.levels.error.protected", approval.NOT_APPROVED: "cli.levels.error.not_approved"}
+    return None if reason is None else t(keys[reason], project=target.name)
 
 
 def _usage(args) -> str | None:

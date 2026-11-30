@@ -94,6 +94,9 @@
   "write.restore.backup_error": "Cannot read the backup: {error}",
   "write.restore.not_approved": "Nothing written: {project} is not a registered project with an approved migration.",
   "write.restore.protected_folder": "Nothing written: {project} is a protected folder.",
+  "write.approval.not_registered": "Nothing written: {project} was named by its folder, and a folder is never changed. Use the registered project name (translate.py projects list).",
+  "write.approval.protected": "Nothing written: {project} is read only; the tool never changes its files.",
+  "write.approval.not_approved": "Nothing written: changes to {project} are not approved yet. The owner approves them with: translate.py projects approve {project}",
   "write.restore.refused": "Refused {string} [{locale}]: {reason}",
   "write.restore.done": "Restored {count} values (restore run {run}).",
   "write.restore.skipped": "{count} values were left as they are; see the lines above."

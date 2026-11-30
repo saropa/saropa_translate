@@ -67,8 +67,13 @@ class _Base(unittest.TestCase):
     def run_check(self, *args, git=None) -> tuple[int, str]:
         """Run the check CLI on the project; returns (exit code, stdout and stderr)."""
         hub = Path(self._tmp.name) / "hub"
+        project = str(self.root)
+        # Writing the known-problems list needs an approved project named by its name
+        # (hub.write.approval); the gate itself keeps reading the folder, as the commit hook calls it.
+        if ("--init-baseline" in args or "--shrink-baseline" in args) and "--staged" not in args:
+            project = wp.approve(hub, self.project)
         with mock.patch.object(check_cli, "GIT_FACTORY", lambda root: git):
-            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(hub), str(self.root), *args])
+            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(hub), project, *args])
         return code, out + err
 
 
@@ -180,6 +185,17 @@ class CheckCliTests(_Base):
             with self.subTest(flag=flag):
                 self.assertEqual(self.run_check("--staged", flag, git=FakeIndex(self.root, {}))[0],
                                  check_cli.EXIT_ERROR)
+        self.assertFalse(self.bpath.exists())
+
+    def test_unapproved_or_folder_baseline_refused(self):
+        """Fix: the known-problems list was written into any project; unapproved or by folder, it is refused."""
+        hub = Path(self._tmp.name) / "hub"
+        name = wp.approve(hub, self.project, approved=False)
+        for project in (name, str(self.root)):
+            with self.subTest(project=project):
+                code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(hub), project, "--init-baseline"])
+                self.assertEqual(code, check_cli.EXIT_ERROR, out + err)
+                self.assertIn("Nothing written", err)
         self.assertFalse(self.bpath.exists())
 
     def test_no_bypass_option(self):

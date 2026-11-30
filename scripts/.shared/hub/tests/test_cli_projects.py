@@ -160,9 +160,11 @@ class AddTests(_Folders):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["projects"][0]["name"], "app")
         self.assertEqual({p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()}, before)
-        # Saving the settings is the plain add: it writes the project's own file.
+        # Fix: the plain add wrote the project's own config file, though a project is never approved
+        # when registered. It now writes nothing into the project either; projconf save --apply saves.
         self.assertEqual(self.cli("projects", "add", str(self.project))[0], 0)
-        self.assertEqual(self.config()["name"], "app")
+        self.assertEqual({p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()}, before)
+        self.assertFalse((self.project / ".saropa-translate").exists())
 
     def test_catalogs_untouched(self):
         """Registering changes no catalog byte."""

@@ -22,7 +22,11 @@ ledger. It never edits, moves or deletes a report and opens no project.
 dismisses the project check's "suspicious short label" warnings, one or all
 of them (``hub.health.labels``); ``findings unaccept`` with the same options
 undoes it. A dismissal holds for the exact translated text only. ``--select``
-takes a JSON list of ``{"resource", "key", "locale"}``.
+takes a JSON list of ``{"resource", "key", "locale"}``. ``<folder>`` is a
+registered project name or a folder. The records of a read-only project go
+to the tool's data folder, which needs no approval; any other project's
+records are its own file, so they are written only when it is named by its
+registered name and the owner approved changes to it (``hub.write.approval``).
 """
 from __future__ import annotations
 
@@ -40,7 +44,7 @@ from hub.health import project as health_project
 from hub.memory import StoreReadError
 from hub.l10n import t
 from hub.project_config._io import JsonFileError
-from hub.settings import paths
+from hub.settings import paths, registry
 
 from . import _common
 
@@ -176,11 +180,24 @@ def run_dismiss(args) -> int:
     if accepting and not (args.reason and args.reason.strip()):
         _common.err(t("write.set.reason_needed"))
         return _common.USAGE
-    folder = Path(args.folder)
-    if not folder.is_dir():
-        _common.err(t("cli.error.no_project", project=args.folder))
-        return _common.USAGE
     hub = _common.hub_root(args)
+    folder = Path(args.folder)
+    # A read-only folder keeps its records in the tool's data folder: no approval, no registration needed.
+    if not (folder.is_dir() and labels.is_protected_project(folder)):
+        try:
+            target = _common.resolve_project(args.folder, hub)
+        except (LookupError, registry.RegistryError) as exc:
+            _common.err(str(exc))
+            return _common.USAGE
+        folder = Path(target.root)
+        # Fix: the records went into the project's own protected.jsonl whatever its approval. A
+        # project that is not read only is now written only when named by its registered name and
+        # approved (hub.write.approval); a read-only one reached by name still uses the tool's store.
+        if not labels.is_protected_project(folder):
+            refusal = _common.write_refusal(target, hub)
+            if refusal:
+                _common.err(refusal)
+                return _common.USAGE
     try:
         wanted = None if args.every else _selected(args.select)
     except (OSError, ValueError) as exc:

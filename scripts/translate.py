@@ -178,11 +178,11 @@ COMMANDS: tuple[Command, ...] = (
             "Hub status: registered projects and the last audit; progress: the history; changes nothing",
             "none (read only)",
             "projects"),
-    # Registers a project: writes the hub registry and, when missing, the
-    # project's .saropa-translate/config.yaml. Catalogs are never touched.
+    # Registers a project: writes the hub registry and keeps detected settings in the
+    # hub data folder (never in the project, which is not approved yet). Catalogs are never touched.
     Command("projects", "hub", "projects",
             "Register projects: add PATH... writes the registry and a first hub config; list; approve, revoke",
-            "add writes the registry and a new .saropa-translate/config.yaml only; approve is the owner's (typed yes)",
+            "add writes the registry and the hub data folder only; approve is the owner's (typed yes)",
             "projects"),
     Command("audit", "hub", "audit",
             "Read-only audit of a project; writes the C5 audit JSON", "none; no model, no daemon", "projects"),
@@ -215,7 +215,7 @@ COMMANDS: tuple[Command, ...] = (
     # needs the owner's go-ahead.
     Command("run", "hub", "run",
             "Translate a project's strings: estimate first, then the model; --dry-run contacts nothing",
-            "real run: owner go-ahead, no agent env vars; writes through commit_value with a backup",
+            "real run: approved project + owner go-ahead, no agent env vars; writes through commit_value with a backup",
             "writes", ("translate",)),
     # Find translations made by older engines (hub records and the old caches,
     # read only), redo them in place through the run above, review old against
@@ -227,7 +227,7 @@ COMMANDS: tuple[Command, ...] = (
     # WS09: the manual write, through hub.write.
     Command("set", "hub", "set",
             "Write one value by hand through commit_value; damaged values are refused",
-            "writes one catalog value, with a backup", "writes"),
+            "writes one catalog value, with a backup, into an approved project", "writes"),
     # WS09 item 13 (plan 8.5): undo a run from its backup, through hub.write.
     Command("restore", "hub", "restore",
             "Undo a run: old values back from its backup; list, preview, then --apply",
@@ -236,16 +236,16 @@ COMMANDS: tuple[Command, ...] = (
     # Manual override files (plan 7.6) come in as "manual" values through C6.
     Command("import_overrides", "hub", "import_overrides",
             "Import a manual override file as manual values; --dry-run writes nothing",
-            "writes catalog values through commit_value, with a backup", "writes", ("import",)),
+            "writes catalog values through commit_value, with a backup, into an approved project", "writes", ("import",)),
     # Local rebuild of the ARB manifest; publishing stays with the project.
     Command("manifest", "hub", "manifest",
             "Rebuild the ARB translation manifest locally; --check reports a stale one",
-            "writes manifest.json only; uploads nothing", "writes"),
+            "writes manifest.json only, into an approved project; uploads nothing", "writes"),
     # WS24: en-GB, en-AU, en-NZ, en-IE and en-CA from US English by fixed
     # spelling rules (no model), written through commit_value.
     Command("variants", "hub", "variants",
             "Make the English variant locales from US English by spelling rules; --dry-run reports only",
-            "writes variant values through commit_value, with a backup; no model", "writes"),
+            "writes variant values through commit_value, with a backup, into an approved project; no model", "writes"),
     Command("repair", "hub", "repair",
             "Safe repairs of broken translations: --preview, then --apply",
             "--apply writes through commit_value, with a backup, into an approved project; no model", "writes"),

@@ -7,12 +7,15 @@ Commands (``scripts/translate.py import ...``)::
 The module is not called ``import.py`` because that is a Python keyword, so
 ``import`` is the entry table's alias of ``import_overrides``.
 ``--dry-run`` writes nothing at all. The rules per string are in
-``hub.write.import_overrides``.
+``hub.write.import_overrides``. A real import writes only into a project
+named by its registered name whose changes the owner approved
+(``hub.write.approval``).
 
 Exit codes: 0 every row is imported (or would be); 1 some rows need the
 owner (orphan keys, drift, conflicts, refused values, unknown languages);
-2 usage, config or file error. An error part-way through writing also exits
-2, after reporting what was already done and restored.
+2 usage, config or file error, or a project that may not be written. An
+error part-way through writing also exits 2, after reporting what was
+already done and restored.
 """
 from __future__ import annotations
 
@@ -71,7 +74,14 @@ def run(args) -> int:
     restored: list[str] = []
     interrupted: overrides.ImportInterrupted | None = None
     try:
-        target = _common.resolve_project(args.project, _common.hub_root(args))
+        root = _common.hub_root(args)
+        target = _common.resolve_project(args.project, root)
+        # Fix: an import wrote values into any registered project, approved or not. A real import
+        # now needs the owner's approval of the project (hub.write.approval); a dry run only reads.
+        refusal = None if args.dry_run else _common.write_refusal(target, root)
+        if refusal:
+            _common.err(refusal)
+            return EXIT_USAGE
         project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
         items = overrides.plan(project, overrides.load(args.file))
         if not args.dry_run:

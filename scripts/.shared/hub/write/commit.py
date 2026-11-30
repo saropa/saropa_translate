@@ -314,10 +314,10 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
 
 def is_read_only(root: Path) -> bool:
     """True when nothing may be written into the project at *root* (``target_paths.is_protected``)."""
-    # Imported late, as hub.health.labels does: the gate module sits in the i18n folder, imported flat.
-    from hub.engines.gate import _target_paths  # noqa: PLC0415
+    # One rule for every caller: the write gate's own check (hub.write.approval), so the two never drift.
+    from .approval import is_read_only as _read_only  # noqa: PLC0415
 
-    return _target_paths().is_protected(Path(root))
+    return _read_only(root)
 
 
 def _judge(project, res, sid, entry, value, known_bad):

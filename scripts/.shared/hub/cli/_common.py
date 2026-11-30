@@ -95,6 +95,22 @@ def resolve_project(arg: str, root: Path) -> Target:
     raise LookupError(t("cli.error.no_project", project=arg))
 
 
+def write_refusal(target: Target, root: Path) -> str | None:
+    """The line saying why *target* may not be written, or None when it may (``hub.write.approval``).
+
+    Fix: ``set``, ``import``, ``variants``, ``run`` and the other value
+    writers refused only read-only projects, so a registered project whose
+    changes the owner had not approved was written anyway. Every command that
+    writes into a project's files now asks this one gate first.
+    """
+    # Imported on use: the read-only commands that import this module never need the write layer.
+    from hub.write import approval  # noqa: PLC0415
+
+    reason = approval.write_refusal(target, root)
+    # None: allowed. Otherwise the reason's plain line, naming the project.
+    return None if reason is None else approval.refusal_text(reason, target.name)
+
+
 def err(message: str) -> None:
     """Print one error line to stderr."""
     print(message, file=sys.stderr)

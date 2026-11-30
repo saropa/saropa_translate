@@ -199,7 +199,9 @@ class CreateTests(unittest.TestCase):
     def test_cli_creates_missing_file(self):
         """The command creates the file and fills it in one run; --dry-run creates nothing."""
         tmp = Path(self._tmp.name)
-        args = ["--settings-dir", str(tmp / "hub"), str(self.project.root), "--backup-root", str(tmp / "b")]
+        # A real run writes, so it names the registered, approved project (hub.write.approval).
+        name = wp.approve(tmp / "hub", self.project)
+        args = ["--settings-dir", str(tmp / "hub"), name, "--backup-root", str(tmp / "b")]
         code, out, _err = wp.run_cli(variants_cli, [*args, "--dry-run"])
         self.assertEqual(code, variants_cli.EXIT_OK, out)
         self.assertIn("Would create", out)
@@ -253,16 +255,34 @@ class CliTests(unittest.TestCase):
         self.project = wp.make_project(tmp, ENGLISH, {"en-GB": {}})
         self.backups = tmp / "backups"
         self.hub = tmp / "hub"
+        # Writes need a registered, approved project named by its name (hub.write.approval).
+        self.name = wp.approve(self.hub, self.project)
 
     def tearDown(self):
         """Remove the temp folder."""
         self._tmp.cleanup()
 
-    def run_cli(self, *args):
-        """Run ``variants`` on the project; returns (exit code, output)."""
-        code, out, err = wp.run_cli(variants_cli, ["--settings-dir", str(self.hub), str(self.project.root), *args,
+    def run_cli(self, *args, project: str | None = None):
+        """Run ``variants`` on the project (by name unless *project* says otherwise); returns (exit code, output)."""
+        code, out, err = wp.run_cli(variants_cli, ["--settings-dir", str(self.hub), project or self.name, *args,
                                                    "--backup-root", str(self.backups)])
         return code, out + err
+
+    def test_unapproved_or_folder_never_written(self):
+        """Fix: variants wrote into any registered project; unapproved or named by folder, nothing is written."""
+        from hub.settings import register  # noqa: PLC0415
+
+        before = (Path(self.project.root) / wp.ref("en-GB").path).read_bytes()
+        # The dry run only reads, so a folder still previews.
+        self.assertEqual(self.run_cli("--dry-run", project=str(self.project.root))[0], variants_cli.EXIT_OK)
+        code, out = self.run_cli(project=str(self.project.root))
+        self.assertEqual(code, variants_cli.EXIT_USAGE, out)
+        self.assertIn("named by its folder", out)
+        register.set_approval(self.hub, self.name, False)
+        code, out = self.run_cli()
+        self.assertEqual(code, variants_cli.EXIT_USAGE, out)
+        self.assertIn("not approved yet", out)
+        self.assertEqual((Path(self.project.root) / wp.ref("en-GB").path).read_bytes(), before)
 
     def test_dry_run_then_write(self):
         """--dry-run writes nothing; the real run writes and reports the count."""

@@ -60,6 +60,15 @@ class LabelDismissTests(unittest.TestCase):
         write_json(self.project / "lib/l10n/app_en.arb", ENGLISH)
         write_json(self.project / FILE, GERMAN)
         (self.project / "lib/main.dart").write_text(DART, encoding="utf-8")
+        # What the write commands are given: the folder until approve() swaps in the registered name.
+        self.arg = str(self.project)
+
+    def approve(self) -> None:
+        """Approve the project the check registered and name it from now on (hub.write.approval)."""
+        from hub.settings import register  # noqa: PLC0415
+
+        register.set_approval(self.hub, "my_app", True)
+        self.arg = "my_app"
 
     def tearDown(self):
         """Remove the temp folders."""
@@ -89,7 +98,7 @@ class LabelDismissTests(unittest.TestCase):
             which = ["--select", str(select)]
         else:
             which = ["--all"]
-        return self.run_cli("findings", action, str(self.project), *which, "--reason", "fine", "--format", "json")
+        return self.run_cli("findings", action, self.arg, *which, "--reason", "fine", "--format", "json")
 
     def counts(self, doc: dict) -> tuple[int, int, int]:
         """(totals.warnings, the German row's warnings, the short-label group count): they must agree."""
@@ -102,6 +111,8 @@ class LabelDismissTests(unittest.TestCase):
         self.assertEqual({r["key"] for r in self.labels(first)}, {"ok", "go"})
         self.assertEqual(self.labels(first)[0]["checks"], ["label.suspicious"])
         self.assertEqual(self.counts(first), (2, 2, 2))
+        # The records are the project's own file, so only an approved project named by name takes them.
+        self.approve()
         one = self.dismiss("accept", "ok")
         self.assertEqual((one["count"], one["stored"]), (1, "project"))
         self.assertTrue((self.project / ".saropa-translate/protected.jsonl").is_file())
@@ -120,10 +131,11 @@ class LabelDismissTests(unittest.TestCase):
     def test_known_problems_list_covers_them(self):
         """The first known list takes them, and a shrink keeps them."""
         self.check()
-        self.run_cli("catalog_check", str(self.project), "--init-baseline", "--format", "json")
+        self.approve()
+        self.run_cli("catalog_check", self.arg, "--init-baseline", "--format", "json")
         self.assertEqual([r["known"] for r in self.labels(self.check())], [True, True])
         # A shrink keeps entries still warned about and never fails the gate on them.
-        shrunk = self.run_cli("catalog_check", str(self.project), "--shrink-baseline", "--format", "json")
+        shrunk = self.run_cli("catalog_check", self.arg, "--shrink-baseline", "--format", "json")
         self.assertEqual((shrunk["action"]["count"], shrunk["ok"]), (0, True))
         self.assertEqual([r["known"] for r in self.labels(self.check())], [True, True])
 
@@ -136,6 +148,26 @@ class LabelDismissTests(unittest.TestCase):
             self.check()
             self.assertEqual(self.dismiss("accept")["stored"], "tool")
             self.assertEqual(self.counts(self.check()), (0, 0, 0))
+        after = sorted(p.relative_to(self.project).as_posix() for p in self.project.rglob("*"))
+        self.assertEqual(after, before)
+
+    def test_unapproved_or_path_named_project_is_never_written(self):
+        """Fix: the records went into any registered project; unapproved or named by folder, nothing is written."""
+        self.check()
+        before = sorted(p.relative_to(self.project).as_posix() for p in self.project.rglob("*"))
+        for project in ("my_app", str(self.project)):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "findings", "accept",
+                                 project, "--all", "--reason", "fine", "--format", "json"])
+            self.assertEqual(code, 2, out.getvalue() + err.getvalue())
+            self.assertIn("Nothing written", err.getvalue())
+        # Approved, but named by folder: still refused (a path carries no approval).
+        self.approve()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "findings", "accept",
+                             str(self.project), "--all", "--reason", "fine", "--format", "json"])
+        self.assertEqual(code, 2)
         after = sorted(p.relative_to(self.project).as_posix() for p in self.project.rglob("*"))
         self.assertEqual(after, before)
 

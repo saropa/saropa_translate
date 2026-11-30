@@ -280,17 +280,14 @@ def write_refusal(target, hub_root: Path) -> str | None:
     A folder given by path has no recorded approval, so it is never
     written; a protected folder (saropa_lints) is never written either.
     """
-    from hub.engines.gate import _target_paths  # noqa: PLC0415 - the repo's gate module, imported flat
-    from hub.settings import registry  # noqa: PLC0415
+    from hub.write import approval  # noqa: PLC0415 - loaded on use, like the rest of the write layer here
 
-    if _target_paths().is_protected(Path(target.root)):
-        return REFUSED_PROTECTED
-    if not target.registered:
-        return REFUSED_NOT_APPROVED
-    entry = registry.find(registry.load(hub_root), target.name)
-    if entry is None or not entry.migration_approved:
-        return REFUSED_NOT_APPROVED
-    return None
+    # The one write gate every command shares (hub.write.approval); repair keeps its own reason keys,
+    # and a folder named by path is reported as "not approved", as it always was here.
+    reason = approval.write_refusal(target, hub_root)
+    if reason is None:
+        return None
+    return REFUSED_PROTECTED if reason == approval.PROTECTED_FOLDER else REFUSED_NOT_APPROVED
 
 
 def provenance() -> Provenance:

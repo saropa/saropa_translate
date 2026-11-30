@@ -213,11 +213,13 @@ class CatalogCheckTests(_Temp):
     def test_init_then_shrink(self):
         """--init-baseline reports what is now on file; stdout is the document only."""
         project = self.project({"a": "Öffnen", "b": "Speichern"})
-        code, out, _ = self.check(project, "--init-baseline")
+        # Writing the known-problems list needs an approved project named by its name (hub.write.approval).
+        name = wp.approve(self.hub, project)
+        code, out, _ = self.cli(catalog_check, name, "--format", "json", "--init-baseline")
         doc = json.loads(out)
         self.assertEqual((code, doc["ok"], doc["action"]), (0, True, {"type": "init", "count": 1}))
         self.assertEqual(doc["baseline"], {"exists": True, "entries": 1})
-        doc = json.loads(self.check(project, "--shrink-baseline")[1])
+        doc = json.loads(self.cli(catalog_check, name, "--format", "json", "--shrink-baseline")[1])
         self.assertEqual(doc["action"], {"type": "shrink", "count": 0})
 
     def test_cannot_judge_prints_nothing(self):
@@ -250,7 +252,10 @@ class ManifestTests(_Temp):
         doc = json.loads(out)
         self.assertEqual(set(doc), set(fixture("manifest-check.stale.json")))
         self.assertEqual((code, doc["stale"], doc["differences"]), (1, True, ["manifest"]))
-        self.assertEqual(self.cli(manifest, str(self.project))[0], 0)
+        # The write needs an approved project named by its name; --check reads the folder as before.
+        register.add(self.hub, self.project, "app", hub_config=True)
+        register.set_approval(self.hub, "app", True)
+        self.assertEqual(self.cli(manifest, "app")[0], 0)
         code, out, _ = self.cli(manifest, str(self.project), "--check", "--json")
         self.assertEqual((code, json.loads(out)["differences"]), (0, []))
 
@@ -290,8 +295,10 @@ class VariantsTests(_Temp):
 
     def test_write_progress(self):
         """A real run reports plan, then done of total."""
+        # A real run writes, so it needs an approved project named by its name (hub.write.approval).
+        name = wp.approve(self.hub, self.project)
         with mock.patch.dict(os.environ, {_common.PROGRESS_ENV: _common.PROGRESS_MODE}):
-            code, _, err = self.cli(variants, str(self.project.root), "--backup-root", str(self.tmp / "bk"))
+            code, _, err = self.cli(variants, name, "--backup-root", str(self.tmp / "bk"))
         self.assertEqual(code, 0, err)
         records = progress_records(err)
         self.assertEqual([r["step"] for r in records], ["plan", "write", "write"])

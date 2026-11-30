@@ -48,6 +48,8 @@ class ImportTests(unittest.TestCase):
         english = {"a": "Open {0}", "b": "Save", "c": "Close", "d": "Delete {0}", "e": "Print"}
         german = {"a": "Offnen {0}", "b": "Speichern", "c": "Zu", "d": "Weg {0}"}
         self.project = wp.make_project(self.tmp, english, {"de": german})
+        # A real import needs a registered, approved project named by its name (hub.write.approval).
+        self.name = wp.approve(self.tmp / "hub", self.project)
         self.file = self.tmp / "overrides.json"
         self.write([
             entry("de", "a", "Offnen {0}", "{0} öffnen"),    # applied
@@ -66,11 +68,28 @@ class ImportTests(unittest.TestCase):
         """Write the override file."""
         self.file.write_text(json.dumps({"version": 1, "overrides": rows}), encoding="utf-8")
 
-    def cli(self, *args):
-        """Run ``import``; returns (exit code, stdout and stderr)."""
-        code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), str(self.project.root),
+    def cli(self, *args, project: str | None = None):
+        """Run ``import`` (on the project's name unless *project* says otherwise); returns (exit code, output)."""
+        code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), project or self.name,
                                           str(self.file), "--backup-root", str(self.tmp / "backups"), *args])
         return code, out + err
+
+    def test_unapproved_or_folder_never_written(self):
+        """Fix: an import wrote into any registered project; unapproved or named by folder, nothing is written."""
+        from hub.settings import register  # noqa: PLC0415
+
+        before = (self.project.root / wp.ref("de").path).read_bytes()
+        # The preview only reads, so the folder (what the screen sends for it) still works.
+        self.assertNotEqual(self.cli("--dry-run", project=str(self.project.root))[0], cli.EXIT_USAGE)
+        code, out = self.cli(project=str(self.project.root))
+        self.assertEqual(code, cli.EXIT_USAGE, out)
+        self.assertIn("named by its folder", out)
+        register.set_approval(self.tmp / "hub", self.name, False)
+        code, out = self.cli()
+        self.assertEqual(code, cli.EXIT_USAGE, out)
+        self.assertIn("not approved yet", out)
+        self.assertEqual((self.project.root / wp.ref("de").path).read_bytes(), before)
+        self.assertFalse((self.project.root / ".saropa-translate" / "protected.jsonl").exists())
 
     def sid(self, key):
         """The StringId of a de string."""
@@ -168,7 +187,7 @@ class ImportTests(unittest.TestCase):
             return commit.RunReport(run_id, report.verified, ("restored de a",))
 
         with mock.patch.object(commit, "commit_value", failing), mock.patch.object(commit, "end_run", restoring):
-            code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), str(self.project.root),
+            code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), self.name,
                                               str(self.file), "--backup-root", str(self.tmp / "backups"),
                                               "--json"])
         data = json.loads(out)

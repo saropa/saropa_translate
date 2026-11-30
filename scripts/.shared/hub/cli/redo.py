@@ -61,7 +61,7 @@ from hub.audit import levels as audit_levels
 from hub.audit.run import AuditError
 from hub.engines import EngineNotAllowed, require_allowed
 from hub.engines import settings as engine_settings
-from hub.engines.gate import GoAhead, NoGoAhead, _target_paths
+from hub.engines.gate import GoAhead, NoGoAhead
 from hub.l10n import t
 from hub.memory._common import value_hash
 from hub.memory.provenance import Provenance
@@ -224,15 +224,14 @@ def _selection(path: str | None) -> frozenset[tuple[str, str, str]] | None:
 
 def _write_refusal(target: _common.Target, root: Path) -> str | None:
     """Why this command may not write into the project, or None (D30, protected folders)."""
-    # A folder given by path has no recorded approval, so it is never written.
-    if not target.registered:
-        return t("redo.error.not_registered", project=target.name)
-    if _target_paths().is_protected(target.root):
-        return t("redo.error.protected", project=target.name)
-    entry = registry.find(registry.load(root), target.name)
-    if entry is None or not entry.migration_approved:
-        return t("redo.error.not_approved", project=target.name)
-    return None
+    from hub.write import approval  # noqa: PLC0415 - the shared write gate, loaded on use
+
+    # The one gate every writing command shares (hub.write.approval); redo keeps its own wording,
+    # which names the command that approves or registers the project.
+    reason = approval.write_refusal(target, root)
+    keys = {approval.NOT_REGISTERED: "redo.error.not_registered", approval.PROTECTED_FOLDER: "redo.error.protected",
+            approval.NOT_APPROVED: "redo.error.not_approved"}
+    return None if reason is None else t(keys[reason], project=target.name)
 
 
 # ---- find and check --------------------------------------------------------------------

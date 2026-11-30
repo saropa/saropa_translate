@@ -15,7 +15,10 @@ Commands (``scripts/translate.py catalog_check ...``; the hub plan calls it ``ch
 
 No model, no daemon, no Ollama, no catalog write (plan 11: audit and check
 work without them). There is no option that turns a failure into a pass, so
-the pre-commit line has no bypass (D18).
+the pre-commit line has no bypass (D18). ``--init-baseline`` and
+``--shrink-baseline`` write the project's ``baseline.json``, so they need a
+project named by its registered name whose changes the owner approved
+(``hub.write.approval``).
 
 ``--staged`` reads every configured file from the git index (the bytes the
 commit will hold), not from the working tree, and checks the locale files
@@ -161,6 +164,14 @@ def run(args) -> int:
     if (args.init or args.shrink) and is_read_only(project.root):
         _common.err(t("write.check.read_only", project=project.name))
         return EXIT_ERROR
+    # Fix: the known-problems list was written into any registered project, approved or not. Writing
+    # it now needs the owner's approval (hub.write.approval); the gate itself (--staged, the commit
+    # hook's call by folder) only reads and is not affected.
+    if args.init or args.shrink:
+        refusal = _common.write_refusal(target, _common.hub_root(args))
+        if refusal:
+            _common.err(refusal)
+            return EXIT_ERROR
     path = bl.baseline_path(project.root)
     # None means "do not look": the default gate says nothing about absent keys.
     missing = [] if args.fail_on_missing else None

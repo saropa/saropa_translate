@@ -15,9 +15,11 @@ never written.
 
 A configured variant file that does not exist yet is created as an empty
 catalog first (``hub.write.create``); ``--dry-run`` only says it would be.
+A real run writes only into a project named by its registered name whose
+changes the owner approved (``hub.write.approval``).
 
 Exit codes: 0 done (or nothing to do), 1 some value or file was refused,
-2 usage or config error.
+2 usage or config error, or a project that may not be written.
 """
 from __future__ import annotations
 
@@ -122,6 +124,13 @@ def run(args) -> int:
     if not plan.locales:
         _say(t("variants.none_configured"))
         return EXIT_OK
+    # Fix: variants created files and wrote values in any registered project, approved or not. A real
+    # run now needs the owner's approval of the project (hub.write.approval); a dry run only reads.
+    if not args.dry_run:
+        refusal = _common.write_refusal(target, _common.hub_root(args))
+        if refusal:
+            _common.err(refusal)
+            return EXIT_USAGE
     if args.dry_run:
         _rows([{"path": p, "locale": loc} for p, loc in plan.missing_files], "variants.would_create")
     elif plan.missing_files:

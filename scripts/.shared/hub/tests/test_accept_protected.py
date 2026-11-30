@@ -91,9 +91,20 @@ class AcceptAndProtectedTests(unittest.TestCase):
         groups = sum(g["count"] for g in doc["groups"] if g["severity"] == "broken")
         return doc["totals"]["broken"], doc["languages"][0]["broken"], groups
 
-    def set_fine(self, check: str, *extra: str) -> tuple[int, str]:
-        """"It's Fine" on the current German value of "hi", as the Problems screen sends it."""
-        return self.cli("set", "--resource", FILE, *extra, "--", str(self.project), "hi", "de", GERMAN["hi"])
+    def set_fine(self, check: str, *extra: str, project: str | None = None) -> tuple[int, str]:
+        """"It's Fine" on the current German value of "hi", as the Problems screen sends it.
+
+        *project* is the registered name the screen sends for an approved project; by default the
+        folder, which only a read-only project accepts (its record goes to the tool's data folder).
+        """
+        return self.cli("set", "--resource", FILE, *extra, "--", project or str(self.project), "hi", "de", GERMAN["hi"])
+
+    def approve(self) -> str:
+        """Record the owner's approval of the registered project (the check registered it); returns its name."""
+        from hub.settings import register  # noqa: PLC0415
+
+        register.set_approval(self.hub, "my_app", True)
+        return "my_app"
 
     def snapshot(self) -> dict[str, bytes]:
         """Every file of the project with its bytes, to prove nothing was written."""
@@ -113,17 +124,21 @@ class AcceptAndProtectedTests(unittest.TestCase):
         self.assertIsNotNone(row)
         self.assertEqual(self.broken(first), (1, 1, 1))
         check = row["checks"][0]
+        # The "It's Fine" record is the project's own file: only an approved project, by name, takes it.
         code, out = self.set_fine(check, "--accept-finding", check, "--reason", "fine")
+        self.assertEqual(code, 1, out)
+        name = self.approve()
+        code, out = self.set_fine(check, "--accept-finding", check, "--reason", "fine", project=name)
         self.assertEqual(code, 0, out)
         after = self.check()
         self.assertIsNone(self.hi_row(after))
         self.assertEqual(self.broken(after), (0, 0, 0))
-        code, out = self.cli("set", "--resource", FILE, "--unaccept-finding", check, "--", str(self.project), "hi", "de")
+        code, out = self.cli("set", "--resource", FILE, "--unaccept-finding", check, "--", name, "hi", "de")
         self.assertEqual(code, 0, out)
         self.assertIsNotNone(self.hi_row(self.check()))
         # A changed text is judged again: the acceptance held for the old text only.
         self.cli("set", "--resource", FILE, "--accept-finding", check, "--reason", "fine", "--",
-                 str(self.project), "hi", "de", GERMAN["hi"])
+                 name, "hi", "de", GERMAN["hi"])
         write_json(self.project / FILE, dict(GERMAN, hi="Hallo!"))
         self.assertIsNotNone(self.hi_row(self.check()))
 

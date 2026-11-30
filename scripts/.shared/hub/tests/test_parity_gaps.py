@@ -32,6 +32,24 @@ from hub.write import baseline as bl  # noqa: E402
 ENGLISH = {"a": "Open", "b": "Save", "demo.exit": "Exit demo"}
 
 
+def project_arg(hub: Path, root: Path, args) -> str:
+    """What the gate is given: the folder, or the registered, approved name when it writes the baseline.
+
+    ``--init-baseline`` and ``--shrink-baseline`` write the project's known-problems list, so they need
+    a project named by its registered name whose changes are approved (``hub.write.approval``); the gate
+    itself keeps reading the folder, as the commit hook calls it.
+    """
+    from hub.settings import register  # noqa: PLC0415 - test helper only
+
+    # Only a baseline write needs the approval; a staged run refuses baseline flags on its own.
+    if ("--init-baseline" in args or "--shrink-baseline" in args) and "--staged" not in args:
+        Path(hub).mkdir(parents=True, exist_ok=True)
+        name = register.add(Path(hub), Path(root), Path(root).name, hub_config=True).name
+        register.set_approval(Path(hub), name, True)
+        return name
+    return str(root)
+
+
 def put(root: Path, rel: str, content: object) -> None:
     """Write one project file; text as it is, anything else as JSON."""
     path = root / rel
@@ -76,7 +94,7 @@ class FailOnMissingTests(_Temp):
 
     def run_check(self, *args) -> tuple[int, str]:
         """Run the check CLI; returns (exit code, all output)."""
-        code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), str(self.root), *args])
+        code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), project_arg(self.tmp / "hub", self.root, args), *args])
         return code, out + err
 
     def allow(self, entries: list) -> None:
@@ -254,7 +272,7 @@ class OrphanGateTests(_Temp):
                 return (root / rel).read_bytes()
 
         with mock.patch.object(check_cli, "GIT_FACTORY", lambda _root: Index()):
-            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), str(root), *args])
+            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), project_arg(self.tmp / "hub", root, args), *args])
         return code, out + err
 
     def test_off_by_default(self):
@@ -310,7 +328,7 @@ class DuplicateGateTests(_Temp):
                 return staged[rel] if rel in staged else (root / rel).read_bytes()
 
         with mock.patch.object(check_cli, "GIT_FACTORY", lambda _root: Index()):
-            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), str(root), *args])
+            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), project_arg(self.tmp / "hub", root, args), *args])
         return code, out + err
 
     def test_same_and_different_texts_both_fail(self):

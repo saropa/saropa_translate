@@ -46,6 +46,14 @@ class ManifestTests(unittest.TestCase):
         self.out.write_bytes(b'{"schemaVersion": 1, "generatedAt": "old", "templateKeys": 1, "locales": []}\n')
         # The real date lookup runs git, which hub tests forbid.
         self._real, am.updated_date = am.updated_date, dates
+        # A write needs a registered, approved project named by its name (hub.write.approval).
+        from hub.settings import register  # noqa: PLC0415
+
+        self.hub = self.root.parent / "hub"
+        self.hub.mkdir()
+        register.add(self.hub, self.root, "app", hub_config=True)
+        register.set_approval(self.hub, "app", True)
+        self.arg = "app"
 
     def tearDown(self):
         """Restore the date lookup and remove the temp folder."""
@@ -58,7 +66,7 @@ class ManifestTests(unittest.TestCase):
 
     def cli(self, *args):
         """Run ``manifest``; returns (exit code, stdout and stderr)."""
-        code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.root.parent / "hub"), str(self.root), *args])
+        code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.hub), self.arg, *args])
         return code, out + err
 
     def test_schema_matches_the_consumer_generator(self):
@@ -92,6 +100,25 @@ class ManifestTests(unittest.TestCase):
         self.out.write_text(json.dumps(data), encoding="utf-8")
         before = self.out.read_bytes()
         self.assertEqual(self.cli()[0], cli.EXIT_OK)
+        self.assertEqual(self.out.read_bytes(), before)
+
+    def test_unapproved_or_folder_never_written(self):
+        """Fix: the manifest was written into any folder; unapproved or named by folder, only --check runs."""
+        from hub.settings import register  # noqa: PLC0415
+
+        before = self.out.read_bytes()
+        # By folder: checked as before, never written (a path carries no approval).
+        self.arg = str(self.root)
+        self.assertEqual(self.cli("--check")[0], cli.EXIT_STALE)
+        code, out = self.cli()
+        self.assertEqual(code, cli.EXIT_USAGE)
+        self.assertIn("named by its folder", out)
+        # By name, but not approved.
+        self.arg = "app"
+        register.set_approval(self.hub, "app", False)
+        code, out = self.cli()
+        self.assertEqual(code, cli.EXIT_USAGE)
+        self.assertIn("not approved yet", out)
         self.assertEqual(self.out.read_bytes(), before)
 
     def test_unreadable_arb_stops(self):

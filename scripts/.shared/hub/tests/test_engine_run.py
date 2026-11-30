@@ -69,9 +69,9 @@ class _ProjectCase(unittest.TestCase):
         kw.setdefault("locales", ["de"])
         return runner.plan_run(self.project, settings=es.resolve({}), model_for=lambda _l: "fake-model:9b", **kw)
 
-    def cli(self, *args):
-        """Run ``run`` on the project; returns (exit code, stdout, stderr)."""
-        return wp.run_cli(run_cli, ["--settings-dir", str(self.hub), str(self.project.root),
+    def cli(self, *args, project: str | None = None):
+        """Run ``run`` on the project (its folder unless *project* names it); returns (exit code, stdout, stderr)."""
+        return wp.run_cli(run_cli, ["--settings-dir", str(self.hub), project or str(self.project.root),
                                     "--backup-root", str(self.backups), *args])
 
 
@@ -160,11 +160,25 @@ class DryRunTests(_ProjectCase):
 
     def test_real_run_refused_without_go_ahead(self):
         """Without the owner's go-ahead the run stops before any client exists; nothing is written."""
+        # Approved and named by its name, so the go-ahead is the only thing missing.
+        name = wp.approve(self.hub, self.project)
         before = tree(self.tmp)
-        code, out, err = self.cli("--locale", "de", "--model", "m:1")
+        code, out, err = self.cli("--locale", "de", "--model", "m:1", project=name)
         self.assertEqual(code, run_cli.EXIT_USAGE)
         self.assertIn("Run estimate", out)
         self.assertIn("Run refused", err)
+        self.assertEqual(tree(self.tmp), before)
+
+    def test_real_run_refused_without_approval(self):
+        """Fix: a real run wrote into any registered project; unapproved or named by folder, it stops first."""
+        name = wp.approve(self.hub, self.project, approved=False)
+        before = tree(self.tmp)
+        for project, words in ((name, "not approved yet"), (str(self.project.root), "named by its folder")):
+            code, _out, err = self.cli("--locale", "de", "--model", "m:1", project=project)
+            self.assertEqual(code, run_cli.EXIT_USAGE)
+            self.assertIn(words, err)
+            # Refused before the go-ahead: no model client is ever asked for.
+            self.assertNotIn("Run refused", err)
         self.assertEqual(tree(self.tmp), before)
 
 

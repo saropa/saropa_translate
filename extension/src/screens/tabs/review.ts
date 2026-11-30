@@ -371,6 +371,28 @@ function writeNameOf(ctx: TabContext): string | null {
 }
 
 /**
+ * The registered name for a write into the project's files, or null with a notice when the tool would
+ * refuse it. Fix: Edit and Import Corrections sent the folder path, and the tool now writes only a
+ * project named by its registered name whose changes the owner allowed (hub.write.approval), so they
+ * name the project and, when changes are not allowed yet, say so here instead of running into a
+ * refusal: the approval line's Allow Changes button is the one way forward. An unknown approval (the
+ * list could not be read) still runs, and the tool's answer is shown.
+ */
+function approvedNameOf(ctx: TabContext): string | null {
+  const name = writeNameOf(ctx);
+  // No folder or not registered: writeNameOf already said what to do.
+  if (!name) {
+    return null;
+  }
+  // Changes not allowed yet: the same line Redo shows, next to the Allow Changes control.
+  if (rowsNow(ctx).data?.approval.approved === false) {
+    notify(ctx, { tone: "attention", text: ctx.t("Changes to this project are not approved yet. Use Allow Changes first.") });
+    return null;
+  }
+  return name;
+}
+
+/**
  * One run for a set of rows: they show busy until it ends; a failed run marks them with its line; the
  * list is read again after any write. The selection file (when the args need one) is removed after.
  */
@@ -440,11 +462,18 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
   if (!folder) {
     return;
   }
-  // The level and redo commands write only to a project named by its registered name (D30); without
-  // one these ops stop here with the notice, the others (edit, import) still take the folder.
-  const byName = a.op === "level" || a.op === "detect" || a.op === "restore" || a.op === "redo" || a.op === "queue";
-  const name = byName ? writeNameOf(ctx) : null;
+  // Every op that writes into the project's files names it by its registered name (D30); without one
+  // these ops stop here with the notice. Edit and import also stop when changes are not allowed yet
+  // (fix: they sent the folder, which the tool refuses for a write). The level and redo ops keep their
+  // answers as before: redo checks the approval in its preview, the level commands report per project.
+  const byName = a.op === "level" || a.op === "detect" || a.op === "restore" || a.op === "redo" || a.op === "queue"
+    || a.op === "edit" || a.op === "import";
+  const name = a.op === "edit" || a.op === "import" ? approvedNameOf(ctx) : byName ? writeNameOf(ctx) : null;
   if (byName && !name) {
+    // A corrections file waiting for this click is not needed any more.
+    if (a.op === "import") {
+      reviewHooks.removeTemp(a.file);
+    }
     return;
   }
   const { rows } = rowsNow(ctx);
@@ -467,7 +496,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         notify(ctx, { tone: "attention", text: t("That text is no longer in the list. Nothing was saved.") });
         return;
       }
-      await runFor(ctx, [row], t("Saving the new text"), editArgs(folder, row, a.value), { writesProject: true });
+      await runFor(ctx, [row], t("Saving the new text"), editArgs(name!, row, a.value), { writesProject: true });
       return;
     }
     case "detect":
@@ -499,7 +528,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
     }
     case "import":
       await runFor(ctx, [], pl(a.count, t("Importing 1 correction"), t("Importing {count} corrections", { count: a.count })),
-        importArgs(folder, a.file, false),
+        importArgs(name!, a.file, false),
         { writesProject: true, temp: a.file });
       return;
     case "approveProject":
@@ -743,8 +772,10 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
 /** Import Corrections: pick the file, turn it into corrections, preview, then ask. */
 async function importCorrections(ctx: TabContext): Promise<void> {
   const t = ctx.t;
-  const folder = folderOf(ctx);
-  if (!folder) {
+  // Asked before the picker: an import the tool would refuse (no name, or changes not allowed yet) is not
+  // offered at all, and the notice says what to do instead of a picker leading to a dead button.
+  const project = approvedNameOf(ctx);
+  if (!project) {
     return;
   }
   const file = await reviewHooks.pickFile(t("Corrected translations"), t("Import Corrections"));
@@ -774,7 +805,7 @@ async function importCorrections(ctx: TabContext): Promise<void> {
   notify(ctx, null);
   const outcome = await ctx.run({ label: pl(overrides.length, t("Checking 1 correction"),
     t("Checking {count} corrections", { count: overrides.length })), script: "translate",
-    args: importArgs(folder, temp, true), log: "onFailure" });
+    args: importArgs(project, temp, true), log: "onFailure" });
   const facts = importFacts(outcome.json);
   // Exit 1 is "some rows need a person": the document is still there and still a preview.
   if (!facts) {
@@ -867,7 +898,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "redo":
       return redo(ctx, args);
     case "keep": {
-      // Keep: redone rows keep their new text; the others stay as they are and leave the list. Journal only.
+      // Keep: redone rows keep their new text; the others stay as they are and leave the list. Journal only:
+      // the redo journal lives in the tool's data folder, not in the project, so the folder path is fine
+      // here and no approval is needed (the tool resolves the folder to its registered name for the journal).
       if (!folderOf(ctx)) {
         return;
       }
@@ -928,6 +961,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     }
     case "keepNew": {
+      // Journal only (the tool's data folder), like Keep: the folder path needs no approval.
       if (!folderOf(ctx)) {
         return;
       }
@@ -959,6 +993,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const value = typeof a.value === "string" ? a.value : null;
       if (!id || value === null) {
         ctx.refresh();
+        return;
+      }
+      // A save the tool would refuse never gets a confirmation bar: the notice says why first.
+      if (!approvedNameOf(ctx)) {
         return;
       }
       await maybeAsk(ctx, t("Save the new text? A backup is kept."), t("Save Text"), { op: "edit", id, value });

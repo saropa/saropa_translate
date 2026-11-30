@@ -82,7 +82,7 @@
   "cli.findings.qa_close.help": "Close QA reports whose linked checks all ran and passed; reopen closed ones whose check fires again.",
   "cli.findings.accept.help": "Dismiss the project check's suspicious short label warnings; a changed text warns again.",
   "cli.findings.unaccept.help": "Undo dismissed short label warnings.",
-  "cli.findings.accept.opt.folder": "project folder",
+  "cli.findings.accept.opt.folder": "registered project name (a read-only project may be given by folder)",
   "cli.findings.accept.opt.all": "every warning of the project",
   "cli.findings.accept.opt.select": "JSON file: a list of {resource, key, locale}",
   "cli.findings.accept.opt.check": "the warning to dismiss",

@@ -327,11 +327,41 @@ describe("review tab: other actions", () => {
     assert.deepEqual(r.runs[0].args.slice(0, 5), ["redo", "restore", "my_app", "--number", "4"]);
   });
 
-  it("Edit saves through the one write path", async () => {
+  it("Edit saves through the one write path, naming the registered project", async () => {
     const r = rig();
     await controller.handle("edit", { id: idOf("greetingName", "fr"), value: "Bon retour, {name}" }, r.ctx);
-    assert.deepEqual(r.runs[0].args.slice(-5), ["--", FOLDER, "greetingName", "fr", "Bon retour, {name}"]);
+    assert.deepEqual(r.runs[0].args.slice(-5), ["--", "my_app", "greetingName", "fr", "Bon retour, {name}"]);
     assert.equal(r.runs[0].writesProject, true);
+  });
+
+  // Fix: Edit and Import Corrections sent the folder path, which the tool now refuses for any write, and
+  // a project whose changes are not allowed yet was written anyway. Neither runs then; the tab says why.
+  it("Edit and Import Corrections stop with the approval notice when changes are not allowed", async () => {
+    const r = rig({ checks: { review: ok("review", reviewData(false)) }, options: { "run.confirmWrites": true } });
+    files.pick = "C:\\Users\\me\\back.csv";
+    await controller.handle("edit", { id: idOf("greetingName", "fr"), value: "Bon retour, {name}" }, r.ctx);
+    assert.equal(r.confirms.length, 0);
+    assert.match(r.view().notice!.text, /not approved yet\. Use Allow Changes first/);
+    await controller.handle("import", null, r.ctx);
+    assert.equal(r.runs.length, 0);
+    assert.match(r.view().notice!.text, /not approved yet/);
+    // The approval line's control is what is offered instead.
+    await controller.handle("approveProject", null, r.ctx);
+    assert.equal(r.confirms[0].action, "Allow Changes");
+    // A folder the tool does not know has no name: the same "open Overview" notice as the other writes.
+    const unknown = rig({ checks: { review: ok("review", { ...reviewData(null), approval: { approved: null, name: null } }) } });
+    await controller.handle("edit", { id: idOf("greetingName", "fr"), value: "x" }, unknown.ctx);
+    assert.equal(unknown.runs.length, 0);
+    assert.match(unknown.view().notice!.text, /not known to the tool yet/);
+  });
+
+  it("Keep and Keep New write only the tool's journal, so they still send the folder", async () => {
+    const r = rig({ checks: { review: ok("review", reviewData(false)) } });
+    await controller.handle("keepNew", { chip: "redone", ids: [] }, r.ctx);
+    await controller.handle("keep", { chip: "old_engine", ids: [] }, r.ctx);
+    assert.ok(r.runs.length >= 2);
+    assert.ok(r.runs.every((x) => x.args[0] === "redo" && x.args[2] === FOLDER));
+    assert.deepEqual([...new Set(r.runs.map((x) => x.args[1]))].sort(), ["dismiss", "keep"]);
   });
 
   it("Import Corrections: picker, preview, question, then the import", async () => {
@@ -341,13 +371,14 @@ describe("review tab: other actions", () => {
     files.pick = "C:\\Users\\me\\back.csv";
     files.texts.set(files.pick, "a,b,c,d,e,f,g\nde,German,buttonSave,Save,Speichern,Sichern,x\nfr,French,labelNew,New,,Nouveau,y\n");
     await controller.handle("import", null, r.ctx);
-    assert.deepEqual(r.runs[0].args.slice(0, 1), ["import_overrides"]);
+    assert.deepEqual(r.runs[0].args.slice(0, 2), ["import_overrides", "my_app"]);
     assert.ok(r.runs[0].args.includes("--dry-run"));
     const sent = JSON.parse([...files.temp.values()][0]);
     assert.equal(sent.overrides.length, 2);
     assert.match(r.confirms[0].text, /Write 2 corrected texts from back\.csv\? A backup is kept\. 1 row is left out/);
     await r.click();
     assert.ok(!r.runs[1].args.includes("--dry-run"));
+    assert.deepEqual(r.runs[1].args.slice(0, 2), ["import_overrides", "my_app"]);
     assert.equal(r.runs[1].writesProject, true);
   });
 

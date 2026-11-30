@@ -18,6 +18,11 @@
  *   Remove Bad ...         bad_translations --purge                 (inline confirm)
  *   Check Meaning          semantic_check                           (developer only; model run, inline confirm)
  *   Close Fixed Reports    findings qa-close --dry-run, then for real (Reported Bugs chip; inline confirm)
+ *   Allow Changes          projects approve --yes                   (the notice's button when changes to the
+ *                                                                    project are not allowed yet; inline confirm)
+ *
+ * Every write into the project's files names it by its registered name and needs changes allowed
+ * (hub.write.approval); the tab checks that first so a refused write never looks like a broken row.
  *
  * Rules kept: nothing is written before an inline confirm except the two undoable choices (It's
  * Fine and Keep in English, which change no translation); a model run gets the owner go-ahead only
@@ -33,6 +38,7 @@ import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
+import { ReviewCheck, approveProjectArgs } from "./reviewModel";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, dismissLabelArgs, dismissedItems, restoreLabelArgs, buildBad, buildGroups, buildQa, buildRows, forgetBadArgs, hideKnownArgs,
   meaningArgs, parseFocus, projconfArgs, qaCloseArgs, qaCloseChanges, removeArgs, removeUnusedArgs, repairApplyArgs,
@@ -55,6 +61,8 @@ const CONTROLS: ControlSpec[] = [
   { fn: "semantic_check", label: "Check Meaning", gate: "model" },
   { fn: "findings.qa", label: "Reported Bugs", gate: "dev" },
   { fn: "findings.qa_close", label: "Close Fixed Reports", gate: "dev" },
+  // The notice's button when changes are not allowed yet: the same control and wording as Review's.
+  { fn: "projects.approve", label: "Allow Changes", gate: "write" },
 ];
 
 /** The reason recorded with a removal the user made here (stored in the tool's history, not shown). */
@@ -118,7 +126,8 @@ type Pending =
   | { kind: "forgetBad"; count: number }
   | { kind: "meaning"; locales: string[] }
   | { kind: "qaClose"; count: number }
-  | { kind: "dismissLabels" };
+  | { kind: "dismissLabels" }
+  | { kind: "approveProject"; name: string };
 
 /** The tab's memory, made on first use. */
 function memoryOf(ctx: TabContext): Memory {
@@ -358,11 +367,58 @@ function askFix(ctx: TabContext, rows: RowView[]): void {
 }
 
 /** Set the notice line and redraw (the visible outcome of an op that ran nothing). */
-function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad", text: string, undo: Undo | null = null): void {
+function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad", text: string, undo: Undo | null = null,
+  approve = false): void {
   const mem = memoryOf(ctx);
-  mem.notice = { tone, text, undo: !!undo };
+  mem.notice = { tone, text, undo: !!undo, approve };
   mem.undo = undo;
   ctx.refresh();
+}
+
+/**
+ * True (with the notice and its Allow Changes button) when the tool would refuse a write into this
+ * project because the owner has not allowed changes to it yet. Fix: Edit, It's Fine, Remove and Hide
+ * Known Problems wrote into any registered project; the tool now refuses an unapproved one
+ * (hub.write.approval), so the tab says so before a confirmation instead of every row turning red with
+ * the tool's command-line wording. The approval comes from the Review check, which runs after every
+ * project check; when it is unknown the write runs and the tool's answer is shown.
+ */
+function writeBlocked(ctx: TabContext): boolean {
+  const review = ctx.check<ReviewCheck>("review");
+  const data = review ? (review.ok ? review.data : review.lastGood?.data || null) : null;
+  // Only a known "not allowed" stops here; allowed or unknown goes on to the tool, the last judge.
+  if (data?.approval.approved !== false) {
+    return false;
+  }
+  // A read-only project (saropa_lints) can never be allowed, so Allow Changes would be a dead end; there the
+  // tool answers each write itself (It's Fine still works: its record goes to the tool's data folder). The
+  // Review check sends a read-only project's exports to the tool's folder, outside the project: that is the sign.
+  const folder = ctx.project?.folder;
+  if (folder && data.exportFolder && !isInside(data.exportFolder, folder)) {
+    return false;
+  }
+  setNotice(ctx, "warn", ctx.t("Changes to this project are not approved yet. Use Allow Changes first."), null, true);
+  return true;
+}
+
+/** True when *file* is *folder* or inside it (case-insensitive, as Windows paths are). */
+function isInside(file: string, folder: string): boolean {
+  const rel = path.relative(path.resolve(folder).toLowerCase(), path.resolve(file).toLowerCase());
+  // An empty relative path is the folder itself; one starting with ".." or on another drive is outside.
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+/** Allow Changes from the notice: the same question and command as Review's approval line. */
+function askApprove(ctx: TabContext): void {
+  const data = projectData(ctx.check<ProjectCheck>("project"));
+  const name = data?.project?.registered ? data.project.name : "";
+  // Only a registered project has an approval to record; the project check registers the open folder.
+  if (!name) {
+    setNotice(ctx, "warn", ctx.t("This folder is not known to the tool yet. Open Overview once, then try again."));
+    return;
+  }
+  ask(ctx, ctx.t("Allow Saropa Translate to change the translation files of {name}? Every change keeps a backup.", { name }),
+    ctx.t("Allow Changes"), { kind: "approveProject", name });
 }
 
 /** Write the selected fixes through repair --apply, then show what was written and what was refused. */
@@ -484,7 +540,7 @@ async function dismissLabels(ctx: TabContext, rows: RowView[] | null, reason: st
   let outcome: RunOutcome;
   try {
     outcome = await ctx.run({ label: ctx.t("Dismissing short label warnings"), script: "translate",
-      args: dismissLabelArgs(ctx.project?.folder || "", file, reason), writesProject: true, log: "onFailure" });
+      args: dismissLabelArgs(projectArg(ctx), file, reason), writesProject: true, log: "onFailure" });
   } finally {
     if (file) {
       problemsFiles.removeTemp(file);
@@ -560,7 +616,7 @@ async function doUndo(ctx: TabContext): Promise<void> {
     const file = problemsFiles.writeTemp(JSON.stringify(undo.labels));
     try {
       const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
-        args: restoreLabelArgs(ctx.project?.folder || "", file), writesProject: true, log: "onFailure" });
+        args: restoreLabelArgs(projectArg(ctx), file), writesProject: true, log: "onFailure" });
       failed += outcome.ok ? 0 : undo.labels.length;
     } finally {
       problemsFiles.removeTemp(file);
@@ -669,6 +725,20 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.summary);
       return;
     }
+    case "approveProject": {
+      // The confirm click is the owner's yes (O1); the Review check reads the new approval again.
+      const outcome = await ctx.run({ label: ctx.t("Approving changes to {name}", { name: data.name }), script: "translate",
+        args: approveProjectArgs(data.name), log: "onFailure" });
+      ctx.requestCheck("review", "changes allowed");
+      // Allowed: the notice has done its job. Refused: the tool's line says why.
+      if (outcome.ok) {
+        mem.notice = null;
+        ctx.refresh();
+      } else {
+        setNotice(ctx, "bad", outcome.summary);
+      }
+      return;
+    }
     case "qaClose": {
       const repairs = ctx.check<RepairsData>("repairs");
       const qa = repairs?.ok ? repairs.data?.qa : null;
@@ -689,9 +759,16 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   const mem = memoryOf(ctx);
   switch (op) {
     case "fix":
+      // Each write below into the project's own files first asks whether changes are allowed (writeBlocked).
+      if (writeBlocked(ctx)) {
+        return;
+      }
       askFix(ctx, rowsOf(ctx, args));
       return;
     case "edit": {
+      if (writeBlocked(ctx)) {
+        return;
+      }
       const row = rowOf(ctx, args);
       const value = record(args).value;
       if (!row || typeof value !== "string") {
@@ -708,6 +785,11 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     }
     case "fine": {
+      // "It's Fine" records go into the project's own file, so they need changes allowed; a read-only
+      // project keeps them in the tool's data folder and writeBlocked lets those through.
+      if (writeBlocked(ctx)) {
+        return;
+      }
       const reason = record(args).reason;
       await doFine(ctx, rowsOf(ctx, args), typeof reason === "string" ? reason : "correct");
       return;
@@ -724,6 +806,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     }
     case "remove": {
+      if (writeBlocked(ctx)) {
+        return;
+      }
       const rows = rowsOf(ctx, args).filter((r) => r.actions.includes("remove"));
       if (!rows.length) {
         setNotice(ctx, "warn", t("None of these has a translation to remove."));
@@ -736,6 +821,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     }
     case "removeUnused": {
+      if (writeBlocked(ctx)) {
+        return;
+      }
       const rows = rowsOf(ctx, args).filter((r) => r.actions.includes("removeUnused"));
       if (!rows.length) {
         setNotice(ctx, "warn", t("None of these can be removed: the app may still build their names."));
@@ -749,6 +837,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     }
     case "dismissLabels": {
+      if (writeBlocked(ctx)) {
+        return;
+      }
       // The group's exact count, which can exceed the listed rows.
       const count = problemsState(ctx).groups.find((g) => g.kind === LABEL_KIND)?.count || 0;
       if (!count) {
@@ -760,6 +851,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     }
     case "hideKnown": {
+      if (writeBlocked(ctx)) {
+        return;
+      }
       const state = problemsState(ctx);
       const count = state.rows.filter((r) => r.severity === "broken" || r.kind === LABEL_KIND).length;
       ask(ctx, t("Remember today's broken texts and short label warnings as known ({count})? Only new problems will show here and before each commit.", { count }),
@@ -795,6 +889,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     }
     case "qaClose":
       await previewQaClose(ctx);
+      return;
+    case "approveProject":
+      askApprove(ctx);
       return;
     case "undo":
       await doUndo(ctx);
