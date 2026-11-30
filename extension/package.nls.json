@@ -54,7 +54,6 @@
   "command.openDataFolder": "Open the tool's data folder",
   "command.openReport": "Open report in browser",
   "command.openLastLog": "Open last log",
-  "config.setup.onlineModelCheck": "Look online for newer versions of the engine and models, at most once a day. Version information only; nothing is downloaded without a click.",
   "config.setup.onlyAttention": "The Setup screen shows only what needs attention.",
   "config.audit.warningsAsProblems": "Count warnings as problems in the sidebar and status bar.",
   "config.run.notifyOnEnd": "Show a notification when a run ends while its screen is hidden.",
