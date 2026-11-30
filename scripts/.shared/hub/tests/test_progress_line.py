@@ -87,7 +87,7 @@ class ProgressLineTests(unittest.TestCase):
 
 
 class StubCommandTests(unittest.TestCase):
-    """The six new commands parse the contract's command lines and say they are not built."""
+    """The new commands that are still stubs parse the contract's command lines and say they are not built."""
 
     # One accepted command line per form in docs/contracts/.
     LINES = (
@@ -96,7 +96,6 @@ class StubCommandTests(unittest.TestCase):
         ("repair", "P", "--apply", "--select", "F", "--json"),
         ("render", "--serve"),
         ("render", "--json", "--request", "F"),
-        ("lookup", "--serve", "--project", "FOLDER"),
         ("projconf", "FOLDER", "show", "--json"),
         ("projconf", "FOLDER", "change", "--op", "add-locale", "--value", "de", "--json"),
         ("projconf", "FOLDER", "save", "--preview", "--json"),

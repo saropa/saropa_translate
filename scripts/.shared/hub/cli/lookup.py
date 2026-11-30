@@ -4,11 +4,14 @@ Command (``scripts/translate.py lookup ...``)::
 
     lookup --serve --project <folder>   # JSON lines: one request in, one reply out
 
-Stub: the command line is declared so callers and screens can be built
-against it; it does nothing yet and exits 2. The JSON it will print is
-specified in ``docs/contracts/``.
+Read only. The request and reply lines are specified in
+``docs/contracts/lookup.md``. End of input exits 0; a ``--project`` that is
+not a folder exits 2.
 """
 from __future__ import annotations
+
+import sys
+from pathlib import Path
 
 from hub.l10n import t
 
@@ -25,6 +28,17 @@ def configure(parser) -> None:
 
 
 def run(args) -> int:
-    """Not built yet: say so and exit 2, so no caller mistakes it for a result."""
-    _common.err(t("lookup.not_built"))
-    return _common.USAGE
+    """Answer requests from stdin until it ends; 2 when the project is not a folder."""
+    folder = Path(args.project)
+    if not folder.is_dir():
+        _common.err(t("lookup.error.no_folder", folder=args.project))
+        return _common.USAGE
+    # Imported here so listing the commands stays quick.
+    from hub import lookup  # noqa: PLC0415
+
+    # UTF-8 whatever the console code page is; real streams only (tests pass in-memory ones).
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    index = lookup.ProjectIndex(folder, _common.hub_root(args), warn=_common.err)
+    lookup.serve(index, sys.stdin, sys.stdout, _common.err)
+    return _common.OK

@@ -2,18 +2,263 @@
  * The text lookup service (contract C-D lookup, WOW 9): English, every language and its problems for
  * one text, for the hover in code and the Problems tab.
  *
- * Stub (W1-A): wired into the router; every request is answered "not available yet". W2-19 replaces
- * it with one long-lived `translate.py lookup --serve --project <folder>` child.
+ * One long-lived `translate.py lookup --serve --project <folder>` child per project folder, shared by
+ * the hover and the screens' service router. The Python side only reads, and the child never gets the
+ * owner go-ahead.
+ *
+ * No vscode import at load time: vscodeContext() requires it only when VS Code calls it, so the unit
+ * tests load this file under plain node.
  */
-import { LineService, ServiceNotBuilt } from "./render";
+import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
+import * as fs from "fs";
+import * as path from "path";
 
-/** The lookup service stub. */
+import { Timers, REAL_TIMERS } from "../checks/watch";
+import { pythonCommand } from "../fallback";
+import { childEnvFor } from "../pageGate";
+import { SETTINGS_ENV, repoRoot } from "../paths";
+import { LineSplitter } from "../progressLine";
+import { LineService } from "./render";
+
+/** Longest wait for one reply. The first one parses every translation file of the project. */
+export const LOOKUP_TIMEOUT_MS = 60_000;
+/** Longest text ID sent; nothing longer is a text ID. */
+export const MAX_KEY = 2000;
+/** Children kept alive at once (several folders open); the oldest is stopped beyond this. */
+const MAX_CHILDREN = 3;
+
+/** One problem of one language, with the id the Problems rows use. */
+export interface LookupProblem {
+  id: string;
+  kind: string;
+  severity: string;
+  detail: string;
+}
+
+/** One language of a reply; `note` says why a value is null when it is not simply missing. */
+export interface LookupValue {
+  locale: string;
+  name: string;
+  value: string | null;
+  problems: LookupProblem[];
+  note?: "unreadable" | "english_only";
+}
+
+/** One reply line (docs/contracts/lookup.md). */
+export interface LookupReply {
+  id: number | string | null;
+  ok: boolean;
+  key: string;
+  english?: string;
+  values?: LookupValue[];
+  defined_in?: { file: string; line: number } | null;
+  error?: { reason_key: string; line: string };
+}
+
+/** Where one lookup runs: the project, the tool and the Python to start it with. */
+export interface LookupContext {
+  folder: string;
+  repo: string;
+  python: string[];
+  /** The saropaTranslate.dataPath setting, or "" for the default data folder. */
+  dataOverride: string;
+}
+
+type Spawn = (file: string, args: string[], options: SpawnOptions) => ChildProcess;
+
+/** One request waiting for its reply. */
+interface Waiting {
+  resolve(reply: LookupReply): void;
+  reject(err: Error): void;
+  timer: unknown;
+}
+
+/** One running child and the requests it still owes an answer. */
+interface Server {
+  child: ChildProcess;
+  waiting: Map<number, Waiting>;
+}
+
+/** What the client needs; tests pass fakes. */
+export interface LookupClientDeps {
+  spawn: Spawn;
+  env(): Record<string, string | undefined>;
+  timers: Timers;
+  timeoutMs: number;
+  log(line: string): void;
+}
+
+/** Runs the serve children and matches replies to requests by id. */
+export class LookupClient {
+  private readonly servers = new Map<string, Server>();
+  private next = 1;
+
+  constructor(private readonly deps: LookupClientDeps) {}
+
+  /** Ask for one text. Rejects with one plain line when no reply can be had. */
+  lookup(context: LookupContext, key: string): Promise<LookupReply> {
+    let server: Server;
+    try {
+      server = this.server(context);
+    } catch (err) {
+      this.deps.log(`lookup start: ${String((err as Error)?.message || err)}`);
+      return Promise.reject(new Error("The translations could not be read."));
+    }
+    const id = this.next++;
+    return new Promise((resolve, reject) => {
+      const timer = this.deps.timers.setTimeout(() => {
+        // Replies come in order, so a stuck request blocks every later one: stop the child.
+        this.stop(server, "no reply in time");
+      }, this.deps.timeoutMs);
+      server.waiting.set(id, { resolve, reject, timer });
+      // JSON.stringify escapes line breaks, so one request is always one line.
+      server.child.stdin?.write(JSON.stringify({ id, op: "key", key }) + "\n");
+    });
+  }
+
+  /** Stop every child (deactivation, or another folder is the project). */
+  dispose(): void {
+    for (const server of [...this.servers.values()]) {
+      this.stop(server, "stopped");
+    }
+  }
+
+  /** The running child for this context, started when there is none. */
+  private server(context: LookupContext): Server {
+    const name = JSON.stringify([context.folder, context.repo, context.python, context.dataOverride]);
+    const running = this.servers.get(name);
+    if (running) {
+      return running;
+    }
+    // Map order is insertion order, so the first entry is the oldest child.
+    if (this.servers.size >= MAX_CHILDREN) {
+      this.stop(this.servers.values().next().value as Server, "replaced");
+    }
+    // Never the owner go-ahead: a lookup only reads.
+    const env = childEnvFor(this.deps.env(), false, false);
+    if (context.dataOverride) {
+      env[SETTINGS_ENV] = context.dataOverride;
+    }
+    const args = [...context.python.slice(1), "-B", path.join(context.repo, "scripts", "translate.py"),
+      "lookup", "--serve", "--project", context.folder];
+    const child = this.deps.spawn(context.python[0], args,
+      { cwd: context.repo, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    const server: Server = { child, waiting: new Map() };
+    this.servers.set(name, server);
+    const replies = new LineSplitter((line) => this.reply(server, line));
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => replies.push(String(chunk)));
+    // stderr is for the developer console only; it is never shown on a screen.
+    child.stderr?.on("data", (chunk: string) => this.deps.log(`lookup: ${String(chunk).trim()}`));
+    // A write to a dead child raises on the stream; without a listener it would crash the host.
+    child.stdin?.on("error", (err) => this.stop(server, err.message));
+    child.on("error", (err) => this.stop(server, err.message));
+    child.on("close", (code) => this.stop(server, `ended with ${code}`));
+    return server;
+  }
+
+  /** Match one output line to its request. */
+  private reply(server: Server, line: string): void {
+    let reply: LookupReply;
+    try {
+      reply = JSON.parse(line) as LookupReply;
+    } catch {
+      this.deps.log(`lookup: unreadable reply ${line.slice(0, 200)}`);
+      return;
+    }
+    const waiting = typeof reply?.id === "number" ? server.waiting.get(reply.id) : undefined;
+    if (!waiting) {
+      return;
+    }
+    server.waiting.delete(reply.id as number);
+    this.deps.timers.clearTimeout(waiting.timer);
+    waiting.resolve(reply);
+  }
+
+  /** Forget a child, stop it and fail what it still owed; the next request starts a new one. */
+  private stop(server: Server, why: string): void {
+    let found = false;
+    for (const [name, running] of this.servers) {
+      if (running === server) {
+        this.servers.delete(name);
+        found = true;
+      }
+    }
+    // close, error and a stream error can all arrive for one child; only the first counts.
+    if (!found) {
+      return;
+    }
+    this.deps.log(`lookup: ${why}`);
+    for (const waiting of server.waiting.values()) {
+      this.deps.timers.clearTimeout(waiting.timer);
+      waiting.reject(new Error("The translations could not be read."));
+    }
+    server.waiting.clear();
+    server.child.kill();
+  }
+}
+
+/** The one client of the extension host, so the hover and the screens share the loaded files. */
+let shared: LookupClient | null = null;
+
+/** The shared client, made on first use. */
+export function sharedClient(): LookupClient {
+  shared = shared || new LookupClient({
+    spawn: nodeSpawn, env: () => process.env, timers: REAL_TIMERS, timeoutMs: LOOKUP_TIMEOUT_MS,
+    log: (line) => console.log(`[saropa-translate] ${line}`),
+  });
+  return shared;
+}
+
+/**
+ * The lookup context of a file in the window, from the settings. With no file given, the folder of
+ * the active editor wins, then the first folder (a focused screen leaves no active editor). Null
+ * without a folder or without the tool files.
+ */
+export function vscodeContext(file?: unknown): LookupContext | null {
+  // Required here, not at the top: plain node has no "vscode" module.
+  const vscode = require("vscode") as typeof import("vscode");
+  const uri = (file as import("vscode").Uri | undefined) ?? vscode.window.activeTextEditor?.document.uri;
+  const found = uri ? vscode.workspace.getWorkspaceFolder(uri) : undefined;
+  // A named file outside every folder has no project; a screen request falls back to the first folder.
+  const folder = found ?? (file ? undefined : vscode.workspace.workspaceFolders?.[0]);
+  if (!folder || folder.uri.scheme !== "file") {
+    return null;
+  }
+  const config = vscode.workspace.getConfiguration("saropaTranslate");
+  // out/src/services -> the extension folder.
+  const extensionPath = path.resolve(__dirname, "..", "..", "..");
+  const repo = repoRoot(config.get<string>("repoPath", ""), extensionPath, fs.existsSync);
+  if (!repo) {
+    return null;
+  }
+  // The same plain trim the rest of the extension applies to this setting.
+  const dataOverride = config.get<string>("dataPath", "").trim();
+  return { folder: folder.uri.fsPath, repo, dataOverride,
+    python: pythonCommand(config.get<string>("pythonPath", ""), process.platform) };
+}
+
+/** The screens' side of the lookup: {op:"key", key} in, the reply line out. */
 export class LookupService implements LineService {
-  request(): Promise<unknown> {
-    return Promise.reject(new ServiceNotBuilt("lookup"));
+  constructor(private readonly context: () => LookupContext | null = () => vscodeContext(),
+              private readonly client: () => LookupClient = sharedClient) {}
+
+  request(request: unknown): Promise<unknown> {
+    const r = (request || {}) as { op?: unknown; key?: unknown };
+    // The request comes from a webview, so it is checked before it reaches the child.
+    if (r.op !== "key" || typeof r.key !== "string" || !r.key || r.key.length > MAX_KEY) {
+      return Promise.reject(new Error("The request cannot be read."));
+    }
+    const context = this.context();
+    if (!context) {
+      return Promise.reject(new Error("Open a project folder to look up a text."));
+    }
+    return this.client().lookup(context, r.key);
   }
 
   dispose(): void {
-    // Nothing runs yet, so there is nothing to stop.
+    // Stops the shared children too; the next hover starts one again.
+    this.client().dispose();
   }
 }
