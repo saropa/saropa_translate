@@ -35,7 +35,8 @@ def configure(parser) -> None:
     add.add_argument("folders", nargs="+", metavar="PATH", help=t("projects.opt.path"))
     add.add_argument("--name", default=None, help=t("projects.opt.name"))
     add.add_argument("--hub-config", action="store_true", help=t("projects.opt.hub_config"))
-    actions.add_parser("list", help=t("projects.list.help"))
+    listing = actions.add_parser("list", help=t("projects.list.help"))
+    listing.add_argument("--json", action="store_true", help=t("projects.opt.json"))
     # D30: the owner's explicit approval of writes into one project. Never set
     # by anything else; the page sends --yes only after its own modal click.
     approve = actions.add_parser("approve", help=t("projects.approve.help"))
@@ -85,9 +86,15 @@ def _approval(root, args, approved: bool) -> int:
     return _common.OK
 
 
-def _list(root) -> int:
-    """One line per registered project."""
+def _list(root, as_json: bool = False) -> int:
+    """One line per registered project, or the ``projects-list.v1`` document."""
     projects = registry.load(root)
+    # JSON comes before the "no projects" text: an empty registry is an empty list, not a sentence.
+    if as_json:
+        _common.print_json({"schema": "projects-list.v1", "projects": [
+            {"name": p.name, "path": str(p.path), "active": p.active, "migration_approved": p.migration_approved,
+             "locales": list(p.locales)} for p in projects]})
+        return _common.OK
     if not projects:
         print(t("projects.list.empty"))
         return _common.OK
@@ -117,7 +124,7 @@ def run(args) -> int:
     root = _common.hub_root(args)
     try:
         if args.action == "list":
-            return _list(root)
+            return _list(root, args.json)
         # The owner's approval switch (D30); see _approval for its gates.
         if args.action in ("approve", "revoke"):
             return _approval(root, args, args.action == "approve")

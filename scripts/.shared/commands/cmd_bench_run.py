@@ -43,6 +43,8 @@ sys.path.insert(0, str(SHARED))
 
 from bench import admission, gates, locales, paths, resume, runner, server_settings, testset  # noqa: E402
 from bench.adapters import base, resolve  # noqa: E402
+from hub.cli._common import progress  # noqa: E402
+from hub.l10n import t  # noqa: E402
 
 DEFAULT_SET = REPO / "bench" / "sets" / "round1.jsonl"
 # What each --size means for the flags the owner did not type. An empty
@@ -130,6 +132,22 @@ def run_meta(args, plan: runner.RunPlan, locale_list: list[str], parallel) -> di
             "ollama_num_parallel": parallel.as_dict(), "wait_gpu_minutes": args.wait_gpu_minutes}
 
 
+def report_progress(executor: runner.Executor) -> None:
+    """Make every progress line of *executor* also report done of total to a screen (contract C-A).
+
+    The executor already logs one line per finished request, so its log is
+    where the count can be read without changing the runner.
+    """
+    log = executor.log
+
+    def both(message) -> None:
+        """The usual console line, then the machine-readable count."""
+        log(message)
+        progress(t("bench.progress.compare"), done=executor.done, total=executor.total, step="compare")
+
+    executor.log = both
+
+
 def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, sampler_factory,
             memory_query, wait_s: float) -> int:
     """Show the counts, then run or resume into *out*; every expected stop is a message, not a traceback.
@@ -152,10 +170,13 @@ def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, 
             print(f"[bench_run] resuming the run in {out}")
         runner.print_counts(plan, done=state.done_per_candidate(plan))
         sys.stdout.flush()
+        # Indeterminate: waiting for the GPU and loading a model have no count.
+        progress(t("bench.progress.load"), step="load")
         with mutex_factory(wait_s=wait_s):
             meta["ollama_version"] = client.version().get("version")
             (out / "run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
             executor = runner.Executor(plan, client, out, sampler_factory, wait_s=wait_s, memory_query=memory_query)
+            report_progress(executor)
             executor.run()
     except resume.ResumeError as exc:
         sys.stderr.write(f"\n[bench_run] STOPPED: {exc}\n")

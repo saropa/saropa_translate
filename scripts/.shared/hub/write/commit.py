@@ -393,7 +393,10 @@ def _record(project, sid, provenance, value, previous, run_id, protected, levels
     if value != previous:
         prov.record(project.root, sid, provenance, value, previous, run_id, source_hash=source_hash)
     if accepted_now is not None:
-        protected.accept_finding(sid, value, accepted_now, accept_finding[1], provenance.actor)
+        # locks: accepting on an unchanged, unprotected value is what protects it, so
+        # undoing the acceptance may lift that protection again.
+        protected.accept_finding(sid, value, accepted_now, accept_finding[1], provenance.actor,
+                                 locks=value == previous and protected.protection(sid) is None)
     # Plan 3.11: owner values are protected so the next run does not overwrite them.
     if is_owner and value is not None and (value != previous or accepted_now is not None):
         tier = provenance.tier if provenance.is_human else "manual"

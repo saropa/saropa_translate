@@ -3,6 +3,7 @@
 Commands (``scripts/translate.py manifest ...``)::
 
     manifest <project> [--check | --dry-run] [--arb-dir DIR] [--template FILE]
+    manifest <project> --check --json
 
 ``<project>`` is a registered project name or any project folder: the layout
 comes from the options, so no hub config is needed. The manifest is written
@@ -34,6 +35,7 @@ def configure(parser) -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help=t("write.manifest.opt.check"))
     mode.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("write.manifest.opt.dry_run"))
+    parser.add_argument("--json", action="store_true", help=t("write.manifest.opt.json"))
     parser.add_argument("--arb-dir", dest="arb_dir", metavar="DIR", default=arb_manifest.DEFAULT_DIR,
                         help=t("write.manifest.opt.arb_dir"))
     parser.add_argument("--template", metavar="FILE", default=arb_manifest.DEFAULT_TEMPLATE,
@@ -53,6 +55,10 @@ def _root(args) -> Path:
 
 def run(args) -> int:
     """Run ``manifest``; returns the exit code."""
+    # JSON is a read-only report: without --check a plain run would write and answer with no verdict.
+    if args.json and not args.check:
+        _common.err(t("write.manifest.json_needs_check"))
+        return EXIT_USAGE
     try:
         root = _root(args)
         folder = root / args.arb_dir
@@ -65,6 +71,11 @@ def run(args) -> int:
     except (LookupError, registry.RegistryError, arb_manifest.ManifestError, OSError, ValueError) as exc:
         _common.err(t("write.manifest.error", error=str(exc)))
         return EXIT_USAGE
+    # The document of docs/contracts/manifest-check.v1.md; the exit code is --check's.
+    if args.json:
+        _common.print_json({"schema": "manifest-check.v1", "stale": bool(stale), "locales": len(fresh["locales"]),
+                            "differences": stale})
+        return EXIT_STALE if stale else EXIT_OK
     if not stale:
         sys.stdout.write(t("write.manifest.current", count=len(fresh["locales"])) + "\n")
         return EXIT_OK

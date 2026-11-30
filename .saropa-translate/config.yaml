@@ -146,6 +146,20 @@
       "profile": "generic"
     },
     {
+      "name": "hub_bench",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/bench.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/bench.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_storage",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/storage.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/storage.json",
+      "profile": "generic"
+    },
+    {
       "name": "dashboard",
       "adapter": "web_json",
       "source": "dashboard/strings.en.json",

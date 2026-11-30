@@ -11,6 +11,7 @@ Commands (``scripts/translate.py catalog_check ...``; the hub plan calls it ``ch
     catalog_check <project> --shrink-baseline   drop fixed entries from the baseline
     catalog_check <project> --init-baseline     write the first baseline (refused if one exists);
                                                 repeated keys and asked-for missing or orphan keys still fail
+    catalog_check <project> --format json       the same run as one catalog-check.v1 document
 
 No model, no daemon, no Ollama, no catalog write (plan 11: audit and check
 work without them). There is no option that turns a failure into a pass, so
@@ -105,6 +106,7 @@ def configure(parser) -> None:
     # Opt-in for the same reason: stale keys are common in existing catalogs.
     parser.add_argument("--fail-on-orphans", dest="fail_on_orphans", action="store_true",
                         help=t("write.check.opt.fail_on_orphans"))
+    parser.add_argument("--format", choices=("text", "json"), default="text", help=t("write.check.opt.format"))
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--shrink-baseline", dest="shrink", action="store_true", help=t("write.check.opt.shrink"))
     group.add_argument("--init-baseline", dest="init", action="store_true", help=t("write.check.opt.init"))
@@ -115,8 +117,31 @@ def _say(text: str) -> None:
     sys.stdout.write(text + "\n")
 
 
+def _document(args, project: ProjectRef, path: Path, *, checked: int, action: dict | None, failing: list,
+              missing: list, orphans: list, repeated: list) -> dict:
+    """The ``catalog-check.v1`` document (docs/contracts/catalog-check.v1.md).
+
+    The baseline is read again here, so after --init-baseline or
+    --shrink-baseline the numbers are those now on disk.
+    """
+    return {"schema": "catalog-check.v1", "project": project.name,
+            # True exactly when the exit code is 0.
+            "ok": not (failing or missing or orphans or repeated), "staged": args.staged, "checked": checked,
+            "baseline": {"exists": path.exists(), "entries": len(bl.load(path))}, "action": action,
+            "counts": {"failing": len(failing), "missing": len(missing), "orphans": len(orphans),
+                       "repeated": len(repeated)},
+            "failing": [{"resource": i.resource, "key": i.key, "locale": i.locale, "check_id": i.finding.check_id,
+                         "detail": i.finding.detail} for i in failing],
+            "missing": [{"resource": m.resource, "key": m.key, "locale": m.locale} for m in missing],
+            "orphans": [{"resource": o.resource, "key": o.key, "locale": o.locale} for o in orphans],
+            "repeated": [{"key": d.key, "paths": list(d.paths), "same_text": d.same_text} for d in repeated]}
+
+
 def run(args) -> int:
     """Run ``check``; returns the exit code."""
+    as_json = args.format == "json"
+    # What --init-baseline or --shrink-baseline did, for the JSON document.
+    action = None
     # Baseline maintenance reads the working tree; at commit time it would
     # let a commit rewrite its own gate.
     if args.staged and (args.init or args.shrink):
@@ -148,17 +173,26 @@ def run(args) -> int:
             checked = _count(project, only)
             # Nothing staged that the gate covers: pass fast (the hook runs on every commit).
             if checked == 0:
-                _say(t("write.check.nothing_staged"))
+                if as_json:
+                    _common.print_json(_document(args, project, path, checked=0, action=None, failing=[],
+                                                 missing=[], orphans=[], repeated=[]))
+                else:
+                    _say(t("write.check.nothing_staged"))
                 return EXIT_OK
             items = bl.scan(project, reader=index.read, only=only, missing=missing, duplicates=repeated,
                             orphans=orphaned)
         else:
             items = bl.scan(project, missing=missing, duplicates=repeated, orphans=orphaned)
             checked = _count(project, None)
+        # In JSON mode the counts go into "action"; stdout holds the document only.
         if args.init:
-            _say(t("write.check.initialized", count=bl.init(path, items)))
+            action = {"type": "init", "count": bl.init(path, items)}
+            if not as_json:
+                _say(t("write.check.initialized", count=action["count"]))
         if args.shrink:
-            _say(t("write.check.shrunk", count=bl.shrink(path, items)))
+            action = {"type": "shrink", "count": bl.shrink(path, items)}
+            if not as_json:
+                _say(t("write.check.shrunk", count=action["count"]))
             baseline = bl.load(path)
     except bl.BaselineError as exc:
         _common.err(t("write.check.baseline_error", error=str(exc)))
@@ -174,6 +208,16 @@ def run(args) -> int:
         failing = items if args.fail_on == "any" else bl.new_items(items, baseline)
     gaps = missing or []
     stale = orphaned or []
+    # Same verdict and exit code as the text form; only the output differs.
+    if as_json:
+        try:
+            doc = _document(args, project, path, checked=checked, action=action, failing=failing, missing=gaps,
+                            orphans=stale, repeated=repeated)
+        except bl.BaselineError as exc:
+            _common.err(t("write.check.baseline_error", error=str(exc)))
+            return EXIT_ERROR
+        _common.print_json(doc)
+        return EXIT_OK if doc["ok"] else EXIT_FINDINGS
     # Findings and gaps are listed together and counted apart, so each total stays exact.
     if failing or gaps or stale or repeated:
         for item in [*failing, *gaps, *stale, *repeated]:

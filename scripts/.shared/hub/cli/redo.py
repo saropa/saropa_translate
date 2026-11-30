@@ -406,6 +406,8 @@ def _run(args, root: Path) -> int:
     if refusal:
         _common.err(refusal)
         return _common.USAGE
+    # Same "plan" step as run; run_models below reports the "translate" step.
+    run_cli.plan_progress()
     caches = _caches(args, project)
     found = _found(args, project, caches)
     settings, plan = _plan(args, root, project, found)
