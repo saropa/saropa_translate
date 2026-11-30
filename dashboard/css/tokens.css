@@ -268,8 +268,9 @@ body.vscode-high-contrast {
   --checkbox-fg: var(--vscode-checkbox-foreground, FieldText);
   --checkbox-border: var(--vscode-checkbox-border, GrayText);
 
-  /* Skeleton rows: the widget surface, gently pulsing (static under reduce motion). */
-  --skeleton: var(--vscode-editorWidget-background, GrayText);
+  /* Skeleton rows, gently pulsing (static under reduce motion). Fix: the widget surface was within
+     one shade of the page in Dark Modern, so the placeholder could not be seen. */
+  --skeleton: var(--vscode-list-inactiveSelectionBackground, GrayText);
   --skeleton-edge: var(--vscode-widget-border, transparent);
 
   /* The inline confirmation bar: VS Code's warning-input look. */

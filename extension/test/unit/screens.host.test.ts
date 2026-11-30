@@ -492,6 +492,25 @@ describe("fixture mode (screenshots)", () => {
     assert.equal(of(p.posted, "init")[0].frame.checkedAt, "2026-11-29T12:00:00Z");
     assert.deepEqual(r.checkRuns, [], "the scheduler is frozen");
   });
+
+  it("keeps a fixture's own confirm bar and restarts a running sample run's clock", async () => {
+    const dir = path.resolve("fx2");
+    const bar = { id: "fx", text: "Write?", action: "Write" };
+    const run = { id: "fx", tab: "overview", label: "x", phase: "running", startedAt: "2020-01-01T00:00:00Z" };
+    const files: Record<string, string> = {
+      [path.join(dir, "frame.json")]: JSON.stringify({ run }),
+      [path.join(dir, "tabs", "overview.json")]: JSON.stringify({ confirm: bar }),
+    };
+    const now = new Date("2026-11-30T12:00:00Z");
+    const fixtures = loadFixtures({ [FIXTURE_ENV]: dir }, (f) => files[f] ?? null, now);
+    // The elapsed time is measured from now, not from the date written in the file.
+    assert.equal(fixtures!.frame.run?.startedAt, "2026-11-30T11:59:18.000Z");
+    const r = rig({ fixtures });
+    r.host.open("overview");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    assert.deepEqual(of(p.posted, "tab")[0].state, { confirm: bar });
+  });
 });
 
 describe("stub tabs", () => {

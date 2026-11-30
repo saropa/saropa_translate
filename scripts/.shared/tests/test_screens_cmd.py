@@ -70,6 +70,11 @@ class ChoiceTests(unittest.TestCase):
                 with self.assertRaises(cmd_screens.ScreensError):
                     cmd_screens.fixture_states(bad)
 
+    def test_states_may_be_asked_by_their_folder_name(self):
+        # "--states engine_missing" names the same state as the file names' "engine-missing".
+        self.assertEqual(cmd_screens.state_name("engine_missing"), "engine-missing")
+        self.assertEqual(cmd_screens.state_name("engine_missing,ready"), "engine-missing,ready")
+
     def test_names_and_output_folder(self):
         """The documented file name, and a second run in the same second gets its own folder."""
         self.assertEqual(cmd_screens.shot_name("overview", "default", "dark", "380", False), "overview_default_dark_380.png")
@@ -125,6 +130,38 @@ class IsolationTests(unittest.TestCase):
                 session.finish()
             self.assertEqual(session.win.closed, [7])
             self.assertIn('"quit": true', (Path(tmp) / "cmd.json").read_text(encoding="utf-8"))
+
+
+class StartRetryTests(unittest.TestCase):
+    """A window that does not start in time is closed and tried once more."""
+
+    def run_with(self, failures: int):
+        """open_session over a fake Session whose first *failures* starts time out."""
+        made, closed = [], []
+
+        class FakeSession:
+            def __init__(self, *_args):
+                made.append(self)
+
+            def start(self):
+                if len(made) <= failures:
+                    raise cmd_screens.ScreensError("timed out waiting for VS Code to start")
+
+            def finish(self):
+                closed.append(self)
+
+        with mock.patch.object(cmd_screens, "Session", FakeSession), mock.patch("builtins.print"):
+            try:
+                _session, work = cmd_screens.open_session(None, "code", lambda folder: folder, "t", False)
+                cmd_screens.remove_work(work)
+            except cmd_screens.ScreensError:
+                return len(made), len(closed), False
+        return len(made), len(closed), True
+
+    def test_one_retry_and_the_failed_window_is_closed(self):
+        self.assertEqual(self.run_with(0), (1, 0, True))
+        self.assertEqual(self.run_with(1), (2, 1, True))
+        self.assertEqual(self.run_with(2), (2, 2, False))
 
 
 class OutputTests(unittest.TestCase):
