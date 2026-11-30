@@ -12,6 +12,8 @@ note as the benchmark adapter).
 """
 from __future__ import annotations
 
+from hub.locale_tags import is_traditional_chinese
+
 # English names with the script, for English-instruction prompts.
 ENGLISH_NAMES: dict[str, str] = {
     "ar": "Arabic", "bn": "Bengali", "de": "German", "es": "Spanish", "fa": "Persian (Farsi)",
@@ -38,22 +40,16 @@ class UnknownLanguage(LookupError):
     """No name for a locale: the prompt would have to guess what language to write."""
 
 
-# Regions whose Chinese is written in Traditional characters when the tag names no script.
-_TRADITIONAL_REGIONS = frozenset({"TW", "HK", "MO"})
-
-
 def _candidates(locale: str) -> list[str]:
     """Table keys to try for *locale*, most specific first, in the tables' letter case."""
     parts = locale.replace("_", "-").split("-")
     lang = parts[0].lower()
-    # BCP 47 shapes: a script is four letters; a region is two letters or three digits.
-    script = next((p.title() for p in parts[1:] if len(p) == 4 and p.isalpha()), None)
+    # BCP 47 shape: a region is two letters or three digits.
     region = next((p.upper() for p in parts[1:]
                    if (len(p) == 2 and p.isalpha()) or (len(p) == 3 and p.isdigit())), None)
     if lang == "zh":
-        # The script decides when written (zh-Hans-TW is Simplified); otherwise the region does.
-        traditional = script == "Hant" or (script is None and region in _TRADITIONAL_REGIONS)
-        return ["zh-Hant" if traditional else "zh"]
+        # Shared with the script check, so the prompt asks for what the validator expects.
+        return ["zh-Hant" if is_traditional_chinese(locale) else "zh"]
     # Elsewhere only the region has names of its own; a script between them is skipped.
     return [f"{lang}-{region}", lang] if region else [lang]
 

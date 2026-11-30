@@ -22,8 +22,10 @@ DEFAULT_DNT: tuple[str, ...] = (
     "Saropa Lints", "Saropa Contacts", "Saropa Log Capture", "Saropa Drift Advisor",
     "Saropa Workspace", "Saropa", "Visual Studio Code", "VS Code", "pub.dev",
     "GitHub", "Flutter", "Dart", "Drift", "SQLite", "Ollama", "Google",
-    # Store and Android tool names that were being translated (saropa-log-capture).
-    "Marketplace", "Logcat",
+    # Android tool name that was being translated (saropa-log-capture). Ordinary words
+    # that are also store names ("Marketplace") are left to a project's dnt_terms,
+    # because listing them here forces English in every project.
+    "Logcat",
 )
 
 # Kinds that only mean something inside ICU MessageFormat.

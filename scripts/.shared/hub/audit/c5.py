@@ -15,6 +15,9 @@ Shape (WS07 plan, "Interface it provides")::
 A locale row may also hold ``english_fallback``: keys whose value the
 project records as English left in place. They are not in ``present``, so
 ``present + english_fallback + missing = total``. Written only above 0.
+``english_fallback_flagged`` is how many of those keys have a finding (a
+partly translated value is still validated), so readers do not subtract them
+from ``present``. Written only above 0.
 
 No absolute paths anywhere (projects by name, resources relative), so a
 report can be shared. ``check(doc)`` returns every way a document breaks
@@ -37,7 +40,7 @@ TOP_FIELDS = ("schema", "generated_at", "hub_version", "validator_version", "pro
 PROJECT_FIELDS = ("name", "locales", "findings", "config_findings")
 LOCALE_FIELDS = ("locale", "total", "present", "missing", "identical_allowed", "findings_by_check")
 # Locale counts written only when above zero, so older audits stay valid.
-OPTIONAL_LOCALE_FIELDS = ("english_fallback",)
+OPTIONAL_LOCALE_FIELDS = ("english_fallback", "english_fallback_flagged")
 FINDING_FIELDS = ("resource", "key", "locale", "check_id", "severity", "english", "value", "detail")
 # Config findings follow C8 (WS06) without the project, which is the parent.
 CONFIG_FINDING_FIELDS = ("rule_id", "severity", "evidence", "detail")
@@ -145,6 +148,10 @@ def _locale(row: object, where: str, counted: dict, problems: list[str]) -> None
     if not _count(fallback):
         problems.append(f"{where}.english_fallback: must be a whole number of 0 or more")
         fallback = 0
+    flagged = row.get("english_fallback_flagged", 0)
+    # A subset of the fallback keys, so it can never exceed them.
+    if not _count(flagged) or flagged > fallback:
+        problems.append(f"{where}.english_fallback_flagged: must be a whole number from 0 to english_fallback")
     # Each key is exactly one of present, English fallback or missing.
     if all(_count(row.get(k)) for k in ("total", "present", "missing")) \
             and row["present"] + fallback + row["missing"] != row["total"]:

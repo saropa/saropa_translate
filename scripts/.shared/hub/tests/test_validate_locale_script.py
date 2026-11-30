@@ -67,6 +67,12 @@ class TraditionalChineseTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(new_ids("Copy Plan", value, "zh-HK"), [])
 
+    def test_hong_kong_forms_and_cheque_numeral_accepted(self):
+        """Big5 lacks these, but they are Hong Kong standard forms or the cheque numeral three."""
+        for value in ("卧室", "煙囱", "葱油", "港幣叁佰元"):
+            with self.subTest(value=value):
+                self.assertEqual(new_ids("Copy Plan", value, "zh-HK"), [])
+
     def test_character_from_english_excused(self):
         """A language picker may show the Simplified autonym that English itself shows."""
         self.assertEqual(new_ids("Language: 简体中文", "語言：简体中文", "zh-TW"), [])

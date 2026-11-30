@@ -177,7 +177,10 @@
 - Fixed `bad_translations.py --purge` copying `mt_strings.json` over `mt_strings.json.bak` before loading the cache, so a damaged cache replaced the only good backup. The copy is removed; the saves already back up both the cache and the provenance file first.
 - Closed the cache-load report and moved it to `plans/history/2026.11/2026.11.29/`; refusing a save that shrinks a file sharply (its optional suggestion) is not built.
 - Changed prompts (prompt version 3): locale tags are matched in any case or separator and by script and region (Traditional Chinese, Brazilian and European Portuguese); a project config may name a language (`language_names`) and scope `register` by locale, key and resource.
-- Added hard validator checks `script.variant` (Simplified characters in Traditional Chinese), `script.foreign_letters` (Sindhi or Arabic letters in Urdu) and `invented.phrase` (known invented sentences). `VALIDATOR_VERSION` is now 3: the version change rescans stored verdicts and can move values now marked translated to failed.
+- Added hard validator checks `script.variant` (Simplified characters in Traditional Chinese), `script.foreign_letters` (Sindhi or Arabic letters in Urdu) and `invented.phrase` (known invented sentences). `VALIDATOR_VERSION` is now 3. Nothing rescans stored levels: a value with no level history shows as failed in `levels`, one with a recorded level keeps it, and `catalog_check` fails on new hard findings outside the baseline.
+- Added `catalog_check --fail-on-orphans` (opt-in): fails on keys a locale file holds that the English does not have, also with `--staged`; the baseline does not cover them.
+- Accepted `卧`, `囱`, `葱` and `叁` in Traditional Chinese values; `script.variant` reported them as Simplified.
+- Added `plans/PLAN_stricter_check_preview.md` (not built).
 - Added `catalog_check --fail-on-missing` (opt-in) and the config key `english_only` for keys that stay English.
 - Changed `catalog_check` to fail on a key that two TypeScript registry files of one bundle define; the baseline does not cover it. With `--staged`, an untracked registry file does not block an unrelated commit.
 - Changed `audit`, the reports and the dashboard to count recorded English fallbacks apart from present values, and to report duplicate registry keys and orphan keys.

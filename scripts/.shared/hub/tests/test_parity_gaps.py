@@ -104,6 +104,15 @@ class FailOnMissingTests(_Temp):
         self.assertEqual(self.run_check("--init-baseline")[0], check_cli.EXIT_OK)
         self.assertEqual(self.run_check("--fail-on-missing")[0], check_cli.EXIT_FINDINGS)
 
+    def test_init_writes_the_baseline_and_reports_missing_keys(self):
+        """Init with the option writes the file, lists the gaps and exits with findings."""
+        code, out = self.run_check("--init-baseline", "--fail-on-missing")
+        self.assertEqual(code, check_cli.EXIT_FINDINGS)
+        self.assertTrue(check_cli.bl.baseline_path(self.root).is_file())
+        self.assertIn("Baseline created", out)
+        self.assertIn("demo.exit [de]", out)
+        self.assertIn("2 missing", out)
+
     def test_english_only_keys_are_not_missing(self):
         """Listed patterns are skipped, honoring the locale scope."""
         self.allow([{"key": "demo.*"}, {"key": "b", "locales": ["de"]}])
@@ -172,6 +181,24 @@ class EnglishFallbackTests(_Temp):
         self.assertIn("English fallback", report.text_out.markdown(doc))
 
 
+    def test_findings_on_fallback_keys_do_not_reduce_clean(self):
+        """A flagged fallback key is not among present, so it is not subtracted from them."""
+        root = self.root()
+        # h3 stays a partial fallback and now carries a placeholder English lacks.
+        put(root, "tm/de.json", {"h1": "Eins", "h2": "Two", "h3": "Drei {x}. More.", "h4": "Four"})
+        doc = audit.build([self.audit_block(root)], generated_at="2026-11-29T10:00:00Z")
+        self.assertEqual(audit.c5.check(doc), [])
+        self.assertEqual(doc["projects"][0]["locales"][0]["english_fallback_flagged"], 1)
+        row = report.c5_views.locale_rows(doc)[0]
+        self.assertEqual((row["present"], row["flagged"], row["clean"]), (1, 1, 1))
+
+    def test_contract_bounds_the_flagged_fallback_count(self):
+        """More flagged fallback keys than fallback keys is a contract problem."""
+        doc = audit.build([self.audit_block(self.root())], generated_at="2026-11-29T10:00:00Z")
+        doc["projects"][0]["locales"][0]["english_fallback_flagged"] = 4
+        self.assertTrue(audit.c5.check(doc))
+
+
 class DuplicateKeyTests(_Temp):
     """One symbolic key in two registry files."""
 
@@ -201,6 +228,56 @@ class DuplicateKeyTests(_Temp):
     def test_unique_keys_are_quiet(self):
         """No repeat, no finding."""
         self.assertEqual(self.findings("export const B = { 'y.close': 'Close' };\n"), [])
+
+
+class OrphanGateTests(_Temp):
+    """``catalog_check --fail-on-orphans``: keys the English no longer has."""
+
+    def setUp(self):
+        """A German bundle with one key English does not have."""
+        super().setUp()
+        self.root = wp.make_project(self.tmp, {"a": "Open"}, {"de": {"a": "Auf", "gone": "Weg"}}).root
+
+    def check(self, *args, staged=None) -> tuple[int, str]:
+        """Run the gate; *staged* is the set of staged paths (git is faked)."""
+        root = self.root
+
+        class Index:
+            """Stand-in for the git index."""
+
+            def staged(self):
+                """Staged paths."""
+                return set(staged or ())
+
+            def read(self, rel):
+                """The working tree bytes."""
+                return (root / rel).read_bytes()
+
+        with mock.patch.object(check_cli, "GIT_FACTORY", lambda _root: Index()):
+            code, out, err = wp.run_cli(check_cli, ["--settings-dir", str(self.tmp / "hub"), str(root), *args])
+        return code, out + err
+
+    def test_off_by_default(self):
+        """Without the option an orphan still passes."""
+        self.assertEqual(self.check()[0], check_cli.EXIT_OK)
+
+    def test_option_fails_and_names_the_key(self):
+        """The orphan is listed with its file and locale."""
+        code, out = self.check("--fail-on-orphans")
+        self.assertEqual(code, check_cli.EXIT_FINDINGS)
+        self.assertIn(f"{wp.ref('de').path} gone [de] orphan", out)
+        self.assertIn("1 orphan", out)
+
+    def test_init_baseline_does_not_cover_orphans(self):
+        """The baseline is written and the orphan still fails, then and later."""
+        self.assertEqual(self.check("--init-baseline", "--fail-on-orphans")[0], check_cli.EXIT_FINDINGS)
+        self.assertEqual(self.check("--fail-on-orphans")[0], check_cli.EXIT_FINDINGS)
+
+    def test_staged_judges_only_selected_files(self):
+        """A staged locale file is judged; an unrelated commit is not."""
+        staged = {wp.ref("de").path}
+        self.assertEqual(self.check("--staged", "--fail-on-orphans", staged=staged)[0], check_cli.EXIT_FINDINGS)
+        self.assertEqual(self.check("--staged", "--fail-on-orphans", staged={"x.txt"})[0], check_cli.EXIT_OK)
 
 
 class DuplicateGateTests(_Temp):
@@ -258,7 +335,11 @@ class DuplicateGateTests(_Temp):
     def test_baseline_and_fail_on_do_not_hide_it(self):
         """A repeat has no value to baseline, so nothing turns it into a pass."""
         root = self.make(self.REPEAT)
-        self.assertEqual(self.run_check(root, "--init-baseline")[0], check_cli.EXIT_OK)
+        code, out = self.run_check(root, "--init-baseline")
+        self.assertEqual(code, check_cli.EXIT_FINDINGS)
+        self.assertIn("Baseline created", out)
+        self.assertIn("1 repeated", out)
+        self.assertTrue(check_cli.bl.baseline_path(root).is_file())
         self.assertEqual(self.run_check(root)[0], check_cli.EXIT_FINDINGS)
 
     def test_staged_registry_is_judged_as_staged(self):

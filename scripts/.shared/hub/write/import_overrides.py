@@ -19,6 +19,8 @@ Per string and locale file:
 
 Several rows for one string are successive decisions: the last
 ``new_value`` wins, and any earlier value is an accepted starting point.
+A row's locale matches a configured locale or file tag in any case and with
+``-`` or ``_``. A locale file named by several English files is handled once.
 
 ``plan`` only reads. ``apply`` writes what ``plan`` marked ``apply`` or
 ``record`` and nothing else.
@@ -32,6 +34,7 @@ from pathlib import Path
 
 from hub.adapters import base as adapter_base
 from hub.adapters import get as get_adapter
+from hub.locale_tags import fold
 from hub.memory import levels as lv
 from hub.memory import provenance as prov
 from hub.memory._common import StringId, value_hash
@@ -54,6 +57,23 @@ class OverrideFileError(ValueError):
     """The override file cannot be used; nothing is imported from part of it."""
 
 
+class ImportInterrupted(RuntimeError):
+    """``apply`` stopped part-way; carries what had already happened.
+
+    Fields:
+        done: the items carried through before the failure, with final statuses.
+        restored: lines of the run-end re-verify.
+        not_attempted: how many planned items were not completed.
+    """
+
+    def __init__(self, cause: BaseException, done: list, restored: list[str], not_attempted: int) -> None:
+        """The message is the cause's, so the owner sees what actually failed."""
+        super().__init__(str(cause))
+        self.done = done
+        self.restored = restored
+        self.not_attempted = not_attempted
+
+
 @dataclass(frozen=True)
 class Decision:
     """The final decision for one string and locale."""
@@ -64,6 +84,8 @@ class Decision:
     # Values the catalog may currently hold for the write to be safe (None: no value).
     starting: frozenset[str | None]
     reason: str
+    # Position of the newest row folded in, so "last wins" holds across locale spellings.
+    row: int = 0
 
 
 @dataclass(frozen=True)
@@ -93,13 +115,29 @@ def load(path: Path) -> list[Decision]:
                 f in row and (isinstance(row[f], str) or (f == "from_value" and row[f] is None))
                 for f in FIELDS):
             raise OverrideFileError(f"overrides[{number}]: needs the text fields {', '.join(FIELDS)}")
-        slot = (row["locale"], row["key"])
-        earlier = folded.get(slot)
-        starting = {row["from_value"]}
-        if earlier is not None:
-            starting |= earlier.starting | {earlier.value}
-        folded[slot] = Decision(*slot, row["new_value"], frozenset(starting), row["reason"])
+        # "pt_BR" and "pt-br" are one string, not two competing decisions.
+        slot = (fold(row["locale"]), row["key"])
+        decision = Decision(row["locale"], row["key"], row["new_value"], frozenset({row["from_value"]}),
+                            row["reason"], number)
+        folded[slot] = _merge(folded[slot], decision) if slot in folded else decision
     return list(folded.values())
+
+
+def _merge(one: Decision, other: Decision) -> Decision:
+    """Two decisions for one string: the later row wins; both histories are accepted starting points."""
+    earlier, later = sorted((one, other), key=lambda d: d.row)
+    return replace(later, starting=earlier.starting | later.starting | {earlier.value})
+
+
+def _locale_names(found: list[tuple]) -> dict[str, str]:
+    """Folded tag -> configured locale, for every locale and file tag of the project."""
+    names: dict[str, str] = {}
+    for _res, ref, _keys, _entries in found:
+        names[fold(ref.locale)] = ref.locale
+    # File tags second, so a tag that is also another file's locale keeps meaning the locale.
+    for _res, ref, _keys, _entries in found:
+        names.setdefault(fold(ref.file_tag), ref.locale)
+    return names
 
 
 def _files(project: commit.ProjectRef):
@@ -132,14 +170,27 @@ def plan(project: commit.ProjectRef, decisions: list[Decision]) -> list[Item]:
     known_bad = KnownBadStore.for_project(project.root)
     levels = lv.LevelStore.for_project(project.root)
     items: list[Item] = []
+    names = _locale_names(found)
+    # Rows naming one locale two ways ("he" and the file tag "iw") become one decision here.
+    resolved: dict[tuple[str, str], Decision] = {}
     for decision in decisions:
+        # An unknown tag is kept as written, to be reported as such.
+        named = replace(decision, locale=names.get(fold(decision.locale), decision.locale))
+        slot = (named.locale, named.key)
+        resolved[slot] = _merge(resolved[slot], named) if slot in resolved else named
+    for decision in resolved.values():
         # The key check comes first: an orphan is an orphan in any language.
         if decision.key not in english:
             items.append(Item(decision, ORPHAN))
             continue
         # A key may live in several files (a mirrored catalog); each one is handled.
-        targets = [(res, ref, entries) for res, ref, keys, entries in found
-                   if ref.locale == decision.locale and decision.key in keys]
+        # One target per file path: two English files sharing a locale file would
+        # otherwise plan, and write, the same override twice.
+        by_path: dict[str, tuple] = {}
+        for res, ref, keys, entries in found:
+            if ref.locale == decision.locale and decision.key in keys:
+                by_path.setdefault(ref.path, (res, ref, entries))
+        targets = list(by_path.values())
         if not targets:
             items.append(Item(decision, UNKNOWN_LOCALE))
             continue
@@ -189,16 +240,26 @@ def manual_provenance() -> prov.Provenance:
 
 
 def apply(project: commit.ProjectRef, items: list[Item], run_id: str) -> tuple[list[Item], list[str]]:
-    """Carry out ``apply`` and ``record`` items; returns (final items, lines restored at run end)."""
+    """Carry out ``apply`` and ``record`` items; returns (final items, lines restored at run end).
+
+    Raises ``ImportInterrupted`` when an item fails with an error, after the
+    run was ended, so the caller can still report what was done.
+    """
     english = _english_hashes(project, items)
     done: list[Item] = []
+    failure: Exception | None = None
     try:
         for item in items:
             done.append(_apply_one(project, item, run_id, english))
+    except Exception as exc:  # noqa: BLE001 - re-raised below with the partial result
+        # Fix: the error used to propagate bare, dropping the completed items and restore lines.
+        failure = exc
     finally:
         # Fix: an I/O or backup error part-way left the run open, so the values already
         # written were never re-verified. The run is ended however the loop ends.
         report = commit.end_run(run_id)
+    if failure is not None:
+        raise ImportInterrupted(failure, done, list(report.restored), len(items) - len(done)) from failure
     return done, list(report.restored)
 
 

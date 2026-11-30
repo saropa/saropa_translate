@@ -11,7 +11,8 @@ The module is not called ``import.py`` because that is a Python keyword, so
 
 Exit codes: 0 every row is imported (or would be); 1 some rows need the
 owner (orphan keys, drift, conflicts, refused values, unknown languages);
-2 usage, config or file error.
+2 usage, config or file error. An error part-way through writing also exits
+2, after reporting what was already done and restored.
 """
 from __future__ import annotations
 
@@ -68,12 +69,17 @@ def _problems(items) -> list[dict]:
 def run(args) -> int:
     """Run ``import``; returns the exit code."""
     restored: list[str] = []
+    interrupted: overrides.ImportInterrupted | None = None
     try:
         target = _common.resolve_project(args.project, _common.hub_root(args))
         project = ProjectRef.load(target.root, target.name, args.backup_root)
         items = overrides.plan(project, overrides.load(args.file))
         if not args.dry_run:
             items, restored = overrides.apply(project, items, new_run_id())
+    except overrides.ImportInterrupted as exc:
+        # Part of the work is on disk: report it below instead of returning only the error.
+        interrupted, items, restored = exc, exc.done, exc.restored
+        _common.err(t("write.import.error", error=str(exc)))
     except (LookupError, registry.RegistryError, ConfigError, overrides.OverrideFileError, AdapterError,
             BackupError, OSError, ValueError, RuntimeError) as exc:
         _common.err(t("write.import.error", error=str(exc)))
@@ -81,8 +87,12 @@ def run(args) -> int:
     counts = dict(Counter(i.status for i in items))
     problems = _problems(items)
     if args.json:
-        _common.print_json({"schema": "import.v1", "project": project.name, "dry_run": args.dry_run,
-                            "counts": counts, "problems": problems, "restored": restored})
+        report = {"schema": "import.v1", "project": project.name, "dry_run": args.dry_run,
+                  "counts": counts, "problems": problems, "restored": restored}
+        # Only an interrupted run has these two.
+        if interrupted is not None:
+            report.update(error=str(interrupted), not_attempted=interrupted.not_attempted)
+        _common.print_json(report)
     else:
         for row in problems:
             _say(t("write.import.problem", status=row["status"], string=row["key"], locale=row["locale"],
@@ -93,4 +103,9 @@ def run(args) -> int:
             _say(t("write.set.verify_failed", line=line))
         if args.dry_run:
             _say(t("write.import.dry_run_done"))
+        if interrupted is not None:
+            _say(t("write.import.interrupted", count=interrupted.not_attempted))
+    # An interrupted run is an error, whatever the completed rows look like.
+    if interrupted is not None:
+        return EXIT_USAGE
     return EXIT_ATTENTION if problems or restored else EXIT_OK

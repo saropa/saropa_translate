@@ -15,6 +15,7 @@ project's resources that target it):
   (adapter meta ``base.ENGLISH_FALLBACK``); not counted as present. One that
   is exactly the English and allowed by ``identical_allowed`` is present.
   A partly translated one is still validated.
+* ``english_fallback_flagged``: fallback keys that have a finding.
 * ``present``: ``total - missing - english_fallback``.
 * ``identical_allowed``: present values equal to English under a config
   ``identical_allowed`` pattern; they are not validated further.
@@ -67,6 +68,8 @@ class _LocaleTotals:
     missing: int = 0
     identical_allowed: int = 0
     english_fallback: int = 0
+    # (locale file, key) of fallback values with a finding; a set, so a key counts once.
+    fallback_flagged: set = field(default_factory=set)
     by_check: dict[str, int] = field(default_factory=dict)
 
 
@@ -117,6 +120,8 @@ def audit_project(root: Path, config: ProjectConfig, *, locales: Iterable[str] |
         # Optional in C5: written only when there is something to count.
         if r.english_fallback:
             locale_rows[-1]["english_fallback"] = r.english_fallback
+        if r.fallback_flagged:
+            locale_rows[-1]["english_fallback_flagged"] = len(r.fallback_flagged)
     return {"name": config.name, "locales": locale_rows, "findings": findings,
             "config_findings": config_findings}
 
@@ -224,7 +229,8 @@ def _count_entries(config: ProjectConfig, resource: Resource, ref: base.Resource
             continue
         # Recorded English is not a translation. A pure copy has nothing to
         # validate; a partly translated value can still be damaged.
-        if entry.meta.get(base.ENGLISH_FALLBACK):
+        fallback = bool(entry.meta.get(base.ENGLISH_FALLBACK))
+        if fallback:
             row.english_fallback += 1
             if entry.value == entry.english:
                 continue
@@ -232,6 +238,9 @@ def _count_entries(config: ProjectConfig, resource: Resource, ref: base.Resource
                               dnt_terms=config.dnt_terms,
                               parity_exception=config.parity_exception(resource.name, entry.key, ref.locale))
         for item in validate(entry.english, entry.value, ctx):
+            # Remembered apart: this key is not in "present", so it must not be taken from it.
+            if fallback:
+                row.fallback_flagged.add((ref.path, entry.key))
             row.by_check[item.check_id] = row.by_check.get(item.check_id, 0) + 1
             findings.append({"resource": ref.path, "key": entry.key, "locale": ref.locale,
                              "check_id": item.check_id, "severity": item.severity,

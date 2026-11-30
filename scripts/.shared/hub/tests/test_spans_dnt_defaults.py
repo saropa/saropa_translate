@@ -22,11 +22,20 @@ class SharedDntTests(unittest.TestCase):
         """Each name is on the shared list, and a value that drops it gets a dnt.count finding."""
         ctx = ValidateContext(locale="de", profile="generic", dnt_terms=(), parity_exception=False,
                               known_bad_values=frozenset())
-        for term in ("Drift", "VS Code", "Flutter", "Dart", "Marketplace", "Logcat"):
+        for term in ("Drift", "VS Code", "Flutter", "Dart", "Logcat"):
             with self.subTest(term=term):
                 self.assertEqual(DEFAULT_DNT.count(term), 1)
                 found = validate(f"Open {term} now", "Jetzt das Programm starten", ctx)
                 self.assertIn("dnt.count", [f.check_id for f in found])
+
+    def test_marketplace_is_protected_only_when_a_project_asks(self):
+        """"Marketplace" is an ordinary word: translatable unless the project lists it in dnt_terms."""
+        self.assertNotIn("Marketplace", DEFAULT_DNT)
+        for terms, expected in (((), False), (("Marketplace",), True)):
+            with self.subTest(terms=terms):
+                ctx = ValidateContext(locale="de", profile="generic", dnt_terms=terms)
+                found = validate("Open the Marketplace now", "Jetzt den Marktplatz oeffnen", ctx)
+                self.assertEqual("dnt.count" in [f.check_id for f in found], expected)
 
 
 if __name__ == "__main__":

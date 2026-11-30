@@ -189,6 +189,7 @@ class CheckCliTests(_Base):
         check_cli.configure(parser)
         options = {o for a in parser._actions for o in a.option_strings}
         self.assertEqual(options, {"-h", "--help", "--staged", "--fail-on", "--fail-on-missing",
+                                   "--fail-on-orphans",
                                    "--shrink-baseline", "--init-baseline"})
 
     def test_cannot_judge_is_an_error(self):

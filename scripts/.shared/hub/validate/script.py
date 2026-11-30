@@ -22,6 +22,7 @@ import re
 import unicodedata
 from functools import lru_cache
 
+from hub.locale_tags import is_traditional_chinese
 from hub.spans import IcuBlock, Parsed, Run
 
 from .findings import Finding, finding
@@ -62,29 +63,18 @@ def _language(locale: str) -> str:
     return locale.replace("_", "-").split("-")[0].lower()
 
 
-# Regions that write Chinese in Traditional characters when no script subtag says otherwise.
-_TRADITIONAL_REGIONS = frozenset({"tw", "hk", "mo"})
 # GB2312 level 1 (the 3755 common Simplified Chinese characters) ends at lead
 # byte 0xD7. Level 2 is left out: it holds rare characters that both writing
 # systems share and Big5 merely lacks, which would be false positives.
 _GB_LEVEL1_LEAD = range(0xB0, 0xD8)
 # Common characters Big5 (cp950) lacks that Traditional text still uses: Hong
 # Kong standard forms and accepted variants. Precision over recall.
-_SHARED_FORMS = frozenset("着凉减决况冲凑猫温户内脱悦税兑蜕麽踪")
+# The last four are the Hong Kong forms of "lie down", "chimney" and "scallion"
+# and the cheque numeral three; they were reported as Simplified.
+_SHARED_FORMS = frozenset("着凉减决况冲凑猫温户内脱悦税兑蜕麽踪卧囱葱叁")
 # Simplified forms Big5 does carry (as archaic characters) but modern
 # Traditional text writes otherwise (U+590D for U+8907, U+5FA9 or U+8986).
 _EXTRA_SIMPLIFIED = frozenset("复")
-
-
-def is_traditional_chinese(locale: str) -> bool:
-    """True for a Chinese locale written in Traditional characters, in any case or separator."""
-    parts = locale.replace("_", "-").lower().split("-")
-    if parts[0] != "zh":
-        return False
-    # An explicit script subtag decides before the region (zh-Hans-HK is Simplified).
-    if "hans" in parts:
-        return False
-    return "hant" in parts or any(p in _TRADITIONAL_REGIONS for p in parts[1:])
 
 
 def _encodes(char: str, codec: str) -> bool:

@@ -38,7 +38,9 @@ def locale_row(project: Mapping, row: Mapping) -> dict:
     locale = row["locale"]
     mine = [f for f in findings if f["locale"] == locale]
     flagged = _flagged_keys(findings, locale)
-    clean = numbers.clean_count(row["present"], flagged)
+    # Fix: findings on English-fallback keys were subtracted from "present", which
+    # does not contain those keys, so the clean count came out too low.
+    clean = numbers.clean_count(row["present"], flagged - row.get("english_fallback_flagged", 0))
     return {
         "project": project["name"],
         "locale": locale,

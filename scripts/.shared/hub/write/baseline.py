@@ -106,6 +106,19 @@ class Duplicate:
         return f"{self.paths[-1]} {self.key} repeated: defined in {', '.join(self.paths)} with {texts}"
 
 
+@dataclass(frozen=True)
+class Orphan:
+    """One key a locale file holds that no English source of the project expects."""
+
+    resource: str
+    key: str
+    locale: str
+
+    def line(self) -> str:
+        """One report line, in the same order as :meth:`Item.line`."""
+        return f"{self.resource} {self.key} [{self.locale}] orphan"
+
+
 def baseline_path(project_root: Path) -> Path:
     """``<project>/.saropa-translate/baseline.json``."""
     return Path(project_root) / STATE_FOLDER / FILE_NAME
@@ -189,7 +202,8 @@ Reader = Callable[[str], "bytes | None"]
 def scan(project: ProjectRef, *, reader: Reader | None = None,
          only: Callable[[adapter_base.ResourceRef, list[adapter_base.ResourceRef]], bool] | None = None,
          missing: list[Missing] | None = None,
-         duplicates: list[Duplicate] | None = None) -> list[Item]:
+         duplicates: list[Duplicate] | None = None,
+         orphans: list[Orphan] | None = None) -> list[Item]:
     """Hard findings over the project's configured catalogs.
 
     *reader* supplies file bytes (default: the working tree); the files are
@@ -198,7 +212,9 @@ def scan(project: ProjectRef, *, reader: Reader | None = None,
     *missing* is a list, every absent key not listed as ``english_only`` is
     appended to it; None (the default) ignores absent keys. When
     *duplicates* is a list, repeated symbolic keys are appended to it; with
-    *only*, just those of a bundle whose English is selected. Raises
+    *only*, just those of a bundle whose English is selected. When
+    *orphans* is a list, keys of the selected locale files that no English
+    source has are appended to it. Raises
     GateError when no file was checked or a file is unreadable.
     """
     root = Path(project.root)
@@ -225,10 +241,53 @@ def scan(project: ProjectRef, *, reader: Reader | None = None,
         # Inside the view's lifetime: the sources are read through it too.
         if duplicates is not None:
             duplicates += _repeated(project, read, view, only)
+        if orphans is not None:
+            orphans += _orphans(project, read, view, only)
     # Plan 3.10 Q1/Q2: an empty file set is a failure, not a pass.
     if checked == 0 and only is None:
         raise GateError(f"{project.name}: no catalog file was checked")
     return items
+
+
+def _orphans(project, read, view: Path, only) -> list[Orphan]:
+    """Orphan keys of the selected locale files, read from the copies in *view*."""
+    root = Path(project.root)
+    # Every (adapter, locale ref, sources) pairing, discovered once for both passes.
+    pairs: list = []
+    for res in project.config.resources:
+        adapter = get_adapter(res.adapter)
+        refs = adapter.discover(root, res.cfg)
+        sources = [r for r in refs if r.is_source]
+        pairs += [(adapter, ref, sources) for ref in refs if not ref.is_source]
+    # Selected locale files, keyed by path so a file shared by two resources is listed once.
+    chosen = {ref.path: (adapter, ref) for adapter, ref, sources in pairs
+              if only is None or only(ref, sources)}
+    # Locale file path -> keys any English source expects. Unselected resources
+    # count too: a key another resource's source defines is not an orphan.
+    expected: dict[str, set] = {}
+    for adapter, ref, sources in pairs:
+        if ref.path in chosen:
+            for source in sources:
+                # A source of another resource may not have been copied yet.
+                for rel in (ref.path, source.path):
+                    data = read(rel)
+                    if data is None:
+                        raise GateError(f"{rel}: configured file is missing")
+                    (view / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (view / rel).write_bytes(data)
+                try:
+                    entries = adapter.read(view, ref, source)
+                except adapter_base.AdapterError as exc:
+                    raise GateError(f"{ref.path}: {exc}") from exc
+                expected.setdefault(ref.path, set()).update(adapter_base.file_key(e) for e in entries)
+    out: list[Orphan] = []
+    for path, (adapter, ref) in sorted(chosen.items()):
+        try:
+            held = adapter.ADAPTER.locale_keys(view, ref)
+        except adapter_base.AdapterError as exc:
+            raise GateError(f"{path}: {exc}") from exc
+        out += [Orphan(path, key, ref.locale) for key in held if key not in expected.get(path, set())]
+    return out
 
 
 def _repeated(project, read, view, only) -> list[Duplicate]:

@@ -7,8 +7,10 @@ Commands (``scripts/translate.py catalog_check ...``; the hub plan calls it ``ch
     catalog_check <project> --fail-on any       ignore the baseline (every hard finding fails)
     catalog_check <project> --fail-on-missing   also fail on keys a locale file lacks
                                                 (config ``english_only`` keys excepted)
+    catalog_check <project> --fail-on-orphans   also fail on locale keys the English lacks
     catalog_check <project> --shrink-baseline   drop fixed entries from the baseline
-    catalog_check <project> --init-baseline     write the first baseline (refused if one exists)
+    catalog_check <project> --init-baseline     write the first baseline (refused if one exists);
+                                                repeated keys and asked-for missing or orphan keys still fail
 
 No model, no daemon, no Ollama, no catalog write (plan 11: audit and check
 work without them). There is no option that turns a failure into a pass, so
@@ -27,8 +29,9 @@ staged). The baseline and ``--fail-on`` do not cover it.
 
 ``--fail-on-missing`` is off by default: a project opts in once its locales
 are complete. The baseline never covers a missing key.
+``--fail-on-orphans`` is opt-in the same way, and the baseline never covers an orphan.
 
-Exit codes: 0 pass, 1 new hard findings, repeated keys or (when asked) missing keys, 2 cannot judge (no files,
+Exit codes: 0 pass, 1 new hard findings, repeated keys or (when asked) missing or orphan keys, 2 cannot judge (no files,
 unreadable file, broken config or baseline, git failure). A commit is
 blocked by 1 and by 2.
 """
@@ -99,6 +102,9 @@ def configure(parser) -> None:
     # Opt-in: existing hooks and publish steps keep passing with partial locales.
     parser.add_argument("--fail-on-missing", dest="fail_on_missing", action="store_true",
                         help=t("write.check.opt.fail_on_missing"))
+    # Opt-in for the same reason: stale keys are common in existing catalogs.
+    parser.add_argument("--fail-on-orphans", dest="fail_on_orphans", action="store_true",
+                        help=t("write.check.opt.fail_on_orphans"))
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--shrink-baseline", dest="shrink", action="store_true", help=t("write.check.opt.shrink"))
     group.add_argument("--init-baseline", dest="init", action="store_true", help=t("write.check.opt.init"))
@@ -125,6 +131,8 @@ def run(args) -> int:
     path = bl.baseline_path(project.root)
     # None means "do not look": the default gate says nothing about absent keys.
     missing = [] if args.fail_on_missing else None
+    # Same rule as missing: None means "do not look".
+    orphaned = [] if args.fail_on_orphans else None
     # Always looked for: a repeated key has no opt-in and no baseline.
     repeated: list = []
     try:
@@ -142,13 +150,13 @@ def run(args) -> int:
             if checked == 0:
                 _say(t("write.check.nothing_staged"))
                 return EXIT_OK
-            items = bl.scan(project, reader=index.read, only=only, missing=missing, duplicates=repeated)
+            items = bl.scan(project, reader=index.read, only=only, missing=missing, duplicates=repeated,
+                            orphans=orphaned)
         else:
-            items = bl.scan(project, missing=missing, duplicates=repeated)
+            items = bl.scan(project, missing=missing, duplicates=repeated, orphans=orphaned)
             checked = _count(project, None)
         if args.init:
             _say(t("write.check.initialized", count=bl.init(path, items)))
-            return EXIT_OK
         if args.shrink:
             _say(t("write.check.shrunk", count=bl.shrink(path, items)))
             baseline = bl.load(path)
@@ -158,20 +166,30 @@ def run(args) -> int:
     except (bl.GateError, OSError, ValueError, RuntimeError) as exc:
         _common.err(t("write.check.error", error=str(exc)))
         return EXIT_ERROR
-    failing = items if args.fail_on == "any" else bl.new_items(items, baseline)
+    # Fix: --init-baseline returned before repeated and missing keys were looked at.
+    # The findings just baselined are accepted; what a baseline cannot cover still fails.
+    if args.init:
+        failing = []
+    else:
+        failing = items if args.fail_on == "any" else bl.new_items(items, baseline)
     gaps = missing or []
+    stale = orphaned or []
     # Findings and gaps are listed together and counted apart, so each total stays exact.
-    if failing or gaps or repeated:
-        for item in [*failing, *gaps, *repeated]:
+    if failing or gaps or stale or repeated:
+        for item in [*failing, *gaps, *stale, *repeated]:
             _say(item.line())
         if failing:
             _say(t("write.check.failed", count=len(failing)))
         if gaps:
             _say(t("write.check.missing", count=len(gaps)))
+        if stale:
+            _say(t("write.check.orphans", count=len(stale)))
         if repeated:
             _say(t("write.check.repeated", count=len(repeated)))
         return EXIT_FINDINGS
-    _say(t("write.check.ok", count=checked))
+    # After init the "initialized" line is the whole report.
+    if not args.init:
+        _say(t("write.check.ok", count=checked))
     return EXIT_OK
 
 

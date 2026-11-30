@@ -5,6 +5,7 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -23,6 +24,7 @@ from hub.memory import provenance as prov  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
 from hub.memory.protected import ProtectedStore  # noqa: E402
 from hub.write import commit  # noqa: E402
+from hub.write import import_overrides as overrides  # noqa: E402
 
 
 def entry(locale, key, old, new):
@@ -148,6 +150,60 @@ class ImportTests(unittest.TestCase):
         with mock.patch.object(commit, "commit_value", failing):
             self.assertEqual(self.cli()[0], cli.EXIT_USAGE)
         self.assertEqual(commit.open_runs(), ())
+
+    def test_an_error_part_way_reports_what_was_done_and_restored(self):
+        """The completed items and the run-end restore lines survive the failure."""
+        self.write([entry("de", "a", "Offnen {0}", "{0} öffnen"), entry("de", "c", "Zu", "Schließen")])
+        real, ended = commit.commit_value, commit.end_run
+
+        def failing(project, ref, key, *args, **kwargs):
+            """The second string cannot be written."""
+            if key == "c":
+                raise OSError("disk full")
+            return real(project, ref, key, *args, **kwargs)
+
+        def restoring(run_id):
+            """The run-end check reports one restored value."""
+            report = ended(run_id)
+            return commit.RunReport(run_id, report.verified, ("restored de a",))
+
+        with mock.patch.object(commit, "commit_value", failing), mock.patch.object(commit, "end_run", restoring):
+            code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.tmp / "hub"), str(self.project.root),
+                                              str(self.file), "--backup-root", str(self.tmp / "backups"),
+                                              "--json"])
+        data = json.loads(out)
+        self.assertEqual(code, cli.EXIT_USAGE)
+        self.assertEqual(data["counts"], {"apply": 1})
+        self.assertEqual(data["restored"], ["restored de a"])
+        self.assertEqual(data["not_attempted"], 1)
+        self.assertIn("disk full", data["error"])
+        self.assertIn("disk full", err)
+
+    def test_two_sources_sharing_a_locale_file_plan_one_item(self):
+        """One target file gets one decision, however many English files name the key."""
+        found, english = overrides._files(self.project)
+        decision = overrides.Decision("de", "a", "{0} öffnen", frozenset({"Offnen {0}"}), "r")
+        with mock.patch.object(overrides, "_files", lambda project: (found * 2, english)):
+            items = overrides.plan(self.project, [decision])
+        self.assertEqual([i.status for i in items], ["apply"])
+
+    def test_locale_tags_match_in_any_case_and_separator(self):
+        """"DE" is the de file; two spellings of one locale fold into one decision."""
+        self.write([entry("DE", "c", "Alt", "Zu"), entry("de", "c", "Zu", "Schließen")])
+        code, data = self.report()
+        self.assertEqual((code, data["counts"]), (cli.EXIT_OK, {"apply": 1}))
+        self.assertEqual(wp.locale_values(self.project, "de")["c"], "Schließen")
+
+    def test_the_file_tag_names_the_locale_too(self):
+        """A row may use the tag of the file name; it is planned under the hub's locale."""
+        found, english = overrides._files(self.project)
+        # The same file, tagged differently on disk, as a project's file_tags mapping would.
+        tagged = [(res, replace(ref, file_tag="ger_X"), keys, entries) for res, ref, keys, entries in found]
+        self.write([entry("de", "c", "Alt", "Zu"), entry("ger-x", "c", "Zu", "Schließen")])
+        with mock.patch.object(overrides, "_files", lambda project: (tagged, english)):
+            items = overrides.plan(self.project, overrides.load(self.file))
+        self.assertEqual([(i.status, i.decision.locale, i.decision.value) for i in items],
+                         [("apply", "de", "Schließen")])
 
     def test_null_from_value_adds_a_missing_translation(self):
         """from_value null means the locale had no value; the row adds it."""
