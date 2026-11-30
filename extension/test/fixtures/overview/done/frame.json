@@ -1,7 +1,7 @@
 {
   "project": {
     "name": "my_app",
-    "folder": "D:srcmy_app"
+    "folder": "D:\\src\\my_app"
   },
   "run": {
     "id": "r1",
@@ -11,6 +11,6 @@
     "startedAt": "2026-11-29T14:05:00Z",
     "endedAt": "2026-11-29T14:05:09Z",
     "summary": "3 safe fixes written. A backup is kept.",
-    "log": "D:srcmy_app\reports61129_140509_saropa_translate.log"
+    "log": "D:\\src\\my_app\\reports\\20261129_140509_saropa_translate.log"
   }
 }

@@ -153,8 +153,12 @@
     h.unused = el("p", { class: "ov-head-unused kit-muted" });
     h.change = el("ul", { class: "ov-change", "aria-label": t("overview.change.aria") });
     h.action = el("div", { class: "kit-actions ov-head-action" });
+    // Fix (visual pass 1): the counts, the unused line and the button each took a row, so the headline
+    // pushed the language list and the chart below the fold. The counts and unused texts now share one
+    // line, and the button sits to the right of the words (the plan's wireframe) on wide screens.
     h.node = el("section", { class: "kit-headline ov-head" }, [
-      el("h2", { class: "kit-headline-title" }, [h.status.node, h.title]), h.counts, h.unused, h.change, h.action]);
+      el("h2", { class: "kit-headline-title" }, [h.status.node, h.title]),
+      el("div", { class: "ov-head-line" }, [h.counts, h.unused]), h.change, h.action]);
     h.primaryKey = null;
     /** Redraw from the state; the primary button is rebuilt only when what it does changes. */
     h.update = function (state) {
@@ -396,15 +400,20 @@
     v.progressKey = null;
     v.notes = el("div", { class: "ov-notes-holder" });
     v.dev = el("div", { class: "ov-dev" });
+    // Fix (visual pass 1): the three suggestion cards sat between the headline and the language list,
+    // so the list and the chart were below the fold at 1280 x 800 and four cards were above it. The
+    // answer comes first now: the headline, then the languages beside the chart (stacked when narrow),
+    // then the suggestions. The headline's button is still the one primary action above the fold.
+    // Add Language and the save bar stay with the language list they change.
     v.node = el("div", { class: "ov-result-view" }, [
       v.headline.node, v.general,
+      el("div", { class: "ov-main" }, [
+        el("section", { class: "ov-languages" }, [
+          el("div", { class: "ov-languages-head" }, [el("h2", { class: "ov-section-title", text: t("overview.section.languages") }),
+            v.sort.node]),
+          v.rows, v.add, v.save, v.source]),
+        el("section", { class: "ov-progress-section" }, [el("h2", { class: "ov-section-title", text: t("overview.section.progress") }), v.progressHolder])]),
       v.cardsTitle, v.cards,
-      el("section", { class: "ov-languages" }, [
-        el("div", { class: "ov-languages-head" }, [el("h2", { class: "ov-section-title", text: t("overview.section.languages") }),
-          v.sort.node, v.add]),
-        v.rows]),
-      v.save, v.source,
-      el("section", { class: "ov-progress-section" }, [el("h2", { class: "ov-section-title", text: t("overview.section.progress") }), v.progressHolder]),
       v.notes, v.dev]);
     return v;
   }
@@ -478,6 +487,40 @@
     v.progress = root.SaropaProgress.render(v.progressHolder, data, options);
   }
 
+  // ---------------------------------------------------------------- not checked yet
+
+  /** One gray, pulsing skeleton bar (the kit's kit-skel look); `cls` sets its size. */
+  function skel(cls) {
+    return el("span", { class: "kit-skel " + cls });
+  }
+
+  /**
+   * Skeleton in the page's own shape: the headline block, then language rows beside the chart block.
+   * Why not the kit's "rings" skeleton: the page has no rings, so the placeholder did not show what
+   * was coming (visual pass 1), and its fill matched the editor background in Dark Modern. Hidden from
+   * screen readers; the first-check line above it carries the words.
+   */
+  function pageSkeleton() {
+    const rows = [];
+    for (let i = 0; i < 6; i += 1) {
+      rows.push(el("div", { class: "ov-skel-row" }, [skel("ov-skel-flag"), skel("ov-skel-name"), skel("ov-skel-bar"), skel("ov-skel-pill")]));
+    }
+    return el("div", { class: "kit-skeleton ov-skel", "aria-hidden": "true" }, [
+      el("div", { class: "ov-skel-block ov-skel-head" }, [skel("ov-skel-title"), skel("ov-skel-line"), skel("ov-skel-button")]),
+      el("div", { class: "ov-main" }, [
+        el("div", { class: "ov-skel-rows" }, [skel("ov-skel-heading")].concat(rows)),
+        el("div", { class: "ov-skel-rows" }, [skel("ov-skel-heading"), el("div", { class: "ov-skel-block" }, skel("ov-skel-plot"))])])]);
+  }
+
+  /** The kit's first-check line ("Checking for the first time: ...") over the page-shaped skeleton. */
+  function firstCheckPage(ctx) {
+    const part = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
+    // The kit's own skeleton is removed and the page's shape added after the words, which stay the kit's.
+    part.node.querySelectorAll(".kit-skeleton").forEach(function (generic) { generic.remove(); });
+    part.node.appendChild(pageSkeleton());
+    return part;
+  }
+
   // ---------------------------------------------------------------- the tab
 
   let holder = null;
@@ -501,11 +544,11 @@
   }
 
   root.SaropaScreen.register("overview", {
-    /** Called once: skeleton rings with "Checking for the first time..." until the first state. */
+    /** Called once: the page-shaped skeleton with "Checking for the first time..." until the first state. */
     mount: function (node, ctx) {
       holder = el("div", { class: "kit-tab ov", role: "region", "aria-label": t("overview.aria") });
       node.appendChild(holder);
-      first = kit.firstCheck("rings", ctx.frame() && ctx.frame().rechecking);
+      first = firstCheckPage(ctx);
       holder.appendChild(first.node);
     },
 
@@ -523,7 +566,7 @@
       if (state.view === "first_check") {
         if (!first) {
           showBody(el("div"));
-          first = kit.firstCheck("rings", ctx.frame() && ctx.frame().rechecking);
+          first = firstCheckPage(ctx);
           body.appendChild(first.node);
         }
         lastView = state.view;

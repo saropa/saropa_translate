@@ -113,9 +113,13 @@ const visible = (el: FakeElement) => {
 const ops = (posted: Record<string, unknown>[]) => posted.filter((m) => m.type === "op");
 
 describe("overview screen", () => {
-  it("shows skeleton rings with what is being read before the first result", () => {
+  it("shows a skeleton in the page's shape with what is being read before the first result", () => {
     const l = load();
-    assert.ok(one(l.panel, "kit-skeleton").classList.contains("kit-skeleton-rings"));
+    // One skeleton only (the kit's generic one is replaced), shaped as the headline, rows and chart.
+    assert.equal(byClass(l.panel, "kit-skeleton").length, 1);
+    assert.ok(one(l.panel, "kit-skeleton").classList.contains("ov-skel"));
+    assert.equal(byClass(l.panel, "ov-skel-row").length, 6);
+    assert.equal(byClass(l.panel, "ov-skel-plot").length, 1);
     assert.equal(one(l.panel, "kit-first-text").textContent, "Checking for the first time: Reading German (1 of 8)");
     l.tab(state({ project: undefined as unknown as CheckResult }));
     assert.ok(byClass(l.panel, "kit-skeleton").length > 0, "still no result: still the skeleton");
