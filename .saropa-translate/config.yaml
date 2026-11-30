@@ -181,6 +181,73 @@
       "profile": "generic"
     },
     {
+      "name": "hub_profile",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/profile.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/profile.json",
+      "profile": "generic"
+    },
+    {
+      "name": "dashboard_benchmark",
+      "adapter": "web_json",
+      "source": "dashboard/strings/benchmark.en.json",
+      "pattern": "dashboard/strings/benchmark.{file_tag}.json"
+    },
+    {
+      "name": "dashboard_engines",
+      "adapter": "web_json",
+      "source": "dashboard/strings/engines.en.json",
+      "pattern": "dashboard/strings/engines.{file_tag}.json"
+    },
+    {
+      "name": "dashboard_kit",
+      "adapter": "web_json",
+      "source": "dashboard/strings/kit.en.json",
+      "pattern": "dashboard/strings/kit.{file_tag}.json"
+    },
+    {
+      "name": "dashboard_overview",
+      "adapter": "web_json",
+      "source": "dashboard/strings/overview.en.json",
+      "pattern": "dashboard/strings/overview.{file_tag}.json"
+    },
+    {
+      "name": "dashboard_plural_preview",
+      "adapter": "web_json",
+      "source": "dashboard/strings/pluralPreview.en.json",
+      "pattern": "dashboard/strings/pluralPreview.{file_tag}.json"
+    },
+    {
+      "name": "dashboard_problems",
+      "adapter": "web_json",
+      "source": "dashboard/strings/problems.en.json",
+      "pattern": "dashboard/strings/problems.{file_tag}.json"
+    },
+    {
+      "name": "dashboard_reports",
+      "adapter": "web_json",
+      "source": "dashboard/strings/reports.en.json",
+      "pattern": "dashboard/strings/reports.{file_tag}.json"
+    },
+    {
+      "name": "dashboard_review",
+      "adapter": "web_json",
+      "source": "dashboard/strings/review.en.json",
+      "pattern": "dashboard/strings/review.{file_tag}.json"
+    },
+    {
+      "name": "dashboard_settings",
+      "adapter": "web_json",
+      "source": "dashboard/strings/settings.en.json",
+      "pattern": "dashboard/strings/settings.{file_tag}.json"
+    },
+    {
+      "name": "dashboard_translate",
+      "adapter": "web_json",
+      "source": "dashboard/strings/translate.en.json",
+      "pattern": "dashboard/strings/translate.{file_tag}.json"
+    },
+    {
       "name": "dashboard",
       "adapter": "web_json",
       "source": "dashboard/strings.en.json",

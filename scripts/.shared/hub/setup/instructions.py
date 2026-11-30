@@ -178,5 +178,5 @@ def move_store_out_of_project(ctx: SetupContext, plat: str, current: str) -> lis
 
 def from_profile(ctx: SetupContext, fix_text: str) -> list[str]:
     """A WS18 gap without a dedicated setup item: its own "what to do" text."""
-    # WS18 writes this text in English; moving it to a catalog is a WS18 open item.
+    # The text is already localized: WS18 renders it from the ``profile`` catalog area.
     return [ctx.t("setup.instr.from_profile", fix=fix_text)]
