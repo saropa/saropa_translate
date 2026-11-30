@@ -139,6 +139,27 @@
       "profile": "generic"
     },
     {
+      "name": "hub_bad_translations",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/bad_translations.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/bad_translations.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_coverage",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/coverage.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/coverage.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_semantic_check",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/semantic_check.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/semantic_check.json",
+      "profile": "generic"
+    },
+    {
       "name": "hub_guard",
       "adapter": "vscode_en_json",
       "source": "scripts/.shared/hub/l10n/locales/en/guard.json",
