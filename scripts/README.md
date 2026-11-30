@@ -34,6 +34,9 @@ runs no translation or model.
 
 ## translate.py
 
+`translate.py status progress [project] [--json]` reads the progress history that audits, scans and
+translation runs record in the hub folder (read only).
+
 ```
 py -3 scripts/translate.py                      # numbered menu (interactive console only)
 py -3 scripts/translate.py <command> [args...]  # run one command

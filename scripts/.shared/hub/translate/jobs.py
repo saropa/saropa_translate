@@ -36,6 +36,7 @@ builds the Ollama backend with the WS18 live readers.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -55,6 +56,7 @@ from .parking import ParkingLot
 # What a job's backend factory gets: (job, engine settings) -> backend with prepare/complete/finish.
 BackendFactory = Callable[[Mapping, engine_settings.EngineSettings], object]
 NOT_PLANNED = "not_planned"
+_log = logging.getLogger(__name__)
 
 
 def ollama_backend(job: Mapping, settings: engine_settings.EngineSettings):
@@ -237,6 +239,16 @@ class JobRunner:
         finish = getattr(state.backend, "finish", None) if state else None
         if finish is not None:
             finish()
+        # A job that stopped running (done, yielded or failed) leaves one progress point.
+        if state is not None:
+            self._record_progress(job_id, state.project)
+
+    def _record_progress(self, job_id: str, project: ProjectRef) -> None:
+        """Record the project's state after a job (read only); a failure is logged, never raised."""
+        from hub import progress  # noqa: PLC0415 - loaded only when a job stops
+        problem = progress.record_audit(self.hub_root, project.root, project.name, progress.RUN)
+        if problem:
+            _log.warning("progress history not recorded for job %s: %s", job_id, problem)
 
 
 def _digest(backend, model: str) -> str | None:

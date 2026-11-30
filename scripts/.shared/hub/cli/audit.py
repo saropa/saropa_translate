@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from hub import audit as _audit
-from hub import configcheck, project_config
+from hub import configcheck, progress, project_config
 from hub.l10n import t
 from hub.settings import paths, registry
 
@@ -91,6 +91,15 @@ def emit(doc: dict, args, root: Path) -> Path | None:
     return out
 
 
+def record_progress(root: Path, project_root: Path, block: dict, doc: dict) -> None:
+    """Keep one progress history point for a written audit; a failure is said, never raised."""
+    try:
+        progress.record(root, project_root, block, time=doc["generated_at"], source=progress.AUDIT,
+                        validator_version=doc["validator_version"])
+    except Exception as exc:  # noqa: BLE001 - the audit is done; history must not fail it
+        _common.err(t("cli.progress.not_recorded", project=block["name"], detail=f"{type(exc).__name__}: {exc}"))
+
+
 def summarize(doc: dict) -> None:
     """One line per project and locale: counts and finding totals."""
     for project in doc["projects"]:
@@ -139,6 +148,8 @@ def run(args) -> int:
     if written is not None:
         summarize(doc)
         print(t("audit.written", file=str(written)))
+        # Only a written audit is recorded: --stdout promises to write nothing.
+        record_progress(root, target.root, block, doc)
     if fresh is not None:
         # The gate's verdict goes to stderr so --stdout JSON stays clean.
         for item in fresh:

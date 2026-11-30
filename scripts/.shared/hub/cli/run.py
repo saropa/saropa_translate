@@ -39,6 +39,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from hub import progress
 from hub import settings as hub_settings
 from hub.engines import EngineNotAllowed, require_allowed
 from hub.engines import settings as engine_settings
@@ -169,7 +170,17 @@ def run(args) -> int:
     except NoGoAhead as exc:
         _common.err(t("engine.run.no_go", error=str(exc)))
         return EXIT_USAGE
-    return _dispatch(plan, settings, go)
+    code = _dispatch(plan, settings, go)
+    # Every translation run leaves a progress point, a stopped one included.
+    record_run(root, plan.project)
+    return code
+
+
+def record_run(root: Path, project: ProjectRef) -> None:
+    """Record the project's state after a run (read-only audit, no model); a failure is said."""
+    problem = progress.record_audit(root, project.root, project.name, progress.RUN)
+    if problem:
+        _common.err(t("cli.progress.not_recorded", project=project.name, detail=problem))
 
 
 def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go: GoAhead) -> int:

@@ -1,0 +1,362 @@
+/*
+ * Styles of the Progress block (js/progress.js). Colors only through tokens.css, which maps
+ * them to VS Code theme variables in a webview (light, dark and both high contrasts). Every
+ * rule is under a progress- class, so the block does not restyle the page that holds it.
+ * Motion is decoration only and stops for reduced-motion users (last rules).
+ */
+
+.progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.progress-block h2,
+.progress-block h3,
+.progress-block p {
+  margin: 0;
+}
+
+.progress-block h3 {
+  font-size: 1em;
+}
+
+/* One filter row above what it scopes. */
+.progress-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.progress-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.progress-filter select {
+  font: inherit;
+  color: var(--vscode-dropdown-foreground, var(--color-text));
+  background: var(--vscode-dropdown-background, var(--color-surface));
+  border: 1px solid var(--vscode-dropdown-border, var(--color-border));
+  border-radius: 2px;
+  padding: 2px 6px;
+}
+
+.progress-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.progress-note,
+.progress-empty {
+  color: var(--color-muted);
+}
+
+.progress-empty {
+  padding: 24px 12px;
+  text-align: center;
+  border: 1px dashed var(--color-border);
+  border-radius: 4px;
+}
+
+/* Legend toggles. */
+.progress-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.progress-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: var(--color-text);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: 2px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.progress-key[aria-pressed="false"] {
+  color: var(--color-muted);
+  border-style: dashed;
+}
+
+.progress-key:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.progress-block :focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+/* Each mark reads its color from --series, set by one class per slot or meaning. */
+.progress-block .series-one { --series: var(--color-series-one); }
+.progress-block .series-two { --series: var(--color-series-two); }
+.progress-block .series-three { --series: var(--color-series-three); }
+.progress-block .series-four { --series: var(--color-series-four); }
+.progress-block .series-five { --series: var(--color-series-five); }
+.progress-block .series-six { --series: var(--color-series-six); }
+.progress-block .series-seven { --series: var(--color-series-seven); }
+.progress-block .series-eight { --series: var(--color-series-eight); }
+.progress-block .series-ok { --series: var(--color-ok); }
+.progress-block .series-warn { --series: var(--color-warn); }
+.progress-block .series-bad { --series: var(--color-bad); }
+.progress-block .series-muted { --series: var(--color-muted); }
+
+/* Line chart. */
+.progress-plot,
+.progress-ring {
+  position: relative;
+  min-width: 0;
+}
+
+.progress-chart {
+  display: block;
+  max-width: 100%;
+  touch-action: pan-y;
+}
+
+.progress-grid {
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.progress-tick {
+  fill: var(--color-muted);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-line {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.progress-marker {
+  fill: var(--series);
+  stroke: var(--color-surface);
+  stroke-width: 1;
+}
+
+.progress-hollow {
+  fill: var(--color-surface);
+  stroke: var(--series);
+  stroke-width: 2;
+}
+
+.progress-cross {
+  stroke: var(--color-muted);
+  stroke-width: 1;
+}
+
+/* Readout. */
+.progress-tip {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  max-width: 100%;
+  padding: 6px 8px;
+  color: var(--vscode-editorHoverWidget-foreground, var(--color-text));
+  background: var(--vscode-editorHoverWidget-background, var(--color-surface));
+  border: 1px solid var(--vscode-editorHoverWidget-border, var(--color-border));
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.progress-tip[hidden] {
+  display: none;
+}
+
+.progress-tip-title {
+  color: var(--color-muted);
+}
+
+.progress-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.progress-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--series);
+  border: 1px solid var(--color-bar-edge);
+}
+
+/* Donuts. */
+.progress-donuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.progress-ring {
+  align-self: center;
+}
+
+.progress-track {
+  fill: none;
+  stroke: var(--color-muted-bg);
+  stroke-width: 22;
+}
+
+.progress-arc {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 22;
+  transition: stroke-width 0.15s ease-out;
+}
+
+.progress-arc:hover,
+.progress-arc:focus {
+  stroke-width: 28;
+}
+
+/* An outline would box the whole ring; the thicker arc is the focus mark. */
+.progress-block .progress-arc:focus-visible {
+  outline: none;
+  stroke-width: 32;
+}
+
+.progress-total {
+  fill: var(--color-text);
+  font-size: 1.6em;
+  font-weight: 600;
+}
+
+.progress-parts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.progress-parts li {
+  display: grid;
+  grid-template-columns: auto 1fr auto 4.5em;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.progress-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tables. */
+.progress-details summary {
+  cursor: pointer;
+  color: var(--color-muted);
+}
+
+.progress-scroll {
+  overflow: auto;
+  max-height: 260px;
+}
+
+.progress-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-scroll th,
+.progress-scroll td {
+  padding: 2px 8px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Read by screen readers only. */
+.progress-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Draw-in: lines grow from the left (pathLength 1), donut parts grow from nothing. */
+.progress-animate .progress-draw {
+  stroke-dasharray: 1;
+  animation: progress-draw 0.8s ease-out;
+}
+
+.progress-animate .progress-marker {
+  animation: progress-fade 0.8s ease-in;
+}
+
+.progress-donut.progress-animate .progress-arc {
+  animation: progress-grow 0.7s ease-out;
+}
+
+@keyframes progress-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes progress-fade {
+  from { opacity: 0; }
+  60% { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes progress-grow {
+  from { stroke-dasharray: 0 100; }
+}
+
+/* High contrast: lines also differ by dash pattern, and marks keep an edge. */
+body.vscode-high-contrast .progress-draw { animation: none; }
+body.vscode-high-contrast .progress-line.series-two { stroke-dasharray: 8 4; }
+body.vscode-high-contrast .progress-line.series-three { stroke-dasharray: 2 4; }
+body.vscode-high-contrast .progress-line.series-four { stroke-dasharray: 10 3 2 3; }
+body.vscode-high-contrast .progress-line.series-five { stroke-dasharray: 14 4; }
+body.vscode-high-contrast .progress-line.series-six { stroke-dasharray: 5 2; }
+body.vscode-high-contrast .progress-line.series-seven { stroke-dasharray: 2 2; }
+body.vscode-high-contrast .progress-line.series-eight { stroke-dasharray: 12 3 3 3 3 3; }
+
+@media (forced-colors: active) {
+  .progress-line,
+  .progress-arc,
+  .progress-grid,
+  .progress-cross { stroke: CanvasText; }
+  .progress-marker { fill: CanvasText; }
+  .progress-hollow { fill: Canvas; stroke: CanvasText; }
+  .progress-swatch { forced-color-adjust: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-block * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+body.vscode-reduce-motion .progress-block * {
+  animation: none !important;
+  transition: none !important;
+}

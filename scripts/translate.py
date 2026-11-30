@@ -160,7 +160,8 @@ COMMANDS: tuple[Command, ...] = (
     # variants, projects add (the registry) and setup fix (changes the PC only
     # after a typed "yes" on a console, WS22).
     Command("status", "hub", "status",
-            "Hub status: registered projects and the last audit; changes nothing", "none (read only)",
+            "Hub status: registered projects and the last audit; progress: the history; changes nothing",
+            "none (read only)",
             "projects"),
     # Registers a project: writes the hub registry and, when missing, the
     # project's .saropa-translate/config.yaml. Catalogs are never touched.

@@ -18,6 +18,7 @@ The reporting and configuration pages of the translation hub. One set of files s
 | `css/dashboard.css` | Layout; colors only through tokens; works at about 380 px, tables scroll in their own container |
 | `css/components.css` | Component styles, state colors and motion; motion stops for reduced-motion users |
 | `js/components.js` | Result tiles, coverage meters, progress bar, step tracker, activity log, job panel (usage note at the top) |
+| `js/progress.js`, `css/progress.css` | The standalone Progress block: line chart over time, donuts of coverage, review states and engine mix (usage note at the top of the script; not on a page yet) |
 | `strings.en.json` | Every visible string. A translation is `strings.<locale>.json` with the same keys; missing keys fall back to English |
 | `js/i18n.js` | `t(key, params)` |
 | `js/data.js` | The data layer and its transports; the only file that calls `fetch` |
@@ -30,6 +31,10 @@ The reporting and configuration pages of the translation hub. One set of files s
 Pages read the `report-data.v1` views built by `scripts/.shared/hub/report/` (Python). Every number,
 share and state is computed there, once, so the pages, `report.md` and the CSV files agree. Shares are
 floored to one decimal and only a present and clean set reads 100% (hub plan 4.4).
+
+The Progress block takes its own view, `progress-view.v1`, printed by
+`translate.py status progress <project> --json` from the history in `<hub folder>/history/`. It is not
+one of the transport views below: the page that places the block passes the data in.
 
 ## Transport interface
 

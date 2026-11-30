@@ -23,3 +23,11 @@ button. The inventory lives in `extension/src/pageSpecs.ts` (`FUNCTIONS`); the u
 | `run.real` | translate | Runs a model; off in this build | Translation features on, then a model-run button after the preview |
 | `daemon.serve` | settings | Starts the background helper that runs jobs; off in this build | Translation features on and the daemon start design (D1, D27) |
 | `daemon.open` | settings | Needs the running background helper; off in this build | Translation features on (the existing open-in-browser command) |
+
+## Awaiting placement: progress charts
+
+Not rows of the table above: `status progress` is a sub-command of `status`, which the inventory in
+`extension/src/pageSpecs.ts` already counts, so no sidebar page was edited.
+
+- CLI `translate.py status progress <project> --json` awaits the page rebuild: an inventory row and the data call for Audit > Overview.
+- Block `dashboard/js/progress.js` + `dashboard/css/progress.css` awaits placement on Audit > Overview (usage note at the top of the script).

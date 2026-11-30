@@ -60,11 +60,14 @@ def run(args) -> int:
         print(t("cli.status.no_projects"))
         return _common.OK
     blocks = []
+    # Project roots by block name, for the progress history.
+    roots = {}
     failed = False
     for entry in chosen:
         target = _common.Target(entry.name, entry.path, True)
         try:
             blocks.append(audit_cmd.project_block(target, locales=args.locale or None))
+            roots[blocks[-1]["name"]] = target.root
         except project_config.ConfigError as exc:
             _common.err(t("audit.error.config", project=entry.name, detail="; ".join(exc.problems)))
             failed = True
@@ -79,4 +82,7 @@ def run(args) -> int:
     if written is not None:
         audit_cmd.summarize(doc)
         print(t("audit.written", file=str(written)))
+        # One history point per scanned project (a --locale scan records those languages only).
+        for block in blocks:
+            audit_cmd.record_progress(root, roots[block["name"]], block, doc)
     return _common.OK
