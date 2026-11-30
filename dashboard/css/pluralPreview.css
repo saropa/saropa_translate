@@ -1,4 +1,98 @@
 /*
- * The live plural and placeholder preview (WOW 5): empty until package W2-11 fills it. Colors only
- * through the tokens in css/tokens.css; no raw color values (a test checks this file).
+ * The live plural and placeholder preview (WOW 5). Colors only through the tokens in css/tokens.css;
+ * no raw color values (a test checks this file). Spacing on the 4 px grid (style guide 5.3).
  */
+
+/* The card under an edit field. */
+.pp {
+  margin-top: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  background: var(--screen-card);
+}
+.pp-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pp-status { margin: 0 0 8px; color: var(--screen-muted); }
+.pp-status.tone-ok { color: var(--state-ok); }
+.pp-status.tone-bad { color: var(--state-bad); }
+
+/* While the next preview is made the last one stays, slightly dimmed (never hidden). */
+.pp-forms { transition: opacity 200ms ease-out; }
+.pp.is-updating .pp-forms { opacity: 0.7; }
+
+/* One row per plural form: icon, form name and sample number, the text, then the status word. */
+.pp-forms, .pp-problems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pp-form {
+  display: grid;
+  grid-template-columns: 16px minmax(96px, max-content) 1fr auto;
+  grid-template-areas: "icon head body word";
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 4px 0;
+  border-top: 1px solid var(--screen-border);
+}
+.pp-form:first-child { border-top: none; }
+/* Named areas, so the narrow layout below can move the text under the form name. */
+.pp-icon { grid-area: icon; }
+.pp-head { grid-area: head; }
+.pp-body { grid-area: body; }
+.pp-word { grid-area: word; }
+.pp-form.is-plain { grid-template-columns: 16px 1fr auto; grid-template-areas: "icon body word"; }
+.pp-form.is-plain .pp-head { display: none; }
+.pp-head { display: flex; gap: 8px; align-items: baseline; }
+.pp-label { font-weight: 600; }
+.pp-sample, .pp-empty { color: var(--screen-muted); }
+.pp-text { overflow-wrap: anywhere; }
+.pp-word { color: var(--screen-muted); }
+.pp-form.is-problem .pp-word, .pp-form.is-problem .pp-label { color: var(--state-bad); }
+
+/* A row that turns red draws the eye with a brief fade-in of its status, not a flash of the page. */
+.pp-form .pp-word { transition: color 200ms ease-out; }
+
+/* Placeholder chips: name in code font, and what happened to it. */
+.pp-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pp-marks[hidden], .pp-problems[hidden] { display: none; }
+.pp-marks-label { color: var(--screen-muted); }
+.pp-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--screen-border);
+  border-radius: 12px;
+}
+.pp-mark code { background: var(--screen-code-bg); padding: 0 4px; border-radius: 2px; }
+.pp-mark.tone-bad { border-color: var(--state-bad); }
+.pp-mark.tone-warn { border-color: var(--state-warn); }
+
+.pp-problems { margin-top: 8px; }
+.pp-problem { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+
+/* Narrow panels (380 px): the text moves under the form name instead of squeezing beside it. */
+@media (max-width: 600px) {
+  .pp { padding: 8px 12px; }
+  .pp-form { grid-template-columns: 16px 1fr auto; grid-template-areas: "icon head word" ". body body"; }
+}
+
+/* Reduce motion: values change at once. */
+@media (prefers-reduced-motion: reduce) {
+  .pp-forms, .pp-form .pp-word { transition: none; }
+}
+body.vscode-reduce-motion .pp-forms, body.vscode-reduce-motion .pp-form .pp-word { transition: none; }

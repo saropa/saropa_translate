@@ -5,5 +5,13 @@
   "render.opt.json": "print the reply as JSON",
   "render.error.bad_request": "The request cannot be read.",
   "render.error.english_unreadable": "The English text cannot be read.",
-  "render.not_built": "This command is not built yet."
+  "render.error.failed": "The preview could not be made for this text.",
+  "render.error.file": "Cannot read the request file: {path}",
+  "render.text.form": "{category} ({sample}): {text}  [{status}]",
+  "render.text.plain": "{text}  [{status}]",
+  "render.text.placeholder": "Placeholder {name}: {status}",
+  "render.text.finding": "Problem: {detail}",
+  "render.text.status.ok": "fine",
+  "render.text.status.missing": "missing",
+  "render.text.status.wrong": "broken"
 }

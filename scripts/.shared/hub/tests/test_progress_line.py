@@ -94,8 +94,7 @@ class StubCommandTests(unittest.TestCase):
         ("health", "FOLDER", "--json", "--incremental", "--doctor"),
         ("repair", "P", "--preview", "--json", "--select", "F", "--locale", "de"),
         ("repair", "P", "--apply", "--select", "F", "--json"),
-        ("render", "--serve"),
-        ("render", "--json", "--request", "F"),
+        # render is built (W2-11); its command lines are tested in test_render_preview.py.
         ("lookup", "--serve", "--project", "FOLDER"),
         ("projconf", "FOLDER", "show", "--json"),
         ("projconf", "FOLDER", "change", "--op", "add-locale", "--value", "de", "--json"),
