@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `translate.py engines online` now also reports Ollama's latest release and is cached for a day; every model in `engines status` states its version plainly, with its installed build and date; the `setup.onlineModelCheck` setting defaults to on.
 - Added the screens' shared status look (green, yellow or red with border, icon and word; a spinner while checking), language flags (`flag-icons`, MIT, with the `saropaTranslate.flags` override) and an accessible context menu to the UI kit.
 - `translate.py engines status` now asks a running Ollama for its version and installed models without the owner go-ahead (two read-only GETs to 127.0.0.1); starting Ollama, pulling, loading, running and going online are still gated.
 - Fixed logs being written into a protected (read-only) project: with saropa_lints open, a check wrote into its `reports/`. Logs and `--out` exports aimed there now go to the tool's own `reports/`, decided by `target_paths.is_protected`; engine and PC checks always log in the tool's folder.

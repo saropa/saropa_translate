@@ -360,7 +360,7 @@ Gear (checkable options) and overflow menu per section:
 
 | Section | Gear options (default) | Overflow menu |
 |---|---|---|
-| Setup | Show tool developer functions (off; on when the open folder is Saropa Translate itself) · Look online for newer models when Engines opens (off) · Show only what needs attention (off) | Refresh · Open Log Folder · Open the Tool's Data Folder |
+| Setup | Show tool developer functions (off; on when the open folder is Saropa Translate itself) · Look online once a day for newer versions (on) · Show only what needs attention (off) | Refresh · Open Log Folder · Open the Tool's Data Folder |
 | Audit | Include the project settings check (on) · Show the problem count (on) · Count warnings as problems (off) | Refresh · Open Report in Browser · Open Log Folder |
 | Run | Show a notification when a run ends while the screen is hidden (on) · Ask before every file change (off) · Allow translation runs in the background when the PC is idle (off) | Stop Current Run · Open Last Log · Get Started (the optional walkthrough, choice C4) |
 

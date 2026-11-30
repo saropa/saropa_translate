@@ -363,6 +363,28 @@ class OnlineTests(unittest.TestCase):
         online.save_cache(self.root, r)
         self.assertIsNone(online.load_cache(self.root, max_age_hours=12, now=NOW))
 
+    def test_latest_ollama_release(self):
+        """One more request: the newest release against the running version; unreadable stays unknown."""
+        def fetch(url, timeout):
+            """The release answer."""
+            self.assertEqual(url, online.OLLAMA_RELEASE_URL)
+            return 200, b'{"tag_name": "v0.41.0"}'
+        r = online.check({}, [], proven=False, fetch=fetch, now=NOW, release=True, ollama_version="0.40.16")
+        self.assertEqual((r["ollama_release"]["latest"], r["ollama_release"]["update_available"], r["requests"]),
+                         ("0.41.0", True, 1))
+        for have, expected in (("0.41.0", False), (None, None)):
+            self.assertIs(online.latest_ollama(have, fetch, 1.0)["update_available"], expected)
+        garbled = online.latest_ollama("0.41.0", lambda url, timeout: (200, b"<html>"), 1.0)
+        self.assertEqual((garbled["latest"], garbled["update_available"]), (None, None))
+        self.assertEqual(online.DEFAULT_MAX_AGE_HOURS, 24.0)
+
+    def test_version_is_stated_plainly(self):
+        """Every model row says its version the way a person would."""
+        for name, tag, text in (("Qwen3", "qwen3:8b", "Qwen 3, 8B"), ("Qwen3.5", "qwen3.5:9b", "Qwen 3.5, 9B"),
+                                ("Index-Translate-9B", "hf.co/x/y:Q4_K_M", "Index-Translate-9B"),
+                                (None, "llama3:latest", "llama 3")):
+            self.assertEqual(upgrade.version_text(name, tag), text)
+
     def test_cache_reused_until_it_ages(self):
         """A fresh result is reused (marked from_cache); an old one is not."""
         fetch, _ = self.fetch({})

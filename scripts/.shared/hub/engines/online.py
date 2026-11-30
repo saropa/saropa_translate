@@ -1,13 +1,16 @@
-"""Online check: a newer build of an installed tag, and watched tags that came out (PLAN_engine_upgrade.md B4).
+"""Online check: newer builds of installed tags, watched tags that came out and the latest Ollama (PLAN_engine_upgrade.md B4).
 
 The only part of the Engines page that uses the internet. It sends public
-model tag names to ``registry.ollama.ai`` and nothing else: no file, no
+model tag names to ``registry.ollama.ai``, asks GitHub for Ollama's latest
+release number (nothing is sent but the request) and nothing else: no file, no
 machine detail, no project text. Each request is written to the engine log
 (``eventlog``), and the page's spinner line names the site, so the check is
 never silent. A result cache in the hub folder (``engines/online_cache.json``)
-keeps a page that opens often from asking again within ``max_age``.
+keeps a page that opens often from asking again within ``max_age``: by
+default a day, because the check runs by itself (owner ruling O7). It reads
+version information only; nothing is downloaded.
 
-Two questions, one request each:
+Three questions, one request each:
 
 * **Newer build of the same tag.** The public manifest
   (``https://registry.ollama.ai/v2/<namespace>/<model>/manifests/<tag>``)
@@ -18,6 +21,9 @@ Two questions, one request each:
   ``newer_build`` stays None, so the page offers no Update button on a guess.
 * **Watched tags.** For each ``watch`` name (``qwen4:8b``), 200 means it is
   out and 404 means not yet; anything else is unknown.
+
+* **Latest Ollama.** The newest release of ``ollama/ollama`` on GitHub, compared
+  with the running server's version.
 
 Hugging Face tags (``hf.co/...``) are not on the Ollama registry and are
 skipped with the reason said.
@@ -42,7 +48,10 @@ TIMEOUT_S = 15.0
 # A manifest is a few kilobytes; anything larger is not a manifest.
 MAX_BYTES = 1_000_000
 CACHE_FILE = "online_cache.json"
-DEFAULT_MAX_AGE_HOURS = 12.0
+# At most one automatic lookup a day (owner ruling O7).
+DEFAULT_MAX_AGE_HOURS = 24.0
+# The one other address this module may ask: Ollama's latest release.
+OLLAMA_RELEASE_URL = "https://api.github.com/repos/ollama/ollama/releases/latest"
 # fetch(url, timeout) -> (HTTP status, body bytes); raises OSError when there is no connection.
 Fetcher = Callable[[str, float], "tuple[int, bytes]"]
 
@@ -68,11 +77,12 @@ def manifest_url(tag: str) -> str | None:
 
 
 def urllib_fetch(url: str, timeout: float) -> tuple[int, bytes]:
-    """The real fetcher: HTTPS to the Ollama registry only. Only reached on the owner's PC."""
-    # The host is fixed: this code path must never send tag names anywhere else.
-    if not url.startswith(f"https://{REGISTRY_HOST}/"):
-        raise ValueError(f"online check goes to {REGISTRY_HOST} only")
-    request = urllib.request.Request(url, headers={"Accept": ACCEPT, "User-Agent": "saropa-translate-engines/1"})
+    """The real fetcher: HTTPS to the Ollama registry and the one release address. Only reached on the owner's PC."""
+    # The hosts are fixed: this code path must never send tag names anywhere else.
+    if url != OLLAMA_RELEASE_URL and not url.startswith(f"https://{REGISTRY_HOST}/"):
+        raise ValueError(f"online check goes to {REGISTRY_HOST} and {OLLAMA_RELEASE_URL} only")
+    accept = "application/vnd.github+json" if url == OLLAMA_RELEASE_URL else ACCEPT
+    request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "saropa-translate-engines/1"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.status, response.read(MAX_BYTES + 1)
@@ -101,9 +111,33 @@ def _ask(url: str, fetch: Fetcher, timeout: float) -> tuple[int | None, bytes, s
     return status, body, None
 
 
+def _numbers(version: str | None) -> tuple[int, ...] | None:
+    """``(0, 40, 16)`` for "v0.40.16" or "0.40.16-rc1"; None when there is no number to compare."""
+    parts = (version or "").strip().lstrip("v").split("-")[0].split(".")
+    return tuple(int(p) for p in parts) if parts and all(p.isdigit() for p in parts) else None
+
+
+def latest_ollama(installed: str | None, fetch: Fetcher, timeout: float) -> dict:
+    """Ollama's latest release against *installed*; update_available is None when either is unknown."""
+    status, body, error = _ask(OLLAMA_RELEASE_URL, fetch, timeout)
+    latest = None
+    if status == 200 and len(body) <= MAX_BYTES:
+        try:
+            latest = str(json.loads(body.decode("utf-8"))["tag_name"]).lstrip("v")
+        except (ValueError, KeyError, TypeError):
+            error = "the release answer was not readable"
+    new, have = _numbers(latest), _numbers(installed)
+    return {"url": OLLAMA_RELEASE_URL, "http": status, "latest": latest, "installed": installed,
+            "update_available": None if new is None or have is None else new > have, "error": error}
+
+
 def check(installed: Mapping[str, str | None], watch: Iterable[str], *, proven: bool, fetch: Fetcher = urllib_fetch,
-          now: datetime | None = None, timeout: float = TIMEOUT_S) -> dict:
-    """Ask the registry about each installed tag (``tag -> local digest``) and each watched tag."""
+          now: datetime | None = None, timeout: float = TIMEOUT_S, release: bool = False,
+          ollama_version: str | None = None) -> dict:
+    """Ask the registry about each installed tag (``tag -> local digest``) and each watched tag.
+
+    With *release* also asks for Ollama's latest version, compared with *ollama_version*.
+    """
     now = now or datetime.now().astimezone()
     builds: list[dict] = []
     failures = 0
@@ -137,11 +171,17 @@ def check(installed: Mapping[str, str | None], watch: Iterable[str], *, proven: 
         failures += error is not None
         released.append({"tag": tag, "url": url, "http": status,
                          "released": True if status == 200 else False if status == 404 else None, "error": error})
+    newest = None
+    if release:
+        asked += 1
+        newest = latest_ollama(ollama_version, fetch, timeout)
+        # No HTTP status means no answer at all, the same as a failed registry request.
+        failures += newest["http"] is None
     # Every request failed: the page says "online check failed" and keeps the local status.
     offline = asked > 0 and failures == asked
     result = {"schema": SCHEMA, "checked_at": now.isoformat(timespec="seconds"), "from_cache": False,
               "digest_check_proven": proven, "offline": offline, "requests": asked, "failed": failures,
-              "builds": builds, "watch": released}
+              "builds": builds, "watch": released, "ollama_release": newest}
     eventlog.write("engines.online", {"requests": asked, "failed": failures, "offline": offline,
                                       "released": [w["tag"] for w in released if w["released"]],
                                       "newer_builds": [b["tag"] for b in builds if b["newer_build"]]})

@@ -237,6 +237,11 @@
           "default": true,
           "markdownDescription": "%config.setup.checkUpdates%"
         },
+        "saropaTranslate.setup.onlineModelCheck": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.setup.onlineModelCheck%"
+        },
         "saropaTranslate.setup.developerFunctions": {
           "type": "boolean",
           "default": false,

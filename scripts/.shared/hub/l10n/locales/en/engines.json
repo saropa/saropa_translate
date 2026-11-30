@@ -41,6 +41,7 @@
   "engines.list.stale": "Model list is {days} days old; newer models may exist.",
   "engines.installed": "Installed: {models}",
   "engines.hub_override": "Hub runs use {tag} (the engine.model setting), whatever the default model is.",
+  "engines.online.ollama_update": "Ollama {installed} is installed; {latest} is out.",
   "engines.online.offline": "Online check failed (no connection). Local status above is current.",
   "engines.online.newer_build": "{tag} - a newer build is on ollama.com.",
   "engines.online.released": "{tag} is out on ollama.com.",

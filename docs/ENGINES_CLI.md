@@ -10,7 +10,7 @@ Errors go to stderr as one plain line.
 | Action | Network | Needs owner go-ahead | Writes |
 |---|---|---|---|
 | `status --format json [--warn-days 30\|60\|90]` | no (127.0.0.1 only) | no | log line |
-| `online --format json [--refresh] [--max-age-hours H]` | ollama.com registry, public tag names only | no | cache in hub folder, log |
+| `online --format json [--refresh] [--max-age-hours H]` | ollama.com registry (public tag names only) and GitHub (Ollama's latest release); cached a day | no | cache in hub folder, log |
 | `pull TAG --format jsonl` | Ollama downloads | yes | the model; log |
 | `trial [--old TAG] [--new TAG] [--size 20\|50\|100] [--locale L ...] --format json` | no | yes (runs models) | trial summary in hub folder; log; no project file |
 | `make-default TAG --format json` | no | no | model table choice; log |
@@ -62,6 +62,9 @@ Model row:
 {
   "tag": "qwen3.5:9b", "model_id": "qwen3.5", "name": "Qwen3.5", "family": "qwen3.5",
   "relation": "default|newer|older|other",
+  "version": "Qwen 3.5, 9B",        // say this wherever the model is shown
+  "installed_build": "first 12 of the digest|null",
+  "installed_date": "Ollama's modified_at|null",
   "is_default": false,
   "installed": true,                // null: unknown (Ollama not asked and no readable store)
   "installed_size_bytes": 6600000000, "digest": "hex|null",
@@ -97,6 +100,8 @@ Page buttons from the status:
               "local_digest": "hex|null", "same": true | false | null,
               "newer_build": null,     // stays null until digest_check.proven is true
               "error": null}],
+  "ollama_release": {"url": "...", "http": 200, "latest": "0.41.0", "installed": "0.40.16|null",
+                     "update_available": true | false | null, "error": null},
   "watch": [{"tag": "qwen4:8b", "url": "...", "http": 404, "released": false, "error": null}]  // released null: unknown
 }
 ```

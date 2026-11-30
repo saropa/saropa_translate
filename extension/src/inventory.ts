@@ -173,8 +173,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("keys.delete", "engines"),
   // One row per action of docs/ENGINES_CLI.md, in its order.
   auto("engines.status", "engines", { also: ["translate"] }),
-  // The only action that goes to the network, so it is never automatic (setup.onlineModelCheck is off).
-  control("engines.online", "engines"),
+  // Goes to the network for version numbers only: by itself at most once a day (setup.onlineModelCheck).
+  auto("engines.online", "engines"),
   control("engines.pull", "engines"),
   control("engines.trial", "engines"),
   control("engines.make_default", "engines"),

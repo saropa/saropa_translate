@@ -227,7 +227,8 @@ def _online(args, root: Path) -> int:
         # Only a running server reports digests; without one only the watch list is asked.
         installed = {str(m.get("name")): m.get("digest") for m in local.models if m.get("name")}
         result = online.check(installed, meta.get("watch") or [],
-                              proven=bool((meta.get("digest_check") or {}).get("proven")), fetch=_fetch, now=now)
+                              proven=bool((meta.get("digest_check") or {}).get("proven")), fetch=_fetch, now=now,
+                              release=True, ollama_version=local.version)
         result["ollama"] = local.state
         online.save_cache(root, result)
     if args.format == "json":
@@ -236,6 +237,9 @@ def _online(args, root: Path) -> int:
     if result["offline"]:
         _say(t("engines.online.offline"))
         return _common.OK
+    newest = result.get("ollama_release") or {}
+    if newest.get("update_available"):
+        _say(t("engines.online.ollama_update", installed=newest["installed"], latest=newest["latest"]))
     for build in result["builds"]:
         if build["newer_build"]:
             _say(t("engines.online.newer_build", tag=build["tag"]))

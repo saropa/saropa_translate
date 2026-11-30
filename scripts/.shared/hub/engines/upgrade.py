@@ -147,7 +147,8 @@ def installed_index(local: LocalOllama, disk: Iterable[dict] | None) -> dict[str
         for entry in local.models:
             name = str(entry.get("name") or entry.get("model") or "")
             if name:
-                out[name.lower()] = {"size": entry.get("size"), "digest": entry.get("digest"), "from": "ollama"}
+                out[name.lower()] = {"size": entry.get("size"), "digest": entry.get("digest"),
+                                     "modified": entry.get("modified_at"), "from": "ollama"}
         return out
     # No server answer: the manifests on disk still say what is downloaded.
     if disk is None:
@@ -167,6 +168,21 @@ def _fit(need: float | None, card: Card) -> bool | None:
     return need <= card.total_gb
 
 
+def version_text(name: str | None, tag: str) -> str:
+    """The model's version as a person says it: "Qwen 3, 8B". Every screen shows it (owner ruling)."""
+    base, _, size = tag.partition(":")
+    words = re.sub(r"^([A-Za-z]{2,})(\d)", r"\1 \2", name or base)
+    # Only a size tag (8b, 270m) is part of the version; a quantization tag or "latest" is not.
+    if re.fullmatch(r"\d+(\.\d+)?[bm]", size) and size.lower() not in words.lower():
+        return f"{words}, {size.upper()}"
+    return words
+
+
+def installed_build(digest: str | None) -> str | None:
+    """The short id of the installed build (the first 12 characters of its digest, as Ollama lists it)."""
+    return digest.split(":", 1)[-1][:12] if digest else None
+
+
 def _row(models: list[dict], model: dict, version: dict, default_tag: str, default_family: str | None,
          installed: dict[str, dict] | None, card: Card, free_disk: int | None) -> dict:
     """One listed model: size, need, fit, installed, relation and what the page may offer."""
@@ -184,6 +200,8 @@ def _row(models: list[dict], model: dict, version: dict, default_tag: str, defau
     return {
         "tag": tag, "model_id": model["id"], "name": model.get("name"), "family": model.get("family"),
         "relation": rel, "is_default": rel == REL_DEFAULT, "installed": is_installed,
+        "version": version_text(model.get("name"), tag),
+        "installed_build": installed_build((have or {}).get("digest")), "installed_date": (have or {}).get("modified"),
         "installed_size_bytes": (have or {}).get("size"), "digest": (have or {}).get("digest"),
         "download_bytes": download, "download_text": gb_text(download),
         "vram_need_gb": need, "vram_source": source, "fits": fits,
@@ -283,6 +301,8 @@ def build_status(*, models: list[dict], meta: dict, local: LocalOllama, disk: It
     for tag, info in sorted((installed or {}).items()):
         if tag not in seen:
             rows.append({"tag": tag, "model_id": model_registry.LOCAL_PREFIX + tag, "name": tag, "family": None,
+                         "version": version_text(None, tag), "installed_build": installed_build(info.get("digest")),
+                         "installed_date": info.get("modified"),
                          "relation": REL_OTHER, "is_default": tag == default.tag.lower(), "installed": True,
                          "installed_size_bytes": info.get("size"), "digest": info.get("digest"),
                          "download_bytes": None, "download_text": None, "vram_need_gb": None,

@@ -93,7 +93,7 @@ export interface ScreenFeatures {
  */
 export const GEAR_OPTIONS: Readonly<Record<string, boolean>> = {
   "setup.developerFunctions": false,
-  "setup.onlineModelCheck": false,
+  "setup.onlineModelCheck": true,
   "setup.onlyAttention": false,
   "audit.includeSettingsCheck": true,
   "audit.problemBadge": true,
