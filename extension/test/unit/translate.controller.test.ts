@@ -209,6 +209,9 @@ describe("translate tab runs", () => {
     assert.deepEqual(call.args.slice(1), ["run", "proj", "--locale", "de", "--locale", "ja"]);
     assert.equal((call.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
     assert.deepEqual(r.state().running, ["de", "ja"]);
+    // The tool names a language by its code in progress lines; the run bar gets the name.
+    call.child.stderr.emit("data", `saropa-progress: ${JSON.stringify({ v: 1, label: "Translating", done: 1, total: 6, item: "de" })}\n`);
+    assert.match(JSON.stringify(r.posted), /"step":"Translating: German"/);
     // After the run two German texts are still waiting: they are held back.
     r.current.facts = () => facts([["de", "missing", 2]]);
     call.child.close(0);

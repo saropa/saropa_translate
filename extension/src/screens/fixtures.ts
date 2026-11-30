@@ -22,6 +22,21 @@ import { Frame, TAB_IDS, TabId } from "./protocol";
 /** The environment variable that turns fixture mode on. */
 export const FIXTURE_ENV = "SAROPA_SCREEN_FIXTURE";
 
+/** How long a sample run has been going when its screen opens. */
+export const FIXTURE_ELAPSED_MS = 42 * 1000;
+
+/**
+ * Fix: a running fixture kept its written start time, so the run bar read "Elapsed 21:54:16". A
+ * running sample run is moved to have started just before `now`; ended runs keep their own times.
+ */
+function freshRun(frame: Partial<Frame>, now: Date): Partial<Frame> {
+  const run = frame.run;
+  if (!run || run.phase !== "running") {
+    return frame;
+  }
+  return { ...frame, run: { ...run, startedAt: new Date(now.getTime() - FIXTURE_ELAPSED_MS).toISOString() } };
+}
+
 /** What a fixture folder holds. */
 export interface Fixtures {
   dir: string;
@@ -51,7 +66,7 @@ function isResult(value: unknown): value is CheckResult {
 
 /**
  * Load a fixture folder, or null when fixture mode is off. `read` returns a file's text or null when it
- * does not exist; `now` stamps bare check data so the header says "just now".
+ * does not exist; `now` stamps bare check data so the header says "just now" and a running run.
  */
 export function loadFixtures(env: Record<string, string | undefined>, read: (file: string) => string | null, now: Date): Fixtures | null {
   const dir = (env[FIXTURE_ENV] || "").trim();
@@ -77,5 +92,5 @@ export function loadFixtures(env: Record<string, string | undefined>, read: (fil
     // Bare data is the common case: a CLI fixture copied as is, shown as a passed check made now.
     checks.set(kind, isResult(doc) ? { ...doc, kind } : { kind, at: now.toISOString(), ok: true, data: doc, lastGood: null });
   }
-  return { dir, frame, tabs, checks };
+  return { dir, frame: freshRun(frame, now), tabs, checks };
 }

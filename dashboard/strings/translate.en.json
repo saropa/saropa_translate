@@ -23,7 +23,6 @@
   "translate.head.done_detail": "Nothing to do here.",
 
   "translate.engine.title": "Engine",
-  "translate.engine.ready": "Engine ready: {model} on this PC",
   "translate.engine.not_ready": "Finish this checklist to translate",
   "translate.engine.item.checking": "Checking the engine",
   "translate.engine.item.unreadable": "The engine could not be checked",
@@ -40,7 +39,7 @@
   "translate.model.size_unknown": "size unknown",
   "translate.model.build": "installed build {build}, {date}",
   "translate.model.build_only": "installed build {build}",
-  "translate.model.installed": "installed, build not reported",
+  "translate.model.installed": "installed",
   "translate.model.not_installed": "not downloaded",
 
   "translate.lang.title": "Languages",

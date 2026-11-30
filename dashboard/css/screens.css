@@ -271,6 +271,14 @@ a:hover { color: var(--screen-link-active); }
   animation: kit-slide 1.4s ease-in-out infinite;
 }
 .kit-bar-pct { font-weight: 600; }
+/* Fix: in High Contrast the track's border color and the fill are the same theme color, so a bar at
+   50% looked full. There the track is empty page background with an edge, and only the fill is solid. */
+body.vscode-high-contrast .kit-bar {
+  height: 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--screen-contrast);
+  background: var(--screen-bg);
+}
 
 /* ------------------------------------------------------------------ buttons */
 
@@ -541,6 +549,8 @@ html:not(.codicons-ready) .codicon-go-to-file::before {
   font-weight: 600;
   line-height: 1.3;
 }
+/* Fix: at 380 px the status badge squeezed the headline into a narrow column; it now wraps below. */
+.kit-headline-title { flex-wrap: wrap; }
 .kit-headline-title .codicon { width: 20px; height: 20px; font-size: 20px; line-height: 20px; }
 html:not(.codicons-ready) .kit-headline-title .codicon { transform: scale(1.25); }
 .kit-headline.tone-warn .kit-headline-title { color: var(--state-warn); }

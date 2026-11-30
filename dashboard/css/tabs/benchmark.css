@@ -6,12 +6,22 @@
 /* A closed or empty place takes no room. */
 .bench-tab [hidden] { display: none; }
 .bench-slot:empty { display: none; }
+/* Fix: the "Last good check" line touched the failure card above and the card below. */
+.bench-slot > p.kit-muted { margin: 8px 0 16px; }
 
 .bench-card { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
 .bench-title { margin: 0; font-size: 14px; font-weight: 600; }
 
-/* Size and models side by side where there is room. */
-.bench-choices { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+/* Size, the chosen models, then the folded list, one under the other. */
+.bench-choices { display: flex; flex-direction: column; gap: 8px; }
+/* The kit card shrinks its children to their content; the chart needs the full width. */
+.kit-card.bench-card { justify-items: stretch; }
+.bench-chosen { margin: 0; overflow-wrap: anywhere; }
+.bench-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.bench-fold summary { cursor: pointer; color: var(--screen-link); }
+.bench-fold[open] > summary { margin-bottom: 8px; }
+.bench-tags { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.bench-tags li { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .bench-set { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .bench-set legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
 .bench-set-row { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
@@ -43,6 +53,8 @@
 .bench-lang { display: inline-flex; align-items: center; gap: 4px; }
 .bench-dev summary { cursor: pointer; font-weight: 600; }
 .bench-dev[open] { display: flex; }
+/* Closed, the developer card is one line; the card's flex gap must not open it. */
+.bench-dev:not([open]) { display: block; }
 
 /* The chart: one block per model, two bars from a common zero. */
 .bench-chart { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }

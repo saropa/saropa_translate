@@ -391,7 +391,11 @@ export class ScreenHost {
     }
     // The reserved key `confirm` carries the inline bar; the controller's data stays in the store.
     if (state && typeof state === "object" && !Array.isArray(state)) {
-      state = { ...(state as Record<string, unknown>), confirm: this.confirms.view(tab) };
+      const view = state as Record<string, unknown>;
+      // Fix: the store's (empty) answer overwrote a fixture's own `confirm`, so no screenshot could
+      // show a confirm bar. Only fixture tabs may bring one; its click redeems nothing.
+      const sample = this.deps.fixtures?.tabs.has(tab) ? view.confirm ?? null : null;
+      state = { ...view, confirm: this.confirms.view(tab) ?? sample };
     }
     const version = (this.versions.get(tab) || 0) + 1;
     this.versions.set(tab, version);

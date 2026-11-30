@@ -3,7 +3,8 @@
   "unavailable": null,
   "error": {
     "line": "no model chosen for de",
-    "logRef": null
+    "logRef": "ref-log",
+    "log": "D:\\src\\my_app\\reports\\20261129_140311_saropa_translate.log"
   },
   "checkedAt": "2026-11-29T14:03:11Z",
   "translation": true,

@@ -169,6 +169,11 @@ def is_fixture_folder(folder: Path) -> bool:
     return (folder / "frame.json").is_file() or (folder / "tabs").is_dir() or (folder / "checks").is_dir()
 
 
+def state_name(folder: str) -> str:
+    """A fixture folder's name as a state name: the underscore separates the parts of a file name."""
+    return re.sub(r"[^A-Za-z0-9,-]+", "-", folder)
+
+
 def fixture_states(root: Path) -> dict[str, Path]:
     """State name -> fixture folder: *root* itself, or each of its subfolders that holds fixtures."""
     root = root.resolve()
@@ -177,8 +182,7 @@ def fixture_states(root: Path) -> dict[str, Path]:
     folders = [root] if is_fixture_folder(root) else sorted(p for p in root.iterdir() if p.is_dir() and is_fixture_folder(p))
     if not folders:
         raise ScreensError(f"no fixture files under {root} (frame.json, tabs/ or checks/)")
-    # The underscore separates the parts of a file name, so a state name may not hold one.
-    return {re.sub(r"[^A-Za-z0-9-]+", "-", folder.name): folder for folder in folders}
+    return {state_name(folder.name): folder for folder in folders}
 
 
 def default_fixture(folder: Path, project: Path, now: datetime) -> Path:
@@ -525,6 +529,32 @@ def remove_work(work: Path) -> None:
     print(f"[screens] could not remove the temporary folder {work}", file=sys.stderr)
 
 
+def open_session(win: Win32, code_cmd: str, fixture, theme: str, reduced: bool) -> tuple[Session, Path]:
+    """Start one window and return it with its throwaway folder; a start that times out is tried once more.
+
+    VS Code now and then takes longer than the limit to start on a busy machine, which used to lose
+    the whole batch. *fixture* is called with each new folder and returns the fixture folder to show.
+    """
+    for attempt in (1, 2):
+        work = Path(tempfile.mkdtemp(prefix="saropa-screens-"))
+        session = None
+        try:
+            session = Session(win, code_cmd, fixture(work), work, theme, reduced)
+            session.start()
+            return session, work
+        except BaseException as exc:
+            # Whatever went wrong (Ctrl+C too), the window and folder of this attempt do not stay.
+            try:
+                if session:
+                    session.finish()
+            finally:
+                remove_work(work)
+            if attempt == 2 or not isinstance(exc, ScreensError):
+                raise
+            print(f"[screens] {exc}; trying this window once more", flush=True)
+    raise AssertionError("unreachable")
+
+
 # ---- the run -----------------------------------------------------------------------
 
 def parser() -> argparse.ArgumentParser:
@@ -562,7 +592,9 @@ def run(args: argparse.Namespace) -> int:
     widths = pick(args.widths, list(SIZES), "width")
     # Names are checked before anything is compiled or opened.
     given = fixture_states(Path(args.fixtures)) if args.fixtures else None
-    states = pick(args.states, list(given) if given else [DEFAULT_STATE], "state")
+    # --states takes the folder's own spelling too ("engine_missing" is the state "engine-missing").
+    asked = ",".join(state_name(part.strip()) for part in args.states.split(",")) if args.states else None
+    states = pick(asked, list(given) if given else [DEFAULT_STATE], "state")
     if not args.no_compile:
         compile_extension()
     out = output_folder(Path(args.out).resolve() if args.out else REPO / "reports" / "screens", datetime.now())
@@ -570,12 +602,11 @@ def run(args: argparse.Namespace) -> int:
     total, shots, started = len(states) * len(tabs) * len(themes) * len(widths), [], time.monotonic()
     print(f"[screens] {total} screenshots into {out} (started {datetime.now():%I:%M %p})", flush=True)
     for state in states:
-        work = Path(tempfile.mkdtemp(prefix="saropa-screens-"))
-        session = None
+        session, work = None, None
         try:
-            fixture = given[state] if given else default_fixture(work / "fixture", work / SAMPLE_PROJECT, datetime.now())
-            session = Session(win, code_cmd, fixture, work, THEMES[themes[0]], args.reduce_motion)
-            session.start()
+            session, work = open_session(win, code_cmd, lambda folder: given[state] if given
+                                         else default_fixture(folder / "fixture", folder / SAMPLE_PROJECT, datetime.now()),
+                                         THEMES[themes[0]], args.reduce_motion)
             for tab in tabs:
                 for theme in themes:
                     for width in widths:
@@ -592,7 +623,8 @@ def run(args: argparse.Namespace) -> int:
                 if session:
                     session.finish()
             finally:
-                remove_work(work)
+                if work:
+                    remove_work(work)
                 # The sheet lists what was taken, even when a later shot failed.
                 if shots:
                     template = SCORE_SHEET.read_text(encoding="utf-8")

@@ -69,7 +69,7 @@ export interface TranslateState {
   status: "not_checked" | "unavailable" | "failed" | "ready";
   unavailable: "no_folder" | "no_python" | "old_python" | "no_tool" | "no_files" | "only_english" | null;
   /** Why the languages could not be counted, with a token for the log. */
-  error: { line: string; logRef: string | null } | null;
+  error: { line: string; log: string | null; logRef: string | null } | null;
   checkedAt: string | null;
   /** False in a build without translation runs. */
   translation: boolean;
@@ -306,7 +306,8 @@ export function translateState(ctx: TabContext): TranslateState {
   const names = languageNames(ctx);
   return {
     status, unavailable,
-    error: line ? { line, logRef: log ? ctx.ref(log) : null } : null,
+    // The failed state shows the log's path as text; Open Log goes through the token.
+    error: line ? { line, log: log || null, logRef: log ? ctx.ref(log) : null } : null,
     checkedAt: check ? (check.ok ? check.at : check.lastGood?.at || null) : null,
     translation: ctx.translation,
     engine: engineReadiness(ctx, rows),
@@ -386,6 +387,8 @@ async function startRun(ctx: TabContext, data: ConfirmData): Promise<void> {
   let before = 0;
   let label: string;
   let args: string[];
+  // The tool's progress names a language by its code; the run bar says the language's name.
+  const names = languageNames(ctx);
   if (data.kind === "translate") {
     const rows = languageRows(ctx);
     const picked = selection(rows);
@@ -418,7 +421,8 @@ async function startRun(ctx: TabContext, data: ConfirmData): Promise<void> {
     ctx.memory.running = locales;
   }
   ctx.refresh();
-  const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", writesProject: true, log: "always" });
+  const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", writesProject: true, log: "always",
+    itemName: (item) => names.get(item) || item });
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.

@@ -1,6 +1,7 @@
 /*
- * Run > Translate (plan 7.7): the engine checklist, one row per language, the Translate button, the
- * result of the last run, regional English and the Flutter text list.
+ * Run > Translate (plan 7.7): the headline, the result of the last run, the Translate button, the
+ * engine checklist, one row per language, regional English and the Flutter text list. The button
+ * stands under the headline, so the next step is in view however many languages a project has.
  *
  * The extension sends data (extension/src/screens/tabs/translate.ts); the sentences are here, from
  * strings/translate.en.json. Each part has its own box and is redrawn on its own, so one part's news
@@ -31,14 +32,19 @@
     return Boolean(frame && frame.run && frame.run.phase === "running");
   }
 
-  /** The language the translation run is on now: the end of the run's step ("Translating: de"). */
+  /** The language the translation run is on now: the end of the run's step ("Translating: German"). */
   function currentLocale() {
     const run = ctx.run();
     if (!run || run.phase !== "running" || !run.step || !state.running) { return null; }
-    return state.running.find(function (l) { return run.step.endsWith(": " + l); }) || null;
+    return state.running.find(function (l) {
+      const row = state.languages.find(function (x) { return x.locale === l; });
+      // The step names the language; its code is still accepted for a language with no name.
+      return run.step.endsWith(": " + l) || Boolean(row && run.step.endsWith(": " + row.name));
+    }) || null;
   }
 
-  /** "Qwen 3 8B · qwen3:8b · 5.2 GB · installed build abc, Nov 12, 2026" (owner ruling). */
+  /** "Qwen 3 8B · qwen3:8b · 5.2 GB · installed build abc, Nov 12, 2026" (owner ruling). A build the
+      engine does not report is left out, never described as missing. */
   function modelLine(model) {
     let installed = t(model.installed ? "translate.model.installed" : "translate.model.not_installed");
     if (model.installed && model.build) {
@@ -62,27 +68,28 @@
 
   // ------------------------------------------------------------ the parts
 
-  /** The engine: one line when ready, else the checklist with a button on every line. */
+  /** The engine: the model when ready, else the checklist and one button that goes to fix it. */
   function drawEngine() {
     const engine = state.engine;
-    const names = engine.models.map(function (m) { return m.name; }).join(", ");
     const ready = engine.items.length === 0;
     const lines = engine.items.map(function (item) {
       return el("li", { class: "translate-check" }, [
         kit.status({ level: item.level, compact: true }).node,
-        el("span", { class: "translate-grow", text: t("translate.engine.item." + item.id, { model: item.model || "" }) }),
-        // A check still running has nothing to fix yet.
-        item.level === "checking" ? null : kit.button({ label: t("translate.engine.open"), onClick: openEngines, busyOnClick: false })
+        el("span", { class: "translate-grow", text: t("translate.engine.item." + item.id, { model: item.model || "" }) })
       ]);
     });
+    // Every line is fixed on the same tab, so there is one button; a running check has nothing to fix.
+    const fixable = engine.items.some(function (item) { return item.level !== "checking"; });
     const body = [
-      el("p", { text: ready ? t("translate.engine.ready", { model: names }) : t("translate.engine.not_ready") }),
+      ready ? null : el("p", { text: t("translate.engine.not_ready") }),
       lines.length ? el("ul", { class: "translate-checks" }, lines) : null,
+      fixable ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.engine.open"), onClick: openEngines, busyOnClick: false })) : null,
       engine.models.map(function (m) { return el("p", { class: "kit-muted translate-model", text: modelLine(m) }); }),
       engine.better ? el("div", { class: "translate-better" }, [
         kit.status({ level: "attention", compact: true }).node,
         el("span", { class: "translate-grow", text: t("translate.engine.better", { model: modelLine(engine.better) }) }),
-        kit.button({ label: t("translate.engine.see"), onClick: openEngines, busyOnClick: false })
+        // With the checklist open its button already leads there.
+        ready ? kit.button({ label: t("translate.engine.see"), onClick: openEngines, busyOnClick: false }) : null
       ]) : null
     ];
     view.engine.replaceChildren(card(t("translate.engine.title"), engine.level, undefined, body));
@@ -113,7 +120,9 @@
     if (data.broken) { parts.push(t("translate.lang.broken", { count: kit.number(data.broken) })); }
     row.counts.textContent = parts.join(" · ");
     const found = state.engine.models.find(function (m) { return m.tag === data.model; });
-    row.model.textContent = data.model ? t("translate.lang.model", { model: found ? found.name : data.model }) : "";
+    // One model for every language is named once, in the engine card; rows name it only when they differ.
+    row.model.textContent = data.model && state.engine.models.length > 1
+      ? t("translate.lang.model", { model: found ? found.name : data.model }) : "";
     const inRun = busy() && state.running && state.running.indexOf(data.locale) >= 0;
     let level = data.total ? "attention" : "ok";
     let word = t(data.total ? "translate.lang.waiting" : "translate.lang.done");
@@ -150,10 +159,13 @@
     view.headline.replaceChildren();
     if (state.status !== "ready") { return; }
     const done = state.total === 0;
+    // "Nothing to do" is only true when the regional files and the text list are current too.
+    const filesWait = Boolean((state.regional && (state.regional.writes > 0 || state.regional.create.length)) ||
+      (state.manifest && state.manifest.stale));
     view.headline.appendChild(kit.headline({
       tone: done ? "ok" : "warn",
       title: done ? t("translate.head.done") : kit.tp("translate.head.waiting", state.total),
-      detail: done ? t("translate.head.done_detail") : null,
+      detail: done && !filesWait ? t("translate.head.done_detail") : null,
       checkedAt: state.checkedAt
     }));
   }
@@ -175,6 +187,8 @@
     const texts = state.selected.texts;
     view.go.querySelectorAll("span.btn-label")[0].textContent = texts ? kit.tp("translate.go", texts) : t("translate.go.none");
     view.go.disabled = blocked !== null;
+    // The open question carries this same label; two of one button would read as two actions.
+    view.go.hidden = Boolean(state.confirm && state.confirm.action === view.go.textContent);
     let line = blocked ? t(blocked) : t("translate.go.line", { texts: kit.number(texts),
       languages: kit.number(state.selected.languages),
       model: state.engine.models.map(function (m) { return m.name; }).join(", ") });
@@ -244,9 +258,17 @@
     ]), r.level));
   }
 
-  /** Language names of the regional tags. */
+  /** Language names of the regional tags; a language not in the project yet is named by the platform. */
   function regionalNames(tags) {
-    return tags.map(function (l) { return state.regional.names[l] || l; }).join(", ");
+    return tags.map(function (l) {
+      if (state.regional.names[l]) { return state.regional.names[l]; }
+      try {
+        return new Intl.DisplayNames(["en"], { type: "language" }).of(l) || l;
+      } catch (_err) {
+        // A tag the platform cannot read shows as itself.
+        return l;
+      }
+    }).join(", ");
   }
 
   /** Regional English: its state, a before-and-after, and the button. */
@@ -332,9 +354,12 @@
     const blockedByEngine = state.translation && state.total > 0 && state.engine.items.length > 0 && engineButtons.length > 0;
     const order = [view.review, blockedByEngine ? engineButtons[0] : null,
       state.total > 0 && !blockedByEngine ? view.go : null, view.regionalButton, view.listButton];
-    // A tab whose counts failed names no next step: the failure card and its log come first.
-    const chosen = state.confirm || busy() || state.status !== "ready" ? null : order.find(Boolean) || null;
-    [view.review, view.go, view.regionalButton, view.listButton].concat(Array.prototype.slice.call(engineButtons))
+    const failureButtons = Array.prototype.slice.call(view.failure.querySelectorAll("button"));
+    // When the counts failed, the log is the next step; nothing else may start from unknown numbers.
+    let chosen = state.status === "failed" ? failureButtons[0] || null : order.find(Boolean) || null;
+    // An open question carries its own primary, and a run has only Stop.
+    if (state.confirm || busy()) { chosen = null; }
+    [view.review, view.go, view.regionalButton, view.listButton].concat(Array.prototype.slice.call(engineButtons), failureButtons)
       .forEach(function (node) { setPrimary(node, node === chosen); });
   }
 
@@ -379,10 +404,12 @@
     view.failure.replaceChildren();
     if (state.status === "failed") {
       const error = state.error || {};
-      view.failure.appendChild(kit.failure({ line: t("translate.failed.line"), fix: error.line,
+      view.failure.appendChild(kit.failure({ line: t("translate.failed.line"), fix: error.line, log: error.log,
         onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null }));
     }
     drawHeadline();
+    // With nothing to translate the file updates are the next step, so the language list moves below them.
+    view.body.classList.toggle("is-done", state.status === "ready" && state.total === 0);
     drawEngine();
     drawLanguages();
     drawActions();
@@ -409,8 +436,9 @@
       view.goLine = el("p", { class: "kit-muted" });
       view.actions = el("div", { class: "translate-actions" }, [
         el("div", { class: "kit-actions" }, [view.go, view.previewButton]), view.goLine]);
-      view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.result, view.engine,
-        view.languages, view.actions, view.confirm, view.preview, view.regional, view.textList]);
+      // The button and its question come before the long lists, in view at 1280 x 800.
+      view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.result, view.actions,
+        view.confirm, view.preview, view.engine, view.languages, view.regional, view.textList]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
       view.whole.appendChild(kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking).node);
