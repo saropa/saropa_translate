@@ -57,11 +57,22 @@
 .pr-lines p { margin: 0; }
 .pr-pending { display: flex; align-items: center; gap: 6px; }
 
-.pr-actions-bar { flex-wrap: wrap; align-items: center; }
+.pr-actions-bar { flex-wrap: wrap; align-items: center; margin-top: 0; }
 .pr-actions-bar:empty { display: none; }
 .pr-actions-bar p { margin: 0; }
 .pr-selected { font-weight: 600; }
 .pr-stale { margin: 0; }
+
+/* Fix: a busy row's spinner was drawn over its status badge ("Broke(spinner)"); room is made for it. */
+.pr-tab .kit-row.is-busy { padding-right: 28px; }
+
+/* Fix: a refused row was filled with the error color, which left red words and blue links hard to
+   read on it. The red borders, the icon and the reason mark the row; the reason uses the text color. */
+.pr-tab .kit-row.is-error { background: transparent; }
+.pr-tab .kit-row.is-error .kit-row-status { color: var(--screen-fg); }
+
+/* Fix: the first-check skeleton rows were all but invisible on a dark theme. */
+.pr-tab .pr-state .kit-skel { background: var(--screen-selected); }
 
 /* One row: who and where, English and the translation, the safe fix, then the actions. */
 .pr-row { display: grid; gap: 6px; min-width: 0; }
@@ -100,7 +111,9 @@
   text-decoration-color: var(--state-warn);
 }
 .pr-fix .pr-mark { text-decoration-color: var(--state-ok); }
-.pr-fix .pr-label { color: var(--state-ok); font-weight: 600; }
+/* Fix: the green of a passed state on this 12 px word was far under 4.5:1 in light themes; the word
+   "Fix" and the green underline of the changed part carry the meaning. */
+.pr-fix .pr-label { color: var(--screen-fg); font-weight: 600; }
 .pr-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
 /* An open edit field, with the live preview under it. */

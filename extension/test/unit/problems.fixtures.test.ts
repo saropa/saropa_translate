@@ -36,8 +36,9 @@ function states(): Record<string, { frame: object; tab: unknown }> {
   const busy = rig();
   Object.assign(busy.ctx.memory, { busy: ["p-d68b22b2b420118f", "p-7690cf30b2fb2895"] });
   const refused = rig();
-  Object.assign(refused.ctx.memory, { errors: { "p-07a8a3536d3d47fe": "Refused: the new text still loses the {name} the app fills in." },
-    notice: { tone: "ok", text: "1 text marked as fine.", undo: true } });
+  // A partly refused fix run: the tool exits 1, so the run bar says it did not finish (never "Finished").
+  Object.assign(refused.ctx.memory, { errors: { "p-d68b22b2b420118f": "The text changed since the check, so the fix was not written." },
+    notice: { tone: "warn", text: "Fixes written: 1. Refused: 1. Each refused row says why.", undo: false } });
   return {
     not_checked: { frame: { ...BASE_FRAME, checkedAt: null, rechecking: { label: "Reading German", done: 3, total: 8 }, tabs: [] },
       tab: view(rig({ checks: { project: null, repairs: null } })) },
@@ -45,8 +46,8 @@ function states(): Record<string, { frame: object; tab: unknown }> {
     rechecking: { frame: { ...BASE_FRAME, rechecking: { label: "Reading French", done: 5, total: 8 } }, tab: view(rig()) },
     running: { frame: { ...BASE_FRAME, run: { id: "r1", tab: "problems", label: "Writing 2 fixes", phase: "running", step: "German: appTitleCount",
       done: 1, total: 2, percent: 50, startedAt: "2026-11-30T14:06:00.000Z" } }, tab: view(busy) },
-    refused: { frame: { ...BASE_FRAME, run: { id: "r2", tab: "problems", label: "Marking 1 of 1 as fine", phase: "done", startedAt: "2026-11-30T14:06:00.000Z",
-      endedAt: "2026-11-30T14:06:02.000Z", summary: "Finished.", log: "D:\\src\\my_app\\reports\\20261130_140600_saropa_translate.log" } }, tab: view(refused) },
+    refused: { frame: { ...BASE_FRAME, run: { id: "r2", tab: "problems", label: "Writing 2 fixes", phase: "failed", startedAt: "2026-11-30T14:06:00.000Z",
+      endedAt: "2026-11-30T14:06:02.000Z", summary: "The run did not finish.", log: "D:\\src\\my_app\\reports\\20261130_140600_saropa_translate.log" } }, tab: view(refused) },
     success: { frame: { ...BASE_FRAME, tabs: [{ id: "problems", count: 0, level: "ok" }] },
       tab: view(rig({ checks: { project: passed("project", fixture<ProjectCheck>("project-check.clean.json")), repairs: passed("repairs", repairsData({ repairs: [], bad: null })) } })) },
     failed: { frame: { ...BASE_FRAME, checkedAt: AT }, tab: view(rig({ checks: { project: failed } })) },

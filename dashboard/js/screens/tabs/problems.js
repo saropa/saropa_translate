@@ -7,9 +7,9 @@
  * to the extension as an op, which asks the inline confirmation bar before it writes.
  *
  * Layout, top to bottom: the state (first check, not available, failure), the headline, the notice
- * line (last result, with Undo), the confirmation bar, the saved-translations card, the chips
- * (Broken, Warnings, Missing, Unused, Reported Bugs) with search and grouping, the active filters,
- * the action bar (the tab's one primary button, or the bulk actions for a selection), then the list.
+ * line (last result, with Undo), the confirmation bar, the action bar (the tab's one primary button,
+ * or the bulk actions for a selection), the chips (Broken, Warnings, Missing, Unused, Reported Bugs)
+ * with search and grouping, the active filters, the list, then the bad-saved-translations card.
  *
  * Rules kept: text only through textContent (kit.el); colors only through css classes; a row that
  * stays keeps its checkbox, focus and place (kit.groupedList); a row in an edit keeps its text field
@@ -146,16 +146,19 @@
         rebuildList();
         draw();
       });
-      parts.toolbar = el("div", { class: "pr-toolbar" }, [parts.chips.node,
-        el("div", { class: "pr-tools" }, [parts.search, el("label", { class: "pr-group-label" }, [
-          el("span", { text: t("problems.group_by.prefix") }), parts.groupBy])])]);
+      parts.tools = el("div", { class: "pr-tools" }, [parts.search, el("label", { class: "pr-group-label" }, [
+        el("span", { text: t("problems.group_by.prefix") }), parts.groupBy])]);
+      parts.toolbar = el("div", { class: "pr-toolbar" }, [parts.chips.node, parts.tools]);
       parts.filters = kit.filterChips({ items: [], onRemove: removeFilter });
       parts.lines = el("div", { class: "pr-lines" });
       parts.actions = el("div", { class: "pr-actions-bar kit-actions" });
       parts.stale = el("p", { class: "pr-stale kit-last-good-label", hidden: true });
       parts.reports = el("div", { class: "pr-reports", hidden: true });
-      parts.body = el("div", { class: "pr-body" }, [parts.head, parts.notice, parts.confirm, parts.bad, parts.toolbar, parts.filters.node,
-        parts.lines, parts.actions, parts.stale]);
+      // The primary button sits under the headline, so it is in view without scrolling; the card about
+      // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.actions,
+        parts.toolbar, parts.filters.node, parts.lines, parts.bad]);
+      parts.list = null;
       rebuildList();
       kit.append(holder, [parts.state, parts.body, parts.reports]);
       firstNode = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
@@ -173,7 +176,8 @@
           selection = ids;
           drawActions();
         } });
-      parts.body.appendChild(parts.list.node);
+      // Before the saved-translations card, also when the list is rebuilt for another grouping.
+      parts.body.insertBefore(parts.list.node, parts.bad);
     }
 
     // ------------------------------------------------------------ user choices
@@ -266,6 +270,9 @@
       // Nothing to list: the green headline says so, and only Reported Bugs (when there are reports) stays.
       const clean = status === "success";
       parts.toolbar.hidden = clean && !state.qa;
+      parts.tools.hidden = clean;
+      // The saved-translations card belongs to the problem list, not to the Reported Bugs list.
+      parts.bad.hidden = view.mode === "reports";
       parts.filters.node.hidden = clean || parts.filters.node.hidden;
       if (clean && view.mode !== "reports") {
         parts.list.node.hidden = true;
@@ -340,9 +347,8 @@
         : totals.missing ? ["missing", totals.missing] : ["unused", totals.unused || 0];
       parts.head.appendChild(kit.headline({
         tone: SEVERITY_TONES[worst[0]], title: tp("problems.head." + worst[0], worst[1]), checkedAt: state.checkedAt,
-        detail: t("problems.head.detail", { broken: kit.number(totals.broken || 0), warnings: kit.number(totals.warnings || 0),
-          missing: kit.number(totals.missing || 0), unused: totals.unused === null ? t("kit.unknown") : kit.number(totals.unused || 0),
-          languages: kit.number(totals.languages || 0) })
+        // The other counts are on the chips just below, so they are not repeated here.
+        detail: tp("problems.head.languages", totals.languages || 0)
       }));
     }
 
@@ -418,9 +424,11 @@
         const open = state.qa.rows.filter(function (r) { return r.qa !== "closed"; }).length;
         items.push({ id: "reports", label: t("problems.chip.reports"), count: open, tone: open ? "warn" : "ok" });
       }
-      // A zero count is calm: it keeps its number but no warning color.
-      items.forEach(function (item) { if (item.count === 0 && item.id !== "reports") { item.tone = "ok"; } });
-      parts.chips.update(items, view.mode === "reports" ? "reports" : view.severity);
+      // A zero count is not a status: it keeps its number but gets no color, border or icon.
+      items.forEach(function (item) { if (item.count === 0) { item.tone = null; } });
+      // With nothing left to list, four "0" chips say nothing; only Reported Bugs stays.
+      const shown = state.status === "success" ? items.filter(function (item) { return item.id === "reports"; }) : items;
+      parts.chips.update(shown, view.mode === "reports" ? "reports" : view.severity);
     }
 
     /** The active filters as removable chips (plan 7.5: "German x"). */
@@ -491,6 +499,8 @@
       const active = root.document.activeElement;
       const editing = active && active.classList && active.classList.contains("pr-edit-input") ? active : null;
       const caret = editing && typeof editing.selectionStart === "number" ? [editing.selectionStart, editing.selectionEnd] : null;
+      // A redraw rebuilds each row's buttons, so the focused one is named now and found again after.
+      const held = !editing && active && active.dataset && active.dataset.act ? { row: active.dataset.row, act: active.dataset.act } : null;
       parts.list.update(listGroups());
       forgetGoneRows();
       attachMenus();
@@ -498,12 +508,20 @@
         editing.focus();
         if (caret && editing.setSelectionRange) { editing.setSelectionRange(caret[0], caret[1]); }
       }
+      if (held) { focusRowButton(held.row, held.act); }
       if (pendingSelect) {
         const ids = pendingSelect;
         pendingSelect = null;
         parts.list.select(ids);
         revealSelected();
       }
+    }
+
+    /** Put the keyboard on one row's button (after a redraw, or when its small form closes). */
+    function focusRowButton(id, act) {
+      const found = Array.prototype.slice.call(parts.list.node.querySelectorAll("button"))
+        .find(function (b) { return b.dataset.row === id && b.dataset.act === act; });
+      if (found && found.focus) { found.focus(); }
     }
 
     /** Bring the first selected row into view and put the keyboard on its checkbox. */
@@ -621,20 +639,30 @@
       } else if (row.dynamic) {
         lines.push(el("p", { class: "kit-muted", text: t("problems.unused.dynamic") }));
       }
+      // Each button names its row to a screen reader: many rows carry the same visible words.
+      const named = function (action) {
+        return t("problems.button.aria", { action: t("problems.button." + action), row: rowLabel(row) });
+      };
+      // The row and action ids let focusRowButton find a button again after a redraw.
+      const mark = function (button, action) {
+        button.dataset.row = row.id;
+        button.dataset.act = action;
+        return button;
+      };
       const buttons = ROW_BUTTONS.filter(function (a) { return row.actions.indexOf(a) >= 0; }).map(function (action) {
-        return kit.button({ label: t("problems.button." + action), busyOnClick: action === "fix" || action === "removeUnused",
-          onClick: function () { rowAction(row, action); } });
+        return mark(kit.button({ label: t("problems.button." + action), ariaLabel: named(action),
+          busyOnClick: action === "fix" || action === "removeUnused", onClick: function () { rowAction(row, action); } }), action);
       });
-      // Show Where Used is a plain button when the row has one place; more places are in the menu.
+      // The first place of use is a link on the row; further places are in the menu.
       if (row.actions.indexOf("where") >= 0) {
-        buttons.push(kit.button({ label: t("problems.button.where"), kind: "link", icon: "go-to-file", busyOnClick: false,
-          onClick: function () { rowAction(row, "where"); } }));
+        buttons.push(mark(kit.button({ label: t("problems.button.where"), ariaLabel: named("where"), kind: "link", icon: "go-to-file",
+          busyOnClick: false, onClick: function () { rowAction(row, "where"); } }), "where"));
       }
       const items = menuItems(row);
       const menu = menus[row.id] || (menus[row.id] = kit.menu({ label: t("problems.menu.label", { row: rowLabel(row) }), items: items,
         onSelect: function (id) { rowAction(currentRow(row.id) || row, id); } }));
       menu.update(items);
-      buttons.push(menu.button);
+      buttons.push(mark(menu.button, "menu"));
       return el("div", { class: "pr-row" }, [head, el("div", { class: "pr-lines-box" }, lines),
         el("div", { class: "pr-row-actions" }, buttons), editorFor(row), pickerFor(row)]);
     }
@@ -668,6 +696,8 @@
           if (preview) { preview.destroy(); }
           delete editors[row.id];
           drawList();
+          // The keyboard goes back to the button that opened the field.
+          focusRowButton(row.id, "edit");
         } });
         editor.input.addEventListener("keydown", function (event) {
           // Escape leaves the field the way Cancel does; Ctrl+Enter saves, as in VS Code's own inputs.
@@ -686,7 +716,16 @@
       const close = kit.button({ label: t("problems.edit.cancel"), kind: "link", onClick: function () {
         delete pickers[row.id];
         drawList();
+        // Keep a Word is opened from the menu, It's Fine from its own button.
+        focusRowButton(row.id, picker.kind === "fine" ? "fine" : "menu");
       } });
+      // Escape leaves the choices the way Cancel does, as in the edit field.
+      const escapes = function (node) {
+        node.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") { close.click(); }
+        });
+        return node;
+      };
       if (picker.kind === "keepWord") {
         const words = row.words.map(function (word) {
           return kit.button({ label: t("problems.keep.word", { word: word }), icon: "lock", onClick: function () {
@@ -694,8 +733,8 @@
           } });
         });
         picker.first = words[0] || null;
-        return el("div", { class: "pr-picker", role: "group", "aria-label": t("problems.keep.title") }, [
-          el("p", { class: "pr-picker-title", text: t("problems.keep.title") }), el("div", { class: "kit-actions" }, words.concat(close))]);
+        return escapes(el("div", { class: "pr-picker", role: "group", "aria-label": t("problems.keep.title") }, [
+          el("p", { class: "pr-picker-title", text: t("problems.keep.title") }), el("div", { class: "kit-actions" }, words.concat(close))]));
       }
       const name = "pr-reason-" + row.id;
       const choices = FINE_REASONS.map(function (reason) {
@@ -705,12 +744,12 @@
         return el("label", { class: "pr-reason" }, [input, el("span", { text: t("problems.fine.reason." + reason) })]);
       });
       picker.first = choices[0].children ? choices[0].children[0] : null;
-      return el("div", { class: "pr-picker", role: "radiogroup", "aria-label": t("problems.fine.title") }, [
+      return escapes(el("div", { class: "pr-picker", role: "radiogroup", "aria-label": t("problems.fine.title") }, [
         el("p", { class: "pr-picker-title", text: t("problems.fine.title") }), el("div", { class: "pr-reasons" }, choices),
         el("div", { class: "kit-actions" }, [kit.button({ label: t("problems.fine.save"), icon: "check", onClick: function () {
           ctx.op("fine", { ids: [row.id], reason: picker.reason });
           delete pickers[row.id];
-        } }), close])]);
+        } }), close])]));
     }
 
     // ------------------------------------------------------------ actions bar
@@ -719,6 +758,13 @@
     function drawActions() {
       parts.actions.replaceChildren();
       if (!state || view.mode !== "problems" || state.status === "not_checked" || state.status === "unavailable") { return; }
+      // While a confirmation is open its button is the one primary; a second would compete with it.
+      if (state.confirm) { return; }
+      // A clean result says there is no next step (style guide 4, Success).
+      if (state.status === "success") {
+        parts.actions.appendChild(el("p", { class: "kit-muted", text: t("kit.state.nothing") }));
+        return;
+      }
       const rows = state.rows || [];
       const chosen = rows.filter(function (r) { return selection.indexOf(r.id) >= 0; });
       if (chosen.length) {
@@ -729,9 +775,24 @@
       const unused = shownRows().filter(function (r) { return r.actions.indexOf("removeUnused") >= 0; });
       const items = [];
       if (fixable.length) {
-        items.push(kit.primary(tp("problems.primary.fix_all", fixable.length), function () {
+        const broken = function (r) { return r.severity === "broken"; };
+        const fixedBroken = fixable.filter(broken).length;
+        // The button says "Broken" only when every text it fixes is a broken one.
+        const base = fixedBroken === fixable.length ? "problems.primary.fix_broken" : "problems.primary.fix";
+        items.push(kit.primary(tp(base, fixable.length), function () {
           ctx.op("fix", { ids: fixable.map(function (r) { return r.id; }) });
-        }, { icon: "wrench" }));
+        // While rows are being written the button is off: the run bar above says why and offers Stop.
+        }, { icon: "wrench", disabled: Boolean((state.busy || []).length) }));
+        // Fix: "9 broken texts" over a button for 2 did not say what happens to the other 7. Unfiltered,
+        // the check's own count is used (less hidden known ones), since the list may be cut short.
+        const hiddenKnown = view.showKnown ? 0 : rows.filter(function (r) { return r.known && broken(r); }).length;
+        const total = !filtered() && state.totals ? state.totals.broken - hiddenKnown : shownRows().filter(broken).length;
+        const rest = total - fixedBroken;
+        // Button, "more" and "hidden" add up to the headline's number, so none of them is unexplained.
+        const words = [];
+        if (rest > 0) { words.push(tp("problems.primary.rest", rest)); }
+        if (!filtered() && hiddenKnown > 0) { words.push(tp("problems.primary.hidden", hiddenKnown)); }
+        words.forEach(function (text) { items.push(el("p", { class: "kit-muted pr-rest", text: text })); });
       } else if (view.severity === "unused" && unused.length) {
         items.push(kit.primary(tp("problems.primary.remove_unused", unused.length), function () {
           ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) });
