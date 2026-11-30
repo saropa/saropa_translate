@@ -27,7 +27,7 @@ import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunService } from "./runService";
 import { StatusLevel } from "./status";
 import { ServiceRouter } from "./services";
-import { TabContext, TabController } from "./tab";
+import { PickFileRequest, TabContext, TabController } from "./tab";
 
 /** One open webview panel, as the host sees it. */
 export interface PanelHandle {
@@ -71,6 +71,11 @@ export interface ScreenHostDeps {
   log(line: string): void;
   /** The controller of a tab; registry.controllerOf unless a test puts its own in. */
   controllers?: (tab: TabId) => TabController;
+  /**
+   * VS Code's file picker (extension.ts: vscode.window.showOpenDialog), for TabContext.pickFile. Absent
+   * in tests and older hosts: the picker then resolves null and the tab says nothing was chosen.
+   */
+  pickFile?(request: PickFileRequest): Promise<string | null>;
 }
 
 /** One screen's panel and the tab it shows. */
@@ -86,6 +91,9 @@ export class ScreenHost {
   private readonly screens = new Map<SectionId, Screen>();
   private readonly versions = new Map<TabId, number>();
   private readonly memory = new Map<TabId, Record<string, unknown>>();
+  /** The focus one tab handed another (TabContext.open), newest per receiving tab. */
+  private readonly focuses = new Map<TabId, { seq: number; value: unknown }>();
+  private focusSeq = 0;
   readonly confirms: ConfirmStore;
   readonly refs: RefStore;
   private readonly subscriptions: { dispose(): void }[] = [];
@@ -179,6 +187,8 @@ export class ScreenHost {
     this.confirms.clear();
     this.refs.clear();
     this.memory.clear();
+    // A filter handed over for the old project's languages means nothing in the new one.
+    this.focuses.clear();
     for (const screen of this.screens.values()) {
       this.sendFrame(screen.section);
       this.sendTab(screen.active);
@@ -425,7 +435,26 @@ export class ScreenHost {
       ref: (file, line) => this.refs.issue(file, line),
       refresh: () => this.sendTab(tab),
       memory,
+      open: (target, focus) => this.openWithFocus(target, focus),
+      focus: () => this.focuses.get(tab) || null,
+      // No picker in the host (tests, older hosts): nothing is chosen, so nothing changes.
+      pickFile: (request) => (this.deps.pickFile ? this.deps.pickFile(request) : Promise.resolve(null)),
     };
+  }
+
+  /**
+   * Open a tab for another tab's link, with the focus it hands over (a language, a kind of problem).
+   * The focus is stored before the tab opens, so the tab's first state already applies it.
+   */
+  private openWithFocus(target: TabId, focus: unknown): void {
+    // A link without a focus still opens the tab, and must not re-apply an older hand-over.
+    if (focus !== undefined && focus !== null) {
+      this.focusSeq += 1;
+      this.focuses.set(target, { seq: this.focusSeq, value: focus });
+    }
+    this.open(target);
+    // An already-open tab gets its state again, so the new focus shows without a switch.
+    this.sendTab(target);
   }
 
   private switchTo(screen: Screen, tab: TabId): void {

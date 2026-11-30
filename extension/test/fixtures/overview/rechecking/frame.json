@@ -1,0 +1,11 @@
+{
+  "project": {
+    "name": "my_app",
+    "folder": "D:srcmy_app"
+  },
+  "rechecking": {
+    "label": "Reading French",
+    "done": 4,
+    "total": 8
+  }
+}

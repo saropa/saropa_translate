@@ -1,10 +1,11 @@
 /*
  * Check kind "project": the unified project check, `translate.py health <folder> --json` (project-check.v1).
  *
- * Stub (W1-A): the triggers are declared so the scheduler and the screens are wired; the run says it
- * is not built yet, so screens show "not checked yet". W2-2 with W2-13 builds the run.
+ * It reads the project's translation files and source code and writes only into the tool's data folder
+ * (contract project-check.v1): never into the project, never a model, never the network. It is the
+ * result Overview, Problems, Reports and the sidebar counts all read.
  */
-import { CheckDefinition, stubKind } from "../types";
+import { CheckContext, CheckDefinition, CheckFailed, CliResult, ProjectCheck } from "../types";
 
 /**
  * Files whose change reruns the project check, relative to the project: translation files of the
@@ -21,5 +22,60 @@ export const TRANSLATION_FILES: readonly string[] = [
   ".saropa-translate/**",
 ];
 
+/** The states project-check.v1 names; anything else is not this contract. */
+const STATES = ["ok", "no_files", "only_english", "failed"];
+
+/**
+ * The arguments of one project check. `--incremental` rereads only changed files (choice C13), and
+ * `--doctor` adds the project settings notes: the C-F option "Include the project settings check" is
+ * on by default and a check has no access to options, so the notes are always read and Overview hides
+ * them when the option is off.
+ */
+export function healthArgs(folder: string): string[] {
+  return ["health", folder, "--json", "--incremental", "--doctor"];
+}
+
+/** The first plain line of a child's error text, for the failure card (never a stack trace). */
+export function firstLine(text: string): string {
+  return (text || "").split(/\r?\n/).map((l) => l.trim()).find((l) => l.length > 0) || "";
+}
+
+/**
+ * Read one health answer. A document in another shape, or no document at all, is a failure with one
+ * plain line; a document with state "failed" is a failure with the tool's own line, so the scheduler
+ * keeps the last good result beside it (plan 4A.3) instead of showing zero counts as clean.
+ */
+export function parseHealth(result: CliResult): ProjectCheck {
+  const doc = result.json as (ProjectCheck & { error?: { line?: string } | null }) | null;
+  const output = [result.stdout, result.stderr].filter(Boolean).join("\n");
+  // A child that did not run to its end has no document to trust.
+  if (result.reason !== "exit") {
+    throw new CheckFailed(result.reason === "timeout" ? "The project check took too long and was stopped."
+      : "The project check could not start.", output);
+  }
+  if (!doc || typeof doc !== "object" || doc.schema !== "project-check.v1" || !STATES.includes(doc.state)) {
+    // Exit 2 prints nothing on stdout: the reason is on stderr.
+    throw new CheckFailed(firstLine(result.stderr) || "The project check gave no result.", output);
+  }
+  if (doc.state === "failed") {
+    throw new CheckFailed(doc.error?.line || firstLine(result.stderr) || "The project check did not finish.", output);
+  }
+  return doc;
+}
+
+/** The check itself. */
+export async function runProject(ctx: CheckContext): Promise<ProjectCheck> {
+  // needsFolder keeps the scheduler from calling this without a project; the guard is for direct callers.
+  if (!ctx.project) {
+    throw new CheckFailed("No folder is open.");
+  }
+  return parseHealth(await ctx.cli(healthArgs(ctx.project.folder)));
+}
+
 // Start-up and a saved translation or settings file rerun it (plan 4A.1, choice C5).
-export const kind: CheckDefinition = stubKind("project", { startup: true, files: TRANSLATION_FILES }, true);
+export const kind: CheckDefinition<ProjectCheck> = {
+  kind: "project",
+  run: runProject,
+  triggers: { startup: true, files: TRANSLATION_FILES },
+  needsFolder: true,
+};

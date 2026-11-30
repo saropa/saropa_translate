@@ -1,4 +1,133 @@
 /*
- * Audit > overview tab styles: empty until its Wave 2 package fills it. Colors only through the tokens
- * in css/tokens.css; no raw color values (a test checks every file in this folder).
+ * Audit > Overview (js/screens/tabs/overview.js). Colors only through the tokens in css/tokens.css; no
+ * raw color values (a test checks every file in this folder). Status colors, borders and icons come
+ * from the kit (kit-status, kit-framed, level-*); this file only lays the parts out.
  */
+
+/* ------------------------------------------------------------------ layout */
+
+.ov { display: grid; gap: 16px; }
+.ov-result-view, .ov-stack { display: grid; gap: 16px; }
+.ov-failed-slot { display: grid; gap: 8px; }
+.ov-failed-slot:empty { display: none; }
+.ov-slot { display: grid; gap: 8px; }
+.ov-slot:empty { display: none; }
+.ov-section-title { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
+
+/* ------------------------------------------------------------------ headline */
+
+.ov-head { display: grid; gap: 6px; padding: 16px; border: 1px solid var(--screen-border); border-radius: 2px; }
+.ov-head .kit-headline-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 20px; }
+.ov-head-counts, .ov-head-unused { margin: 0; }
+.ov-head-action { margin-top: 4px; }
+.ov-change { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ov-change-item { display: flex; align-items: center; gap: 6px; }
+
+/* ------------------------------------------------------------------ cards */
+
+.ov-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.ov-card { align-content: start; }
+.ov-card h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; }
+.ov-card-detail { margin: 0; color: var(--screen-muted); }
+.ov-card-langs { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ov-card-lang { display: flex; align-items: center; gap: 6px; }
+.ov-card-running { display: flex; align-items: center; gap: 6px; margin: 0; }
+.ov-card-state h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.ov-link-button { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+.ov-formats { display: grid; gap: 4px; }
+.ov-formats-title { margin: 0; font-weight: 600; }
+.ov-formats ul { margin: 0; padding-left: 20px; }
+
+/* ------------------------------------------------------------------ languages */
+
+.ov-languages { display: grid; gap: 8px; }
+.ov-languages-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ov-languages-head .ov-section-title { margin-top: 0; margin-right: auto; }
+.ov-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ov-select {
+  min-height: 26px;
+  max-width: 100%;
+  padding: 2px 6px;
+  color: var(--input-fg);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  font: inherit;
+}
+.ov-select:focus { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
+.ov-rows { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ov-row {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  background: var(--screen-card);
+}
+.ov-row:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 1px; }
+.ov-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ov-row-label { display: inline-flex; align-items: baseline; gap: 6px; min-width: 140px; flex: 1 1 140px; }
+.ov-row-name { font-weight: 600; }
+.ov-row-code { color: var(--screen-muted); font-size: 11px; }
+.ov-row-progress { display: inline-flex; align-items: center; gap: 8px; flex: 2 1 180px; min-width: 0; }
+.ov-row-pct { white-space: nowrap; }
+.ov-row-sub { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ov-row-flag { display: inline-flex; }
+.ov-row-busy { display: inline-flex; }
+.ov-row[aria-busy="true"] { opacity: 0.85; }
+
+/* The completeness bar: four parts in the ring's order and state colors; widths move on change. */
+.ov-meter {
+  display: flex;
+  flex: 1 1 120px;
+  min-width: 80px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--skeleton);
+}
+.ov-meter-part { display: block; height: 100%; width: 0; transition: width 260ms ease-out; }
+.ov-meter-part.tone-ok { background: var(--state-ok); }
+.ov-meter-part.tone-warn { background: var(--state-warn); }
+.ov-meter-part.tone-bad { background: var(--state-bad); }
+.ov-meter-part.tone-missing { background: var(--state-missing); }
+
+/* ------------------------------------------------------------------ results, save bar, file choice */
+
+.ov-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 2px; }
+.ov-result-text { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.ov-result.is-leaving { opacity: 0; transition: opacity 240ms ease-in; }
+.ov-save { display: grid; gap: 6px; padding: 12px 16px; border-radius: 2px; }
+.ov-save-text { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; }
+.ov-save .kit-actions { margin-top: 0; }
+.ov-save-holder:empty, .ov-save-slot:empty, .ov-source-slot:empty { display: none; }
+.ov-source-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ov-source-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ov-badge {
+  padding: 1px 6px;
+  border-radius: 8px;
+  color: var(--badge-fg);
+  background: var(--badge-bg);
+  font-size: 11px;
+}
+
+/* ------------------------------------------------------------------ chart and notes */
+
+.ov-progress-section { display: grid; gap: 8px; }
+.ov-notes summary { cursor: pointer; font-weight: 600; }
+.ov-notes-list { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.ov-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 2px; }
+.ov-dev:empty { display: none; }
+
+/* ------------------------------------------------------------------ narrow and still */
+
+@media (max-width: 600px) {
+  .ov-cards { grid-template-columns: 1fr; }
+  .ov-row-progress { flex-basis: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-meter-part, .ov-result.is-leaving { transition: none; }
+}
+body.vscode-reduce-motion .ov-meter-part,
+body.vscode-reduce-motion .ov-result.is-leaving { transition: none; }

@@ -1,11 +1,592 @@
 /*
- * Audit > overview tab: a stub until its Wave 2 package replaces this file (BUILD_PLAN section 4).
- * It already works: the kit's stub tab draws all seven states from a plain state (SaropaKit.stateView),
- * with "rings" skeleton rows while the first check runs, so the frame can be screenshotted per state.
+ * Audit > Overview: the tool's dashboard (plan 7.4; owner rulings 2026-11-29). It draws exactly the
+ * view model extension/src/screens/tabs/overview.ts sends, and sends back only ops of this tab.
+ *
+ * Parts, top to bottom:
+ *   - a card in place of the result when something is missing (Python, tool files, folder, files);
+ *   - the headline: status, languages and texts, counts, the change since the last check, and the
+ *     tab's ONE primary button;
+ *   - suggestion cards that execute (Almost finished, Repairs needed, Cleanup needed);
+ *   - the language list: flag, name, completeness bar, status, a "..." menu (also right-click and
+ *     Shift+F10), sorted A to Z or by completeness (remembered), with Add Language beside it;
+ *   - the Save to Project bar, only after a change;
+ *   - the animated chart of progress over time (js/progress.js) and the project settings notes.
+ *
+ * Why the parts are kept and updated rather than rebuilt: a count that rolls, a bar that grows and a
+ * row that moves only show change when the node stays (style guide 6.1). The inline confirm bar sits
+ * in the part that asked for it (a card, a row, the save bar), so the question is next to its cause.
  */
 (function (root) {
   "use strict";
 
-  // The shape of the skeleton matches the result this tab will show.
-  root.SaropaScreen.register("overview", root.SaropaKit.stubTab("rings"));
+  const kit = root.SaropaKit;
+  const i18n = root.SaropaI18n;
+  const t = i18n.t;
+  const el = kit.el;
+  const tp = kit.tp;
+
+  // The four parts of a language's bar, in the ring's fixed order (style guide 6.3).
+  const PARTS = [["clean", "ok"], ["warnings", "warn"], ["broken", "bad"], ["missing", "missing"]];
+  const MENU_ITEMS = ["translate_missing", "repair", "retranslate_broken", "cleanup_bad", "review_waiting",
+    "show_problems", "export", "add_to_list", "remove_language"];
+  const MENU_ICONS = { translate_missing: "globe", repair: "wrench", retranslate_broken: "refresh", cleanup_bad: "trash",
+    review_waiting: "checklist", show_problems: "warning", export: "export", add_to_list: "add", remove_language: "remove" };
+  // The page that downloads Python; a link opens in the browser (VS Code hands http links to it).
+  const PYTHON_URL = "https://www.python.org/downloads/";
+
+  /** A signed number for the change note ("+2", "-4"), with the language's separators. */
+  function signed(n) {
+    return (n > 0 ? "+" : n < 0 ? "-" : "") + kit.number(Math.abs(n));
+  }
+
+  /** A result line (green or red word, text, Open Log, close): the outcome of one action, beside it. */
+  function resultLine(result, target, ctx) {
+    if (!result) { return null; }
+    const box = el("div", { class: "ov-result", role: "status" }, [
+      kit.status({ level: result.level, compact: true }).node,
+      el("span", { class: "ov-result-text", text: result.line }),
+      result.ref ? kit.button({ label: t("overview.result.open"), kind: "link", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { ctx.openRef(result.ref); } }) : null,
+      kit.iconButton("close", t("overview.result.dismiss"), function () {
+        // The line fades at once, so the click is seen before the extension answers.
+        box.classList.add("is-leaving");
+        ctx.op("dismiss", { target: target });
+      })
+    ]);
+    return kit.statusFrame(box, result.level);
+  }
+
+  /** The inline confirmation bar when it belongs to target, else null. */
+  function confirmFor(state, target, ctx) {
+    const c = state.confirm;
+    if (!c || state.confirmFor !== target) { return null; }
+    return ctx.confirmBar({ id: c.id, text: c.text, label: c.action });
+  }
+
+  // ---------------------------------------------------------------- cards that replace the result
+
+  /** A card with a status, title, one line why, and its buttons (plan 4.2). */
+  function card(level, title, why, actions, extra) {
+    return kit.statusFrame(el("div", { class: "kit-card ov-card-state" }, [
+      el("h2", { class: "kit-headline-title" }, [kit.status({ level: level, compact: true }).node, el("span", { text: title })]),
+      why ? el("p", { text: why }) : null,
+      extra || null,
+      actions && actions.length ? el("div", { class: "kit-actions" }, actions) : null
+    ]), level);
+  }
+
+  /** The prerequisite card: Python, tool files or folder (plan 4.2 rows 1 to 4). */
+  function prereqCard(state, ctx) {
+    const p = state.prereq || {};
+    const params = { minimum: p.minimum || "3.11", version: p.version || t("kit.unknown"), path: p.path || t("kit.unknown") };
+    if (p.state === "no_python" || p.state === "old_python") {
+      // A link, not a button: VS Code opens it in the browser, and nothing runs in the extension.
+      const get = el("a", { class: "btn btn-primary ov-link-button", href: PYTHON_URL }, [kit.icon("link-external"),
+        el("span", { class: "btn-label", text: t("overview.prereq.get_python") })]);
+      const other = kit.button({ label: t("overview.prereq.other_python"), busyOnClick: false,
+        onClick: function () { ctx.command("workbench.action.openSettings"); } });
+      return card("problem", t("overview.prereq." + p.state + ".title", params), t("overview.prereq." + p.state + ".why", params), [get, other]);
+    }
+    if (p.state === "no_folder") {
+      return card("attention", t("overview.prereq.no_folder.title"), t("overview.prereq.no_folder.why"),
+        [kit.primary(t("overview.prereq.open_folder"), function () { ctx.command("vscode.openFolder"); })]);
+    }
+    return card("problem", t("overview.prereq.no_tool.title"), t("overview.prereq.no_tool.why"),
+      [kit.primary(t("overview.prereq.open_settings"), function () { ctx.command("workbench.action.openSettings"); })]);
+  }
+
+  /** No translation files: what was searched, the formats read, and the file picker (only here). */
+  function noFilesCard(state, ctx) {
+    const formats = el("div", { class: "ov-formats" }, [
+      el("p", { class: "ov-formats-title", text: t("overview.formats.title") }),
+      el("ul", null, ["flutter", "vscode", "web"].map(function (k) { return el("li", { text: t("overview.formats." + k) }); }))
+    ]);
+    return el("div", { class: "ov-stack" }, [
+      card("attention", t("overview.no_files.title"), t("overview.no_files.why"),
+        [kit.primary(t("overview.no_files.pick"), function () { ctx.op("pickSource"); }, { icon: "folder-opened" })], formats),
+      resultLine(state.result, "general", ctx)
+    ]);
+  }
+
+  /** The Add Language pick list and its button; `isPrimary` on the Only English card. */
+  function addLanguage(state, ctx, isPrimary) {
+    const available = (state.config && state.config.available) || [];
+    if (!available.length) {
+      return el("p", { class: "kit-muted", text: t("overview.add.none") });
+    }
+    const pick = el("select", { class: "ov-select", "aria-label": t("overview.add.label") },
+      available.map(function (a) { return el("option", { value: a.locale, text: a.name + " (" + a.locale + ")" }); }));
+    // The first language is the default choice, so the button always names a real language.
+    pick.value = available[0].locale;
+    const label = function () {
+      const chosen = available.find(function (a) { return a.locale === pick.value; }) || available[0];
+      return t("overview.add.button", { language: chosen.name });
+    };
+    const go = function () { ctx.op("addLanguage", { locale: pick.value }); };
+    const button = isPrimary ? kit.primary(label(), go, { icon: "add" }) : kit.button({ label: label(), icon: "add", onClick: go });
+    pick.addEventListener("change", function () {
+      const text = button.querySelectorAll(".btn-label")[0];
+      if (text) { text.textContent = label(); }
+    });
+    return el("div", { class: "ov-add" }, [pick, button]);
+  }
+
+  /** Only English: the count and Add Language as the one action (plan 4.2). */
+  function onlyEnglishCard(state, ctx) {
+    const texts = state.totals ? state.totals.texts : 0;
+    return el("div", { class: "ov-stack" }, [
+      card("attention", t("overview.only_english.title"), tp("overview.only_english.why", texts), [], addLanguage(state, ctx, true)),
+      confirmFor(state, "general", ctx),
+      resultLine(state.result, "general", ctx),
+      saveBar(state, ctx)
+    ]);
+  }
+
+  // ---------------------------------------------------------------- the result
+
+  /** The headline: status, title, counts, change note and the primary button. Kept and updated. */
+  function makeHeadline(ctx) {
+    const h = {};
+    h.status = kit.status({});
+    h.title = el("span", { class: "ov-head-title" });
+    h.counts = el("p", { class: "ov-head-counts" });
+    h.unused = el("p", { class: "ov-head-unused kit-muted" });
+    h.change = el("ul", { class: "ov-change", "aria-label": t("overview.change.aria") });
+    h.action = el("div", { class: "kit-actions ov-head-action" });
+    h.node = el("section", { class: "kit-headline ov-head" }, [
+      el("h2", { class: "kit-headline-title" }, [h.status.node, h.title]), h.counts, h.unused, h.change, h.action]);
+    h.primaryKey = null;
+    /** Redraw from the state; the primary button is rebuilt only when what it does changes. */
+    h.update = function (state) {
+      const totals = state.totals || {};
+      const clean = state.level === "ok";
+      h.status.update({ level: state.level });
+      kit.statusFrame(h.node, state.level);
+      h.title.textContent = clean ? tp("overview.headline.clean", totals.languages || 0)
+        : tp("overview.headline.languages", totals.languages || 0, { texts: kit.number(totals.texts) });
+      h.counts.textContent = t("overview.headline.counts", { broken: kit.number(totals.broken), warnings: kit.number(totals.warnings),
+        missing: kit.number(totals.missing) });
+      h.counts.hidden = clean;
+      // Unused texts: a number, or "still counting" while the slowest part has not finished (plan 4A.5).
+      const unusedKnown = totals.unused !== null && totals.unused !== undefined;
+      h.unused.textContent = totals.unused_pending ? t("overview.headline.unused_pending")
+        : t("overview.headline.unused", { count: kit.number(totals.unused) });
+      h.unused.hidden = !totals.unused_pending && (!unusedKnown || totals.unused === 0);
+      h.change.replaceChildren();
+      const change = state.change;
+      (change ? change.items : []).forEach(function (item) {
+        const params = { language: item.name, time: kit.relativeTime(change.at), problems: signed(item.problems), missing: signed(item.missing) };
+        const key = item.problems && item.missing ? "both" : item.problems ? "problems" : "missing";
+        // Worse is red, better is green: the note says which way it went with an icon and a word too.
+        const worse = item.problems > 0 || item.missing > 0;
+        h.change.appendChild(el("li", { class: "ov-change-item" }, [
+          kit.icon(worse ? "arrow-up" : "arrow-down", { tone: worse ? "bad" : "ok" }),
+          el("span", { text: t("overview.change." + key, params) })]));
+      });
+      h.change.hidden = !change;
+      const p = state.primary;
+      const key = p ? p.kind + ":" + p.count : "";
+      if (key !== h.primaryKey) {
+        h.primaryKey = key;
+        h.action.replaceChildren();
+        if (p) {
+          const label = p.kind === "commit_check" ? t("overview.primary.commit_check") : tp("overview.primary." + p.kind, p.count);
+          h.action.appendChild(kit.primary(label, function () { ctx.op("primary"); }));
+        }
+      }
+    };
+    return h;
+  }
+
+  /** One suggestion card: title, why, the languages and counts, its button, then progress or result. */
+  function makeCard(id, ctx) {
+    const c = { id: id };
+    c.list = el("ul", { class: "ov-card-langs" });
+    c.more = el("p", { class: "kit-muted", text: t("overview.card.more") });
+    c.off = el("p", { class: "kit-muted" });
+    c.running = el("p", { class: "ov-card-running" }, [kit.spinner(), el("span", { text: t("overview.card.running") })]);
+    c.actions = el("div", { class: "kit-actions" });
+    c.slot = el("div", { class: "ov-slot" });
+    c.status = kit.status({});
+    c.node = el("article", { class: "kit-card ov-card", dataset: { card: id } }, [
+      el("h3", { class: "kit-headline-title" }, [c.status.node, el("span", { text: t("overview.card." + id + ".title") })]),
+      el("p", { class: "ov-card-detail", text: t("overview.card." + id + ".detail") }),
+      c.list, c.more, c.off, c.actions, c.running, c.slot]);
+    c.key = null;
+    /** Redraw from the card's state. */
+    c.update = function (data, state) {
+      // Cleanup is something to tidy; repairs are broken texts; finishing is a few missing ones.
+      const level = id === "repairs" ? "problem" : "attention";
+      c.status.update({ level: level, compact: true });
+      kit.statusFrame(c.node, level);
+      c.list.replaceChildren.apply(c.list, data.languages.map(function (l) {
+        return el("li", { class: "ov-card-lang" }, [kit.flag(l.locale), el("span", { text: t("overview.card.language",
+          { language: l.name, count: kit.number(l.count) }) })]);
+      }));
+      c.more.hidden = !data.more;
+      c.off.hidden = !data.off;
+      c.off.textContent = data.off ? t("overview.off." + data.off) : "";
+      c.running.hidden = !data.busy;
+      const key = [data.total, data.busy, Boolean(data.off), state.busy].join(":");
+      if (key !== c.key) {
+        c.key = key;
+        const button = kit.button({ label: tp("overview.card." + id + ".action", data.total), icon: id === "cleanup" ? "trash" : id === "repairs" ? "wrench" : "globe",
+          onClick: function () { ctx.op("card", { id: id }); } });
+        // While any run of this screen is under way a second start would be refused, so it waits.
+        button.disabled = Boolean(data.off) || Boolean(state.busy);
+        c.actions.replaceChildren(button);
+      }
+      c.slot.replaceChildren();
+      kit.append(c.slot, [confirmFor(state, "card:" + id, ctx), resultLine(data.result, "card:" + id, ctx)]);
+    };
+    return c;
+  }
+
+  /** The bar of one language: four parts sized by count; the widths move with a css transition. */
+  function makeMeter() {
+    const parts = {};
+    const node = el("span", { class: "ov-meter", "aria-hidden": "true" }, PARTS.map(function (p) {
+      parts[p[0]] = el("span", { class: "ov-meter-part tone-" + p[1] });
+      return parts[p[0]];
+    }));
+    return {
+      node: node,
+      update: function (row) {
+        const total = PARTS.reduce(function (sum, p) { return sum + Math.max(0, Number(row[p[0]]) || 0); }, 0);
+        PARTS.forEach(function (p) {
+          const share = total ? Math.max(0, Number(row[p[0]]) || 0) / total * 100 : 0;
+          // The style object, not a style attribute: the webview's policy allows only this.
+          parts[p[0]].style.setProperty("width", share + "%");
+        });
+      }
+    };
+  }
+
+  /** One language row: flag, name and code, completeness, counts, status, "..." menu, then its slot. */
+  function makeRow(locale, ctx) {
+    const r = { locale: locale };
+    r.flag = el("span", { class: "ov-row-flag" });
+    r.name = el("span", { class: "ov-row-name" });
+    r.code = el("span", { class: "ov-row-code", text: locale });
+    r.meter = makeMeter();
+    r.pct = el("span", { class: "ov-row-pct" });
+    r.counts = el("span", { class: "ov-row-counts kit-muted" });
+    r.note = el("span", { class: "ov-row-note kit-muted" });
+    r.status = kit.status({});
+    r.busy = el("span", { class: "ov-row-busy", hidden: true }, kit.spinner());
+    r.slot = el("div", { class: "ov-slot" });
+    r.menu = kit.menu({ label: "", items: [], onSelect: function (item) { ctx.op("menu", { locale: locale, item: item }); } });
+    r.node = el("li", { class: "ov-row", tabindex: "0", dataset: { locale: locale } }, [
+      el("div", { class: "ov-row-main" }, [
+        r.flag,
+        el("span", { class: "ov-row-label" }, [r.name, r.code]),
+        el("span", { class: "ov-row-progress" }, [r.meter.node, r.pct]),
+        r.status.node, r.busy, r.menu.button]),
+      el("div", { class: "ov-row-sub" }, [r.counts, r.note]),
+      r.slot]);
+    r.menu.attach(r.node);
+    r.items = null;
+    /** Redraw from the row's state. */
+    r.update = function (row, state) {
+      if (r.flagLocale !== row.locale) {
+        r.flagLocale = row.locale;
+        r.flag.replaceChildren(kit.flag(row.locale));
+      }
+      r.name.textContent = row.name;
+      r.meter.update(row);
+      const complete = row.broken === 0 && row.warnings === 0 && row.missing === 0 && row.total > 0;
+      r.pct.textContent = row.total ? t("overview.row.complete", { pct: kit.pct(row.cleanPct, complete) }) : t("overview.row.no_texts");
+      r.counts.textContent = complete ? t("overview.row.clean")
+        : t("overview.row.counts", { broken: kit.number(row.broken), warnings: kit.number(row.warnings), missing: kit.number(row.missing) });
+      r.counts.hidden = !row.total;
+      r.note.textContent = row.listed === "both" ? "" : t("overview.row." + row.listed);
+      r.note.hidden = row.listed === "both";
+      r.status.update({ level: row.level, word: t("overview.row.word." + row.level) });
+      kit.statusFrame(r.node, row.level);
+      r.busy.hidden = !row.busy;
+      r.node.setAttribute("aria-busy", String(Boolean(row.busy)));
+      r.node.setAttribute("aria-label", row.name + ", " + r.pct.textContent + ", " + t("overview.row.word." + row.level));
+      // The menu is rebuilt only when what applies changed, so an open menu is not closed for nothing.
+      const items = JSON.stringify([row.menu, row.off, state.busy]);
+      if (items !== r.items) {
+        r.items = items;
+        r.menu.button.setAttribute("aria-label", t("overview.row.menu", { language: row.name }));
+        r.menu.button.setAttribute("title", t("overview.row.menu", { language: row.name }));
+        r.menu.update(MENU_ITEMS.map(function (id) {
+          return { id: id, label: t("overview.menu." + id), icon: MENU_ICONS[id], hidden: row.menu.indexOf(id) < 0,
+            // A run under way on this screen would refuse a second one; the item waits instead.
+            disabled: Boolean(state.busy) && id !== "show_problems" && id !== "review_waiting" };
+        }));
+      }
+      r.slot.replaceChildren();
+      kit.append(r.slot, [confirmFor(state, "lang:" + row.locale, ctx), resultLine(row.result, "lang:" + row.locale, ctx)]);
+    };
+    return r;
+  }
+
+  /** The Save to Project bar: only after a change (owner ruling), with the reason when it would be refused. */
+  function saveBar(state, ctx) {
+    const save = state.config && state.config.save;
+    if (!save) {
+      return el("div", { class: "ov-save-holder" }, [confirmFor(state, "save", ctx), resultLine(state.saveResult, "save", ctx)]);
+    }
+    return kit.statusFrame(el("div", { class: "ov-save", role: "region", "aria-label": t("overview.save.button") }, [
+      el("p", { class: "ov-save-text" }, [kit.icon("save"), el("span", { text: tp("overview.save.text", save.changes) })]),
+      save.refused && save.refused.length ? el("p", { class: "kit-muted", text: t("overview.save.refused", { reason: save.refused[0] }) }) : null,
+      el("div", { class: "kit-actions" }, kit.button({ label: t("overview.save.button"), icon: "save", onClick: function () { ctx.op("save"); } })),
+      confirmFor(state, "save", ctx)
+    ]), "attention");
+  }
+
+  /** Two English file sets found: a pick list of the candidates with the likely one in use. */
+  function sourceChoice(state, ctx) {
+    const candidates = (state.config && state.config.candidates) || [];
+    if (candidates.length < 2) { return null; }
+    return kit.statusFrame(el("div", { class: "kit-card ov-source" }, [
+      el("h3", { class: "kit-headline-title" }, [kit.status({ level: "attention", compact: true }).node, el("span", { text: t("overview.source.title") })]),
+      el("p", { class: "kit-muted", text: t("overview.source.detail") }),
+      el("ul", { class: "ov-source-list" }, candidates.map(function (c) {
+        return el("li", { class: "ov-source-item" }, [el("code", { class: "kit-path", text: c.file }),
+          c.likely ? el("span", { class: "ov-badge", text: t("overview.source.in_use") })
+            : kit.button({ label: t("overview.source.use"), onClick: function () { ctx.op("useSource", { file: c.file }); } })]);
+      }))
+    ]), "attention");
+  }
+
+  /** The settings notes: an expandable part that is already filled (no Show button; plan 7.4). */
+  function notesPart(state, holder) {
+    const notes = state.notes;
+    const wasOpen = holder.firstChild && holder.firstChild.open;
+    holder.replaceChildren();
+    if (!notes) { return; }
+    const details = el("details", { class: "ov-notes" }, [
+      el("summary", { text: tp("overview.notes.title", notes.length) }),
+      notes.length ? el("ul", { class: "ov-notes-list" }, notes.map(function (n) {
+        return kit.statusFrame(el("li", { class: "ov-note" }, [kit.status({ level: n.level, compact: true }).node,
+          el("span", { text: n.detail }), n.evidence ? el("code", { class: "kit-path", text: n.evidence }) : null]), n.level);
+      })) : el("p", { class: "kit-muted", text: t("overview.notes.none") })]);
+    // Kept open across updates when the reader opened it.
+    details.open = Boolean(wasOpen);
+    holder.appendChild(details);
+  }
+
+  /** The whole result: headline, cards, languages, save bar, chart, notes. Built once, then updated. */
+  function makeResult(ctx) {
+    const v = {};
+    v.headline = makeHeadline(ctx);
+    v.general = el("div", { class: "ov-slot" });
+    v.cardsTitle = el("h2", { class: "ov-section-title", text: t("overview.section.suggestions") });
+    v.cards = el("div", { class: "ov-cards" });
+    v.cardParts = {};
+    v.sort = kit.chips({ label: t("overview.sort.label"), items: [
+      { id: "name", label: t("overview.sort.name") }, { id: "complete", label: t("overview.sort.complete") }],
+      selected: "name", onSelect: function (id) {
+        // Remembered in the panel (survives hide and show) and in the extension (survives reopening).
+        ctx.ui.set(Object.assign({}, ctx.ui.get() || {}, { sort: id }));
+        v.sort.update(v.sortItems, id);
+        ctx.op("sort", { by: id });
+      } });
+    v.sortItems = [{ id: "name", label: t("overview.sort.name") }, { id: "complete", label: t("overview.sort.complete") }];
+    v.add = el("div", { class: "ov-add-holder" });
+    v.rows = el("ul", { class: "ov-rows", "aria-label": t("overview.section.languages") });
+    v.rowParts = {};
+    v.save = el("div", { class: "ov-save-slot" });
+    v.source = el("div", { class: "ov-source-slot" });
+    v.progressHolder = el("div", { class: "ov-progress" });
+    v.progressKey = null;
+    v.notes = el("div", { class: "ov-notes-holder" });
+    v.dev = el("div", { class: "ov-dev" });
+    v.node = el("div", { class: "ov-result-view" }, [
+      v.headline.node, v.general,
+      v.cardsTitle, v.cards,
+      el("section", { class: "ov-languages" }, [
+        el("div", { class: "ov-languages-head" }, [el("h2", { class: "ov-section-title", text: t("overview.section.languages") }),
+          v.sort.node, v.add]),
+        v.rows]),
+      v.save, v.source,
+      el("section", { class: "ov-progress-section" }, [el("h2", { class: "ov-section-title", text: t("overview.section.progress") }), v.progressHolder]),
+      v.notes, v.dev]);
+    return v;
+  }
+
+  /** Update the result parts from the state. */
+  function updateResult(v, state, ctx) {
+    v.headline.update(state);
+    v.general.replaceChildren();
+    kit.append(v.general, [confirmFor(state, "general", ctx), resultLine(state.result, "general", ctx)]);
+    // Cards keyed by id: a card that stays keeps its node; one that no longer applies leaves.
+    const seenCards = {};
+    state.cards.forEach(function (data) {
+      seenCards[data.id] = true;
+      const part = v.cardParts[data.id] || (v.cardParts[data.id] = makeCard(data.id, ctx));
+      part.update(data, state);
+      v.cards.appendChild(part.node);
+    });
+    Object.keys(v.cardParts).forEach(function (id) {
+      if (!seenCards[id]) { v.cardParts[id].node.remove(); delete v.cardParts[id]; }
+    });
+    v.cardsTitle.hidden = !state.cards.length;
+    v.cards.hidden = !state.cards.length;
+    v.sort.update(v.sortItems, state.sort);
+    // Rows keyed by language; appending in the new order moves them without rebuilding.
+    const seenRows = {};
+    state.languages.forEach(function (row) {
+      seenRows[row.locale] = true;
+      const part = v.rowParts[row.locale] || (v.rowParts[row.locale] = makeRow(row.locale, ctx));
+      part.update(row, state);
+      v.rows.appendChild(part.node);
+    });
+    Object.keys(v.rowParts).forEach(function (locale) {
+      if (!seenRows[locale]) { v.rowParts[locale].menu.destroy(); v.rowParts[locale].node.remove(); delete v.rowParts[locale]; }
+    });
+    v.add.replaceChildren(addLanguage(state, ctx, false));
+    v.save.replaceChildren(saveBar(state, ctx));
+    v.source.replaceChildren();
+    kit.append(v.source, sourceChoice(state, ctx));
+    try {
+      updateProgress(v, state);
+    } catch (err) {
+      // A chart that cannot draw must not hide the notes and buttons below it (one part never hides another).
+      v.progressKey = null;
+      v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
+    }
+    notesPart(state, v.notes);
+    v.dev.replaceChildren();
+    if (state.dev) {
+      v.dev.appendChild(kit.button({ label: t("overview.dev.check_all"), icon: "checklist", onClick: function () { ctx.op("checkAll"); } }));
+    }
+  }
+
+  /** The chart: drawn once, redrawn only when the history changed (so the line draws in once per change). */
+  function updateProgress(v, state) {
+    const history = state.history;
+    const key = history ? JSON.stringify(history) : "";
+    if (key === v.progressKey) { return; }
+    v.progressKey = key;
+    const names = {};
+    state.languages.forEach(function (row) { names[row.locale] = row.name; });
+    if (!root.SaropaProgress) {
+      // Without the chart script the section says there is no history to show, never a blank box.
+      v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
+      return;
+    }
+    const data = history ? history.progress : { schema: "progress-view.v1", projects: [] };
+    const options = { project: history ? history.name : undefined, lineOnly: true, title: false, prefix: "overview.", names: names };
+    if (v.progress) {
+      v.progress.destroy();
+    }
+    v.progress = root.SaropaProgress.render(v.progressHolder, data, options);
+  }
+
+  // ---------------------------------------------------------------- the tab
+
+  let holder = null;
+  let first = null;
+  let result = null;
+  let body = null;
+  let failedSlot = null;
+  let lastView = null;
+  let sortSynced = false;
+
+  /** Show one of the full-tab bodies, replacing the result parts. */
+  function showBody(node) {
+    if (result) {
+      result.node.remove();
+    }
+    // A failure card belongs to the result view; a full-tab card replaces it.
+    if (failedSlot) { failedSlot.replaceChildren(); }
+    if (body) { body.remove(); }
+    body = node;
+    holder.appendChild(node);
+  }
+
+  root.SaropaScreen.register("overview", {
+    /** Called once: skeleton rings with "Checking for the first time..." until the first state. */
+    mount: function (node, ctx) {
+      holder = el("div", { class: "kit-tab ov", role: "region", "aria-label": t("overview.aria") });
+      node.appendChild(holder);
+      first = kit.firstCheck("rings", ctx.frame() && ctx.frame().rechecking);
+      holder.appendChild(first.node);
+    },
+
+    /** A new state: draw the view it names; the result parts are kept between updates. */
+    update: function (state, ctx) {
+      if (!state) { return; }
+      // The remembered sort (this panel's memory) is told to the extension once, on the first state.
+      const remembered = (ctx.ui.get() || {}).sort;
+      if (!sortSynced) {
+        sortSynced = true;
+        if ((remembered === "name" || remembered === "complete") && remembered !== state.sort) {
+          ctx.op("sort", { by: remembered });
+        }
+      }
+      if (state.view === "first_check") {
+        if (!first) {
+          showBody(el("div"));
+          first = kit.firstCheck("rings", ctx.frame() && ctx.frame().rechecking);
+          body.appendChild(first.node);
+        }
+        lastView = state.view;
+        return;
+      }
+      if (first) {
+        first.node.remove();
+        first = null;
+      }
+      if (state.view === "unavailable") {
+        showBody(prereqCard(state, ctx));
+      } else if (state.view === "no_files") {
+        showBody(noFilesCard(state, ctx));
+      } else if (state.view === "only_english") {
+        showBody(onlyEnglishCard(state, ctx));
+      } else {
+        // The result, and in the failed view the failure card above the last good result (plan 4A.3).
+        if (body) { body.remove(); body = null; }
+        if (!failedSlot) {
+          failedSlot = el("div", { class: "ov-failed-slot" });
+          holder.appendChild(failedSlot);
+        }
+        failedSlot.replaceChildren();
+        if (state.view === "failed") {
+          failedSlot.appendChild(kit.failure({ line: state.error && state.error.line ? state.error.line : t("overview.failed.line"),
+            fix: t("overview.failed.fix"),
+            onOpenLog: state.error && state.error.logRef ? function () { ctx.openRef(state.error.logRef); } : null }));
+        }
+        const hasData = Boolean(state.totals) && state.languages && (state.languages.length || state.view === "result");
+        if (hasData) {
+          if (!result) {
+            result = makeResult(ctx);
+          }
+          if (state.view === "failed" && state.checkedAt) {
+            // The last good result is marked as such, with its time (style guide 4).
+            failedSlot.appendChild(el("p", { class: "kit-last-good-label" }, kit.relTime(state.checkedAt, "kit.state.last_good")));
+          }
+          holder.appendChild(result.node);
+          updateResult(result, state, ctx);
+        } else if (result) {
+          result.node.remove();
+        }
+      }
+      lastView = state.view;
+    },
+
+    /** The frame changed: the first-check words follow the step being read. */
+    frame: function (frameState) {
+      if (first && lastView !== "result") {
+        first.update(frameState && frameState.rechecking);
+      }
+    },
+
+    /** The tab is going away. */
+    destroy: function () {
+      if (result && result.progress) { result.progress.destroy(); }
+      if (result) {
+        Object.keys(result.rowParts).forEach(function (locale) { result.rowParts[locale].menu.destroy(); });
+      }
+      if (holder) { holder.remove(); }
+      holder = first = result = body = failedSlot = null;
+      lastView = null;
+      sortSynced = false;
+    }
+  });
 })(typeof window !== "undefined" ? window : globalThis);

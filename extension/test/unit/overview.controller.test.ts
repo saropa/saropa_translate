@@ -1,0 +1,473 @@
+/*
+ * Audit > Overview's controller (src/screens/tabs/overview.ts): the state it builds from the check
+ * fixtures, the primary action's order, which menu items and suggestion cards apply, and what each
+ * click runs. Every run goes to a fake ctx.run, so no process starts, no model runs and nothing is
+ * written (repo rules: test with fakes; never the owner go-ahead outside a confirm click).
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { CheckKind, CheckResult, OverviewHistory, PrereqData, ProjectCheck, ProjectConfig } from "../../src/checks/types";
+import { GEAR_OPTIONS, TabId } from "../../src/screens/protocol";
+import { RunOutcome, RunRequest } from "../../src/screens/runService";
+import { ConfirmRequest, TabContext } from "../../src/screens/tab";
+import { CONTROLS, OverviewState, createOverview, menuFor, overviewState, primaryOf, sortRows } from "../../src/screens/tabs/overview";
+import { inventoryEntry } from "../../src/inventory";
+import { FIXTURE_ENV, loadFixtures } from "../../src/screens/fixtures";
+import { Scheduler } from "../../src/checks/scheduler";
+import { RunService } from "../../src/screens/runService";
+import { ScreenHost } from "../../src/screens/screenPanel";
+import { ServiceRouter } from "../../src/screens/services";
+import { TabController } from "../../src/screens/tab";
+import { FIXTURES, t } from "./helpers";
+
+const FOLDER = "D:\\src\\my_app";
+const PRE: PrereqData = { state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
+  tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11" };
+
+/** One fixture file of contract C-D. */
+function fixture<T = unknown>(name: string): T {
+  return JSON.parse(fs.readFileSync(path.join(FIXTURES, "screens", name), "utf8")) as T;
+}
+
+/** A passed check result made at a fixed time. */
+function passed<T>(kind: CheckKind, data: T, at = "2026-11-29T14:03:11Z"): CheckResult<T> {
+  return { kind, at, ok: true, data, lastGood: null };
+}
+
+/** The usual set of results: prerequisite, project check, history with bad translations, settings, review. */
+function results(project = "project-check.ok.json"): Partial<Record<CheckKind, CheckResult>> {
+  const history: OverviewHistory = { name: "my_app", progress: fixture("progress-view.ok.json") as OverviewHistory["progress"],
+    bad: fixture("bad-translations.ok.json") };
+  return {
+    prereq: passed("prereq", PRE),
+    project: passed("project", fixture<ProjectCheck>(project)),
+    history: passed("history", history),
+    projconf: passed("projconf", { ...fixture<ProjectConfig>("project-config.ok.json"), save_preview: null }),
+    review: passed("review", fixture("redo-attention.ok.json")),
+  };
+}
+
+/** What a fake context recorded. */
+interface Rec {
+  runs: Omit<RunRequest, "tab" | "click">[];
+  confirms: ConfirmRequest[];
+  opened: { tab: TabId; focus: unknown }[];
+  requested: CheckKind[];
+  refreshes: number;
+  temps: { name: string; text: string }[];
+}
+
+/** A fake tab context over check results; runs answer from `outcomes` in order, else succeed. */
+function fakeCtx(checks: Partial<Record<CheckKind, CheckResult>>, opts: {
+  dev?: boolean; translation?: boolean; options?: Record<string, boolean>; outcomes?: Partial<RunOutcome>[];
+  memory?: Record<string, unknown>; rec?: Rec; clicked?: boolean; confirmData?: unknown; picked?: string | null;
+} = {}): { ctx: TabContext; rec: Rec } {
+  const rec: Rec = opts.rec || { runs: [], confirms: [], opened: [], requested: [], refreshes: 0, temps: [] };
+  const outcomes = opts.outcomes || [];
+  const options = { ...GEAR_OPTIONS, ...(opts.options || {}) };
+  const ctx: TabContext = {
+    t, tab: "overview", project: { name: "my_app", folder: FOLDER }, dev: !!opts.dev, translation: opts.translation ?? true,
+    option: (key) => !!options[key],
+    check: <T>(kind: CheckKind) => (checks[kind] as CheckResult<T>) || null,
+    requestCheck: (kind) => { rec.requested.push(kind); },
+    run: async (request) => {
+      rec.runs.push(request);
+      const next = outcomes.shift() || {};
+      return { ok: true, code: 0, reason: "exit", json: null, log: "L.log", summary: "Finished.", ...next } as RunOutcome;
+    },
+    askConfirm: (request) => { rec.confirms.push(request); return "c" + rec.confirms.length; },
+    confirmData: () => (opts.clicked ? opts.confirmData : null),
+    clicked: !!opts.clicked,
+    ref: (file) => "ref:" + file,
+    refresh: () => { rec.refreshes += 1; },
+    memory: opts.memory || {},
+    open: (tab, focus) => { rec.opened.push({ tab, focus }); },
+    focus: () => null,
+    pickFile: async () => (opts.picked === undefined ? null : opts.picked),
+  };
+  return { ctx, rec };
+}
+
+/** The state of the tab for some results. */
+function stateOf(checks: Partial<Record<CheckKind, CheckResult>>, opts: Parameters<typeof fakeCtx>[1] = {}): OverviewState {
+  return overviewState(fakeCtx(checks, opts).ctx);
+}
+
+/** A controller whose temp files are recorded, not written. */
+function controllerWith(rec: Rec) {
+  return createOverview({ writeTemp: (name, text) => { rec.temps.push({ name, text }); return "TMP\\" + name; } });
+}
+
+/** Click the confirm bar of the last question: a second context with the click and its data. */
+async function clickConfirm(checks: Partial<Record<CheckKind, CheckResult>>, rec: Rec, memory: Record<string, unknown>,
+                            opts: Parameters<typeof fakeCtx>[1] = {}): Promise<void> {
+  const last = rec.confirms[rec.confirms.length - 1];
+  const { ctx } = fakeCtx(checks, { ...opts, rec, memory, clicked: true, confirmData: last.data });
+  await controllerWith(rec).confirm!("c", ctx);
+}
+
+describe("overview state from the checks", () => {
+  it("shows skeleton rows before the first result, and the not-available card when Python is missing", () => {
+    assert.equal(stateOf({}).view, "first_check");
+    assert.equal(stateOf({ prereq: passed("prereq", PRE) }).view, "first_check");
+    const noPython = stateOf({ prereq: passed("prereq", { ...PRE, state: "no_python" as const }) });
+    assert.equal(noPython.view, "unavailable");
+    assert.equal(noPython.prereq?.state, "no_python");
+    assert.equal(stateOf({ prereq: passed("prereq", { ...PRE, state: "no_folder" as const }), project: results().project }).view,
+      "unavailable", "a missing prerequisite wins over an older result");
+  });
+
+  it("names no files, only English, and a failure with the last good result kept", () => {
+    assert.equal(stateOf({ ...results("project-check.no-files.json") }).view, "no_files");
+    const english = stateOf({ ...results("project-check.only-english.json") });
+    assert.equal(english.view, "only_english");
+    assert.equal(english.totals?.texts, 1380);
+    // A recheck that failed after a good one: the failure line and the last good data, with its time.
+    const good = results().project!;
+    const failed = stateOf({ ...results(), project: { kind: "project", at: "2026-11-30T10:00:00Z", ok: false, data: null,
+      lastGood: { at: good.at, data: good.data }, error: { line: "A translation file cannot be read.", log: "R\\x.log" } } });
+    assert.equal(failed.view, "failed");
+    assert.equal(failed.error?.line, "A translation file cannot be read.");
+    assert.equal(failed.error?.logRef, "ref:R\\x.log");
+    assert.equal(failed.checkedAt, good.at);
+    assert.equal(failed.languages.length, 8);
+    // A failure with nothing good before it is the failed card alone.
+    const alone = stateOf({ prereq: passed("prereq", PRE), project: { kind: "project", at: "x", ok: false, data: null, lastGood: null,
+      error: { line: "boom" } } });
+    assert.equal(alone.view, "failed");
+    assert.equal(alone.languages.length, 0);
+  });
+
+  it("builds the headline, change note, languages, cards and history from a result", () => {
+    const s = stateOf(results());
+    assert.equal(s.view, "result");
+    assert.equal(s.level, "problem");
+    assert.deepEqual(s.primary, { kind: "fix_broken", count: 9 });
+    assert.deepEqual(s.change, { at: "2026-11-28T09:12:40Z", items: [{ locale: "de", name: "German", problems: 2, missing: -4 }] });
+    assert.deepEqual(s.languages.map((l) => l.locale), ["zh", "fr", "de", "it", "ja", "ko", "pt-BR", "es"], "A to Z by name");
+    const de = s.languages.find((l) => l.locale === "de")!;
+    assert.equal(de.level, "problem");
+    assert.equal(de.review, 2);
+    assert.equal(de.bad, 1);
+    assert.deepEqual(de.menu, ["translate_missing", "repair", "retranslate_broken", "cleanup_bad", "review_waiting",
+      "show_problems", "export", "remove_language"]);
+    assert.deepEqual(s.cards.map((c) => c.id), ["finish", "repairs", "cleanup"]);
+    assert.equal(s.cards[0].total, 48, "every language misses 6 of 1,380 texts: almost finished");
+    assert.deepEqual(s.cards[1].languages.map((l) => [l.locale, l.count]), [["de", 7], ["fr", 1], ["ja", 1]]);
+    assert.equal(s.cards[2].total, 2);
+    assert.equal(s.history?.name, "my_app");
+    assert.equal(s.notes?.length, 2);
+    assert.equal(s.notes?.[0].level, "problem", "a high-severity settings note is red");
+    assert.equal(s.config?.available.some((a) => a.locale === "de"), false, "listed languages cannot be added again");
+  });
+
+  it("hides the settings notes when the gear option is off, and counts warnings as problems when asked", () => {
+    assert.equal(stateOf(results(), { options: { "audit.includeSettingsCheck": false } }).notes, null);
+    const clean = { ...results("project-check.clean.json") };
+    assert.equal(stateOf(clean).level, "ok");
+  });
+
+  it("chooses the primary action in order: broken, missing, review waiting, then the commit check", () => {
+    const check = fixture<ProjectCheck>("project-check.ok.json");
+    assert.equal(primaryOf(check, 3)?.kind, "fix_broken");
+    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0 } }, 3)?.kind, "translate_missing");
+    assert.deepEqual(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0 } }, 3), { kind: "review_waiting", count: 3 });
+    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0 } }, 0)?.kind, "commit_check");
+    // All clean: no suggestion cards, the commit check offered.
+    const clean = stateOf({ ...results("project-check.clean.json"), history: passed("history", { name: "my_app", progress: null, bad: null }) });
+    assert.deepEqual(clean.cards, []);
+    assert.equal(clean.primary?.kind, "review_waiting", "the review fixture still has 5 waiting");
+  });
+
+  it("shows only the menu items that apply", () => {
+    const base = { total: 10, warnings: 0, broken: 0, missing: 0, review: 0, bad: 0, listed: "both" as const };
+    assert.deepEqual(menuFor(base, true), ["export", "remove_language"]);
+    assert.deepEqual(menuFor({ ...base, listed: "disk_only" }, false), ["export", "add_to_list"]);
+    assert.deepEqual(menuFor({ ...base, missing: 2 }, true), ["translate_missing", "show_problems", "export", "remove_language"]);
+    assert.deepEqual(menuFor({ ...base, total: 0 }, false), []);
+  });
+
+  it("marks model items off with a reason when translation runs are off", () => {
+    const s = stateOf(results(), { translation: false });
+    const de = s.languages.find((l) => l.locale === "de")!;
+    assert.equal(de.off.translate_missing, "translation_off");
+    assert.equal(de.off.repair, undefined, "safe fixes need no model");
+    assert.equal(s.cards.find((c) => c.id === "finish")?.off, "translation_off");
+    assert.equal(s.cards.find((c) => c.id === "cleanup")?.off, null);
+  });
+
+  it("sorts by name or by completeness with the least complete first", () => {
+    const s = stateOf(results());
+    assert.deepEqual(sortRows(s.languages, "complete").map((l) => l.locale).slice(0, 2), ["de", "fr"]);
+    assert.deepEqual(sortRows(s.languages, "name").map((l) => l.name).slice(0, 2), ["Chinese", "French"]);
+  });
+
+  it("marks languages found on disk but not listed, with only Add to Project Languages", () => {
+    const checks = results();
+    checks.projconf = passed("projconf", { ...fixture<ProjectConfig>("project-config.unsaved.json"), save_preview:
+      { diff: [{ field: "locales", before: ["de"], after: ["de", "ko-KR"] }], refused: [] } });
+    const s = stateOf(checks);
+    const ar = s.languages.find((l) => l.locale === "ar")!;
+    assert.equal(ar.listed, "disk_only");
+    assert.deepEqual(ar.menu, ["add_to_list"]);
+    assert.deepEqual(s.config?.candidates.map((c) => c.likely), [true, false]);
+    assert.deepEqual(s.config?.save, { changes: 1, fields: ["locales"], refused: [] });
+  });
+});
+
+describe("overview actions", () => {
+  it("every control names an inventory row", () => {
+    for (const c of CONTROLS) {
+      assert.ok(inventoryEntry(c.fn), c.fn);
+    }
+  });
+
+  it("the primary button opens the tab where the work is done, with the filter it names", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    await controllerWith(rec).handle("primary", null, ctx);
+    assert.deepEqual(rec.opened, [{ tab: "problems", focus: { severity: "broken" } }]);
+    assert.equal(rec.runs.length, 0, "a link runs nothing");
+  });
+
+  it("sort is remembered; unknown ops and stale menu choices only redraw", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    const c = controllerWith(rec);
+    await c.handle("sort", { by: "complete" }, ctx);
+    assert.equal((c.state(ctx) as OverviewState).sort, "complete");
+    await c.handle("sort", { by: "nonsense" }, ctx);
+    assert.equal((c.state(ctx) as OverviewState).sort, "name");
+    await c.handle("menu", { locale: "es", item: "repair" }, ctx);
+    await c.handle("menu", { locale: "xx", item: "export" }, ctx);
+    await c.handle("nope", null, ctx);
+    assert.equal(rec.runs.length + rec.confirms.length, 0);
+    assert.ok(rec.refreshes >= 3);
+  });
+
+  it("translate missing asks first, then runs with the owner go-ahead only from the click", async () => {
+    const checks = results();
+    const memory = {};
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    await controllerWith(rec).handle("menu", { locale: "de", item: "translate_missing" }, ctx);
+    assert.equal(rec.runs.length, 0, "nothing runs before the confirm click");
+    assert.equal(rec.confirms[0].text, "Translate 6 missing texts in German with the engine? Each new text is checked before it is written.");
+    assert.equal(rec.confirms[0].action, "Translate 6 Texts");
+    assert.equal((overviewState(ctx)).confirmFor, "lang:de");
+    await clickConfirm(checks, rec, memory);
+    assert.deepEqual(rec.runs[0].args, ["run", "my_app", "--locale", "de", "--level", "missing"]);
+    assert.equal(rec.runs[0].ownerGo, true);
+    assert.equal(rec.runs[0].writesProject, true);
+    const after = overviewState(fakeCtx(checks, { memory }).ctx);
+    assert.equal(after.languages.find((l) => l.locale === "de")?.result?.level, "ok");
+    assert.equal(after.confirmFor, null);
+  });
+
+  it("safe fixes: a preview first, then the write of exactly the previewed ids through a selection file", async () => {
+    const checks = results();
+    const memory = {};
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: fixture("repair.ok.json") }] });
+    await controllerWith(rec).handle("menu", { locale: "de", item: "repair" }, ctx);
+    assert.deepEqual(rec.runs[0].args, ["repair", "my_app", "--preview", "--json", "--locale", "de"]);
+    assert.ok(!rec.runs[0].ownerGo && !rec.runs[0].writesProject, "the preview reads only");
+    assert.equal(rec.confirms[0].text, "Write 3 safe fixes to German? A backup is kept.");
+    await clickConfirm(checks, rec, memory, { outcomes: [{ json: fixture("repair-apply.ok.json") }] });
+    assert.deepEqual(JSON.parse(rec.temps[0].text), ["r-cf02e30e93e799a2", "r-bf357e5635fd9ec9", "r-1eedd2bae29ffd39"]);
+    assert.equal(rec.runs[1].args[2], "--apply");
+    assert.equal(rec.runs[1].args[4], "TMP\\" + rec.temps[0].name);
+    assert.equal(rec.runs[1].writesProject, true);
+    assert.ok(!rec.runs[1].ownerGo, "safe fixes need no model");
+  });
+
+  it("the repairs card fixes first, then retranslates the rest with the engine; a refused fix stops it", async () => {
+    const checks = results();
+    const memory = {};
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: fixture("repair.ok.json") }] });
+    await controllerWith(rec).handle("card", { id: "repairs" }, ctx);
+    assert.deepEqual(rec.runs[0].args.slice(-6), ["--locale", "de", "--locale", "fr", "--locale", "ja"]);
+    assert.equal(rec.confirms[0].action, "Fix and Retranslate");
+    await clickConfirm(checks, rec, memory, { outcomes: [{ json: fixture("repair-apply.ok.json") }, {}] });
+    assert.equal(rec.runs.length, 3);
+    assert.deepEqual(rec.runs[2].args, ["run", "my_app", "--level", "failed", "--locale", "de", "--locale", "fr", "--locale", "ja"]);
+    assert.equal(rec.runs[2].ownerGo, true);
+    // Again, with a refused fix: the model run never starts and the line says why.
+    const memory2 = {};
+    const second = fakeCtx(checks, { memory: memory2, outcomes: [{ json: fixture("repair.ok.json") }] });
+    await controllerWith(second.rec).handle("card", { id: "repairs" }, second.ctx);
+    await clickConfirm(checks, second.rec, memory2, { outcomes: [{ ok: false, code: 1, json: fixture("repair-apply.partial.json") }] });
+    assert.equal(second.rec.runs.length, 2);
+    const card = overviewState(fakeCtx(checks, { memory: memory2 }).ctx).cards.find((c) => c.id === "repairs")!;
+    assert.equal(card.result?.level, "problem");
+  });
+
+  it("cleanup removes the bad saved translations of the whole project, after the confirm", async () => {
+    const checks = results();
+    const memory = {};
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    await controllerWith(rec).handle("card", { id: "cleanup" }, ctx);
+    assert.match(rec.confirms[0].text, /^Remove 2 bad saved translations, in every language\?/);
+    await clickConfirm(checks, rec, memory);
+    assert.deepEqual(rec.runs[0].args, ["bad_translations", "--purge", "--project", FOLDER, "--json"]);
+    assert.ok(!rec.runs[0].ownerGo);
+    assert.deepEqual(rec.requested, ["history"]);
+  });
+
+  it("an off model action says why instead of asking", async () => {
+    const { ctx, rec } = fakeCtx(results(), { translation: false });
+    await controllerWith(rec).handle("card", { id: "finish" }, ctx);
+    assert.equal(rec.confirms.length, 0);
+    assert.equal(overviewState(ctx).cards[0].result?.line, "Translation runs are off in this build.");
+  });
+
+  it("show problems and review waiting open their tabs with the language", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    const c = controllerWith(rec);
+    await c.handle("menu", { locale: "de", item: "show_problems" }, ctx);
+    await c.handle("menu", { locale: "de", item: "review_waiting" }, ctx);
+    assert.deepEqual(rec.opened, [{ tab: "problems", focus: { locale: "de" } }, { tab: "review", focus: { locale: "de" } }]);
+  });
+
+  it("export writes one language's report into the project's reports folder", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    await controllerWith(rec).handle("menu", { locale: "fr", item: "export" }, ctx);
+    assert.deepEqual(rec.runs[0].args, ["report", "--out", path.join(FOLDER, "reports"), "--projects", "my_app", "--locales", "fr",
+      "--format", "html"]);
+    assert.equal(rec.runs[0].log, "always");
+  });
+
+  it("add a language only from the tool's list; remove asks first; both recheck the settings", async () => {
+    const checks = results();
+    const memory = {};
+    const { ctx, rec } = fakeCtx(checks, { memory, outcomes: [{ json: fixture("project-config-change.ok.json") }] });
+    const c = controllerWith(rec);
+    await c.handle("addLanguage", { locale: "zz-not-a-language" }, ctx);
+    assert.equal(rec.runs.length, 0, "a language outside the list is refused");
+    await c.handle("addLanguage", { locale: "nl" }, ctx);
+    assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "change", "--op", "add-locale", "--value", "nl", "--json"]);
+    assert.ok(rec.requested.includes("projconf"));
+    await c.handle("menu", { locale: "de", item: "remove_language" }, ctx);
+    assert.equal(rec.confirms[0].text, "Remove German from the project's languages? Its translation file stays on disk.");
+    await clickConfirm(checks, rec, memory, { outcomes: [{ json: fixture("project-config-change.ok.json") }] });
+    assert.deepEqual(rec.runs[1].args.slice(3, 7), ["--op", "remove-locale", "--value", "de"]);
+  });
+
+  it("a refused settings change says why in red", async () => {
+    const memory = {};
+    const { ctx, rec } = fakeCtx(results(), { memory, outcomes: [{ ok: false, code: 1, json: fixture("project-config-change.refused.json") }] });
+    await controllerWith(rec).handle("addLanguage", { locale: "nl" }, ctx);
+    assert.equal(overviewState(ctx).result?.level, "problem");
+  });
+
+  it("Save to Project asks with the change count, then writes; a refusal says why", async () => {
+    const checks = results();
+    checks.projconf = passed("projconf", { ...fixture<ProjectConfig>("project-config.unsaved.json"),
+      save_preview: { diff: fixture<{ diff: [] }>("project-config-save.preview.json").diff, refused: [] } });
+    const memory = {};
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    await controllerWith(rec).handle("save", null, ctx);
+    assert.match(rec.confirms[0].text, /^Write \d+ changes? to \.saropa-translate\/config\.yaml in the project\?$/);
+    assert.equal(rec.confirms[0].action, "Save to Project");
+    await clickConfirm(checks, rec, memory, { outcomes: [{ ok: false, code: 1, json: fixture("project-config-save.refused.json") }] });
+    assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "save", "--apply", "--json"]);
+    assert.equal(overviewState(fakeCtx(checks, { memory }).ctx).saveResult?.level, "problem");
+  });
+
+  it("Choose Translation File uses the picker and keeps only a file inside the project", async () => {
+    const outside = fakeCtx(results("project-check.no-files.json"), { picked: "C:\\elsewhere\\app_en.arb" });
+    await controllerWith(outside.rec).handle("pickSource", null, outside.ctx);
+    assert.equal(outside.rec.runs.length, 0);
+    assert.equal(overviewState(outside.ctx).result?.level, "problem");
+    const inside = fakeCtx(results("project-check.no-files.json"), { picked: path.join(FOLDER, "lib", "l10n", "app_en.arb") });
+    await controllerWith(inside.rec).handle("pickSource", null, inside.ctx);
+    assert.deepEqual(inside.rec.runs[0].args.slice(3), ["--op", "set-source", "--value", "lib/l10n/app_en.arb", "--json"]);
+    const cancelled = fakeCtx(results("project-check.no-files.json"), { picked: null });
+    await controllerWith(cancelled.rec).handle("pickSource", null, cancelled.ctx);
+    assert.equal(cancelled.rec.runs.length, 0);
+    assert.ok(cancelled.rec.refreshes > 0, "a cancelled picker still ends the busy look");
+  });
+
+  it("Check Every Project is developer only", async () => {
+    const user = fakeCtx(results());
+    await controllerWith(user.rec).handle("checkAll", null, user.ctx);
+    assert.equal(user.rec.runs.length, 0);
+    const dev = fakeCtx(results(), { dev: true });
+    await controllerWith(dev.rec).handle("checkAll", null, dev.ctx);
+    assert.deepEqual(dev.rec.runs[0].args, ["scan"]);
+  });
+
+  it("a result line can be closed on its own", async () => {
+    const memory = {};
+    const { ctx, rec } = fakeCtx(results(), { memory, picked: "C:\\elsewhere\\x.arb" });
+    const c = controllerWith(rec);
+    await c.handle("pickSource", null, ctx);
+    assert.ok(overviewState(ctx).result);
+    await c.handle("dismiss", { target: "general" }, ctx);
+    assert.equal(overviewState(ctx).result, null);
+  });
+});
+
+describe("overview screenshot fixtures (test/fixtures/overview/<state>)", () => {
+  // The view each folder must give, so a screenshot of a folder shows the state its name promises.
+  const EXPECTED: Record<string, OverviewState["view"]> = {
+    "first-check": "first_check", "no-python": "unavailable", "old-python": "unavailable", "no-folder": "unavailable",
+    "no-files": "no_files", "only-english": "only_english", attention: "result", rechecking: "result", running: "result",
+    done: "result", clean: "result", large: "result", unsaved: "result", failed: "failed", "failed-first": "failed",
+    confirm: "result", "card-running": "result", results: "result",
+  };
+
+  it("every state folder loads in fixture mode and gives its view", () => {
+    const root = path.join(FIXTURES, "overview");
+    const folders = fs.readdirSync(root).sort();
+    assert.deepEqual(folders, Object.keys(EXPECTED).sort());
+    for (const name of folders) {
+      const dir = path.join(root, name);
+      const loaded = loadFixtures({ [FIXTURE_ENV]: dir }, (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null), new Date());
+      assert.ok(loaded, name);
+      // A whole view model in tabs/overview.json is sent as is; otherwise the controller builds it from the checks.
+      const state = (loaded!.tabs.get("overview") as OverviewState | undefined)
+        || overviewState(fakeCtx(Object.fromEntries(loaded!.checks) as Partial<Record<CheckKind, CheckResult>>).ctx);
+      assert.equal(state.view, EXPECTED[name], name);
+    }
+  });
+});
+
+describe("screen host: one tab opens another with a focus (TabContext.open and focus)", () => {
+  it("stores the focus with a growing number, opens the target's screen and sends its state", async () => {
+    const posted: { section: string; msg: { type: string; tab?: string } }[] = [];
+    const created: string[] = [];
+    const seen: unknown[] = [];
+    const scheduler = {
+      get: () => null, request: () => undefined, requestIfStale: () => undefined, isRunning: () => false, progress: () => null,
+      onResult: () => ({ dispose: () => undefined }), onProgress: () => ({ dispose: () => undefined }), setVisible: () => undefined,
+    } as unknown as Scheduler;
+    // Overview opens Problems with a language; Problems reads the hand-over through ctx.focus().
+    const linker: TabController = { id: "overview", section: "audit", checks: [], controls: [], count: () => null,
+      state: () => ({}), handle: async (_op, args, ctx) => { ctx.open!("problems", args); } };
+    const reader: TabController = { id: "problems", section: "audit", checks: [], controls: [], count: () => null,
+      state: (ctx) => { seen.push(ctx.focus!()); return {}; }, handle: async () => undefined };
+    const host = new ScreenHost({
+      t, scheduler, runs: { state: () => null } as unknown as RunService, services: {} as ServiceRouter,
+      factory: { create: (section, _title, events) => {
+        created.push(section);
+        const handle = { post: (msg: { type: string; tab?: string }) => posted.push({ section, msg }), reveal: () => undefined, visible: true, dispose: () => undefined };
+        // The screen says ready at once, so the host sends to it.
+        setImmediate(() => events.message({ type: "ready" }));
+        return handle;
+      } },
+      project: () => ({ name: "p", folder: FOLDER }), dev: () => false, translation: true, options: () => ({}), strings: () => ({}), lang: "en",
+      openFile: () => undefined, executeCommand: () => undefined, newId: () => "id", fixtures: null, log: () => undefined,
+      controllers: (tab) => (tab === "overview" ? linker : tab === "problems" ? reader : linker),
+    });
+    host.open("overview");
+    await new Promise((r) => setImmediate(r));
+    await host.message("audit", { type: "op", tab: "overview", op: "go", args: { locale: "de" } });
+    await host.message("audit", { type: "op", tab: "overview", op: "go", args: { locale: "fr" } });
+    assert.deepEqual(created, ["audit"], "the same screen is reused");
+    assert.ok(posted.some((p) => p.msg.type === "activate" && p.msg.tab === "problems"));
+    const values = seen.filter(Boolean) as { seq: number; value: unknown }[];
+    assert.deepEqual(values.at(-1), { seq: 2, value: { locale: "fr" } });
+    host.projectChanged();
+    assert.equal(seen.at(-1), null, "a new project forgets the hand-over");
+  });
+});

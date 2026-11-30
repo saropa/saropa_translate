@@ -1,0 +1,17 @@
+{
+  "project": {
+    "name": "my_app",
+    "folder": "D:srcmy_app"
+  },
+  "run": {
+    "id": "r2",
+    "tab": "overview",
+    "label": "Looking for safe fixes",
+    "phase": "running",
+    "step": "Reading German",
+    "done": 1,
+    "total": 3,
+    "percent": 33,
+    "startedAt": "2026-11-29T14:05:00Z"
+  }
+}

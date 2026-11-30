@@ -1,0 +1,1174 @@
+{
+  "view": "result",
+  "checkedAt": "2026-11-29T14:03:11Z",
+  "prereq": null,
+  "error": null,
+  "project": {
+    "name": "my_app",
+    "kind": "flutter"
+  },
+  "totals": {
+    "languages": 8,
+    "texts": 1380,
+    "broken": 9,
+    "warnings": 4,
+    "missing": 48,
+    "unused": 2,
+    "unused_pending": false
+  },
+  "level": "problem",
+  "change": {
+    "at": "2026-11-28T09:12:40Z",
+    "items": [
+      {
+        "locale": "de",
+        "name": "German",
+        "problems": 2,
+        "missing": -4
+      }
+    ]
+  },
+  "primary": {
+    "kind": "fix_broken",
+    "count": 9
+  },
+  "sort": "name",
+  "languages": [
+    {
+      "locale": "zh",
+      "name": "Chinese",
+      "total": 1380,
+      "clean": 1371,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 6,
+      "fallback": 3,
+      "cleanPct": "99.3",
+      "level": "attention",
+      "listed": "both",
+      "review": 0,
+      "bad": 0,
+      "menu": [
+        "translate_missing",
+        "show_problems",
+        "export",
+        "remove_language"
+      ],
+      "off": {},
+      "busy": false,
+      "result": null
+    },
+    {
+      "locale": "fr",
+      "name": "French",
+      "total": 1380,
+      "clean": 1370,
+      "warnings": 0,
+      "broken": 1,
+      "missing": 6,
+      "fallback": 3,
+      "cleanPct": "99.2",
+      "level": "problem",
+      "listed": "both",
+      "review": 1,
+      "bad": 0,
+      "menu": [
+        "translate_missing",
+        "repair",
+        "retranslate_broken",
+        "review_waiting",
+        "show_problems",
+        "export",
+        "remove_language"
+      ],
+      "off": {},
+      "busy": false,
+      "result": null
+    },
+    {
+      "locale": "de",
+      "name": "German",
+      "total": 1380,
+      "clean": 1361,
+      "warnings": 3,
+      "broken": 7,
+      "missing": 6,
+      "fallback": 3,
+      "cleanPct": "98.6",
+      "level": "problem",
+      "listed": "both",
+      "review": 2,
+      "bad": 1,
+      "menu": [
+        "translate_missing",
+        "repair",
+        "retranslate_broken",
+        "cleanup_bad",
+        "review_waiting",
+        "show_problems",
+        "export",
+        "remove_language"
+      ],
+      "off": {},
+      "busy": false,
+      "result": null
+    },
+    {
+      "locale": "it",
+      "name": "Italian",
+      "total": 1380,
+      "clean": 1371,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 6,
+      "fallback": 3,
+      "cleanPct": "99.3",
+      "level": "attention",
+      "listed": "both",
+      "review": 0,
+      "bad": 0,
+      "menu": [
+        "translate_missing",
+        "show_problems",
+        "export",
+        "remove_language"
+      ],
+      "off": {},
+      "busy": false,
+      "result": null
+    },
+    {
+      "locale": "ja",
+      "name": "Japanese",
+      "total": 1380,
+      "clean": 1370,
+      "warnings": 0,
+      "broken": 1,
+      "missing": 6,
+      "fallback": 3,
+      "cleanPct": "99.2",
+      "level": "problem",
+      "listed": "both",
+      "review": 1,
+      "bad": 0,
+      "menu": [
+        "translate_missing",
+        "repair",
+        "retranslate_broken",
+        "review_waiting",
+        "show_problems",
+        "export",
+        "remove_language"
+      ],
+      "off": {},
+      "busy": false,
+      "result": null
+    },
+    {
+      "locale": "ko",
+      "name": "Korean",
+      "total": 1380,
+      "clean": 1371,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 6,
+      "fallback": 3,
+      "cleanPct": "99.3",
+      "level": "attention",
+      "listed": "both",
+      "review": 0,
+      "bad": 0,
+      "menu": [
+        "translate_missing",
+        "show_problems",
+        "export",
+        "remove_language"
+      ],
+      "off": {},
+      "busy": false,
+      "result": null
+    },
+    {
+      "locale": "pt-BR",
+      "name": "Portuguese (Brazil)",
+      "total": 1380,
+      "clean": 1371,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 6,
+      "fallback": 3,
+      "cleanPct": "99.3",
+      "level": "attention",
+      "listed": "both",
+      "review": 0,
+      "bad": 0,
+      "menu": [
+        "translate_missing",
+        "show_problems",
+        "export",
+        "remove_language"
+      ],
+      "off": {},
+      "busy": false,
+      "result": null
+    },
+    {
+      "locale": "es",
+      "name": "Spanish",
+      "total": 1380,
+      "clean": 1370,
+      "warnings": 1,
+      "broken": 0,
+      "missing": 6,
+      "fallback": 3,
+      "cleanPct": "99.2",
+      "level": "attention",
+      "listed": "both",
+      "review": 1,
+      "bad": 0,
+      "menu": [
+        "translate_missing",
+        "review_waiting",
+        "show_problems",
+        "export",
+        "remove_language"
+      ],
+      "off": {},
+      "busy": false,
+      "result": null
+    }
+  ],
+  "cards": [
+    {
+      "id": "finish",
+      "languages": [
+        {
+          "locale": "zh",
+          "name": "Chinese",
+          "count": 6
+        },
+        {
+          "locale": "fr",
+          "name": "French",
+          "count": 6
+        },
+        {
+          "locale": "de",
+          "name": "German",
+          "count": 6
+        },
+        {
+          "locale": "it",
+          "name": "Italian",
+          "count": 6
+        },
+        {
+          "locale": "ja",
+          "name": "Japanese",
+          "count": 6
+        },
+        {
+          "locale": "ko",
+          "name": "Korean",
+          "count": 6
+        },
+        {
+          "locale": "pt-BR",
+          "name": "Portuguese (Brazil)",
+          "count": 6
+        },
+        {
+          "locale": "es",
+          "name": "Spanish",
+          "count": 6
+        }
+      ],
+      "total": 48,
+      "more": false,
+      "model": true,
+      "off": null,
+      "busy": false,
+      "result": null
+    },
+    {
+      "id": "repairs",
+      "languages": [
+        {
+          "locale": "de",
+          "name": "German",
+          "count": 7
+        },
+        {
+          "locale": "fr",
+          "name": "French",
+          "count": 1
+        },
+        {
+          "locale": "ja",
+          "name": "Japanese",
+          "count": 1
+        }
+      ],
+      "total": 9,
+      "more": false,
+      "model": true,
+      "off": null,
+      "busy": true,
+      "result": null
+    },
+    {
+      "id": "cleanup",
+      "languages": [
+        {
+          "locale": "ar",
+          "name": "ar",
+          "count": 1
+        },
+        {
+          "locale": "de",
+          "name": "German",
+          "count": 1
+        }
+      ],
+      "total": 2,
+      "more": false,
+      "model": false,
+      "off": null,
+      "busy": false,
+      "result": null
+    }
+  ],
+  "history": {
+    "name": "my_app",
+    "progress": {
+      "schema": "progress-view.v1",
+      "projects": [
+        {
+          "name": "my_app",
+          "locales": [
+            "de",
+            "es",
+            "fr"
+          ],
+          "points": [
+            {
+              "time": "2026-11-01T08:00:00Z",
+              "source": "audit",
+              "locales": {
+                "de": {
+                  "total": 1380,
+                  "present": 1314,
+                  "missing": 63,
+                  "english_fallback": 3,
+                  "flagged": 44,
+                  "clean": 1270,
+                  "hard": 14,
+                  "soft": 30,
+                  "review": null,
+                  "engines": null,
+                  "share": "92.0"
+                },
+                "es": {
+                  "total": 1380,
+                  "present": 1314,
+                  "missing": 63,
+                  "english_fallback": 3,
+                  "flagged": 44,
+                  "clean": 1270,
+                  "hard": 14,
+                  "soft": 30,
+                  "review": null,
+                  "engines": null,
+                  "share": "92.0"
+                },
+                "fr": {
+                  "total": 1380,
+                  "present": 1314,
+                  "missing": 63,
+                  "english_fallback": 3,
+                  "flagged": 44,
+                  "clean": 1270,
+                  "hard": 14,
+                  "soft": 30,
+                  "review": null,
+                  "engines": null,
+                  "share": "92.0"
+                }
+              },
+              "config": {
+                "high": 1,
+                "medium": 0,
+                "low": 1
+              }
+            },
+            {
+              "time": "2026-11-08T08:00:00Z",
+              "source": "audit",
+              "locales": {
+                "de": {
+                  "total": 1380,
+                  "present": 1317,
+                  "missing": 60,
+                  "english_fallback": 3,
+                  "flagged": 43,
+                  "clean": 1274,
+                  "hard": 13,
+                  "soft": 30,
+                  "review": {
+                    "missing": 60,
+                    "failed": 0,
+                    "translated": 1320,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1307,
+                    "not_recorded": 10
+                  },
+                  "share": "92.3"
+                },
+                "es": {
+                  "total": 1380,
+                  "present": 1317,
+                  "missing": 60,
+                  "english_fallback": 3,
+                  "flagged": 43,
+                  "clean": 1274,
+                  "hard": 13,
+                  "soft": 30,
+                  "review": {
+                    "missing": 60,
+                    "failed": 0,
+                    "translated": 1320,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1307,
+                    "not_recorded": 10
+                  },
+                  "share": "92.3"
+                },
+                "fr": {
+                  "total": 1380,
+                  "present": 1317,
+                  "missing": 60,
+                  "english_fallback": 3,
+                  "flagged": 43,
+                  "clean": 1274,
+                  "hard": 13,
+                  "soft": 30,
+                  "review": {
+                    "missing": 60,
+                    "failed": 0,
+                    "translated": 1320,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1307,
+                    "not_recorded": 10
+                  },
+                  "share": "92.3"
+                }
+              },
+              "config": {
+                "high": 1,
+                "medium": 0,
+                "low": 1
+              }
+            },
+            {
+              "time": "2026-11-15T08:00:00Z",
+              "source": "audit",
+              "locales": {
+                "de": {
+                  "total": 1380,
+                  "present": 1320,
+                  "missing": 57,
+                  "english_fallback": 3,
+                  "flagged": 42,
+                  "clean": 1278,
+                  "hard": 13,
+                  "soft": 29,
+                  "review": {
+                    "missing": 57,
+                    "failed": 0,
+                    "translated": 1323,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1310,
+                    "not_recorded": 10
+                  },
+                  "share": "92.6"
+                },
+                "es": {
+                  "total": 1380,
+                  "present": 1320,
+                  "missing": 57,
+                  "english_fallback": 3,
+                  "flagged": 42,
+                  "clean": 1278,
+                  "hard": 13,
+                  "soft": 29,
+                  "review": {
+                    "missing": 57,
+                    "failed": 0,
+                    "translated": 1323,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1310,
+                    "not_recorded": 10
+                  },
+                  "share": "92.6"
+                },
+                "fr": {
+                  "total": 1380,
+                  "present": 1320,
+                  "missing": 57,
+                  "english_fallback": 3,
+                  "flagged": 42,
+                  "clean": 1278,
+                  "hard": 13,
+                  "soft": 29,
+                  "review": {
+                    "missing": 57,
+                    "failed": 0,
+                    "translated": 1323,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1310,
+                    "not_recorded": 10
+                  },
+                  "share": "92.6"
+                }
+              },
+              "config": {
+                "high": 1,
+                "medium": 0,
+                "low": 1
+              }
+            },
+            {
+              "time": "2026-11-28T09:12:40Z",
+              "source": "audit",
+              "locales": {
+                "de": {
+                  "total": 1380,
+                  "present": 1323,
+                  "missing": 54,
+                  "english_fallback": 3,
+                  "flagged": 41,
+                  "clean": 1282,
+                  "hard": 12,
+                  "soft": 29,
+                  "review": {
+                    "missing": 54,
+                    "failed": 0,
+                    "translated": 1326,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1313,
+                    "not_recorded": 10
+                  },
+                  "share": "92.8"
+                },
+                "es": {
+                  "total": 1380,
+                  "present": 1323,
+                  "missing": 54,
+                  "english_fallback": 3,
+                  "flagged": 41,
+                  "clean": 1282,
+                  "hard": 12,
+                  "soft": 29,
+                  "review": {
+                    "missing": 54,
+                    "failed": 0,
+                    "translated": 1326,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1313,
+                    "not_recorded": 10
+                  },
+                  "share": "92.8"
+                },
+                "fr": {
+                  "total": 1380,
+                  "present": 1323,
+                  "missing": 54,
+                  "english_fallback": 3,
+                  "flagged": 41,
+                  "clean": 1282,
+                  "hard": 12,
+                  "soft": 29,
+                  "review": {
+                    "missing": 54,
+                    "failed": 0,
+                    "translated": 1326,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1313,
+                    "not_recorded": 10
+                  },
+                  "share": "92.8"
+                }
+              },
+              "config": {
+                "high": 1,
+                "medium": 0,
+                "low": 1
+              }
+            },
+            {
+              "time": "2026-11-29T14:03:11Z",
+              "source": "run",
+              "locales": {
+                "de": {
+                  "total": 1380,
+                  "present": 1326,
+                  "missing": 51,
+                  "english_fallback": 3,
+                  "flagged": 40,
+                  "clean": 1286,
+                  "hard": 12,
+                  "soft": 28,
+                  "review": {
+                    "missing": 51,
+                    "failed": 0,
+                    "translated": 1329,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1316,
+                    "not_recorded": 10
+                  },
+                  "share": "93.1"
+                },
+                "es": {
+                  "total": 1380,
+                  "present": 1326,
+                  "missing": 51,
+                  "english_fallback": 3,
+                  "flagged": 40,
+                  "clean": 1286,
+                  "hard": 12,
+                  "soft": 28,
+                  "review": {
+                    "missing": 51,
+                    "failed": 0,
+                    "translated": 1329,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1316,
+                    "not_recorded": 10
+                  },
+                  "share": "93.1"
+                },
+                "fr": {
+                  "total": 1380,
+                  "present": 1326,
+                  "missing": 51,
+                  "english_fallback": 3,
+                  "flagged": 40,
+                  "clean": 1286,
+                  "hard": 12,
+                  "soft": 28,
+                  "review": {
+                    "missing": 51,
+                    "failed": 0,
+                    "translated": 1329,
+                    "blind_approved": 0,
+                    "native_approved": 0,
+                    "blocked": 0,
+                    "outdated": 0
+                  },
+                  "engines": {
+                    "qwen3:8b": 1316,
+                    "not_recorded": 10
+                  },
+                  "share": "93.1"
+                }
+              },
+              "config": {
+                "high": 1,
+                "medium": 0,
+                "low": 1
+              }
+            }
+          ],
+          "current": {
+            "de": {
+              "coverage": {
+                "time": "2026-11-29T14:03:11Z",
+                "slices": [
+                  {
+                    "id": "clean",
+                    "count": 1286,
+                    "share": "93.1"
+                  },
+                  {
+                    "id": "flagged",
+                    "count": 40,
+                    "share": "2.8"
+                  },
+                  {
+                    "id": "english_fallback",
+                    "count": 3,
+                    "share": "0.2"
+                  },
+                  {
+                    "id": "missing",
+                    "count": 51,
+                    "share": "3.6"
+                  }
+                ]
+              },
+              "review": {
+                "time": "2026-11-29T14:03:11Z",
+                "slices": [
+                  {
+                    "id": "missing",
+                    "count": 51,
+                    "share": "3.6"
+                  },
+                  {
+                    "id": "failed",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "translated",
+                    "count": 1329,
+                    "share": "96.3"
+                  },
+                  {
+                    "id": "blind_approved",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "native_approved",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "blocked",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "outdated",
+                    "count": 0,
+                    "share": "0.0"
+                  }
+                ]
+              },
+              "engines": {
+                "time": "2026-11-29T14:03:11Z",
+                "slices": [
+                  {
+                    "id": "qwen3:8b",
+                    "count": 1316,
+                    "share": "99.2"
+                  },
+                  {
+                    "id": "not_recorded",
+                    "count": 10,
+                    "share": "0.7"
+                  }
+                ]
+              }
+            },
+            "es": {
+              "coverage": {
+                "time": "2026-11-29T14:03:11Z",
+                "slices": [
+                  {
+                    "id": "clean",
+                    "count": 1286,
+                    "share": "93.1"
+                  },
+                  {
+                    "id": "flagged",
+                    "count": 40,
+                    "share": "2.8"
+                  },
+                  {
+                    "id": "english_fallback",
+                    "count": 3,
+                    "share": "0.2"
+                  },
+                  {
+                    "id": "missing",
+                    "count": 51,
+                    "share": "3.6"
+                  }
+                ]
+              },
+              "review": {
+                "time": "2026-11-29T14:03:11Z",
+                "slices": [
+                  {
+                    "id": "missing",
+                    "count": 51,
+                    "share": "3.6"
+                  },
+                  {
+                    "id": "failed",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "translated",
+                    "count": 1329,
+                    "share": "96.3"
+                  },
+                  {
+                    "id": "blind_approved",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "native_approved",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "blocked",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "outdated",
+                    "count": 0,
+                    "share": "0.0"
+                  }
+                ]
+              },
+              "engines": {
+                "time": "2026-11-29T14:03:11Z",
+                "slices": [
+                  {
+                    "id": "qwen3:8b",
+                    "count": 1316,
+                    "share": "99.2"
+                  },
+                  {
+                    "id": "not_recorded",
+                    "count": 10,
+                    "share": "0.7"
+                  }
+                ]
+              }
+            },
+            "fr": {
+              "coverage": {
+                "time": "2026-11-29T14:03:11Z",
+                "slices": [
+                  {
+                    "id": "clean",
+                    "count": 1286,
+                    "share": "93.1"
+                  },
+                  {
+                    "id": "flagged",
+                    "count": 40,
+                    "share": "2.8"
+                  },
+                  {
+                    "id": "english_fallback",
+                    "count": 3,
+                    "share": "0.2"
+                  },
+                  {
+                    "id": "missing",
+                    "count": 51,
+                    "share": "3.6"
+                  }
+                ]
+              },
+              "review": {
+                "time": "2026-11-29T14:03:11Z",
+                "slices": [
+                  {
+                    "id": "missing",
+                    "count": 51,
+                    "share": "3.6"
+                  },
+                  {
+                    "id": "failed",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "translated",
+                    "count": 1329,
+                    "share": "96.3"
+                  },
+                  {
+                    "id": "blind_approved",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "native_approved",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "blocked",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "outdated",
+                    "count": 0,
+                    "share": "0.0"
+                  }
+                ]
+              },
+              "engines": {
+                "time": "2026-11-29T14:03:11Z",
+                "slices": [
+                  {
+                    "id": "qwen3:8b",
+                    "count": 1316,
+                    "share": "99.2"
+                  },
+                  {
+                    "id": "not_recorded",
+                    "count": 10,
+                    "share": "0.7"
+                  }
+                ]
+              }
+            },
+            "all": {
+              "coverage": {
+                "time": null,
+                "slices": [
+                  {
+                    "id": "clean",
+                    "count": 3858,
+                    "share": "93.1"
+                  },
+                  {
+                    "id": "flagged",
+                    "count": 120,
+                    "share": "2.8"
+                  },
+                  {
+                    "id": "english_fallback",
+                    "count": 9,
+                    "share": "0.2"
+                  },
+                  {
+                    "id": "missing",
+                    "count": 153,
+                    "share": "3.6"
+                  }
+                ]
+              },
+              "review": {
+                "time": null,
+                "slices": [
+                  {
+                    "id": "missing",
+                    "count": 153,
+                    "share": "3.6"
+                  },
+                  {
+                    "id": "failed",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "translated",
+                    "count": 3987,
+                    "share": "96.3"
+                  },
+                  {
+                    "id": "blind_approved",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "native_approved",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "blocked",
+                    "count": 0,
+                    "share": "0.0"
+                  },
+                  {
+                    "id": "outdated",
+                    "count": 0,
+                    "share": "0.0"
+                  }
+                ]
+              },
+              "engines": {
+                "time": null,
+                "slices": [
+                  {
+                    "id": "qwen3:8b",
+                    "count": 3948,
+                    "share": "99.2"
+                  },
+                  {
+                    "id": "not_recorded",
+                    "count": 30,
+                    "share": "0.7"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "unreadable_audits": 0
+    }
+  },
+  "notes": [
+    {
+      "level": "problem",
+      "detail": "git does not use the project's hooks",
+      "evidence": ".githooks/pre-commit"
+    },
+    {
+      "level": "attention",
+      "detail": "pt has no region",
+      "evidence": "lib/l10n/app_pt.arb"
+    }
+  ],
+  "config": {
+    "available": [
+      {
+        "locale": "ar",
+        "name": "Arabic"
+      },
+      {
+        "locale": "bn",
+        "name": "Bangla"
+      },
+      {
+        "locale": "zh-TW",
+        "name": "Chinese (Traditional)"
+      },
+      {
+        "locale": "nl",
+        "name": "Dutch"
+      },
+      {
+        "locale": "fil",
+        "name": "Filipino"
+      },
+      {
+        "locale": "he",
+        "name": "Hebrew"
+      },
+      {
+        "locale": "hi",
+        "name": "Hindi"
+      },
+      {
+        "locale": "id",
+        "name": "Indonesian"
+      },
+      {
+        "locale": "ko-KR",
+        "name": "Korean (South Korea)"
+      },
+      {
+        "locale": "fa",
+        "name": "Persian"
+      },
+      {
+        "locale": "pl",
+        "name": "Polish"
+      },
+      {
+        "locale": "pt",
+        "name": "Portuguese"
+      },
+      {
+        "locale": "ru",
+        "name": "Russian"
+      },
+      {
+        "locale": "sw",
+        "name": "Swahili"
+      },
+      {
+        "locale": "th",
+        "name": "Thai"
+      },
+      {
+        "locale": "tr",
+        "name": "Turkish"
+      },
+      {
+        "locale": "uk",
+        "name": "Ukrainian"
+      },
+      {
+        "locale": "ur",
+        "name": "Urdu"
+      },
+      {
+        "locale": "vi",
+        "name": "Vietnamese"
+      }
+    ],
+    "candidates": [],
+    "source": "lib/l10n/app_en.arb",
+    "save": null,
+    "approved": true
+  },
+  "confirmFor": null,
+  "result": null,
+  "saveResult": null,
+  "translation": true,
+  "dev": false,
+  "busy": true
+}

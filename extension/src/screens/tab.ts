@@ -73,6 +73,36 @@ export interface TabContext {
   refresh(): void;
   /** State the controller keeps across calls and while the screen is closed. Cleared on project change. */
   memory: Record<string, unknown>;
+  /**
+   * Additive to C-C (W2-2): open another tab, on any screen, handing it a focus (a filter such as
+   * {locale: "de"} or {severity: "broken"}). Overview's links (Fix Broken Texts, Show Problems, Review
+   * Waiting Texts) need it: a screen cannot switch to a tab of another screen, and a plain switch
+   * cannot say what to filter. Optional so test contexts and older hosts may leave it out.
+   */
+  open?(tab: TabId, focus?: unknown): void;
+  /**
+   * Additive to C-C (W2-2): the newest focus another tab handed to this tab, with a sequence number
+   * that grows with every hand-over, so the receiving controller applies each one once. Null when none.
+   */
+  focus?(): { seq: number; value: unknown } | null;
+  /**
+   * Additive to C-C (W2-2): VS Code's own file picker, opened only from a click whose label says it
+   * picks a file (style guide 2.5). Resolves to the chosen absolute path, or null when cancelled or
+   * when the host has no picker.
+   */
+  pickFile?(request: PickFileRequest): Promise<string | null>;
+}
+
+/** What the file picker shows (TabContext.pickFile). */
+export interface PickFileRequest {
+  /** The picker's title ("Choose the English translation file"). */
+  title: string;
+  /** The button label inside the picker ("Use This File"). */
+  action: string;
+  /** Allowed extensions by group name ({"Translation files": ["arb", "json"]}). */
+  filters?: Record<string, string[]>;
+  /** The folder the picker opens in (the project). */
+  folder?: string;
 }
 
 /**
