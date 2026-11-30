@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `API.md` at the repository root, for developers and agent builders: the command line and the daemon's loopback API as built, the agent (MCP) and Saropa Suite APIs marked as planned, and the rules for every caller.
 - Fixed setup advice that could lose data: the setup check and PC gaps no longer say to move or delete a model store folder whole, a folder holding a program, or a source project. A stray `OLLAMA_MODELS` value that names a project is answered with removing the variable; where a store must move or be freed, only its `blobs`, `manifests`, `manifests-v2` and `metadata` subfolders are named; the store the Ollama server uses is named and kept; a recommended folder inside a project moves nothing. Project folders that hold no store are no longer listed as stores, so Settings no longer offers them as model folders, and each store record says whether it holds a program or sits inside a project.
 - Fixed `daemon signals` reading a near-100 or failed CPU figure on an idle PC: it now waits a full second between the two Windows counter readings.
 - Fixed the translation cache save failing with a raw error when another program held the file open: it now retries and then names the file to close, leaving the cache unchanged.
