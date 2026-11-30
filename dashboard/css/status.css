@@ -1,0 +1,138 @@
+/*
+ * The shell heading and the status rule of the dashboard: every status shows its color (green,
+ * yellow or red), a border, a mark and a word. Color, border and mark come from here; the word is
+ * the element's own text, written by the pages. Gray and blue are kept for what is not a verdict
+ * (nothing measured, working). Loaded after the other sheets so these rules win. Colors only
+ * through tokens.css. Marks repeat the ones components.css already uses for outcomes and steps.
+ */
+
+/* The "Saropa Translate" heading, with the mode and the current project beside it. */
+.brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.brand-project {
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The page title is one level under the heading; it keeps the size it had. */
+.page-head h2 {
+  margin: 20px 0 4px;
+  font-size: 1.5rem;
+}
+
+/* Badges: an edge in the text color and a mark before the word. */
+.badge {
+  border: 1px solid currentColor;
+}
+
+.badge::before {
+  display: inline-block;
+  margin-right: 0.35em;
+  content: "\25CB";
+}
+
+.badge-ok::before { content: "\2713"; }
+.badge-warn::before { content: "!"; }
+.badge-bad::before { content: "\2715"; }
+.badge-info::before { content: "\25CF"; }
+
+/* Outcome lines after a click: components.css marks ok, warn, bad and busy; info gets its mark here. */
+.outcome {
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+
+.outcome-info::before {
+  display: inline-block;
+  width: 1.4em;
+  content: "\25CF";
+}
+
+/* State boxes. The busy box already has its spinner as the mark. */
+.message-ok { border-color: var(--color-ok); color: var(--color-ok); background: var(--color-ok-bg); }
+.message-error { border-color: var(--color-bad); }
+.message-info,
+.message-busy { border-color: var(--color-info); }
+.message-empty { border-color: var(--color-muted); }
+
+.message-ok p:first-child::before,
+.message-error p:first-child::before,
+.message-info p:first-child::before,
+.message-empty p:first-child::before {
+  display: inline-block;
+  width: 1.4em;
+  content: "\25CB";
+}
+
+.message-ok p:first-child::before { content: "\2713"; }
+.message-error p:first-child::before { content: "\2715"; }
+.message-info p:first-child::before { content: "\25CF"; }
+
+/* Count tiles and job panels: the whole edge takes the tone. */
+.tile {
+  border-color: var(--tone);
+}
+
+.job {
+  border-color: var(--tone);
+}
+
+.tile.tone-ok .tile-value::before,
+.tile.tone-warn .tile-value::before,
+.tile.tone-bad .tile-value::before {
+  margin-right: 0.25em;
+  content: "\2713";
+}
+
+.tile.tone-warn .tile-value::before { content: "!"; }
+.tile.tone-bad .tile-value::before { content: "\2715"; }
+
+/* Job steps: components.css gives each its mark and the pages its word. */
+.step {
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+
+/* Activity log lines: a full edge and a mark; the line's text names the state. */
+.log-line {
+  margin: 2px 0;
+  border: 1px solid var(--tone);
+}
+
+.log-line::before {
+  display: inline-block;
+  width: 1.4em;
+  content: "\25CB";
+}
+
+.log-line.tone-ok::before { content: "\2713"; }
+.log-line.tone-warn::before { content: "!"; }
+.log-line.tone-bad::before { content: "\2715"; }
+.log-line.tone-info::before { content: "\25CF"; }
+
+/* A job's failed count is empty when nothing failed, and then draws nothing. */
+.job-failed:not(:empty) {
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+
+.job-failed:not(:empty)::before {
+  margin-right: 0.35em;
+  content: "\2715";
+}

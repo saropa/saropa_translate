@@ -23,15 +23,34 @@
   // Numeric columns of every completeness table, in order (keys match hub.report.c5_views rows).
   const COUNT_COLUMNS = ["total", "present", "missing", "clean", "clean_pct", "hard", "soft", "identical_allowed"];
 
-  /** Column definitions for the completeness tables: first columns, then the counts. */
+  // The badge tone of each quality level; the level's name is the word beside the color.
+  const LEVEL_TONES = { missing: "warn", failed: "bad", translated: "info", blind_approved: "ok",
+    native_approved: "ok", outdated: "warn", blocked: "bad" };
+  // The badge tone of each configuration check severity (hub.configcheck.runner).
+  const CONFIG_TONES = { critical: "bad", high: "bad", error: "bad", medium: "warn", low: "warn", warning: "warn" };
+
+  /** The status of one completeness row as a badge: color, mark and word, by the shared tone rule. */
+  function rowStatus(row) {
+    const tone = parts.coverageTone(row);
+    return ui.badge(tone, t("status." + tone));
+  }
+
+  /** A coverage meter's name with its status badge, so the bar's color never stands alone. */
+  function meterName(node, row) {
+    return el("span", null, [node, " ", rowStatus(row)]);
+  }
+
+  /** Column definitions for the completeness tables: first columns, the status, then the counts. */
   function countColumns(first, rows) {
     const counts = COUNT_COLUMNS.slice();
     // Shown only when a row has recorded English fallbacks, as in the Markdown and CSV reports.
     if (rows.some(function (r) { return r.english_fallback && r.english_fallback !== "0"; })) {
       counts.splice(counts.indexOf("missing") + 1, 0, "english_fallback");
     }
-    return first.concat(counts).map(function (key) {
-      return { key: key, label: t("col." + key), numeric: first.indexOf(key) < 0 };
+    // The status follows the row's name, where it is read first; it is text, not a number.
+    const lead = [first[0], "status"].concat(first.slice(1));
+    return lead.concat(counts).map(function (key) {
+      return { key: key, label: t("col." + key), numeric: lead.indexOf(key) < 0 };
     });
   }
 
@@ -42,6 +61,8 @@
     COUNT_COLUMNS.concat("english_fallback").forEach(function (key) {
       out[key] = key === "clean_pct" ? ui.pct(row.clean_pct) : String(row[key]);
     });
+    // Every completeness row states its status in words, not only through the row's color edge.
+    out.status = rowStatus(row);
     // A clean row is the only one that may read 100%; mark it so the eye finds it.
     out._class = row.is_clean ? "row-clean" : null;
     return out;
@@ -73,7 +94,8 @@
   /** Page header with the title and the time the data was generated. */
   function header(title, generatedAt) {
     return el("header", { class: "page-head" }, [
-      el("h1", { text: title }),
+      // Level two: the shell's "Saropa Translate" is the one top heading of every screen.
+      el("h2", { text: title }),
       generatedAt ? el("p", { class: "muted", text: t("meta.generated", { at: generatedAt }) }) : null
     ]);
   }
@@ -101,7 +123,8 @@
   /** Findings-by-check table, or the "no findings" message. */
   function byCheck(rows) {
     if (!rows.length) {
-      return ui.message("empty", t("none.findings"));
+      // Nothing found is a good status, so it is green rather than a neutral empty box.
+      return ui.message("ok", t("none.findings"));
     }
     return ui.table([{ key: "check_id", label: t("col.check_id") }, { key: "severity", label: t("col.severity") },
       { key: "count", label: t("col.count"), numeric: true }], rows.map(function (r) {
@@ -112,11 +135,15 @@
   /** Configuration findings (C8 shape), or the "none" message. */
   function configFindings(rows) {
     if (!rows || !rows.length) {
-      return ui.message("empty", t("none.config"));
+      return ui.message("ok", t("none.config"));
     }
     return ui.table(["rule_id", "severity", "evidence", "detail"].map(function (k) {
       return { key: k, label: t("col." + k) };
-    }), rows.map(function (r) { return Object.assign({}, r, { evidence: r.evidence || "" }); }),
+    }), rows.map(function (r) {
+      // The severity was bare text; as a badge it carries color, mark and word like every status.
+      return Object.assign({}, r, { evidence: r.evidence || "",
+        severity: ui.badge(CONFIG_TONES[r.severity] || "muted", r.severity) });
+    }),
     t("section.config"));
   }
 
@@ -158,7 +185,7 @@
       rows.push(Object.assign(countCells(view.totals), { project: t("overview.all_projects"),
         locales: String(view.locales.length), config_findings: "", _class: "row-total" }));
       const languages = parts.coverage(view.languages, function (row) {
-        return ui.link(["language", row.locale], row.locale);
+        return meterName(ui.link(["language", row.locale], row.locale), row);
       });
       return el("div", null, page.concat([
         totalTiles(view.totals),
@@ -183,6 +210,8 @@
         return el("div", null, [header(t("page.project", { name: params[0] || "" })),
           ui.message("empty", t("state.not_found_project"))]);
       }
+      // The project last opened is the current one where no host names a window project.
+      viewed = view.name;
       const rows = view.locales.map(function (r) {
         return Object.assign(countCells(r), { locale: ui.link(["language", r.locale], r.locale) });
       });
@@ -192,14 +221,14 @@
         header(t("page.project", { name: view.name }), view.generated_at),
         totalTiles(view.totals),
         ui.section(t("section.coverage"), parts.coverage(view.locales, function (r) {
-          return ui.link(["language", r.locale], r.locale);
+          return meterName(ui.link(["language", r.locale], r.locale), r);
         })),
         ui.section(t("section.locales"), ui.table(countColumns(["locale"], view.locales), rows, t("section.locales"))),
         ui.section(t("section.by_check"), byCheck(view.by_check)),
         ui.section(t("section.config"), configFindings(view.config_findings)),
         ui.section(t("section.levels"), levelCounts(levels, levelRows, "locale")),
         ui.section(t("section.findings"), view.findings.length ? findingsTable(view.findings, false)
-          : ui.message("empty", t("none.findings")))
+          : ui.message("ok", t("none.findings")))
       ]);
     });
   }
@@ -226,24 +255,38 @@
         header(t("page.language", { locale: view.locale }), view.generated_at),
         totalTiles(view.totals),
         ui.section(t("section.coverage_projects"), parts.coverage(view.projects, function (r) {
-          return ui.link(["project", r.project], r.project);
+          return meterName(ui.link(["project", r.project], r.project), r);
         })),
         ui.section(t("section.projects"), ui.table(countColumns(["project"], view.projects), rows, t("section.projects"))),
         ui.section(t("section.by_check"), byCheck(view.by_check)),
         ui.section(t("section.levels"), levelCounts(levels, levelRows, "project")),
         ui.section(t("section.findings"), view.findings.length ? findingsTable(view.findings, true)
-          : ui.message("empty", t("none.findings")))
+          : ui.message("ok", t("none.findings")))
       ]);
     });
   }
 
+  // The project last opened on its own page since this dashboard loaded ("" for none yet).
+  let viewed = "";
+
   /**
-   * The project a project filter starts on: the one the host names (VS Code: the open window) when
-   * this page has it, else "" (all). A browser or static report has no host and shows all.
+   * The current project among names, or "" (all). The host's project (VS Code: the open window) wins
+   * and is never replaced by browsing; a browser or static report has no host, so the project last
+   * opened there is the current one.
    */
   function currentProject(names) {
-    const name = root.document.documentElement.getAttribute("data-saropa-project") || "";
+    const host = root.document.documentElement.getAttribute("data-saropa-project") || "";
+    const name = host || viewed;
     return names.indexOf(name) >= 0 ? name : "";
+  }
+
+  /**
+   * Every project name a filter can offer: all audited projects (meta) and those in the page's own
+   * rows, once each. Fix: the filters offered only projects with rows, so a current project with no
+   * problems was not found and the page showed every project's rows instead of none.
+   */
+  function projectNames(meta, rows) {
+    return Array.from(new Set((meta.projects || []).concat(rows))).sort();
   }
 
   /** Findings page: the full list with filters by project, locale, severity and check. */
@@ -254,7 +297,8 @@
       if (state) {
         return el("div", null, page.concat([state]));
       }
-      const chosen = { project: currentProject(view.filters.project), locale: "", severity: "", check_id: "" };
+      const names = projectNames(meta, view.filters.project);
+      const chosen = { project: currentProject(names), locale: "", severity: "", check_id: "" };
       const holder = el("div");
       const count = el("p", { class: "muted", role: "status" });
 
@@ -264,11 +308,12 @@
           return Object.keys(chosen).every(function (k) { return !chosen[k] || r[k] === chosen[k]; });
         });
         count.textContent = t("findings.count", { count: rows.length, all: view.findings.length });
-        holder.replaceChildren(rows.length ? findingsTable(rows, true) : ui.message("empty", t("none.findings")));
+        holder.replaceChildren(rows.length ? findingsTable(rows, true) : ui.message("ok", t("none.findings")));
       }
 
       const filters = el("div", { class: "filters" }, Object.keys(chosen).map(function (k) {
-        const options = [{ value: "", label: t("filter.all") }].concat(view.filters[k].map(function (v) {
+        const values = k === "project" ? names : view.filters[k];
+        const options = [{ value: "", label: t("filter.all") }].concat(values.map(function (v) {
           return { value: v, label: k === "severity" ? t("severity." + v) : v };
         }));
         return ui.select(t("col." + k), options, chosen[k], function (value) { chosen[k] = value; redraw(); });
@@ -317,11 +362,9 @@
       const totals = { project: t("overview.all_projects"), locale: "", _class: "row-total" };
       view.levels.forEach(function (lv) { totals[lv] = String(view.totals[lv]); });
       rows.push(totals);
-      const toneOfLevel = { missing: "warn", failed: "bad", translated: "info", blind_approved: "ok",
-        native_approved: "ok", outdated: "warn", blocked: "bad" };
       page.push(parts.tiles(view.levels.map(function (lv) {
         return { value: String(view.totals[lv]), label: t("level." + lv),
-          tone: view.totals[lv] ? toneOfLevel[lv] || "muted" : "muted" };
+          tone: view.totals[lv] ? LEVEL_TONES[lv] || "muted" : "muted" };
       })));
       page.push(ui.section(t("section.levels"), ui.table(columns, rows, t("section.levels"))));
       // Static pages stop here: counts only, no action buttons (task 6 acceptance).
@@ -329,15 +372,15 @@
         page.push(el("p", { class: "muted", text: t("levels.static_note") }));
         return el("div", null, page);
       }
-      page.push(ui.section(t("levels.act_title"), levelActions(layer, view)));
+      page.push(ui.section(t("levels.act_title"), levelActions(layer, view, meta)));
       return el("div", null, page);
     });
   }
 
   /** Live level controls: filters at every C12 scope, a selection, the count preview and the action. */
-  function levelActions(layer, view) {
-    const filters = { project: currentProject(view.strings.map(function (s) { return s.project; })),
-      resource: "", key: "", locale: "", level: "" };
+  function levelActions(layer, view, meta) {
+    const names = projectNames(meta, view.strings.map(function (s) { return s.project; }));
+    const filters = { project: currentProject(names), resource: "", key: "", locale: "", level: "" };
     const selected = new Set();
     const result = el("div", { class: "action-result" });
     const listHolder = el("div");
@@ -375,7 +418,7 @@
             if (event.target.checked) { selected.add(ident(s)); } else { selected.delete(ident(s)); }
           } } });
         return { pick: box, project: s.project, locale: s.locale, resource: s.resource, key: s.key,
-          level: t("level." + s.level) };
+          level: ui.badge(LEVEL_TONES[s.level] || "muted", t("level." + s.level)) };
       }), t("levels.strings")));
     }
 
@@ -417,7 +460,9 @@
       return Array.from(new Set(view.strings.map(function (s) { return s[field]; }))).sort();
     };
     const fields = el("div", { class: "filters" }, ["project", "locale", "resource", "level"].map(function (k) {
-      const options = [{ value: "", label: t("filter.all") }].concat(distinct(k).map(function (v) {
+      // The project list also holds projects without strings, so the current one can be shown chosen.
+      const values = k === "project" ? names : distinct(k);
+      const options = [{ value: "", label: t("filter.all") }].concat(values.map(function (v) {
         return { value: v, label: k === "level" ? t("level." + v) : v };
       }));
       return ui.select(t("col." + k), options, filters[k], function (value) { filters[k] = value; selected.clear(); drawList(); });
@@ -743,7 +788,7 @@
         if (seen !== shownAlerts) {
           shownAlerts = seen;
           if (!next.alerts.length) {
-            alerts.replaceChildren(ui.message("empty", t("jobs.no_alerts")));
+            alerts.replaceChildren(ui.message("ok", t("jobs.no_alerts")));
             return;
           }
           const log = parts.activityLog(t("jobs.alerts"), next.alerts.length);
@@ -797,7 +842,7 @@
       }), view.gaps.map(function (g) {
         return { severity: ui.badge(g.severity === "error" ? "bad" : (g.severity === "warning" ? "warn" : "info"),
           t("alert." + g.severity)), gap_id: g.gap_id, detail: g.detail, fix: g.fix };
-      }), t("pc.gaps")) : ui.message("empty", t("pc.no_gaps"))));
+      }), t("pc.gaps")) : ui.message("ok", t("pc.no_gaps"))));
       view.sections.forEach(function (s) {
         const body = [el("p", { class: "muted", text: t("pc.section_meta", { at: s.measured || "", source: s.source || "" }) })];
         if (s.error) {
@@ -875,7 +920,9 @@
       if (state) {
         return el("div", null, page.concat([state]));
       }
-      const chosen = { project: currentProject(view.projects.map(function (p) { return p.name; })), kind: "" };
+      // Checked and unchecked projects both: an unchecked current project must not fall back to all.
+      const names = projectNames(meta, view.projects.map(function (p) { return p.name; }).concat(view.unscanned));
+      const chosen = { project: currentProject(names), kind: "" };
       const holder = el("div");
 
       /** Re-render for the current project and kind filters. */
@@ -887,22 +934,24 @@
           view.kinds.filter(function (k) { return !chosen.kind || k === chosen.kind; }).forEach(function (kind) {
             parts.push(el("h3", { text: t("keyscan.kind." + kind, { count: p.counts[kind] }) }));
             parts.push(p.kinds[kind].length ? kindTable(layer, p.name, kind, p.kinds[kind], kind === view.removable_kind)
-              : ui.message("empty", t("keyscan.none")));
+              : ui.message("ok", t("keyscan.none")));
           });
           blocks.push(ui.section(p.name, parts));
         });
         if (!view.projects.length) {
           blocks.push(ui.message("empty", t("keyscan.no_scans")));
         }
-        if (view.unscanned.length && !chosen.project) {
-          blocks.push(el("p", { class: "muted", text: t("keyscan.unscanned", { list: view.unscanned.join(", ") }) }));
+        // With one project chosen, only that project's "not checked" note belongs here.
+        const unscanned = view.unscanned.filter(function (n) { return !chosen.project || n === chosen.project; });
+        if (unscanned.length) {
+          blocks.push(el("p", { class: "muted", text: t("keyscan.unscanned", { list: unscanned.join(", ") }) }));
         }
         holder.replaceChildren.apply(holder, blocks);
       }
 
       const filters = el("div", { class: "filters" }, [
-        ui.select(t("col.project"), [{ value: "", label: t("filter.all") }].concat(view.projects.map(function (p) {
-          return { value: p.name, label: p.name };
+        ui.select(t("col.project"), [{ value: "", label: t("filter.all") }].concat(names.map(function (n) {
+          return { value: n, label: n };
         })), chosen.project, function (v) { chosen.project = v; redraw(); }),
         ui.select(t("col.kind"), [{ value: "", label: t("filter.all") }].concat(view.kinds.map(function (k) {
           return { value: k, label: t("keyscan.kind_name." + k) };
@@ -970,6 +1019,8 @@
       models: models, config: config, jobs: jobs, pc: pc, setup: setup, keyscan: keyscan
     },
     nav: ["overview", "findings", "levels", "keyscan", "models", "config", "jobs", "pc", "setup"],
+    // The shell names the current project under its heading with the same rule the filters use.
+    current: currentProject,
     globMatch: globMatch
   };
 })(typeof window !== "undefined" ? window : globalThis);
