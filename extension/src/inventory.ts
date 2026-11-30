@@ -1,0 +1,208 @@
+/*
+ * The function inventory of the three screens (owner rule R34: every command-line function is
+ * reachable from the UI). One row per function of scripts/translate.py and scripts/build.py, taken
+ * from Appendix A of plans/PLAN_extension_ux.md.
+ *
+ * Pure data, no vscode import. A screen's ControlSpec.fn (screens/tab.ts) is an id from here.
+ * test/unit/inventory.test.ts keeps it in step with the two Python entry scripts, so a new command
+ * cannot be added without a row. pageSpecs.ts has the old pages' own list until those pages go.
+ *
+ * Ids: the command name, then a dot and its action or option when it has several ("levels.approve",
+ * "catalog_check.init_baseline"); "build." and the mode for scripts/build.py. Dashes become "_".
+ */
+
+/** The nine screen tabs (the same ids as TabId in screens/protocol.ts). */
+export const INVENTORY_TABS = ["project", "engines", "settings", "overview", "problems", "reports",
+  "translate", "review", "benchmark"] as const;
+export type InventoryTab = (typeof INVENTORY_TABS)[number];
+
+/**
+ * How the user reaches a function:
+ *   control    a button or another control on its tab runs it;
+ *   auto       it runs by itself (a check on opening, a list that fills itself);
+ *   none       no control by design (see the note);
+ *   unoffered  deliberately not offered (owner rule);
+ *   blocked    waits on an owner ruling.
+ */
+export type Reach = "control" | "auto" | "none" | "unoffered" | "blocked";
+
+/** One command-line function. */
+export interface InventoryEntry {
+  id: string;
+  /** The tab it belongs to; null when no tab shows it. */
+  tab: InventoryTab | null;
+  /** Other tabs that offer it too. */
+  also?: readonly InventoryTab[];
+  reach: Reach;
+  /** Shown only with the "Show tool developer functions" option. */
+  dev?: true;
+  /** The command, mode or action is added by a later work package, so it may not exist yet. */
+  pending?: true;
+  /** Why there is no control, or what holds it back. */
+  note?: string;
+}
+
+/** Short constructors, so each row below stays one line. */
+type Extra = Omit<InventoryEntry, "id" | "tab" | "reach">;
+const control = (id: string, tab: InventoryTab, extra: Extra = {}): InventoryEntry =>
+  ({ id, tab, reach: "control", ...extra });
+const auto = (id: string, tab: InventoryTab | null, extra: Extra = {}): InventoryEntry =>
+  ({ id, tab, reach: "auto", ...extra });
+const without = (id: string, tab: InventoryTab | null, reach: "none" | "unoffered" | "blocked", note: string,
+                 extra: Extra = {}): InventoryEntry => ({ id, tab, reach, note, ...extra });
+
+const NLLB_RULE = "no new NLLB runs (owner rule)";
+
+export const INVENTORY: readonly InventoryEntry[] = [
+  // ---- Audit > Overview: the project check and progress ----
+  auto("health", "overview", { pending: true }),
+  auto("audit", "overview"),
+  auto("status", "overview"),
+  auto("status.progress", "overview"),
+  auto("doctor", "overview"),
+  auto("scan", "overview"),
+  control("scan.all", "overview", { dev: true }),
+  auto("coverage_report.show", "overview"),
+  auto("catalog_check.check", "overview"),
+  without("projects.add", "overview", "none", "runs by itself on the first check; writes the tool's data folder only"),
+  // Opens the live report from the section's overflow menu.
+  control("daemon.open", "overview"),
+
+  // ---- Audit > Problems ----
+  auto("findings.list", "problems"),
+  control("findings.qa", "problems", { dev: true }),
+  auto("keyscan.scan", "problems"),
+  control("keyscan.remove", "problems"),
+  auto("verify_locales", "problems"),
+  auto("check_locale_garbage", "problems"),
+  auto("bad_translations.check", "problems"),
+  control("bad_translations.purge", "problems"),
+  control("semantic_check", "problems", { dev: true }),
+  control("catalog_check.init_baseline", "problems"),
+  auto("catalog_check.shrink_baseline", "problems"),
+  control("set.value", "problems", { also: ["review"] }),
+  control("set.remove", "problems", { also: ["review"] }),
+  control("set.accept_finding", "problems"),
+  control("set.unaccept_finding", "problems", { pending: true }),
+  auto("repair.preview", "problems", { pending: true }),
+  control("repair.apply", "problems", { pending: true }),
+  // The live preview under an edit field asks this long-running process.
+  auto("render.serve", "problems", { also: ["review"], pending: true }),
+  // The hover in source files asks this one; it has no tab.
+  auto("lookup.serve", null, { pending: true }),
+
+  // ---- Audit > Reports ----
+  control("report", "reports"),
+  control("report.all", "reports", { dev: true }),
+  control("coverage_report.readme", "reports"),
+  control("catalog_check.staged", "reports"),
+  auto("guard.status", "reports", { pending: true }),
+  control("guard.install", "reports", { pending: true }),
+  control("guard.remove", "reports", { pending: true }),
+
+  // ---- Run > Translate ----
+  control("run.dry_run", "translate"),
+  control("run.real", "translate", { note: "off until translation runs are switched on" }),
+  control("variants", "translate"),
+  auto("manifest.check", "translate"),
+  auto("manifest.dry_run", "translate"),
+  control("manifest.write", "translate"),
+  // The gear option "run in the background when idle" starts the helper.
+  control("daemon.serve", "translate", { note: "off until translation runs are switched on" }),
+
+  // ---- Run > Review ----
+  auto("levels.list", "review"),
+  auto("levels.detect", "review"),
+  control("levels.detect_apply", "review"),
+  control("levels.queue", "review"),
+  control("levels.clear", "review"),
+  control("levels.approve", "review"),
+  without("levels.reject", "review", "blocked", "waits on the quality-level ruling"),
+  control("levels.block", "review"),
+  control("levels.unblock", "review"),
+  auto("redo.find", "review"),
+  auto("redo.attention", "review"),
+  control("redo.check", "review", { dev: true }),
+  control("redo.preview", "review"),
+  control("redo.run", "review", { note: "off until translation runs are switched on" }),
+  auto("redo.review", "review"),
+  control("redo.keep", "review"),
+  control("redo.restore", "review"),
+  control("redo.dismiss", "review"),
+  control("import_overrides", "review"),
+
+  // ---- Run > Benchmark ----
+  control("bench_run.dry_run", "benchmark"),
+  control("bench_run.real", "benchmark", { note: "off until translation runs are switched on" }),
+  control("bench_blind_export", "benchmark"),
+  control("bench_report", "benchmark"),
+  control("bench_rescore", "benchmark"),
+
+  // ---- Setup > Project ----
+  auto("projconf.show", "project", { pending: true }),
+  control("projconf.change", "project", { also: ["problems"], pending: true }),
+  control("projconf.save", "project", { pending: true }),
+  control("projects.list", "project", { dev: true }),
+  control("projects.approve", "project", { also: ["review"] }),
+  control("projects.revoke", "project", { also: ["review"] }),
+  control("build.full", "project", { dev: true }),
+  control("build.check", "project", { dev: true }),
+  control("build.test", "project", { dev: true }),
+  control("build.package", "project", { dev: true }),
+  without("build.screens", null, "none", "the screenshot tool for building the screens", { dev: true, pending: true }),
+
+  // ---- Setup > Engines ----
+  auto("qwen_status", "engines"),
+  auto("nllb_status.status", "engines", { dev: true }),
+  without("nllb_status.setup", "engines", "unoffered", NLLB_RULE),
+  without("nllb_status.probe", "engines", "unoffered", NLLB_RULE),
+  auto("models.table", "engines"),
+  auto("models.selection", "engines"),
+  auto("models.quality", "engines"),
+  auto("models.learn", "engines"),
+  control("models.fetch_license", "engines"),
+  control("models.choose", "engines"),
+  control("models.clear_locale", "engines"),
+  control("models.quality_import", "engines", { also: ["benchmark"] }),
+  auto("keys.list", "engines"),
+  control("keys.set", "engines"),
+  control("keys.delete", "engines"),
+  auto("engines.status", "engines", { also: ["translate"], pending: true }),
+  control("engines.pull", "engines", { pending: true }),
+  control("engines.trial", "engines", { pending: true }),
+  control("engines.make_default", "engines", { pending: true }),
+  control("engines.go_back", "engines", { pending: true }),
+  control("engines.remove", "engines", { pending: true }),
+
+  // ---- Setup > Settings ----
+  auto("pc_profile.check", "settings"),
+  auto("pc_profile.show", "settings"),
+  auto("pc_profile.write", "settings"),
+  auto("pc_profile.live", "settings"),
+  auto("setup.check", "settings", { also: ["engines"] }),
+  control("setup.fix", "settings", { also: ["engines"] }),
+  auto("profile_storage.list", "settings"),
+  auto("profile_storage.dry_run", "settings"),
+  control("profile_storage.measure", "settings"),
+  auto("settings.show", "settings"),
+  control("settings.set", "settings"),
+  auto("settings.history", "settings"),
+  auto("daemon.status", "settings", { dev: true }),
+  auto("daemon.signals", "settings", { dev: true }),
+];
+
+/** The row for an id, or undefined (a ControlSpec naming no row is a defect). */
+export function inventoryEntry(id: string): InventoryEntry | undefined {
+  return INVENTORY.find((e) => e.id === id);
+}
+
+/** The command (or "build") an id belongs to: the part before the first dot. */
+export function commandOf(id: string): string {
+  return id.split(".")[0];
+}
+
+/** Ids that need a control and have none among `claimed` (the union of every tab's controls). */
+export function unclaimed(claimed: Iterable<string>): string[] {
+  const have = new Set(claimed);
+  return INVENTORY.filter((e) => e.reach === "control" && !have.has(e.id)).map((e) => e.id);
+}
