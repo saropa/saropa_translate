@@ -164,7 +164,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
 
   // ---- Setup > Settings, developer only ----
   control("projects.list", "settings", { dev: true }),
-  control("projects.approve", "settings", { also: ["review"], dev: true }),
+  // Problems and Review both show the approval notice's Allow Changes button, so both are listed;
+  // the strict inventory check fails when a tab declares a control its row does not name.
+  control("projects.approve", "settings", { also: ["problems", "review"], dev: true }),
   control("projects.revoke", "settings", { dev: true }),
   control("build.full", "settings", { dev: true }),
   control("build.check", "settings", { dev: true }),
