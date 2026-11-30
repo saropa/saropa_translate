@@ -1,6 +1,7 @@
 /*
  * Where the hub's files are (WS13). Two roots, as the Python core has them:
- *   repo root: the saropa_translate checkout (dashboard/ pages, scripts/translate.py, hub catalogs);
+ *   repo root: the folder with dashboard/ pages, scripts/translate.py and hub catalogs: the copy
+ *              inside the installed extension (tool/), or a saropa_translate checkout;
  *   data root: the per-machine hub folder (settings, audits, daemon/session.json), the twin of
  *              scripts/.shared/hub/settings/paths.py hub_root().
  * Pure functions with injected environment and file checks, so the unit tests need no real drive.
@@ -12,6 +13,8 @@ export const APP_FOLDER = "saropa-translate";
 export const SETTINGS_ENV = "SAROPA_TRANSLATE_SETTINGS_DIR";
 /** The file that marks a folder as the hub repository. */
 export const REPO_MARKER = path.join("scripts", "translate.py");
+/** The folder inside an installed extension that holds the bundled tool (cmd_package.py TOOL). */
+export const BUNDLED_TOOL = "tool";
 
 /**
  * The per-machine data root, in the order paths.py hub_root() uses: an explicit setting, the
@@ -43,6 +46,15 @@ export function isRepo(folder: string, exists: (file: string) => boolean): boole
 }
 
 /**
+ * The tool shipped inside the install file, or null (a run from source has no tool/ folder).
+ * It matches the extension's own version, so nothing else may take its place.
+ */
+export function bundledTool(extensionPath: string, exists: (file: string) => boolean): string | null {
+  const folder = path.join(extensionPath, BUNDLED_TOOL);
+  return isRepo(folder, exists) ? folder : null;
+}
+
+/**
  * The checkout this extension runs from, when it runs from source (the F5 development host): the
  * folder above extension/ holds scripts/translate.py and dashboard/. Null for an installed copy,
  * whose parent is the VS Code extensions folder.
@@ -55,23 +67,30 @@ export function devCheckout(extensionPath: string, exists: (file: string) => boo
 /**
  * The hub repository root.
  *
+ * The bundled tool comes first: an installed copy needs no checkout and no saved folder.
+ *
  * Fix (owner report: several "not set up" warnings under F5): the saved setting used to win over the
  * checkout the extension runs from, so a stale or wrong setting made a development host fail even
  * though it sat inside a valid checkout. Now a run from source always uses its own checkout; only an
- * installed copy reads the saved setting (set once with the folder picker). Null when neither is a
- * checkout.
+ * installed copy without a bundled tool reads the saved setting (set once with the folder picker).
+ * Null when none of these is a tool folder.
  *
  * Open workspace folders are never used by themselves: the extension runs Python from this folder,
- * so it must be the extension's own checkout or a folder the user chose.
+ * so it must be the extension's own files or a folder the user chose.
  */
 export function repoRoot(explicit: string, extensionPath: string, exists: (file: string) => boolean): string | null {
+  const bundled = bundledTool(extensionPath, exists);
+  // A saved setting from an older install must not replace the version-matched copy.
+  if (bundled) {
+    return bundled;
+  }
   const own = devCheckout(extensionPath, exists);
   // A development host trusts only the checkout it was started from, never a setting or workspace.
   if (own) {
     return own;
   }
   const folder = explicit.trim();
-  // An installed copy with no saved folder has nothing to run; the caller shows the picker state.
+  // An installed copy with no bundled tool and no saved folder has nothing to run; the caller shows the picker state.
   return folder && isRepo(folder, exists) ? folder : null;
 }
 
