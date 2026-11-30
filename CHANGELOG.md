@@ -1,6 +1,36 @@
 # Changelog
 
+Saropa Translate is the translation hub for Saropa projects: the `translate.py` command line and the VS Code extension find, translate and check translation files with a local model.
+
+**VS Code Marketplace** — [marketplace.visualstudio.com/items?itemName=saropa.saropa-translate](https://marketplace.visualstudio.com/items?itemName=saropa.saropa-translate)
+
+**Source** — [github.com/saropa/saropa_translate](https://github.com/saropa/saropa_translate)
+
+**Extension changes** — [extension/CHANGELOG.md](./extension/CHANGELOG.md)
+
+<!-- MAINTENANCE NOTES -- IMPORTANT --
+
+    Format: Keep a Changelog (https://keepachangelog.com/en/1.1.0/); versioning: SemVer.
+
+    Headings: the open section is headed "Unreleased" (one only; the pre-commit hook, build.py
+    check and publish.py read it). A release is "[X.Y.Z] - YYYY-MM-DD", the heading publish.py
+    writes. A section is published only when its git tag vX.Y.Z exists (git tag -l vX.Y.Z).
+
+    Overview: every section opens with one plain-language line for users, then
+    [log](https://github.com/saropa/saropa_translate/blob/vX.Y.Z/CHANGELOG.md). The open section uses main in place of the tag;
+    change it to the tag when the release is published. Untagged versions have no log link.
+
+    Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
+    user would notice. Sections are separated by a --- line.
+
+    Published version: "version" in extension/package.json.
+-->
+
+---
+
 ## Unreleased
+
+Engine actions now say why they were refused, and the extension's Allow Changes works in one click. [log](https://github.com/saropa/saropa_translate/blob/main/CHANGELOG.md)
 
 ### Fixed
 
@@ -16,6 +46,8 @@
 ---
 
 ## [0.2.2] - 2026-11-30
+
+This release makes the extension start again after 0.2.1, counts texts for languages with no model chosen yet, and finds Flutter files kept in lib/l10n. [log](https://github.com/saropa/saropa_translate/blob/v0.2.2/CHANGELOG.md)
 
 ### Fixed
 
@@ -42,7 +74,11 @@
   refused when it does not activate, a command it lists is not registered, or a screen tab does not
   open. `publish.py` preflight now needs VS Code's `code` command on PATH.
 
+---
+
 ## [0.2.1] - 2026-11-30
+
+The first Marketplace release: writes wait for your Allow Changes, project setting notes are more accurate, findings carry their file and line, and a release script publishes the extension. [log](https://github.com/saropa/saropa_translate/blob/v0.2.1/CHANGELOG.md)
 
 ### Added
 
@@ -93,7 +129,11 @@
   `full` runs without questions. Progress shows done of total, the start time and the elapsed time.
   A missing sign-in stops the run before any change, and token values are never printed.
 
+---
+
 ## [0.2.0] - 2026-11-30
+
+AI agents can now work with your projects within limits you set, and the VS Code extension has new Setup, Audit and Run screens.
 
 ### Added
 
@@ -145,7 +185,11 @@
 
 - If you run the extension from a source checkout, run `npm ci --prefix extension` once, or it may fail to compile.
 
+---
+
 ## [0.1.0] - 2026-11-29
+
+The first build of the translation hub: translate with a local model, check and repair translation files, and review results.
 
 ### Added
 

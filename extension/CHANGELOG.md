@@ -1,19 +1,50 @@
 # Saropa Translate extension changes
 
+Find, translate and check the translation files of your projects in VS Code, with a local model on this PC.
+
+**VS Code Marketplace** — [marketplace.visualstudio.com/items?itemName=saropa.saropa-translate](https://marketplace.visualstudio.com/items?itemName=saropa.saropa-translate)
+
+**Source** — [github.com/saropa/saropa_translate](https://github.com/saropa/saropa_translate)
+
+**Tool changes** — [CHANGELOG.md](https://github.com/saropa/saropa_translate/blob/main/CHANGELOG.md)
+
+<!-- MAINTENANCE NOTES -- IMPORTANT --
+
+    Format: Keep a Changelog (https://keepachangelog.com/en/1.1.0/); versioning: SemVer.
+
+    Headings: the open section is headed "Unreleased" (one only; the pre-commit hook and
+    publish.py read it). A release is "X.Y.Z" with no date, the heading publish.py writes. A
+    section is published only when its git tag vX.Y.Z exists (git tag -l vX.Y.Z).
+
+    Overview: every section opens with one plain-language line for users, then
+    [log](https://github.com/saropa/saropa_translate/blob/vX.Y.Z/extension/CHANGELOG.md). The open
+    section uses main in place of the tag; change it to the tag when the release is published.
+
+    Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
+    user would notice (the same groups as the root CHANGELOG.md). Sections are separated by a --- line.
+
+    Published version: "version" in package.json.
+-->
+
+---
+
 ## Unreleased
+
+Screens are calmer: sections fold, each warning is marked once, and fixable setup steps are yellow instead of red. Allow Changes and its new Disallow Changes are one click each and work when you click them. [log](https://github.com/saropa/saropa_translate/blob/main/extension/CHANGELOG.md)
+
+### Added
 
 - Added collapsible sections to every screen. The main status and the next step stay open; the rest
   starts closed, each header showing a count and a status color and icon. What you open or close is
   kept across rechecks, reopening the screen and restarting VS Code.
-- Changed the Setup model list: models too big for the graphics card, and models not on this PC with
-  no known fit or test result, are in closed "Too big for this card" and "Other models" groups. The
-  model in use and the suggested one stay in view.
-- Changed Problems and Review to open only the first group of their lists. A filter or search on
-  Problems opens the matching groups.
-- Changed Setup to show red only for real failures (a check that did not finish, unreadable
-  translation files, a damaged model file, missing tool files). Ollama stopped or not installed, a
-  missing model and other fixable or not-yet-set-up items are now yellow warnings, on the step, the
-  headline, the engine row, the tab badges and the sidebar.
+
+### Fixed
+
+- Fixed the Setup check's Fix buttons appearing to do nothing: the question, the progress and the
+  outcome (done, or why not, with Open Log) now show in the item's own row, and a failed fix is also
+  written to the extension log. A click refused because of AI agent variables now says so.
+- Fixed "Whether Ollama is running could not be checked" when another extension adds an AI agent
+  variable to VS Code: the status read no longer needs a go-ahead.
 - Fixed a setup problem being shown twice: the step's command and buttons are now in the step itself,
   and the separate "Next step" panel is gone.
 - Fixed the model list flagging an upgrade on several rows: only the suggested model is marked, the
@@ -38,11 +69,30 @@
   the outermost card or section that has it; rows, lines and confirmation bars inside it are drawn
   plain, and a badge with its own word ("Not installed") keeps the word as text. An error inside a
   yellow card still shows red. The Setup check, the Problems report list, the Setup step chart and
-  the Review backups list now carry one marker for the group instead of one per row.
+  the Review backups list now carry one marker for the group instead of one per row. Screen readers
+  still hear the status word of each row.
 - Fixed Overview offering Save to Project and a suggestion card's button twice while their own
   confirmation was open.
 
+### Updated
+
+- Changed the Setup model list: models too big for the graphics card, and models not on this PC with
+  no known fit or test result, are in closed "Too big for this card" and "Other models" groups. The
+  model in use and the suggested one stay in view.
+- Changed Problems and Review to open only the first group of their lists. A filter or search on
+  Problems opens the matching groups.
+- Changed Setup to show red only for real failures (a check that did not finish, unreadable
+  translation files, a damaged model file, missing tool files). Ollama stopped or not installed, a
+  missing model and other fixable or not-yet-set-up items are now yellow warnings, on the step, the
+  headline, the engine row, the tab badges and the sidebar.
+
+---
+
 ## 0.2.2
+
+This release makes the extension start again after 0.2.1 and fixes text counting on a fresh setup, the Flutter text list for apps that keep their files in lib/l10n, and failed checks that filled the Reports tab. [log](https://github.com/saropa/saropa_translate/blob/v0.2.2/extension/CHANGELOG.md)
+
+### Fixed
 
 - Fixed 0.2.1 not starting ("Cannot find module './siblings/capture'"): the compiled `siblings`
   folder was left out of the install file. Packaging now also checks that every module the code
@@ -60,23 +110,33 @@
   a path it does not have. "No model selected" now has a Choose a Model button that opens Setup >
   Engines.
 
+---
+
 ## 0.2.1
+
+The first Marketplace release: a user README with screenshots, Allow Changes before any write, model license reading, clearer unused-text lists and a rating request. [log](https://github.com/saropa/saropa_translate/blob/v0.2.1/extension/CHANGELOG.md)
+
+### Added
 
 - Ready for the VS Code Marketplace and Open VSX: a README for users (features, requirements,
   getting started, settings), a current description, categories and keywords, and links to the
   source and issue tracker. Developer notes moved to `DEVELOPMENT.md`, which is not packaged.
 - Added four screenshots to the README (Audit overview, Problems, Translate running, Setup), taken
   from test data.
+- Added Read Model Licenses to Setup > Engines, shown once a model is downloaded. It reads the files
+  on this PC and says how many models were recorded and how many need a person to read the license.
+- Added a store rating request: a notification after the 2nd successful run, with Rate on Marketplace,
+  Rate on Open VSX, Not now and Don’t ask again. Not now, or closing it, brings it back 10 successful
+  runs later; the other three end it for good. Failed and stopped runs, automatic checks and the backup preview a screen reads by itself do
+  not count.
+
+### Fixed
+
 - Fixed Audit > Overview saying "1 safe fixes written" when one fix went in and others were refused.
 - Fixed Audit > Overview and Run > Translate offering buttons that were then refused for a project
   whose changes are not approved yet. Both now show Allow Changes in the headline (it asks inline
   first) and leave out the buttons that would write the project until it is allowed. Previews, links,
   exports and removing bad saved translations stay. A project the tool never changes says so.
-- Added Read Model Licenses to Setup > Engines, shown once a model is downloaded. It reads the files
-  on this PC and says how many models were recorded and how many need a person to read the license.
-- Changed Test Drive Speed on Setup > Settings to check the folders first and ask before it writes,
-  naming the test file size, the number of folders and any folder it skips. It now also says when a
-  test file may be left behind.
 - Fixed translate.json and the "Open finding" agent tool opening the wrong line for some texts (an
   ARB text named first in a description, a nested name used twice, a name written with escapes). The
   line now comes from the project check; without one, the file opens at the top and says so, and a
@@ -101,10 +161,14 @@
 - Fixed Overview showing no project settings notes for a project with no translation files, only
   English, or a file that does not load. The notes now appear under those cards and under the failure
   card, with the worst note's color, border and icon and what to do next.
-- Added a store rating request: a notification after the 2nd successful run, with Rate on Marketplace,
-  Rate on Open VSX, Not now and Don’t ask again. Not now, or closing it, brings it back 10 successful
-  runs later; the other three end it for good. Failed and stopped runs, automatic checks and the backup preview a screen reads by itself do
-  not count.
+
+### Updated
+
+- Changed Test Drive Speed on Setup > Settings to check the folders first and ask before it writes,
+  naming the test file size, the number of folders and any folder it skips. It now also says when a
+  test file may be left behind.
+
+---
 
 ## 0.1.0
 
