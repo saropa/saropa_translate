@@ -6,8 +6,9 @@ every report into project, category and status without guessing, (b) link a
 report to the hub check that detects it through the shared config-audit
 identifier, and not through a number that only looks like one (paths,
 evidence, cross-project notes, another section's quoted finding), (c) never
-call an item resolved while part of it has no check, and (d) never write to
-a report. Fixture reports stand in for the real queue, so these tests do not
+call an item resolved while part of it has no check or a linked rule did not
+run (silence of a rule that never ran is no evidence), and (d) never write
+to a report. Fixture reports stand in for the real queue, so these tests do not
 change when the queue does.
 """
 from __future__ import annotations
@@ -32,6 +33,7 @@ import unittest  # noqa: E402
 from hub import audit as _audit  # noqa: E402
 from hub import cli  # noqa: E402
 from hub.audit import qa_queue  # noqa: E402
+from hub.configcheck import runner as _rules  # noqa: E402
 
 QUEUE = _hub_env.fixture_dir("audit") / "qa_queue"
 DRIFT = "saropa_drift_advisor_ollama_host_used_without_scheme"
@@ -52,9 +54,17 @@ def run_cli(*argv: str) -> tuple[int, str, str]:
     return code, out.getvalue(), err.getvalue()
 
 
-def project_block(name: str, config_findings: list[dict]) -> dict:
-    """A C5 project block with only configuration findings (enough for QA evidence)."""
-    return {"name": name, "locales": [], "findings": [], "config_findings": config_findings}
+# Every WS06 rule id: an audit --doctor block lists the rules that ran.
+ALL_RULES = [r.rule_id for r in _rules.all_rules()]
+
+
+def project_block(name: str, config_findings: list[dict], checks: list[str] | None = ALL_RULES) -> dict:
+    """A C5 project block with configuration findings and the rules that ran (None: no --doctor)."""
+    block = {"name": name, "locales": [], "findings": [], "config_findings": config_findings}
+    # None stands for an audit without --doctor, which lists no rules.
+    if checks is not None:
+        block["config_checks"] = list(checks)
+    return block
 
 
 def host_finding() -> dict:
@@ -181,7 +191,7 @@ class AssessTests(unittest.TestCase):
                          ["engine.ollama_host_no_scheme: scripts/modules/l10n/qwen_engine.py:12"])
 
     def test_resolved_and_checks_clear(self):
-        """No firing rule: resolved when fully checked, checks_clear when part has no check.
+        """No firing rule and every linked rule ran: resolved when fully checked, checks_clear when part has no check.
 
         The audit spells the project with "-"; names compare normalized.
         """
@@ -190,17 +200,45 @@ class AssessTests(unittest.TestCase):
         self.assertEqual(got[DRIFT], qa_queue.RESOLVED)
         self.assertEqual(got[WORKSPACE], qa_queue.CHECKS_CLEAR)
 
+    def test_rule_not_run_is_unverified(self):
+        """No --doctor (no config_checks), or the linked rule missing from it: unverified, never resolved."""
+        doc = _audit.build([project_block("saropa_drift_advisor", [], checks=None)])
+        rows = {r.item.id: r for r in qa_queue.assess(self.items, doc)}
+        self.assertEqual(rows[DRIFT].tool_status, qa_queue.UNVERIFIED)
+        self.assertEqual(rows[DRIFT].unrun, ["engine.ollama_host_no_scheme"])
+        others = [r for r in ALL_RULES if r != "engine.ollama_host_no_scheme"]
+        doc = _audit.build([project_block("saropa_drift_advisor", [], checks=others)])
+        self.assertEqual(self.status(doc)[DRIFT], qa_queue.UNVERIFIED)
+
+    def test_finding_counts_without_rule_list(self):
+        """A firing rule is evidence even in an audit that lists no rules."""
+        doc = _audit.build([project_block("saropa_drift_advisor", [host_finding()], checks=None)])
+        self.assertEqual(self.status(doc)[DRIFT], qa_queue.DETECTED)
+
+    def test_newest_block_per_project(self):
+        """Each project's newest audit is its evidence, whatever order the files come in."""
+        old = _audit.build([project_block("saropa_drift_advisor", [host_finding()])],
+                           generated_at="2026-11-01T00:00:00Z")
+        new = _audit.build([project_block("saropa_drift_advisor", [])], generated_at="2026-11-02T00:00:00Z")
+        other = _audit.build([project_block("saropa_lints", [])], generated_at="2026-11-03T00:00:00Z")
+        evidence = qa_queue.latest_evidence([("b.json", new), ("c.json", other), ("a.json", old)])
+        self.assertEqual(evidence["saropa_drift_advisor"].audit, "b.json")
+        rows = {r.item.id: r for r in qa_queue.assess(self.items, evidence=evidence)}
+        self.assertEqual(rows[DRIFT].tool_status, qa_queue.RESOLVED)
+        self.assertEqual((rows[DRIFT].audit, rows[DRIFT].generated_at), ("b.json", "2026-11-02T00:00:00Z"))
+
     def test_project_absent_from_audit(self):
         """An audit of other projects is no evidence for this one."""
         doc = _audit.build([project_block("saropa_lints", [])])
         self.assertEqual(self.status(doc)[DRIFT], qa_queue.NOT_AUDITED)
 
     def test_counts(self):
-        """Totals: 5 items, 4 parsed, 2 linked, per status and per project."""
+        """Totals: 5 items, 4 parsed, 3 linked (the explorer fixture links to the vscode rules), per status, per QA status and per project."""
         totals = qa_queue.counts(qa_queue.assess(self.items, None))
-        self.assertEqual((totals["total"], totals["parsed"], totals["linked"]), (5, 4, 2))
-        self.assertEqual(totals["by_status"][qa_queue.NO_CHECK], 3)
-        self.assertEqual(totals["by_status"][qa_queue.NOT_AUDITED], 2)
+        self.assertEqual((totals["total"], totals["parsed"], totals["linked"]), (5, 4, 3))
+        self.assertEqual(totals["by_qa_status"], {"open": 5, "reopened": 0, "closed": 0})
+        self.assertEqual(totals["by_status"][qa_queue.NO_CHECK], 2)
+        self.assertEqual(totals["by_status"][qa_queue.NOT_AUDITED], 3)
         self.assertEqual(totals["by_project"]["contacts"], 1)
 
 
@@ -223,9 +261,10 @@ class CliTests(unittest.TestCase):
         """The table lists every item and the summary gives the totals."""
         code, out, _ = run_cli(*self.base)
         self.assertEqual(code, 0)
-        self.assertIn("5 QA item(s), 4 parsed: 2 linked to a check, 3 with no check yet.", out)
+        self.assertIn("5 QA item(s), 4 parsed: 3 linked to a check, 2 with no check yet.", out)
         self.assertIn("| " + DRIFT + " |", out)
-        self.assertIn("No check yet: 3", out)
+        self.assertIn("No check yet: 2", out)
+        self.assertIn("QA status: 5 open, 0 reopened, 0 closed.", out)
 
     def test_json(self):
         """JSON carries the schema id, the counts and one item per report."""
@@ -235,7 +274,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(doc["schema"], qa_queue.SCHEMA)
         self.assertIsNone(doc["audit"])
         self.assertEqual(len(doc["items"]), 5)
-        self.assertEqual(doc["counts"]["linked"], 2)
+        self.assertEqual(doc["counts"]["linked"], 3)
 
     def test_csv(self):
         """CSV has the stable column ids and joins list values."""

@@ -107,7 +107,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `projects` | Register projects: `add PATH...` writes the registry and a first hub config; `list`; `approve NAME` records the owner's approval to change the project's files (typed `yes`, or `--yes` after the page's confirmation; refused in an agent session and for protected projects); `revoke NAME` takes it back | `add` writes the registry and a new `.saropa-translate/config.yaml` only; `approve`/`revoke` write the registry only |
 | `audit` | Read-only audit of a project; writes the C5 audit JSON | none; no model, no daemon |
 | `scan` | On-demand scan of a project's values | none; no model, no daemon |
-| `findings` | List findings from the last audit (`--format` md, csv or json) | none (read only) |
+| `findings` | List audit findings (`list`) and the QA queue (`qa`); `qa-close` closes QA reports whose linked checks all ran and passed, and reopens ones whose check fires again | `qa-close` writes `bugs/qa_queue/qa_status.json` only; never a report or a project |
 | `report` | Report from an audit file: `--format` html, md, csv or json into `--out` (WS08) | none; writes into `--out` only |
 | `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | `remove` writes translated values through the C6 write path, approved projects only |
 | `levels` | Quality level per string (C12): `list`, `queue`, `clear`, `approve`, `reject`, `block`, `unblock`, `detect` | dry run unless `--apply`; `--apply` needs an approved project |

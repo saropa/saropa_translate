@@ -34,6 +34,13 @@ other projects.
 Reports in `bugs/qa_queue/` are input to the tool's QA engine and are resolved by the tool, not by Claude. New project translation reports go there.
 Reports of defects in the hub's own code stay at the root of `bugs/`.
 
+The tool keeps each report's QA status (open, closed, reopened) in `bugs/qa_queue/qa_status.json`,
+written only by `translate.py findings qa-close`. A report closes only when every audit identifier
+it covers has a check, every linked check ran in the project's newest `audit --doctor`, and none
+fired. It reopens when a linked check fires again. Report files are never edited, moved or
+deleted for this: their `Status` line records what was filed. Lifecycle details:
+`plans/workstreams/ws07_cli_audit.md`, "Requirement: QA queue intake".
+
 ### Confirm attribution before filing
 
 For a bug in this repo's code, paste the grep that proves the code lives here into the

@@ -5,12 +5,18 @@
 newest audit file in the hub's ``audits`` folder. Output order is fixed
 (project, locale, resource, key, check) so snapshots and diffs are stable.
 
-``findings qa [--queue DIR] [--audit FILE] [--project p] [--status s]
-[--category c] [--format md|csv|json]`` lists the reports of
-``bugs/qa_queue/`` as QA items (``hub.audit.qa_queue``) with counts, each
-linked to the configuration checks that detect it and given a tool status
-from the newest audit's evidence. Read only: no report is edited, moved or
-closed, and no project is opened.
+``findings qa [--queue DIR] [--audit FILE] [--ledger FILE] [--project p]
+[--status s] [--qa-status s] [--category c] [--format md|csv|json]`` lists
+the reports of ``bugs/qa_queue/`` as QA items (``hub.audit.qa_queue``) with
+counts, each linked to the configuration checks that detect it, given a
+tool status from its project's newest audit and its lifecycle status
+(open, closed, reopened) from the ledger. Read only.
+
+``findings qa-close [--queue DIR] [--audit FILE] [--ledger FILE] [--project
+p] [--dry-run] [--format md|json]`` applies the lifecycle
+(``hub.audit.qa_ledger``): closes each report whose linked checks all ran
+and passed, reopens a closed one whose check fires again, and writes the
+ledger. It never edits, moves or deletes a report and opens no project.
 """
 from __future__ import annotations
 
@@ -20,7 +26,7 @@ import sys
 from pathlib import Path
 
 from hub import audit as _audit
-from hub.audit import qa_queue
+from hub.audit import qa_ledger, qa_queue
 from hub.l10n import t
 from hub.project_config._io import JsonFileError
 from hub.settings import paths
@@ -35,9 +41,11 @@ SEVERITIES = ("hard", "soft")
 COLUMNS = ("project", *_audit.c5.FINDING_FIELDS)
 # ``findings qa`` columns as machine ids (CSV header); the Markdown table
 # shows a shorter set with translated headings (QA_MD_COLUMNS).
-QA_COLUMNS = ("id", "project", "category", "kind", "severity", "report_status", "tool_status", "checks",
-              "unchecked_refs", "refs", "evidence", "title", "file", "parsed", "problems")
-QA_MD_COLUMNS = ("id", "project", "category", "severity", "tool_status", "checks")
+QA_COLUMNS = ("id", "project", "category", "kind", "severity", "report_status", "qa_status", "tool_status",
+              "checks", "unchecked_refs", "unrun", "refs", "evidence", "audit", "title", "file", "parsed",
+              "problems")
+QA_MD_COLUMNS = ("id", "project", "category", "severity", "qa_status", "tool_status", "checks")
+CLOSE_FORMATS = ("md", "json")
 
 
 def configure(parser) -> None:
@@ -59,7 +67,18 @@ def configure(parser) -> None:
                     help=t("cli.findings.qa.opt.status"))
     qa.add_argument("--category", action="append", default=[], metavar="AREA",
                     help=t("cli.findings.qa.opt.category"))
+    qa.add_argument("--ledger", metavar="FILE", help=t("cli.findings.qa.opt.ledger"))
+    qa.add_argument("--qa-status", action="append", default=[], choices=qa_queue.QA_STATUSES,
+                    help=t("cli.findings.qa.opt.qa_status"))
     qa.add_argument("--format", choices=FORMATS, default="md", help=t("cli.findings.opt.format"))
+    # The QA engine's close step (R16): the only writer of the ledger.
+    close = actions.add_parser("qa-close", help=t("cli.findings.qa_close.help"))
+    close.add_argument("--queue", metavar="DIR", help=t("cli.findings.qa.opt.queue"))
+    close.add_argument("--audit", metavar="FILE", help=t("cli.findings.opt.audit"))
+    close.add_argument("--ledger", metavar="FILE", help=t("cli.findings.qa.opt.ledger"))
+    close.add_argument("--project", action="append", default=[], metavar="NAME", help=t("cli.scan.opt.project"))
+    close.add_argument("--dry-run", action="store_true", help=t("cli.findings.qa_close.opt.dry_run"))
+    close.add_argument("--format", choices=CLOSE_FORMATS, default="md", help=t("cli.findings.opt.format"))
 
 
 def select(doc: dict, *, projects=(), locales=(), severity=None, checks=()) -> list[dict]:
@@ -111,6 +130,8 @@ def run(args) -> int:
     # Each action has its own exit-code rules, so each has its own function.
     if args.action == "qa":
         return run_qa(args)
+    if args.action == "qa-close":
+        return run_qa_close(args)
     return run_list(args)
 
 
@@ -144,6 +165,8 @@ def _qa_cell(row: dict, column: str) -> str:
     # The status id is for machines; people read the catalog label.
     if column == "tool_status":
         return t(f"cli.findings.qa.status.{value}")
+    if column == "qa_status":
+        return t(f"cli.findings.qa.state.{value}")
     if isinstance(value, list):
         return ", ".join(value)
     return str(value)
@@ -156,6 +179,8 @@ def qa_summary(totals: dict) -> str:
     for status in qa_queue.TOOL_STATUSES:
         lines.append(t("cli.findings.qa.count_status", label=t(f"cli.findings.qa.status.{status}"),
                        count=totals["by_status"][status]))
+    # Lifecycle totals last: how much of the queue the tool has closed.
+    lines.append(t("cli.findings.qa.count_state", **{s: totals["by_qa_status"][s] for s in qa_queue.QA_STATUSES}))
     return "\n".join(lines) + "\n"
 
 
@@ -181,12 +206,28 @@ def qa_csv(rows: list[dict]) -> str:
     return out.getvalue()
 
 
-def run_qa(args) -> int:
-    """List the QA queue; 0 on success, 1 when the audit file is damaged, 2 when the queue folder is missing.
+def load_evidence(args, root: Path) -> tuple[dict, str | None]:
+    """Each project's newest audit block, and the newest audit file's name (None: no audit).
 
-    No audit file yet is not an error: linked items then show "not audited",
-    because the intake must list the queue before the first audit runs.
+    ``--audit FILE`` reads that one file. Otherwise every ``audit-*.json`` in
+    the hub's audits folder is read, because ``audit <project>`` writes one
+    file per project and the newest file alone would leave every other
+    project "not audited". A damaged file raises, as for ``findings list``:
+    it must fail, not read as "no evidence".
     """
+    if args.audit:
+        files = [Path(args.audit)]
+    else:
+        folder = paths.audits_folder(root)
+        # No folder yet means no audit was ever written.
+        files = sorted(folder.glob("audit-*.json")) if folder.is_dir() else []
+    docs = [(path.name, _audit.c5.read(path)) for path in files]
+    newest = max(docs, key=lambda d: (d[1]["generated_at"], d[0]))[0] if docs else None
+    return qa_queue.latest_evidence(docs), newest
+
+
+def _qa_inputs(args):
+    """Queue items, evidence, newest audit name, ledger path and ledger; or an exit code on failure."""
     root = _common.hub_root(args)
     queue = Path(args.queue) if args.queue else qa_queue.DEFAULT_QUEUE
     try:
@@ -194,26 +235,94 @@ def run_qa(args) -> int:
     except FileNotFoundError:
         _common.err(t("cli.findings.qa.no_queue", path=str(queue)))
         return _common.USAGE
-    path = Path(args.audit) if args.audit else _audit.latest_audit(paths.audits_folder(root))
-    doc = None
-    # Only read an audit when one exists; a damaged one must fail, not read as "no evidence".
-    if path is not None:
-        try:
-            doc = _audit.c5.read(path)
-        except (_audit.C5Error, JsonFileError) as exc:
-            _common.err(t("cli.findings.bad_audit", detail=str(exc)))
-            return _common.FAILED
-    rows = qa_queue.select(qa_queue.assess(items, doc), projects=args.project, statuses=set(args.status),
-                           categories={c.lower() for c in args.category})
+    try:
+        evidence, newest = load_evidence(args, root)
+    except (_audit.C5Error, JsonFileError) as exc:
+        _common.err(t("cli.findings.bad_audit", detail=str(exc)))
+        return _common.FAILED
+    # The ledger sits beside the reports unless a test or the owner names another.
+    ledger_file = Path(args.ledger) if args.ledger else qa_ledger.ledger_path(queue)
+    try:
+        ledger = qa_ledger.load(ledger_file)
+    except qa_ledger.LedgerError as exc:
+        _common.err(t("cli.findings.qa.bad_ledger", detail=str(exc)))
+        return _common.FAILED
+    return items, evidence, newest, ledger_file, ledger
+
+
+def run_qa(args) -> int:
+    """List the QA queue; 0 on success, 1 when an audit or the ledger is damaged, 2 when the queue folder is missing.
+
+    No audit file yet is not an error: linked items then show "not audited",
+    because the intake must list the queue before the first audit runs.
+    """
+    loaded = _qa_inputs(args)
+    # An int is the exit code of a failure already reported.
+    if isinstance(loaded, int):
+        return loaded
+    items, evidence, newest, _ledger_file, ledger = loaded
+    assessed = qa_ledger.apply_status(qa_queue.assess(items, evidence=evidence), ledger)
+    rows = qa_queue.select(assessed, projects=args.project, statuses=set(args.status),
+                           categories={c.lower() for c in args.category}, qa_statuses=set(args.qa_status))
     # Counts describe the rows shown, so a filtered list and its totals agree.
     totals = qa_queue.counts(rows)
     flat = [r.as_row() for r in rows]
     if args.format == "json":
         # The audit file is named, never given as a path (no absolute paths in output, as in C5).
-        _common.print_json({"schema": qa_queue.SCHEMA, "audit": path.name if path else None,
-                            "counts": totals, "items": flat})
+        _common.print_json({"schema": qa_queue.SCHEMA, "audit": newest, "counts": totals, "items": flat})
     elif args.format == "csv":
         sys.stdout.write(qa_csv(flat))
     else:
         sys.stdout.write(qa_markdown(flat, totals))
+    return _common.OK
+
+
+def close_markdown(changes: list, totals: dict, orphan_ids: list[str], dry_run: bool) -> str:
+    """One line per lifecycle change, the orphans, then the totals after the run."""
+    lines = []
+    for change in changes:
+        lines.append(t(f"cli.findings.qa_close.line.{change.after}", id=change.id,
+                       reason=t(f"cli.findings.qa_close.reason.{change.reason}"),
+                       audit=change.audit or "-", checks=", ".join(change.checks)))
+        # A reopen shows what fired, so the owner sees why without opening the audit.
+        for line in change.evidence:
+            lines.append("  " + line)
+    if not changes:
+        lines.append(t("cli.findings.qa_close.none"))
+    for orphan in orphan_ids:
+        lines.append(t("cli.findings.qa_close.orphan", id=orphan))
+    lines.append(t("cli.findings.qa.count_state", **{s: totals[s] for s in qa_queue.QA_STATUSES}))
+    # A dry run says so last, where the eye lands, so nobody thinks it saved;
+    # "updated" only when a change was written (no change writes nothing).
+    if dry_run:
+        lines.append(t("cli.findings.qa_close.dry_run"))
+    elif changes:
+        lines.append(t("cli.findings.qa_close.saved"))
+    return "\n".join(lines) + "\n"
+
+
+def run_qa_close(args) -> int:
+    """Close resolved reports and reopen fired ones; 0 on success, 1 on a damaged input, 2 on a missing queue.
+
+    Writes only the ledger (never a report, never a project). ``--dry-run``
+    prints the same changes and writes nothing.
+    """
+    loaded = _qa_inputs(args)
+    # An int is the exit code of a failure already reported.
+    if isinstance(loaded, int):
+        return loaded
+    items, evidence, newest, ledger_file, ledger = loaded
+    rows = qa_queue.select(qa_queue.assess(items, evidence=evidence), projects=args.project)
+    updated, changes = qa_ledger.reconcile(rows, ledger, at=_audit.utc_stamp())
+    # Nothing changed: leave the file (and its timestamp) alone.
+    if changes and not args.dry_run:
+        qa_ledger.save(ledger_file, updated)
+    after = qa_ledger.apply_status(qa_queue.assess(items, evidence=evidence), updated)
+    totals = qa_queue.counts(after)["by_qa_status"]
+    orphan_ids = qa_ledger.orphans(updated, items)
+    if args.format == "json":
+        _common.print_json({"schema": qa_ledger.CLOSE_SCHEMA, "audit": newest, "dry_run": bool(args.dry_run),
+                            "changes": [c.as_dict() for c in changes], "counts": totals, "orphans": orphan_ids})
+    else:
+        sys.stdout.write(close_markdown(changes, totals, orphan_ids, bool(args.dry_run)))
     return _common.OK

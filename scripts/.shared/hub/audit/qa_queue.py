@@ -11,15 +11,18 @@ resolved by the tool, not by hand. This module is the intake half of that:
   (``hub.configcheck``) whose ``audit_refs`` name the same project and audit
   identifier, so a hub check that already detects the reported problem is
   known for that item. An item with no such rule is "no check yet".
-* :func:`assess` reads a C5 audit document (``audit`` joins the WS06
-  findings under ``config_findings``) and gives each item a tool status
-  from that evidence: detected, resolved, checks clear (some covered
-  findings still have no check), not audited, or no check yet.
+* :func:`assess` reads the newest audit block of each project (``audit
+  --doctor`` joins the WS06 findings under ``config_findings`` and lists
+  the rules that ran under ``config_checks``) and gives each item a tool
+  status from that evidence: detected, resolved, checks clear (some
+  covered findings still have no check), unverified (a linked rule did not
+  run), not audited, or no check yet.
 
 Read only, by construction: reports are opened with ``read_text`` and never
 written, moved or closed here; no file outside the queue folder and the
-given audit file is opened, and no other project is touched. Closing a
-report is a later step of the QA engine, not of this intake.
+given audit files is opened, and no other project is touched. Closing a
+report is :mod:`hub.audit.qa_ledger`, which keeps the QA status in its own
+file and never edits a report.
 """
 from __future__ import annotations
 
@@ -49,10 +52,22 @@ KIND_TOKENS = ("infra", "engine", "mt", "validator")
 # (JSON, CSV and the UI key on them); the printed labels are catalog texts.
 NO_CHECK = "no_check"
 NOT_AUDITED = "not_audited"
+# The project was audited but a linked rule did not run there (an audit
+# without --doctor, or the rule does not apply to the project): silence of
+# a rule that never ran is no evidence, so the item cannot be resolved.
+UNVERIFIED = "unverified"
 DETECTED = "detected"
 CHECKS_CLEAR = "checks_clear"
 RESOLVED = "resolved"
-TOOL_STATUSES = (DETECTED, NOT_AUDITED, CHECKS_CLEAR, RESOLVED, NO_CHECK)
+TOOL_STATUSES = (DETECTED, NOT_AUDITED, UNVERIFIED, CHECKS_CLEAR, RESOLVED, NO_CHECK)
+
+# Lifecycle statuses of a report (hub.audit.qa_ledger keeps them): "open"
+# until the tool closes it, "closed" once its linked checks passed, and
+# "reopened" when a closed report's check fires again or its links change.
+QA_OPEN = "open"
+QA_CLOSED = "closed"
+QA_REOPENED = "reopened"
+QA_STATUSES = (QA_OPEN, QA_REOPENED, QA_CLOSED)
 
 # Placeholder project when a file name cannot be split; listed, never guessed.
 UNKNOWN_PROJECT = "unknown"
@@ -79,9 +94,10 @@ _LETTER_BULLET = re.compile(r"^\s*-\s*(?P<v>[A-Z]\d+)\s*[(:]", re.M)
 # with the word in front of it when there is one ("lints 9", "contacts #2"),
 # which may name the project the identifier belongs to.
 _QUALIFIED_TOKEN = re.compile(r"(?:(?P<p>[A-Za-z][\w.-]*)\s+)?(?<![\w.-])#?(?P<v>[A-Z]?\d+(?:-[A-Z]\d+)*)\b")
-# A rule's audit_refs value: "<project> #14" or "<project> J17"; values such
-# as "saropa.com (cache and model)" carry no identifier and do not match.
-_RULE_REF = re.compile(r"^.+?\s+#?(?P<v>[A-Z]?\d+)$")
+# A rule's audit_refs value: "<project> #14", "<project> J17" or "<project>
+# S0-L1" (the section 0 identifiers); values such as "saropa.com (cache and
+# model)" carry no identifier and do not match.
+_RULE_REF = re.compile(r"^.+?\s+#?(?P<v>[A-Z]?\d+(?:-[A-Z]\d+)*)$")
 
 
 def norm_project(name: str) -> str:
@@ -118,6 +134,15 @@ class QaItem:
         return not self.problems
 
 
+@dataclass(frozen=True)
+class ProjectEvidence:
+    """The newest audit block of one project and the audit file it came from."""
+
+    block: dict  # the C5 projects[] block
+    audit: str  # audit file name (never a path), or "" for an in-memory document
+    generated_at: str  # the audit's generated_at stamp; orders evidence in time
+
+
 @dataclass
 class Assessed:
     """A QA item with its tool status from audit evidence (one row of ``findings qa``)."""
@@ -125,11 +150,16 @@ class Assessed:
     item: QaItem
     tool_status: str
     evidence: list[str] = field(default_factory=list)  # "rule_id: path:line" of each firing finding
+    audit: str = ""  # audit file the status was read from ("" when none)
+    generated_at: str = ""  # that audit's generated_at
+    unrun: list[str] = field(default_factory=list)  # linked rules the audit did not run (UNVERIFIED)
+    qa_status: str = QA_OPEN  # lifecycle status from the ledger (hub.audit.qa_ledger)
 
     def as_row(self) -> dict:
         """Flat dict for JSON and CSV (lists stay lists in JSON; CSV joins them)."""
         row = asdict(self.item)
-        row.update(parsed=self.item.parsed, tool_status=self.tool_status, evidence=list(self.evidence))
+        row.update(parsed=self.item.parsed, tool_status=self.tool_status, evidence=list(self.evidence),
+                   audit=self.audit, unrun=list(self.unrun), qa_status=self.qa_status)
         # Tuples become lists so json.dumps output is plain arrays.
         for key in ("refs", "problems", "checks", "unchecked_refs"):
             row[key] = list(row[key])
@@ -332,39 +362,74 @@ def link_checks(item: QaItem, index: dict[tuple[str, str], list[str]]) -> QaItem
     return replace(item, checks=tuple(dict.fromkeys(checks)), unchecked_refs=tuple(unchecked))
 
 
-def assess(items: Iterable[QaItem], doc: dict | None) -> list[Assessed]:
-    """Each item with a tool status from the C5 audit *doc* (None: no audit yet).
+def latest_evidence(docs: Iterable[tuple[str, dict]]) -> dict[str, ProjectEvidence]:
+    """Normalized project name -> its newest audit block, over ``(file name, C5 doc)`` pairs.
+
+    ``audit <project>`` writes one file per run and per project, so the
+    newest file alone covers one project; each project's own newest block is
+    the evidence for its reports. Newest is by ``generated_at`` (then file
+    name), never by the order the files were given.
+    """
+    best: dict[str, ProjectEvidence] = {}
+    for name, doc in docs:
+        stamp = doc.get("generated_at", "")
+        for block in doc.get("projects", []):
+            key = norm_project(block["name"])
+            current = best.get(key)
+            # A later stamp wins; equal stamps fall back to the file name, so
+            # the choice is the same on every run.
+            if current is None or (stamp, name) > (current.generated_at, current.audit):
+                best[key] = ProjectEvidence(block=block, audit=name, generated_at=stamp)
+    return best
+
+
+def assess(items: Iterable[QaItem], doc: dict | None = None, *,
+           evidence: dict[str, ProjectEvidence] | None = None) -> list[Assessed]:
+    """Each item with a tool status from audit evidence.
+
+    Evidence is *evidence* (from :func:`latest_evidence`) or, when that is
+    None, the projects of the single C5 *doc* (None: no audit yet).
 
     * no linked check: ``no_check`` (the engine cannot judge it yet).
     * project absent from the audit, or no audit: ``not_audited``.
-    * a linked rule has a finding for the project: ``detected``.
-    * no linked rule fires and every covered finding has a rule: ``resolved``.
-    * no linked rule fires but some covered findings have no rule: ``checks_clear``
-      (the checked part is gone; the rest still needs a check).
+    * a linked rule has a finding for the project: ``detected`` (a finding is
+      evidence even from an audit that does not list the rules it ran).
+    * a linked rule is not in the block's ``config_checks``: ``unverified``
+      (the rule did not run, so its silence proves nothing).
+    * no linked rule fires, all ran, every covered finding has a rule: ``resolved``.
+    * no linked rule fires, all ran, but some covered findings have no rule:
+      ``checks_clear`` (the checked part is gone; the rest still needs a check).
     """
-    fired: dict[str, dict[str, list[str]]] = {}
-    for project in (doc or {}).get("projects", []):
-        # rule_id -> evidence for each config finding of this project.
-        by_rule: dict[str, list[str]] = {}
-        for finding in project.get("config_findings", []):
-            by_rule.setdefault(finding["rule_id"], []).append(f"{finding['rule_id']}: {finding['evidence']}")
-        fired[norm_project(project["name"])] = by_rule
+    # One document stands in for a folder of audits (tests, --audit FILE).
+    if evidence is None:
+        evidence = latest_evidence([("", doc)] if doc else [])
     out: list[Assessed] = []
     for item in items:
         if not item.checks:
             out.append(Assessed(item, NO_CHECK))
             continue
-        by_rule = fired.get(item.project)
-        if by_rule is None:
+        found = evidence.get(item.project)
+        if found is None:
             out.append(Assessed(item, NOT_AUDITED))
             continue
-        evidence = [line for rule in item.checks for line in by_rule.get(rule, [])]
-        if evidence:
-            out.append(Assessed(item, DETECTED, evidence))
+        # rule_id -> evidence lines of this project's config findings.
+        by_rule: dict[str, list[str]] = {}
+        for finding in found.block.get("config_findings", []):
+            by_rule.setdefault(finding["rule_id"], []).append(f"{finding['rule_id']}: {finding['evidence']}")
+        where = {"audit": found.audit, "generated_at": found.generated_at}
+        lines = [line for rule in item.checks for line in by_rule.get(rule, [])]
+        # An audit written before config_checks existed, or without --doctor,
+        # lists no rules: every linked rule then counts as not run.
+        ran = set(found.block.get("config_checks", []))
+        unrun = [rule for rule in item.checks if rule not in ran]
+        if lines:
+            out.append(Assessed(item, DETECTED, lines, **where))
+        elif unrun:
+            out.append(Assessed(item, UNVERIFIED, unrun=unrun, **where))
         elif item.unchecked_refs:
-            out.append(Assessed(item, CHECKS_CLEAR))
+            out.append(Assessed(item, CHECKS_CLEAR, **where))
         else:
-            out.append(Assessed(item, RESOLVED))
+            out.append(Assessed(item, RESOLVED, **where))
     return out
 
 
@@ -372,19 +437,25 @@ def counts(rows: Iterable[Assessed]) -> dict:
     """Totals for the summary line and the UI: overall, linked, parsed, per tool status and per project."""
     rows = list(rows)
     by_status = {s: 0 for s in TOOL_STATUSES}
+    # Lifecycle totals (open, reopened, closed), so a UI shows how much of
+    # the queue the tool has closed next to the evidence counts.
+    by_qa_status = {s: 0 for s in QA_STATUSES}
     by_project: dict[str, int] = {}
     for row in rows:
         by_status[row.tool_status] += 1
+        by_qa_status[row.qa_status] = by_qa_status.get(row.qa_status, 0) + 1
         by_project[row.item.project] = by_project.get(row.item.project, 0) + 1
     return {"total": len(rows), "parsed": sum(r.item.parsed for r in rows),
             "linked": sum(bool(r.item.checks) for r in rows), "by_status": by_status,
-            "by_project": dict(sorted(by_project.items()))}
+            "by_qa_status": by_qa_status, "by_project": dict(sorted(by_project.items()))}
 
 
-def select(rows: Iterable[Assessed], *, projects=(), statuses=(), categories=()) -> list[Assessed]:
+def select(rows: Iterable[Assessed], *, projects=(), statuses=(), categories=(),
+           qa_statuses=()) -> list[Assessed]:
     """Rows that pass every filter (an empty filter passes everything); projects compare normalized."""
     wanted = {norm_project(p) for p in projects}
     return [r for r in rows
             if (not wanted or r.item.project in wanted)
             and (not statuses or r.tool_status in statuses)
-            and (not categories or r.item.category in categories)]
+            and (not categories or r.item.category in categories)
+            and (not qa_statuses or r.qa_status in qa_statuses)]

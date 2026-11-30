@@ -45,6 +45,10 @@ def project_block(target: _common.Target, *, locales=None, doctor: bool = False)
     # Doctor findings join the audit under config_findings (WS06 plan).
     if doctor:
         block["config_findings"] += doctor_findings(target.root, config.name)
+        # Which rules actually ran, so the QA engine can tell a rule that ran
+        # clean from one that was skipped or never run (no evidence is never
+        # a pass). Only written with --doctor: without it no WS06 rule ran.
+        block["config_checks"] = configcheck.checked_rules(target.root)
     return block
 
 
