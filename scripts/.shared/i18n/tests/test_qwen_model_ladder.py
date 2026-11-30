@@ -12,17 +12,31 @@ import _isolation  # noqa: F401
 
 import os
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import qwen_engine as qe  # noqa: E402 - path injected above
+from hub.models import model_settings  # noqa: E402 - qwen_engine put scripts/.shared on the path
 
 
-def _select(vram_gb: float | None, pin: str | None = None):
-    """Run model selection with a mocked VRAM probe and an optional pin."""
-    env = {"SAROPA_QWEN_MODEL": pin} if pin else {}
+def _select(vram_gb: float | None, pin: str | None = None, selection: dict | None = None):
+    """Run model selection with a mocked VRAM probe, an optional pin and an optional stored choice.
+
+    Each call gets its own empty settings folder, so a stored choice comes
+    only from *selection* (B2: the stored choice wins over the card size).
+    """
+    settings = tempfile.mkdtemp(prefix="qwen_ladder_settings_")
+    # A stored choice is written the way "models choose" writes it.
+    if selection:
+        model_settings.save_selection(Path(settings) / "models", selection["model"], selection["version"],
+                                      None, "2026-11-29", "preferred")
+    env = {"SAROPA_TRANSLATE_SETTINGS_DIR": settings}
+    if pin:
+        env["SAROPA_QWEN_MODEL"] = pin
     with mock.patch.dict(os.environ, env), \
             mock.patch.object(qe, "_detect_gpu_vram_gb", return_value=vram_gb) as probe, \
             mock.patch.object(qe.subprocess, "run") as run:
@@ -72,6 +86,39 @@ class TestDefaultUnchangedUntilE1(unittest.TestCase):
     def test_no_gpu_uses_mid_ladder_default(self) -> None:
         (tag, *_rest), _ = _select(None)
         self.assertEqual(tag, "qwen3:8b")
+
+
+class TestOneSourceOfTruth(unittest.TestCase):
+    """B2: the ladder comes from the registry, and a stored choice wins over the card size."""
+
+    def test_ladder_rows_keep_their_stamps_and_needs(self) -> None:
+        # The cache stamps must not change: old provenance records name them.
+        self.assertEqual(qe._QWEN_MODEL_LADDER, [
+            ("qwen3:14b", "qwen3_14b_local", "~9.3 GB", 11.0),
+            ("qwen3:8b", "qwen3_8b_local", "~5.2 GB", 6.7),
+            ("qwen3:4b", "qwen3_4b_local", "~2.6 GB", 3.6),
+        ])
+
+    def test_stored_selection_wins_and_skips_the_probe(self) -> None:
+        (tag, stamp, size, note), probe = _select(8.0, selection={"model": "qwen3.5", "version": "qwen3.5:9b"})
+        self.assertEqual((tag, stamp, size), ("qwen3.5:9b", "qwen3_5_9b_local", "~6.6 GB"))
+        self.assertIn("model table selection", note)
+        probe.assert_not_called()
+
+    def test_pin_wins_over_a_stored_selection(self) -> None:
+        (tag, *_rest), _ = _select(8.0, pin="qwen3:4b", selection={"model": "qwen3.5", "version": "qwen3.5:9b"})
+        self.assertEqual(tag, "qwen3:4b")
+
+    def test_nllb_selection_is_ignored(self) -> None:
+        # The Ollama pipeline cannot run NLLB; the card size decides instead.
+        (tag, *_rest), probe = _select(8.0, selection={"model": "nllb-200",
+                                                       "version": "JustFrederik/nllb-200-3.3B-ct2-float16"})
+        self.assertEqual(tag, "qwen3:8b")
+        probe.assert_called_once()
+
+    def test_unknown_selected_tag_gets_a_derived_stamp(self) -> None:
+        (tag, stamp, size, _note), _ = _select(8.0, selection={"model": "local:custom:1b", "version": "custom:1b"})
+        self.assertEqual((tag, stamp, size), ("custom:1b", "custom_1b_local", "?"))
 
 
 if __name__ == "__main__":

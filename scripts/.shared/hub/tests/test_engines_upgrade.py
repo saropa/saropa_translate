@@ -1,0 +1,625 @@
+"""Engine upgrade (PLAN_engine_upgrade.md B1-B10): registry fields, status states, online check, download,
+trial, make default, go back, remove and the old-strings count.
+
+No model runs and nothing is downloaded or fetched: Ollama is a fake client
+or a fake transport, the card and disk are ``FakeResources``, the online
+fetcher is a function returning canned answers, and the trial uses the
+scripted ``FakeBackend``. ``_hub_env`` makes any socket or subprocess fail.
+The owner-run go-ahead is only tested for its refusals (tests never set it);
+success paths use an owner record with an empty environment, as the Ollama
+client tests do.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+sys.path.insert(0, str(_hub_env.fixture_dir("write")))
+import write_project as wp  # noqa: E402
+from daemon import schema  # noqa: E402
+from hub.cli import engines as engines_cli  # noqa: E402
+from hub.engines import actions, eventlog, online, upgrade  # noqa: E402
+from hub.engines import settings as es  # noqa: E402
+from hub.engines.fake import FakeBackend  # noqa: E402
+from hub.engines.gate import GoAhead, NoGoAhead  # noqa: E402
+from hub.engines.ollama import OllamaClient, OllamaError, OllamaUnavailable  # noqa: E402
+from hub.l10n import configure  # noqa: E402
+from hub.models import model_pick, model_registry, model_settings  # noqa: E402
+from hub.pc_profile.live import MIB, FakeResources  # noqa: E402
+from hub.redo import oldcache  # noqa: E402
+from hub.settings import register  # noqa: E402
+from hub.write.commit import commit_value, end_run  # noqa: E402
+
+NOW = datetime(2026, 11, 29, 14, 14, tzinfo=timezone.utc)
+GIB = 1024 * MIB
+MODELS, META = model_pick.load()
+
+
+def go_ahead() -> GoAhead:
+    """A valid owner record (a dashboard click with a checked token) and no agent variables."""
+    return GoAhead.owner_action(schema.owner_record("dashboard", NOW, session_verified=True), environ={})
+
+
+def tags_entry(name: str, size_gb: float, digest: str = "ab" * 32) -> dict:
+    """One /api/tags model entry."""
+    return {"name": name, "model": name, "size": int(size_gb * 1e9), "digest": digest}
+
+
+class FakeClient:
+    """A stand-in for OllamaClient: canned version and models, recorded deletes and pulls."""
+
+    def __init__(self, models=(), *, down=False, pull_events=()):
+        """*down* makes every call fail as a refused connection."""
+        self._models = list(models)
+        self.down = down
+        self.pull_events = list(pull_events)
+        self.deleted: list[str] = []
+
+    def version(self):
+        """GET /api/version."""
+        if self.down:
+            raise OllamaUnavailable("refused")
+        return {"version": "0.40.16"}
+
+    def models(self):
+        """GET /api/tags."""
+        if self.down:
+            raise OllamaUnavailable("refused")
+        return list(self._models)
+
+    def delete(self, tag):
+        """DELETE /api/delete."""
+        self.deleted.append(tag)
+
+    def pull_stream(self, tag):
+        """POST /api/pull, streamed."""
+        yield from self.pull_events
+
+
+def status(*, default_tag="qwen3:8b", installed=("qwen3:8b", "qwen3.5:9b"), card_gb=8.0, state="running",
+           disk=None, selection=None, previous=None, engine_model=None, now=NOW, free=41 * 10 ** 9):
+    """build_status with the real registry and the given PC facts."""
+    local = upgrade.LocalOllama(state, "0.40.16" if state == "running" else None,
+                                [tags_entry(t, 5.0) for t in installed] if state == "running" else [])
+    default = model_pick.pick(MODELS, META, vram_gb=card_gb,
+                              selection={"model": "x", "version": default_tag} if default_tag else None)
+    return upgrade.build_status(models=MODELS, meta=META, local=local, disk=disk, card=upgrade.Card(card_gb, "GPU"),
+                                free_disk=free, store="store", default=default, previous=previous,
+                                engine_model=engine_model, selection=selection, trials={}, now=now)
+
+
+class RegistryTests(unittest.TestCase):
+    """B1: the registry carries the upgrade fields."""
+
+    def test_meta_fields(self):
+        """List date, watch list, ladder and the unproven digest check."""
+        self.assertEqual(META["list_date"], "2026-11-29")
+        self.assertIn("qwen4:8b", META["watch"])
+        self.assertEqual(META["default_ladder"], ["qwen3:14b", "qwen3:8b", "qwen3:4b"])
+        self.assertFalse(META["digest_check"]["proven"])
+
+    def test_every_model_has_a_family_and_every_version_a_need_block(self):
+        """No model or version is missing the fields the upgrade check reads."""
+        for model in MODELS:
+            self.assertTrue(model.get("family"), model["id"])
+            self.assertIsInstance(model.get("replaces"), list, model["id"])
+            for version in model["versions"]:
+                self.assertIn("vram_need_gb", version, model["id"])
+
+    def test_status_text_never_claims_installed_state(self):
+        """Installed state comes from Ollama or the store, never from prose (B1 stale-text fix)."""
+        for model in MODELS:
+            for version in model["versions"]:
+                text = (version.get("status") or "").lower()
+                self.assertNotIn("installed", text, version.get("tag"))
+                self.assertNotIn("pulled", text, version.get("tag"))
+
+    def test_family_chain(self):
+        """qwen3.8 is newer than every older Qwen line; qwen3 is older than qwen3.5."""
+        older = upgrade.family_generations(MODELS)
+        self.assertEqual(older["qwen3.8"], {"qwen3.6", "qwen3.5", "qwen3", "qwen2.5"})
+        self.assertEqual(upgrade.relation(MODELS, "qwen3", "qwen3.5"), upgrade.REL_NEWER)
+        self.assertEqual(upgrade.relation(MODELS, "qwen3.5", "qwen3"), upgrade.REL_OLDER)
+        # Index-Translate is a fine-tune, not a Qwen upgrade in Ollama's sense.
+        self.assertEqual(upgrade.relation(MODELS, "qwen3", "index-translate"), upgrade.REL_OTHER)
+
+    def test_vram_need_unknown_is_never_zero(self):
+        """A null need is unknown, not a model that fits anything."""
+        self.assertEqual(model_registry.vram_need({"vram_need_gb": {"value": None}}), (None, "unknown"))
+        self.assertEqual(model_registry.vram_need({}), (None, "unknown"))
+        self.assertEqual(model_registry.vram_need({"vram_need_gb": {"value": 5.5, "source": "measured"}}),
+                         (5.5, "measured"))
+
+
+class PickTests(unittest.TestCase):
+    """B2: one choice for the old pipeline and the Engines page."""
+
+    def test_eight_gb_card_without_a_choice_keeps_todays_default(self):
+        """Until D7, an 8 GB card gets qwen3:8b even though qwen3.5:9b fits."""
+        self.assertEqual(model_pick.pick(MODELS, META, vram_gb=8.0).tag, "qwen3:8b")
+
+    def test_selection_wins(self):
+        """A stored choice is used as is."""
+        chosen = model_pick.pick(MODELS, META, vram_gb=8.0, selection={"model": "qwen3.5", "version": "qwen3.5:9b"})
+        self.assertEqual((chosen.tag, chosen.source, chosen.stamp), ("qwen3.5:9b", "selection", "qwen3_5_9b_local"))
+
+    def test_broken_ladder_is_refused(self):
+        """A ladder tag without a need is a registry defect, not a silent skip."""
+        with self.assertRaises(ValueError):
+            model_pick.ladder(MODELS, {"default_ladder": ["qwen2.5:7b"]})
+
+
+class StatusTests(unittest.TestCase):
+    """B3: every state of the default model and of Ollama."""
+
+    @classmethod
+    def setUpClass(cls):
+        """English lines regardless of the machine's locale."""
+        configure(locale="en")
+
+    def test_old_with_replacement_installed(self):
+        """The owner's PC today: qwen3:8b is old, qwen3.5:9b is installed and fits."""
+        s = status()
+        self.assertEqual(s["schema"], "engines-status.v1")
+        self.assertEqual(s["default"]["state"], upgrade.OLD)
+        rep = s["default"]["replacement"]
+        self.assertEqual((rep["tag"], rep["installed"], rep["offer"], rep["fits"]), ("qwen3.5:9b", True, "try", True))
+        self.assertIn("OLD. Replaced by qwen3.5:9b (already installed", "\n".join(s["lines"]))
+        self.assertEqual(s["checked_at_text"], "2:14 PM")
+        # Newer but too big: listed, greyed out, never offered.
+        big = {r["tag"]: r for r in s["models"]}["qwen3.6:27b"]
+        self.assertTrue(big["too_big"])
+        self.assertEqual(big["offer"], "none")
+        self.assertIn("qwen3.6:27b - newer, but needs about 17 GB", "\n".join(s["lines"]))
+
+    def test_old_with_replacement_to_download(self):
+        """Not installed: the offer is a download with its size and the disk check."""
+        s = status(installed=("qwen3:8b",))
+        rep = s["default"]["replacement"]
+        self.assertEqual((rep["tag"], rep["offer"], rep["download_text"], rep["disk_ok"]),
+                         ("qwen3.5:9b", "download", "6.6 GB", True))
+        self.assertIn("not installed (6.6 GB download, 41.0 GB free)", "\n".join(s["lines"]))
+
+    def test_current_with_rollback_and_removal(self):
+        """qwen3.5:9b as the default: current; qwen3:8b may be removed and is the way back."""
+        previous = {"model": "qwen3", "version": "qwen3:8b"}
+        s = status(default_tag="qwen3.5:9b", previous=previous)
+        self.assertEqual(s["default"]["state"], upgrade.CURRENT)
+        self.assertTrue(s["rollback"]["available"])
+        self.assertEqual([(r["tag"], r["ends_rollback"]) for r in s["removable"]], [("qwen3:8b", True)])
+
+    def test_not_installed(self):
+        """A default that is not on this PC cannot run: that state comes first."""
+        s = status(default_tag="qwen3.5:9b", installed=("qwen3:8b",))
+        self.assertEqual(s["default"]["state"], upgrade.MISSING)
+
+    def test_too_big(self):
+        """A chosen model larger than the card."""
+        s = status(default_tag="qwen3:8b", card_gb=4.0)
+        self.assertEqual(s["default"]["state"], upgrade.TOO_BIG)
+
+    def test_unknown_without_a_card(self):
+        """No card read: fit unknown, so "current" would be a guess."""
+        s = status(default_tag="qwen3:8b", card_gb=None)
+        self.assertEqual(s["default"]["state"], upgrade.UNKNOWN)
+        self.assertIn("not read", "\n".join(s["lines"]))
+
+    def test_ollama_down_reads_the_store(self):
+        """Ollama not running: installed models come from the manifests on disk."""
+        disk = [{"tag": "qwen3:8b", "size_bytes": 5_200_000_000}, {"tag": "bad:1", "error": "damaged"}]
+        s = status(state=upgrade.NOT_RUNNING, disk=disk)
+        rows = {r["tag"]: r for r in s["models"]}
+        self.assertTrue(rows["qwen3:8b"]["installed"])
+        self.assertFalse(rows["qwen3.5:9b"]["installed"])
+        self.assertNotIn("bad:1", rows)
+        self.assertIn("Ollama is not running", s["lines"][0])
+
+    def test_unchecked_without_store_is_unknown(self):
+        """No answer and no store: installed is unknown (None), never "no"."""
+        s = status(state=upgrade.UNCHECKED, disk=None)
+        self.assertIsNone(s["default"]["row"]["installed"])
+
+    def test_stale_list(self):
+        """Past the warning age the page says the list may be out of date."""
+        s = status(now=NOW + timedelta(days=75))
+        self.assertTrue(s["model_list"]["stale"])
+        self.assertIn("Model list is 75 days old", "\n".join(s["lines"]))
+
+    def test_hub_override_is_said(self):
+        """engine.model overrides the model table for hub runs; the page must say so."""
+        s = status(engine_model="qwen2.5:7b")
+        self.assertIn("Hub runs use qwen2.5:7b", "\n".join(s["lines"]))
+
+
+class ReadOllamaTests(unittest.TestCase):
+    """B3: how Ollama's state is read."""
+
+    def test_states(self):
+        """Running, not running, not installed and unchecked (agent session)."""
+        self.assertEqual(upgrade.read_ollama(lambda: FakeClient([tags_entry("qwen3:8b", 5.2)]), installed=True).state,
+                         upgrade.RUNNING)
+        self.assertEqual(upgrade.read_ollama(lambda: FakeClient(down=True), installed=True).state, upgrade.NOT_RUNNING)
+        self.assertEqual(upgrade.read_ollama(lambda: FakeClient(down=True), installed=False).state,
+                         upgrade.NOT_INSTALLED)
+
+        def refused():
+            """The gate refusing, as in an agent session."""
+            raise NoGoAhead("agent")
+        self.assertEqual(upgrade.read_ollama(refused, installed=True).state, upgrade.UNCHECKED)
+
+    def test_real_read_client_refuses_in_an_agent_environment(self):
+        """The status client lists agent variables, so the gate stops it before any request."""
+        with self.assertRaises(NoGoAhead):
+            engines_cli._read_client({"CLAUDECODE": "1"})
+
+
+class OnlineTests(unittest.TestCase):
+    """B4: manifest hash against local digest, watch list, cache and log."""
+
+    def setUp(self):
+        """A temp hub folder for the cache."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    def test_manifest_urls(self):
+        """Library tags, namespaced tags, latest, and Hugging Face skipped."""
+        self.assertEqual(online.manifest_url("qwen3:8b"),
+                         "https://registry.ollama.ai/v2/library/qwen3/manifests/8b")
+        self.assertEqual(online.manifest_url("user/m"), "https://registry.ollama.ai/v2/user/m/manifests/latest")
+        self.assertIsNone(online.manifest_url("hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M"))
+
+    def fetch(self, answers):
+        """A fetcher returning (status, body) by URL suffix; records the URLs asked."""
+        asked = []
+
+        def fetch(url, timeout):
+            """Canned answer, or no connection when *answers* is None."""
+            asked.append(url)
+            if answers is None:
+                raise OSError("no connection")
+            for suffix, answer in answers.items():
+                if url.endswith(suffix):
+                    return answer
+            return 404, b""
+        return fetch, asked
+
+    def test_unproven_reports_hashes_and_decides_nothing(self):
+        """Hashes differ, but without the proof no newer build is claimed."""
+        import hashlib  # noqa: PLC0415
+        body = b'{"layers": []}'
+        fetch, asked = self.fetch({"qwen3/manifests/8b": (200, body), "qwen4/manifests/8b": (200, b"{}")})
+        r = online.check({"qwen3:8b": "sha256:" + "0" * 64, "hf.co/x/y:Q4": None}, ["qwen4:8b", "qwen4:4b"],
+                         proven=False, fetch=fetch, now=NOW)
+        build = {b["tag"]: b for b in r["builds"]}
+        self.assertEqual(build["qwen3:8b"]["remote_sha256"], hashlib.sha256(body).hexdigest())
+        self.assertFalse(build["qwen3:8b"]["same"])
+        self.assertIsNone(build["qwen3:8b"]["newer_build"])
+        self.assertEqual(build["hf.co/x/y:Q4"]["skipped"], "not_on_ollama_registry")
+        self.assertEqual({w["tag"]: w["released"] for w in r["watch"]}, {"qwen4:8b": True, "qwen4:4b": False})
+        # Only public tag names went out: three registry URLs, nothing for the Hugging Face tag.
+        self.assertEqual(len(asked), 3)
+        self.assertTrue(all(u.startswith("https://registry.ollama.ai/v2/") for u in asked))
+
+    def test_proven_flags_a_newer_build(self):
+        """With the proof recorded, a different hash is a newer build; the same hash is not."""
+        import hashlib  # noqa: PLC0415
+        body = b"manifest"
+        fetch, _ = self.fetch({"manifests/8b": (200, body)})
+        same = online.check({"qwen3:8b": hashlib.sha256(body).hexdigest()}, [], proven=True, fetch=fetch, now=NOW)
+        self.assertFalse(same["builds"][0]["newer_build"])
+        newer = online.check({"qwen3:8b": "f" * 64}, [], proven=True, fetch=fetch, now=NOW)
+        self.assertTrue(newer["builds"][0]["newer_build"])
+
+    def test_offline_is_said_and_not_cached(self):
+        """Every request failing is "offline"; that result is never reused."""
+        fetch, _ = self.fetch(None)
+        r = online.check({"qwen3:8b": None}, ["qwen4:8b"], proven=False, fetch=fetch, now=NOW)
+        self.assertTrue(r["offline"])
+        online.save_cache(self.root, r)
+        self.assertIsNone(online.load_cache(self.root, max_age_hours=12, now=NOW))
+
+    def test_cache_reused_until_it_ages(self):
+        """A fresh result is reused (marked from_cache); an old one is not."""
+        fetch, _ = self.fetch({})
+        r = online.check({}, ["qwen4:8b"], proven=False, fetch=fetch, now=NOW)
+        online.save_cache(self.root, r)
+        self.assertTrue(online.load_cache(self.root, max_age_hours=12, now=NOW + timedelta(hours=1))["from_cache"])
+        self.assertIsNone(online.load_cache(self.root, max_age_hours=12, now=NOW + timedelta(hours=13)))
+
+    def test_each_request_is_logged(self):
+        """B10: one log line per request and one for the check."""
+        fetch, _ = self.fetch({})
+        online.check({}, ["qwen4:8b"], proven=False, fetch=fetch, now=NOW)
+        events = [e for _t, e, _f in eventlog.read(eventlog.log_path(datetime.now().astimezone()))]
+        self.assertIn("engines.online.request", events)
+        self.assertIn("engines.online", events)
+
+    def test_real_fetcher_refuses_other_hosts(self):
+        """Tag names never go anywhere but the Ollama registry."""
+        with self.assertRaises(ValueError):
+            online.urllib_fetch("https://example.com/v2/x", 1.0)
+
+
+class PullTests(unittest.TestCase):
+    """B5: disk check, progress events, go-ahead."""
+
+    EVENTS = [{"status": "pulling manifest"},
+              {"status": "pulling abc", "digest": "sha256:abc", "total": 6_600_000_000, "completed": 0},
+              {"status": "pulling abc", "digest": "sha256:abc", "total": 6_600_000_000, "completed": 2_112_000_000},
+              {"status": "pulling abc", "digest": "sha256:abc", "total": 6_600_000_000, "completed": 2_113_000_000},
+              {"status": "success"}]
+
+    def test_progress_text_and_dedupe(self):
+        """Done of total and percent; a repeat of the same percent is not sent again."""
+        out = []
+        actions.pull(FakeClient(pull_events=self.EVENTS), "qwen3.5:9b", need_bytes=6_600_000_000,
+                     free_bytes=41 * 10 ** 9, emit=out.append, now=lambda: NOW)
+        texts = [e["text"] for e in out if e["event"] == "progress" and e["status"] == "pulling abc"]
+        self.assertEqual(texts, ["0.0 of 6.6 GB, 0%", "2.1 of 6.6 GB, 32%"])
+        self.assertEqual((out[0]["event"], out[0]["started_text"], out[-1]["event"]), ("start", "2:14 PM", "done"))
+
+    def test_disk_too_small_refuses_before_any_request(self):
+        """Not enough room: nothing is asked of Ollama."""
+        client = FakeClient(pull_events=self.EVENTS)
+        with self.assertRaises(actions.DiskTooSmall):
+            actions.pull(client, "qwen3.5:9b", need_bytes=6_600_000_000, free_bytes=10 ** 9, emit=lambda e: None)
+
+    def test_client_pull_stream_and_delete(self):
+        """The real client streams /api/pull and sends DELETE /api/delete, behind the go-ahead."""
+        sent = []
+
+        def stream(url, body, first, idle):
+            """Fake streamed answer."""
+            sent.append((url, json.loads(body)))
+            yield b'{"status":"pulling manifest"}\n'
+            yield b'{"status":"success"}\n'
+
+        def transport(method, url, body, timeout):
+            """Fake JSON call."""
+            sent.append((method, url, json.loads(body)))
+            return 200, b"{}"
+
+        client = OllamaClient(go_ahead(), transport=transport, stream_transport=stream)
+        self.assertEqual([e["status"] for e in client.pull_stream("qwen3.5:9b")], ["pulling manifest", "success"])
+        client.delete("qwen3:8b")
+        self.assertEqual(sent[0], ("http://127.0.0.1:11434/api/pull", {"model": "qwen3.5:9b", "stream": True}))
+        self.assertEqual(sent[1], ("DELETE", "http://127.0.0.1:11434/api/delete", {"model": "qwen3:8b"}))
+
+    def test_stream_error_line_raises(self):
+        """Ollama reports a failed pull inside the stream."""
+        def stream(url, body, first, idle):
+            """A stream that fails after one line."""
+            yield b'{"error":"pull model manifest: file does not exist"}\n'
+        client = OllamaClient(go_ahead(), transport=lambda *a: (200, b"{}"), stream_transport=stream)
+        with self.assertRaises(OllamaError):
+            list(client.pull_stream("nope:1"))
+
+
+class TrialTests(unittest.TestCase):
+    """B6: the sample, old against new, nothing written."""
+
+    def test_sample_is_even_and_shared(self):
+        """20 strings: five each in de, ar, ja and zh, the same five in each."""
+        pairs = actions.pick_sample(actions.load_sample(), 20, META["trial_locales"])
+        self.assertEqual(len(pairs), 20)
+        by_locale = {}
+        for row, locale in pairs:
+            by_locale.setdefault(locale, []).append(row["id"])
+        self.assertEqual(sorted(by_locale), ["ar", "de", "ja", "zh"])
+        self.assertEqual(len({tuple(ids) for ids in by_locale.values()}), 1)
+
+    def test_old_against_new(self):
+        """A clean new model passes; an old one that drops spans fails the hard checks."""
+        rows = [r for r in actions.load_sample() if "{" in r["english"] and not r.get("icu")][:2]
+        pairs = [(r, "de") for r in rows]
+        backends = {"old:1": FakeBackend(script=("drop",)), "new:1": FakeBackend()}
+        record = actions.run_trial("old:1", "new:1", backend_for=backends.__getitem__, settings=es.EngineSettings(),
+                                   pairs=pairs, now=NOW)
+        self.assertEqual(record["schema"], "engines-trial.v1")
+        self.assertEqual((record["new"]["passed"], record["new"]["total"]), (2, 2))
+        self.assertEqual(record["old"]["passed"], 0)
+        self.assertTrue(record["side_by_side"][0]["old"]["hard"])
+
+    def test_transient_stops_the_rest(self):
+        """A server that goes away: the rest is not run, not counted as failed."""
+        rows = actions.load_sample()[:3]
+        record = actions.run_trial("a:1", "b:1", backend_for=lambda m: FakeBackend(script=("down",)),
+                                   settings=es.EngineSettings(), pairs=[(r, "de") for r in rows], now=NOW)
+        self.assertEqual((record["old"]["failed"], record["old"]["not_run"]), (0, 3))
+
+
+class CliTests(unittest.TestCase):
+    """The CLI on a temp hub with fake seams (status JSON, make default, go back, remove, refusals)."""
+
+    @classmethod
+    def setUpClass(cls):
+        """English lines regardless of the machine's locale."""
+        configure(locale="en")
+
+    def setUp(self):
+        """Temp hub and store; fake card, disk and Ollama."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.hub = self.tmp / "hub"
+        self.hub.mkdir()
+        self.client = FakeClient([tags_entry("qwen3:8b", 5.2), tags_entry("qwen3.5:9b", 6.6)])
+        res = FakeResources(vram={"Fake GPU": (6 * GIB, 8 * GIB)})
+        self.patches = [mock.patch.object(engines_cli, "_resources", lambda: res),
+                        mock.patch.object(engines_cli, "_read_client", lambda: self.client),
+                        mock.patch.object(engines_cli, "_store", lambda: self.tmp / "store"),
+                        mock.patch.object(engines_cli, "_which", lambda name: "ollama"),
+                        mock.patch.object(engines_cli, "_now", lambda: NOW)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        """Stop the patches and remove the temp folder."""
+        for p in self.patches:
+            p.stop()
+        self._tmp.cleanup()
+
+    def cli(self, *args):
+        """Run ``engines`` with the temp hub; returns (code, stdout, stderr)."""
+        return wp.run_cli(engines_cli, ["--settings-dir", str(self.hub), *args])
+
+    def test_status_json(self):
+        """The page's on-open call: JSON with the default, its state and the replacement."""
+        code, out, err = self.cli("status", "--format", "json")
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data["default"]["tag"], data["default"]["source"], data["default"]["state"]),
+                         ("qwen3:8b", "card", "old"))
+        self.assertEqual(data["card"]["total_gb"], 8.0)
+        self.assertEqual(data["ollama"], {"state": "running", "version": "0.40.16", "reason": None})
+        log = eventlog.read(eventlog.log_path(datetime.now().astimezone()))
+        self.assertIn("engines.status", [e for _t, e, _f in log])
+
+    def test_status_text(self):
+        """The text view starts with the title and the checked time."""
+        code, out, _ = self.cli("status")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("Saropa Translate - Engines. Checked 2:14 PM"))
+
+    def test_make_default_then_go_back(self):
+        """Make default stores the choice and remembers the card-size one; Go back restores it."""
+        code, out, err = self.cli("make-default", "qwen3.5:9b", "--format", "json")
+        self.assertEqual(code, 0, err)
+        made = json.loads(out)
+        self.assertEqual(made["selection"]["version"], "qwen3.5:9b")
+        self.assertEqual(made["previous"], {"model": None, "version": "qwen3:8b", "auto": True})
+        data = json.loads(self.cli("status", "--format", "json")[1])
+        self.assertEqual((data["default"]["tag"], data["default"]["state"]), ("qwen3.5:9b", "current"))
+        self.assertTrue(data["rollback"]["available"])
+        self.assertEqual(data["removable"][0]["tag"], "qwen3:8b")
+        code, out, _ = self.cli("go-back", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out)["restored_auto"])
+        self.assertIsNone(model_settings.load_selection(self.hub / "models"))
+        # The way forward is kept: a second Go back returns to the newer model.
+        self.cli("go-back")
+        self.assertEqual(model_settings.load_selection(self.hub / "models")["version"], "qwen3.5:9b")
+
+    def test_go_back_with_nothing_remembered(self):
+        """Nothing to go back to: a usage refusal, nothing written."""
+        code, _, err = self.cli("go-back")
+        self.assertEqual(code, 2)
+        self.assertIn("No previous default", err)
+
+    def test_make_default_refuses_nllb(self):
+        """NLLB is not an Ollama model and cannot be the Ollama default."""
+        code, _, _ = self.cli("make-default", "JustFrederik/nllb-200-3.3B-ct2-float16")
+        self.assertEqual(code, 2)
+
+    def test_actions_refuse_without_the_owner_go_ahead(self):
+        """pull, trial and remove need SAROPA_TRANSLATE_OWNER_GO, which tests never set."""
+        for args in (("pull", "qwen3.5:9b"), ("trial", "--old", "qwen3:8b", "--new", "qwen3.5:9b"),
+                     ("remove", "qwen3:8b")):
+            with self.subTest(args=args):
+                code, _, err = self.cli(*args)
+                self.assertEqual(code, 2)
+                self.assertIn("Refused", err)
+
+    def test_remove_never_takes_the_default(self):
+        """actions.remove refuses the default before any request."""
+        client = FakeClient()
+        with self.assertRaises(PermissionError):
+            actions.remove(client, "QWEN3:8b", refuse=("qwen3:8b",))
+        actions.remove(client, "qwen2.5:7b", refuse=("qwen3:8b",))
+        self.assertEqual(client.deleted, ["qwen2.5:7b"])
+
+    def test_online_uses_the_cache(self):
+        """A second call within the age limit asks nothing."""
+        asked = []
+
+        def fetch(url, timeout):
+            """Record and answer 404."""
+            asked.append(url)
+            return 404, b""
+        with mock.patch.object(engines_cli, "_fetch", fetch):
+            self.assertEqual(self.cli("online", "--format", "json")[0], 0)
+            first = len(asked)
+            code, out, _ = self.cli("online", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out)["from_cache"])
+        self.assertEqual(len(asked), first)
+
+
+class OldStringsTests(unittest.TestCase):
+    """B9: shipped strings made by an older model, per project."""
+
+    @classmethod
+    def setUpClass(cls):
+        """English lines regardless of the machine's locale."""
+        configure(locale="en")
+
+    def setUp(self):
+        """A project with one hub value from an old model and one old-cache Qwen value."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        english = {"a": "Save", "b": "Close the window"}
+        self.project = wp.make_project(self.tmp, english, {"de": {"b": "Fenster schließen"}})
+        cache = self.project.root / "scripts" / "i18n" / ".cache"
+        cache.mkdir(parents=True)
+        key = oldcache.cache_key("de", "Close the window", "qwen")
+        (cache / oldcache.STRINGS_FILE).write_text(json.dumps({key: "Fenster schließen"}), encoding="utf-8")
+        (cache / oldcache.PROVENANCE_FILE).write_text(json.dumps({key: "qwen"}), encoding="utf-8")
+        commit_value(self.project, wp.ref("de"), "a", "de", "Speichern", wp.engine(), run_id="seed-1")
+        end_run("seed-1")
+        self.hub = self.tmp / "hub"
+        self.hub.mkdir()
+        register.add(self.hub, self.project.root, self.project.name)
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    def test_default_globs_are_older_families(self):
+        """After an upgrade to qwen3.5:9b, qwen3 and qwen2.5 values count as old."""
+        self.assertEqual(engines_cli.old_globs(MODELS, "qwen3.5:9b"), ["qwen2.5:*", "qwen3:*"])
+
+    def test_counts_per_project(self):
+        """The hub value by the old model and the old-cache Qwen value are counted apart."""
+        with mock.patch.object(engines_cli, "_resources", lambda: FakeResources()):
+            code, out, err = wp.run_cli(engines_cli, ["--settings-dir", str(self.hub), "old-strings",
+                                                      "--old-model", "fake-model*", "--format", "json"])
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        row = data["projects"][0]
+        self.assertEqual((row["hub_old_model"], row["old_cache_qwen_version_unknown"], data["total"]), (1, 1, 2))
+        self.assertEqual(row["by_model"], {"fake-model": 1})
+        self.assertEqual(row["redo_preview"][0][:4], ["redo", "preview", self.project.name, "--engine"])
+
+
+class SettingsTests(unittest.TestCase):
+    """B7: the remembered previous default."""
+
+    def test_repeat_click_keeps_the_way_back(self):
+        """Choosing the current default again does not erase the remembered one."""
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            model_settings.save_selection(folder, "qwen3", "qwen3:8b", "Q4", "2026-11-29", "preferred")
+            model_settings.make_default(folder, "qwen3.5", "qwen3.5:9b", "Q4_K_M", "2026-11-29", "preferred")
+            model_settings.make_default(folder, "qwen3.5", "qwen3.5:9b", "Q4_K_M", "2026-11-29", "preferred")
+            self.assertEqual(model_settings.load_previous_selection(folder)["version"], "qwen3:8b")
+            restored, _ = model_settings.go_back(folder)
+            self.assertEqual(restored["version"], "qwen3:8b")
+            self.assertEqual(model_settings.load_selection(folder)["version"], "qwen3:8b")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -101,7 +101,8 @@ class LocaleCliTests(unittest.TestCase):
         """Choose a global model, route ja to another, then clear it."""
         code, _, err = run_cli("choose", "qwen3.5", "--version", "qwen3.5:9b", "--settings-dir", self.settings)
         self.assertEqual(code, 0, err)
-        code, out, err = run_cli("choose", "qwen3", "--locale", "ja", "--settings-dir", self.settings)
+        code, out, err = run_cli("choose", "qwen3", "--version", "qwen3:8b", "--locale", "ja",
+                                 "--settings-dir", self.settings)
         self.assertEqual(code, 0, err)
         self.assertIn("Language ja now uses qwen3 qwen3:8b", out)
         code, out, _ = run_cli("selection", "--locale", "ja", "--settings-dir", self.settings)
@@ -121,7 +122,8 @@ class LocaleCliTests(unittest.TestCase):
 
     def test_bad_locale_exit_code(self):
         """An invalid locale exits 2 with a message, writing nothing."""
-        code, _, err = run_cli("choose", "qwen3", "--locale", "../x", "--settings-dir", self.settings)
+        code, _, err = run_cli("choose", "qwen3", "--version", "qwen3:8b", "--locale", "../x",
+                               "--settings-dir", self.settings)
         self.assertEqual(code, 2)
         self.assertIn("locale", err)
 

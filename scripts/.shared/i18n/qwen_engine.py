@@ -100,28 +100,35 @@ _LLM_TAG_RE = re.compile(
 # ---------------------------------------------------------------------------
 # Model ladder — GPU-aware selection
 # ---------------------------------------------------------------------------
+# Fix (PLAN_engine_upgrade.md B2): the ladder and the pinnable qwen3.5 tags were
+# fixed lists here, apart from the hub's model table, so the two model choices
+# could disagree and neither noticed a newer model. They now come from the
+# model registry (hub/models/model_registry.json: ``default_ladder`` and each
+# version's ``stamp``, size and ``vram_need_gb``) through hub.models.model_pick,
+# the one source of truth the hub's Engines status reads too. The ladder still
+# holds only qwen3 (14b, 8b, 4b): the default stays there until decision D7.
+_SHARED_DIR = Path(__file__).resolve().parent.parent
+# scripts/.shared on sys.path so ``hub`` imports; guarded so repeats do not stack.
+if str(_SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(_SHARED_DIR))
+from hub.models import model_pick  # noqa: E402 - path set just above
+
+_REGISTRY_MODELS, _REGISTRY_META = model_pick.load()
+
+# Rows are (tag, cache stamp, pull size, VRAM need in GB), the shape this
+# module always used. The ladder is the automatic choice by card size.
 _QWEN_MODEL_LADDER: list[tuple[str, str, str, float]] = [
-    ("qwen3:14b", "qwen3_14b_local", "~9.3 GB", 11.0),
-    ("qwen3:8b", "qwen3_8b_local", "~5.2 GB", 6.7),
-    ("qwen3:4b", "qwen3_4b_local", "~2.6 GB", 3.6),
-]
+    row.as_tuple() for row in model_pick.ladder(_REGISTRY_MODELS, _REGISTRY_META)]
 
-# Qwen 3.5 tags from the model table (WS17 registry, hub plan 5.3), selectable
-# only by pinning SAROPA_QWEN_MODEL (WS14 task 3b). They are deliberately NOT in
-# the auto-selection ladder above: the default model stays the qwen3 ladder
-# until early test E1 decides (D7), and putting qwen3.5:9b in the ladder would
-# change what a GPU machine picks without that decision. Same tuple shape as
-# the ladder: (tag, cache stamp, pull size, VRAM need in GB). Pull sizes are the
-# registry's (6.6 GB and 3.3 GB). The 9b need is the measured 5.5 GB loaded on
-# the owner's 8 GB card (2026-11-29); the 4b need is an estimate (unverified).
+# Every tag with a stamp and size (the ladder plus qwen3.5:9b and 4b), for
+# SAROPA_QWEN_MODEL pins and stored selections.
+_QWEN_KNOWN_MODELS: list[tuple[str, str, str, float]] = [
+    row.as_tuple() for row in model_pick.known_models(_REGISTRY_MODELS)]
+
+# Known tags outside the ladder: selectable only by a pin or a stored choice,
+# never picked by card size (D7 waits on early test E1).
 _QWEN35_PINNABLE: list[tuple[str, str, str, float]] = [
-    ("qwen3.5:9b", "qwen3_5_9b_local", "~6.6 GB", 5.5),
-    ("qwen3.5:4b", "qwen3_5_4b_local", "~3.3 GB", 3.0),
-]
-
-# Every tag with a known size and stamp, for SAROPA_QWEN_MODEL pins. Auto
-# selection reads only _QWEN_MODEL_LADDER.
-_QWEN_KNOWN_MODELS: list[tuple[str, str, str, float]] = _QWEN_MODEL_LADDER + _QWEN35_PINNABLE
+    row for row in _QWEN_KNOWN_MODELS if row[0] not in {r[0] for r in _QWEN_MODEL_LADDER}]
 
 # Locales the extension ships — Qwen handles all of them.
 _SUPPORTED_LOCALES = frozenset({
@@ -195,30 +202,30 @@ def _detect_gpu_vram_gb() -> float | None:
 
 
 def _select_qwen_model() -> tuple[str, str, str, str]:
-    """Pick (tag, stamp, pull_size, note) for this machine."""
-    override = os.environ.get("SAROPA_QWEN_MODEL", "").strip()
-    if override:
-        # Known tags (ladder plus qwen3.5) get their recorded size and stamp.
-        for tag, stamp, size, _need in _QWEN_KNOWN_MODELS:
-            if tag == override:
-                return tag, stamp, size, f"pinned via SAROPA_QWEN_MODEL ({tag})"
-        safe = re.sub(r"[^a-z0-9]+", "_", override.lower()).strip("_")
-        return override, f"{safe}_local", "?", (
-            f"pinned via SAROPA_QWEN_MODEL ({override}, unknown size)"
-        )
-    vram = _detect_gpu_vram_gb()
-    if vram is None:
-        tag, stamp, size, _need = _QWEN_MODEL_LADDER[1]
-        return tag, stamp, size, "no NVIDIA GPU detected — using mid-ladder default"
-    for tag, stamp, size, need in _QWEN_MODEL_LADDER:
-        if vram >= need:
-            return tag, stamp, size, (
-                f"GPU {vram:.1f} GB VRAM → {tag} (needs ~{need:.1f} GB)"
-            )
-    tag, stamp, size, need = _QWEN_MODEL_LADDER[-1]
-    return tag, stamp, size, (
-        f"GPU {vram:.1f} GB VRAM below smallest requirement — using {tag}"
-    )
+    """Pick (tag, stamp, pull_size, note) for this machine.
+
+    Order (hub.models.model_pick): the SAROPA_QWEN_MODEL pin, then the stored
+    model table choice, then the registry ladder by card size. The card is
+    probed only when neither a pin nor a stored choice decides, so a choice
+    never spawns nvidia-smi.
+    """
+    pin = os.environ.get(model_pick.PIN_ENV, "").strip()
+    selection = None
+    unreadable = ""
+    # A pin wins outright; the stored choice is read only without one.
+    if not pin:
+        try:
+            selection = model_pick.stored_selection()
+        except (OSError, ValueError) as exc:
+            # A damaged selection file must not stop a translation run: the
+            # card-size choice is used and the note says why.
+            unreadable = f" (stored selection unreadable: {exc})"
+    chosen = model_pick.selection_tag(_REGISTRY_MODELS, selection)
+    # Only probe the card when the choice depends on it.
+    vram = None if (pin or chosen) else _detect_gpu_vram_gb()
+    result = model_pick.pick(_REGISTRY_MODELS, _REGISTRY_META, vram_gb=vram, selection=selection, pin=pin or None)
+    tag, stamp, size, note = result.as_tuple()
+    return tag, stamp, size, note + unreadable
 
 
 _qwen_model_cache: tuple[str, str, str, str] | None = None

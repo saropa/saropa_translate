@@ -99,6 +99,61 @@ def save_selection(folder: Path, model_id: str, tag: str, quant: str | None,
     return selection
 
 
+def load_previous_selection(folder: Path) -> dict | None:
+    """The global choice that was replaced by the last ``make_default``, or None.
+
+    Kept for the Engines page's Go back button (PLAN_engine_upgrade.md B7).
+    """
+    return _read_json(folder / SELECTION_FILE, {}).get("previous_selection")
+
+
+def make_default(folder: Path, model_id: str, tag: str, quant: str | None,
+                 chosen_on: str, tier: str, *, auto_tag: str | None = None) -> tuple[dict, dict | None]:
+    """Store a new global choice and remember the one it replaces; returns ``(new, previous)``.
+
+    Why not ``save_selection`` alone: the upgrade flow promises one-click
+    rollback, so the replaced choice must survive the write. Choosing the
+    model that is already the default keeps the remembered one unchanged
+    (a repeat click must not erase the way back).
+
+    *auto_tag* is the model the tool used when nobody had chosen one (the
+    card-size choice). It is remembered as ``{"auto": true, ...}``, and Go
+    back then removes the stored choice so the card-size choice applies again.
+    """
+    data = _read_json(folder / SELECTION_FILE, {})
+    current = data.get("selection")
+    previous = data.get("previous_selection")
+    # Only a real change moves the current choice into the rollback slot.
+    if current and current.get("version") != tag:
+        previous = current
+    # No stored choice yet: remember the automatic one, if the caller knows it.
+    elif not current and auto_tag and auto_tag != tag:
+        previous = {"model": None, "version": auto_tag, "auto": True}
+    selection = _choice(model_id, tag, quant, chosen_on, tier)
+    _write_json(folder / SELECTION_FILE, {**data, "schema": SCHEMA, "selection": selection,
+                                          "previous_selection": previous})
+    return selection, previous
+
+
+def go_back(folder: Path) -> tuple[dict, dict] | None:
+    """Swap the global choice with the remembered one; returns ``(restored, now_previous)`` or None.
+
+    Swapped rather than dropped, so a second Go back returns to the newer
+    model. None when nothing is remembered (no Make default happened yet).
+    """
+    data = _read_json(folder / SELECTION_FILE, {})
+    previous = data.get("previous_selection")
+    # Nothing remembered: there is no way back to offer.
+    if not previous:
+        return None
+    current = data.get("selection")
+    # The remembered state was "nobody chose": restoring it removes the stored choice.
+    restored = None if previous.get("auto") else previous
+    _write_json(folder / SELECTION_FILE, {**data, "schema": SCHEMA, "selection": restored,
+                                          "previous_selection": current})
+    return previous, current
+
+
 def _locale_key(locale: str) -> str:
     """Validate a locale code and return its stored (lowercase) form.
 

@@ -1,6 +1,12 @@
 {
   "schema": 1,
-  "about": "Candidate translation engines and versions. Filled only from plans/PLAN_translation_hub.md sections 5.3, 5.4 and 5.10, docs/OPEN_ITEMS.md D4/D7/D12 and scripts/.shared/i18n/nllb_engine.py as of 2026-11-29. Anything those files do not state is null or 'unknown'. verification: 'verified' = license text read and recorded with source and date; 'unverified' = license named by a statement only; 'conflicting' = sources disagree. plan_rank follows the plan 5.3 leading-candidate sentence (B, A, C, D); models it does not name follow in table order. needs_key: true when the engine needs an API key from the key store (contract C13; key_engine names its key store id when it differs from engine); the table shows only present or absent. Learned evidence (translate.py models learn) is stored per machine, never in this file.",
+  "about": "Candidate translation engines and versions. Filled only from plans/PLAN_translation_hub.md sections 5.3, 5.4 and 5.10, docs/OPEN_ITEMS.md D4/D7/D12, plans/PLAN_engine_upgrade.md section 3 and scripts/.shared/i18n/nllb_engine.py as of 2026-11-29. Anything those files do not state is null or 'unknown'. verification: 'verified' = license text read and recorded with source and date; 'unverified' = license named by a statement only; 'conflicting' = sources disagree. plan_rank follows the plan 5.3 leading-candidate sentence (B, A, C, D); models it does not name follow in table order. needs_key: true when the engine needs an API key from the key store (contract C13; key_engine names its key store id when it differs from engine); the table shows only present or absent. Learned evidence (translate.py models learn) is stored per machine, never in this file. Engine upgrade fields (PLAN_engine_upgrade.md section 5): family names the model line; replaces lists the families this one is the newer line of (qwen3.5 replaces qwen3, qwen3 replaces qwen2.5); vram_need_gb is the graphics memory a version needs with its source (measured on the owner's card, or estimate); stamp is the cache provenance stamp of a version the old pipeline can pick. list_date is the date this list was last checked; watch lists tag names that may come out later (a guess, unverified); default_ladder is the automatic choice by card size when nobody chose a model (unchanged until D7); no_gpu_default is the choice when no card is read; trial_locales are the default languages of the Engines page's sample trial (the four the Q1 and B1 measurements used); digest_check.proven stays false until one manual proof shows the registry manifest hash equals the local Ollama digest. status is plain prose about the plan and benchmarks and never states whether a model is installed: that is read from Ollama or the model store.",
+  "list_date": "2026-11-29",
+  "watch": ["qwen4:8b", "qwen4:4b"],
+  "default_ladder": ["qwen3:14b", "qwen3:8b", "qwen3:4b"],
+  "no_gpu_default": "qwen3:8b",
+  "trial_locales": ["de", "ar", "ja", "zh"],
+  "digest_check": {"proven": false, "note": "The registry manifest endpoint is undocumented; that its SHA-256 equals the /api/tags digest is unverified (PLAN_engine_upgrade.md B4)."},
   "models": [
     {
       "id": "index-translate-9b",
@@ -11,8 +17,10 @@
       "needs_key": false,
       "plan_id": "B",
       "plan_rank": 1,
+      "family": "index-translate",
+      "replaces": [],
       "locales": "150 languages, 22 core; which of our 24 are core is unverified",
-      "fits_gpu": "yes (estimate)",
+      "fits_gpu": "yes (measured in B1: 1,276 MiB spare on the 8 GB card)",
       "owner_ruling": null,
       "license": {
         "name": "Apache 2.0",
@@ -26,7 +34,7 @@
         "notes": "Plan 5.3/5.10: Apache 2.0 (source); repository LICENSE not read."
       },
       "versions": [
-        {"tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M", "tag_verified": false, "quant": "Q4_K_M", "size": "about 6 GB (estimate)", "status": "not pulled; round-1 download (D11)"}
+        {"tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M", "tag_verified": false, "quant": "Q4_K_M", "size": "5.78 GB", "vram_need_gb": {"value": null, "source": "unknown", "note": "B1 loaded it on the 8 GB card with 1,276 MiB spare; the load size was not recorded"}, "status": "benchmark B1 candidate B (round-1 download, D11); Hugging Face GGUF, no newer-build check"}
       ]
     },
     {
@@ -38,6 +46,8 @@
       "needs_key": false,
       "plan_id": "A",
       "plan_rank": 2,
+      "family": "qwen3.5",
+      "replaces": ["qwen3"],
       "locales": "vendor claims 201 languages",
       "fits_gpu": "yes (9b measured 5.5 GB loaded, 100% GPU)",
       "owner_ruling": null,
@@ -53,8 +63,8 @@
         "notes": "Plan 5.10 states Apache 2.0, use allowed; no recorded read of the license text."
       },
       "versions": [
-        {"tag": "qwen3.5:9b", "tag_verified": true, "quant": "Q4_K_M", "size": "6.6 GB", "status": "installed; benchmark winner so far"},
-        {"tag": "qwen3.5:4b", "tag_verified": true, "quant": "Q4", "size": "3.3 GB", "status": "installed"}
+        {"tag": "qwen3.5:9b", "tag_verified": true, "quant": "Q4_K_M", "size": "6.6 GB", "stamp": "qwen3_5_9b_local", "vram_need_gb": {"value": 5.5, "source": "measured", "note": "5.5 GB loaded, 100% GPU, owner's 8 GB card, 2026-11-29"}, "status": "benchmark candidate A; fewest broken strings in B1 (3.7% with presence penalty 0)"},
+        {"tag": "qwen3.5:4b", "tag_verified": true, "quant": "Q4", "size": "3.3 GB", "stamp": "qwen3_5_4b_local", "vram_need_gb": {"value": 3.0, "source": "estimate"}, "status": "smaller size; not benchmarked"}
       ]
     },
     {
@@ -66,6 +76,8 @@
       "needs_key": false,
       "plan_id": "C",
       "plan_rank": 3,
+      "family": "hy-mt2",
+      "replaces": [],
       "locales": "38 listed; no Swahili",
       "fits_gpu": "Q4_K_M yes (estimate); Q5_K_M yes, 1 slot (estimate)",
       "owner_ruling": null,
@@ -81,8 +93,8 @@
         "notes": "LICENSE.txt on Hugging Face read 2026-11-29 (via a fetch summary): Apache 2.0, worldwide grant, no territory exclusion; model card metadata agrees. This conflicts with the earlier plan 5.3 statement (license text excludes the EU). GitHub and ModelScope copies not checked (D12)."
       },
       "versions": [
-        {"tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M", "tag_verified": false, "quant": "Q4_K_M", "size": "4.62 GB", "status": "not pulled; not in the round-1 download (D11); quant and size read 2026-11-29 on the unsloth GGUF page (source); the page says the GGUF needs llama.cpp PR 22836, so loading in Ollama is unverified; benchmark candidates C and C0 (WS15)"},
-        {"tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M", "tag_verified": false, "quant": "Q5_K_M", "size": "5.37 GB", "status": "not pulled; quant and size read 2026-11-29 on the unsloth GGUF page (source); loading in Ollama unverified; benchmark candidate C5 (WS15)"}
+        {"tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M", "tag_verified": false, "quant": "Q4_K_M", "size": "4.62 GB", "vram_need_gb": {"value": null, "source": "unknown"}, "status": "not in the round-1 download (D11); quant and size read 2026-11-29 on the unsloth GGUF page (source); the page says the GGUF needs llama.cpp PR 22836, so loading in Ollama is unverified; benchmark candidates C and C0 (WS15)"},
+        {"tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M", "tag_verified": false, "quant": "Q5_K_M", "size": "5.37 GB", "vram_need_gb": {"value": null, "source": "unknown"}, "status": "quant and size read 2026-11-29 on the unsloth GGUF page (source); loading in Ollama unverified; benchmark candidate C5 (WS15)"}
       ]
     },
     {
@@ -94,6 +106,8 @@
       "needs_key": false,
       "plan_id": "D",
       "plan_rank": 4,
+      "family": "translategemma",
+      "replaces": [],
       "locales": "55 benchmarked; sw evidenced; fil, ur, fa unverified",
       "fits_gpu": "4b yes; 12b no (20-30% on CPU)",
       "owner_ruling": null,
@@ -109,8 +123,8 @@
         "notes": "Plan 5.10: Gemma terms, exact terms unverified."
       },
       "versions": [
-        {"tag": "translategemma:4b", "tag_verified": false, "quant": "Q4", "size": "3.3 GB", "status": "not pulled"},
-        {"tag": "translategemma:12b", "tag_verified": false, "quant": "Q4", "size": "8.1 GB", "status": "not pulled; does not fit"}
+        {"tag": "translategemma:4b", "tag_verified": false, "quant": "Q4", "size": "3.3 GB", "vram_need_gb": {"value": null, "source": "unknown"}, "status": "not benchmarked"},
+        {"tag": "translategemma:12b", "tag_verified": false, "quant": "Q4", "size": "8.1 GB", "vram_need_gb": {"value": null, "source": "unknown", "note": "plan 5.3: 20-30% on the CPU on an 8 GB card"}, "status": "does not fit an 8 GB card"}
       ]
     },
     {
@@ -122,6 +136,8 @@
       "needs_key": false,
       "plan_id": "F",
       "plan_rank": 5,
+      "family": "qingqiu-mt",
+      "replaces": [],
       "locales": "20 languages, list unverified",
       "fits_gpu": "yes (estimate)",
       "owner_ruling": null,
@@ -137,7 +153,7 @@
         "notes": "Plan 5.3/5.10: Apache 2.0 (source); repository LICENSE not read."
       },
       "versions": [
-        {"tag": null, "tag_verified": false, "quant": "Q4", "size": "about the same as qwen3.5:9b (estimate)", "status": "GGUF unverified"}
+        {"tag": null, "tag_verified": false, "quant": "Q4", "size": "about the same as qwen3.5:9b (estimate)", "vram_need_gb": {"value": null, "source": "unknown"}, "status": "GGUF unverified"}
       ]
     },
     {
@@ -149,8 +165,10 @@
       "needs_key": false,
       "plan_id": "R",
       "plan_rank": 6,
+      "family": "qwen3",
+      "replaces": ["qwen2.5"],
       "locales": null,
-      "fits_gpu": "yes",
+      "fits_gpu": "8b and 4b yes; 14b no",
       "owner_ruling": null,
       "license": {
         "name": "Apache 2.0",
@@ -164,7 +182,9 @@
         "notes": "Plan 5.10 states Apache 2.0, use allowed; no recorded read of the license text."
       },
       "versions": [
-        {"tag": "qwen3:8b", "tag_verified": true, "quant": "Q4", "size": "5.2 GB", "status": "installed; current production"}
+        {"tag": "qwen3:8b", "tag_verified": true, "quant": "Q4", "size": "5.2 GB", "stamp": "qwen3_8b_local", "vram_need_gb": {"value": 6.7, "source": "estimate", "note": "the old pipeline's card-size table"}, "status": "production default by card size (D7 pending)"},
+        {"tag": "qwen3:14b", "tag_verified": true, "quant": "Q4", "size": "9.3 GB", "stamp": "qwen3_14b_local", "vram_need_gb": {"value": 11.0, "source": "estimate", "note": "the old pipeline's card-size table"}, "status": "picked by card size on cards with 11 GB or more"},
+        {"tag": "qwen3:4b", "tag_verified": true, "quant": "Q4", "size": "2.6 GB", "stamp": "qwen3_4b_local", "vram_need_gb": {"value": 3.6, "source": "estimate", "note": "the old pipeline's card-size table"}, "status": "picked by card size on cards under 6.7 GB"}
       ]
     },
     {
@@ -176,6 +196,8 @@
       "needs_key": false,
       "plan_id": null,
       "plan_rank": 7,
+      "family": "qwen2.5",
+      "replaces": [],
       "locales": null,
       "fits_gpu": "yes",
       "owner_ruling": null,
@@ -191,7 +213,7 @@
         "notes": "Plan 5.10 states Apache 2.0, use allowed; no recorded read of the license text."
       },
       "versions": [
-        {"tag": "qwen2.5:7b", "tag_verified": true, "quant": "Q4", "size": "4.7 GB", "status": "installed; drift advisor"}
+        {"tag": "qwen2.5:7b", "tag_verified": true, "quant": "Q4", "size": "4.7 GB", "vram_need_gb": {"value": null, "source": "unknown"}, "status": "used by the drift advisor"}
       ]
     },
     {
@@ -203,6 +225,8 @@
       "needs_key": false,
       "plan_id": null,
       "plan_rank": 8,
+      "family": "gemma4",
+      "replaces": [],
       "locales": null,
       "fits_gpu": "no",
       "owner_ruling": null,
@@ -218,7 +242,65 @@
         "notes": "Plan 5.3 lists Apache 2.0 / family; plan 5.10 lists Gemma terms (exact terms unverified)."
       },
       "versions": [
-        {"tag": "gemma4:12b", "tag_verified": false, "quant": "Q4", "size": "7.6 GB", "status": "not pulled; does not fit"}
+        {"tag": "gemma4:12b", "tag_verified": false, "quant": "Q4", "size": "7.6 GB", "vram_need_gb": {"value": null, "source": "unknown"}, "status": "does not fit an 8 GB card"}
+      ]
+    },
+    {
+      "id": "qwen3.6",
+      "name": "Qwen3.6",
+      "vendor": "Qwen",
+      "kind": "general chat (2026-04)",
+      "engine": "ollama",
+      "needs_key": false,
+      "plan_id": null,
+      "plan_rank": 9,
+      "family": "qwen3.6",
+      "replaces": ["qwen3.5"],
+      "locales": null,
+      "fits_gpu": "no size fits an 8 GB card (estimate)",
+      "owner_ruling": null,
+      "license": {
+        "name": "unknown",
+        "id": null,
+        "commercial_use": "unknown",
+        "territory_excluded": null,
+        "output_restrictions": "unknown",
+        "source_url": null,
+        "date_checked": null,
+        "verification": "unverified",
+        "notes": "Listed from the Ollama library page (PLAN_engine_upgrade.md section 3); license not read."
+      },
+      "versions": [
+        {"tag": "qwen3.6:27b", "tag_verified": false, "quant": null, "size": null, "vram_need_gb": {"value": 17.0, "source": "estimate", "note": "PLAN_engine_upgrade.md section 4"}, "status": "newer Qwen; smallest size is 27b"}
+      ]
+    },
+    {
+      "id": "qwen3.8",
+      "name": "Qwen3.8",
+      "vendor": "Qwen",
+      "kind": "general chat (2026-08)",
+      "engine": "ollama",
+      "needs_key": false,
+      "plan_id": null,
+      "plan_rank": 10,
+      "family": "qwen3.8",
+      "replaces": ["qwen3.6"],
+      "locales": null,
+      "fits_gpu": "no size fits an 8 GB card (estimate)",
+      "owner_ruling": null,
+      "license": {
+        "name": "unknown",
+        "id": null,
+        "commercial_use": "unknown",
+        "territory_excluded": null,
+        "output_restrictions": "unknown",
+        "source_url": null,
+        "date_checked": null,
+        "verification": "unverified",
+        "notes": "Listed from the Ollama library page (PLAN_engine_upgrade.md section 3); license not read."
+      },
+      "versions": [
+        {"tag": "qwen3.8:27b", "tag_verified": false, "quant": null, "size": null, "vram_need_gb": {"value": 17.0, "source": "estimate", "note": "same size class as qwen3.6:27b"}, "status": "newest Qwen found 2026-11-29; smallest size is 27b"}
       ]
     },
     {
@@ -229,7 +311,9 @@
       "engine": "nllb",
       "needs_key": false,
       "plan_id": null,
-      "plan_rank": 9,
+      "plan_rank": 11,
+      "family": "nllb",
+      "replaces": [],
       "locales": null,
       "fits_gpu": null,
       "owner_ruling": {"exclude": true, "reason": "D4: no new NLLB runs; existing Hebrew strings stay"},
@@ -245,7 +329,7 @@
         "notes": "Plan 5.10: source Meta model card, not re-read."
       },
       "versions": [
-        {"tag": "JustFrederik/nllb-200-3.3B-ct2-float16", "tag_verified": true, "quant": "float16", "size": null, "status": "configured in i18n/nllb_engine.py"}
+        {"tag": "JustFrederik/nllb-200-3.3B-ct2-float16", "tag_verified": true, "quant": "float16", "size": null, "vram_need_gb": {"value": null, "source": "unknown"}, "status": "configured in i18n/nllb_engine.py"}
       ]
     }
   ]

@@ -120,6 +120,14 @@ COMMANDS: tuple[Command, ...] = (
     Command("profile_storage", "storage", "hub.storage",
             "Profile candidate folders; recommend where engines and the cache go", "none; moves nothing",
             "engines"),
+    # PLAN_engine_upgrade.md: notice an old default model and upgrade it. status,
+    # online and old-strings only read (online asks ollama.com with public tag
+    # names); make-default and go-back write the model table choice; pull,
+    # trial and remove need the owner's go-ahead for that run.
+    Command("engines", "hub", "engines",
+            "Engine upgrade: status, online check, pull, trial, make-default, go-back, remove, old-strings",
+            "pull, trial and remove: owner go-ahead; make-default/go-back write the model choice; the rest read only",
+            "engines"),
     # --- benchmarks: the E1 benchmark and its offline tools.
     Command("bench_run", "file", "cmd_bench_run.py",
             "Benchmark E1; --dry-run prints every request and contacts nothing",

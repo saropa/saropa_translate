@@ -98,16 +98,18 @@ class TranslateTableTests(unittest.TestCase):
                 "daemon",
                 # Find and redo translations made by older engines.
                 "redo",
+                # PLAN_engine_upgrade.md: notice an old default model and upgrade it.
+                "engines",
                 }
 
     def test_commands_present_once(self):
-        """The 31 commands are subcommands, each named once.
+        """The 32 commands are subcommands, each named once.
 
         keys is the former scripts/keys.py and pc_profile the former
         scripts/pc_profile.py; status, audit, scan, findings, doctor and
         settings are the former scripts/saropa_translate.py; setup is WS22's;
         keyscan is WS23's; catalog_check and set are WS09's; report is WS08's;
-        levels and projects are WS07's; variants is WS24's; daemon is WS11's; run is WS10's (the retired legacy port held the name, and translate is its alias). check and test are build steps, not translate.py
+        levels and projects are WS07's; variants is WS24's; daemon is WS11's; engines is the engine upgrade's; run is WS10's (the retired legacy port held the name, and translate is its alias). check and test are build steps, not translate.py
         commands.
         """
         names = [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS]

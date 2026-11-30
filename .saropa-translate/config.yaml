@@ -97,6 +97,13 @@
       "profile": "generic"
     },
     {
+      "name": "hub_engines",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/engines.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/engines.json",
+      "profile": "generic"
+    },
+    {
       "name": "dashboard",
       "adapter": "web_json",
       "source": "dashboard/strings.en.json",
