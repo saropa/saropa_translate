@@ -39,6 +39,7 @@ names what the plan does not yet settle. Build state per workstream: `plans/READ
 | R31 | **Reporting includes a two-way key scan per project**: keys or strings used in source but missing from the catalogs, and catalog keys the project does not use. Dynamically built keys are reported as undetermined and never auto-deleted; any removal is an explicit user action under the approval rules | `plans/workstreams/ws23_key_scan.md`, contract C17; shown in the CLI, reports (WS08) and VS Code screens (WS13) | Scanner patterns per format are proposals; the saropa.com hash approach is a design question |
 | R32 | **Guidance for all plans: user-facing choices (languages, models, locations, schedules and the like) are not open questions for the owner; each is an interface where the user chooses, with a stated default.** Only real design or safety decisions stay open | `plans/README.md` "User choices with stated defaults" lists the conversions made in the plans and the `OPEN_ITEMS.md` items for the owner's session to convert | The listed `OPEN_ITEMS.md` rows are converted (D1 job-control values, D13 judge model, D16, D20, D21, D23, D24, D25) |
 | R33 | **The first published build is a private install file (.vsix) of the VS Code extension for the owner's own VS Code, limited to audit and reports (no translation runs)** | `extension/`, `extension/src/features.ts`, `scripts/build.py package` | |
+| R34 | **First principle: 100% of CLI functions MUST be available from a UI element.** | Not in the hub plan yet | |
 
 ## Not stated by the owner but carried by the plan
 
