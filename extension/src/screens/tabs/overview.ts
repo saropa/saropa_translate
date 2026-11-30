@@ -298,6 +298,20 @@ export function menuFor(row: Pick<LanguageRow, "total" | "warnings" | "broken" |
   return MENU_ITEMS.filter((item) => applies[item]);
 }
 
+/**
+ * The English name of a language code ("ar" -> "Arabic") for a language with no row of its own.
+ * The code stays as the answer when the runtime does not know it, so something is always shown.
+ */
+function plainLanguageName(locale: string): string {
+  try {
+    // Codes on disk may use an underscore ("pt_BR"); the lookup wants the dash form.
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(locale.replace("_", "-")) || locale;
+  } catch {
+    // An invalid code throws; showing the code is better than dropping the row.
+    return locale;
+  }
+}
+
 /** The suggestion cards that apply (none when there is nothing to suggest). */
 export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null, ctx: TabContext): SuggestionCard[] {
   const m = mem(ctx);
@@ -323,7 +337,9 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
   if (bad && bad.found > 0) {
     const counts = badCounts(bad);
     const names = new Map(rows.map((r) => [r.locale, r.name]));
-    const languages = Object.keys(counts).sort().map((locale) => ({ locale, name: names.get(locale) || locale, count: counts[locale] }));
+    // Fix: a saved translation can be for a language the project no longer lists, which has no row
+    // and so no name; the card showed the bare code ("ar: 1"). The language's own name is used instead.
+    const languages = Object.keys(counts).sort().map((locale) => ({ locale, name: names.get(locale) || plainLanguageName(locale), count: counts[locale] }));
     cards.push(card("cleanup", languages, false, bad.found, bad.bad_truncated));
   }
   return cards;
