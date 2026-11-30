@@ -92,9 +92,9 @@ class StubCommandTests(unittest.TestCase):
     # One accepted command line per form in docs/contracts/.
     LINES = (
         ("health", "FOLDER", "--json", "--incremental", "--doctor"),
-        ("repair", "P", "--preview", "--json", "--select", "F", "--locale", "de"),
-        ("repair", "P", "--apply", "--select", "F", "--json"),
-        # render is built (W2-11); its command lines are tested in test_render_preview.py.
+        # render (W2-11) and repair (W2-12) are built; their command lines are
+        # tested in test_render_preview.py and the repair tests, so they are no
+        # longer stubs here.
         ("lookup", "--serve", "--project", "FOLDER"),
         ("projconf", "FOLDER", "show", "--json"),
         ("projconf", "FOLDER", "change", "--op", "add-locale", "--value", "de", "--json"),

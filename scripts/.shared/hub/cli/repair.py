@@ -1,17 +1,31 @@
-"""``repair <project>``: safe mechanical repairs of broken translations.
+"""``repair <project>``: safe mechanical repairs of broken translations (WOW 2).
 
 Command (``scripts/translate.py repair ...``)::
 
     repair <project> --preview --json [--select FILE] [--locale TAG]   # repair.v1
     repair <project> --apply --select FILE --json                      # repair-apply.v1
 
-Stub: the command line is declared so callers and screens can be built
-against it; it does nothing yet and exits 2. The JSON it will print is
-specified in ``docs/contracts/``.
+No model runs. ``--preview`` reads only. ``--apply`` writes the selected
+repairs through ``commit_value`` with a backup, and only into a registered
+project whose writes the owner approved (D30); a protected folder is
+never written. The repairs are worked out again on apply, so an id from an
+older preview whose text changed is refused, never written.
+
+Exit codes and documents: ``docs/contracts/repair.v1.md`` and
+``docs/contracts/repair-apply.v1.md``.
 """
 from __future__ import annotations
 
+import json
+import sys
+from pathlib import Path
+
+from hub import project_config
 from hub.l10n import t
+from hub.repair import engine
+from hub.settings import registry
+from hub.write.backup import BackupError, default_root
+from hub.write.commit import ProjectRef
 
 from . import _common
 
@@ -29,9 +43,106 @@ def configure(parser) -> None:
     parser.add_argument("--select", metavar="FILE", help=t("repair.opt.select"))
     parser.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("repair.opt.locale"))
     parser.add_argument("--json", action="store_true", help=t("repair.opt.json"))
+    # Not in the contract: tests and the storage profile pass their own root,
+    # as ``set`` does; the default is the per-machine data folder.
+    parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
+                        help=t("repair.opt.backup_root"))
+
+
+def read_select(path: str) -> list[str]:
+    """The ids in a select file: a UTF-8 JSON list of strings. ValueError or OSError when it is not."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    # Anything but a list of strings could select the wrong rows; refuse it whole.
+    if not isinstance(data, list) or not all(isinstance(x, str) for x in data):
+        raise ValueError(t("repair.error.select_shape"))
+    return data
+
+
+def _load(args):
+    """(target, project) for the project argument; raises on an unknown project or bad config."""
+    target = _common.resolve_project(args.project, _common.hub_root(args))
+    # A project registered with its settings in the hub folder has no file of its own.
+    config = project_config.load(target.root, target.name, fallback=target.hub_config)
+    return target, ProjectRef(config.name, Path(target.root), config, args.backup_root)
+
+
+def _say(text: str) -> None:
+    """One line of text output (without --json)."""
+    sys.stdout.write(text + "\n")
 
 
 def run(args) -> int:
-    """Not built yet: say so and exit 2, so no caller mistakes it for a result."""
-    _common.err(t("repair.not_built"))
-    return _common.USAGE
+    """Preview or apply; returns the exit code of the contract."""
+    # --apply writes only what was chosen: without a selection there is nothing to write.
+    if args.apply and not args.select:
+        _common.err(t("repair.error.select_needed"))
+        return _common.USAGE
+    select = None
+    if args.select:
+        try:
+            select = read_select(args.select)
+        except (OSError, ValueError) as exc:
+            _common.err(t("repair.error.select", file=args.select, error=str(exc)))
+            return _common.USAGE
+    try:
+        target, project = _load(args)
+    except (LookupError, registry.RegistryError, project_config.ConfigError, OSError, ValueError) as exc:
+        _common.err(t("repair.error.config", error=str(exc)))
+        return _common.USAGE
+    if args.apply:
+        return _apply(args, target, project, select or [])
+    return _preview(args, project, select)
+
+
+def _preview(args, project: ProjectRef, select: list[str] | None) -> int:
+    """repair.v1: what could be repaired; writes nothing."""
+    try:
+        rows = engine.scan(project, args.locale or None)
+    except engine.ScanError as exc:
+        # A file that cannot be read must never look like "nothing to repair".
+        _common.err(t("repair.error.read", error=str(exc)))
+        return _common.FAILED
+    result = engine.plan(rows, select)
+    if args.json:
+        _common.print_json(result.as_dict())
+        return _common.OK
+    for repair in result.repairs:
+        # "text_id", not "key": t() takes the catalog key as its own first argument.
+        _say(t("repair.preview.row", locale=repair.row.ref.locale, text_id=repair.row.entry.key,
+               before=repair.row.entry.value or "", after=repair.fix.after))
+    _say(t("repair.preview.summary", repairs=len(result.repairs), skipped=len(result.skipped)))
+    return _common.OK
+
+
+def _apply(args, target, project: ProjectRef, select: list[str]) -> int:
+    """repair-apply.v1: write the selected repairs, or refuse them all when the project may not be written."""
+    refusal = engine.write_refusal(target, _common.hub_root(args))
+    if refusal is not None:
+        return _print_apply(args, engine.refuse_all(select, refusal))
+    try:
+        # Known before any write: no backup root means no write at all (invariant 4).
+        backup_root = project.backup_root if project.backup_root is not None else default_root()
+        rows = engine.scan(project, args.locale or None)
+        doc = engine.apply(project, rows, select, Path(backup_root))
+    except BackupError as exc:
+        _common.err(t("repair.error.backup", error=str(exc)))
+        return _common.USAGE
+    except engine.ScanError as exc:
+        # Nothing was written: the files were read before the first write.
+        _common.err(t("repair.error.read", error=str(exc)))
+        return _common.USAGE
+    return _print_apply(args, doc)
+
+
+def _print_apply(args, doc: dict) -> int:
+    """Print the apply document (JSON or lines); exit 1 when anything was refused."""
+    if args.json:
+        _common.print_json(doc)
+    else:
+        for row in doc["refused"]:
+            _say(t("repair.apply.refused_row", id=row["id"], reason=row["reason"]))
+        _say(t("repair.apply.summary", written=len(doc["written"]), refused=len(doc["refused"])))
+        # The backup is where the files can be put back from; only when something was written.
+        if doc["backup"]:
+            _say(t("repair.apply.backup", path=doc["backup"]))
+    return _common.FAILED if doc["refused"] else _common.OK
