@@ -17,8 +17,8 @@ Saropa Translate is the translation hub for Saropa projects: the `translate.py` 
     writes. A section is published only when its git tag vX.Y.Z exists (git tag -l vX.Y.Z).
 
     Overview: every section opens with one plain-language line for users, then
-    [log](https://github.com/saropa/saropa_translate/blob/vX.Y.Z/CHANGELOG.md). The open section uses main in place of the tag;
-    change it to the tag when the release is published. Untagged versions have no log link.
+    [log](https://saropa.com/developers/saropa-translate/changelog/<major>.x/#vX-Y-Z),
+    the open section included. Untagged older versions with no link stay as they are.
 
     Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
     user would notice. Sections are separated by a --- line.
@@ -30,7 +30,7 @@ Saropa Translate is the translation hub for Saropa projects: the `translate.py` 
 
 ## Unreleased
 
-Engine actions now say why they were refused, and the extension's Allow Changes works in one click. [log](https://github.com/saropa/saropa_translate/blob/main/CHANGELOG.md)
+Engine actions now say why they were refused, and the extension's Allow Changes works in one click. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-3)
 
 ### Fixed
 
@@ -47,7 +47,7 @@ Engine actions now say why they were refused, and the extension's Allow Changes 
 
 ## [0.2.2] - 2026-11-30
 
-This release makes the extension start again after 0.2.1, counts texts for languages with no model chosen yet, and finds Flutter files kept in lib/l10n. [log](https://github.com/saropa/saropa_translate/blob/v0.2.2/CHANGELOG.md)
+This release makes the extension start again after 0.2.1, counts texts for languages with no model chosen yet, and finds Flutter files kept in lib/l10n. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-2)
 
 ### Fixed
 
@@ -78,7 +78,7 @@ This release makes the extension start again after 0.2.1, counts texts for langu
 
 ## [0.2.1] - 2026-11-30
 
-The first Marketplace release: writes wait for your Allow Changes, project setting notes are more accurate, findings carry their file and line, and a release script publishes the extension. [log](https://github.com/saropa/saropa_translate/blob/v0.2.1/CHANGELOG.md)
+The first Marketplace release: writes wait for your Allow Changes, project setting notes are more accurate, findings carry their file and line, and a release script publishes the extension. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-1)
 
 ### Added
 

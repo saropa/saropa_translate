@@ -17,8 +17,8 @@ Find, translate and check the translation files of your projects in VS Code, wit
     section is published only when its git tag vX.Y.Z exists (git tag -l vX.Y.Z).
 
     Overview: every section opens with one plain-language line for users, then
-    [log](https://github.com/saropa/saropa_translate/blob/vX.Y.Z/extension/CHANGELOG.md). The open
-    section uses main in place of the tag; change it to the tag when the release is published.
+    [log](https://saropa.com/developers/saropa-translate/changelog/<major>.x/#vX-Y-Z),
+    the open section included. Untagged older versions with no link stay as they are.
 
     Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
     user would notice (the same groups as the root CHANGELOG.md). Sections are separated by a --- line.
@@ -30,7 +30,7 @@ Find, translate and check the translation files of your projects in VS Code, wit
 
 ## Unreleased
 
-Screens are calmer: sections fold, each warning is marked once, and fixable setup steps are yellow instead of red. Allow Changes and its new Disallow Changes are one click each and work when you click them. [log](https://github.com/saropa/saropa_translate/blob/main/extension/CHANGELOG.md)
+Screens are calmer: sections fold, each warning is marked once, and fixable setup steps are yellow instead of red. Allow Changes and its new Disallow Changes are one click each and work when you click them. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-3)
 
 ### Added
 
@@ -90,7 +90,7 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
 
 ## 0.2.2
 
-This release makes the extension start again after 0.2.1 and fixes text counting on a fresh setup, the Flutter text list for apps that keep their files in lib/l10n, and failed checks that filled the Reports tab. [log](https://github.com/saropa/saropa_translate/blob/v0.2.2/extension/CHANGELOG.md)
+This release makes the extension start again after 0.2.1 and fixes text counting on a fresh setup, the Flutter text list for apps that keep their files in lib/l10n, and failed checks that filled the Reports tab. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-2)
 
 ### Fixed
 
@@ -114,7 +114,7 @@ This release makes the extension start again after 0.2.1 and fixes text counting
 
 ## 0.2.1
 
-The first Marketplace release: a user README with screenshots, Allow Changes before any write, model license reading, clearer unused-text lists and a rating request. [log](https://github.com/saropa/saropa_translate/blob/v0.2.1/extension/CHANGELOG.md)
+The first Marketplace release: a user README with screenshots, Allow Changes before any write, model license reading, clearer unused-text lists and a rating request. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-1)
 
 ### Added
 
