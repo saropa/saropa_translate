@@ -281,6 +281,61 @@ class RepeatTests(_Base):
         self.assertEqual(second["problems"], self.first["problems"])
 
 
+class OldCheckTests(_Base):
+    """verify_locales, the garbage scan, saved translations and ``fix`` inside the one check."""
+
+    def test_old_findings_are_warnings_and_not_counted_twice(self):
+        """A wrong-looking short label and an extra key show up; a validator's row is not repeated."""
+        self.flutter(german=dict(GERMAN, bye="Tschüs.", gone="Weg",
+                                 oldBanner="Alt 漢字"))
+        doc = self.check()
+        rows = {(r["locale"], r["key"], r["kind"]): r for r in doc["problems"]}
+        self.assertEqual(len(rows), len(doc["problems"]))
+        label = rows[("de", "bye", "garbage")]
+        self.assertEqual((label["severity"], label["checks"], label["found_by"], label["known"]),
+                         ("warning", [], ["verify_locales"], False))
+        # Wrong script: one row, the validators' own when they report it.
+        self.assertIn(("de", "oldBanner", "script_wrong"), rows)
+        self.assertEqual(doc["extra_keys"], {"count": 1, "items": [
+            {"resource": "lib/l10n/app_de.arb", "locale": "de", "key": "gone"}]})
+        for lang in doc["languages"]:
+            parts = ("clean", "warnings", "broken", "missing", "english_fallback")
+            self.assertEqual(sum(lang[p] for p in parts), lang["total"])
+        # A repeat that reads nothing says the same.
+        again = self.check("--incremental")
+        self.assertEqual((again["problems"], again["extra_keys"]), (doc["problems"], doc["extra_keys"]))
+
+    def test_fix_matches_repair_preview(self):
+        """``fix`` names exactly the repairs ``repair --preview`` offers."""
+        self.flutter(german=dict(GERMAN, hello="Hallo {nom}"))
+        doc = self.check()
+        row = next(r for r in doc["problems"] if r["key"] == "hello")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["--settings-dir", str(self.hub), "repair", "my_app", "--preview", "--json"])
+        self.assertEqual(code, 0)
+        offered = {r["problem_id"]: r["id"] for r in json.loads(out.getvalue())["repairs"]}
+        self.assertEqual(row["fix"], {"available": True, "id": offered[row["id"]]})
+        self.assertTrue(all(r["fix"]["available"] == (r["id"] in offered) for r in doc["problems"]))
+
+    def test_saved_translations(self):
+        """No cache: zero. A bad saved translation of a project text is counted, and nothing is written to it."""
+        import mt_fallback  # noqa: PLC0415 - only this test needs the cache module
+        import target_paths  # noqa: PLC0415
+
+        self.flutter()
+        self.assertEqual(self.check()["saved_translations"], {"checked": 0, "found": 0})
+        cache = Path(target_paths.CACHE_DIR) / "mt_strings.json"
+        # The isolation helper points the cache at a temp folder; refuse to write anywhere else.
+        self.assertTrue(str(cache).startswith(tempfile.gettempdir()), str(cache))
+        write_json(cache, {mt_fallback._cache_key("de", "Goodbye", "qwen"): "ZZ0ZZ"})
+        self.addCleanup(cache.unlink)
+        before = cache.read_bytes()
+        self.assertEqual(self.check()["saved_translations"], {"checked": 1, "found": 1})
+        self.assertEqual(self.check("--incremental")["saved_translations"], {"checked": 1, "found": 1})
+        self.assertEqual(cache.read_bytes(), before)
+
+
 class ProgressTests(_Base):
     """Progress lines (contract C-A) for health."""
 

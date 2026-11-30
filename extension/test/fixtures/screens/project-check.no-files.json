@@ -37,5 +37,7 @@
     "reread": 0,
     "reused": 0
   },
-  "audit_file": null
+  "audit_file": null,
+  "extra_keys": {"count": 0, "items": []},
+  "saved_translations": null
 }

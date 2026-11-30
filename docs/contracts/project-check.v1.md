@@ -34,6 +34,8 @@ Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found i
 | `since_last` | object or null | `at` (time of the previous check), `changes`: list of `{locale, kind, delta}` with non-zero signed `delta`; `changes` may be empty. Null on the first check |
 | `incremental` | object | `reread`, `reused` (file counts; `reused` is 0 without `--incremental`) |
 | `audit_file` | string or null | Absolute path of the audit file written into the tool's data folder |
+| `extra_keys` | object | `count`, `items`: at most 500 of `{resource, locale, key}`, keys a language file holds that no English file has (`resource` is the language file) |
+| `saved_translations` | object or null | `checked`, `found`: the old tool's saved translations of these texts and how many are bad (what `bad_translations --check` counts); null when they cannot be read, and when `state` is not `ok` |
 
 For `no_files` and `failed`: `source.files`, `languages`, `groups`, `problems`, `unused` are `[]`,
 the counts are 0 and `release.ready` is false. For `only_english`: `source` is filled, `languages` is
@@ -98,12 +100,14 @@ One row per (`resource`, `key`, `locale`, `kind`). Unused texts are only in `unu
 | `id` | string | See below |
 | `kind` | kind id | never `unused` |
 | `severity` | `broken`, `warning`, `missing` | The worst of the row's checks |
-| `checks` | list of strings | Check ids of this row; each is a valid `set --accept-finding` id. `[]` for `missing` |
+| `checks` | list of strings | Check ids of this row; each is a valid `set --accept-finding` id. `[]` for `missing` and for rows with `found_by` |
 | `resource`, `key`, `locale` | string | |
 | `english` | string | |
 | `value` | string or null | null for `missing` |
 | `detail` | string | One line of English from the validator; `""` for `missing`. For logs and expanders, not a headline |
 | `known` | boolean | In the project's known-problems list |
+| `found_by` | list of strings | `verify_locales`, `garbage_scan`: set only on rows the validators did not report (see "Old checks"); else `[]` |
+| `fix` | object | `available` (boolean: `repair` has a safe repair for this row), `id` (its `r-` id in [repair.v1](repair.v1.md), or null) |
 | `where` | list | Up to 5 `{file, line}` where code uses the text (project-relative, line from 1); `[]` when unknown |
 
 **Problem id**: `"p-"` + the first 16 hex characters of SHA-256 over the UTF-8 bytes of
@@ -114,6 +118,17 @@ while the text keeps that problem, and `repair` uses it.
 
 **Limit**: at most 500 rows per severity. `problems_truncated` is true when any were left out;
 `groups`, `totals` and `languages` stay exact.
+
+### Old checks
+
+`verify_locales` and the garbage scan run on every translation the check reads. A finding whose kind
+the validators already reported for that text is dropped. The rest are rows with `severity`
+`warning`, `checks: []`, `known: false` and `found_by` set; they count in `languages[].warnings`,
+`totals.warnings` and `groups`, and never block a release. From `verify_locales`: identical to
+English (`english_left`) and suspicious short labels (`garbage`); its extra keys are `extra_keys`;
+its missing, empty and placeholder classes are the check's own. Garbage scan: wrong script
+(`script_wrong`), untranslated Latin sentence (`english_left`), leaked prompt and loops (`garbage`).
+When rows are cut, these give way to validator rows first.
 
 ### `release`
 

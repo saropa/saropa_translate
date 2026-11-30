@@ -134,5 +134,7 @@
     "reread": 9,
     "reused": 0
   },
-  "audit_file": "C:\\Users\\dev\\AppData\\Local\\saropa-translate\\audits\\audit-20261129T140311Z.json"
+  "audit_file": "C:\\Users\\dev\\AppData\\Local\\saropa-translate\\audits\\audit-20261129T140311Z.json",
+  "extra_keys": {"count": 0, "items": []},
+  "saved_translations": {"checked": 0, "found": 0}
 }

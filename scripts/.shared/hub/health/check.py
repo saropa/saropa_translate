@@ -4,7 +4,10 @@ Folds together what used to take five commands: the audit (counts and
 validator findings), the strict catalog gate (missing texts, the known
 problems list), the key scan (unused texts and where code uses each text),
 the settings check (``doctor``, with ``--doctor``) and coverage (per
-language shares). It runs no model and needs no daemon.
+language shares). It also carries what the old scripts add to these:
+``verify_locales`` and the garbage scan (``oldchecks``), the old tool's bad
+saved translations (``saved``), and which rows ``repair`` can fix
+(``fixes``). It runs no model and needs no daemon.
 
 Writes go only to the tool's data folder: the silent registration, the
 per-file cache, the change-note record, the audit file and one progress
@@ -16,6 +19,8 @@ Steps, each with a progress line (contract C-A): ``detect``,
 """
 from __future__ import annotations
 
+import contextlib
+import gc
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,7 +35,7 @@ from hub.settings import paths
 from hub.validate import VALIDATOR_VERSION
 from hub.write import baseline as _baseline
 
-from . import catalogs, document, project, store
+from . import catalogs, document, fixes, oldchecks, project, saved, store
 from . import unused as _unused
 
 # Progress step ids (docs/contracts/saropa-progress.md, health row).
@@ -88,6 +93,25 @@ def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[
     return notes, c5_items, checked
 
 
+@contextlib.contextmanager
+def _collector_paused():
+    """Pause the cyclic garbage collector for one check, then put it back as it was.
+
+    A check builds hundreds of thousands of small objects that live until the
+    document is done, so the collector only re-walks them (measured: 8% of a
+    first check, 30% of a repeat one). Reference counting still frees the rest.
+    """
+    was_on = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        # A caller that had it off keeps it off.
+        if was_on:
+            gc.enable()
+
+
+@_collector_paused()
 def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = False,
         progress: Progress = _silent, generated_at: str | None = None) -> Outcome:
     """Check the project at *folder* (an existing folder) and return the document."""
@@ -108,7 +132,7 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
             doc["state"] = document.NO_FILES
         return Outcome(doc)
     config = found.config
-    cache_stamp = f"{VALIDATOR_VERSION}:{found.config_stamp}"
+    cache_stamp = f"{VALIDATOR_VERSION}:{found.config_stamp}:{oldchecks.rules_stamp()}"
     previous = store.load_files(hub, found.folder, cache_stamp) if incremental else {}
     names = _language_names(config)
     try:
@@ -139,6 +163,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
                                        unused=scanned.unused if scanned else None, incremental=incremental)
     progress(STEP_SAVE, 0, 1, None, None)
     outcome = Outcome(doc)
+    doc["saved_translations"], saved_note = saved.count(hub, found.folder, config)
+    outcome.notes += [n for n in (saved_note, fixes.fill(doc["problems"], judged, found.folder, config)) if n]
     counts = document.counts_by_kind(rows, unused_count)
     last = store.load_last(hub, found.folder)
     doc["since_last"] = document.since_last(last, counts, list(config.locales))
@@ -151,7 +177,9 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         block["key_scan"] = scanned.result.as_dict()
     doc["audit_file"] = _save_audit(hub, found, block, stamp_time, last, mark, outcome.notes)
     try:
-        store.save_files(hub, found.folder, cache_stamp, judged.cache)
+        # Rewriting an unchanged cache was a good part of a repeat check's time.
+        if not incremental or judged.cache != previous:
+            store.save_files(hub, found.folder, cache_stamp, judged.cache)
         store.save_last(hub, found.folder, at=stamp_time, counts=counts, fingerprint=mark,
                         audit_file=doc["audit_file"])
     except OSError as exc:

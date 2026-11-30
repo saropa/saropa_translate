@@ -21,7 +21,7 @@ from hub.report.numbers import floor_share
 from hub.validate import HARD
 
 from . import kinds as K
-from .catalogs import Catalogs
+from .catalogs import Catalogs, extra_keys
 
 SCHEMA = "project-check.v1"
 SOURCE_LOCALE = "en"
@@ -45,6 +45,7 @@ def base_document(*, generated_at: str, project: dict, state: str) -> dict:
                        "unused_pending": False},
             "languages": [], "groups": [], "problems": [], "problems_truncated": False, "unused": [],
             "settings_notes": [], "release": {"ready": False, "blockers": []}, "since_last": None,
+            "extra_keys": {"count": 0, "items": []}, "saved_translations": None,
             "incremental": {"reread": 0, "reused": 0}, "audit_file": None}
 
 
@@ -65,6 +66,17 @@ def _rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
             known = all((pair.path, key, pair.locale, c, value_hash(lead["value"])) in baseline for c in checks)
             rows.append(_row(pair, key, kind, K.BROKEN if hard else K.WARNING, checks, lead["english"],
                              lead["value"], lead["detail"], known, where))
+        # What only the old checks found: warnings, one row per (text, kind) with no validator row.
+        old: dict[tuple[str, str], list[dict]] = {}
+        for item in pair.result["old_findings"]:
+            if (item["key"], item["kind"]) not in grouped:
+                old.setdefault((item["key"], item["kind"]), []).append(item)
+        for (key, kind), items in old.items():
+            # No validator check ids, so never "known" and no "It's fine" (it records a check id).
+            row = _row(pair, key, kind, K.WARNING, [], items[0]["english"], items[0]["value"], items[0]["detail"],
+                       False, where)
+            row["found_by"] = sorted({i["found_by"] for i in items})
+            rows.append(row)
         for key, english in pair.result["missing"]:
             rows.append(_row(pair, key, K.MISSING, K.MISSING, [], english, None, "", False, where))
     return rows
@@ -75,7 +87,7 @@ def _row(pair, key: str, kind: str, severity: str, checks: list[str], english: s
     """One ``problems[]`` row in the contract's field order."""
     return {"id": K.problem_id(pair.path, key, pair.locale, kind), "kind": kind, "severity": severity,
             "checks": checks, "resource": pair.path, "key": key, "locale": pair.locale, "english": english,
-            "value": value, "detail": detail, "known": known,
+            "value": value, "detail": detail, "known": known, "found_by": [],
             "where": [dict(p) for p in where.get((pair.resource, key), [])]}
 
 
@@ -84,13 +96,15 @@ def _sort_and_cut(rows: list[dict]) -> tuple[list[dict], bool]:
     rank = {kind: i for i, kind in enumerate(K.KIND_ORDER)}
     sev = {s: i for i, s in enumerate(K.SEVERITY_ORDER)}
     rows.sort(key=lambda r: (sev[r["severity"]], rank[r["kind"]], r["locale"], r["resource"], r["key"]))
-    kept: list[dict] = []
+    chosen: set[int] = set()
     per: dict[str, int] = {}
-    for row in rows:
+    # Validator rows take their places first, so old-check warnings never push one out.
+    for row in sorted(rows, key=lambda r: bool(r.get("found_by"))):
         per[row["severity"]] = per.get(row["severity"], 0) + 1
         # Cut per severity, so a flood of missing texts cannot push broken ones out.
         if per[row["severity"]] <= ROW_LIMIT:
-            kept.append(row)
+            chosen.add(id(row))
+    kept = [row for row in rows if id(row) in chosen]
     return kept, len(kept) < len(rows)
 
 
@@ -102,7 +116,7 @@ def _languages(catalogs: Catalogs, order: list[str], names: dict[str, str]) -> l
         fallback = set(r["fallback"])
         # English left on purpose is counted as such even when it also has a finding.
         hard = {f["key"] for f in r["findings"] if f["severity"] == HARD} - fallback
-        soft = {f["key"] for f in r["findings"]} - hard - fallback
+        soft = {f["key"] for f in r["findings"] + r["old_findings"]} - hard - fallback
         row = rows.setdefault(pair.locale, {"locale": pair.locale, "name": names.get(pair.locale, pair.locale),
                                             "total": 0, "clean": 0, "warnings": 0, "broken": 0, "missing": 0,
                                             "english_fallback": 0, "clean_pct": None})
@@ -211,6 +225,9 @@ def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, st
     doc["problems"] = kept
     doc["problems_truncated"] = truncated
     doc["unused"] = list(unused or [])
+    extra = extra_keys(catalogs)
+    # The count stays exact; only the listed keys are cut.
+    doc["extra_keys"] = {"count": len(extra), "items": extra[:ROW_LIMIT]}
     doc["release"] = _release(rows, unused_count)
     # Without --incremental nothing was reused, by definition.
     doc["incremental"] = {"reread": len(catalogs.reread), "reused": len(catalogs.reused) if incremental else 0}

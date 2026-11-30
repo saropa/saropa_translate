@@ -28,6 +28,7 @@ import re
 import sys
 import unicodedata
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -364,6 +365,37 @@ def check_cache(project, *, purge: bool = False) -> dict:
         for entry in item.entries:
             if entry.english.strip():
                 wanted[(item.ref.locale, entry.english)] = tags
+    judged = judge_saved(wanted)
+    # Save only when something goes, so a clean purge leaves the files and their backups alone.
+    if purge and judged.doomed:
+        for key in judged.doomed:
+            judged.cache.pop(key, None)
+            mt_fallback._provenance.pop(key, None)
+        mt_fallback.save_mt_cache(judged.cache)
+        mt_fallback.save_provenance()
+    found = len(judged.doomed)
+    return {"schema": "bad-translations.v1", "project": project.name, "checked": judged.checked, "found": found,
+            "purged": found if purge else 0, "bad": judged.bad, "bad_truncated": found > len(judged.bad)}
+
+
+@dataclass
+class Judged:
+    """What :func:`judge_saved` found."""
+
+    checked: int            # saved translations looked at
+    bad: list[dict]         # the listed rows (capped)
+    doomed: list[str]       # cache keys of every bad one
+    cache: dict[str, str]   # the loaded cache, for a purge to save
+
+
+def judge_saved(wanted: dict[tuple[str, str], tuple[str, ...]]) -> Judged:
+    """Judge the saved translations of ``(language, English) -> tag spellings``; writes nothing.
+
+    One judge for ``--check``/``--purge`` and for the project check, so their counts agree.
+    """
+    import mt_fallback  # lazy: heavy module
+    import project_mode
+
     # Both loads fail loudly on a damaged file, so a purge never saves over it.
     cache = mt_fallback.load_mt_cache()
     mt_fallback.load_provenance()
@@ -372,7 +404,6 @@ def check_cache(project, *, purge: bool = False) -> dict:
     bad: list[dict] = []
     doomed: list[str] = []
     seen: set[str] = set()
-    found = 0
     for (locale, english), tags in wanted.items():
         for tag in tags:
             for engine in _CACHE_ENGINES:
@@ -388,20 +419,11 @@ def check_cache(project, *, purge: bool = False) -> dict:
                         if s == "hard"]
                 if not hard:
                     continue
-                found += 1
                 doomed.append(key)
                 if len(bad) < project_mode.LIST_CAP:
                     bad.append({"locale": locale, "english": english, "value": value,
                                 "reason": _plain_reason(hard[0])})
-    # Save only when something goes, so a clean purge leaves the files and their backups alone.
-    if purge and doomed:
-        for key in doomed:
-            cache.pop(key, None)
-            provenance.pop(key, None)
-        mt_fallback.save_mt_cache(cache)
-        mt_fallback.save_provenance()
-    return {"schema": "bad-translations.v1", "project": project.name, "checked": len(seen), "found": found,
-            "purged": len(doomed) if purge else 0, "bad": bad, "bad_truncated": found > len(bad)}
+    return Judged(len(seen), bad, doomed, cache)
 
 
 def run_project(args) -> int:

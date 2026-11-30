@@ -218,6 +218,8 @@
       "value": "{anzahl} Kontakte",
       "detail": "brace '{count}': English 1, value 0",
       "known": false,
+      "found_by": [],
+      "fix": {"available": true, "id": "r-cf02e30e93e799a2"},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -239,6 +241,8 @@
       "value": "Hallo",
       "detail": "brace '{name}': English 1, value 0",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -260,6 +264,8 @@
       "value": "{anzahl} Kontakte",
       "detail": "brace '{count}': English 1, value 0",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -281,6 +287,8 @@
       "value": "{count, plural, other{# Elemente ausgewählt}}",
       "detail": "count: de needs one",
       "known": false,
+      "found_by": [],
+      "fix": {"available": true, "id": "r-1eedd2bae29ffd39"},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -302,6 +310,8 @@
       "value": "{count, plural, other{# Elemente ausgewählt}}",
       "detail": "count: de needs one",
       "known": true,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -323,6 +333,8 @@
       "value": "Akzeptiere die <b>Bedingungen",
       "detail": "markup_close '</b>': English 1, value 0",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -344,6 +356,8 @@
       "value": "Translation: Speichern",
       "detail": "prompt wording in value: 'Translation:'",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -365,6 +379,8 @@
       "value": "Über Saropas Kontakte",
       "detail": "'Saropa': English 1, value 0",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -386,6 +402,8 @@
       "value": "Дом",
       "detail": "Cyrillic letters",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -407,6 +425,8 @@
       "value": "{n, plural, zero{keine Tage} one{# Tag} other{# Tage}}",
       "detail": "n: de does not use zero",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -428,6 +448,8 @@
       "value": "Fahrenheit",
       "detail": "value text is identical to English",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -444,6 +466,8 @@
       "value": "Fahrenheit",
       "detail": "value text is identical to English",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -465,6 +489,8 @@
       "value": "In Ordnung, einverstanden",
       "detail": "length 12.50 times English 2",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -484,6 +510,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -503,6 +531,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -517,6 +547,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -531,6 +563,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -545,6 +579,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -559,6 +595,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -573,6 +611,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -592,6 +632,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -606,6 +648,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -620,6 +664,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -634,6 +680,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -648,6 +696,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -662,6 +712,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -681,6 +733,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -695,6 +749,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -709,6 +765,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -723,6 +781,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -737,6 +797,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -751,6 +813,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -770,6 +834,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -784,6 +850,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -798,6 +866,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -812,6 +882,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -826,6 +898,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -840,6 +914,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -859,6 +935,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -873,6 +951,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -887,6 +967,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -901,6 +983,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -915,6 +999,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -929,6 +1015,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -948,6 +1036,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -962,6 +1052,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -976,6 +1068,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -990,6 +1084,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -1004,6 +1100,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -1018,6 +1116,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -1037,6 +1137,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -1051,6 +1153,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -1065,6 +1169,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -1079,6 +1185,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -1093,6 +1201,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -1107,6 +1217,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": [
         {
           "file": "lib/views/home_view.dart",
@@ -1126,6 +1238,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -1140,6 +1254,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -1154,6 +1270,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -1168,6 +1286,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     },
     {
@@ -1182,6 +1302,8 @@
       "value": null,
       "detail": "",
       "known": false,
+      "found_by": [],
+      "fix": {"available": false, "id": null},
       "where": []
     }
   ],
@@ -1268,5 +1390,7 @@
     "reread": 1,
     "reused": 8
   },
-  "audit_file": "C:\\Users\\dev\\AppData\\Local\\saropa-translate\\audits\\audit-20261129T140311Z.json"
+  "audit_file": "C:\\Users\\dev\\AppData\\Local\\saropa-translate\\audits\\audit-20261129T140311Z.json",
+  "extra_keys": {"count": 1, "items": [{"resource": "lib/l10n/app_de.arb", "locale": "de", "key": "removedTitle"}]},
+  "saved_translations": {"checked": 120, "found": 3}
 }

@@ -1,6 +1,6 @@
 """What the project check keeps between runs, in the tool's data folder only.
 
-Two files per project folder, under ``<hub root>/health/<folder id>/``:
+Three files per project folder, under ``<hub root>/health/<folder id>/``:
 
 ``files.json``
     The per-file results of the last check (counts and findings of each
@@ -9,12 +9,14 @@ Two files per project folder, under ``<hub root>/health/<folder id>/``:
 ``last.json``
     The counts of the last good check, its fingerprint and its audit file,
     for the change note (``since_last``) and to skip writing a repeat audit.
+``saved.json``
+    The count of the old tool's bad saved translations (``saved``).
 
 The folder id is a hash of the folder path, so a project is found again
 whether or not it is registered, and its name never becomes a path. Nothing
 here ever writes into the project.
 
-Both files are a cache: a damaged or foreign file is ignored (the check then
+All of them are a cache: a damaged or foreign file is ignored (the check then
 rereads everything), never an error, because the project files are the truth.
 """
 from __future__ import annotations
@@ -27,8 +29,9 @@ from hub.project_config._io import JsonFileError, read_object, write_json_atomic
 FOLDER = "health"
 FILES = "files.json"
 LAST = "last.json"
+SAVED = "saved.json"
 # Bumped when the stored shape changes, so an older cache is dropped, not misread.
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 ID_HEX = 16
 
 
@@ -83,6 +86,19 @@ def save_files(hub: Path, project: Path, stamp: str, entries: dict) -> None:
     """Replace the stored per-file results (atomic; OSError goes to the caller)."""
     write_json_atomic(project_folder(hub, project) / FILES,
                       {"version": CACHE_VERSION, "stamp": stamp, "entries": entries})
+
+
+def load_saved(hub: Path, project: Path, stamp: list) -> dict | None:
+    """The stored saved-translations count when everything it depends on (*stamp*) is unchanged."""
+    data = _read(project_folder(hub, project) / SAVED)
+    # Another stamp means the answer may differ: work it out again.
+    return data.get("result") if data is not None and data.get("stamp") == stamp else None
+
+
+def save_saved(hub: Path, project: Path, stamp: list, result: dict) -> None:
+    """Keep the saved-translations count (atomic; OSError goes to the caller)."""
+    write_json_atomic(project_folder(hub, project) / SAVED,
+                      {"version": CACHE_VERSION, "stamp": stamp, "result": result})
 
 
 def load_last(hub: Path, project: Path) -> dict | None:
