@@ -10,6 +10,16 @@ cannot drift from the language-picker badges.
 
 generate_locales.py calls update_readme() at the end of every coverage write, so the
 README stays current without a manual step. Stdlib only; no MT engine, no network.
+
+  python coverage_report.py --project <folder or name> [--json]
+  python coverage_report.py --project <folder or name> --readme [--preview] [--json]
+
+``--project`` counts a hub project's own files (the hub audit's counting
+rules). With ``--json`` and no ``--readme`` it prints ``coverage.v1``:
+``{schema, project, overall_pct, locales: [{locale, name, total, translated,
+missing, pct}]}``. With ``--readme`` it prints ``coverage-readme.v1``
+(docs/contracts/coverage-readme.v1.md). Writing the README needs the
+project's approval; ``--preview`` writes nothing.
 """
 from __future__ import annotations
 
@@ -107,10 +117,153 @@ def update_readme(data: dict, readme: Path = README_PATH) -> bool:
     return True
 
 
+def project_rows(project) -> list[dict]:
+    """Per-language counts of a hub project, lowest share first.
+
+    The counts are the hub audit's (one definition of "missing" and "English
+    left in place"), so this table cannot disagree with the audit.
+    """
+    import project_mode  # lazy: the old target mode must not need the hub
+    from hub import audit
+    from hub.prompts import languages
+    from hub.report.numbers import floor_share
+
+    try:
+        block = audit.audit_project(project.root, project.config)
+    except (audit.AuditError, OSError) as exc:
+        raise project_mode.ProjectError(str(exc)) from exc
+    rows = []
+    for row in block["locales"]:
+        try:
+            name = languages.name(row["locale"], override=project.config.language_name(row["locale"]))
+        except languages.UnknownLanguage:
+            # A table can still show the tag; only a model prompt must have a name.
+            name = row["locale"]
+        rows.append({"locale": row["locale"], "name": name, "total": row["total"], "translated": row["present"],
+                     "missing": row["total"] - row["present"], "pct": floor_share(row["present"], row["total"])})
+    # No texts at all (pct None) sorts first, like 0.
+    return sorted(rows, key=lambda r: (float(r["pct"] or 0), r["name"]))
+
+
+def overall_share(rows: list[dict]) -> str | None:
+    """Translated texts of all texts over every language, floored; None when there are none."""
+    from hub.report.numbers import floor_share
+
+    return floor_share(sum(r["translated"] for r in rows), sum(r["total"] for r in rows))
+
+
+def project_table(rows: list[dict]) -> str:
+    """The README table. No date, so an unchanged project gives an unchanged block."""
+    lines = ["| Language | Complete |", "|---|---|"]
+    for r in rows:
+        # A "|" in a project's own language name would add a column.
+        name = r["name"].replace("|", "\\|")
+        share = f"{r['pct']}%" if r["pct"] is not None else "-"
+        lines.append(f"| {name} | {share} |")
+    return "\n".join(lines)
+
+
+def find_readme(root: Path) -> Path | None:
+    """The README.md in the project folder, in any letter case."""
+    return next((p for p in sorted(root.iterdir()) if p.is_file() and p.name.lower() == "readme.md"), None)
+
+
+def plan_block(text: str, table: str) -> tuple[str | None, str]:
+    """(table block now or None, whole new text) for a README holding *text*.
+
+    Keeps the file's line endings. Without markers the block is appended.
+    One marker without its partner is refused (ValueError): appending then
+    would leave two start markers and a later update would eat real text.
+    """
+    newline = "\r\n" if "\r\n" in text else "\n"
+    block = newline.join([START, *table.split("\n"), END])
+    match = re.search(re.escape(START) + r"(.*?)" + re.escape(END), text, re.DOTALL)
+    if match:
+        before = match.group(1).replace("\r\n", "\n").strip("\n")
+        return before, text[:match.start()] + block + text[match.end():]
+    if START in text or END in text:
+        raise ValueError(f"README has only one of the markers {START} and {END}")
+    head = text.rstrip("\r\n")
+    return None, (head + newline * 2 if head else "") + block + newline
+
+
+def readme_result(project, *, preview: bool) -> dict:
+    """The ``coverage-readme.v1`` document; writes the README unless *preview* or refused."""
+    from hub.l10n import t
+    from hub.write.atomic import atomic_write_bytes
+
+    doc = {"schema": "coverage-readme.v1", "project": project.name, "file": None, "changed": False,
+           "before": None, "after": None, "written": False, "refused": []}
+
+    def refuse(key: str) -> dict:
+        """Add one refusal and return the document."""
+        doc["refused"].append({"reason_key": key, "reason": t(key)})
+        return doc
+
+    readme = find_readme(project.root)
+    if readme is None:
+        return refuse("coverage.refused.no_readme")
+    # Bytes, so line endings and a byte-order mark survive; not UTF-8 raises and nothing is written.
+    text = readme.read_bytes().decode("utf-8")
+    table = project_table(project_rows(project))
+    before, new = plan_block(text, table)
+    doc.update(file=readme.name, before=before, after=table, changed=new != text)
+    # Nothing to write needs no permission.
+    if preview or not doc["changed"]:
+        return doc
+    if target_paths.is_protected(readme):
+        return refuse("coverage.refused.protected")
+    # D30: only a project whose writes the owner approved; an unregistered folder never is.
+    if project.entry is None or not project.entry.migration_approved:
+        return refuse("coverage.refused.not_approved")
+    atomic_write_bytes(readme, new.encode("utf-8"))
+    doc["written"] = True
+    return doc
+
+
+def run_project(args) -> int:
+    """``--project``: show the table, or preview or write the README block."""
+    import project_mode  # lazy, as above
+
+    try:
+        project = project_mode.open_project(args.project, args.settings_dir)
+        if args.readme:
+            doc = readme_result(project, preview=args.preview)
+        else:
+            rows = project_rows(project)
+            doc = {"schema": "coverage.v1", "project": project.name, "overall_pct": overall_share(rows),
+                   "locales": rows}
+    except (project_mode.ProjectError, OSError, ValueError) as exc:
+        return project_mode.fail(f"coverage_report: {exc}")
+    if args.json:
+        project_mode.print_json(doc)
+    elif not args.readme:
+        project_mode.say(project_table(doc["locales"]))
+    else:
+        for item in doc["refused"]:
+            project_mode.say(item["reason"])
+        if doc["after"] is not None:
+            project_mode.say(doc["after"])
+        project_mode.say("README updated" if doc["written"] else "nothing written")
+    # A refusal is a failure with a document; everything else ran.
+    return project_mode.FAILED if doc.get("refused") else project_mode.OK
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--readme", action="store_true", help="rewrite the README block")
+    ap.add_argument("--project", help="report on a project: its folder or registered name")
+    ap.add_argument("--settings-dir", help="the tool's data folder (for --project)")
+    ap.add_argument("--preview", action="store_true", help="with --readme --project: write nothing")
+    ap.add_argument("--json", action="store_true", help="print the result as JSON (with --project)")
     args = ap.parse_args(argv)
+    # --preview without --project would be ignored, and the old --readme would write.
+    if args.preview and not (args.project and args.readme):
+        ap.error("--preview needs --project and --readme")
+    if args.project:
+        return run_project(args)
+    if args.json:
+        ap.error("--json needs --project")
     # Refuse an unset or protected target; paths are derived from it here
     # rather than from the import-time defaults.
     ext = target_paths.require_target("coverage_report")

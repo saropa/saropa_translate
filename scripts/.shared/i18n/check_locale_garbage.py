@@ -12,6 +12,12 @@ Stdlib only, no network. Exit 1 when any finding exists.
 
 Usage:
   python check_locale_garbage.py [--root <extension dir>] [--locales id,he]
+  python check_locale_garbage.py --project <folder or name> [--json]
+
+``--project`` checks a hub project (any catalog format, see
+``project_mode``); ``--json`` prints one ``locale-garbage.v1`` document:
+``{schema, project, checked, found, findings: [{locale, resource, key, reason,
+english, value}], findings_truncated}``. Exit 0 clean, 1 findings, 2 cannot check.
 """
 from __future__ import annotations
 
@@ -84,7 +90,9 @@ _ARABIC = ((0x0600, 0x06FF), (0x0750, 0x077F), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF
 
 # Locales allowed to contain each script; everything else is flagged. ja/zh may
 # use fullwidth forms (their normal punctuation lives there); ko may not.
-_CYRILLIC_LOCALES = {"ru", "uk"}
+# Fix: only ru and uk were listed, which was right for saropa_lints but would
+# flag every string of another project's Bulgarian or Serbian file.
+_CYRILLIC_LOCALES = {"ru", "uk", "be", "bg", "kk", "ky", "mk", "mn", "sr", "tg"}
 _HEBREW_FORBIDDEN_IN = {"ar", "fa", "ur"}   # cross-leak from he
 _ARABIC_FORBIDDEN_IN = {"he"}               # cross-leak from ar/fa/ur
 
@@ -275,10 +283,53 @@ def scan_extension(ext: Path, locales: list[str] | None = None) -> list[tuple[st
     return rows
 
 
+def scan_project(project, locales: list[str] | None = None) -> dict:
+    """The ``locale-garbage.v1`` document of one hub project (read only)."""
+    import project_mode  # lazy: the old target mode must not need the hub
+
+    findings: list[dict] = []
+    checked = found = 0
+    for item in project_mode.locale_files(project, locales):
+        language = project_mode.base_language(item.ref.locale)
+        for entry in item.entries:
+            # A missing value is the missing-key check's concern.
+            if entry.value is None:
+                continue
+            checked += 1
+            for reason in check_value(language, entry.value, entry.english):
+                found += 1
+                if len(findings) < project_mode.LIST_CAP:
+                    findings.append({"locale": item.ref.locale, "resource": item.ref.path, "key": entry.key,
+                                     "reason": reason, "english": entry.english, "value": entry.value})
+    return {"schema": "locale-garbage.v1", "project": project.name, "checked": checked, "found": found,
+            "findings": findings, "findings_truncated": found > len(findings)}
+
+
+def run_project(args, locales: list[str] | None) -> int:
+    """``--project``: scan a hub project and print the findings; writes nothing."""
+    import project_mode  # lazy, as above
+
+    try:
+        doc = scan_project(project_mode.open_project(args.project, args.settings_dir), locales)
+    except (project_mode.ProjectError, OSError, ValueError) as exc:
+        return project_mode.fail(f"check_locale_garbage: {exc}")
+    if args.json:
+        project_mode.print_json(doc)
+    else:
+        for row in doc["findings"]:
+            project_mode.say(f"  {row['resource']}: {row['key']}: {row['reason']}: {row['value'][:80]!r}")
+        project_mode.say(f"locale garbage check: {doc['found']} finding(s)")
+    return project_mode.FAILED if doc["found"] else project_mode.OK
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry: print findings, exit 1 if any."""
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--root", default=str(EXT), help="extension directory")
+    # None, not the default folder, so an explicit --root beside --project can be refused.
+    ap.add_argument("--root", help="extension directory (default: the configured target)")
+    ap.add_argument("--project", help="check a project: its folder or registered name")
+    ap.add_argument("--settings-dir", help="the tool's data folder (for --project)")
+    ap.add_argument("--json", action="store_true", help="print the result as JSON (with --project)")
     ap.add_argument("--locales", default="", help="comma-separated subset (default: all)")
     args = ap.parse_args(argv)
     # Findings echo non-Latin text; a cp1252 console would crash on it, which
@@ -286,8 +337,15 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     locales = [x for x in args.locales.split(",") if x] or None
+    if args.project:
+        # Two different things to check: refuse rather than silently pick one.
+        if args.root:
+            ap.error("use --project or --root, not both")
+        return run_project(args, locales)
+    if args.json:
+        ap.error("--json needs --project")
     # Refuse an unset or protected target before reading anything.
-    root = target_paths.require_target("check_locale_garbage", args.root)
+    root = target_paths.require_target("check_locale_garbage", args.root or str(EXT))
     rows = scan_extension(root, locales)
     for fname, key, reason, value in rows:
         print(f"  {fname}: {key}: {reason}: {value[:80]!r}")

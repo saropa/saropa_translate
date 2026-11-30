@@ -5,7 +5,13 @@ Checks every non-English locale in both file families against English:
   * runtime: src/i18n/locales/<loc>.json (nested)   source en.json
   * manifest: package.nls.<loc>.json (flat)         source package.nls.json
 Problem classes: missing, extra, empty, placeholder, identical, suspicious.
-Exit code 1 if any problem is found (see --warn-identical / --only).
+Exit code 1 if any problem is found (see --warn-identical).
+
+``--project PATH`` checks a hub project instead (any catalog format, see
+``project_mode``); with ``--json`` it prints one ``verify-locales.v1``
+document: ``{schema, project, checked, totals: {class: n}, locales:
+[{locale, counts}], problems: [{locale, resource, key, class, english, value,
+detail}], problems_truncated}``. Exit 0 clean, 1 problems found, 2 cannot check.
 """
 from __future__ import annotations
 
@@ -190,6 +196,83 @@ def run(ext: Path, allow_path: Path) -> dict:
     return report
 
 
+# ICU plural/select messages: the words inside their branches look like {names}
+# to PH, so a correct translation of a branch would read as a lost placeholder.
+# The hub's validators judge these; this simple comparison leaves them out.
+ICU = re.compile(r"\{\s*\w+\s*,\s*(?:plural|select|selectordinal)\s*,")
+
+
+def audit_project(project, allow: dict) -> dict:
+    """The ``verify-locales.v1`` document of one hub project (read only)."""
+    import project_mode  # lazy: the old target mode must not need the hub
+
+    totals = {c: 0 for c in CLASSES}
+    per_locale: dict[str, dict[str, int]] = {}
+    problems: list[dict] = []
+    checked = 0
+    config = project.config
+    for item in project_mode.locale_files(project):
+        locale = item.ref.locale
+        counts = per_locale.setdefault(locale, {c: 0 for c in CLASSES})
+        english = {e.key: e.english for e in item.entries}
+        values = {e.key: e.value for e in item.entries if e.value is not None}
+        checked += len(values)
+        # The project's do-not-translate terms stay English, so they are not "identical" findings.
+        words = {w.lower() for term in config.dnt_terms for w in WORD.findall(term)}
+        found = audit_pair(english, values, {**allow, "words": allow["words"] | words}, locale)
+        # Extra keys come from the file itself; entries only ever carry English keys.
+        found["extra"] = [{"key": k} for k in item.extra]
+        # Keys the project keeps English on purpose are not gaps.
+        found["missing"] = [x for x in found["missing"]
+                            if not config.english_only_ok(item.resource, x["key"], locale)]
+        found["identical"] = [x for x in found["identical"]
+                              if not config.identical_ok(item.resource, x["key"], locale)]
+        found["placeholder"] = [x for x in found["placeholder"] if not ICU.search(english.get(x["key"], ""))]
+        for kind in CLASSES:
+            counts[kind] += len(found[kind])
+            totals[kind] += len(found[kind])
+            for row in found[kind]:
+                # Counts stay exact; only the listed rows are capped.
+                if len(problems) < project_mode.LIST_CAP:
+                    key = row["key"]
+                    problems.append({"locale": locale, "resource": item.ref.path, "key": key, "class": kind,
+                                     "english": english.get(key), "value": values.get(key),
+                                     "detail": row.get("detail") or row.get("reason")})
+    return {"schema": "verify-locales.v1", "project": project.name, "checked": checked, "totals": totals,
+            "locales": [{"locale": k, "counts": v} for k, v in per_locale.items()],
+            "problems": problems, "problems_truncated": sum(totals.values()) > len(problems)}
+
+
+def run_project(args) -> int:
+    """``--project``: check a hub project; writes nothing unless ``--json FILE`` names a file."""
+    import project_mode  # lazy, as above
+
+    try:
+        allow = load_allow(Path(args.allow or HERE / "english_allowed.json"))
+        # The shipped list's keys and reviewed entries name saropa_lints strings; they would
+        # hide findings in another project, so they count only when --allow names a file.
+        if not args.allow:
+            allow = {**allow, "keys": [], "reviewed_ok": {}}
+        doc = audit_project(project_mode.open_project(args.project, args.settings_dir), allow)
+    except (project_mode.ProjectError, OSError, ValueError) as exc:
+        return project_mode.fail(f"verify_locales: {exc}")
+    failing = [c for c in CLASSES if not (c == "identical" and args.warn_identical)]
+    bad = sum(doc["totals"][c] for c in failing)
+    if args.json == "-":
+        project_mode.print_json(doc)
+    else:
+        # A file after --json keeps its old meaning: write the report there.
+        if args.json:
+            out = target_paths.require_writable(args.json, "verify_locales --json")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        for row in doc["locales"]:
+            counts = ", ".join(f"{c} {n}" for c, n in row["counts"].items() if n) or "clean"
+            project_mode.say(f"{row['locale']}: {counts}")
+        project_mode.say(f"{'FAIL' if bad else 'OK'}: {bad} problem(s)")
+    return project_mode.FAILED if bad else project_mode.OK
+
+
 def summarize(report: dict) -> str:
     lines = [f"{'locale':<7}" + "".join(f"{c:>12}" for c in CLASSES)]
     for l, fams in sorted(report["locales"].items()):
@@ -211,14 +294,27 @@ def top_suspicious(report: dict, n=30):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--json", help="write machine-readable report to this path")
-    ap.add_argument("--ext", default=str(EXT), help="extension root")
-    ap.add_argument("--allow", default=str(HERE / "english_allowed.json"))
+    ap.add_argument("--json", nargs="?", const="-",
+                    help="write the report to this path; with --project and no path, print it")
+    # None, not the default folder, so an explicit --ext beside --project can be refused.
+    ap.add_argument("--ext", help="extension root (default: the configured target)")
+    ap.add_argument("--project", help="check a project: its folder or registered name")
+    ap.add_argument("--settings-dir", help="the tool's data folder (for --project)")
+    ap.add_argument("--allow", help="allow list (default: english_allowed.json)")
     ap.add_argument("--warn-identical", action="store_true",
                     help="do not fail on 'identical' (still reported)")
     args = ap.parse_args(argv)
+    if args.project:
+        # Two different things to check: refuse rather than silently pick one.
+        if args.ext:
+            ap.error("use --project or --ext, not both")
+        return run_project(args)
+    # Without a project there is no document for stdout.
+    if args.json == "-":
+        ap.error("--json needs a file path without --project")
+    args.allow = args.allow or str(HERE / "english_allowed.json")
     # Refuse an unset or protected target before reading anything.
-    ext = target_paths.require_target("verify_locales", args.ext)
+    ext = target_paths.require_target("verify_locales", args.ext or str(EXT))
     if args.json:
         target_paths.require_writable(args.json, "verify_locales --json")
     report = run(ext, Path(args.allow))
