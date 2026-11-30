@@ -1,6 +1,6 @@
 /*
  * Shared test helpers (WS13): paths, the English t() stub, fixture bundles, and a harness that runs
- * the real dashboard pages with the real webview transport against a Bridge.
+ * the real dashboard pages (the browser report and live page) with the test transport against a Bridge.
  *
  * Isolation (repo rule 2): no test reads a real hub folder, catalog, drive or project. Fixtures are
  * the synthetic WS08 report fixtures turned into bundles by extension/test/make_fixtures.py.
@@ -10,7 +10,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { Bridge, BridgeAnswer } from "../../src/bridge";
-import { loadDataLayer } from "../../src/dashboardScripts";
+import { loadDataLayer } from "./dashboardScripts";
 import { fill } from "../../src/statusBar";
 import { Action, Backend, LoadRequest, Translate } from "../../src/types";
 import { FakeElement, FakeWindow, runScripts, settle } from "./fakeDom";
@@ -68,7 +68,7 @@ export class MockLiveBackend implements Backend {
   }
 }
 
-/** The dashboard pages in a fake window, wired to a bridge through media/webviewTransport.js. */
+/** The dashboard pages in a fake window, wired to a bridge through test/webviewTransport.js. */
 export class PageHarness {
   readonly win = new FakeWindow();
   readonly posted: unknown[] = [];
@@ -84,7 +84,7 @@ export class PageHarness {
     const app = doc.createElement("div");
     app.setAttribute("id", "app");
     doc.body.appendChild(app);
-    // acquireVsCodeApi: the webview's only channel; each post goes through the bridge and back.
+    // acquireVsCodeApi: the transport's only channel; each post goes through the bridge and back.
     this.win.acquireVsCodeApi = () => ({
       postMessage: (msg: unknown) => {
         this.posted.push(JSON.parse(JSON.stringify(msg)));
@@ -97,7 +97,7 @@ export class PageHarness {
       },
     });
     const js = ["i18n.js", "data.js", "ui.js", "components.js", "pages.js", "app.js"].map((f) => path.join(DASHBOARD, "js", f));
-    runScripts(this.win, [path.join(EXTENSION, "media", "webviewTransport.js")].concat(js));
+    runScripts(this.win, [path.join(EXTENSION, "test", "webviewTransport.js")].concat(js));
     await settle();
   }
 

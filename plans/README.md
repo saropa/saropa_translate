@@ -16,10 +16,10 @@ Before any work: [docs/CONTRIBUTOR_RULES.md](../docs/CONTRIBUTOR_RULES.md) (bind
 | [CLOUD_HANDOVER.md](CLOUD_HANDOVER.md) | Prompt the owner pastes into a Claude Code on the web session, per workstream |
 | [SCRIPT_INVENTORY.md](SCRIPT_INVENTORY.md) | Every translation script found in the owner's projects |
 | [PORTING_i18n_pipeline_pending_signoff.md](PORTING_i18n_pipeline_pending_signoff.md) | How the saropa_lints pipeline was ported |
-| [PLAN_extension_ux.md](PLAN_extension_ux.md) | The VS Code extension rebuilt around new users. Waves 1-2, visual pass, click path, walkthrough and old checks in the project check are on `main`; old-page removal is not on `main`; release build and a check in a real VS Code window unverified |
+| [PLAN_extension_ux.md](PLAN_extension_ux.md) | The VS Code extension rebuilt around new users. Waves 1-2, visual pass, click path, walkthrough, old checks in the project check and old-page removal are on `main`; release build and a check in a real VS Code window unverified |
 | [PLAN_wow_features.md](PLAN_wow_features.md) | Standout features. 1-7, 9, 11, 12 built with the rebuild; 8 waits on O3, 10 on the translation memory |
 | [PLAN_engine_upgrade.md](PLAN_engine_upgrade.md) | Notice and upgrade an old engine model. B1-B3, B5-B10 built (on `main`); B4 manual hash proof, D7 and the first real trial open |
-| [sidebar_unwired_functions.md](sidebar_unwired_functions.md) | CLI functions with no UI control. Describes the old pages and is stale for the new screens; its sidebar unit test reads it, so it is rewritten with the old-page removal (W4-1), not before |
+| [sidebar_unwired_functions.md](sidebar_unwired_functions.md) | Command-line functions no screen offers, and choices the removed pages had; a test keeps the table in step with the inventory. |
 | [PLAN_stricter_check_preview.md](PLAN_stricter_check_preview.md) | Read-only list of stored translations a stricter check would fail. `levels preview` built (7921f9c); task 5 (timing on 140,000 values) has no recorded result |
 | [followup_ordinal_spelling_dictionary.md](followup_ordinal_spelling_dictionary.md) | Follow-up task: how each language writes ordinals, for the prompt; built for 12 locales (on `main`), 12 wait for a source the owner accepts |
 | `deferred/`, `guides/` | Copied from saropa_lints |
@@ -32,8 +32,8 @@ A finished workstream plan moves to `history/` under the same rule.
 `build/integ` and the `build/...` branches merged into it are on `main`: Waves 1 and 2 of the extension
 rebuild, the per-tab visual pass, the click-as-yes path (7f30b12), the walkthrough (2a1770a), the old
 checks in the project check (84202c2), `levels preview` (ede755f), the engine upgrade,
-`findings qa-close`, the ordinal forms and the data-folder move. The old form pages are still in the
-code (`extension/src/pagePanel.ts`, `pageSpecs.ts`). Merged is not the same as checked: no run of the
+`findings qa-close`, the ordinal forms, the data-folder move and the removal of the old form pages.
+Merged is not the same as checked: no run of the
 new screens in a real VS Code window is recorded (`bugs/human/EXTENSION_ON_REAL_PC.md`).
 
 ## Open items carried from archived plans

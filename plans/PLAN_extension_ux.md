@@ -5,8 +5,8 @@ Overview as the dashboard; Setup flowchart) override this text where they differ
 (screen host, check scheduler, run service, UI kit, all nine tabs less Project, the Python commands
 `health`, `repair`, `render`, `lookup`, `projconf`, `guard`, `engines`, the hover and the screenshot
 tool), the per-tab visual pass, the click path for typed-yes commands (7f30b12), the walkthrough (2a1770a)
-and the old checks folded into the project check (W3-2, 84202c2). Not on `main`: removal of the old pages
-and the strict inventory test (step 14, W4-1). Unverified: the release build with screenshots for the owner
+the old checks folded into the project check (W3-2, 84202c2), and removal of the old pages with the
+strict inventory test (step 14, W4-1; gaps in `plans/sidebar_unwired_functions.md`). Unverified: the release build with screenshots for the owner
 (W4-Z, no record) and any check in a real VS Code window (tests use fakes;
 `bugs/human/EXTENSION_ON_REAL_PC.md`). The work breakdown and rulings are in `d:\tmp\st_wt\BUILD_PLAN.md`
 (outside the repository).

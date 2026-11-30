@@ -10,7 +10,6 @@
  */
 import * as vscode from "vscode";
 
-import { PageId } from "./pageSpecs";
 import { TabId } from "./screens/protocol";
 import { BADGE_VIEW, Entry, Section, SidebarState, badgeFor, sectionOptions, sections } from "./sidebarModel";
 import { Translate } from "./types";
@@ -155,7 +154,3 @@ export class Sidebar {
       : this.t("No option changed."), 4000);
   }
 }
-
-/** Every old page id the open-page command accepts (the old pages go in Wave 4). */
-export const PAGE_IDS: readonly PageId[] = ["projects", "tool", "project", "engines", "settings", "overview", "problems", "reports",
-  "translate", "review", "benchmark"];

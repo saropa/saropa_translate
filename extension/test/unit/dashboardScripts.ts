@@ -1,9 +1,9 @@
 /*
- * The WS08 data layer (dashboard/js/data.js) loaded into the extension host (WS13 task 3).
+ * The WS08 data layer (dashboard/js/data.js) loaded into the test process (WS13 task 3).
  *
- * Why: the read-only fallback must answer view requests exactly as the static report and the daemon
- * do. data.js already has resolveView (with its Python twin in daemon/server.py), so the extension
- * runs that same file in a sandbox instead of keeping a third copy.
+ * Why: the dashboard page tests must answer view requests exactly as the static report and the daemon
+ * do. data.js already has resolveView (with its Python twin in daemon/server.py), so the tests run
+ * that same file in a sandbox instead of keeping a third copy.
  */
 import * as fs from "fs";
 import * as path from "path";

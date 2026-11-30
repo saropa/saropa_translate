@@ -1,5 +1,7 @@
 /*
- * The VS Code webview transport for the shared dashboard pages (WS13 task 2).
+ * The test transport for the shared dashboard pages (WS13 task 2): it lets the tests run the real
+ * pages (the ones the browser report and the live page use) against src/bridge.ts in a fake window.
+ * Not shipped with the extension.
  *
  * dashboard/js/app.js uses window.saropaTransport when a host sets it before app.js runs. This file
  * sets it: the same three members as every data.js transport (live, load, act), answered by the

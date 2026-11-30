@@ -341,20 +341,10 @@
           "default": false,
           "markdownDescription": "%config.setup.developerFunctions%"
         },
-        "saropaTranslate.setup.onlyMissing": {
-          "type": "boolean",
-          "default": false,
-          "markdownDescription": "%config.setup.onlyMissing%"
-        },
         "saropaTranslate.audit.includeSettingsCheck": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "%config.audit.includeSettingsCheck%"
-        },
-        "saropaTranslate.audit.openProblems": {
-          "type": "boolean",
-          "default": false,
-          "markdownDescription": "%config.audit.openProblems%"
         },
         "saropaTranslate.audit.problemBadge": {
           "type": "boolean",
@@ -609,7 +599,7 @@
       {
         "name": "saropa_showPage",
         "displayName": "%tool.showPage.name%",
-        "modelDescription": "Open one Saropa Translate page in VS Code for the user: projects, tool, project, engines, settings, overview, problems, reports, translate, review or benchmark. Read only: it changes nothing.",
+        "modelDescription": "Open one Saropa Translate page in VS Code for the user: engines, settings, overview, problems, reports, translate, review or benchmark. Read only: it changes nothing.",
         "userDescription": "%tool.showPage.description%",
         "toolReferenceName": "saropaShowPage",
         "canBeReferencedInPrompt": true,
@@ -622,9 +612,6 @@
             "page": {
               "type": "string",
               "enum": [
-                "projects",
-                "tool",
-                "project",
                 "engines",
                 "settings",
                 "overview",

@@ -8,8 +8,6 @@
 !CHANGELOG.md
 !LICENSE
 !l10n/bundle.l10n*.json
-!media/error-bundle.json
-!media/webviewTransport.js
 # Extension icon (PNG, required by VS Code) and the activity-bar glyph.
 !media/icon.png
 !media/saropa-translate-activitybar.svg

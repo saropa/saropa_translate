@@ -248,7 +248,7 @@ registry names and locale tags, never a path.
 - **VS Code (1.101 or later):** the extension hands the server to VS Code
   (`mcpServerDefinitionProviders`, listed as "Saropa Translate") and adds two editor tools
   (`languageModelTools`): `saropa_openFinding` (opens the catalog at a key) and `saropa_showPage`
-  (opens a dashboard page).
+  (opens a screen tab).
 - **Claude desktop:** the server in `claude_desktop_config.json`
   ([integrations/claude/README.md](integrations/claude/README.md)). A one-click `.mcpb` bundle
   waits on WS19.

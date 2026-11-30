@@ -9,7 +9,7 @@
  * against each other.
  */
 import { CheckKind, CheckResult, EnginesStatus, PrereqData, ProjectCheck } from "./checks/types";
-import { GEAR_OPTIONS, SectionId, TabId } from "./screens/protocol";
+import { GEAR_OPTIONS, SectionId, TabId, TAB_IDS } from "./screens/protocol";
 import { STATUS_ICONS, StatusLevel } from "./screens/status";
 import { Translate } from "./types";
 
@@ -354,16 +354,27 @@ export function sectionOptions(t: Translate): Record<SectionId, SectionOption[]>
   };
 }
 
-/**
- * The option values the old pages' command lines read (pageSpecs Ctx.options), by short name. The old
- * pages go in Wave 4; two of their settings are no longer in any gear.
- */
-export function ctxOptions(get: (key: string, def: boolean) => boolean): Record<string, boolean> {
-  return {
-    checkUpdates: get("setup.checkUpdates", true),
-    onlyMissing: get("setup.onlyMissing", false),
-    includeSettingsCheck: get("audit.includeSettingsCheck", true),
-  };
+// ---- page ids from links -------------------------------------------------------------
+
+/** Ids of the removed form pages that are not tab ids, and the tab that took over what each did. */
+const OLD_PAGE_TABS: Readonly<Record<string, TabId>> = {
+  // The project list and the tool's own build are developer sections of Settings.
+  projects: "settings",
+  tool: "settings",
+  // The project's languages and file setup are on Overview (there is no Project tab).
+  project: "overview",
+};
+
+/** The tab for a page id given to openPage (a tab id, or an old page id); null for anything else. */
+export function tabOfPage(id: unknown): TabId | null {
+  if (typeof id !== "string") {
+    return null;
+  }
+  if ((TAB_IDS as readonly string[]).includes(id)) {
+    return id as TabId;
+  }
+  // hasOwnProperty: an id such as "constructor" from a link must not read the prototype.
+  return Object.prototype.hasOwnProperty.call(OLD_PAGE_TABS, id) ? OLD_PAGE_TABS[id] : null;
 }
 
 /** The overflow (...) actions of each section's title bar, in menu order: command id suffixes. */

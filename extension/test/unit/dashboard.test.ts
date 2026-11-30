@@ -11,7 +11,7 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import { Bridge } from "../../src/bridge";
-import { FileBackend } from "../../src/fallback";
+import { FileBackend } from "./fileBackend";
 import { FakeElement } from "./fakeDom";
 import { DASHBOARD, PageHarness, bundle, data, pageCatalog, text } from "./helpers";
 

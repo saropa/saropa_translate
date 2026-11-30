@@ -21,7 +21,7 @@ export async function run(): Promise<void> {
   for (const id of TRANSLATION_COMMANDS) {
     assert.equal(commands.includes("saropaTranslate." + id), TRANSLATION_FEATURES, id + " follows the flag");
   }
-  // Opening the dashboard without a daemon must not throw (read-only fallback, task 3).
+  // The old dashboard command id now opens Audit > Overview; running it must not throw.
   await vscode.commands.executeCommand("saropaTranslate.openDashboard");
   console.log("WS13 integration checks passed");
 }

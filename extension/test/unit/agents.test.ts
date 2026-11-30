@@ -12,12 +12,12 @@ import {
   showPageTarget,
 } from "../../src/agents";
 import { SETTINGS_ENV } from "../../src/paths";
+import { TAB_IDS } from "../../src/screens/protocol";
 import { EXTENSION, t } from "./helpers";
 
 const manifest = JSON.parse(fs.readFileSync(path.join(EXTENSION, "package.json"), "utf8"));
-/** The sidebar's page ids, read from its source (sidebar.ts imports "vscode", which tests cannot load). */
-const PAGE_IDS: string[] = JSON.parse(`[${/PAGE_IDS: readonly PageId\[\] = \[([^\]]*)\]/
-  .exec(fs.readFileSync(path.join(EXTENSION, "src", "sidebar.ts"), "utf8"))![1]}]`);
+/** The pages the editor tool offers: the screen tabs. */
+const PAGE_IDS: string[] = [...TAB_IDS];
 
 describe("MCP server definition", () => {
   const repo = path.resolve("hub");
@@ -52,7 +52,7 @@ describe("MCP server definition", () => {
     assert.deepEqual(contributes.languageModelTools.map((p: { name: string }) => p.name), [OPEN_FINDING_TOOL, SHOW_PAGE_TOOL]);
     assert.match(manifest.engines.vscode, /^\^1\.(1\d\d)\./);
     assert.ok(Number(manifest.engines.vscode.split(".")[1]) >= 101);
-    // The page tool lists exactly the sidebar's pages.
+    // The page tool lists exactly the screen tabs.
     const pages = contributes.languageModelTools[1].inputSchema.properties.page.enum;
     assert.deepEqual(pages, [...PAGE_IDS]);
   });

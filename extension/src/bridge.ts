@@ -1,11 +1,12 @@
 /*
- * The postMessage bridge between the dashboard webview and the hub (WS13 tasks 2, 4 and 7).
+ * The gate between a request to act and the hub's background helper (WS13 tasks 2, 4 and 7).
  *
- * The webview runs the shared WS08 pages with media/webviewTransport.js as its data.js transport.
- * That transport posts {type: "load" | "act", id, request} here; the bridge answers
+ * The extension sends its job controls and setup fix through it; the tests also run the shared WS08
+ * dashboard pages against it with test/webviewTransport.js. A request is
+ * {type: "load" | "act", id, request} here; the bridge answers
  * {type: "answer", id, ok, result} or {type: "answer", id, ok: false, error: {message, code, problems, status}}.
  *
- * The bridge is also a gate. Before an action leaves VS Code it checks, whatever the page did:
+ * Before an action leaves VS Code it checks, whatever the caller did:
  *   - a read-only backend (no daemon) never acts (open item 4: no writes without the daemon);
  *   - the kind and its required fields match daemon/api.py, and no request claims an owner record;
  *   - a project settings change goes out only when that project is editable in a fresh config view

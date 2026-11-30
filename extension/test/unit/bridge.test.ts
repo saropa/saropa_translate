@@ -6,7 +6,7 @@ import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { Bridge, checkAction } from "../../src/bridge";
-import { FileBackend } from "../../src/fallback";
+import { FileBackend } from "./fileBackend";
 import { Action } from "../../src/types";
 import { MockLiveBackend, bundle, data, pageCatalog } from "./helpers";
 

@@ -1,16 +1,17 @@
 /*
- * Saropa Translate for VS Code (WS13): status bar, toasts, commands, the dashboard webview and the
- * setup check. The extension holds no translation logic (hub plan 11): every number, check and
+ * Saropa Translate for VS Code (WS13): status bar, toasts, commands, the three screens and the setup
+ * check. The extension holds no translation logic (hub plan 11): every number, check and
  * write is the Python core's, reached through the daemon's loopback API (WS11) or, without the
  * daemon, through read-only hub commands.
  *
  * features.ts decides which of that this build offers: with TRANSLATION_FEATURES off it is audit
  * reports only (no daemon, no job control, no setup check or fix).
  *
- * The rebuilt UI (W1-A) lives beside the old pages until Wave 4: three screens (screens/screenPanel.ts)
- * fed by tab controllers, the check scheduler (checks/scheduler.ts) that runs read-only checks by
- * itself, and the run service (screens/runService.ts) for user-started runs. Commands openScreen,
- * stopRun and refreshScreen reach them, and the sidebar entries open them.
+ * The UI is three screens (screens/screenPanel.ts) fed by tab controllers, the check scheduler
+ * (checks/scheduler.ts) that runs read-only checks by itself, and the run service
+ * (screens/runService.ts) for user-started runs. Commands openScreen, stopRun and refreshScreen reach
+ * them, and the sidebar entries open them. The older command ids (openDashboard, openFindings,
+ * openPage) are public links and open the matching screen tab.
  *
  * Around the screens, from the checks and runs: the sidebar (counts, status icons, badge, blue dot),
  * the one status bar item, at most one notification at a time, and <data>/tool.json for the installed
@@ -29,9 +30,8 @@ import * as vscode from "vscode";
 import { MCP_PROVIDER_ID, OPEN_FINDING_TOOL, Proposal, SHOW_PAGE_TOOL, decisionText, keyLine, openFindingTarget,
   proposalItem, serverSpec, showPageTarget } from "./agents";
 import { Bridge } from "./bridge";
-import { loadDataLayer } from "./dashboardScripts";
 import { DaemonClient, readSession } from "./daemonClient";
-import { FileBackend, Runner, childEnv, errorBundle, loadFallback, pageStrings, pythonCommand, readBundle } from "./fallback";
+import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
 import { LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage, newBrokenText, runEndedText,
   statusEvents } from "./notifier";
@@ -39,13 +39,10 @@ import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, ex
   sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
 import { barItem, catalogReasons, statusModel } from "./statusBar";
-import { DashboardPanel } from "./panel";
-import { PagePanels } from "./pagePanel";
-import { PageId } from "./pageSpecs";
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "./project";
-import { PAGE_IDS, Sidebar } from "./sidebar";
-import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, ctxOptions, goodData,
-  openedContext, prereqReason, projectTotals, sections, sidebarState } from "./sidebarModel";
+import { Sidebar } from "./sidebar";
+import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
+  openedContext, prereqReason, projectTotals, sections, sidebarState, tabOfPage } from "./sidebarModel";
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
 import { CheckCache } from "./checks/cache";
 import { KINDS } from "./checks/kinds";
@@ -57,7 +54,7 @@ import { LOG_FOLDER, isProtectedFolder, logRoot, writeLog } from "./logFile";
 import { childEnvFor } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { loadFixtures } from "./screens/fixtures";
-import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TabId, isSectionId, isTabId } from "./screens/protocol";
+import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
 import { RunService } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
@@ -106,22 +103,19 @@ class Extension {
   private readonly log = { appendLine: (line: string) => console.log(`[saropa-translate] ${line}`) };
   private readonly client: DaemonClient;
   private readonly limiter: ToastLimiter;
-  private readonly panel: DashboardPanel;
   private lastStatus: StatusDoc | null = null;
   private liveBridge: Bridge | null = null;
-  private fileBridge: Bridge | null = null;
   private setupItems: SetupItem[] | null = null;
   private timers: NodeJS.Timeout[] = [];
-  /** The activity-bar sections and their pages. */
+  /** The activity-bar sections and their entries. */
   private readonly sidebar: Sidebar;
-  private readonly pages: PagePanels;
   /** The "folder not set" notification is shown at most once per session (owner F5 report). */
   private readonly repoNotice = new OncePerSession();
   /** The read-only checks that run by themselves (plan 4A). */
   private readonly scheduler: Scheduler;
   /** User-started runs from the screens (contract C-C). */
   private readonly runs: RunService;
-  /** The three screens (Setup, Audit, Run); the old pages above stay reachable until Wave 4. */
+  /** The three screens (Setup, Audit, Run). */
   private readonly screens: ScreenHost;
   /** The open screen panels, to know whether the user can see a result (no notification then). */
   private readonly panels = new Map<SectionId, { readonly visible: boolean }>();
@@ -144,21 +138,10 @@ class Extension {
     this.exportDataFolder();
     this.client = new DaemonClient(() => readSession(sessionFile(this.data())));
     this.limiter = new ToastLimiter(this.limits(), () => Date.now(), t);
-    this.panel = new DashboardPanel(context.extensionUri, t);
     // Shown only while something runs or needs attention (updateBar); hidden otherwise.
     this.bar.name = t("Saropa Translate status");
     this.notices = new NoticeGate(this.showNotice);
     this.sidebar = new Sidebar(t, () => this.repo() !== null);
-    this.pages = new PagePanels({
-      t, repo: () => this.repo(), buildRepo: () => this.buildRepo(), data: () => this.data(), settingsDir: () => this.config().get<string>("dataPath", "").trim(),
-      python: () => this.python(), folder: () => this.projectFolder(), projectName: (folder) => this.projectName(folder),
-      logRoot: (page) => this.logRootFor(page),
-      openFolders: () => this.openFolders().length, problems: () => this.problemCount,
-      option: (key, def) => this.config().get<boolean>(key, def),
-      ctxOptions: () => ctxOptions((key, def) => this.config().get<boolean>(key, def)),
-      features: TRANSLATION_FEATURES, storage: context.globalStorageUri.fsPath,
-      log: (line) => this.log.appendLine(line), pendingTool: () => this.pendingTool, afterAudit: () => this.afterAudit(),
-    });
     const newId = () => crypto.randomBytes(12).toString("hex");
     const readOrNull = (file: string): string | null => {
       try {
@@ -389,6 +372,13 @@ class Extension {
    */
   private openScreen(target: unknown, focus?: unknown): void {
     const id: SectionId | TabId = isTabId(target) || isSectionId(target) ? target : "overview";
+    // The screens are loaded from the tool folder: without it, offer to locate it instead of showing a
+    // load error. A click deserves the notice even after the start-up one.
+    if (!this.repo()) {
+      this.repoNotice.reset();
+      this.promptForRepo();
+      return;
+    }
     this.screens.open(id, focus);
     // Ticks the matching Get Started step. Only a tab counts: a section id names no single step.
     if (isTabId(id)) {
@@ -437,11 +427,6 @@ class Extension {
         option: (key) => !!options[key], folder: !!folder, time, number,
       }, t);
       this.sidebar.update(state);
-      // The old Project page shows the count too (until Wave 4).
-      if (state.problems !== this.problemCount) {
-        this.problemCount = state.problems;
-        this.pages.refreshProjectPage();
-      }
       this.updateBar(!!folder, options, runs[0] || null, number, time);
     } catch (err) {
       // A drawing fault must not stop checks or runs.
@@ -669,9 +654,6 @@ class Extension {
   /** The folder the screens and checks last worked on (undefined before the first look). */
   private screensFolder: string | null | undefined;
 
-  /** The newest problem count of the current project, shown on the Project page. */
-  private problemCount: number | null = null;
-
   private openFolders(): string[] {
     return (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
   }
@@ -735,7 +717,7 @@ class Extension {
     });
   }
 
-  /** Something about the project changed: redraw the sidebar, status bar and old pages. */
+  /** Something about the project changed: redraw the sidebar and status bar. */
   private projectChanged(): void {
     // The screens and checks drop their state only when the folder really changed: this method also
     // runs for a refresh or a settings edit, which must not throw away every check result.
@@ -749,24 +731,12 @@ class Extension {
     }
     this.sidebar.refresh();
     this.queueView();
-    // Previews are dropped too: one made for the previous project must not unlock a change here.
-    this.pages.projectChanged();
-    // An open dashboard takes the new default filter without reloading or stealing focus.
-    this.panel.setProject(this.currentName());
   }
 
   /** The registered name of the current project, or "" (no folder, or not audited yet). */
   private currentName(): string {
     const folder = this.projectFolder();
     return (folder && this.projectName(folder)) || "";
-  }
-
-  /** After a check from an old page: check again for the counts and, when that option is on, open Problems. */
-  private afterAudit(): void {
-    this.scheduler.request("project", "old page run");
-    if (this.config().get<boolean>("audit.openProblems", false)) {
-      this.pages.show("problems");
-    }
   }
 
   /** A section's gear: its options as checkboxes. */
@@ -776,21 +746,24 @@ class Extension {
     return this.sidebar.options(id, () => this.config(), !!folder && !!repo && samePath(folder, repo));
   }
 
-  /** Open one page; from the command palette (no id) the person picks the page from a list. */
+  /**
+   * openPage with a plain id or none (the object form is suiteHost's): the screen tab of that page.
+   * Ids of the removed form pages still work (tabOfPage); from the palette the person picks a tab.
+   */
   private async openPage(id: unknown): Promise<void> {
-    if (typeof id === "string" && (PAGE_IDS as readonly string[]).includes(id)) {
-      this.pages.show(id as PageId);
-      return;
-    }
-    // Run from the palette: offer every sidebar entry under its section.
     if (id === undefined) {
-      const items = sections(t).flatMap((s) => s.entries.map((e) => ({ label: e.label, description: s.title, page: e.tab as PageId })));
+      const items = sections(t).flatMap((s) => s.entries.map((e) => ({ label: e.label, description: s.title, tab: e.tab })));
       const pick = await vscode.window.showQuickPick(items, { placeHolder: t("Choose a page") });
       if (pick) {
-        this.pages.show(pick.page);
+        this.openScreen(pick.tab);
       } else {
         void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
       }
+      return;
+    }
+    const tab = tabOfPage(id);
+    if (tab) {
+      this.openScreen(tab);
       return;
     }
     void vscode.window.showWarningMessage(t("Unknown page."));
@@ -831,7 +804,7 @@ class Extension {
    *
    * Fix (owner F5 report): start-up, the report refresh, the dashboard and the setup check each called
    * this, so one missing folder stacked several warnings. Later calls now stay silent; the Setup
-   * section and every page show the folder picker for as long as the folder is missing.
+   * section and the status bar offer the folder picker for as long as the folder is missing.
    */
   private promptForRepo(): void {
     if (!this.repoNotice.take()) {
@@ -879,21 +852,15 @@ class Extension {
       }
       return;
     }
-    // The marker files only show the folder looks like the tool, not that it is trusted: ask once on
-    // the Project page, naming the folder whose Python code the pages will run (no modal dialog).
-    this.pendingTool = folder;
-    this.pages.show("project");
-  }
-
-  /** A tool folder waiting for the inline consent on the Project page. */
-  private pendingTool: string | null = null;
-
-  /** The consent click on the page: save the waiting tool folder. */
-  private async confirmRepoFolder(): Promise<void> {
-    const folder = this.pendingTool;
-    this.pendingTool = null;
-    // A forged or stale click with nothing waiting changes nothing.
-    if (!folder || !isRepo(folder, fs.existsSync)) {
+    // The marker files only show the folder looks like the tool, not that it is trusted: ask, naming the
+    // folder whose Python code will run. A notification, not a screen: the screens load their pages
+    // from the tool folder, so none can be drawn before it is set.
+    const use = t("Use as Tool Folder");
+    const choice = await vscode.window.showWarningMessage(
+      t("Python code from {folder} will run on this PC each time a screen runs a command. Use it as the tool folder (not your project)?", { folder }),
+      use, t("Cancel"));
+    // Dismissed, cancelled or gone meanwhile: nothing is saved.
+    if (choice !== use || !isRepo(folder, fs.existsSync)) {
       void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
       return;
     }
@@ -902,11 +869,6 @@ class Extension {
     void vscode.window.showInformationMessage(t("Saropa Translate tool folder set to {folder}.", { folder }));
     // A later problem with the new folder deserves its own single notice.
     this.repoNotice.reset();
-    this.projectChanged();
-  }
-
-  private cancelRepoFolder(): void {
-    this.pendingTool = null;
     this.projectChanged();
   }
 
@@ -935,16 +897,15 @@ class Extension {
   start(): void {
     const register = (id: string, fn: () => unknown) =>
       this.context.subscriptions.push(vscode.commands.registerCommand(id, fn));
-    register("saropaTranslate.openDashboard", () => this.openDashboard());
-    register("saropaTranslate.openFindings", () => this.openDashboard("findings"));
+    // Public ids from before the screens (other Saropa extensions call openDashboard): each now opens
+    // the screen tab that holds what the old dashboard page showed.
+    register("saropaTranslate.openDashboard", () => this.openScreen("overview"));
+    register("saropaTranslate.openFindings", () => this.openScreen("problems"));
     register("saropaTranslate.refresh", () => this.refresh(true));
     register("saropaTranslate.statusMenu", () => this.statusMenu());
     register("saropaTranslate.chooseRepoFolder", () => this.chooseRepoFolder());
-    // Only the Project page's consent buttons run these two.
-    register("saropaTranslate.confirmRepoFolder", () => this.confirmRepoFolder());
-    register("saropaTranslate.cancelRepoFolder", () => this.cancelRepoFolder());
-    // The sidebar: pages, the optional project switch, each section's gear and its overflow actions.
-    // Also a public deep link (WS26): {page, project?, locale?} from a sibling; a page id from the sidebar.
+    // Each section's gear and its overflow actions.
+    // openPage is a public deep link (WS26): {page, project?, locale?} from a sibling, or a plain page id.
     register("saropaTranslate.openPage", (id?: unknown) => this.suite.openPage(id));
     this.suite.registerCommands((id, fn) => this.context.subscriptions.push(vscode.commands.registerCommand(id, fn)));
     register("saropaTranslate.setupOptions", () => this.sectionOptions("setup"));
@@ -974,7 +935,6 @@ class Extension {
       this.registerTranslation(register);
     }
     this.context.subscriptions.push(this.bar, { dispose: () => this.stop() }, ...this.sidebar.disposables,
-      { dispose: () => this.pages.dispose() },
       vscode.workspace.onDidChangeConfiguration((e) => this.settingsChanged(e)),
       // A folder opened or closed can change which folder is the project.
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
@@ -1109,9 +1069,9 @@ class Extension {
     }
   }
 
-  /** saropa_showPage: open one of the sidebar's pages. */
+  /** saropa_showPage: open one of the screen tabs. */
   private async showPage(input: { page?: unknown }): Promise<string> {
-    const page = showPageTarget(input, PAGE_IDS, t);
+    const page = showPageTarget(input, TAB_IDS, t);
     if (typeof page !== "string") {
       return page.error;
     }
@@ -1169,18 +1129,15 @@ class Extension {
     }
     // Before anything below starts a child, so it sees the new data folder.
     this.exportDataFolder();
-    // A panel keeps the resource roots it was created with, so a new folder needs a new panel.
     if (["repoPath", "dataPath", "pythonPath"].some((key) => e.affectsConfiguration(`${SECTION}.${key}`))) {
       // The MCP server definition names the same folders and Python (WS25).
       this.mcpChanged.fire();
-      this.fileBridge = null;
-      this.panel.dispose();
     }
     if (TRANSLATION_FEATURES) {
       this.limiter.configure(this.limits());
       this.schedule();
     }
-    // Section options change page command lines and the badge; a new folder changes everything.
+    // Section options change the badge and the counts; a new folder changes everything.
     this.translated.clear();
     this.projectChanged();
     // Another tool, data folder or Python: check them again, which also rewrites tool.json.
@@ -1207,11 +1164,15 @@ class Extension {
 
   // ---- status bar and toasts ------------------------------------------------
 
-  /** One poll: status bar, toasts, and the panel's mode when the daemon came or went. */
+  /** One poll: status bar and toasts. From the command, also a visible answer. */
   private async refresh(fromCommand: boolean): Promise<void> {
-    // The report build has no daemon to poll; lastStatus stays null, so every page stays read only.
+    // The report build has no daemon to poll; lastStatus stays null.
     if (!TRANSLATION_FEATURES) {
-      await this.refreshReport(fromCommand);
+      this.queueView();
+      // Only an explicit Refresh checks again; a settings change already did.
+      if (fromCommand) {
+        this.refreshSection("audit");
+      }
       return;
     }
     let doc: StatusDoc | null = null;
@@ -1221,7 +1182,6 @@ class Extension {
     } catch (err) {
       failure = err instanceof HubError ? err : new HubError(String(err), "offline");
     }
-    const wasLive = this.lastStatus !== null;
     for (const event of doc ? statusEvents(this.lastStatus, doc, t) : []) {
       this.showToast(this.limiter.offer(event));
     }
@@ -1229,36 +1189,9 @@ class Extension {
     this.suite.statusChanged(doc);
     const model = statusModel(doc, failure, t, this.reasons());
     this.queueView();
-    // Going live or offline changes what the pages may do: reload an open panel in the new mode.
-    if (this.panel.open && (wasLive !== (doc !== null) || fromCommand)) {
-      if (fromCommand) {
-        this.fileBridge = null;
-      }
-      await this.openDashboard();
-    }
     if (fromCommand) {
       void vscode.window.showInformationMessage(doc ? t("Status refreshed: {state}.", { state: model.state })
         : t("The translation daemon is not running; reports are read only."));
-    }
-  }
-
-  /** The report build: on request, a fresh read of the newest report. */
-  private async refreshReport(fromCommand: boolean): Promise<void> {
-    this.queueView();
-    // Only an explicit Refresh drops the cached report; a settings change already did.
-    if (!fromCommand) {
-      return;
-    }
-    if (this.repo() === null) {
-      this.promptForRepo();
-      return;
-    }
-    this.fileBridge = null;
-    if (this.panel.open) {
-      await this.openDashboard();
-      void vscode.window.showInformationMessage(t("Report reloaded."));
-    } else {
-      void vscode.window.showInformationMessage(t("The latest report is read when the dashboard opens."));
     }
   }
 
@@ -1282,7 +1215,7 @@ class Extension {
     }
     // The same one-at-a-time gate as the extension's own notifications.
     this.notices.offer({ text: toast.text, severity: toast.severity, actions: [
-      { label: t("Show findings"), run: () => this.openDashboard("findings") },
+      { label: t("Show findings"), run: () => this.openScreen("problems") },
       { label: t("Snooze 24 h"), run: () => this.snooze() },
       { label: t("Pause automatic actions"), run: () => this.config()
         .update("corruption.pauseAutomaticActions", true, vscode.ConfigurationTarget.Global)
@@ -1295,69 +1228,22 @@ class Extension {
     return vscode.window.showInformationMessage(t("Translation notifications are snoozed for 24 hours."));
   }
 
-  // ---- dashboard -------------------------------------------------------------
+  // ---- the live helper --------------------------------------------------------
 
-  /** The bridge for the current mode: live through the daemon, else read only from files. */
-  private async bridge(): Promise<Bridge | null> {
-    const logAction = (kind: string, outcome: string, code: string) =>
-      this.log.appendLine(`${new Date().toISOString()} action ${kind}: ${outcome}${code ? " (" + code + ")" : ""}`);
-    if (this.lastStatus) {
-      if (!this.liveBridge) {
-        const client = this.client;
-        const live: Backend = { live: true, load: (r) => client.load(r), act: (a) => client.act(a) };
-        this.liveBridge = new Bridge(live, logAction);
-      }
-      return this.liveBridge;
-    }
-    this.liveBridge = null;
-    if (!this.fileBridge) {
-      const backend = await this.fileBackend();
-      this.fileBridge = backend ? new Bridge(backend, logAction) : null;
-    }
-    return this.fileBridge;
-  }
-
-  /** The read-only backend from the report command (task 3). */
-  private async fileBackend(): Promise<Backend | null> {
-    const repo = this.repo();
-    if (!repo) {
-      this.promptForRepo();
+  /** The gate to the background helper's actions (job controls, setup fix); null when it does not answer. */
+  private bridge(): Bridge | null {
+    // Without the helper nothing can act, so there is no bridge to hand out.
+    if (!this.lastStatus) {
       return null;
     }
-    const dashboard = dashboardFolder(repo);
-    const storage = this.context.globalStorageUri.fsPath;
-    fs.mkdirSync(storage, { recursive: true });
-    const setupFile = path.join(storage, "setup.json");
-    const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
-      title: t("Reading the latest translation report") }, () => loadFallback({
-      repo, dataOverride: this.config().get<string>("dataPath", ""), outDir: storage, python: this.python(),
-      pageLocale: vscode.env.language, run: runner, env: process.env,
-      setupFile: fs.existsSync(setupFile) ? setupFile : undefined,
-    }));
-    if (result.problem) {
-      this.log.appendLine(`${new Date().toISOString()} report: ${result.problem}`);
-      void vscode.window.showWarningMessage(result.source === "cached"
-        ? t("The report could not be refreshed; showing the last one. {problem}", { problem: result.problem })
-        : t("No report could be read. {problem}", { problem: result.problem }));
+    if (!this.liveBridge) {
+      const client = this.client;
+      const live: Backend = { live: true, load: (r) => client.load(r), act: (a) => client.act(a) };
+      // Only the kind and the outcome are logged, never the request body.
+      this.liveBridge = new Bridge(live, (kind, outcome, code) =>
+        this.log.appendLine(`${new Date().toISOString()} action ${kind}: ${outcome}${code ? " (" + code + ")" : ""}`));
     }
-    const read = (f: string) => fs.readFileSync(f, "utf8");
-    const template = readBundle(path.join(this.context.extensionPath, "media", "error-bundle.json"), read) || {};
-    const bundle = result.bundle || errorBundle(template, result.problem || "");
-    return new FileBackend(bundle, loadDataLayer(dashboard), (locale) => pageStrings(dashboard, locale, read));
-  }
-
-  private async openDashboard(route?: string): Promise<void> {
-    const repo = this.repo();
-    // Checked first: without the folder there are no pages, so offer the picker instead.
-    if (!repo) {
-      this.promptForRepo();
-      return;
-    }
-    const bridge = await this.bridge();
-    if (!bridge) {
-      return;
-    }
-    this.panel.show(dashboardFolder(repo), bridge, route, this.currentName());
+    return this.liveBridge;
   }
 
   /** The live dashboard in the system browser, through a one-time link (no token in the URL). */
@@ -1453,8 +1339,13 @@ class Extension {
     if ((kind === "jobs.run_now" || kind === "jobs.resume") && !(await this.setupReady())) {
       return;
     }
-    const bridge = await this.bridge();
-    const answer = await bridge!.handle({ type: "act", id: 0, request: action });
+    // The helper may have stopped while the person was choosing; then the action is refused in words.
+    const bridge = this.bridge();
+    if (!bridge) {
+      void vscode.window.showWarningMessage(t("Job controls need the translation daemon, which is not running."));
+      return;
+    }
+    const answer = await bridge.handle({ type: "act", id: 0, request: action });
     if (answer?.ok) {
       void vscode.window.showInformationMessage(t("Done: {action} for {job}.", { action: kind, job: pick.label }));
       void this.refresh(false);
@@ -1492,11 +1383,6 @@ class Extension {
       return null;
     }
     this.setupItems = items;
-    // The Setup page of the read-only dashboard shows this check.
-    const storage = this.context.globalStorageUri.fsPath;
-    fs.mkdirSync(storage, { recursive: true });
-    fs.writeFileSync(path.join(storage, "setup.json"), JSON.stringify(items), "utf8");
-    this.fileBridge = null;
     const attention = needsAttention(items);
     if (attention.length) {
       const fix = t("Fix now");
@@ -1506,7 +1392,7 @@ class Extension {
         if (choice === fix) {
           void this.fixSetupItem();
         } else if (choice === show) {
-          void this.openDashboard("setup");
+          this.openScreen("settings");
         }
       });
     } else if (fromCommand) {
@@ -1526,7 +1412,7 @@ class Extension {
     const show = t("Show setup");
     const choice = await vscode.window.showWarningMessage(attentionText(attention, t), show, run);
     if (choice === show) {
-      void this.openDashboard("setup");
+      this.openScreen("settings");
     }
     return choice === run;
   }
@@ -1551,9 +1437,9 @@ class Extension {
       void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
       return;
     }
-    if (this.lastStatus) {
-      const bridge = await this.bridge();
-      const answer = await bridge!.handle({ type: "act", id: 0,
+    const bridge = this.bridge();
+    if (bridge) {
+      const answer = await bridge.handle({ type: "act", id: 0,
         request: { kind: "setup.apply", item_id: pick.item.item_id, confirmed_by: "click" } });
       const result = answer?.result as { applied?: boolean; text?: string } | undefined;
       if (answer?.ok && result?.applied) {

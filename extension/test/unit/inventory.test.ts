@@ -2,9 +2,11 @@
  * The function inventory (src/inventory.ts) against the two Python entry scripts, Appendix A of the
  * UX plan, and the controls the screens declare (screens/registry.ts).
  *
+ * Strict: no command or action may be absent, every control row is declared by each tab it names, no
+ * tab declares a row that does not name it, every automatic row says what runs it, and the functions
+ * no screen offers are listed here by id and in plans/sidebar_unwired_functions.md.
+ *
  * Isolation (repo rule 2): only repository files are read as text; no process is started.
- * Files that other work packages add (screens/registry.ts, new command rows) may be absent: those
- * parts then pass or are reported as skipped.
  */
 import * as assert from "node:assert/strict";
 import * as fs from "fs";
@@ -50,14 +52,13 @@ describe("inventory matches the entry scripts", () => {
   it("every translate.py command has a row, and no row names a command that does not exist", () => {
     assert.ok(COMMANDS.length >= 30);
     assert.deepEqual(COMMANDS.filter((name) => !hasRows(name)), []);
-    // A pending row may name a command another work package adds.
-    const madeUp = INVENTORY.filter((e) => !e.pending && commandOf(e.id) !== "build" && !COMMANDS.includes(commandOf(e.id)));
+    const madeUp = INVENTORY.filter((e) => commandOf(e.id) !== "build" && !COMMANDS.includes(commandOf(e.id)));
     assert.deepEqual(madeUp.map((e) => e.id), []);
   });
 
   it("every build.py mode has a row, and no row names a mode that does not exist", () => {
     assert.deepEqual(MODES.filter((mode) => !IDS.has(`build.${mode}`)), []);
-    const madeUp = INVENTORY.filter((e) => !e.pending && commandOf(e.id) === "build" && !MODES.includes(e.id.slice(6)));
+    const madeUp = INVENTORY.filter((e) => commandOf(e.id) === "build" && !MODES.includes(e.id.slice(6)));
     assert.deepEqual(madeUp.map((e) => e.id), []);
   });
 
@@ -130,9 +131,8 @@ describe("inventory matches the entry scripts", () => {
   });
 });
 
-/** The compiled screen registry; another package's file, so it may not be there yet. */
+/** The compiled screen registry. */
 const REGISTRY = path.join(EXTENSION, "out", "src", "screens", "registry.js");
-const REGISTRY_SOURCE = path.join(EXTENSION, "src", "screens", "registry.ts");
 
 /** Load the registry with a stand-in for the "vscode" module, which exists only inside VS Code. */
 function loadRegistry(): Record<string, unknown> {
@@ -154,28 +154,86 @@ function loadRegistry(): Record<string, unknown> {
   }
 }
 
-describe("screen controls (registry.TABS)", () => {
-  // The source decides: a stale compiled file must not stand in for a removed registry.
-  const skip = fs.existsSync(REGISTRY_SOURCE) ? false : "screens/registry.ts is not in this checkout yet";
+/** One tab's controller, as far as these tests read it. */
+interface Tab {
+  id: string;
+  controls: { fn: string; label: string; gate: string }[];
+}
 
-  it("every declared control names an inventory row; and every control row has one", { skip }, () => {
-    const tabs = Object.values(loadRegistry().TABS as object) as
-      { id: string; controls: { fn: string; label: string; gate: string }[] }[];
+/** Functions no screen offers. Adding one here needs a reason; wiring one removes it. */
+const MISSING = ["models.learn", "profile_storage.dry_run"];
+
+describe("screen controls (registry.TABS)", () => {
+  const tabs = Object.values(loadRegistry().TABS as object) as Tab[];
+  /** Inventory id -> the tabs that declare a control for it. */
+  const declared = new Map<string, Set<string>>();
+  for (const tab of tabs) {
+    for (const c of tab.controls) {
+      declared.set(c.fn, (declared.get(c.fn) ?? new Set<string>()).add(tab.id));
+    }
+  }
+  const tabsOf = (id: string): string[] => [...(declared.get(id) ?? [])].sort();
+
+  it("every declared control names an offered inventory row, with a label and a known gate", () => {
     assert.ok(tabs.length > 0);
     const gates = ["auto", "read", "write", "delete", "download", "model", "dev"];
-    const claimed: string[] = [];
     for (const tab of tabs) {
       for (const c of tab.controls) {
         const row = inventoryEntry(c.fn);
         assert.ok(row, `${tab.id}: no inventory row "${c.fn}"`);
         assert.ok(c.label, `${tab.id}: ${c.fn} has no label`);
         assert.ok(gates.includes(c.gate), `${tab.id}: ${c.fn} gate ${c.gate}`);
-        // A function that is deliberately not offered must never get a control.
-        assert.ok(row!.reach !== "unoffered" && row!.reach !== "blocked", `${tab.id}: ${c.fn} is not offered`);
-        claimed.push(c.fn);
+        // A function that is not offered, or is recorded as a gap, must not have a control.
+        assert.ok(row!.reach === "control" || row!.reach === "auto", `${tab.id}: ${c.fn} is marked ${row!.reach}`);
       }
     }
-    // Every function that needs a control has one (owner rule R34).
-    assert.deepEqual(unclaimed(claimed), []);
+  });
+
+  it("every function that needs a control has one (owner rule R34)", () => {
+    assert.deepEqual(unclaimed(declared.keys()), []);
+  });
+
+  it("a control row is declared by exactly the tabs it names; an automatic one by no other tab", () => {
+    const wrong: string[] = [];
+    for (const e of INVENTORY) {
+      // An automatic row covered by something else is checked below.
+      if ((e.reach !== "control" && e.reach !== "auto") || (!declared.has(e.id) && e.by)) {
+        continue;
+      }
+      const named = [e.tab, ...(e.also || [])].filter(Boolean).map(String).sort();
+      // An automatic row's home tab may only show the answer of a check, so it need not declare it.
+      const wrongTabs = e.reach === "control" ? named.join() !== tabsOf(e.id).join()
+        : tabsOf(e.id).some((tab) => !named.includes(tab));
+      if (wrongTabs) {
+        wrong.push(`${e.id}: row says [${named}], declared by [${tabsOf(e.id)}]`);
+      }
+    }
+    assert.deepEqual(wrong, []);
+  });
+
+  it("every automatic row is declared by a tab, or names what runs it", () => {
+    const bad: string[] = [];
+    for (const e of INVENTORY.filter((x) => x.reach === "auto" && !declared.has(x.id))) {
+      if (!e.by) {
+        bad.push(`${e.id}: nothing runs it`);
+      } else if (e.by.endsWith(".ts")) {
+        // The named source file must exist and name the command.
+        const file = path.join(EXTENSION, "src", ...e.by.split("/"));
+        if (!fs.existsSync(file) || !new RegExp(`["']${commandOf(e.id)}["']`).test(fs.readFileSync(file, "utf8"))) {
+          bad.push(`${e.id}: ${e.by} does not run it`);
+        }
+      } else if (!declared.has(e.by)) {
+        bad.push(`${e.id}: covered by ${e.by}, which no tab declares`);
+      }
+    }
+    assert.deepEqual(bad, []);
+  });
+
+  it("the functions no screen offers are the pinned list, and the plan file has a row for each", () => {
+    assert.deepEqual(INVENTORY.filter((e) => e.reach === "missing").map((e) => e.id).sort(), [...MISSING].sort());
+    const unreached = INVENTORY.filter((e) => ["missing", "unoffered", "blocked"].includes(e.reach)).map((e) => e.id);
+    // Both directions: every unreached function has its table row, and every table row is unreached.
+    const listed = [...repoFile("plans", "sidebar_unwired_functions.md").matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1]);
+    assert.deepEqual(listed.sort(), unreached.sort());
   });
 });

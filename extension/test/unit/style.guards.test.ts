@@ -5,8 +5,8 @@
  *   - no time-estimate wording (6.2);
  *   - raw color values only in dashboard/css/tokens.css (5.1).
  *
- * The old form pages break the word and color rules and are removed in Wave 4; they are listed in
- * the allow-lists below, which only ever shrink. New files are checked in full.
+ * Source files older than the screens still use some banned words; they are listed in the allow-list
+ * below, which only ever shrinks. Everything else is checked in full, colors in every file.
  *
  * Isolation (repo rule 2): only repository files are read. Folders that other work packages add
  * (dashboard/strings, dashboard/js/screens) may be absent; the rules then have nothing to check there.
@@ -22,15 +22,12 @@ import { DASHBOARD, EXTENSION, REPO } from "./helpers";
 /** The l10n generator, a plain script outside the compiled tree. */
 const l10n = require(path.join(EXTENSION, "tools", "l10n.js")) as { collect(): Map<string, Set<string>> };
 
-// ---- allow-lists (Wave 4 removes them) ---------------------------------------
+// ---- allow-lists (they only shrink) -------------------------------------------
 
-/** Source files that existed before the rebuild; their strings and colors are not checked for words. */
-const OLD_SOURCES = new Set(["bridge.ts", "contract.ts", "daemonClient.ts", "dashboardScripts.ts", "extension.ts",
-  "fallback.ts", "features.ts", "logFile.ts", "notifier.ts", "pageGate.ts", "pagePanel.ts", "pageRender.ts",
-  "pageSpecs.ts", "pageStyle.ts", "panel.ts", "paths.ts", "project.ts", "runReport.ts", "runner.ts", "setup.ts",
+/** Source files that existed before the rebuild; their strings are not checked for words. */
+const OLD_SOURCES = new Set(["bridge.ts", "contract.ts", "daemonClient.ts", "extension.ts",
+  "fallback.ts", "features.ts", "logFile.ts", "notifier.ts", "pageGate.ts", "paths.ts", "project.ts", "setup.ts",
   "sidebar.ts", "sidebarModel.ts", "statusBar.ts", "types.ts", "webviewHtml.ts"]);
-/** The one old file with raw fallback colors. */
-const OLD_COLOR_SOURCES = new Set(["pageStyle.ts"]);
 /** package.nls.json keys of the old manifest entries that use a banned word. */
 const OLD_NLS_PREFIXES = ["command.", "config.", "extension.", "sidebar.", "view."];
 /** Manifest keys of the new screen commands: always checked, although they share an old prefix. */
@@ -116,7 +113,7 @@ describe("banned words (style guide 3.3)", () => {
   it("extension strings used by any new source file use plain words", () => {
     const bad: string[] = [];
     for (const [message, files] of l10n.collect()) {
-      // A text used only by the old pages goes away with them.
+      // A text used only by the older files is not checked.
       const newFiles = [...files].filter((f) => !OLD_SOURCES.has(f));
       const sectionName = message === SECTION_NAME && newFiles.every((f) => f === SECTION_NAME_SOURCE);
       if (newFiles.length && !sectionName) {
@@ -147,6 +144,16 @@ describe("no pop-up dialog, terminal or output panel (style guide 2.5, 2.6)", ()
       }
     }
     assert.deepEqual(bad, []);
+  });
+
+  it("there is one status bar item", () => {
+    const sources = filesUnder(path.join(EXTENSION, "src"), [".ts"]).map(code).join("\n");
+    assert.equal(sources.match(/createStatusBarItem/g)?.length, 1);
+  });
+
+  it("every file in the old-source allow-list still exists", () => {
+    // A removed file must leave the list, so a new file of the same name is checked.
+    assert.deepEqual([...OLD_SOURCES].filter((f) => !fs.existsSync(path.join(EXTENSION, "src", f))), []);
   });
 });
 
@@ -207,9 +214,7 @@ describe("raw colors only in tokens.css (style guide 5.1)", () => {
       look(file, code(file));
     }
     for (const file of filesUnder(path.join(EXTENSION, "src"), [".ts"])) {
-      if (!OLD_COLOR_SOURCES.has(path.basename(file))) {
-        look(file, code(file));
-      }
+      look(file, code(file));
     }
     assert.deepEqual(bad, []);
   });
