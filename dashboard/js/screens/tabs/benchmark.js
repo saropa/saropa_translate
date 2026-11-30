@@ -1,11 +1,421 @@
 /*
- * Run > benchmark tab: a stub until its Wave 2 package replaces this file (BUILD_PLAN section 4).
- * It already works: the kit's stub tab draws all seven states from a plain state (SaropaKit.stateView),
- * with "cards" skeleton rows while the first check runs, so the frame can be screenshotted per state.
+ * Run > Benchmark (plan 7.9): the screen side of extension/src/screens/tabs/benchmark.ts.
+ *
+ * Top to bottom: what to compare (size, models, the request count) with the one primary button, the
+ * inline confirmation, then the last results as two bars per model with the gate verdict, and the
+ * tools that work on those results. Developer choices are one closed block.
+ *
+ * Rules kept here: text goes in with textContent only (kit.el); the results bars are kept between
+ * updates so a new value moves instead of redrawing; while the confirmation bar is open or a run is
+ * under way the choices are locked, so what was counted is what runs; the Run Comparison button is
+ * hidden while the bar shows, so the tab never has two primary buttons.
  */
 (function (root) {
   "use strict";
 
-  // The shape of the skeleton matches the result this tab will show.
-  root.SaropaScreen.register("benchmark", root.SaropaKit.stubTab("cards"));
+  const kit = root.SaropaKit;
+  const el = kit.el;
+  // The gate verdicts of bench-report.v1 as the shared status levels.
+  const VERDICT_LEVELS = { pass: "ok", fail: "problem", incomplete: "attention" };
+
+  /** A language's name in the reader's language; the code when the platform has none. */
+  function languageName(code) {
+    try {
+      const names = new Intl.DisplayNames([root.document.documentElement.getAttribute("lang") || "en"], { type: "language" });
+      return names.of(code) || code;
+    } catch (_err) {
+      return code;
+    }
+  }
+
+  /** A share (0 to 1) as a percent with one decimal, so 0.4% broken does not read as 0%. */
+  function share(value, ctx) {
+    const lang = root.document.documentElement.getAttribute("lang") || "en";
+    return ctx.t("kit.fmt.pct", { value: new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(value * 100) });
+  }
+
+  /** A date ("2026-11-29" or a start time) for a list or a line. */
+  function day(value, ctx) {
+    if (!value) { return ctx.t("kit.unknown"); }
+    // A bare date is read as local noon, so no time zone moves it to the day before.
+    const ms = Date.parse(String(value).length === 10 ? value + "T12:00:00" : value);
+    if (Number.isNaN(ms)) { return ctx.t("kit.unknown"); }
+    return new Date(ms).toLocaleDateString(root.document.documentElement.getAttribute("lang") || "en",
+      { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  /** The version line under a model's name: its tag, and its size and install state when known. */
+  function versionLine(model, ctx) {
+    const parts = [model.tag];
+    if (model.bytes) {
+      parts.push(ctx.t("benchmark.model.size", { size: (model.bytes / 1e9).toFixed(1) }));
+    }
+    return el("span", { class: "bench-tag", text: parts.filter(Boolean).join(" · ") });
+  }
+
+  /** A labelled checkbox or radio button that reports its new value. */
+  function choice(type, name, key, checked, locked, label, onChange) {
+    const input = el("input", { type: type, name: name, dataset: { key: key } });
+    input.checked = checked;
+    input.disabled = locked;
+    input.addEventListener("change", function () { onChange(input.checked); });
+    return el("label", { class: "bench-choice" }, [input, label]);
+  }
+
+  /** A labelled pick list. options: [[value, text]]. */
+  function pick(key, label, options, chosen, locked, onChange) {
+    const select = el("select", { class: "bench-select", dataset: { key: key }, "aria-label": label },
+      options.map(function (o) { return el("option", { value: o[0], selected: o[0] === chosen, text: o[1] }); }));
+    select.value = chosen;
+    select.disabled = locked;
+    select.addEventListener("change", function () { onChange(select.value); });
+    return el("label", { class: "bench-pick" }, [el("span", { text: label }), select]);
+  }
+
+  /** The size picker and the model list. */
+  function choices(state, ctx, locked) {
+    const t = ctx.t;
+    const sizes = el("fieldset", { class: "bench-set" }, [el("legend", { text: t("benchmark.size.title") }),
+      state.sizes.map(function (size) {
+        return choice("radio", "bench-size", "size-" + size, state.size === size, locked,
+          el("span", { text: t("benchmark.size." + size) }), function () { ctx.op("size", { value: size }); });
+      })]);
+    const models = el("fieldset", { class: "bench-set" }, [el("legend", { text: t("benchmark.models.title") }),
+      state.modelsListed ? null : el("p", { class: "kit-muted", text: t("benchmark.models.unlisted") }),
+      state.models.map(function (m) {
+        // Two contestants can be one model with different settings; the second line tells them apart.
+        const label = el("span", { class: "bench-model-label" }, [
+          el("span", { class: "bench-model-name", text: m.name }),
+          el("span", { class: "bench-variant", text: t("benchmark.variant." + m.id) }),
+          versionLine(m, ctx),
+          m.installed === false ? kit.status({ level: "attention", word: t("benchmark.model.not_installed") }).node : null,
+          m.installed === true ? kit.status({ level: "ok", word: t("benchmark.model.installed") }).node : null
+        ]);
+        return choice("checkbox", "bench-model", "model-" + m.id, m.selected, locked, label,
+          function (on) { ctx.op("model", { id: m.id, on: on }); });
+      })]);
+    return el("div", { class: "bench-choices" }, [sizes, models]);
+  }
+
+  /** The developer block: every other comparison choice. */
+  function developer(state, ctx, locked) {
+    const t = ctx.t;
+    const dev = state.dev;
+    const standard = t("benchmark.dev.standard");
+    const group = function (title, values, chosen, text, send) {
+      return el("fieldset", { class: "bench-set bench-set-row" }, [el("legend", { text: title }), values.map(function (v) {
+        return choice("checkbox", title, "dev-" + title + "-" + v, chosen.indexOf(v) >= 0, locked, text(v),
+          function (on) { send(v, on); });
+      })]);
+    };
+    const plain = function (v) { return el("span", { text: v }); };
+    return [
+      Object.keys(dev.lists).map(function (key) {
+        return group(t("benchmark.dev." + key), dev.lists[key].values, dev.lists[key].chosen, plain,
+          function (value, on) { ctx.op("devList", { key: key, value: value, on: on }); });
+      }),
+      group(t("benchmark.dev.languages"), dev.languages.values, dev.languages.chosen, function (v) {
+        return el("span", { class: "bench-lang" }, [kit.flag(v), el("span", { text: languageName(v) })]);
+      }, function (value, on) { ctx.op("devLanguage", { value: value, on: on }); }),
+      el("div", { class: "bench-picks" }, [
+        Object.keys(dev.picks).map(function (key) {
+          return pick("dev-" + key, t("benchmark.dev." + key), dev.picks[key].values.map(function (v) { return [v, v]; }),
+            dev.picks[key].chosen, locked, function (value) { ctx.op("devPick", { key: key, value: value }); });
+        }),
+        pick("dev-set", t("benchmark.dev.set"), [["", standard]].concat(dev.sets.values.map(function (v) { return [v, v]; })),
+          dev.sets.chosen, locked, function (value) { ctx.op("devSet", { value: value }); }),
+        dev.fullCombo.map(function (row) {
+          return pick("dev-combo-" + row.id, t("benchmark.dev.combo", { id: row.id }),
+            [["", standard]].concat(dev.combos.map(function (v) { return [v, v]; })), row.chosen, locked,
+            function (value) { ctx.op("devCombo", { id: row.id, value: value }); });
+        })
+      ])
+    ];
+  }
+
+  /** One bar with its name and value; "not tested" in gray and no bar when there is no number. */
+  function barRow(kind, ctx) {
+    const fill = el("span", { class: "bench-bar-fill is-" + kind });
+    // The bar starts empty, so its first value is seen to grow.
+    fill.style.setProperty("width", "0%");
+    const value = el("span", { class: "bench-bar-value" });
+    const node = el("div", { class: "bench-bar-row" }, [
+      el("span", { class: "bench-bar-name", text: ctx.t("benchmark.chart." + kind) }),
+      el("span", { class: "bench-bar", "aria-hidden": "true" }, fill), value]);
+    return {
+      node: node,
+      update: function (n) {
+        const known = typeof n === "number";
+        value.textContent = known ? share(n, ctx) : ctx.t("kit.not_tested");
+        value.classList.toggle("kit-muted", !known);
+        // A tiny share stays visible: one broken text among hundreds must still show.
+        const width = known && n > 0 ? Math.max(1, Math.min(100, n * 100)) : 0;
+        kit.nextFrame(function () { fill.style.setProperty("width", width + "%"); });
+      }
+    };
+  }
+
+  /** One model's block of the chart, made once and then updated. */
+  function resultRow(ctx) {
+    const name = el("h3", { class: "bench-result-name" });
+    const tag = el("span", { class: "bench-tag" });
+    const variant = el("span", { class: "bench-variant" });
+    const verdict = kit.status({});
+    const broken = barRow("broken", ctx);
+    const good = barRow("good", ctx);
+    const meta = el("p", { class: "kit-muted bench-meta" });
+    const why = el("details", { class: "bench-why" });
+    const node = el("li", { class: "bench-result", role: "group" }, [
+      el("div", { class: "bench-result-head" }, [name, variant, tag, verdict.node]), broken.node, good.node, meta, why]);
+    return {
+      node: node,
+      update: function (m) {
+        name.textContent = m.name;
+        tag.textContent = m.tag;
+        variant.textContent = ctx.t("benchmark.variant." + m.id);
+        const level = VERDICT_LEVELS[m.verdict] || "attention";
+        const word = ctx.t("benchmark.verdict." + (VERDICT_LEVELS[m.verdict] ? m.verdict : "incomplete"));
+        verdict.update({ level: level, word: word });
+        kit.statusFrame(node, level);
+        broken.update(m.broken);
+        good.update(m.good);
+        meta.textContent = ctx.t("benchmark.result.meta",
+          { date: day(m.date, ctx), sample: kit.number(m.sample), judged: kit.number(m.judged) });
+        // The reasons are the tool's own words, kept behind a disclosure.
+        why.hidden = !(m.reasons || []).length;
+        why.replaceChildren(el("summary", { text: ctx.t("benchmark.result.why") }),
+          el("ul", {}, (m.reasons || []).map(function (r) { return el("li", { text: r }); })));
+        node.setAttribute("aria-label", ctx.t("benchmark.result.aria", {
+          model: m.name, verdict: word,
+          broken: typeof m.broken === "number" ? share(m.broken, ctx) : ctx.t("kit.not_tested"),
+          good: typeof m.good === "number" ? share(m.good, ctx) : ctx.t("kit.not_tested")
+        }));
+      }
+    };
+  }
+
+  /** The same numbers as a table, for readers who cannot use the bars. */
+  function table(models, ctx) {
+    const t = ctx.t;
+    const head = ["model", "broken", "good", "sample", "verdict"].map(function (k) {
+      return el("th", { scope: "col", text: t("benchmark.table." + k) });
+    });
+    const rows = models.map(function (m) {
+      return el("tr", {}, [m.name + " (" + m.tag + ")",
+        typeof m.broken === "number" ? share(m.broken, ctx) : t("kit.not_tested"),
+        typeof m.good === "number" ? share(m.good, ctx) : t("kit.not_tested"),
+        kit.number(m.sample), t("benchmark.verdict." + (VERDICT_LEVELS[m.verdict] ? m.verdict : "incomplete"))
+      ].map(function (v) { return el("td", { text: v }); }));
+    });
+    return el("div", { class: "bench-table-box" },
+      el("table", { class: "bench-table" }, [el("thead", {}, el("tr", {}, head)), el("tbody", {}, rows)]));
+  }
+
+  // ---------------------------------------------------------------- the tab
+
+  let holder = null;
+  let parts = null;
+  let rows = {};
+  let last = null;
+  let drawn = {};
+
+  /** The fixed places of the tab, in order; each is filled on its own so one never hides another. */
+  function build() {
+    parts = {
+      problem: el("div", { class: "bench-slot" }),
+      setup: el("div", { class: "kit-card bench-card" }),
+      confirm: el("div", { class: "bench-slot" }),
+      note: el("div", { class: "bench-slot", role: "status" }),
+      results: el("div", { class: "kit-card bench-card" }),
+      dev: el("details", { class: "kit-card bench-card bench-dev" })
+    };
+    rows = {};
+    drawn = {};
+    holder.replaceChildren.apply(holder, Object.keys(parts).map(function (k) { return parts[k]; }));
+  }
+
+  /** Replace a place's content only when its data changed, keeping keyboard focus on the same control. */
+  function redraw(name, data, make) {
+    const signature = JSON.stringify(data);
+    if (drawn[name] === signature) { return; }
+    drawn[name] = signature;
+    const node = parts[name];
+    const active = root.document.activeElement;
+    const key = active && node.contains && node.contains(active) && active.dataset ? active.dataset.key : null;
+    node.replaceChildren();
+    kit.append(node, make());
+    if (key) {
+      node.querySelectorAll("[data-key]").forEach(function (c) {
+        if (c.getAttribute("data-key") === key) { c.focus(); }
+      });
+    }
+  }
+
+  /** True while a run of this screen is under way. */
+  function running(ctx) {
+    const frame = ctx.frame();
+    return Boolean(frame && frame.run && frame.run.phase === "running");
+  }
+
+  /** The size, models, count and the two buttons. */
+  function drawSetup(state, ctx, locked) {
+    const t = ctx.t;
+    const data = [state.size, state.models, state.requests, state.translation, state.selected, locked, Boolean(state.confirm)];
+    redraw("setup", data, function () {
+      const count = !state.selected ? t("benchmark.count.none")
+        : state.requests === null ? t("benchmark.count.unknown") : t("benchmark.count", { count: kit.number(state.requests) });
+      const run = kit.primary(t("benchmark.action.run"), function () { ctx.op("compare"); },
+        { disabled: locked || !state.translation || !state.selected });
+      // The confirmation bar carries the primary action while it is open.
+      run.hidden = Boolean(state.confirm);
+      return [
+        el("h2", { class: "bench-title", text: t("benchmark.setup.title") }),
+        choices(state, ctx, locked),
+        el("p", { class: "bench-count", role: "status", text: count }),
+        state.translation ? null : el("p", { class: "kit-muted", text: t("benchmark.off") }),
+        el("div", { class: "kit-actions" }, [run,
+          kit.button({ label: t("benchmark.action.preview"), disabled: locked || !state.selected,
+            onClick: function () { ctx.op("preview"); } })])
+      ];
+    });
+    kit.statusFrame(parts.setup, state.translation ? null : "attention");
+  }
+
+  /** The tools that work on the shown results. */
+  function tools(result, ctx, locked) {
+    const t = ctx.t;
+    const act = function (op) {
+      return kit.button({ label: t("benchmark.action." + op), disabled: locked, onClick: function () { ctx.op(op); } });
+    };
+    const open = function (ref, key) {
+      return ref ? kit.button({ label: t(key), kind: "link", onClick: function () { ctx.openRef(ref); } }) : null;
+    };
+    return [
+      el("p", { class: "kit-muted", text: !result.sheets ? t("benchmark.sheets.none")
+        : result.judged ? t("benchmark.sheets.judged", { count: kit.number(result.judged) }) : t("benchmark.sheets.empty") }),
+      el("div", { class: "kit-actions bench-tools" }, [act("sheets"), act("report"), act("rescore"), act("send"),
+        open(result.sheetRef, "benchmark.open.sheet"), open(result.reportRef, "benchmark.open.report")])
+    ];
+  }
+
+  /** The last results: which folder, the headline, one block per model, the table and the tools. */
+  function drawResults(state, ctx, locked) {
+    const t = ctx.t;
+    const result = state.result;
+    if (!result) {
+      redraw("results", ["none"], function () {
+        return [el("h2", { class: "bench-title", text: t("benchmark.results.title") }), kit.empty(t("benchmark.results.none"))];
+      });
+      kit.statusFrame(parts.results, null);
+      return;
+    }
+    const models = result.models;
+    const passed = models.filter(function (m) { return m.verdict === "pass"; }).length;
+    redraw("results", [state.runs, result, state.checkedAt, locked], function () {
+      const picker = state.runs.length > 1 ? pick("run", t("benchmark.results.from"), state.runs.map(function (r) {
+        const name = t("benchmark.run." + (r.size === "full" ? "full" : "small"), { date: day(r.started, ctx) });
+        return [r.name, r.rescored ? t("benchmark.run.rescored", { run: name }) : name];
+      }), result.name, false, function (value) { ctx.op("show", { value: value }); }) : null;
+      let headline = null;
+      if (models.length) {
+        headline = kit.headline({ tone: passed ? "ok" : "warn",
+          title: t("benchmark.results.passed", { passed: kit.number(passed), total: kit.number(models.length) }),
+          detail: t("benchmark.results.tested", { date: day(result.date, ctx), languages: kit.number(result.languages) }),
+          checkedAt: state.checkedAt });
+      }
+      // Rows are kept by model, so a changed number moves its bar instead of starting over.
+      const used = {};
+      const list = el("ul", { class: "bench-chart", role: "list", "aria-label": t("benchmark.chart.aria") },
+        models.map(function (m) {
+          const key = m.id + "/" + m.mode;
+          used[key] = true;
+          const row = rows[key] || (rows[key] = resultRow(ctx));
+          row.update(m);
+          return row.node;
+        }));
+      Object.keys(rows).forEach(function (key) { if (!used[key]) { delete rows[key]; } });
+      return [
+        el("h2", { class: "bench-title", text: t("benchmark.results.title") }),
+        picker,
+        result.error ? kit.failure({ line: t("benchmark.results.unreadable"), fix: result.error }) : null,
+        headline,
+        !result.error && !models.length ? kit.empty(t("benchmark.results.empty")) : null,
+        models.length ? list : null,
+        models.length ? el("details", { class: "bench-as-table" },
+          [el("summary", { text: t("benchmark.table.title") }), table(models, ctx)]) : null,
+        tools(result, ctx, locked)
+      ];
+    });
+  }
+
+  /** Draw one state from the extension. */
+  function update(state, ctx) {
+    last = state;
+    const t = ctx.t;
+    // The three states with nothing to choose from replace the whole tab.
+    if (state.status !== "ready") {
+      parts = null;
+      if (state.status === "unavailable") {
+        holder.replaceChildren(kit.unavailable({ title: t("benchmark.unavailable.title"),
+          why: t("benchmark.unavailable." + state.prereq) }));
+      } else if (state.status === "failed") {
+        const f = state.failure || {};
+        holder.replaceChildren(kit.failure({ line: f.line, log: f.log,
+          onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }));
+      } else {
+        holder.replaceChildren(kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node);
+      }
+      return;
+    }
+    if (!parts) { build(); }
+    // Choices stay locked while a question is open or a run works, so the counted request is the run one.
+    const locked = Boolean(state.confirm) || running(ctx);
+    redraw("problem", state.failure, function () {
+      const f = state.failure;
+      return f ? [kit.failure({ line: f.line, log: f.log,
+        onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }),
+      el("p", { class: "kit-muted" }, kit.relTime(state.checkedAt, "kit.state.last_good"))] : null;
+    });
+    drawSetup(state, ctx, locked);
+    redraw("confirm", state.confirm || null, function () {
+      // The kit's bar names its button "label"; the extension sends it as "action".
+      return state.confirm ? ctx.confirmBar(Object.assign({}, state.confirm, { label: state.confirm.action })) : null;
+    });
+    redraw("note", state.note, function () {
+      const n = state.note;
+      if (!n) { return null; }
+      const params = Object.assign({}, n.params || {});
+      if (typeof params.count === "number") { params.count = kit.number(params.count); }
+      return kit.statusFrame(el("p", { class: "bench-note" },
+        [kit.status({ level: n.level, compact: true }).node, el("span", { text: t(n.key, params) })]), n.level);
+    });
+    drawResults(state, ctx, locked);
+    parts.dev.hidden = !state.dev;
+    redraw("dev", [state.dev, locked], function () {
+      return state.dev ? [el("summary", { text: t("benchmark.dev.title") }), developer(state, ctx, locked)] : null;
+    });
+  }
+
+  root.SaropaScreen.register("benchmark", {
+    /** Called once, when the tab is first shown. */
+    mount: function (node, ctx) {
+      holder = el("div", { class: "kit-tab bench-tab" });
+      node.appendChild(holder);
+      parts = null;
+      last = null;
+      holder.appendChild(kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node);
+    },
+    update: update,
+    /** The run bar changed: lock or unlock the choices without waiting for a new state. */
+    frame: function (_frame, ctx) {
+      if (last && last.status === "ready") { update(last, ctx); }
+    },
+    /** The tab is going away. */
+    destroy: function () {
+      if (holder) { holder.remove(); }
+      holder = null;
+      parts = null;
+      last = null;
+    }
+  });
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1,0 +1,13 @@
+{
+  "run": {
+    "id": "r1",
+    "tab": "benchmark",
+    "label": "Comparing models",
+    "phase": "running",
+    "step": "Comparing: A",
+    "done": 24,
+    "total": 80,
+    "percent": 30,
+    "startedAt": "2026-11-30T14:00:00Z"
+  }
+}

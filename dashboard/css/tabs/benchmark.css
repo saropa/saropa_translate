@@ -1,4 +1,77 @@
 /*
- * Run > benchmark tab styles: empty until its Wave 2 package fills it. Colors only through the tokens
- * in css/tokens.css; no raw color values (a test checks every file in this folder).
+ * Run > benchmark tab styles. Colors only through the tokens in css/tokens.css; no raw color values
+ * (a test checks every file in this folder). Spacing on the 4 px grid; one column at 380 px.
  */
+
+/* A closed or empty place takes no room. */
+.bench-tab [hidden] { display: none; }
+.bench-slot:empty { display: none; }
+
+.bench-card { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.bench-title { margin: 0; font-size: 14px; font-weight: 600; }
+
+/* Size and models side by side where there is room. */
+.bench-choices { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+.bench-set { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.bench-set legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+.bench-set-row { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
+.bench-set-row legend { float: left; width: 100%; }
+.bench-choice { display: flex; align-items: flex-start; gap: 8px; }
+.bench-choice input { accent-color: var(--accent); margin: 2px 0 0; }
+.bench-choice input:focus-visible,
+.bench-select:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 1px; }
+
+.bench-model-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.bench-model-name { font-weight: 600; }
+.bench-variant { color: var(--screen-muted); }
+.bench-tag { color: var(--screen-muted); font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
+.bench-count { margin: 0; font-weight: 600; }
+
+.bench-note { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin: 0 0 16px; }
+
+.bench-picks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.bench-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bench-select {
+  background: var(--input-bg);
+  color: var(--input-fg);
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  padding: 2px 4px;
+  font: inherit;
+  max-width: 100%;
+}
+.bench-lang { display: inline-flex; align-items: center; gap: 4px; }
+.bench-dev summary { cursor: pointer; font-weight: 600; }
+.bench-dev[open] { display: flex; }
+
+/* The chart: one block per model, two bars from a common zero. */
+.bench-chart { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.bench-result { padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
+.bench-result-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.bench-result-name { margin: 0; font-size: 13px; font-weight: 600; }
+.bench-bar-row { display: grid; grid-template-columns: 10em 1fr 6em; align-items: center; gap: 8px; }
+.bench-bar { height: 8px; background: var(--screen-hover); border: 1px solid var(--screen-contrast); border-radius: 4px; overflow: hidden; }
+.bench-bar-fill { display: block; height: 100%; transition: width 600ms ease-out; }
+.bench-bar-fill.is-broken { background: var(--state-bad); }
+.bench-bar-fill.is-good { background: var(--state-ok); }
+.bench-bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+.bench-meta { margin: 0; }
+.bench-why ul { margin: 4px 0 0; padding-left: 20px; }
+
+/* A wide table scrolls inside its own box, never the page. */
+.bench-table-box { overflow-x: auto; margin-top: 8px; }
+.bench-table { border-collapse: collapse; }
+.bench-table th, .bench-table td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--screen-border); }
+
+.bench-tools { flex-wrap: wrap; }
+
+@media (max-width: 600px) {
+  /* The bar takes its own line under its name and value. */
+  .bench-bar-row { grid-template-columns: 1fr auto; }
+  .bench-bar { grid-column: 1 / -1; grid-row: 2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bench-bar-fill { transition: none; }
+}
+body.vscode-reduce-motion .bench-bar-fill { transition: none; }

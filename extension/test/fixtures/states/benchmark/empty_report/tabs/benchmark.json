@@ -1,0 +1,113 @@
+{
+  "status": "ready",
+  "failure": null,
+  "checkedAt": "2026-11-30T14:00:00Z",
+  "translation": true,
+  "size": "small",
+  "sizes": [
+    "small",
+    "full"
+  ],
+  "models": [
+    {
+      "id": "A",
+      "name": "Qwen 3.5, 9B",
+      "tag": "qwen3.5:9b",
+      "selected": true,
+      "requests": 40,
+      "installed": true,
+      "bytes": 6600000000
+    },
+    {
+      "id": "A0",
+      "name": "Qwen 3.5, 9B",
+      "tag": "qwen3.5:9b",
+      "selected": false,
+      "requests": 40,
+      "installed": true,
+      "bytes": 6600000000
+    },
+    {
+      "id": "B",
+      "name": "Index-Translate, 9B",
+      "tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
+      "selected": true,
+      "requests": 40,
+      "installed": null,
+      "bytes": null
+    },
+    {
+      "id": "R",
+      "name": "Qwen 3, 8B",
+      "tag": "qwen3:8b",
+      "selected": false,
+      "requests": 40,
+      "installed": false,
+      "bytes": 5200000000
+    },
+    {
+      "id": "C",
+      "name": "Hy-MT2, 7B",
+      "tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M",
+      "selected": false,
+      "requests": 40,
+      "installed": null,
+      "bytes": null
+    },
+    {
+      "id": "C0",
+      "name": "Hy-MT2, 7B",
+      "tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M",
+      "selected": false,
+      "requests": 40,
+      "installed": null,
+      "bytes": null
+    },
+    {
+      "id": "C5",
+      "name": "Hy-MT2, 7B",
+      "tag": "hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M",
+      "selected": false,
+      "requests": 40,
+      "installed": null,
+      "bytes": null
+    },
+    {
+      "id": "D",
+      "name": "TranslateGemma, 4B",
+      "tag": "translategemma:4b",
+      "selected": false,
+      "requests": 40,
+      "installed": null,
+      "bytes": null
+    }
+  ],
+  "modelsListed": true,
+  "selected": 2,
+  "requests": 80,
+  "dev": null,
+  "runs": [
+    {
+      "name": "20261129_140000",
+      "started": "2026-11-29T14:00:00",
+      "size": "full",
+      "rescored": false
+    }
+  ],
+  "result": {
+    "name": "20261129_140000",
+    "started": "2026-11-29T14:00:00",
+    "size": "full",
+    "rescored": false,
+    "error": null,
+    "date": null,
+    "languages": 0,
+    "models": [],
+    "sheets": false,
+    "judged": 0,
+    "sheetRef": null,
+    "reportRef": null
+  },
+  "note": null,
+  "confirm": null
+}
