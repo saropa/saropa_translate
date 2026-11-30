@@ -136,14 +136,46 @@ export async function loadFallback(o: FallbackOptions): Promise<FallbackResult> 
   return { bundle, source: bundle ? "cached" : "none", problem: problem || "report.json missing or not a report-data.v1 bundle" };
 }
 
-/** Merge a page catalog over English, as the dashboard expects (missing keys fall back to English). */
-export function pageStrings(dashboard: string, locale: string, read: (f: string) => string): Record<string, string> {
-  const load = (tag: string): Record<string, string> => {
+/** The folder of per-area string files inside the dashboard: strings/<area>.<tag>.json. */
+export const FRAGMENTS_DIR = "strings";
+
+/** The file names in a folder; none when it does not exist (a checkout without fragments). */
+function listDir(dir: string): string[] {
+  try {
+    return fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Merge a page catalog over English, as the dashboard expects (missing keys fall back to English).
+ * A catalog is strings.<tag>.json plus every strings/<area>.<tag>.json: screens are built in
+ * parallel and each keeps its own file. The same merge is in hub/report/html_out.py load_strings.
+ */
+export function pageStrings(dashboard: string, locale: string, read: (f: string) => string,
+                            list: (dir: string) => string[] = listDir): Record<string, string> {
+  const parse = (file: string): Record<string, string> => {
     try {
-      return JSON.parse(read(path.join(dashboard, `strings.${tag}.json`)));
+      return JSON.parse(read(file));
     } catch {
+      // A missing or damaged file adds nothing; English keys from the other files still show.
       return {};
     }
+  };
+  const folder = path.join(dashboard, FRAGMENTS_DIR);
+  // Sorted, so a key repeated by mistake resolves the same way on every machine.
+  const names = list(folder).slice().sort();
+  const load = (tag: string): Record<string, string> => {
+    const merged = parse(path.join(dashboard, `strings.${tag}.json`));
+    // <area>.<tag>.json: exactly three dot parts, so another tag's file is never picked up.
+    for (const name of names) {
+      const parts = name.split(".");
+      if (parts.length === 3 && parts[1] === tag && parts[2] === "json") {
+        Object.assign(merged, parse(path.join(folder, name)));
+      }
+    }
+    return merged;
   };
   const base = load("en");
   // Only a plain tag can name a file (no path parts from a page request).

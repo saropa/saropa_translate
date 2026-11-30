@@ -18,6 +18,8 @@ from pathlib import Path
 # scripts/.shared/hub/report/html_out.py -> repository root is four folders up.
 DASHBOARD = Path(__file__).resolve().parents[4] / "dashboard"
 SOURCE_LOCALE = "en"
+# The folder of per-area catalog files (strings/<area>.<tag>.json).
+FRAGMENTS_DIR = "strings"
 BUNDLE_ID = "saropa-report-data"
 STRINGS_ID = "saropa-strings"
 # Markers in index.html, one place.
@@ -35,22 +37,45 @@ class TemplateError(RuntimeError):
     """The dashboard folder is missing a file the page names, or a marker is gone."""
 
 
+def _fragments(root: Path, tag: str) -> list[Path]:
+    """The per-area catalog files ``strings/<area>.<tag>.json``, sorted by name.
+
+    Exactly three dot parts are required, so another tag's file is never
+    picked up. A dashboard without the folder simply has none.
+    """
+    found = (root / FRAGMENTS_DIR).glob(f"*.{tag}.json")
+    # Sorted: a key repeated by mistake must resolve the same way everywhere.
+    return sorted(p for p in found if p.name.split(".")[1:] == [tag, "json"])
+
+
+def _merge(catalog: dict, files: list[Path]) -> dict:
+    """*catalog* with every file's keys laid over it (a later file wins)."""
+    for path in files:
+        catalog.update(json.loads(path.read_text(encoding="utf-8")))
+    return catalog
+
+
 def load_strings(locale: str | None, root: Path = DASHBOARD) -> tuple[str, dict]:
     """``(locale used, catalog)``: English merged under *locale*'s catalog, key by key.
 
-    A locale without a catalog file falls back to English, so a page never
-    shows raw keys because one language is missing.
+    A catalog is ``strings.<tag>.json`` plus every ``strings/<area>.<tag>.json``
+    (screens are built in parallel, each with its own file); the extension's
+    ``pageStrings`` merges the same way. A locale without any catalog file
+    falls back to English, so a page never shows raw keys because one language
+    is missing.
     """
-    english = json.loads((root / f"strings.{SOURCE_LOCALE}.json").read_text(encoding="utf-8"))
+    # The main English file is required; the fragments add to it.
+    main_english = root / f"strings.{SOURCE_LOCALE}.json"
+    english = _merge({}, [main_english, *_fragments(root, SOURCE_LOCALE)])
     # No locale, English, or an odd tag: English only.
     if not locale or locale == SOURCE_LOCALE or not _LOCALE.match(locale):
         return SOURCE_LOCALE, english
-    path = root / f"strings.{locale}.json"
-    if not path.is_file():
+    main = root / f"strings.{locale}.json"
+    files = ([main] if main.is_file() else []) + _fragments(root, locale)
+    # Not one file for this locale: say the page is in English.
+    if not files:
         return SOURCE_LOCALE, english
-    merged = dict(english)
-    merged.update(json.loads(path.read_text(encoding="utf-8")))
-    return locale, merged
+    return locale, _merge(dict(english), files)
 
 
 def json_block(element_id: str, data: object) -> str:
