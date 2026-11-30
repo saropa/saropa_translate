@@ -1,0 +1,5480 @@
+{
+  "attention": {
+    "project": "my_app",
+    "total": 300,
+    "items": [
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem0",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 0",
+        "value": "Arabic 0",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem1",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 1",
+        "value": "Bangla 1",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem2",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 2",
+        "value": "German 2",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem3",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 3",
+        "value": "Spanish 3",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem4",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 4",
+        "value": "Persian 4",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem5",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 5",
+        "value": "Filipino 5",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem6",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 6",
+        "value": "French 6",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem7",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 7",
+        "value": "Hebrew 7",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem8",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 8",
+        "value": "Hindi 8",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem9",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 9",
+        "value": "Indonesian 9",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem10",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 10",
+        "value": "Italian 10",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem11",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 11",
+        "value": "Japanese 11",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem12",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 12",
+        "value": "Korean 12",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem13",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 13",
+        "value": "Dutch 13",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem14",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 14",
+        "value": "Polish 14",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem15",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 15",
+        "value": "Portuguese (Brazil) 15",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem16",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 16",
+        "value": "Russian 16",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem17",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 17",
+        "value": "Swahili 17",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem18",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 18",
+        "value": "Thai 18",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem19",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 19",
+        "value": "Turkish 19",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem20",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 20",
+        "value": "Ukrainian 20",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem21",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 21",
+        "value": "Urdu 21",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem22",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 22",
+        "value": "Vietnamese 22",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem23",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 23",
+        "value": "Chinese (Traditional) 23",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem24",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 24",
+        "value": "Arabic 24",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem25",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 25",
+        "value": "Bangla 25",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem26",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 26",
+        "value": "German 26",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem27",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 27",
+        "value": "Spanish 27",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem28",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 28",
+        "value": "Persian 28",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem29",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 29",
+        "value": "Filipino 29",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem30",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 30",
+        "value": "French 30",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem31",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 31",
+        "value": "Hebrew 31",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem32",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 32",
+        "value": "Hindi 32",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem33",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 33",
+        "value": "Indonesian 33",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem34",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 34",
+        "value": "Italian 34",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem35",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 35",
+        "value": "Japanese 35",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem36",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 36",
+        "value": "Korean 36",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem37",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 37",
+        "value": "Dutch 37",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem38",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 38",
+        "value": "Polish 38",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem39",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 39",
+        "value": "Portuguese (Brazil) 39",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem40",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 40",
+        "value": "Russian 40",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem41",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 41",
+        "value": "Swahili 41",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem42",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 42",
+        "value": "Thai 42",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem43",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 43",
+        "value": "Turkish 43",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem44",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 44",
+        "value": "Ukrainian 44",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem45",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 45",
+        "value": "Urdu 45",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem46",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 46",
+        "value": "Vietnamese 46",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem47",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 47",
+        "value": "Chinese (Traditional) 47",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem48",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 48",
+        "value": "Arabic 48",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem49",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 49",
+        "value": "Bangla 49",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem50",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 50",
+        "value": "German 50",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem51",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 51",
+        "value": "Spanish 51",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem52",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 52",
+        "value": "Persian 52",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem53",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 53",
+        "value": "Filipino 53",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem54",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 54",
+        "value": "French 54",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem55",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 55",
+        "value": "Hebrew 55",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem56",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 56",
+        "value": "Hindi 56",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem57",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 57",
+        "value": "Indonesian 57",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem58",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 58",
+        "value": "Italian 58",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem59",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 59",
+        "value": "Japanese 59",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem60",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 60",
+        "value": "Korean 60",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem61",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 61",
+        "value": "Dutch 61",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem62",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 62",
+        "value": "Polish 62",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem63",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 63",
+        "value": "Portuguese (Brazil) 63",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem64",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 64",
+        "value": "Russian 64",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem65",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 65",
+        "value": "Swahili 65",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem66",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 66",
+        "value": "Thai 66",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem67",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 67",
+        "value": "Turkish 67",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem68",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 68",
+        "value": "Ukrainian 68",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem69",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 69",
+        "value": "Urdu 69",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem70",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 70",
+        "value": "Vietnamese 70",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem71",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 71",
+        "value": "Chinese (Traditional) 71",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem72",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 72",
+        "value": "Arabic 72",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem73",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 73",
+        "value": "Bangla 73",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem74",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 74",
+        "value": "German 74",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem75",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 75",
+        "value": "Spanish 75",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem76",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 76",
+        "value": "Persian 76",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem77",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 77",
+        "value": "Filipino 77",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem78",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 78",
+        "value": "French 78",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem79",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 79",
+        "value": "Hebrew 79",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem80",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 80",
+        "value": "Hindi 80",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem81",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 81",
+        "value": "Indonesian 81",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem82",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 82",
+        "value": "Italian 82",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem83",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 83",
+        "value": "Japanese 83",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem84",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 84",
+        "value": "Korean 84",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem85",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 85",
+        "value": "Dutch 85",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem86",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 86",
+        "value": "Polish 86",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem87",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 87",
+        "value": "Portuguese (Brazil) 87",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem88",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 88",
+        "value": "Russian 88",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem89",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 89",
+        "value": "Swahili 89",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem90",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 90",
+        "value": "Thai 90",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem91",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 91",
+        "value": "Turkish 91",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem92",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 92",
+        "value": "Ukrainian 92",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem93",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 93",
+        "value": "Urdu 93",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem94",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 94",
+        "value": "Vietnamese 94",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem95",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 95",
+        "value": "Chinese (Traditional) 95",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem96",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 96",
+        "value": "Arabic 96",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem97",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 97",
+        "value": "Bangla 97",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem98",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 98",
+        "value": "German 98",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem99",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 99",
+        "value": "Spanish 99",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem100",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 100",
+        "value": "Persian 100",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem101",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 101",
+        "value": "Filipino 101",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem102",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 102",
+        "value": "French 102",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem103",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 103",
+        "value": "Hebrew 103",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem104",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 104",
+        "value": "Hindi 104",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem105",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 105",
+        "value": "Indonesian 105",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem106",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 106",
+        "value": "Italian 106",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem107",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 107",
+        "value": "Japanese 107",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem108",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 108",
+        "value": "Korean 108",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem109",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 109",
+        "value": "Dutch 109",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem110",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 110",
+        "value": "Polish 110",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem111",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 111",
+        "value": "Portuguese (Brazil) 111",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem112",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 112",
+        "value": "Russian 112",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem113",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 113",
+        "value": "Swahili 113",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem114",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 114",
+        "value": "Thai 114",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem115",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 115",
+        "value": "Turkish 115",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem116",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 116",
+        "value": "Ukrainian 116",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem117",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 117",
+        "value": "Urdu 117",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem118",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 118",
+        "value": "Vietnamese 118",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem119",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 119",
+        "value": "Chinese (Traditional) 119",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem120",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 120",
+        "value": "Arabic 120",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem121",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 121",
+        "value": "Bangla 121",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem122",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 122",
+        "value": "German 122",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem123",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 123",
+        "value": "Spanish 123",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem124",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 124",
+        "value": "Persian 124",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem125",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 125",
+        "value": "Filipino 125",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem126",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 126",
+        "value": "French 126",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem127",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 127",
+        "value": "Hebrew 127",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem128",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 128",
+        "value": "Hindi 128",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem129",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 129",
+        "value": "Indonesian 129",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem130",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 130",
+        "value": "Italian 130",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem131",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 131",
+        "value": "Japanese 131",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem132",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 132",
+        "value": "Korean 132",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem133",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 133",
+        "value": "Dutch 133",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem134",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 134",
+        "value": "Polish 134",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem135",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 135",
+        "value": "Portuguese (Brazil) 135",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem136",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 136",
+        "value": "Russian 136",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem137",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 137",
+        "value": "Swahili 137",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem138",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 138",
+        "value": "Thai 138",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem139",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 139",
+        "value": "Turkish 139",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem140",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 140",
+        "value": "Ukrainian 140",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem141",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 141",
+        "value": "Urdu 141",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem142",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 142",
+        "value": "Vietnamese 142",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem143",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 143",
+        "value": "Chinese (Traditional) 143",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem144",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 144",
+        "value": "Arabic 144",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem145",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 145",
+        "value": "Bangla 145",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem146",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 146",
+        "value": "German 146",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem147",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 147",
+        "value": "Spanish 147",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem148",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 148",
+        "value": "Persian 148",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem149",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 149",
+        "value": "Filipino 149",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem150",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 150",
+        "value": "French 150",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem151",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 151",
+        "value": "Hebrew 151",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem152",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 152",
+        "value": "Hindi 152",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem153",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 153",
+        "value": "Indonesian 153",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem154",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 154",
+        "value": "Italian 154",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem155",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 155",
+        "value": "Japanese 155",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem156",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 156",
+        "value": "Korean 156",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem157",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 157",
+        "value": "Dutch 157",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem158",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 158",
+        "value": "Polish 158",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem159",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 159",
+        "value": "Portuguese (Brazil) 159",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem160",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 160",
+        "value": "Russian 160",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem161",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 161",
+        "value": "Swahili 161",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem162",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 162",
+        "value": "Thai 162",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem163",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 163",
+        "value": "Turkish 163",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem164",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 164",
+        "value": "Ukrainian 164",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem165",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 165",
+        "value": "Urdu 165",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem166",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 166",
+        "value": "Vietnamese 166",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem167",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 167",
+        "value": "Chinese (Traditional) 167",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem168",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 168",
+        "value": "Arabic 168",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem169",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 169",
+        "value": "Bangla 169",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem170",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 170",
+        "value": "German 170",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem171",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 171",
+        "value": "Spanish 171",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem172",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 172",
+        "value": "Persian 172",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem173",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 173",
+        "value": "Filipino 173",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem174",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 174",
+        "value": "French 174",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem175",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 175",
+        "value": "Hebrew 175",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem176",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 176",
+        "value": "Hindi 176",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem177",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 177",
+        "value": "Indonesian 177",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem178",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 178",
+        "value": "Italian 178",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem179",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 179",
+        "value": "Japanese 179",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem180",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 180",
+        "value": "Korean 180",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem181",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 181",
+        "value": "Dutch 181",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem182",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 182",
+        "value": "Polish 182",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem183",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 183",
+        "value": "Portuguese (Brazil) 183",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem184",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 184",
+        "value": "Russian 184",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem185",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 185",
+        "value": "Swahili 185",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem186",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 186",
+        "value": "Thai 186",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem187",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 187",
+        "value": "Turkish 187",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem188",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 188",
+        "value": "Ukrainian 188",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem189",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 189",
+        "value": "Urdu 189",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem190",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 190",
+        "value": "Vietnamese 190",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem191",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 191",
+        "value": "Chinese (Traditional) 191",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem192",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 192",
+        "value": "Arabic 192",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem193",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 193",
+        "value": "Bangla 193",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem194",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 194",
+        "value": "German 194",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem195",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 195",
+        "value": "Spanish 195",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem196",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 196",
+        "value": "Persian 196",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem197",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 197",
+        "value": "Filipino 197",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem198",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 198",
+        "value": "French 198",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem199",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 199",
+        "value": "Hebrew 199",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem200",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 200",
+        "value": "Hindi 200",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem201",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 201",
+        "value": "Indonesian 201",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem202",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 202",
+        "value": "Italian 202",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem203",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 203",
+        "value": "Japanese 203",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem204",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 204",
+        "value": "Korean 204",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem205",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 205",
+        "value": "Dutch 205",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem206",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 206",
+        "value": "Polish 206",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem207",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 207",
+        "value": "Portuguese (Brazil) 207",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem208",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 208",
+        "value": "Russian 208",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem209",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 209",
+        "value": "Swahili 209",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem210",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 210",
+        "value": "Thai 210",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem211",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 211",
+        "value": "Turkish 211",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem212",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 212",
+        "value": "Ukrainian 212",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem213",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 213",
+        "value": "Urdu 213",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem214",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 214",
+        "value": "Vietnamese 214",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem215",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 215",
+        "value": "Chinese (Traditional) 215",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem216",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 216",
+        "value": "Arabic 216",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem217",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 217",
+        "value": "Bangla 217",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem218",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 218",
+        "value": "German 218",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem219",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 219",
+        "value": "Spanish 219",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem220",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 220",
+        "value": "Persian 220",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem221",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 221",
+        "value": "Filipino 221",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem222",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 222",
+        "value": "French 222",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem223",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 223",
+        "value": "Hebrew 223",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem224",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 224",
+        "value": "Hindi 224",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem225",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 225",
+        "value": "Indonesian 225",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem226",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 226",
+        "value": "Italian 226",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem227",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 227",
+        "value": "Japanese 227",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem228",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 228",
+        "value": "Korean 228",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem229",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 229",
+        "value": "Dutch 229",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem230",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 230",
+        "value": "Polish 230",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem231",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 231",
+        "value": "Portuguese (Brazil) 231",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem232",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 232",
+        "value": "Russian 232",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem233",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 233",
+        "value": "Swahili 233",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem234",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 234",
+        "value": "Thai 234",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem235",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 235",
+        "value": "Turkish 235",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem236",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 236",
+        "value": "Ukrainian 236",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem237",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 237",
+        "value": "Urdu 237",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem238",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 238",
+        "value": "Vietnamese 238",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem239",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 239",
+        "value": "Chinese (Traditional) 239",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem240",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 240",
+        "value": "Arabic 240",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem241",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 241",
+        "value": "Bangla 241",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem242",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 242",
+        "value": "German 242",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem243",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 243",
+        "value": "Spanish 243",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem244",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 244",
+        "value": "Persian 244",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem245",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 245",
+        "value": "Filipino 245",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem246",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 246",
+        "value": "French 246",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem247",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 247",
+        "value": "Hebrew 247",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem248",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 248",
+        "value": "Hindi 248",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem249",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 249",
+        "value": "Indonesian 249",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem250",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 250",
+        "value": "Italian 250",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem251",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 251",
+        "value": "Japanese 251",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem252",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 252",
+        "value": "Korean 252",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem253",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 253",
+        "value": "Dutch 253",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem254",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 254",
+        "value": "Polish 254",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem255",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 255",
+        "value": "Portuguese (Brazil) 255",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem256",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 256",
+        "value": "Russian 256",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem257",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 257",
+        "value": "Swahili 257",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem258",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 258",
+        "value": "Thai 258",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem259",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 259",
+        "value": "Turkish 259",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem260",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 260",
+        "value": "Ukrainian 260",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem261",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 261",
+        "value": "Urdu 261",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem262",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 262",
+        "value": "Vietnamese 262",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem263",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 263",
+        "value": "Chinese (Traditional) 263",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem264",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 264",
+        "value": "Arabic 264",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem265",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 265",
+        "value": "Bangla 265",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem266",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 266",
+        "value": "German 266",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem267",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 267",
+        "value": "Spanish 267",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem268",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 268",
+        "value": "Persian 268",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem269",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 269",
+        "value": "Filipino 269",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem270",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 270",
+        "value": "French 270",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem271",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 271",
+        "value": "Hebrew 271",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem272",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 272",
+        "value": "Hindi 272",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem273",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 273",
+        "value": "Indonesian 273",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem274",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 274",
+        "value": "Italian 274",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem275",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 275",
+        "value": "Japanese 275",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ko.arb",
+        "key": "settingsItem276",
+        "locale": "ko",
+        "level": "translated",
+        "english": "Setting number 276",
+        "value": "Korean 276",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_nl.arb",
+        "key": "settingsItem277",
+        "locale": "nl",
+        "level": "translated",
+        "english": "Setting number 277",
+        "value": "Dutch 277",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pl.arb",
+        "key": "settingsItem278",
+        "locale": "pl",
+        "level": "translated",
+        "english": "Setting number 278",
+        "value": "Polish 278",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_pt_BR.arb",
+        "key": "settingsItem279",
+        "locale": "pt-BR",
+        "level": "translated",
+        "english": "Setting number 279",
+        "value": "Portuguese (Brazil) 279",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ru.arb",
+        "key": "settingsItem280",
+        "locale": "ru",
+        "level": "translated",
+        "english": "Setting number 280",
+        "value": "Russian 280",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_sw.arb",
+        "key": "settingsItem281",
+        "locale": "sw",
+        "level": "translated",
+        "english": "Setting number 281",
+        "value": "Swahili 281",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_th.arb",
+        "key": "settingsItem282",
+        "locale": "th",
+        "level": "translated",
+        "english": "Setting number 282",
+        "value": "Thai 282",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_tr.arb",
+        "key": "settingsItem283",
+        "locale": "tr",
+        "level": "translated",
+        "english": "Setting number 283",
+        "value": "Turkish 283",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_uk.arb",
+        "key": "settingsItem284",
+        "locale": "uk",
+        "level": "translated",
+        "english": "Setting number 284",
+        "value": "Ukrainian 284",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ur.arb",
+        "key": "settingsItem285",
+        "locale": "ur",
+        "level": "translated",
+        "english": "Setting number 285",
+        "value": "Urdu 285",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_vi.arb",
+        "key": "settingsItem286",
+        "locale": "vi",
+        "level": "translated",
+        "english": "Setting number 286",
+        "value": "Vietnamese 286",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_zh_TW.arb",
+        "key": "settingsItem287",
+        "locale": "zh-TW",
+        "level": "translated",
+        "english": "Setting number 287",
+        "value": "Chinese (Traditional) 287",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ar.arb",
+        "key": "settingsItem288",
+        "locale": "ar",
+        "level": "translated",
+        "english": "Setting number 288",
+        "value": "Arabic 288",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_bn.arb",
+        "key": "settingsItem289",
+        "locale": "bn",
+        "level": "translated",
+        "english": "Setting number 289",
+        "value": "Bangla 289",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "settingsItem290",
+        "locale": "de",
+        "level": "translated",
+        "english": "Setting number 290",
+        "value": "German 290",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_es.arb",
+        "key": "settingsItem291",
+        "locale": "es",
+        "level": "translated",
+        "english": "Setting number 291",
+        "value": "Spanish 291",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fa.arb",
+        "key": "settingsItem292",
+        "locale": "fa",
+        "level": "translated",
+        "english": "Setting number 292",
+        "value": "Persian 292",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fil.arb",
+        "key": "settingsItem293",
+        "locale": "fil",
+        "level": "translated",
+        "english": "Setting number 293",
+        "value": "Filipino 293",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "settingsItem294",
+        "locale": "fr",
+        "level": "translated",
+        "english": "Setting number 294",
+        "value": "French 294",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_he.arb",
+        "key": "settingsItem295",
+        "locale": "he",
+        "level": "translated",
+        "english": "Setting number 295",
+        "value": "Hebrew 295",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_hi.arb",
+        "key": "settingsItem296",
+        "locale": "hi",
+        "level": "translated",
+        "english": "Setting number 296",
+        "value": "Hindi 296",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_id.arb",
+        "key": "settingsItem297",
+        "locale": "id",
+        "level": "translated",
+        "english": "Setting number 297",
+        "value": "Indonesian 297",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_it.arb",
+        "key": "settingsItem298",
+        "locale": "it",
+        "level": "translated",
+        "english": "Setting number 298",
+        "value": "Italian 298",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      },
+      {
+        "resource": "lib/l10n/app_ja.arb",
+        "key": "settingsItem299",
+        "locale": "ja",
+        "level": "translated",
+        "english": "Setting number 299",
+        "value": "Japanese 299",
+        "engine": "qwen",
+        "model": "",
+        "notes": [
+          "qwen_version_unknown"
+        ],
+        "reasons": [
+          "qwen"
+        ],
+        "entry": null,
+        "oldValue": null
+      }
+    ]
+  },
+  "levels": {
+    "counts": {
+      "missing": 1,
+      "failed": 1,
+      "translated": 0,
+      "blind_approved": 1,
+      "native_approved": 1,
+      "blocked": 1,
+      "outdated": 1
+    },
+    "strings": [
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "buttonSave",
+        "locale": "de",
+        "level": "native_approved",
+        "english": "Save",
+        "value": "Speichern",
+        "sourceChanged": false
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "buttonCancel",
+        "locale": "de",
+        "level": "blind_approved",
+        "english": "Cancel",
+        "value": "Abbrechen",
+        "sourceChanged": false
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "aboutSaropa",
+        "locale": "de",
+        "level": "blocked",
+        "english": "About Saropa",
+        "value": "Über Saropa",
+        "sourceChanged": false
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "appTitleCount",
+        "locale": "de",
+        "level": "failed",
+        "english": "{count} contacts",
+        "value": "{anzahl} Kontakte",
+        "sourceChanged": false
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "greetingName",
+        "locale": "fr",
+        "level": "outdated",
+        "english": "Welcome back, {name}",
+        "value": "Bonjour {name}",
+        "sourceChanged": true
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "labelNew",
+        "locale": "fr",
+        "level": "missing",
+        "english": "New",
+        "value": null,
+        "sourceChanged": null
+      }
+    ]
+  },
+  "approval": {
+    "approved": true,
+    "name": "my_app"
+  },
+  "exportFolder": "D:\\src\\my_app"
+}

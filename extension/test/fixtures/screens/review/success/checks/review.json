@@ -1,0 +1,79 @@
+{
+  "attention": {
+    "project": "my_app",
+    "total": 0,
+    "items": []
+  },
+  "levels": {
+    "counts": {
+      "missing": 1,
+      "failed": 1,
+      "translated": 0,
+      "blind_approved": 1,
+      "native_approved": 1,
+      "blocked": 1,
+      "outdated": 1
+    },
+    "strings": [
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "buttonSave",
+        "locale": "de",
+        "level": "native_approved",
+        "english": "Save",
+        "value": "Speichern",
+        "sourceChanged": false
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "buttonCancel",
+        "locale": "de",
+        "level": "blind_approved",
+        "english": "Cancel",
+        "value": "Abbrechen",
+        "sourceChanged": false
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "aboutSaropa",
+        "locale": "de",
+        "level": "blocked",
+        "english": "About Saropa",
+        "value": "Über Saropa",
+        "sourceChanged": false
+      },
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "appTitleCount",
+        "locale": "de",
+        "level": "failed",
+        "english": "{count} contacts",
+        "value": "{anzahl} Kontakte",
+        "sourceChanged": false
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "greetingName",
+        "locale": "fr",
+        "level": "outdated",
+        "english": "Welcome back, {name}",
+        "value": "Bonjour {name}",
+        "sourceChanged": true
+      },
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "labelNew",
+        "locale": "fr",
+        "level": "missing",
+        "english": "New",
+        "value": null,
+        "sourceChanged": null
+      }
+    ]
+  },
+  "approval": {
+    "approved": true,
+    "name": "my_app"
+  },
+  "exportFolder": "D:\\src\\my_app"
+}
