@@ -211,6 +211,16 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "build.check", page: "tool" },
   { id: "build.test", page: "tool" },
   { id: "build.package", page: "tool" },
+  // Commands added for the screen rebuild: the old pages never get them (src/inventory.ts places
+  // them on the new screens).
+  { id: "health", page: "overview", unwired: "stub command; the new screens are not built yet" },
+  { id: "repair", page: "problems", unwired: "stub command; the new screens are not built yet" },
+  { id: "render", page: "problems", unwired: "stub command; the new screens are not built yet" },
+  { id: "lookup", page: "problems", unwired: "stub command; the new screens are not built yet" },
+  { id: "projconf", page: "project", unwired: "stub command; the new screens are not built yet" },
+  { id: "guard", page: "reports", unwired: "stub command; the new screens are not built yet" },
+  { id: "engines", page: "engines", unwired: "waits for the new Engines screen" },
+  { id: "findings.qa_close", page: "problems", unwired: "waits for the new Problems screen" },
 ];
 
 // ---- value helpers ---------------------------------------------------------

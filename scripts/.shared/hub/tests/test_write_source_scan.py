@@ -43,6 +43,8 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "project_config/_io.py": "JSON helpers for hub settings, the project registry and audit output (WS07)",
     "audit/c5.py": "audit JSON (C5) under the hub folder (WS07)",
     "report/render.py": "report files (md, csv, json, html) into the --out folder only (WS08)",
+    # Fix: the QA ledger arrived without its row, so this scan failed on the merged tree.
+    "audit/qa_ledger.py": "QA queue status ledger bugs/qa_queue/qa_status.json (findings qa-close); never a catalog",
     "redo/journal.py": "redo journal in the hub folder (old and new values for review); never a catalog",
     "engines/eventlog.py": "engine event log under reports/ (PLAN_engine_upgrade.md B10); never a catalog",
     "engines/online.py": "online check result cache in the hub folder (B4); never a catalog",

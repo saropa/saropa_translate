@@ -1,5 +1,8 @@
 # `engines-status.v1`
 
+The command is built: `docs/ENGINES_CLI.md` is its output and wins wherever the two differ. The table
+and fixtures below are the screen-side shape that `engines.ts` has to produce from it.
+
 `translate.py engines status --format json`
 
 Read only and offline: starts nothing, downloads nothing, runs no model. The command belongs to the

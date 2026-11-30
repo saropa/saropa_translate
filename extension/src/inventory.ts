@@ -55,7 +55,7 @@ const NLLB_RULE = "no new NLLB runs (owner rule)";
 
 export const INVENTORY: readonly InventoryEntry[] = [
   // ---- Audit > Overview: the project check and progress ----
-  auto("health", "overview", { pending: true }),
+  auto("health", "overview"),
   auto("audit", "overview"),
   auto("status", "overview"),
   auto("status.progress", "overview"),
@@ -71,6 +71,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // ---- Audit > Problems ----
   auto("findings.list", "problems"),
   control("findings.qa", "problems", { dev: true }),
+  // Sits with the Reported Bugs chip (owner ruling), so developer only like the list itself.
+  control("findings.qa_close", "problems", { dev: true }),
   auto("keyscan.scan", "problems"),
   control("keyscan.remove", "problems"),
   auto("verify_locales", "problems"),
@@ -84,21 +86,21 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("set.remove", "problems", { also: ["review"] }),
   control("set.accept_finding", "problems"),
   control("set.unaccept_finding", "problems", { pending: true }),
-  auto("repair.preview", "problems", { pending: true }),
-  control("repair.apply", "problems", { pending: true }),
+  auto("repair.preview", "problems"),
+  control("repair.apply", "problems"),
   // The live preview under an edit field asks this long-running process.
-  auto("render.serve", "problems", { also: ["review"], pending: true }),
+  auto("render.serve", "problems", { also: ["review"] }),
   // The hover in source files asks this one; it has no tab.
-  auto("lookup.serve", null, { pending: true }),
+  auto("lookup.serve", null),
 
   // ---- Audit > Reports ----
   control("report", "reports"),
   control("report.all", "reports", { dev: true }),
   control("coverage_report.readme", "reports"),
   control("catalog_check.staged", "reports"),
-  auto("guard.status", "reports", { pending: true }),
-  control("guard.install", "reports", { pending: true }),
-  control("guard.remove", "reports", { pending: true }),
+  auto("guard.status", "reports"),
+  control("guard.install", "reports"),
+  control("guard.remove", "reports"),
 
   // ---- Run > Translate ----
   control("run.dry_run", "translate"),
@@ -139,9 +141,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("bench_rescore", "benchmark"),
 
   // ---- Setup > Project ----
-  auto("projconf.show", "project", { pending: true }),
-  control("projconf.change", "project", { also: ["problems"], pending: true }),
-  control("projconf.save", "project", { pending: true }),
+  auto("projconf.show", "project"),
+  control("projconf.change", "project", { also: ["problems"] }),
+  control("projconf.save", "project"),
   control("projects.list", "project", { dev: true }),
   control("projects.approve", "project", { also: ["review"] }),
   control("projects.revoke", "project", { also: ["review"] }),
@@ -167,12 +169,17 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("keys.list", "engines"),
   control("keys.set", "engines"),
   control("keys.delete", "engines"),
-  auto("engines.status", "engines", { also: ["translate"], pending: true }),
-  control("engines.pull", "engines", { pending: true }),
-  control("engines.trial", "engines", { pending: true }),
-  control("engines.make_default", "engines", { pending: true }),
-  control("engines.go_back", "engines", { pending: true }),
-  control("engines.remove", "engines", { pending: true }),
+  // One row per action of docs/ENGINES_CLI.md, in its order.
+  auto("engines.status", "engines", { also: ["translate"] }),
+  // The only action that goes to the network, so it is never automatic (setup.onlineModelCheck is off).
+  control("engines.online", "engines"),
+  control("engines.pull", "engines"),
+  control("engines.trial", "engines"),
+  control("engines.make_default", "engines"),
+  control("engines.go_back", "engines"),
+  control("engines.remove", "engines"),
+  // Read only: counts the texts made by an older model.
+  auto("engines.old_strings", "engines", { also: ["review"] }),
 
   // ---- Setup > Settings ----
   auto("pc_profile.check", "settings"),

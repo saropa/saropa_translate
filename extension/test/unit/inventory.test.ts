@@ -68,14 +68,19 @@ describe("inventory matches the entry scripts", () => {
       settings: cli("settings"), setup: cli("setup"), status: cli("status"), levels: cli("levels"),
       models: repoFile("scripts", ".shared", "hub", "models", "models_cli.py"),
       daemon: repoFile("scripts", ".shared", "commands", "cmd_daemon.py"),
+      engines: cli("engines"),
     };
     // levels adds one subcommand per key of ACTION_MAP rather than by a literal name.
     const actionMap = /ACTION_MAP: dict\[str, str\] = \{([\s\S]*?)\n\}/.exec(repoFile("scripts", ".shared", "hub", "audit", "levels.py"))![1];
     const levelActions = [...actionMap.matchAll(/"([a-z_]+)":/g)].map((m) => m[1]);
     assert.ok(levelActions.length >= 6);
+    // engines does the same from its ACTIONS tuple.
+    const engineActions = [...(/^ACTIONS = \(([^)]*)\)/m.exec(cli("engines"))![1]).matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+    assert.ok(engineActions.length >= 8);
     const missing: string[] = [];
     for (const [command, source] of Object.entries(sources)) {
-      const names = subcommands(source).concat(command === "levels" ? levelActions : []);
+      const names = subcommands(source).concat(command === "levels" ? levelActions : [],
+        command === "engines" ? engineActions : []);
       // A source that stops matching would otherwise make this test pass on nothing.
       assert.ok(names.length > 0, command);
       for (const name of names) {
