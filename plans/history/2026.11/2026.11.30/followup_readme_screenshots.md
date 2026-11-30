@@ -1,6 +1,8 @@
 # Follow-up: screenshots for the README
 
-Status: open. Do this after the screens pass the visual check and before the release build.
+Status: done 2026-11-30. Four cropped dark-theme fixture shots are in `docs/images/` and linked from
+`README.md` (one) and `extension/README.md` (four, by absolute GitHub URL for the Marketplace).
+Ratings and choices: `docs/analysis/screen_review_2026.11.30.md`.
 
 ## What to do
 

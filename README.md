@@ -9,6 +9,8 @@ all protects what must not change: placeholders, ICU plural and select structure
 code spans and brand names. Every translated value is checked before it is written, and a
 damaged value is refused rather than saved.
 
+![The VS Code extension's Audit overview, from test data](docs/images/screen-overview.png)
+
 ## Status
 
 In development. Built and tested against fixtures and fake engines: the span model, validators,

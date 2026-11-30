@@ -21,6 +21,15 @@ is written, and a damaged value is refused rather than saved.
 Supported files include Flutter ARB files and the `package.nls.*.json` and `l10n` bundle files of
 VS Code extensions.
 
+<!-- Absolute links: the Marketplace page shows images by URL, and these files are not packaged. -->
+![Audit overview: languages, completeness and progress over time](https://raw.githubusercontent.com/saropa/saropa_translate/main/docs/images/screen-overview.png)
+
+![Problems: broken texts with a safe fix and a before-and-after](https://raw.githubusercontent.com/saropa/saropa_translate/main/docs/images/screen-problems.png)
+
+![Translate: a run with done of total, percent, elapsed time and Stop](https://raw.githubusercontent.com/saropa/saropa_translate/main/docs/images/screen-translate.png)
+
+![Setup: Ollama, model and translation files checked in order](https://raw.githubusercontent.com/saropa/saropa_translate/main/docs/images/screen-engines.png)
+
 ## Requirements
 
 - **Python 3** on the computer. The extension uses `py -3` on Windows and `python3` elsewhere, or

@@ -12,3 +12,4 @@ Each file is a snapshot of what was found on its date. It is not kept current; c
 | [code_review_six_commits.md](code_review_six_commits.md) | 2026-11-29 | Security and correctness review of six commits |
 | [benchmark_round1_failure_diagnosis.md](benchmark_round1_failure_diagnosis.md) | 2026-11-29 | Why benchmark round 1 strings came out broken |
 | [dependency_alert_check.md](dependency_alert_check.md) | 2026-11-29 | The `minimatch` security alert |
+| [screen_review_2026.11.30.md](screen_review_2026.11.30.md) | 2026-11-30 | Screen ratings before the 0.2.1 release |
