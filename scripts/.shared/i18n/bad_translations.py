@@ -363,17 +363,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.purge:
         # Purge works on the cache (the generator's source of truth); the shipped
         # files are rewritten from it on the next generate run.
-        import shutil
         from mt_fallback import (
             _CACHE_PATH, load_mt_cache, load_provenance, save_mt_cache, save_provenance,
         )
-        # Cache is gitignored, so a deletion is otherwise unrecoverable. Keep a
-        # timestamp-free single backup beside it; a wrong purge can be undone by
-        # copying it back.
-        if _CACHE_PATH.is_file():
-            backup = _CACHE_PATH.with_suffix(".json.bak")
-            shutil.copyfile(_CACHE_PATH, backup)
-            print(f"cache backup -> {backup}")
+        # No backup is made here: both saves below copy the current file to
+        # <name>.bak first, so a wrong purge can be undone by copying it back.
+        # A copy of our own used to run before the load, and with a damaged
+        # cache it replaced the only good backup with the damaged file.
+        had_cache = _CACHE_PATH.is_file()
         cache = load_mt_cache()
         load_provenance()
         removed = 0
@@ -384,6 +381,10 @@ def main(argv: list[str] | None = None) -> int:
             removed += prune_bad_cache_entries(cache, locale, texts, {})
         save_mt_cache(cache)
         save_provenance()
+        # Tell the owner where the pre-purge cache is. Only when there was one:
+        # otherwise any .bak on disk is from an earlier run, not this purge.
+        if had_cache:
+            print(f"cache backup -> {_CACHE_PATH.with_name(_CACHE_PATH.name + '.bak')}")
         print(f"purged {removed} cache entr{'y' if removed == 1 else 'ies'}; "
               "run generate_translations.py to refill them")
     if args.check:

@@ -18,6 +18,9 @@ from __future__ import annotations
 # Process-wide cache isolation; must precede every pipeline import.
 import _isolation  # noqa: F401
 
+import contextlib
+import io
+import json
 import os
 import sys
 import tempfile
@@ -27,6 +30,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import bad_translations  # noqa: E402 - path injected above
 import mt_fallback as m  # noqa: E402 - path injected above
 
 # Damaged contents a cache file can hold after a crash, a sync conflict or a
@@ -152,6 +156,58 @@ class TestSaveWritesBackupFirst(_IsolatedPaths):
         self.assertEqual(self.cache_path.read_bytes(), before)
         # No temp files are left behind in the cache folder.
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["mt_strings.json"])
+
+
+class TestPurgeKeepsTheGoodBackup(_IsolatedPaths):
+    """``bad_translations.py --purge`` must leave the backup to the save.
+
+    It used to copy the cache over ``mt_strings.json.bak`` before loading it, so
+    a damaged cache replaced the only good backup, the one the load error then
+    told the owner to restore from.
+    """
+
+    def _purge(self, findings: dict) -> None:
+        # The shipped-catalog scan is stubbed: only the cache half of --purge is
+        # under test. The target is a throwaway folder and --out "" writes no
+        # candidates file, so nothing outside this test's folder is touched.
+        with mock.patch.object(bad_translations, "scan_shipped", return_value=findings),                 contextlib.redirect_stdout(io.StringIO()):
+            bad_translations.main(["--purge", "--ext", str(self.dir), "--out", ""])
+
+    def test_damaged_cache_leaves_the_backup_alone(self) -> None:
+        backup = self.dir / "mt_strings.json.bak"
+        for label, data in _DAMAGED.items():
+            with self.subTest(label=label):
+                self.cache_path.write_bytes(data)
+                backup.write_bytes(b'{"good": "backup"}')
+                with self.assertRaises(m.CacheLoadError):
+                    self._purge({})
+                self.assertEqual(backup.read_bytes(), b'{"good": "backup"}')
+                self.assertEqual(self.cache_path.read_bytes(), data)
+
+    def test_damaged_provenance_writes_nothing(self) -> None:
+        # The cache loads but its provenance does not: the run stops before any
+        # save, so there is no reason to touch either backup.
+        backup = self.dir / "mt_strings.json.bak"
+        self.cache_path.write_text('{"a": "b"}', encoding="utf-8")
+        backup.write_bytes(b'{"older": "backup"}')
+        self.prov_path.write_bytes(b"{broken")
+        with self.assertRaises(m.CacheLoadError):
+            self._purge({})
+        self.assertEqual(backup.read_bytes(), b'{"older": "backup"}')
+
+    def test_purge_backs_up_both_files_through_the_save(self) -> None:
+        # With the extra copy gone, the saves alone must still keep the pre-purge
+        # content of both files that --purge writes.
+        key = m._cache_key("de", "Refresh", "qwen")
+        self.cache_path.write_text(json.dumps({key: "ZZ0ZZ"}), encoding="utf-8")
+        self.prov_path.write_text(json.dumps({key: "qwen"}), encoding="utf-8")
+        cache_before = self.cache_path.read_bytes()
+        prov_before = self.prov_path.read_bytes()
+        # A leaked sentinel is a HARD flag, so this entry is purged.
+        self._purge({"de": [{"severity": "hard", "en": "Refresh"}]})
+        self.assertEqual(m.load_mt_cache(), {})
+        self.assertEqual((self.dir / "mt_strings.json.bak").read_bytes(), cache_before)
+        self.assertEqual((self.dir / "mt_provenance.json.bak").read_bytes(), prov_before)
 
 
 if __name__ == "__main__":
