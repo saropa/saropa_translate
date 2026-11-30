@@ -205,13 +205,104 @@ export interface LookupReply {
   defined_in: { file: string; line: number };
 }
 
-/** project-config.v1 (`translate.py projconf <folder> show --json`). */
+/** One set of translation files the project check found (project-config.v1 `detected.resources[]`). */
+export interface DetectedResource {
+  name: string;
+  /** The tool's reader for the files ("arb", "vscode_nls"). */
+  adapter: string;
+  /** The English file, project-relative. */
+  source: string;
+  /** Where each language's file is, with {file_tag} for the language. */
+  pattern: string;
+  locales: string[];
+}
+
+/** A `{reason_key, reason}` refusal (contract common rules). */
+export interface Refusal {
+  reason_key: string;
+  reason: string;
+}
+
+/** One changed field of a settings save preview (project-config-save.v1 `diff[]`). */
+export interface ConfigDiff {
+  field: "file" | "locales" | "dnt_terms" | "english_only" | "source" | string;
+  before: string[];
+  after: string[];
+}
+
+/**
+ * project-config.v1 (`translate.py projconf <folder> show --json`).
+ *
+ * Fix (owner ruling, W2-2): `detected.resources` was typed as string[] and `names`, `available` and
+ * `error` were missing, while the contract and the CLI give objects and those three fields.
+ */
 export interface ProjectConfig {
-  saved: { exists: boolean; file: string; in_hub: boolean };
-  detected: { locales: string[]; resources: string[]; candidates: { file: string; likely: boolean }[] };
+  schema?: "project-config.v1";
+  /** Set only when a settings file exists and cannot be read. */
+  error: Refusal | null;
+  saved: { exists: boolean; file: string | null; in_hub: boolean };
+  detected: { locales: string[]; resources: DetectedResource[]; candidates: { file: string; likely: boolean }[] };
   config: { locales: string[]; dnt_terms: string[]; english_only: string[] };
-  disagreements: { kind: string; locale: string }[];
+  /** Language tag to English name, for every tag in the document. */
+  names: Record<string, string>;
+  /** Every language that can be added, sorted by name. */
+  available: { locale: string; name: string }[];
+  disagreements: { kind: "on_disk_not_listed" | "listed_not_on_disk" | string; locale: string }[];
   approved: boolean;
+  /**
+   * Added by the projconf check kind (not by `projconf show`): what Save to Project would write, from
+   * `projconf save --preview --json`, when the tool holds its own copy; null otherwise.
+   */
+  save_preview?: { diff: ConfigDiff[]; refused: Refusal[] } | null;
+}
+
+/** project-config-save.v1 (`translate.py projconf <folder> save --preview|--apply --json`). */
+export interface ProjectConfigSave {
+  schema?: "project-config-save.v1";
+  diff: ConfigDiff[];
+  written: string | null;
+  refused: Refusal[];
+}
+
+/** project-config-change.v1 (`translate.py projconf <folder> change --op OP --value V --json`). */
+export interface ProjectConfigChange {
+  schema?: "project-config-change.v1";
+  applied: boolean;
+  op: string;
+  value: string;
+  refused: Refusal[];
+  view: ProjectConfig;
+}
+
+/** progress-view.v1 (`translate.py status progress <name> --json`): history points per project. */
+export interface ProgressView {
+  schema: "progress-view.v1";
+  projects: { name: string; locales: string[]; points: { time: string; source: string; locales: Record<string, unknown> }[];
+    current: Record<string, unknown> }[];
+  unreadable_audits: number;
+}
+
+/** bad-translations.v1 (`translate.py bad_translations --check --project PATH --json`). */
+export interface BadTranslations {
+  schema: "bad-translations.v1";
+  project: string;
+  checked: number;
+  found: number;
+  purged: number;
+  bad: { locale: string; english: string; value: string; reason: string }[];
+  bad_truncated: boolean;
+}
+
+/**
+ * What the `history` check kind gives (Audit > Overview): the progress history of the project and the
+ * bad saved translations, both worked out after the project check. `bad` is null when that part could
+ * not be read; a failure there never hides the history.
+ */
+export interface OverviewHistory {
+  /** The name the history is kept under (the project check's project name). */
+  name: string;
+  progress: ProgressView | null;
+  bad: BadTranslations | null;
 }
 
 /** guard.v1 (`translate.py guard <folder> status --json`). */

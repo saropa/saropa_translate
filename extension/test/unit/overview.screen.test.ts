@@ -1,0 +1,312 @@
+/*
+ * Audit > Overview's screen (dashboard/js/screens/tabs/overview.js) in the fake DOM, fed with the state
+ * the real controller builds from the contract fixtures: the headline and its one primary button, the
+ * language rows with flag, status and menu, sorting, the suggestion cards, the inline confirm next to
+ * what asked, the cards that replace the result, and the chart of progress over time.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { CheckKind, CheckResult, OverviewHistory, PrereqData, ProjectCheck, ProjectConfig } from "../../src/checks/types";
+import { GEAR_OPTIONS } from "../../src/screens/protocol";
+import { TabContext } from "../../src/screens/tab";
+import { OverviewState, overviewState } from "../../src/screens/tabs/overview";
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD, FIXTURES, t } from "./helpers";
+
+const NOW = new Date(2026, 10, 30, 9, 0, 0).getTime();
+const FOLDER = "D:\\src\\my_app";
+const PRE: PrereqData = { state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
+  tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11" };
+
+/** One fixture file of contract C-D. */
+function fixture<T = unknown>(name: string): T {
+  return JSON.parse(fs.readFileSync(path.join(FIXTURES, "screens", name), "utf8")) as T;
+}
+
+/** The screen catalog as the extension merges it: strings.en.json plus every fragment. */
+function strings(): Record<string, string> {
+  const merged = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings.en.json"), "utf8"));
+  for (const name of fs.readdirSync(path.join(DASHBOARD, "strings")).filter((n) => n.endsWith(".en.json")).sort()) {
+    Object.assign(merged, JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", name), "utf8")));
+  }
+  return merged;
+}
+
+/** A passed result. */
+function passed<T>(kind: CheckKind, data: T): CheckResult<T> {
+  return { kind, at: new Date(NOW - 2 * 60 * 1000).toISOString(), ok: true, data, lastGood: null };
+}
+
+/** The controller's state for the usual fixtures, with changes laid over. */
+function state(over: Partial<Record<CheckKind, CheckResult>> = {}, memory: Record<string, unknown> = {}, extra: Partial<OverviewState> = {}): OverviewState {
+  const checks: Partial<Record<CheckKind, CheckResult>> = {
+    prereq: passed("prereq", PRE),
+    project: passed("project", fixture<ProjectCheck>("project-check.ok.json")),
+    history: passed("history", { name: "my_app", progress: fixture("progress-view.ok.json"), bad: fixture("bad-translations.ok.json") } as OverviewHistory),
+    projconf: passed("projconf", { ...fixture<ProjectConfig>("project-config.ok.json"), save_preview: null }),
+    review: passed("review", fixture("redo-attention.ok.json")),
+    ...over,
+  };
+  const ctx = {
+    t, tab: "overview", project: { name: "my_app", folder: FOLDER }, dev: false, translation: true,
+    option: (k: string) => !!GEAR_OPTIONS[k], check: (k: CheckKind) => checks[k] || null, ref: (f: string) => "ref:" + f, memory,
+  } as unknown as TabContext;
+  return { ...overviewState(ctx), ...extra };
+}
+
+/** The scripts screens.html loads, in its order. */
+function screenScripts(): string[] {
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  return Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1]));
+}
+
+/** A loaded Audit screen on the Overview tab. */
+function load(dev = false) {
+  const win = new FakeWindow();
+  win.useFakeTimers();
+  const doc = win.document;
+  doc.documentElement.setAttribute("lang", "en");
+  const screen = doc.createElement("div");
+  screen.setAttribute("id", "screen");
+  doc.body.appendChild(screen);
+  const posted: Record<string, unknown>[] = [];
+  let saved: unknown = undefined;
+  win.acquireVsCodeApi = () => ({
+    postMessage: (msg: unknown) => { posted.push(JSON.parse(JSON.stringify(msg))); },
+    getState: () => saved,
+    setState: (s: unknown) => { saved = s; },
+  });
+  runScripts(win, screenScripts());
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const kit = win.SaropaKit as Record<string, any>;
+  kit.setNow(() => NOW);
+  win.advance(0);
+  const send = (msg: Record<string, unknown>) => win.emit("message", JSON.parse(JSON.stringify(msg)));
+  send({ type: "init", section: "audit", active: "overview", dev, features: { translation: true, options: {} }, strings: strings(),
+    tabs: [{ id: "overview", label: "Overview", count: null }, { id: "problems", label: "Problems", count: 9 }, { id: "reports", label: "Reports", count: null }],
+    frame: { project: { name: "my_app", folder: FOLDER }, checkedAt: null, rechecking: { label: "Reading German", done: 1, total: 8 }, run: null, tabs: [] } });
+  let version = 0;
+  const panel = screen.findAll((el) => el.getAttribute("role") === "tabpanel" && el.getAttribute("data-tab") === "overview")[0];
+  return {
+    win, posted, panel, setSaved: (s: unknown) => { saved = s; },
+    tab: (s: unknown) => send({ type: "tab", tab: "overview", version: ++version, state: s }),
+  };
+}
+
+const byClass = (root: FakeElement, name: string) => root.findAll((el) => el.classList.contains(name));
+const one = (root: FakeElement, name: string) => {
+  const found = byClass(root, name);
+  assert.ok(found.length > 0, "no element with class " + name);
+  return found[0];
+};
+const visible = (el: FakeElement) => {
+  let at: FakeElement | null = el;
+  while (at) {
+    if (at.hidden) { return false; }
+    at = at.parentNode;
+  }
+  return true;
+};
+const ops = (posted: Record<string, unknown>[]) => posted.filter((m) => m.type === "op");
+
+describe("overview screen", () => {
+  it("shows skeleton rings with what is being read before the first result", () => {
+    const l = load();
+    assert.ok(one(l.panel, "kit-skeleton").classList.contains("kit-skeleton-rings"));
+    assert.equal(one(l.panel, "kit-first-text").textContent, "Checking for the first time: Reading German (1 of 8)");
+    l.tab(state({ project: undefined as unknown as CheckResult }));
+    assert.ok(byClass(l.panel, "kit-skeleton").length > 0, "still no result: still the skeleton");
+  });
+
+  it("draws the headline with its status, counts, change note and exactly one primary button", () => {
+    const l = load();
+    l.tab(state());
+    const head = one(l.panel, "ov-head");
+    assert.equal(one(head, "ov-head-title").textContent, "8 languages, 1,380 texts each");
+    assert.ok(head.classList.contains("level-problem"));
+    assert.equal(one(head, "ov-head-counts").textContent, "Broken: 9 · Warnings: 4 · Missing: 48");
+    assert.match(one(head, "ov-change-item").textContent, /^German since .+: problems \+2, missing -4$/);
+    const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
+    assert.equal(primaries.length, 1);
+    assert.equal(primaries[0].textContent.trim(), "Fix 9 Broken Texts");
+    primaries[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "primary", args: null });
+  });
+
+  it("lists every language with flag, name, completeness, status and a menu of what applies", () => {
+    const l = load();
+    l.tab(state());
+    const rows = byClass(l.panel, "ov-row");
+    assert.deepEqual(rows.map((r) => r.getAttribute("data-locale")), ["zh", "fr", "de", "it", "ja", "ko", "pt-BR", "es"]);
+    const de = rows[2];
+    assert.equal(one(de, "ov-row-name").textContent, "German");
+    assert.equal(one(de, "ov-row-pct").textContent, "98% complete");
+    assert.ok(de.classList.contains("level-problem"));
+    assert.equal(one(de, "kit-status-word").textContent, "Broken texts");
+    assert.ok(byClass(de, "kit-flag").length === 1, "a flag");
+    const button = one(de, "kit-menu-button");
+    assert.equal(button.getAttribute("aria-label"), "More actions for German");
+    button.click();
+    const items = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
+    assert.deepEqual(items, ["Translate Missing Texts", "Write Safe Fixes", "Retranslate Broken Texts", "Clean Up Bad Translations",
+      "Review Waiting Texts", "Open Problems", "Export Report", "Remove Language"]);
+    l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem")[1].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "menu", args: { locale: "de", item: "repair" } });
+    // A clean language offers only what applies to it.
+    const it_ = rows[3];
+    one(it_, "kit-menu-button").click();
+    const itItems = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
+    assert.deepEqual(itItems, ["Translate Missing Texts", "Open Problems", "Export Report", "Remove Language"]);
+  });
+
+  it("sorts A to Z or by completeness, remembers the choice and keeps the row nodes", () => {
+    const l = load();
+    l.tab(state());
+    const german = byClass(l.panel, "ov-row").find((r) => r.getAttribute("data-locale") === "de")!;
+    const chip = l.panel.findAll((el) => el.classList.contains("kit-chip") && el.textContent.includes("Completeness"))[0];
+    chip.click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "sort", args: { by: "complete" } });
+    l.tab(state({}, { sort: "complete" }));
+    const rows = byClass(l.panel, "ov-row");
+    assert.equal(rows[0].getAttribute("data-locale"), "de", "least complete first");
+    assert.equal(rows[0], german, "the same node moved, not a new one");
+    // A new panel with the remembered sort tells the extension once.
+    const again = load();
+    again.setSaved({ overview: { sort: "complete" } });
+    again.tab(state());
+    assert.deepEqual(ops(again.posted).at(-1), { type: "op", tab: "overview", op: "sort", args: { by: "complete" } });
+  });
+
+  it("shows the suggestion cards with their languages and counts, and a click sends the card", () => {
+    const l = load();
+    l.tab(state());
+    const cards = byClass(l.panel, "ov-card");
+    assert.deepEqual(cards.map((c) => c.getAttribute("data-card")), ["finish", "repairs", "cleanup"]);
+    const repairs = cards[1];
+    assert.deepEqual(byClass(repairs, "ov-card-lang").map((li) => li.textContent), ["German: 7", "French: 1", "Japanese: 1"]);
+    const button = repairs.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Repair 9 Texts")[0];
+    button.click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "card", args: { id: "repairs" } });
+  });
+
+  it("puts the confirm bar next to what asked, and a running card says so", () => {
+    const l = load();
+    l.tab({ ...state({}, { confirmFor: "card:finish", busy: "card:repairs" }), confirm: { id: "c9", text: "Translate 48 missing texts?", action: "Translate 48 Texts" } });
+    const finish = byClass(l.panel, "ov-card").find((c) => c.getAttribute("data-card") === "finish")!;
+    const bar = one(finish, "kit-confirm");
+    assert.ok(bar.textContent.includes("Translate 48 missing texts?"));
+    const repairs = byClass(l.panel, "ov-card").find((c) => c.getAttribute("data-card") === "repairs")!;
+    assert.ok(visible(one(repairs, "ov-card-running")));
+    bar.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Translate 48 Texts")[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "overview", confirmId: "c9" });
+  });
+
+  it("shows a result line with Open Log beside its language, and closes it alone", () => {
+    const l = load();
+    l.tab(state({}, { results: { "lang:de": { level: "ok", line: "German: done.", ref: "ref-1" } } }));
+    const de = byClass(l.panel, "ov-row").find((r) => r.getAttribute("data-locale") === "de")!;
+    const line = one(de, "ov-result");
+    assert.ok(line.textContent.includes("German: done."));
+    line.findAll((el) => el.tagName === "button" && el.textContent.includes("Open Log"))[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "openRef", ref: "ref-1" });
+    one(line, "icon-btn").click();
+    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "overview", op: "dismiss", args: { target: "lang:de" } });
+  });
+
+  it("adds a language from a pick list with a default, never a text box", () => {
+    const l = load();
+    l.tab(state());
+    const add = one(l.panel, "ov-add");
+    assert.equal(add.findAll((el) => el.tagName === "input").length, 0);
+    const button = add.findAll((el) => el.tagName === "button")[0];
+    assert.equal(button.textContent.trim(), "Add Arabic");
+    button.click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "addLanguage", args: { locale: "ar" } });
+  });
+
+  it("shows the Save to Project bar only after a change", () => {
+    const l = load();
+    l.tab(state());
+    assert.equal(byClass(l.panel, "ov-save").length, 0);
+    l.tab(state({ projconf: passed("projconf", { ...fixture<ProjectConfig>("project-config.unsaved.json"),
+      save_preview: { diff: [{ field: "locales", before: [], after: ["ko-KR"] }], refused: [] } }) }));
+    const bar = one(l.panel, "ov-save");
+    assert.ok(bar.textContent.includes("1 change to the project's languages is not saved yet."));
+    bar.findAll((el) => el.tagName === "button")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "save", args: null });
+    assert.ok(one(l.panel, "ov-source").textContent.includes("assets/l10n/app_en.arb"), "two English file sets: a choice");
+  });
+
+  it("draws the chart of progress over time with language names", () => {
+    const l = load();
+    l.tab(state());
+    const holder = one(l.panel, "ov-progress");
+    assert.ok(byClass(holder, "progress-chart").length === 1, "the line chart");
+    assert.equal(byClass(holder, "progress-donut").length, 0, "only the line chart on Overview");
+    assert.ok(byClass(holder, "progress-key").some((k) => k.textContent === "German"));
+    const chart = one(holder, "progress-chart");
+    // The same history again does not redraw (the line draws in once per change).
+    l.tab(state());
+    assert.equal(one(holder, "progress-chart"), chart);
+  });
+
+  it("shows the prerequisite, no-files, only-English and failed cards", () => {
+    const l = load();
+    l.tab(state({ prereq: passed("prereq", { ...PRE, state: "no_python" as const }) }));
+    assert.ok(l.panel.textContent.includes("Python is needed"));
+    const link = l.panel.findAll((el) => el.tagName === "a")[0];
+    assert.equal(link.getAttribute("href"), "https://www.python.org/downloads/");
+    l.tab(state({ project: passed("project", fixture<ProjectCheck>("project-check.no-files.json")) }));
+    assert.ok(l.panel.textContent.includes("No translation files found"));
+    l.panel.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Choose Translation File")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "pickSource", args: null });
+    l.tab(state({ project: passed("project", fixture<ProjectCheck>("project-check.only-english.json")) }));
+    assert.ok(l.panel.textContent.includes("1,380 texts in English, no other language yet."));
+    assert.equal(l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el)).length, 1);
+    const good = passed("project", fixture<ProjectCheck>("project-check.ok.json"));
+    l.tab(state({ project: { kind: "project", at: "x", ok: false, data: null, lastGood: { at: good.at, data: good.data },
+      error: { line: "A translation file cannot be read.", log: "R\\x.log" } } }));
+    assert.equal(one(l.panel, "kit-failure").getAttribute("role"), "alert");
+    assert.ok(l.panel.textContent.includes("Last good check: 2 min ago"));
+    assert.equal(byClass(l.panel, "ov-row").length, 8, "the last good result stays below");
+  });
+
+  it("offers Check Every Project only to developers", () => {
+    const user = load();
+    user.tab(state());
+    assert.ok(!user.panel.textContent.includes("Check Every Project"));
+    const dev = load(true);
+    dev.tab(state({}, {}, { dev: true }));
+    dev.panel.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Check Every Project")[0].click();
+    assert.deepEqual(ops(dev.posted).at(-1), { type: "op", tab: "overview", op: "checkAll", args: null });
+  });
+});
+
+describe("overview files", () => {
+  it("every overview string the script uses is in its catalog", () => {
+    const keys = Object.keys(JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "overview.en.json"), "utf8")));
+    const script = fs.readFileSync(path.join(DASHBOARD, "js", "screens", "tabs", "overview.js"), "utf8");
+    for (const m of script.matchAll(/"(overview\.[A-Za-z0-9_.]+)"/g)) {
+      const key = m[1];
+      // A key ending in a dot is completed at run time (a menu item, a card, a level).
+      const ok = key.endsWith(".") ? keys.some((k) => k.startsWith(key)) : keys.includes(key) || keys.includes(key + ".other");
+      assert.ok(ok, key);
+    }
+    for (const item of ["translate_missing", "repair", "retranslate_broken", "cleanup_bad", "review_waiting", "show_problems", "export",
+      "add_to_list", "remove_language"]) {
+      assert.ok(keys.includes("overview.menu." + item), item);
+    }
+    for (const level of ["ok", "attention", "problem"]) {
+      assert.ok(keys.includes("overview.row.word." + level), level);
+    }
+  });
+
+  it("screens.html loads the chart script and its styles", () => {
+    const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+    assert.ok(html.includes('<script src="js/progress.js"></script>'));
+    assert.ok(html.includes('<link rel="stylesheet" href="css/progress.css">'));
+  });
+});

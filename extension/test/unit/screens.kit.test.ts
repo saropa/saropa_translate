@@ -78,8 +78,12 @@ const FRAME = { project: { name: "my_app", folder: "D:\\src\\my_app" }, checkedA
   rechecking: null, run: null, tabs: [{ id: "problems", count: 162 }] };
 
 /** A loaded screen after init for the Audit section. */
-function audit(options: { reduceMotion?: boolean; frames?: boolean; frame?: object } = {}): Loaded {
+function audit(options: { reduceMotion?: boolean; frames?: boolean; frame?: object; stub?: boolean } = {}): Loaded {
   const l = load(options);
+  // The stub-state tests need a stub tab; Overview is a real tab since W2-2, so a stub stands in for it.
+  if (options.stub) {
+    (l.win.SaropaScreen as { register(id: string, impl: object): void }).register("overview", l.kit.stubTab("rings"));
+  }
   l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: options.frame || FRAME,
     dev: false, features: {}, strings: kitStrings() });
   return l;
@@ -307,7 +311,7 @@ describe("tab states (stub tabs)", () => {
   const panel = (l: Loaded, tab: string) => l.screen.findAll((el) => el.getAttribute("role") === "tabpanel" && el.getAttribute("data-tab") === tab)[0];
 
   it("not checked yet: skeleton rows in the tab's shape and what is being read", () => {
-    const l = audit({ frame: { ...FRAME, checkedAt: null, rechecking: { label: "Reading German", done: 1, total: 8 } } });
+    const l = audit({ stub: true, frame: { ...FRAME, checkedAt: null, rechecking: { label: "Reading German", done: 1, total: 8 } } });
     const p = panel(l, "overview");
     assert.ok(one(p, "kit-skeleton").classList.contains("kit-skeleton-rings"));
     assert.equal(one(p, "kit-first-text").textContent, "Checking for the first time: Reading German (1 of 8)");
@@ -316,7 +320,7 @@ describe("tab states (stub tabs)", () => {
   });
 
   it("success and attention: headline with icon, one primary button, op sent with the tab", () => {
-    const l = audit();
+    const l = audit({ stub: true });
     l.send({ type: "tab", tab: "overview", version: 1, state: { status: "attention", headline: "162 broken texts",
       detail: "In 8 languages", checkedAt: new Date(NOW - 2 * MIN).toISOString(), primary: { label: "Fix 162 Broken Texts", op: "fixBroken", args: { all: true } } } });
     const p = panel(l, "overview");
@@ -332,7 +336,7 @@ describe("tab states (stub tabs)", () => {
   });
 
   it("success with nothing to do says so; an older version is ignored", () => {
-    const l = audit();
+    const l = audit({ stub: true });
     l.send({ type: "tab", tab: "overview", version: 5, state: { status: "success", headline: "All 8 languages are complete and clean" } });
     const p = panel(l, "overview");
     assert.ok(p.textContent.includes("Nothing to do."));
@@ -341,7 +345,7 @@ describe("tab states (stub tabs)", () => {
   });
 
   it("failed: one plain line, the log path, Open Log by token, and the last good check below", () => {
-    const l = audit();
+    const l = audit({ stub: true });
     l.send({ type: "tab", tab: "overview", version: 1, state: { status: "failed",
       error: { line: "The check could not read app_de.arb.", fix: "Save the file as UTF-8, then check again.", log: "reports\\x.log", logRef: "ref-7" },
       lastGood: { at: new Date(NOW - 120 * MIN).toISOString(), headline: "162 broken texts" } } });
@@ -354,7 +358,7 @@ describe("tab states (stub tabs)", () => {
   });
 
   it("not available: a card with why and one button to fix it", () => {
-    const l = audit();
+    const l = audit({ stub: true });
     l.send({ type: "tab", tab: "overview", version: 1, state: { status: "unavailable", unavailable: {
       title: "Python is not installed", why: "The checks need Python 3.11 or newer.", action: { label: "Get Python", op: "getPython" } } } });
     const p = panel(l, "overview");
@@ -364,7 +368,7 @@ describe("tab states (stub tabs)", () => {
   });
 
   it("a hidden tab gets its state when it is first shown", () => {
-    const l = audit();
+    const l = audit({ stub: true });
     l.send({ type: "tab", tab: "problems", version: 1, state: { status: "success", headline: "Nothing broken" } });
     assert.equal(panel(l, "problems").children.length, 0, "not mounted while hidden");
     l.send({ type: "activate", tab: "problems" });

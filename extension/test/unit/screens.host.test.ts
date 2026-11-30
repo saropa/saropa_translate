@@ -18,7 +18,7 @@ import { RunOutcome, RunService, RunServiceDeps, parseJson } from "../../src/scr
 import { PanelFactory, ScreenHost } from "../../src/screens/screenPanel";
 import { ServiceRouter } from "../../src/screens/services";
 import { ServiceNotBuilt } from "../../src/services/render";
-import { TabController, TabContext } from "../../src/screens/tab";
+import { TabController, TabContext, stubTab } from "../../src/screens/tab";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
 import { t } from "./helpers";
 
@@ -434,7 +434,8 @@ describe("stub tabs", () => {
   it("say not checked, checked, failed or not available from their checks", () => {
     const results: Record<string, unknown> = {};
     const ctx = { check: (k: string) => results[k] || null, refresh: () => undefined } as unknown as TabContext;
-    const c = controllerOf("overview");
+    // Overview is a real tab since W2-2; the stub controller itself is what this test covers.
+    const c = stubTab("overview", "audit", ["prereq", "project"]);
     assert.equal((c.state(ctx) as { status: string }).status, "not_checked");
     results.prereq = { kind: "prereq", at: "a", ok: true, data: PRE, lastGood: null };
     results.project = { kind: "project", at: "b", ok: true, data: {}, lastGood: null };

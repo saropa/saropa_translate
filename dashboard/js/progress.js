@@ -25,9 +25,41 @@
 (function (root) {
   "use strict";
 
-  const t = root.SaropaI18n.t;
-  const ui = root.SaropaUi;
-  const el = ui.el;
+  const i18n = root.SaropaI18n;
+  // The words of the block being drawn may come from a screen's own catalog first (render's
+  // options.prefix, "overview." on Audit > Overview): the editor screens use plain words ("check",
+  // "broken") where the browser dashboard keeps its own. Set by render() before it draws.
+  let wordPrefix = "";
+
+  /** A catalog string, from the screen's own prefix when it has the key, else the block's own. */
+  function t(key, params) {
+    return wordPrefix && i18n.has && i18n.has(wordPrefix + key) ? i18n.t(wordPrefix + key, params) : i18n.t(key, params);
+  }
+
+  /**
+   * The helpers this block draws with: js/ui.js on the browser dashboard; on the editor screens, which
+   * load the screen kit instead of ui.js, the kit's el and its percent (no share is "not measured").
+   * Looked up at use, because the screens load this file before every helper is ready.
+   */
+  function helpers() {
+    if (root.SaropaUi) {
+      return root.SaropaUi;
+    }
+    const kit = root.SaropaKit;
+    return {
+      el: kit.el,
+      pct: function (share) {
+        return share === null || share === undefined ? t("progress.not_measured") : kit.pct(share);
+      }
+    };
+  }
+
+  /** One element (see helpers). */
+  function el(tag, attrs, children) {
+    return helpers().el(tag, attrs, children);
+  }
+
+  const ui = { pct: function (share) { return helpers().pct(share); } };
   const SVG = "http://www.w3.org/2000/svg";
   // One color per language on screen; a ninth color would repeat, so more are not drawn.
   const MAX_SERIES = 8;
@@ -166,6 +198,9 @@
   function render(container, data, options) {
     const settings = options || {};
     const state = { metric: "share", range: "all", language: "all", slots: {}, chosen: false };
+    // Language names by tag (options.names); the tag itself when no name is known.
+    const nameOf = function (loc) { return (settings.names && settings.names[loc]) || loc; };
+    wordPrefix = settings.prefix || "";
     let view = data;
     let observer = null;
     let width = 0;
@@ -241,7 +276,7 @@
           ? [svg("line", { x1: 0, y1: 6, x2: 18, y2: 6, class: names("progress-line", "series-" + SLOTS[slot]) }), marker(slot, 9, 6)]
           : [svg("line", { x1: 0, y1: 6, x2: 18, y2: 6, class: "progress-grid" })]);
         const button = el("button", { type: "button", class: "progress-key", "aria-pressed": String(pressed),
-          dataset: { locale: loc } }, [key, el("span", { text: loc })]);
+          dataset: { locale: loc } }, [key, el("span", { text: nameOf(loc) })]);
         button.disabled = !pressed && full;
         button.addEventListener("click", function () {
           toggle(loc);
@@ -256,7 +291,7 @@
 
     /** The table twin of the line chart: every value without hovering. */
     function lineTable(shown, locales) {
-      const head = [t("progress.col.time"), t("progress.col.source")].concat(locales);
+      const head = [t("progress.col.time"), t("progress.col.source")].concat(locales.map(nameOf));
       const rows = shown.slice().reverse().map(function (point) {
         return el("tr", null, [el("td", { text: when(point.ms) }), el("td", { text: t("progress.source." + point.source) }),
           locales.map(function (loc) { return el("td", { text: valueText(point.locales[loc], state.metric) }); })]);
@@ -343,13 +378,13 @@
         const rows = locales.map(function (loc) {
           return el("div", { class: "progress-tip-row" }, [
             el("span", { class: names("progress-swatch", "series-" + SLOTS[state.slots[loc]]) }),
-            el("strong", { text: valueText(p.locales[loc], metric) }), el("span", { text: loc })]);
+            el("strong", { text: valueText(p.locales[loc], metric) }), el("span", { text: nameOf(loc) })]);
         });
         tip.show([el("div", { class: "progress-tip-title", text: title })].concat(rows), px, TOP);
         // Pointer moves are not announced: a screen reader would never stop talking.
         if (announce) {
           live.textContent = t("progress.readout", { time: title, values: locales.map(function (loc) {
-            return t("progress.value", { language: loc, value: valueText(p.locales[loc], metric) });
+            return t("progress.value", { language: nameOf(loc), value: valueText(p.locales[loc], metric) });
           }).join(", ") });
         }
       }
@@ -386,7 +421,8 @@
           }
         });
       }
-      const old = box.querySelector("svg.progress-chart");
+      // querySelectorAll, not querySelector: the same call works in the test DOM the screens run in.
+      const old = box.querySelectorAll("svg.progress-chart")[0];
       const focused = old && root.document.activeElement === old;
       if (old) {
         old.remove();
@@ -506,7 +542,10 @@
 
     /** Build the whole block from the current data. */
     function draw() {
-      const block = el("div", { class: "progress-block" }, el("h2", { text: t("progress.title") }));
+      // The prefix is module-wide; a block redrawing must use its own words again.
+      wordPrefix = settings.prefix || "";
+      // options.title false: the host already titles the section (Audit > Overview).
+      const block = el("div", { class: "progress-block" }, settings.title === false ? null : el("h2", { text: t("progress.title") }));
       redraw = null;
       container.replaceChildren(block);
       if (observer) {
@@ -524,6 +563,12 @@
         select(t("progress.range"), RANGES.map(function (r) { return { value: r[0], label: t("progress.range." + r[0]) }; }),
           state.range, function (v) { state.range = v; lines.fill(); })]));
       block.appendChild(lines.node);
+      // options.lineOnly: only the line chart (Overview shows the current state in its own language list).
+      if (settings.lineOnly) {
+        lines.fill();
+        watchWidth(lines);
+        return;
+      }
       const languages = [{ value: "all", label: t("progress.all_languages") }].concat(
         project().locales.map(function (loc) { return { value: loc, label: loc }; }));
       block.appendChild(el("div", { class: "progress-filters" },
@@ -534,10 +579,14 @@
       block.appendChild(rings);
       lines.fill();
       donuts(rings);
-      // The plot is drawn in real pixels, so text keeps its size; redraw when the width changes.
+      watchWidth(lines);
+    }
+
+    /** The plot is drawn in real pixels, so text keeps its size; redraw when the width changes. */
+    function watchWidth(lines) {
       if (root.ResizeObserver) {
         observer = new root.ResizeObserver(function () {
-          const plot = lines.node.querySelector(".progress-plot");
+          const plot = lines.node.querySelectorAll(".progress-plot")[0];
           if (plot && redraw && plot.clientWidth !== width) {
             width = plot.clientWidth;
             // No draw-in again: only the size changed.
