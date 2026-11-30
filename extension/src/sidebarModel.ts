@@ -371,8 +371,25 @@ export const OVERFLOW_ACTIONS: Readonly<Record<SectionId, readonly string[]>> = 
   // The last one is shown only while the tool does not come inside the extension (package.json `when`).
   setup: ["refreshSetup", "openToolLogs", "openDataFolder", "chooseRepoFolder"],
   audit: ["refreshAudit", "openReport", "openLogs"],
-  run: ["refreshRun", "stopRun", "openLastLog"],
+  run: ["refreshRun", "stopRun", "openLastLog", "getStarted"],
 };
+
+/**
+ * The optional Get Started walkthrough (plan choice C4). Its `when` clause in package.json is this key,
+ * which only the Run menu item sets: until then VS Code has no walkthrough to list or open by itself.
+ */
+export const GET_STARTED_CONTEXT = "saropaTranslate.getStarted";
+
+/** The walkthrough id in package.json; VS Code addresses it as "<extension id>#<this>". */
+export const WALKTHROUGH_ID = "getStarted";
+
+/**
+ * The key set when a tab is opened; a walkthrough step is done when its tab's key is set. Needed
+ * because all four step buttons run the same command, so completion by command would tick all four.
+ */
+export function openedContext(tab: string): string {
+  return `saropaTranslate.opened.${tab}`;
+}
 
 /** The context key that hides the "locate the tool" actions when the tool is inside the extension. */
 export const BUNDLED_CONTEXT = "saropaTranslate.toolBundled";

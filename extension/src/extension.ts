@@ -42,8 +42,8 @@ import { PagePanels } from "./pagePanel";
 import { PageId } from "./pageSpecs";
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "./project";
 import { PAGE_IDS, Sidebar } from "./sidebar";
-import { BUNDLED_CONTEXT, OncePerSession, Section, clockTime, ctxOptions, goodData, prereqReason, projectTotals, sections,
-  sidebarState } from "./sidebarModel";
+import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, ctxOptions, goodData,
+  openedContext, prereqReason, projectTotals, sections, sidebarState } from "./sidebarModel";
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
 import { CheckCache } from "./checks/cache";
 import { KINDS } from "./checks/kinds";
@@ -363,6 +363,21 @@ class Extension {
   private openScreen(target: unknown, focus?: unknown): void {
     const id: SectionId | TabId = isTabId(target) || isSectionId(target) ? target : "overview";
     this.screens.open(id, focus);
+    // Ticks the matching Get Started step. Only a tab counts: a section id names no single step.
+    if (isTabId(id)) {
+      void vscode.commands.executeCommand("setContext", openedContext(id), true);
+    }
+  }
+
+  /**
+   * The Run menu's Get Started item: the only way the walkthrough opens. The key is set first,
+   * because the walkthrough does not exist for VS Code while its `when` clause is false.
+   */
+  private async getStarted(): Promise<void> {
+    await vscode.commands.executeCommand("setContext", GET_STARTED_CONTEXT, true);
+    // false: open in the current editor column, not to the side.
+    await vscode.commands.executeCommand("workbench.action.openWalkthrough",
+      `${this.context.extension.id}#${WALKTHROUGH_ID}`, false);
   }
 
   // ---- sidebar, status bar and notifications ------------------------------------
@@ -914,6 +929,7 @@ class Extension {
     register("saropaTranslate.openDataFolder", () => this.openDataFolder());
     register("saropaTranslate.openReport", () => this.openReport());
     register("saropaTranslate.openLastLog", () => this.openLastLog());
+    register("saropaTranslate.getStarted", () => this.getStarted());
     // The three screens (W1-A): open at a tab or screen, stop a screen's run, recheck what it shows.
     register("saropaTranslate.openScreen", (target?: unknown, focus?: unknown) => this.openScreen(target, focus));
     register("saropaTranslate.stopRun", (section?: unknown) => this.stopRuns(section));

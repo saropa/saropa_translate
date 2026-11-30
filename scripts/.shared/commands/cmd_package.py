@@ -84,6 +84,8 @@ ALLOWED = (
     r"extension/media/(error-bundle\.json|webviewTransport\.js)",
     # The extension icon and activity-bar glyph; the app SVG source stays out.
     r"extension/media/(icon\.png|saropa-translate-activitybar\.svg)",
+    # The Get Started walkthrough pages, a translated copy (name.<tag>.md) included.
+    r"extension/media/walkthrough/[a-z]+(\.[A-Za-z-]+)?\.md",
     # The top level and the screen rebuild's folders; without them every package was refused.
     r"extension/out/src/((screens|checks|services)/([A-Za-z0-9_]+/)*)?[A-Za-z0-9_]+\.js",
     # The one runtime dependency: the icon font the screens use, and its license.

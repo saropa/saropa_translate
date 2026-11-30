@@ -13,6 +13,8 @@
 # Extension icon (PNG, required by VS Code) and the activity-bar glyph.
 !media/icon.png
 !media/saropa-translate-activitybar.svg
+# The pages of the optional Get Started walkthrough.
+!media/walkthrough/*.md
 !out/src/*.js
 # The rebuilt screens, checks and services (W1-A) compile into folders under out/src.
 !out/src/screens/**/*.js
