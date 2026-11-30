@@ -120,6 +120,8 @@ class Extension {
   private readonly screens: ScreenHost;
   /** The open screen panels, to know whether the user can see a result (no notification then). */
   private readonly panels = new Map<SectionId, { readonly visible: boolean }>();
+  /** Failure log already written per (log folder, kind, failure text), so one failure gets one log. */
+  private readonly failureLogs = new Map<string, string>();
   /** The Saropa Suite side (WS26): the exported API, deep links, the envelope and the siblings. */
   readonly suite: SuiteHost;
   /** Shows every notification, one at a time (plan 4A.6). */
@@ -308,10 +310,25 @@ class Extension {
     });
   }
 
-  /** The log of a failed automatic check (choice C6): only failures write one. */
+  /**
+   * The log of a failed automatic check (choice C6): only failures write one.
+   *
+   * Fix: a check failing the same way on every rerun wrote a new file each time, filling the
+   * project's reports folder and Audit > Reports. The same failure text of the same kind now
+   * reuses its earlier log while that file still exists; a different failure gets a new one.
+   */
   private checkFailureLog(kind: CheckKind, text: string): string | undefined {
+    const root = this.logRootFor(kind);
+    const key = `${root}\u0000${kind}\u0000${text}`;
+    const earlier = this.failureLogs.get(key);
+    // Removed by the user (or a cleanup): write it again so Open Log still opens something.
+    if (earlier && fs.existsSync(earlier)) {
+      return earlier;
+    }
     try {
-      return writeLog(this.logRootFor(kind), `check ${kind}\n${text}`, new Date(), process.env);
+      const file = writeLog(root, `check ${kind}\n${text}`, new Date(), process.env);
+      this.failureLogs.set(key, file);
+      return file;
     } catch {
       // The failure line still reaches the screen; only the log path is missing.
       return undefined;

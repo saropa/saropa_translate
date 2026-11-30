@@ -75,6 +75,19 @@ class CheckVsixTests(unittest.TestCase):
             "extension/out/src/screens/protocol.js": "",
         }), [])
 
+    def test_siblings_folder_passes_and_is_listed(self):
+        """Fix: out/src/siblings was missing from both lists, so 0.2.1 could not load ./siblings/capture."""
+        self.assertEqual(self._problems({"extension/out/src/siblings/capture.js": ""}), [])
+        lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("!out/src/siblings/**/*.js", lines)
+
+    def test_every_compiled_source_folder_is_shipped(self):
+        """Each folder under extension/src compiles into out/src; every one must be on both lists."""
+        lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
+        for folder in sorted(p for p in (cmd_package.EXTENSION / "src").iterdir() if p.is_dir()):
+            self.assertIn(f"!out/src/{folder.name}/**/*.js", lines, folder.name)
+            self.assertEqual(self._problems({f"extension/out/src/{folder.name}/x.js": ""}), [], folder.name)
+
     def test_bundled_tool_files_pass(self):
         """Tool code, catalogs, pages and the benchmark set ship."""
         self.assertEqual(self._problems({
@@ -170,6 +183,73 @@ class CheckVsixTests(unittest.TestCase):
         # Built from parts so this file holds no text a secret scan would stop on.
         for text in ("d:" + "\\\\src\\\\thing", "C:" + "/Users/x", "sk-" + "a" * 24, "by SomeUser"):
             self.assertEqual(len(self._problems({"extension/readme.md": text})), 1, text)
+
+
+class StartGuardTests(unittest.TestCase):
+    """The two guards that the packaged extension can start: requires resolve, activation reported."""
+
+    MANIFEST = '{"publisher": "p", "name": "n", "main": "./out/src/extension.js"}'
+
+    def _unresolved(self, files: dict[str, str]) -> list[str]:
+        """Zip *files* and return the requires that point at nothing inside it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.vsix"
+            with zipfile.ZipFile(path, "w") as archive:
+                for name, text in files.items():
+                    archive.writestr(name, text)
+            return cmd_package.unresolved_requires(path)
+
+    def test_the_0_2_1_failure_is_found(self):
+        """suiteHost.js requiring ./siblings/capture with no such file is reported with its line."""
+        problems = self._unresolved({
+            "extension/package.json": self.MANIFEST,
+            "extension/out/src/extension.js": 'const s = require("./suiteHost");',
+            "extension/out/src/suiteHost.js": '"use strict";\nconst capture_1 = require("./siblings/capture");',
+        })
+        self.assertEqual(problems, ["extension/out/src/suiteHost.js:2: require('./siblings/capture') is not in the package"])
+
+    def test_resolving_requires_pass(self):
+        """A file, a .js, a .json, an index.js and a parent folder all resolve; Node built-ins are skipped."""
+        self.assertEqual(self._unresolved({
+            "extension/package.json": self.MANIFEST,
+            "extension/out/src/extension.js": "require('./a'); require(\"./b.json\"); require('./c'); require('fs'); require('vscode');",
+            "extension/out/src/a.js": "require('../src/a');",
+            "extension/out/src/b.json": "{}",
+            "extension/out/src/c/index.js": "",
+        }), [])
+
+    def test_missing_main_and_escaping_require_are_reported(self):
+        """package.json main must be in the package; a require above the extension folder never is."""
+        problems = self._unresolved({
+            "extension/package.json": self.MANIFEST,
+            "extension/out/x.js": "require('../../../outside');",
+        })
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("main", problems[0])
+
+    def test_activation_report(self):
+        """Activation error, inactive, an unregistered command and a tab that failed are each named."""
+        tabs = ["overview", "translate"]
+        ok = {"found": True, "active": True, "error": None, "missingCommands": [], "tabs": {"overview": "ok", "translate": "ok"}}
+        self.assertEqual(cmd_package.activation_report(ok, "p.n", tabs), [])
+        failed = {"found": True, "active": False, "error": "Error: Cannot find module './siblings/capture'\n  at x", "tabs": {}}
+        self.assertEqual(cmd_package.activation_report(failed, "p.n", tabs),
+                         ["p.n failed to activate: Error: Cannot find module './siblings/capture'"])
+        self.assertEqual(cmd_package.activation_report({"found": False}, "p.n", tabs), ["p.n was not installed in the throwaway profile"])
+        partial = dict(ok, missingCommands=["p.cmd"], tabs={"overview": "ok", "translate": "boom"})
+        self.assertEqual(len(cmd_package.activation_report(partial, "p.n", tabs)), 2)
+
+    def test_host_log_activation_line_is_found(self):
+        """Only the activation failure line of this extension is a problem in the host log."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "logs" / "1" / "window1" / "exthost" / "exthost.log"
+            log.parent.mkdir(parents=True)
+            log.write_text("[info] ExtensionService#_doActivateExtension p.n\n"
+                           "[error] Activating extension p.n failed due to an error:\n"
+                           "[error] other.ext failed\n", encoding="utf-8")
+            found = cmd_package.host_log_problems(Path(tmp), "p.n")
+        self.assertEqual(len(found), 1)
+        self.assertIn("Activating extension p.n failed", found[0])
 
 
 if __name__ == "__main__":

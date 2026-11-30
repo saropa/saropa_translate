@@ -208,6 +208,43 @@ describe("translate check kind", () => {
   });
 });
 
+describe("translate with no model chosen (fresh setup)", () => {
+  /** A run-dry.v1 document as the tool writes it when no model is chosen: model null, no_model named. */
+  function unassigned(spec: [string, string, number][]) {
+    const doc = dry(spec);
+    return { ...doc, estimate: { locales: {} }, requests: doc.requests.map((r) => ({ ...r, model: null })),
+      no_model: [...new Set(spec.map(([l]) => l))] };
+  }
+
+  it("the check keeps the counts and names the languages without a model", async () => {
+    const data = await runTranslateFacts({
+      project: { name: "proj", folder: FOLDER }, data: "D", exists: () => false,
+      cli: async (args: string[]) => ({ code: 0, stdout: "", stderr: "", reason: "exit",
+        json: args[0] === "run" ? unassigned([["de", "missing", 2]]) : null }) as CliResult,
+    } as unknown as CheckContext, () => null);
+    assert.equal(data.planError, null);
+    assert.deepEqual(data.noModel, ["de"]);
+    assert.deepEqual([data.languages![0].missing, data.languages![0].model], [2, null]);
+  });
+
+  it("asks for a model (no_model in the checklist) instead of saying the texts could not be counted", async () => {
+    const r = await rig({ facts: () => ({ ...facts([]), languages: languagePlans(unassigned([["de", "missing", 3]])), noModel: ["de"] }),
+      engines: { ...engines(), default: { model: null, state: "current", replaced_by: null, evidence: [] } } as unknown as EnginesStatus });
+    const s = r.state();
+    assert.equal(s.status, "ready");
+    assert.equal(s.error, null);
+    assert.equal(s.total, 3);
+    assert.ok(s.engine.items.some((i) => i.id === "no_model"));
+    assert.equal(s.engine.level, "problem");
+  });
+
+  it("also asks for a model while the engine is not installed", async () => {
+    const r = await rig({ facts: () => ({ ...facts([]), languages: languagePlans(unassigned([["de", "missing", 1]])), noModel: ["de"] }),
+      engines: { ...engines({ installed: false, running: false }), default: { model: null, state: "current", replaced_by: null, evidence: [] } } as unknown as EnginesStatus });
+    assert.deepEqual(r.state().engine.items.map((i) => i.id), ["not_installed", "no_model"]);
+  });
+});
+
 describe("translate tab view model", () => {
   it("lists languages with counts, all ticked, regional English apart", async () => {
     const r = await rig();

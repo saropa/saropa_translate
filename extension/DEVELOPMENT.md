@@ -25,7 +25,12 @@ py -3 scripts/build.py package
 ```
 
 `build.py package` compiles, tests and writes `extension/saropa-translate-<version>.vsix`, then
-refuses the file if it holds anything outside the allowlist, a drive path or a secret.
+refuses the file if it holds anything outside the allowlist, a drive path or a secret, if a
+relative `require` in its compiled code names a file it does not hold, or if it does not activate
+when installed into a throwaway VS Code profile (temporary `--user-data-dir` and
+`--extensions-dir`; needs VS Code's `code` command on PATH). A new folder under `src/` must be added
+to `.vscodeignore` and the allowlist in `scripts/.shared/commands/cmd_package.py`; a unit test
+fails until it is.
 
 Release: `py -3 scripts/publish.py dry-run`, then `py -3 scripts/publish.py full`
 (see the docstring of `scripts/publish.py`).

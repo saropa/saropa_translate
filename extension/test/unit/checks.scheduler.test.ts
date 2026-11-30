@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import { CheckCache, cacheFile, projectHash } from "../../src/checks/cache";
 import { KINDS } from "../../src/checks/kinds";
 import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
-import { Scheduler, SchedulerDeps, runCheckChild } from "../../src/checks/scheduler";
+import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, runCheckChild } from "../../src/checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, NotBuiltError, PrereqData } from "../../src/checks/types";
 import { globToRegExp, isIgnored, relativeTo } from "../../src/checks/watch";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
@@ -292,6 +292,61 @@ describe("check scheduler (contract C-C)", () => {
     s.requestIfStale("pc", "open");
     await flush();
     assert.equal(pc.runs, 2, "older than its maxAgeMs");
+  });
+
+  it("a file only another kind watches leaves this kind fresh on open", async () => {
+    // Fix: one change time for all kinds made a sibling's file rerun the project check on every tab switch.
+    const project = new ManualKind("project", { files: ["**/*.arb"] });
+    const conf = new ManualKind("projconf", { files: ["l10n.yaml"] });
+    const { s, timers } = make([project.def, conf.def]);
+    s.request("prereq", "t");
+    await flush();
+    s.request("project", "t");
+    s.request("projconf", "t");
+    await flush();
+    project.resolve();
+    conf.resolve();
+    await flush();
+    timers.advance(10);
+    s.watch.changed(path.join(FOLDER, "l10n.yaml"));
+    timers.advance(2000);
+    await flush();
+    conf.resolve();
+    await flush();
+    s.requestIfStale("project", "open");
+    await flush();
+    assert.equal(project.runs, 1, "l10n.yaml is not one of the project check's files");
+    assert.equal(conf.runs, 2);
+  });
+
+  it("a failed result is not rerun on every tab open, only after the retry wait", async () => {
+    // Fix: each tab switch reran a failing check and wrote one more failure log.
+    const project = new ManualKind("project");
+    const { s, timers, logs } = make([project.def]);
+    s.request("prereq", "t");
+    await flush();
+    s.request("project", "t");
+    await flush();
+    project.reject(new Error("boom"));
+    await flush();
+    for (let i = 0; i < 5; i += 1) {
+      timers.advance(1000);
+      s.requestIfStale("project", "open");
+      await flush();
+    }
+    assert.equal(project.runs, 1);
+    assert.equal(logs.length, 1);
+    timers.advance(FAILED_RETRY_MS);
+    s.requestIfStale("project", "open");
+    await flush();
+    assert.equal(project.runs, 2, "tried again once the wait is over");
+    // Refresh (request) never waits.
+    project.reject(new Error("boom"));
+    await flush();
+    s.request("project", "refresh");
+    await flush();
+    assert.equal(project.runs, 3);
+    project.resolve();
   });
 
   it("a result for a project that is no longer open is thrown away", async () => {

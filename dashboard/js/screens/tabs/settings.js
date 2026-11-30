@@ -285,10 +285,15 @@
           el("div", { class: "set-item-head" }, [el("span", { text: sentence(item) }),
             kit.status({ level: item.level, word: item.state === "unknown" ? t("settings.setup.unknown_word") : undefined }).node]),
           item.admin ? el("p", { text: t("settings.setup.admin") }) : null,
-          // A fix shows what it changes; a step the person follows can be copied.
+          // A fix shows what it changes; a step the person follows can be copied. Choosing a model is a
+          // control on Setup > Engines, so it gets a button there instead of a command to copy.
           item.fixable ? el("ul", { class: "set-lines" }, item.preview.map(function (l) { return el("li", { text: l }); }))
-            : item.instructions.map(copyLine),
+            : item.choose ? null : item.instructions.map(copyLine),
           el("div", { class: "set-row" }, [
+            // Fix: this item showed "python scripts/translate.py models table", a path an installed
+            // copy does not have; the button opens the tab where the model is chosen.
+            item.choose ? kit.button({ label: t("settings.setup.choose_model"), icon: "settings-gear", busyOnClick: false,
+              onClick: function () { context.send({ type: "command", command: "saropaTranslate.openScreen", args: "engines" }); } }) : null,
             item.fixable ? kit.button({ label: size ? t("settings.setup.download", { size: size }) : t("settings.setup.fix"),
               kind: isPrimary ? "primary" : "secondary",
               icon: size ? "cloud-download" : "wrench", onClick: function () { context.op("fix", { id: item.id }); } }) : null,

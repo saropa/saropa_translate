@@ -53,6 +53,11 @@ class RunRefused(RuntimeError):
     """The run cannot be planned (no model chosen, a source that does not parse)."""
 
 
+# The command that stores a model choice (hub.models.models_cli "choose"). Fix: the refusal
+# below named "translate.py models select", which does not exist.
+CHOOSE_MODEL_COMMAND = "translate.py models choose <model> --version <tag>"
+
+
 @dataclass(frozen=True)
 class WorkItem:
     """One string of a run: where it goes and the C7 request for it."""
@@ -74,6 +79,13 @@ class RunPlan:
     items: list[WorkItem] = field(default_factory=list)
     skipped: dict[str, int] = field(default_factory=dict)
     models: dict[str, str] = field(default_factory=dict)   # locale -> model tag
+    # Strings of locales with no model chosen, kept only when plan_run was told to count them
+    # (the dry run): one request_list-shaped row each, model None. A real run never gets here.
+    unassigned: list[dict] = field(default_factory=list)
+
+    def no_model_locales(self) -> list[str]:
+        """Locales that have strings to translate but no model chosen (sorted)."""
+        return sorted({row["locale"] for row in self.unassigned})
 
     def estimate(self) -> dict:
         """Counts and token totals per locale (estimates; seconds per string are not measured yet)."""
@@ -193,8 +205,13 @@ def glossary_for(english: str, locale: str, glossary: Sequence[Mapping]) -> str:
 def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSettings,
              model_for: Callable[[str], str | None], levels: Iterable[str] = DEFAULT_LEVELS,
              keys: Sequence[str] = (), glossary: Sequence[Mapping] = (), skip_locales: Iterable[str] = (),
-             limit: int | None = None, rows: Iterable | None = None) -> RunPlan:
-    """The run's work items (see the module doc). Raises ``RunRefused`` with the reason."""
+             limit: int | None = None, rows: Iterable | None = None, count_unassigned: bool = False) -> RunPlan:
+    """The run's work items (see the module doc). Raises ``RunRefused`` with the reason.
+
+    *count_unassigned* is for the dry run only: a string whose locale has no model is
+    counted in ``plan.unassigned`` instead of refusing, so a screen can show what waits
+    and ask for a model, rather than failing to count anything.
+    """
     wanted_locales = set(locales)
     wanted_levels = set(levels)
     skip = set(skip_locales)
@@ -213,13 +230,18 @@ def plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSet
         if reason:
             plan.skipped[reason] = plan.skipped.get(reason, 0) + 1
             continue
-        if limit is not None and len(plan.items) >= limit:
+        if limit is not None and len(plan.items) + len(plan.unassigned) >= limit:
             plan.skipped["limit"] = plan.skipped.get("limit", 0) + 1
             continue
         model = plan.models.get(row.locale) or model_for(row.locale)
         # D7 is configuration: with no model chosen, the run refuses instead of guessing one.
         if not model:
-            raise RunRefused(f"no model chosen for {row.locale}; choose one with 'translate.py models select' "
+            # The dry run counts the string instead (same fields as request_list, model None).
+            if count_unassigned:
+                plan.unassigned.append({"resource": row.resource, "key": row.key, "locale": row.locale,
+                                        "level": row.level, "model": None})
+                continue
+            raise RunRefused(f"no model chosen for {row.locale}; choose one with '{CHOOSE_MODEL_COMMAND}' "
                              "or the engine.model setting")
         plan.models[row.locale] = model
         mplan = model_plans.setdefault(model, settings.plan_for(model, project_modes))

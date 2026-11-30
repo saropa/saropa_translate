@@ -35,6 +35,8 @@
   "translate.engine.item.model_too_big": "{model} needs more graphics card memory than this PC has",
   "translate.engine.better": "A better model is available: {model}",
   "translate.engine.open": "Open Engines",
+  "translate.engine.choose": "Choose a Model",
+  "translate.engine.choose_why": "Choose the model that translates, then finish this checklist",
   "translate.engine.see": "See Engines",
   "translate.model.line": "{name} · {tag} · {size} · {installed}",
   "translate.model.size": "{size} GB",

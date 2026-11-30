@@ -1,5 +1,23 @@
 # Saropa Translate extension changes
 
+## Unreleased
+
+- Fixed 0.2.1 not starting ("Cannot find module './siblings/capture'"): the compiled `siblings`
+  folder was left out of the install file. Packaging now also checks that every module the code
+  loads is in the install file, and starts the built install file once in a separate VS Code window
+  with its own profile, refusing it when it does not activate or a tab does not open.
+- Fixed Run > Translate saying "The texts to translate could not be counted" on a fresh setup with no
+  model chosen. The texts are counted, the engine checklist says "No model is chosen", and its button
+  Choose a Model opens Setup > Engines.
+- Fixed the Flutter text list on Run > Translate failing for a Flutter app whose `l10n.yaml` names
+  `arb-dir: lib/l10n`: the folder and English file now come from `l10n.yaml`.
+- Fixed a failing check running again on every tab switch and writing a new log into the project's
+  `reports` folder each time, filling Audit > Reports. A check now reruns only when one of its own
+  files changes, on Refresh, or a few minutes after it failed, and the same failure keeps one log.
+- Fixed Setup > Settings telling an installed copy to run `python scripts/translate.py models table`,
+  a path it does not have. "No model selected" now has a Choose a Model button that opens Setup >
+  Engines.
+
 ## 0.2.1
 
 - Ready for the VS Code Marketplace and Open VSX: a README for users (features, requirements,

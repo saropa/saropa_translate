@@ -126,9 +126,11 @@ class PreviewTests(_Hub):
         """The run estimate and the variant dry run leave every file alone."""
         before = wh.files(self.tmp)
         estimate = self.call("estimate_run", project="app", locales=["de"])
-        # No model chosen in a temp hub: the CLI's own refusal comes back as text, not a crash.
-        self.assertEqual(estimate["exit_code"], 2, estimate)
-        self.assertIn("no model chosen", estimate["errors"][0])
+        # No model chosen in a temp hub: the estimate still counts the strings (model null) and names
+        # the language in no_model (run-dry.v1), instead of the refusal it gave before.
+        self.assertEqual(estimate["exit_code"], 0, estimate)
+        self.assertEqual(estimate["data"]["no_model"], ["de"])
+        self.assertTrue(all(r["model"] is None for r in estimate["data"]["requests"]))
         self.call("preview_variants", project="app")
         self.assertEqual(wh.files(self.tmp), before)
 

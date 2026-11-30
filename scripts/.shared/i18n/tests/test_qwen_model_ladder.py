@@ -121,5 +121,28 @@ class TestOneSourceOfTruth(unittest.TestCase):
         self.assertEqual((tag, stamp, size), ("custom:1b", "custom_1b_local", "?"))
 
 
+class TestStatusOutputEncoding(unittest.TestCase):
+    """qwen_status prints the selection note (it holds an arrow) when its output is piped."""
+
+    def test_piped_cp1252_stdout_takes_the_arrow(self) -> None:
+        """Fix: a cp1252 pipe raised UnicodeEncodeError on U+2192; stdout is switched to UTF-8 first."""
+        import io  # noqa: PLC0415
+
+        raw = io.BytesIO()
+        piped = io.TextIOWrapper(raw, encoding="cp1252")
+        with mock.patch.object(qe.sys, "stdout", piped):
+            qe._utf8_stdout()
+            print("Selection note: a → b")
+            piped.flush()
+        self.assertIn("a → b".encode("utf-8"), raw.getvalue())
+
+    def test_stdout_without_reconfigure_is_left_alone(self) -> None:
+        """A replaced stdout with no reconfigure (a test's StringIO) is not an error."""
+        import io  # noqa: PLC0415
+
+        with mock.patch.object(qe.sys, "stdout", io.StringIO()):
+            qe._utf8_stdout()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

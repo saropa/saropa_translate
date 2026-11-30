@@ -38,9 +38,11 @@ def configure(parser) -> None:
     mode.add_argument("--check", action="store_true", help=t("write.manifest.opt.check"))
     mode.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("write.manifest.opt.dry_run"))
     parser.add_argument("--json", action="store_true", help=t("write.manifest.opt.json"))
-    parser.add_argument("--arb-dir", dest="arb_dir", metavar="DIR", default=arb_manifest.DEFAULT_DIR,
+    # No defaults here: left out, arb_manifest.layout reads the project's l10n.yaml (the
+    # contacts layout stays the default when its folder holds ARB files).
+    parser.add_argument("--arb-dir", dest="arb_dir", metavar="DIR", default=None,
                         help=t("write.manifest.opt.arb_dir"))
-    parser.add_argument("--template", metavar="FILE", default=arb_manifest.DEFAULT_TEMPLATE,
+    parser.add_argument("--template", metavar="FILE", default=None,
                         help=t("write.manifest.opt.template"))
 
 
@@ -65,9 +67,9 @@ def run(args) -> int:
     try:
         target = _target(args)
         root = Path(target.root)
-        folder = root / args.arb_dir
+        folder, template = arb_manifest.layout(root, args.arb_dir, args.template)
         out = folder / arb_manifest.MANIFEST_NAME
-        fresh = arb_manifest.build(folder, root / args.template)
+        fresh = arb_manifest.build(folder, template)
         stale = arb_manifest.differences(arb_manifest.current(out), fresh)
         # Only a plain run writes, and only when something other than the time changed.
         if stale and not args.check and not args.dry_run:

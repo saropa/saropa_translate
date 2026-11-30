@@ -18,6 +18,10 @@
 !out/src/screens/**/*.js
 !out/src/checks/**/*.js
 !out/src/services/**/*.js
+# The sibling-extension bridge (suiteHost.js requires ./siblings/capture). Fix: 0.2.1 shipped
+# without this folder and failed to activate with "Cannot find module './siblings/capture'".
+# build.py package now also checks that every relative require in the .vsix resolves.
+!out/src/siblings/**/*.js
 # The Python tool, copied into tool/ only while build.py package runs. The copy step has
 # already left out caches, tests, research, bugs and reports.
 !tool/scripts/**/*.py

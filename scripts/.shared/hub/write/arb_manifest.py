@@ -88,6 +88,48 @@ def updated_date(path: Path) -> str:
     return datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%d")
 
 
+def _has_arbs(folder: Path) -> bool:
+    """True when *folder* holds at least one ``app_*.arb`` file."""
+    return any(Path(folder).glob(f"{_PREFIX}*{_SUFFIX}"))
+
+
+def layout(root: Path, arb_dir: str | None = None, template: str | None = None) -> tuple[Path, Path]:
+    """(ARB folder, English template) of the project at *root*; options given win.
+
+    Fix: the folder was always ``assets/l10n`` (the contacts layout), so a plain Flutter app
+    whose ``l10n.yaml`` says ``arb-dir: lib/l10n`` failed with "no app_*.arb files with
+    strings in l10n". Without options the default folder is kept when it holds ARB files
+    (contacts copies its packs there although its l10n.yaml names lib/l10n), else the
+    folder ``l10n.yaml`` names. The template is the one ``l10n.yaml`` names, else the default.
+    """
+    from hub.configcheck import rules_catalogs  # noqa: PLC0415 - the one l10n.yaml reader
+    root = Path(root)
+    settings: dict[str, str] = {}
+    config = root / rules_catalogs.L10N_YAML
+    # A missing or unreadable l10n.yaml leaves the contacts defaults in place.
+    if config.is_file():
+        try:
+            settings = rules_catalogs._yaml_settings(config.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError):
+            settings = {}
+    yaml_dir = settings.get("arb-dir")
+    if arb_dir is not None:
+        folder = root / arb_dir
+    elif yaml_dir and not _has_arbs(root / DEFAULT_DIR):
+        folder = root / yaml_dir
+    else:
+        folder = root / DEFAULT_DIR
+    if template is not None:
+        english = root / template
+    elif yaml_dir or "template-arb-file" in settings:
+        # gen-l10n's own defaults fill whichever of the two settings is left out.
+        english = root / (yaml_dir or rules_catalogs.DEFAULT_ARB_DIR) / settings.get(
+            "template-arb-file", rules_catalogs.DEFAULT_TEMPLATE)
+    else:
+        english = root / DEFAULT_TEMPLATE
+    return folder, english
+
+
 def build(folder: Path, template: Path) -> dict:
     """The manifest of the ARB files in *folder*, measured against *template*."""
     template_keys = _read(template)[1]

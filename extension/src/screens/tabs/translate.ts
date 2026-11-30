@@ -194,17 +194,25 @@ export function engineReadiness(ctx: TabContext, rows: LanguageRow[]): Translate
     tags.push(engines.default.model);
   }
   const models = tags.map((tag) => modelView(engines, tag));
+  // A language with texts waiting but no model (run-dry.v1 no_model): the run would refuse it.
+  const unchosen = wanted.some((r) => r.total > 0 && !r.model);
   if (!engines) {
     items.push(result && !result.ok ? { id: "unreadable", level: "problem" } : { id: "checking", level: "checking" });
-  } else if (!engines.ollama.installed) {
-    items.push({ id: "not_installed", level: "problem" });
   } else {
-    if (!engines.ollama.running) {
+    if (!engines.ollama.installed) {
+      items.push({ id: "not_installed", level: "problem" });
+    } else if (!engines.ollama.running) {
       items.push({ id: "not_running", level: "problem" });
     }
-    if (!tags.length) {
+    // Fix: a fresh setup has no model chosen; the tab now asks for one (with a button to Engines)
+    // instead of saying the texts could not be counted. Choosing does not need the engine installed,
+    // so the line shows whatever the engine's state is.
+    if (!tags.length || unchosen) {
       items.push({ id: "no_model", level: "problem" });
     }
+  }
+  // Model lines are only meaningful once the engine is there to hold the models.
+  if (engines?.ollama.installed) {
     for (const model of models) {
       const listed = engines.models.find((m) => m.tag.toLowerCase() === model.tag.toLowerCase());
       if (listed?.fits === false) {

@@ -141,6 +141,15 @@ describe("translate screen states", () => {
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
   });
 
+  it("with no model chosen the button says Choose a Model and still opens Engines", () => {
+    const base = json(path.join(STATES, "engine_missing", "tabs", "translate.json"));
+    const l = show("engine_missing", { engine: { ...base.engine, level: "problem", items: [{ id: "no_model", level: "problem" }] } });
+    assert.ok(l.panel.textContent.includes("No model is chosen"));
+    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engines").length, 0);
+    button(l.panel, "Choose a Model").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+  });
+
   it("with a confirm bar open its action is the only primary, and the click confirms by id", () => {
     const l = show("ready", { confirm: { id: "c1", text: "Translate 114 texts?", action: "Translate 114 Texts" } });
     const all = primaries(l.panel);

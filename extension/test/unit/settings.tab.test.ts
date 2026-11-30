@@ -308,6 +308,19 @@ describe("settings screen", () => {
     assert.deepEqual(drawn.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
   });
 
+  it("no model selected offers Choose a Model, which opens Engines, and never a scripts/ command", () => {
+    // The item the tool sends on a fresh setup; its instructions name a checkout-only path.
+    const item = { item_id: "models.selected", state: "instructions", detail: "setup.models.none_selected", params: {},
+      preview: [], instructions: ["Choose a model: python scripts/translate.py models table, then python scripts/translate.py models choose."] };
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
+    const drawn = screen(r.state());
+    assert.ok(!drawn.root.textContent.includes("scripts/translate.py"), drawn.root.textContent);
+    const choose = drawn.buttons("Choose a Model");
+    assert.equal(choose.length, 1);
+    choose[0].click();
+    assert.deepEqual(drawn.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+  });
+
   it("draws every screenshot fixture", () => {
     const base = path.join(SCREENS, "settings-states");
     for (const name of fs.readdirSync(base)) {

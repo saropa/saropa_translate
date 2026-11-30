@@ -64,6 +64,12 @@ export interface TranslateFacts {
    * say new files are added. Optional: an older tool sends none.
    */
   create?: { path: string; locale: string }[];
+  /**
+   * Languages with texts to translate but no model chosen (run-dry.v1 `no_model`). Their texts are
+   * counted with model null, so the tab asks for a model instead of failing to count. Optional: an
+   * older tool refused the whole count instead (that shows as planError).
+   */
+  noModel?: string[];
   planError: string | null;
   regional: RegionalFacts | null;
   regionalError: string | null;
@@ -98,7 +104,8 @@ function documentOf<T>(result: CliResult, schema: string): T | null {
 
 /** Count a run-dry.v1 document per language. */
 export function languagePlans(doc: { estimate?: { locales?: Record<string, { model?: string | null }> };
-  requests?: { resource: string; key: string; locale: string; level: string; model?: string }[] }): LanguagePlan[] {
+  // model is null for a language with no model chosen yet (run-dry.v1 no_model).
+  requests?: { resource: string; key: string; locale: string; level: string; model?: string | null }[] }): LanguagePlan[] {
   const out = new Map<string, LanguagePlan>();
   for (const request of doc.requests || []) {
     let plan = out.get(request.locale);
@@ -144,9 +151,15 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
     flutter: ctx.exists(path.join(folder, "pubspec.yaml")), manifest: null, manifestError: null };
 
   const plan = await ctx.cli(["run", project, "--dry-run", "--json"]);
-  const planDoc = documentOf<Parameters<typeof languagePlans>[0] & { would_create?: { path: string; locale: string }[] }>(plan, "run-dry.v1");
+  const planDoc = documentOf<Parameters<typeof languagePlans>[0] & { would_create?: { path: string; locale: string }[];
+    no_model?: unknown }>(plan, "run-dry.v1");
   if (planDoc) {
     facts.languages = languagePlans(planDoc);
+    // Kept only when some language lacks a model, so a project with every model chosen reads as before.
+    const noModel = Array.isArray(planDoc.no_model) ? planDoc.no_model.filter((l): l is string => typeof l === "string") : [];
+    if (noModel.length) {
+      facts.noModel = noModel;
+    }
     // Kept only when there are files to create, so a project without any reads as before.
     const create = (planDoc.would_create || []).filter((c) => typeof c?.path === "string" && typeof c?.locale === "string")
       .map((c) => ({ path: c.path, locale: c.locale }));

@@ -107,6 +107,7 @@
   "settings.setup.admin": "Needs administrator rights. Follow these steps.",
   "settings.setup.recheck": "Re-check",
   "settings.setup.fix": "Fix",
+  "settings.setup.choose_model": "Choose a Model",
   "settings.setup.download": "Download Model, {size} GB",
   "settings.setup.unknown_word": "Not checked",
   "settings.setup.other": "Something on this PC needs attention ({id}).",

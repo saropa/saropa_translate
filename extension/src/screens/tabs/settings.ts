@@ -41,6 +41,8 @@ const SERIOUS = new Set(["setup.ollama.missing", "setup.ollama.not_running", "se
   "setup.python.old", "setup.gap.other"]);
 /** Details that mean "out of date": those rows get a Re-check button (owner ruling). */
 const OUT_OF_DATE = new Set(["setup.python.old", "setup.update.available"]);
+/** The setup detail of "no model selected yet" (hub/setup/checks.py): fixed by a choice on Setup > Engines. */
+const CHOOSE_MODEL_DETAIL = "setup.models.none_selected";
 /** Fix kinds that download or start something, so the click hands on the owner go-ahead. */
 const NEEDS_GO = new Set(["download_model", "start_ollama", "run_installer"]);
 const BUILD_MODES = ["full", "check", "test", "package", "screens"];
@@ -235,7 +237,10 @@ function setupRow(item: SetupItemData, ctx: TabContext) {
     params,
     // Python's preview lines name the tag; the version replaces it where one is known.
     preview: (item.preview || []).map((line) => (tag && version ? line.split(tag).join(version) : line)),
-    instructions: item.instructions || [],
+    // Fix: "no model selected" sent the tool's command-line steps (a scripts/ path an installed copy
+    // does not have); the screen shows a button to Setup > Engines instead, so no command is sent.
+    choose: item.detail === CHOOSE_MODEL_DETAIL,
+    instructions: item.detail === CHOOSE_MODEL_DETAIL ? [] : item.instructions || [],
     // An administrator-only change is never run from here: instructions with Copy instead.
     fixable: item.state === "fixable" && !item.needs_admin,
     admin: !!item.needs_admin,

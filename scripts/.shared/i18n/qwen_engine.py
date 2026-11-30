@@ -1413,7 +1413,20 @@ def reset_long_inputs() -> None:
 # CLI — status check
 # ---------------------------------------------------------------------------
 
+def _utf8_stdout() -> None:
+    """Make stdout write UTF-8, replacing what cannot be encoded.
+
+    Fix: piped output on Windows uses the ANSI code page (cp1252), so the selection
+    note's arrow (U+2192) raised UnicodeEncodeError and the status stopped half way.
+    """
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    # A replaced stdout (a test's StringIO) has no reconfigure and needs none.
+    if reconfigure is not None:
+        reconfigure(encoding="utf-8", errors="replace")
+
+
 if __name__ == "__main__":
+    _utf8_stdout()
     print(f"Model tag:      {_model_tag()}")
     print(f"Provenance:     {_model_stamp()}")
     print(f"Selection note: {_model_selection_note()}")

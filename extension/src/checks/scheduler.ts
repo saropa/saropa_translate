@@ -25,6 +25,11 @@ import { FileWatch, Timers, matchesAny } from "./watch";
 
 /** Output kept from one check child; a check prints a JSON document, rarely more than a few megabytes. */
 const MAX_CHECK_OUTPUT = 50_000_000;
+/**
+ * How long a failed result stands before opening a tab tries the check again. Long enough that tab
+ * switching does not repeat a failure (and its log); short enough that a passing cause clears itself.
+ */
+export const FAILED_RETRY_MS = 5 * 60 * 1000;
 
 /**
  * Run one read-only check child: no shell, no stdin, stdout kept whole for the JSON, stderr read for
@@ -120,8 +125,13 @@ export class Scheduler {
   private readonly repeats = new Map<CheckKind, unknown>();
   /** Bumped when the project changes, so results of the old project are dropped. */
   private generation = 0;
-  /** Time of the newest file change seen (ms), for the staleness rule of plan 4A.1. */
-  private lastChangeAt = 0;
+  /**
+   * Time of the newest file change (ms) per kind, counting only files that match that kind's
+   * patterns (plan 4A.1 staleness). Fix: one time for every kind made any change stale for all of
+   * them, so a file no check reads (a sibling's .saropa/diagnostics file, a check's own output)
+   * reran the project check, and every check after it, on each tab switch.
+   */
+  private readonly changedAt = new Map<CheckKind, number>();
   readonly watch: FileWatch;
 
   constructor(private readonly deps: SchedulerDeps) {
@@ -227,20 +237,29 @@ export class Scheduler {
   }
 
   /**
-   * Stale means: no result, a failed result, a file change since the result for a kind that watches
-   * files, or older than the kind's maxAgeMs.
+   * Stale means: no result, a change since the result to a file the kind watches, older than the
+   * kind's maxAgeMs, or a failed result older than FAILED_RETRY_MS.
+   *
+   * Fix: a failed result used to be stale at once, so every tab switch ran the failing check again
+   * and wrote one more failure log into the project's reports folder. The same failure is now tried
+   * again only after a while, on a change to its files, or on Refresh (which uses request()).
    */
   isStale(kind: CheckKind): boolean {
     const def = this.defs.get(kind);
     const result = this.get(kind);
-    if (!def || !result || !result.ok) {
+    if (!def || !result) {
       return true;
     }
     const at = Date.parse(result.at);
-    if (def.triggers.files?.length && at < this.lastChangeAt) {
+    if (def.triggers.files?.length && at < (this.changedAt.get(kind) || 0)) {
       return true;
     }
-    return def.triggers.maxAgeMs !== undefined && this.deps.now().getTime() - at > def.triggers.maxAgeMs;
+    const age = this.deps.now().getTime() - at;
+    // A failure is retried after its own wait, or the kind's maxAgeMs when that is shorter.
+    if (!result.ok) {
+      return age > Math.min(FAILED_RETRY_MS, def.triggers.maxAgeMs ?? FAILED_RETRY_MS);
+    }
+    return def.triggers.maxAgeMs !== undefined && age > def.triggers.maxAgeMs;
   }
 
   /** Extension start: every kind marked startup (after start-up settled; the caller waits). */
@@ -280,7 +299,7 @@ export class Scheduler {
     this.waiting.clear();
     this.current.clear();
     this.running.clear();
-    this.lastChangeAt = 0;
+    this.changedAt.clear();
     this.watch.reset();
     // The prerequisite check covers the open folder, so it runs again for the new one.
     this.request("prereq", "project changed");
@@ -305,9 +324,11 @@ export class Scheduler {
 
   /** A debounced batch of changed files (relative paths). */
   private filesChanged(rel: string[]): void {
-    this.lastChangeAt = this.deps.now().getTime();
+    const now = this.deps.now().getTime();
     for (const def of this.defs.values()) {
+      // Only a kind whose own patterns match goes stale and reruns.
       if (def.triggers.files?.length && rel.some((f) => matchesAny(f, def.triggers.files!))) {
+        this.changedAt.set(def.kind, now);
         this.request(def.kind, `files changed (${rel.length})`);
       }
     }

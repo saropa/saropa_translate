@@ -9,14 +9,18 @@ Steps: remove ``extension/out`` (no stale compiled file can ship), ``npm test``
 Python tool (git-tracked files of ``scripts/`` and ``dashboard/``, plus the
 benchmark test set) into ``extension/tool`` for the duration of the packaging,
 ``vsce package``, then open the .vsix and refuse it when it holds a file outside
-the allowlist, a local path or a secret.
+the allowlist, a local path or a secret, when a relative ``require`` in its
+compiled code names a file it does not hold, or when it does not activate in a
+throwaway VS Code (temp ``--user-data-dir`` and ``--extensions-dir``; needs
+VS Code's ``code`` command on PATH). A refused .vsix is deleted.
 
 A new tool file must be ``git add``-ed before it ships. The copy also gets a
 marker file, so the bundled tool writes its data outside the extension folder
 (``data_paths``).
 
-Needs ``npm install`` in ``extension/`` once. Nothing is installed into VS
-Code, published or uploaded; no model, translation or owner go-ahead is used.
+Needs ``npm install`` in ``extension/`` once. Nothing is installed into the
+owner's VS Code (only into the throwaway profile, deleted afterwards), published
+or uploaded; no model, translation or owner go-ahead is used.
 The result is ``extension/saropa-translate-<version>.vsix`` (git-ignored).
 
 Exit codes: 0 packaged and clean; 1 a step or the content check failed.
@@ -29,6 +33,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -86,7 +92,9 @@ ALLOWED = (
     # The Get Started walkthrough pages, a translated copy (name.<tag>.md) included.
     r"extension/media/walkthrough/[a-z]+(\.[A-Za-z-]+)?\.md",
     # The top level and the screen rebuild's folders; without them every package was refused.
-    r"extension/out/src/((screens|checks|services)/([A-Za-z0-9_]+/)*)?[A-Za-z0-9_]+\.js",
+    # Fix: "siblings" was missing here and in .vscodeignore, so 0.2.1 shipped suiteHost.js
+    # without the ./siblings/capture module it requires and the extension did not activate.
+    r"extension/out/src/((screens|checks|services|siblings)/([A-Za-z0-9_]+/)*)?[A-Za-z0-9_]+\.js",
     # The one runtime dependency: the icon font the screens use, and its license.
     r"extension/node_modules/@vscode/codicons/(dist/codicon\.(css|ttf)|LICENSE)",
 )
@@ -202,6 +210,262 @@ def check_vsix(path: Path, user: str) -> list[str]:
     return problems
 
 
+# ---- guards that the packaged extension can start ----------------------------------
+# Fix: 0.2.1 passed the content check above but did not activate, because a compiled
+# folder (out/src/siblings) was left out of the .vsix. The two guards below look at the
+# built file the way VS Code will: every relative require must resolve inside it, and the
+# extension must activate from it in a throwaway VS Code.
+
+# require("./x") and require('../y') as tsc writes them; a non-relative name is a Node
+# built-in or "vscode", which the .vsix does not carry.
+REQUIRE = re.compile(r"""\brequire\(\s*(["'])(\.{1,2}/[^"']+)\1\s*\)""")
+# What Node tries for a relative require without an extension, in its order.
+REQUIRE_SUFFIXES = ("", ".js", ".json", "/index.js")
+# The compiled code inside the .vsix; the tool's dashboard scripts run in a webview, not Node.
+COMPILED_PREFIX = "extension/out/"
+
+# Seconds. Installing unpacks thousands of tool files; the first start of a fresh profile is slow.
+INSTALL_LIMIT = 300
+ACTIVATION_LIMIT = 240
+CLOSE_LIMIT = 30
+
+# The extension-host side of the activation check, written into the throwaway folder at run time
+# (it is part of this check, never of the extension). It activates the installed extension,
+# compares its registered commands with the ones package.json contributes, opens every screen
+# tab, writes one JSON answer and returns, which closes the window.
+ACTIVATION_DRIVER = r"""
+"use strict";
+const fs = require("fs");
+const vscode = require("vscode");
+
+exports.run = async function run() {
+  const out = process.env.SAROPA_VSIX_RESULT;
+  const id = process.env.SAROPA_VSIX_ID;
+  const tabs = (process.env.SAROPA_VSIX_TABS || "").split(",").filter(Boolean);
+  const answer = { found: false, active: false, error: null, version: null, missingCommands: [], tabs: {} };
+  try {
+    const ext = vscode.extensions.getExtension(id);
+    answer.found = !!ext;
+    if (ext) {
+      answer.version = ext.packageJSON.version;
+      try {
+        await ext.activate();
+      } catch (err) {
+        // The failure 0.2.1 had ("Cannot find module ...") arrives here.
+        answer.error = String((err && err.stack) || err);
+      }
+      answer.active = ext.isActive;
+      if (answer.active) {
+        // A command the manifest lists but activation never registered fails when clicked.
+        const registered = new Set(await vscode.commands.getCommands(true));
+        const listed = ((ext.packageJSON.contributes || {}).commands || []).map((c) => c.command);
+        answer.missingCommands = listed.filter((c) => !registered.has(c));
+        for (const tab of tabs) {
+          try {
+            await vscode.commands.executeCommand("saropaTranslate.openScreen", tab);
+            answer.tabs[tab] = "ok";
+          } catch (err) {
+            answer.tabs[tab] = String((err && err.message) || err);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    answer.error = answer.error || String((err && err.stack) || err);
+  }
+  // Written through a rename so the Python side never reads half a file.
+  fs.writeFileSync(out + ".tmp", JSON.stringify(answer));
+  fs.renameSync(out + ".tmp", out);
+};
+"""
+# The development extension VS Code needs beside --extensionTestsPath; it does nothing itself.
+DRIVER_MANIFEST = {"name": "saropa-vsix-activation-check", "publisher": "local", "version": "0.0.1",
+                   "engines": {"vscode": "^1.101.0"}, "main": "./noop.js"}
+# An extension-host log line that says this extension failed while starting; {id} is filled
+# with the escaped extension id before it is compiled.
+# Only the activation line: other error lines naming the extension (a check that failed in the
+# empty throwaway folder) are the screens' business, not a reason to refuse the package.
+ACTIVATION_FAILED = r"Activating extension .?{id}.? failed"
+
+
+def unresolved_requires(path: Path) -> list[str]:
+    """Relative requires in the compiled code of a .vsix that point at no file inside it.
+
+    Also checks package.json ``main``: a missing entry file fails the same way.
+    """
+    problems: list[str] = []
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        manifest = json.loads(archive.read("extension/package.json").decode("utf-8")) \
+            if "extension/package.json" in names else {}
+        main = manifest.get("main")
+        # No main is a theme-only extension; this one always has it, so its absence is reported too.
+        if not main or not _resolves("extension", main, names):
+            problems.append(f"extension/package.json: main {main!r} is not in the package")
+        for name in sorted(names):
+            # Only Node code is loaded with require; maps and data are not.
+            if not (name.startswith(COMPILED_PREFIX) and name.endswith(".js")):
+                continue
+            text = archive.read(name).decode("utf-8", errors="replace")
+            folder = name.rsplit("/", 1)[0]
+            for match in REQUIRE.finditer(text):
+                if not _resolves(folder, match.group(2), names):
+                    line = text.count("\n", 0, match.start()) + 1
+                    problems.append(f"{name}:{line}: require({match.group(2)!r}) is not in the package")
+    return problems
+
+
+def _resolves(folder: str, spec: str, names: set[str]) -> bool:
+    """True when the require *spec* written in *folder* names a file in *names* (zip paths)."""
+    import posixpath  # noqa: PLC0415 - zip names are always forward slashes
+    target = posixpath.normpath(posixpath.join(folder, spec))
+    # A require that climbs out of the extension folder can never be inside the package.
+    if not target.startswith("extension/"):
+        return False
+    return any(target + suffix in names for suffix in REQUIRE_SUFFIXES)
+
+
+def _code_command() -> str | None:
+    """VS Code's command-line launcher, or None when it is not on PATH."""
+    # code.cmd on Windows, code elsewhere; the .cmd is named first so a stray "code" script loses.
+    return shutil.which("code.cmd") or shutil.which("code")
+
+
+def activation_problems(path: Path, code_cmd: str | None = None) -> list[str]:
+    """Install *path* into a throwaway VS Code profile, start it once and report what failed.
+
+    The profile (``--user-data-dir``) and extensions folder (``--extensions-dir``) are new temp
+    folders, so the owner's VS Code, its settings and its extensions are never touched; the
+    tool's data and cache folders are temp folders too. Nothing is downloaded: the .vsix has no
+    extension dependencies, and the profile turns updates and telemetry off.
+    """
+    # Imported here: the helpers are shared with build.py screens, which owns them.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import cmd_screens as screens  # noqa: PLC0415
+
+    code_cmd = code_cmd or _code_command()
+    if not code_cmd:
+        return ["VS Code's 'code' command is not on PATH, so the packaged extension could not be started"]
+    with zipfile.ZipFile(path) as archive:
+        manifest = json.loads(archive.read("extension/package.json").decode("utf-8"))
+    ext_id = f"{manifest['publisher']}.{manifest['name']}"
+    tabs = screens.tab_ids(screens.PROTOCOL.read_text(encoding="utf-8"))
+    work = Path(tempfile.mkdtemp(prefix="saropa-vsix-"))
+    try:
+        return _activate(screens, code_cmd, path, ext_id, tabs, work)
+    finally:
+        screens.remove_work(work)
+
+
+def _activate(screens, code_cmd: str, vsix: Path, ext_id: str, tabs: list[str], work: Path) -> list[str]:
+    """The steps of activation_problems inside its throwaway folder *work*."""
+    marker = f"SaropaVsixCheck-{uuid.uuid4().hex}"
+    user_data, extensions, project, driver = work / "user-data", work / "extensions", work / "project", work / "driver"
+    for folder in (user_data / "User", extensions, project, driver):
+        folder.mkdir(parents=True, exist_ok=True)
+    (user_data / "User" / "settings.json").write_text(
+        json.dumps(screens.user_settings(marker, screens.THEMES["dark"], False)), encoding="utf-8")
+    (driver / "package.json").write_text(json.dumps(DRIVER_MANIFEST), encoding="utf-8")
+    (driver / "noop.js").write_text("exports.activate = function () {};\n", encoding="utf-8")
+    (driver / "run.js").write_text(ACTIVATION_DRIVER, encoding="utf-8")
+    # A throwaway project the screens can open, so no real project is read.
+    (project / "README.md").write_text("Throwaway folder of the package activation check.\n", encoding="utf-8")
+    result = work / "result.json"
+    env = screens.clean_env(dict(os.environ))
+    # Fixture mode would freeze the screens; this check wants the real start-up.
+    env.pop("SAROPA_SCREEN_FIXTURE", None)
+    env.update({"SAROPA_VSIX_RESULT": str(result), "SAROPA_VSIX_ID": ext_id, "SAROPA_VSIX_TABS": ",".join(tabs),
+                "SAROPA_TRANSLATE_SETTINGS_DIR": str(work / "data"), "SAROPA_TRANSLATE_CACHE_DIR": str(work / "cache")})
+    profile = [f"--user-data-dir={user_data}", f"--extensions-dir={extensions}"]
+    print(f"package: installing {vsix.name} into a throwaway VS Code profile", flush=True)
+    try:
+        installed = subprocess.run([code_cmd, *profile, "--install-extension", str(vsix), "--force"], env=env,
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                                   timeout=INSTALL_LIMIT, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return [f"installing the .vsix into a throwaway profile failed: {error}"]
+    # The install command exits 0 on success; anything else is the reason, in its own words.
+    if installed.returncode:
+        last = (installed.stderr or installed.stdout).strip().splitlines()[-1:] or ["no output"]
+        return [f"installing the .vsix into a throwaway profile failed (exit {installed.returncode}): {last[0]}"]
+    print("package: starting it once in a throwaway VS Code window", flush=True)
+    args = [code_cmd, str(project), "--new-window", f"--extensionDevelopmentPath={driver}",
+            f"--extensionTestsPath={driver / 'run.js'}", *profile, "--disable-workspace-trust", "--skip-welcome",
+            "--skip-release-notes", "--disable-telemetry", "--disable-updates"]
+    # Output goes to a file: a pipe nobody reads would stall VS Code.
+    with (work / "code.log").open("wb") as log:
+        subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    try:
+        answer = screens.wait_for(lambda: screens.read_json(result), ACTIVATION_LIMIT, "the extension to start")
+    except screens.ScreensError as error:
+        answer = None
+        problems = [f"the packaged extension gave no answer: {error}"]
+    else:
+        problems = activation_report(answer, ext_id, tabs)
+    _close_window(screens, marker)
+    problems += host_log_problems(user_data, ext_id)
+    return problems
+
+
+def activation_report(answer: dict, ext_id: str, tabs: list[str]) -> list[str]:
+    """Problems in the driver's answer: not installed, not active, a command or tab that failed."""
+    if not answer.get("found"):
+        return [f"{ext_id} was not installed in the throwaway profile"]
+    problems = []
+    # The error text is the extension host's own: it names the module or line that failed.
+    if answer.get("error"):
+        problems.append(f"{ext_id} failed to activate: {str(answer['error']).splitlines()[0]}")
+    elif not answer.get("active"):
+        problems.append(f"{ext_id} did not activate")
+    for command in answer.get("missingCommands") or []:
+        problems.append(f"command {command} is listed in package.json but was not registered")
+    # Tabs are only opened once the extension is active; an inactive one already failed above.
+    if answer.get("active"):
+        opened = answer.get("tabs") or {}
+        for tab in tabs:
+            if opened.get(tab) != "ok":
+                problems.append(f"screen tab {tab} did not open: {opened.get(tab, 'not tried')}")
+    return problems
+
+
+def host_log_problems(user_data: Path, ext_id: str) -> list[str]:
+    """Extension-host log lines of the throwaway profile that say this extension failed to start."""
+    pattern = re.compile(ACTIVATION_FAILED.format(id=re.escape(ext_id)), re.IGNORECASE)
+    found = []
+    for log in sorted((user_data / "logs").rglob("exthost*.log")):
+        for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+            if pattern.search(line):
+                found.append(f"extension host log: {line.strip()[:300]}")
+    return found
+
+
+def _close_window(screens, marker: str) -> None:
+    """Make sure the check's own window is gone: the driver closes it; WM_CLOSE is the fallback."""
+    # Only Windows can find a window by its title here; elsewhere the driver's return closes it.
+    if os.name != "nt":
+        return
+    win = screens.Win32()
+    for handle in screens.own_windows(win.windows(), marker):
+        try:
+            screens.wait_for(lambda h=handle: not win.exists(h), CLOSE_LIMIT, "the check window to close")
+        except screens.ScreensError:
+            # Only the window with this run's marker is ever closed; no process is killed.
+            win.close(handle)
+
+
+def verify_vsix(path: Path) -> list[str]:
+    """Both start-up guards on a built .vsix: requires first (no window needed), then activation."""
+    problems = unresolved_requires(path)
+    # A missing module would fail activation the same way; the require list is the clearer report.
+    if problems:
+        return problems
+    try:
+        return activation_problems(path)
+    except Exception as error:  # noqa: BLE001 - any failure of the check itself refuses the package
+        # Fail closed: a check that could not run must not let an unproven .vsix through.
+        return [f"the activation check could not run: {type(error).__name__}: {error}"]
+
+
 def _run(args: list[str], env: dict[str, str]) -> int:
     """Run one tool inside extension/ and return its exit code."""
     return subprocess.run(args, cwd=str(EXTENSION), env=env, check=False).returncode
@@ -254,6 +518,15 @@ def main() -> int:
         target.unlink()
         print("package: refused:\n  " + "\n  ".join(problems), file=sys.stderr)
         return 1
+    # A clean file can still fail to start (0.2.1 lacked a compiled folder); publish.py runs this
+    # step before any upload, so a package that does not activate never leaves the machine.
+    problems = verify_vsix(target)
+    if problems:
+        # Deleted for the same reason: a broken install file must not be installed or shared.
+        target.unlink()
+        print("package: refused, the packaged extension does not start:\n  " + "\n  ".join(problems), file=sys.stderr)
+        return 1
+    print("package: every relative require resolves; the packaged extension activated and opened every tab")
     with zipfile.ZipFile(target) as archive:
         names = archive.namelist()
     # The tool files are counted, not listed: hundreds of lines would hide the rest.

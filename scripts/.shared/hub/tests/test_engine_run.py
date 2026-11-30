@@ -153,10 +153,33 @@ class DryRunTests(_ProjectCase):
         self.assertIn("with set-model:2b", out)
 
     def test_no_model_is_a_usage_error(self):
-        """No model anywhere: exit 2 with the reason, nothing else."""
+        """No model anywhere: exit 2 with the reason, naming the command that exists."""
         code, _out, err = self.cli("--locale", "de", "--dry-run")
         self.assertEqual(code, run_cli.EXIT_USAGE)
         self.assertIn("no model chosen", err)
+        # Fix: the message named "models select", which is not a command.
+        self.assertIn("translate.py models choose", err)
+        self.assertNotIn("models select", err)
+
+    def test_no_model_json_dry_run_counts_and_names_the_locale(self):
+        """Fix: the screens' count failed on a fresh setup; it now lists the strings with model null."""
+        before = tree(self.tmp)
+        code, out, err = self.cli("--locale", "de", "--dry-run", "--json")
+        self.assertEqual(code, run_cli.EXIT_OK, err)
+        data = json.loads(out)
+        self.assertEqual(data["no_model"], ["de"])
+        self.assertEqual(sorted(r["key"] for r in data["requests"]), ["a", "c", "d"])
+        self.assertTrue(all(r["model"] is None and r["level"] for r in data["requests"]))
+        # The estimate counts only strings that have a model.
+        self.assertEqual(data["estimate"]["strings"], 0)
+        self.assertEqual(tree(self.tmp), before)
+
+    def test_count_unassigned_respects_the_limit(self):
+        """Counted strings without a model use up the limit like planned ones."""
+        plan = runner.plan_run(self.project, locales=["de"], settings=es.resolve({}), model_for=lambda _l: None,
+                               count_unassigned=True, limit=2)
+        self.assertEqual((len(plan.items), len(plan.unassigned), plan.skipped["limit"]), (0, 2, 1))
+        self.assertEqual(plan.no_model_locales(), ["de"])
 
     def test_real_run_refused_without_go_ahead(self):
         """Without the owner's go-ahead the run stops before any client exists; nothing is written."""

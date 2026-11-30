@@ -94,10 +94,14 @@
     });
     // Every line is fixed on the same tab, so there is one button; a running check has nothing to fix.
     const fixable = engine.items.some(function (item) { return item.level !== "checking"; });
+    // With no model chosen the button says that is what it is for (a fresh setup's first step);
+    // the model is chosen on Setup > Engines either way.
+    const choose = engine.items.some(function (item) { return item.id === "no_model"; });
     const body = [
-      ready ? null : el("p", { text: t("translate.engine.not_ready") }),
+      ready ? null : el("p", { text: t(choose ? "translate.engine.choose_why" : "translate.engine.not_ready") }),
       lines.length ? el("ul", { class: "translate-checks" }, lines) : null,
-      fixable ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.engine.open"), onClick: openEngines, busyOnClick: false })) : null,
+      fixable ? el("div", { class: "kit-actions" }, kit.button({ label: t(choose ? "translate.engine.choose" : "translate.engine.open"),
+        icon: choose ? "settings-gear" : undefined, onClick: openEngines, busyOnClick: false })) : null,
       engine.models.map(function (m) { return el("p", { class: "kit-muted translate-model", text: modelLine(m) }); }),
       engine.better ? el("div", { class: "translate-better" }, [
         kit.status({ level: "attention", compact: true }).node,

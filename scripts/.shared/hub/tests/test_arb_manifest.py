@@ -148,6 +148,53 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(am.ManifestError):
             am.require_writable(self.root.parent / "saropa_lints" / "manifest.json")
 
+    def test_contacts_layout_keeps_assets_although_l10n_yaml_names_lib(self):
+        """contacts names lib/l10n in l10n.yaml but keeps its packs in assets/l10n: that folder stays."""
+        (self.root / "l10n.yaml").write_text("arb-dir: lib/l10n\ntemplate-arb-file: app_en.arb\n", encoding="utf-8")
+        folder, template = am.layout(self.root)
+        self.assertEqual((folder, template), (self.assets, self.root / "lib" / "l10n" / "app_en.arb"))
+
+
+class FlutterLayoutTests(unittest.TestCase):
+    """A plain Flutter app: ARB files only where l10n.yaml says, no assets/l10n."""
+
+    def setUp(self):
+        """lib/l10n with an English template and German, named by l10n.yaml."""
+        configure(locale="en")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name) / "app"
+        self.arbs = self.root / "lib" / "l10n"
+        self.arbs.mkdir(parents=True)
+        (self.root / "l10n.yaml").write_text("arb-dir: lib/l10n\ntemplate-arb-file: app_en.arb\n", encoding="utf-8")
+        (self.arbs / "app_en.arb").write_text(json.dumps({"a": "A", "b": "B"}), encoding="utf-8")
+        (self.arbs / "app_de.arb").write_text(json.dumps({"a": "x"}), encoding="utf-8")
+        self._real, am.updated_date = am.updated_date, dates
+
+    def tearDown(self):
+        """Restore the date lookup and remove the temp folder."""
+        am.updated_date = self._real
+        self._tmp.cleanup()
+
+    def test_folder_and_template_come_from_l10n_yaml(self):
+        """Fix: the check failed with "no app_*.arb files with strings in l10n" for this layout."""
+        self.assertEqual(am.layout(self.root), (self.arbs, self.arbs / "app_en.arb"))
+        hub = self.root.parent / "hub"
+        hub.mkdir()
+        code, out, err = wp.run_cli(cli, ["--settings-dir", str(hub), str(self.root), "--check", "--json"])
+        # The list file does not exist yet, so it is out of date; the check itself works.
+        self.assertEqual(code, cli.EXIT_STALE, err)
+        data = json.loads(out)
+        self.assertEqual((data["schema"], data["locales"], data["differences"]), ("manifest-check.v1", 2, ["manifest"]))
+
+    def test_options_still_win(self):
+        """--arb-dir and --template given by hand override l10n.yaml."""
+        self.assertEqual(am.layout(self.root, "other", "x/app_en.arb"), (self.root / "other", self.root / "x" / "app_en.arb"))
+
+    def test_no_l10n_yaml_keeps_the_old_defaults(self):
+        """Without l10n.yaml the defaults are the contacts layout, as before."""
+        (self.root / "l10n.yaml").unlink()
+        self.assertEqual(am.layout(self.root), (self.root / am.DEFAULT_DIR, self.root / am.DEFAULT_TEMPLATE))
+
 
 if __name__ == "__main__":
     unittest.main()

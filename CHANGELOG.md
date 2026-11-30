@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- Fixed the 0.2.1 extension package missing `out/src/siblings` (it did not activate); details in
+  `extension/CHANGELOG.md`.
+- Added two guards to `build.py package`, so `publish.py` stops before any upload when either fails:
+  every relative `require` in the built .vsix must resolve inside it, and the .vsix is installed into
+  a throwaway VS Code profile (temporary `--user-data-dir` and `--extensions-dir`), started once and
+  refused when it does not activate, a command it lists is not registered, or a screen tab does not
+  open. `publish.py` preflight now needs VS Code's `code` command on PATH.
+- Changed `run --dry-run --json` to count the strings of a language with no model chosen (model
+  `null`) and name those languages in the new `no_model` field, instead of refusing the whole count.
+  A real run still refuses. The MCP `estimate_run` tool gives the same count.
+- Fixed the no-model refusal naming `translate.py models select`, which does not exist; it now names
+  `translate.py models choose <model> --version <tag>`.
+- Fixed `manifest` failing with "no app_*.arb files with strings in l10n" for a Flutter app whose
+  `l10n.yaml` says `arb-dir: lib/l10n`. Without `--arb-dir` and `--template`, the folder and English
+  file come from `l10n.yaml` when `assets/l10n` holds no ARB files (the contacts layout is unchanged).
+- Fixed `qwen_status` stopping with UnicodeEncodeError when its output is piped on Windows.
+
 ## [0.2.1] - 2026-11-30
 
 - Fixed the extension's Overview and Translate tabs refusing writes into a project whose changes are

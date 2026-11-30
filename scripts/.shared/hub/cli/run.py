@@ -127,7 +127,12 @@ def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSett
                            glossary=runner.merged_glossary(_shared(root).get("glossary") or [],
                                                            own.get("glossary") or []),
                            skip_locales=_rule_locales(project),
-                           limit=args.limit)
+                           limit=args.limit,
+                           # Fix: the screens' read-only count (--dry-run --json) failed outright on a
+                           # fresh setup ("no model chosen"), so Run > Translate said the texts could not
+                           # be counted. That count now lists the strings with model null and names the
+                           # locales in "no_model"; a real run and the text dry run still refuse.
+                           count_unassigned=bool(args.dry_run and args.json))
     return project, settings, plan
 
 
@@ -159,8 +164,11 @@ def run(args) -> int:
         return EXIT_USAGE
     if args.json and args.dry_run:
         # would_create: the locale files a real run creates (additive to run-dry.v1).
+        # no_model (additive): locales whose strings are listed with model null because no model is
+        # chosen for them yet; a reader asks the user to choose one before a real run.
         _common.print_json({"schema": "run-dry.v1", "project": project.name, "estimate": plan.estimate(),
-                            "requests": plan.request_list(), "would_create": plan.would_create()})
+                            "requests": plan.request_list() + plan.unassigned, "would_create": plan.would_create(),
+                            "no_model": plan.no_model_locales()})
         return EXIT_OK
     _print_estimate(plan)
     if args.dry_run:

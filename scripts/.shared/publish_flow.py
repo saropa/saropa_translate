@@ -15,7 +15,9 @@ Steps of a full run, in order:
     1 preflight      tools, credentials, git state, version, changelog
     2 checks/tests   ``build.py full``
     3 version        package.json, package-lock.json, both CHANGELOG headings
-    4 package        ``build.py package`` (compile, tests, .vsix content check)
+    4 package        ``build.py package`` (compile, tests, .vsix content check, every
+                     relative require resolves, and the .vsix activates in a throwaway
+                     VS Code; a failure stops the run before any upload)
     5 marketplace    ``vsce publish --packagePath <vsix>``
     6 open vsx       ``ovsx publish <vsix>`` (or skipped by flag)
     7 commit, push   the four release files, by explicit path
@@ -293,6 +295,10 @@ def preflight(plan: Plan, requested_version: str | None) -> None:
             plan.blockers.append(f"{tool} is not on PATH")
     if not VSCE.is_file():
         plan.blockers.append(f"dev packages missing: run npm ci in {EXTENSION}")
+    # The package step starts the built .vsix once in a throwaway VS Code before any upload;
+    # without VS Code's command it would fail after the version edits, so it is a blocker here.
+    if not (shutil.which("code.cmd") or shutil.which("code")):
+        plan.blockers.append("VS Code's 'code' command is not on PATH (the package step starts the .vsix once)")
 
     manifest = read_manifest()
     plan.publisher, plan.name = manifest.get("publisher", ""), manifest.get("name", "")
