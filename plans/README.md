@@ -22,6 +22,7 @@ Before any work: [docs/CONTRIBUTOR_RULES.md](../docs/CONTRIBUTOR_RULES.md) (bind
 | [sidebar_unwired_functions.md](sidebar_unwired_functions.md) | Command-line functions no screen offers, and choices the removed pages had; a test keeps the table in step with the inventory. |
 | [PLAN_stricter_check_preview.md](PLAN_stricter_check_preview.md) | Read-only list of stored translations a stricter check would fail. `levels preview` built (7921f9c); task 5 (timing on 140,000 values) has no recorded result |
 | [followup_ordinal_spelling_dictionary.md](followup_ordinal_spelling_dictionary.md) | Follow-up task: how each language writes ordinals, for the prompt; built for 12 locales (on `main`), 12 wait for a source the owner accepts |
+| [followup_unsaved_translations_on_final_save.md](followup_unsaved_translations_on_final_save.md) | Follow-up, open: work since the last save is lost if the cache is still held at a final save; needs looking into, no fix approved |
 | `deferred/`, `guides/` | Copied from saropa_lints |
 | `history/` | Finished plans and closed bugs: `history/YYYY.MM/YYYY.MM.DD/<name>.md` by completion date, lowercase, no date prefix, no `_done` suffix; never `plans/done/` |
 
