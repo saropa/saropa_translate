@@ -378,29 +378,29 @@
                 },
                 "es": {
                   "total": 1380,
-                  "present": 1314,
-                  "missing": 63,
+                  "present": 1345,
+                  "missing": 35,
                   "english_fallback": 3,
-                  "flagged": 44,
-                  "clean": 1270,
-                  "hard": 14,
-                  "soft": 30,
+                  "flagged": 24,
+                  "clean": 1321,
+                  "hard": 8,
+                  "soft": 16,
                   "review": null,
                   "engines": null,
-                  "share": "92.0"
+                  "share": "95.7"
                 },
                 "fr": {
                   "total": 1380,
-                  "present": 1314,
-                  "missing": 63,
+                  "present": 1364,
+                  "missing": 16,
                   "english_fallback": 3,
-                  "flagged": 44,
-                  "clean": 1270,
-                  "hard": 14,
-                  "soft": 30,
+                  "flagged": 12,
+                  "clean": 1352,
+                  "hard": 4,
+                  "soft": 8,
                   "review": null,
                   "engines": null,
-                  "share": "92.0"
+                  "share": "98.0"
                 }
               },
               "config": {
@@ -439,17 +439,17 @@
                 },
                 "es": {
                   "total": 1380,
-                  "present": 1317,
-                  "missing": 60,
+                  "present": 1347,
+                  "missing": 33,
                   "english_fallback": 3,
-                  "flagged": 43,
-                  "clean": 1274,
-                  "hard": 13,
-                  "soft": 30,
+                  "flagged": 23,
+                  "clean": 1324,
+                  "hard": 7,
+                  "soft": 16,
                   "review": {
-                    "missing": 60,
+                    "missing": 33,
                     "failed": 0,
-                    "translated": 1320,
+                    "translated": 1347,
                     "blind_approved": 0,
                     "native_approved": 0,
                     "blocked": 0,
@@ -459,21 +459,21 @@
                     "qwen3:8b": 1307,
                     "not_recorded": 10
                   },
-                  "share": "92.3"
+                  "share": "95.9"
                 },
                 "fr": {
                   "total": 1380,
-                  "present": 1317,
-                  "missing": 60,
+                  "present": 1365,
+                  "missing": 15,
                   "english_fallback": 3,
-                  "flagged": 43,
-                  "clean": 1274,
-                  "hard": 13,
-                  "soft": 30,
+                  "flagged": 11,
+                  "clean": 1354,
+                  "hard": 3,
+                  "soft": 8,
                   "review": {
-                    "missing": 60,
+                    "missing": 15,
                     "failed": 0,
-                    "translated": 1320,
+                    "translated": 1365,
                     "blind_approved": 0,
                     "native_approved": 0,
                     "blocked": 0,
@@ -483,7 +483,7 @@
                     "qwen3:8b": 1307,
                     "not_recorded": 10
                   },
-                  "share": "92.3"
+                  "share": "98.1"
                 }
               },
               "config": {
@@ -522,17 +522,17 @@
                 },
                 "es": {
                   "total": 1380,
-                  "present": 1320,
-                  "missing": 57,
+                  "present": 1349,
+                  "missing": 31,
                   "english_fallback": 3,
-                  "flagged": 42,
-                  "clean": 1278,
-                  "hard": 13,
-                  "soft": 29,
+                  "flagged": 23,
+                  "clean": 1326,
+                  "hard": 7,
+                  "soft": 16,
                   "review": {
-                    "missing": 57,
+                    "missing": 31,
                     "failed": 0,
-                    "translated": 1323,
+                    "translated": 1349,
                     "blind_approved": 0,
                     "native_approved": 0,
                     "blocked": 0,
@@ -542,21 +542,21 @@
                     "qwen3:8b": 1310,
                     "not_recorded": 10
                   },
-                  "share": "92.6"
+                  "share": "96.1"
                 },
                 "fr": {
                   "total": 1380,
-                  "present": 1320,
-                  "missing": 57,
+                  "present": 1366,
+                  "missing": 14,
                   "english_fallback": 3,
-                  "flagged": 42,
-                  "clean": 1278,
-                  "hard": 13,
-                  "soft": 29,
+                  "flagged": 10,
+                  "clean": 1356,
+                  "hard": 3,
+                  "soft": 7,
                   "review": {
-                    "missing": 57,
+                    "missing": 14,
                     "failed": 0,
-                    "translated": 1323,
+                    "translated": 1366,
                     "blind_approved": 0,
                     "native_approved": 0,
                     "blocked": 0,
@@ -566,7 +566,7 @@
                     "qwen3:8b": 1310,
                     "not_recorded": 10
                   },
-                  "share": "92.6"
+                  "share": "98.3"
                 }
               },
               "config": {
@@ -605,17 +605,17 @@
                 },
                 "es": {
                   "total": 1380,
-                  "present": 1323,
-                  "missing": 54,
+                  "present": 1350,
+                  "missing": 30,
                   "english_fallback": 3,
-                  "flagged": 41,
-                  "clean": 1282,
-                  "hard": 12,
-                  "soft": 29,
+                  "flagged": 23,
+                  "clean": 1327,
+                  "hard": 7,
+                  "soft": 16,
                   "review": {
-                    "missing": 54,
+                    "missing": 30,
                     "failed": 0,
-                    "translated": 1326,
+                    "translated": 1350,
                     "blind_approved": 0,
                     "native_approved": 0,
                     "blocked": 0,
@@ -625,21 +625,21 @@
                     "qwen3:8b": 1313,
                     "not_recorded": 10
                   },
-                  "share": "92.8"
+                  "share": "96.2"
                 },
                 "fr": {
                   "total": 1380,
-                  "present": 1323,
-                  "missing": 54,
+                  "present": 1366,
+                  "missing": 14,
                   "english_fallback": 3,
-                  "flagged": 41,
-                  "clean": 1282,
-                  "hard": 12,
-                  "soft": 29,
+                  "flagged": 10,
+                  "clean": 1356,
+                  "hard": 3,
+                  "soft": 7,
                   "review": {
-                    "missing": 54,
+                    "missing": 14,
                     "failed": 0,
-                    "translated": 1326,
+                    "translated": 1366,
                     "blind_approved": 0,
                     "native_approved": 0,
                     "blocked": 0,
@@ -649,7 +649,7 @@
                     "qwen3:8b": 1313,
                     "not_recorded": 10
                   },
-                  "share": "92.8"
+                  "share": "98.3"
                 }
               },
               "config": {
@@ -688,17 +688,17 @@
                 },
                 "es": {
                   "total": 1380,
-                  "present": 1326,
-                  "missing": 51,
+                  "present": 1352,
+                  "missing": 28,
                   "english_fallback": 3,
-                  "flagged": 40,
-                  "clean": 1286,
-                  "hard": 12,
-                  "soft": 28,
+                  "flagged": 22,
+                  "clean": 1330,
+                  "hard": 7,
+                  "soft": 15,
                   "review": {
-                    "missing": 51,
+                    "missing": 28,
                     "failed": 0,
-                    "translated": 1329,
+                    "translated": 1352,
                     "blind_approved": 0,
                     "native_approved": 0,
                     "blocked": 0,
@@ -708,21 +708,21 @@
                     "qwen3:8b": 1316,
                     "not_recorded": 10
                   },
-                  "share": "93.1"
+                  "share": "96.4"
                 },
                 "fr": {
                   "total": 1380,
-                  "present": 1326,
-                  "missing": 51,
+                  "present": 1367,
+                  "missing": 13,
                   "english_fallback": 3,
-                  "flagged": 40,
-                  "clean": 1286,
-                  "hard": 12,
-                  "soft": 28,
+                  "flagged": 10,
+                  "clean": 1357,
+                  "hard": 3,
+                  "soft": 7,
                   "review": {
-                    "missing": 51,
+                    "missing": 13,
                     "failed": 0,
-                    "translated": 1329,
+                    "translated": 1367,
                     "blind_approved": 0,
                     "native_approved": 0,
                     "blocked": 0,
@@ -732,7 +732,7 @@
                     "qwen3:8b": 1316,
                     "not_recorded": 10
                   },
-                  "share": "93.1"
+                  "share": "98.3"
                 }
               },
               "config": {

@@ -132,10 +132,10 @@ describe("overview screen", () => {
     assert.equal(one(head, "ov-head-title").textContent, "8 languages, 1,380 texts each");
     assert.ok(head.classList.contains("level-problem"));
     assert.equal(one(head, "ov-head-counts").textContent, "Broken: 9 · Warnings: 4 · Missing: 48");
-    assert.match(one(head, "ov-change-item").textContent, /^German since .+: problems \+2, missing -4$/);
+    assert.match(one(head, "ov-change-item").textContent, /^German since .+: 2 new problems, 4 missing texts filled$/);
     const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
     assert.equal(primaries.length, 1);
-    assert.equal(primaries[0].textContent.trim(), "Fix 9 Broken Texts");
+    assert.equal(primaries[0].textContent.trim(), "Open 9 Broken Texts");
     primaries[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "primary", args: null });
   });

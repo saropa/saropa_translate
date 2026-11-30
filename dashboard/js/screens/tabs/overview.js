@@ -34,9 +34,13 @@
   // The page that downloads Python; a link opens in the browser (VS Code hands http links to it).
   const PYTHON_URL = "https://www.python.org/downloads/";
 
-  /** A signed number for the change note ("+2", "-4"), with the language's separators. */
-  function signed(n) {
-    return (n > 0 ? "+" : n < 0 ? "-" : "") + kit.number(Math.abs(n));
+  /**
+   * One change since the last check as a plain phrase: "2 new problems", "4 missing texts filled".
+   * kind is "problems" or "missing"; up (more) and down (fewer) have their own words. Zero is unused
+   * (the caller picks the template without that part).
+   */
+  function changePhrase(kind, n) {
+    return tp("overview.change." + kind + (n > 0 ? "_up" : "_down"), Math.abs(n), { count: kit.number(Math.abs(n)) });
   }
 
   /** A result line (green or red word, text, Open Log, close): the outcome of one action, beside it. */
@@ -173,13 +177,17 @@
       h.counts.hidden = clean;
       // Unused texts: a number, or "still counting" while the slowest part has not finished (plan 4A.5).
       const unusedKnown = totals.unused !== null && totals.unused !== undefined;
+      // Plain wording (coordinator review): "Texts no code uses: 2" read oddly; now a sentence with plurals.
       h.unused.textContent = totals.unused_pending ? t("overview.headline.unused_pending")
-        : t("overview.headline.unused", { count: kit.number(totals.unused) });
+        : tp("overview.headline.unused", totals.unused || 0);
       h.unused.hidden = !totals.unused_pending && (!unusedKnown || totals.unused === 0);
       h.change.replaceChildren();
       const change = state.change;
       (change ? change.items : []).forEach(function (item) {
-        const params = { language: item.name, time: kit.relativeTime(change.at), problems: signed(item.problems), missing: signed(item.missing) };
+        // Plain wording (coordinator review): "problems +2, missing -4" read as math. Each change is a
+        // whole phrase from the catalog ("2 new problems", "4 missing texts filled"), with plurals.
+        const params = { language: item.name, time: kit.relativeTime(change.at),
+          problems: changePhrase("problems", item.problems), missing: changePhrase("missing", item.missing) };
         const key = item.problems && item.missing ? "both" : item.problems ? "problems" : "missing";
         // Worse is red, better is green: the note says which way it went with an icon and a word too.
         const worse = item.problems > 0 || item.missing > 0;
@@ -485,6 +493,25 @@
       v.progress.destroy();
     }
     v.progress = root.SaropaProgress.render(v.progressHolder, data, options);
+    showProblemsMeasure(v.progressHolder);
+  }
+
+  /**
+   * Open the chart on "Problems" instead of "Clean share". Why (coordinator review): shares sit near the
+   * top of the fixed 0 to 100% axis, so every language drew as one flat line over the others; problem
+   * counts use an axis sized to the data and each language's line is apart. The chart has no option for
+   * its first measure, so its own Measure pick list is set and told it changed, as a click would.
+   */
+  function showProblemsMeasure(holder) {
+    const pick = holder.querySelectorAll("select")[0];
+    // No pick list (no history yet) or no "problems" choice: the chart stays as drawn.
+    if (!pick || !Array.prototype.some.call(pick.options || [], function (o) { return o.value === "problems"; })) {
+      return;
+    }
+    pick.value = "problems";
+    if (typeof pick.dispatchEvent === "function" && typeof root.Event === "function") {
+      pick.dispatchEvent(new root.Event("change"));
+    }
   }
 
   // ---------------------------------------------------------------- not checked yet
