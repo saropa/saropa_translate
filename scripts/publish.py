@@ -105,8 +105,9 @@ def dry_run(version: str | None, skip_open_vsx: bool) -> int:
     progress.begin("version and changelog")
     # Nothing is written: the edits are only described.
     print(f"  would set {plan.version} in extension/package.json and package-lock.json")
-    print(f"  would rename '## Unreleased' to '## {plan.version}' in extension/CHANGELOG.md"
-          " (and to '## [version] - date' in CHANGELOG.md when it has one)")
+    # One changelog: the root file. The package step copies it into extension/ (vscode:prepublish).
+    print(f"  would rename the Unreleased heading to '## [{plan.version}] - <today>' in CHANGELOG.md"
+          " (the package step copies it to extension/CHANGELOG.md)")
     progress.end("version and changelog", "DRY")
     progress.begin("package")
     # Packaged at the current version so the .vsix content check runs without editing package.json.

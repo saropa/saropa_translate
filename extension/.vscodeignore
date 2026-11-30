@@ -5,6 +5,8 @@
 !package.json
 !package.nls.json
 !README.md
+# Generated from the root CHANGELOG.md by tools/changelog.js (vscode:prepublish) just before
+# vsce packages; git-ignored, so it exists only after a package run or npm run changelog.
 !CHANGELOG.md
 !LICENSE
 !l10n/bundle.l10n*.json

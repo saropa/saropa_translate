@@ -51,7 +51,8 @@ py -3 scripts/translate.py       # numbered menu of the translation tools
 
 - Comment every function, conditional and fix with the reason.
 - American English. Python for durable scripts.
-- Add the change to the single `## Unreleased` section of `CHANGELOG.md`.
+- Add the change to the single Unreleased section of the root `CHANGELOG.md`, the only changelog
+  edited by hand. `extension/CHANGELOG.md` is a generated, git-ignored copy; never edit it.
 
 ## Commits
 

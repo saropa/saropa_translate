@@ -55,10 +55,9 @@ class VersionTests(unittest.TestCase):
         self.assertIsNone(flow.parse_version("1.2"))
 
     def test_next_version_bumps_the_highest_recorded(self):
-        """The root changelog's 0.2.0 beats the manifest's 0.1.0, so the default is 0.2.1."""
+        """The changelog's 0.2.0 beats the manifest's 0.1.0, so the default is 0.2.1."""
         root = "# Changelog\n\n## Unreleased\n\n- x\n\n## [0.2.0] - 2026-11-30\n\n## [0.1.0] - 2026-11-29\n"
-        ext = "## Unreleased\n\n- y\n\n## 0.1.0\n"
-        self.assertEqual(flow.next_version("0.1.0", [root, ext]), "0.2.1")
+        self.assertEqual(flow.next_version("0.1.0", [root]), "0.2.1")
 
     def test_next_version_without_any_version(self):
         """No usable version anywhere starts at 0.1.0."""
@@ -129,30 +128,54 @@ class JsonVersionTests(unittest.TestCase):
             flow.set_json_version('{"name": "x"}', "0.2.1", 1)
 
 
-class ApplyVersionTests(unittest.TestCase):
-    """apply_version on copies of the four release files in a temp folder."""
+class PlannedHeadingTests(unittest.TestCase):
+    """The open heading may name its planned version: ``## [0.2.3] - Unreleased``."""
 
-    def test_writes_all_four_files(self):
-        """Manifest, lock and both changelogs get the version; each changelog keeps its heading style."""
+    TEXT = "# C\n\n## [0.2.3] - Unreleased\n\n- a\n\n## [0.2.2] - 2026-11-30\n\n- b\n"
+
+    def test_planned_heading_is_the_open_section(self):
+        """The planned form is read like ``## Unreleased`` (the pre-commit guard counts it too)."""
+        self.assertEqual(flow.unreleased_body(self.TEXT), "- a")
+        self.assertEqual(flow.unreleased_version(self.TEXT), "0.2.3")
+        self.assertIsNone(flow.unreleased_version("## Unreleased\n\n- a\n"))
+
+    def test_planned_number_is_not_a_release(self):
+        """The planned number is not counted as released, so releasing it is not refused."""
+        self.assertEqual(flow.changelog_versions(self.TEXT), ["0.2.2"])
+        renamed = flow.rename_unreleased(self.TEXT, "## [0.2.3] - 2026-12-01", "0.2.3")
+        self.assertIn("## [0.2.3] - 2026-12-01\n\n- a\n", renamed)
+        self.assertIsNone(flow.unreleased_body(renamed))
+
+
+class ApplyVersionTests(unittest.TestCase):
+    """apply_version on copies of the three release files in a temp folder."""
+
+    def test_writes_all_three_files(self):
+        """Manifest, lock and the one changelog get the version; no extension changelog is written.
+
+        extension/CHANGELOG.md is a generated copy (git-ignored), made at package time.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             ext = repo / "extension"
             ext.mkdir()
             (ext / "package.json").write_text('{\n  "name": "x",\n  "version": "0.1.0"\n}\n', encoding="utf-8")
             (ext / "package-lock.json").write_text(JsonVersionTests.LOCK, encoding="utf-8")
-            (ext / "CHANGELOG.md").write_text(ChangelogTests.TEXT, encoding="utf-8")
             (repo / "CHANGELOG.md").write_text("# C\n\n## Unreleased\n\n- z\n\n## [0.2.0] - 2026-11-30\n",
                                                encoding="utf-8")
             plan = flow.Plan(dry_run=False, skip_open_vsx=False, version="0.2.1", name="x")
             with mock.patch.multiple(flow, REPO=repo, PACKAGE_JSON=ext / "package.json",
-                                     PACKAGE_LOCK=ext / "package-lock.json",
-                                     EXT_CHANGELOG=ext / "CHANGELOG.md", ROOT_CHANGELOG=repo / "CHANGELOG.md"):
+                                     PACKAGE_LOCK=ext / "package-lock.json", ROOT_CHANGELOG=repo / "CHANGELOG.md"):
                 changed = flow.apply_version(plan)
-            self.assertEqual(len(changed), 4)
+            self.assertEqual(changed, ["extension/package.json", "extension/package-lock.json", "CHANGELOG.md"])
             self.assertEqual(json.loads((ext / "package.json").read_text(encoding="utf-8"))["version"], "0.2.1")
-            self.assertIn("## 0.2.1\n", (ext / "CHANGELOG.md").read_text(encoding="utf-8"))
+            self.assertFalse((ext / "CHANGELOG.md").exists())
             self.assertRegex((repo / "CHANGELOG.md").read_text(encoding="utf-8"),
                              r"## \[0\.2\.1\] - \d{4}-\d{2}-\d{2}")
+
+    def test_release_files_hold_no_generated_copy(self):
+        """The release commit never names the git-ignored extension/CHANGELOG.md."""
+        self.assertNotIn(flow.EXTENSION / "CHANGELOG.md", flow.RELEASE_FILES)
 
 
 class SecretTests(unittest.TestCase):

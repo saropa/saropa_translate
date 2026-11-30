@@ -8,7 +8,9 @@ Steps: remove ``extension/out`` (no stale compiled file can ship), ``npm test``
 (compile and unit tests), copy the root LICENSE next to the manifest and the
 Python tool (git-tracked files of ``scripts/`` and ``dashboard/``, plus the
 benchmark test set) into ``extension/tool`` for the duration of the packaging,
-``vsce package``, then open the .vsix and refuse it when it holds a file outside
+``vsce package`` (whose ``vscode:prepublish`` writes ``extension/CHANGELOG.md`` from the
+root CHANGELOG.md), then open the .vsix and refuse it when it lacks the manifest, README
+or changelog, holds a file outside
 the allowlist, a local path or a secret, when a relative ``require`` in its
 compiled code names a file it does not hold, or when it does not activate in a
 throwaway VS Code (temp ``--user-data-dir`` and ``--extensions-dir``; needs
@@ -100,6 +102,11 @@ ALLOWED = (
 )
 # Bundled tool files are not listed above: shippable() decides them, the same rule the copy uses.
 TOOL_PREFIX = "extension/tool/"
+# Files a .vsix must hold (names inside the zip; vsce lowercases readme and changelog). The
+# changelog is a generated copy of the root CHANGELOG.md made by vscode:prepublish
+# (extension/tools/changelog.js); a package run where that step did not run would otherwise
+# ship with no Changelog tab on the Marketplace.
+REQUIRED = ("extension/package.json", "extension/readme.md", "extension/changelog.md")
 
 # Text that must not be inside any packaged file: a drive path (a machine's
 # layout), and the common secret shapes.
@@ -164,6 +171,16 @@ def copy_tool(repo: Path, dest: Path, names: list[str]) -> int:
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text('{"bundled": true}\n', encoding="utf-8")
     return copied
+
+
+def missing_required(path: Path) -> list[str]:
+    """Problems for each REQUIRED file a built .vsix does not hold (the generated changelog above all).
+
+    Kept apart from check_vsix, which only judges the files that are there.
+    """
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+    return [f"{name}: missing from the package" for name in REQUIRED if name not in names]
 
 
 def _is_example_path(text: str) -> bool:
@@ -512,7 +529,8 @@ def main() -> int:
     if code or not target.is_file():
         print("package: vsce failed", file=sys.stderr)
         return 1
-    problems = check_vsix(target, Path.home().name)
+    # A required file that vsce left out (no changelog copy) refuses the package like a leak does.
+    problems = missing_required(target) + check_vsix(target, Path.home().name)
     if problems:
         # A file with a leak is deleted so it cannot be installed or shared by mistake.
         target.unlink()

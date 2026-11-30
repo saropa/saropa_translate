@@ -135,7 +135,8 @@ confirmation, and the owner must be told first. The repo shows a private build o
 
 ### Other files to update
 
-- Root `CHANGELOG.md`: the single `## Unreleased` section. Also `extension/CHANGELOG.md`.
+- Root `CHANGELOG.md`: the single Unreleased section. It is the only changelog edited by hand;
+  `extension/CHANGELOG.md` is a generated copy (git-ignored), written at package time.
 - `extension/README.md`: add the new source file to the source table.
 - `build.py package` allows `out/src/*.js`, so a new file directly in `src/` ships with no
   allow-list change.

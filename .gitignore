@@ -105,3 +105,6 @@ node_modules/
 *.vsix
 # Copy of the root LICENSE that build.py package writes only while packaging.
 /extension/LICENSE
+# Generated copy of the root CHANGELOG.md (extension/tools/changelog.js, run by npm's
+# vscode:prepublish before every vsce package). The root file is the only one edited by hand.
+/extension/CHANGELOG.md

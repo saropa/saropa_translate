@@ -45,10 +45,15 @@ py -3 scripts/publish.py full --version 0.3.0 --skip-open-vsx
 Steps, each printed as done of total with its start time and the elapsed time: preflight (tools,
 sign-ins, branch `main`, clean tree, not behind `origin`, tag free, changelog has entries), checks
 and tests (`build.py full`), version and changelog (package.json, package-lock.json, the Unreleased
-heading of `extension/CHANGELOG.md` and of `CHANGELOG.md`), package (`build.py package`), VS Code
-Marketplace, Open VSX, commit and push (the four files by path), tag `v<version>`, GitHub release with
-the changelog section and the `.vsix`. The default version is one patch above the highest version in
-package.json and both changelogs.
+heading of `CHANGELOG.md`), package (`build.py package`), VS Code Marketplace, Open VSX, commit and
+push (the three files by path), tag `v<version>`, GitHub release with the changelog section and the
+`.vsix`. The default version is the one the open heading names (`## [0.2.3] - Unreleased`), else one
+patch above the highest version in package.json and `CHANGELOG.md`.
+
+`CHANGELOG.md` at the repo root is the only changelog edited by hand. `extension/CHANGELOG.md` is a
+git-ignored copy written by `extension/tools/changelog.js` (`npm run changelog`), which npm's
+`vscode:prepublish` runs before every `vsce package`, so `build.py package` and `publish.py` always
+ship the current text; `build.py package` refuses a `.vsix` without it.
 
 Sign-ins: the Marketplace uses `VSCE_PAT` or a stored `vsce login`; Open VSX needs `OVSX_PAT` (or
 `--skip-open-vsx`); GitHub needs `gh auth login`. A missing one stops a full run in preflight with a

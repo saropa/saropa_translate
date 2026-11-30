@@ -662,6 +662,8 @@
   },
   "scripts": {
     "compile": "tsc -p .",
+    "changelog": "node tools/changelog.js",
+    "vscode:prepublish": "node tools/changelog.js",
     "l10n": "node tools/l10n.js",
     "test": "tsc -p . && node --test \"out/test/unit/*.test.js\"",
     "test:integration": "tsc -p . && node out/test/integration/run.js"

@@ -14,18 +14,22 @@ The checks, tests and packaging are not repeated here: they run through
 Steps of a full run, in order:
     1 preflight      tools, credentials, git state, version, changelog
     2 checks/tests   ``build.py full``
-    3 version        package.json, package-lock.json, both CHANGELOG headings
+    3 version        package.json, package-lock.json, the CHANGELOG.md open heading
     4 package        ``build.py package`` (compile, tests, .vsix content check, every
                      relative require resolves, and the .vsix activates in a throwaway
                      VS Code; a failure stops the run before any upload)
     5 marketplace    ``vsce publish --packagePath <vsix>``
     6 open vsx       ``ovsx publish <vsix>`` (or skipped by flag)
-    7 commit, push   the four release files, by explicit path
+    7 commit, push   the three release files, by explicit path
     8 tag            annotated ``v<version>``, pushed
     9 release        GitHub release with the changelog section and the .vsix
 
 The stores come before the commit on purpose: when an upload fails, nothing
 is pushed and the version edits are undone with one ``git checkout``.
+
+Changelog: the root CHANGELOG.md is the only one edited. ``extension/CHANGELOG.md``
+is a git-ignored copy that ``vscode:prepublish`` (``extension/tools/changelog.js``)
+writes during ``build.py package``, so step 4 ships the heading step 3 wrote.
 
 Tokens: only their presence is read (``VSCE_PAT``, ``OVSX_PAT``); the value is
 never printed, logged or passed on a command line (vsce and ovsx read the
@@ -50,8 +54,8 @@ SHARED = REPO / "scripts" / ".shared"
 EXTENSION = REPO / "extension"
 PACKAGE_JSON = EXTENSION / "package.json"
 PACKAGE_LOCK = EXTENSION / "package-lock.json"
+# The one hand-written changelog; the extension's copy is generated from it at package time.
 ROOT_CHANGELOG = REPO / "CHANGELOG.md"
-EXT_CHANGELOG = EXTENSION / "CHANGELOG.md"
 BUILD = REPO / "scripts" / "build.py"
 # vsce's own entry script, the same one build.py package runs (no global install).
 VSCE = EXTENSION / "node_modules" / "@vscode" / "vsce" / "vsce"
@@ -60,7 +64,8 @@ VSCE = EXTENSION / "node_modules" / "@vscode" / "vsce" / "vsce"
 RELEASE_BRANCH = "main"
 REMOTE = "origin"
 # Files the release commit holds; committed by explicit path, never "git add -A".
-RELEASE_FILES = (PACKAGE_JSON, PACKAGE_LOCK, ROOT_CHANGELOG, EXT_CHANGELOG)
+# The generated extension/CHANGELOG.md is git-ignored, so it is not one of them.
+RELEASE_FILES = (PACKAGE_JSON, PACKAGE_LOCK, ROOT_CHANGELOG)
 
 # Token variables whose values must never reach the console.
 SECRET_ENV = ("VSCE_PAT", "OVSX_PAT", "GH_TOKEN", "GITHUB_TOKEN")
@@ -74,10 +79,14 @@ STEPS = ("preflight", "checks and tests", "version and changelog", "package",
 
 # A release version is plain X.Y.Z: vsce rejects a hyphenated version.
 _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
-# A changelog version heading: "## 0.1.0", "## [0.2.0] - 2026-11-30".
-_VERSION_HEADING = re.compile(r"^## \[?(\d+\.\d+\.\d+)\]?", re.MULTILINE)
-# The open section: "## Unreleased" or "## [Unreleased]" on its own line.
-_UNRELEASED = re.compile(r"^## \[?Unreleased\]?[ \t]*$", re.MULTILINE | re.IGNORECASE)
+# A changelog version heading: "## 0.1.0", "## [0.2.0] - 2026-11-30". Group 2 is the rest of
+# the line, read to leave out "## [0.2.3] - Unreleased" (a planned number, not a release).
+_VERSION_HEADING = re.compile(r"^## \[?(\d+\.\d+\.\d+)\]?(.*)$", re.MULTILINE)
+# The open section on its own line: "## Unreleased", "## [Unreleased]", or the planned-version
+# form "## [0.2.3] - Unreleased" (em dash too), which the pre-commit changelog guard also counts.
+_UNRELEASED = re.compile(
+    r"^## (?:\[?Unreleased\]?|\[(\d+\.\d+\.\d+)\][ \t]*(?:-|—)[ \t]*Unreleased)[ \t]*$",
+    re.MULTILINE | re.IGNORECASE)
 
 
 # --------------------------------------------------------------------------
@@ -94,16 +103,26 @@ def parse_version(text: str) -> tuple[int, int, int] | None:
 
 
 def changelog_versions(text: str) -> list[str]:
-    """Every version named by a ``## `` heading of a changelog, in file order."""
-    return _VERSION_HEADING.findall(text)
+    """Every released version named by a ``## `` heading of a changelog, in file order.
+
+    The open section's planned number (``## [0.2.3] - Unreleased``) is left out: it is
+    not a release yet, and counting it would block releasing that very version.
+    """
+    return [m[1] for m in _VERSION_HEADING.finditer(text) if "unreleased" not in m[2].lower()]
+
+
+def unreleased_version(text: str) -> str | None:
+    """The version the open heading plans (``## [0.2.3] - Unreleased``), or None when it names none."""
+    match = _UNRELEASED.search(text)
+    return match[1] if match else None
 
 
 def next_version(package_version: str, changelog_texts: list[str]) -> str:
     """The default release version: one patch above the highest known version.
 
-    The manifest and the two changelogs can disagree (the root changelog
-    recorded tool releases before the extension had any), so the highest of
-    all of them is bumped; a release can then never reuse a recorded number.
+    The manifest and the changelog can disagree (the changelog recorded tool
+    releases before the extension had any), so the highest of all of them is
+    bumped; a release can then never reuse a recorded number.
     """
     known = [v for v in [package_version, *(v for t in changelog_texts for v in changelog_versions(t))]
              if parse_version(v)]
@@ -307,23 +326,23 @@ def preflight(plan: Plan, requested_version: str | None) -> None:
     if not plan.publisher or not plan.name:
         plan.blockers.append("extension/package.json has no publisher or name")
     root_text = ROOT_CHANGELOG.read_text(encoding="utf-8")
-    ext_text = EXT_CHANGELOG.read_text(encoding="utf-8")
+    planned = unreleased_version(root_text)
 
-    # Version: the one asked for, else one patch above every recorded version.
-    plan.version = requested_version or next_version(plan.current_version, [root_text, ext_text])
+    # Version: the one asked for, else the open heading's planned number, else one patch
+    # above every recorded version.
+    plan.version = requested_version or planned or next_version(plan.current_version, [root_text])
     if not parse_version(plan.version):
         plan.blockers.append(f"version {plan.version!r} is not X.Y.Z")
     elif not is_newer(plan.version, plan.current_version):
         plan.blockers.append(f"version {plan.version} is not above package.json's {plan.current_version}")
-    # The extension changelog ships in the .vsix; its open section is the release notes.
-    body = unreleased_body(ext_text)
-    if not body:
-        plan.blockers.append("extension/CHANGELOG.md has no Unreleased section with entries")
-    if plan.version in changelog_versions(ext_text) + changelog_versions(root_text):
-        plan.blockers.append(f"a CHANGELOG already has a section for {plan.version}")
-    # The root changelog is optional for a release: the tool may have no changes.
-    if unreleased_body(root_text) is None:
-        plan.notes.append("CHANGELOG.md has no Unreleased section; only the extension changelog is renamed")
+    # The one changelog ships in the .vsix (as a generated copy); its open section is the release notes.
+    if not unreleased_body(root_text):
+        plan.blockers.append("CHANGELOG.md has no Unreleased section with entries")
+    if plan.version in changelog_versions(root_text):
+        plan.blockers.append(f"CHANGELOG.md already has a section for {plan.version}")
+    # A heading that plans another number would publish notes under the wrong version.
+    if planned and planned != plan.version:
+        plan.blockers.append(f"CHANGELOG.md's open heading plans {planned}, not {plan.version}")
 
     _check_git(plan)
     _check_credentials(plan)
@@ -388,10 +407,10 @@ def run_build(mode: str) -> bool:
 
 
 def apply_version(plan: Plan) -> list[str]:
-    """Write the version into the manifest, the lock file and both changelog headings.
+    """Write the version into the manifest, the lock file and the changelog's open heading.
 
-    Returns the repo-relative paths it changed. Each changelog keeps its own
-    heading style: the extension's ``## X.Y.Z``, the root's ``## [X.Y.Z] - date``.
+    Returns the repo-relative paths it changed. The heading becomes
+    ``## [X.Y.Z] - date``; the extension's copy picks it up at package time.
     """
     changed: list[str] = []
     for path, occurrences in ((PACKAGE_JSON, 1), (PACKAGE_LOCK, 2)):
@@ -404,16 +423,11 @@ def apply_version(plan: Plan) -> list[str]:
         path.write_text(text, encoding="utf-8", newline="")
         changed.append(path.relative_to(REPO).as_posix())
     today = time.strftime("%Y-%m-%d")
-    ext_text = EXT_CHANGELOG.read_text(encoding="utf-8")
-    EXT_CHANGELOG.write_text(rename_unreleased(ext_text, f"## {plan.version}", plan.version),
-                             encoding="utf-8", newline="")
-    changed.append(EXT_CHANGELOG.relative_to(REPO).as_posix())
     root_text = ROOT_CHANGELOG.read_text(encoding="utf-8")
-    # The root file is renamed only when it has open entries (see preflight's note).
-    if unreleased_body(root_text) is not None:
-        ROOT_CHANGELOG.write_text(rename_unreleased(root_text, f"## [{plan.version}] - {today}", plan.version),
-                                  encoding="utf-8", newline="")
-        changed.append(ROOT_CHANGELOG.relative_to(REPO).as_posix())
+    # Preflight required an open section; rename_unreleased raises if it has vanished since.
+    ROOT_CHANGELOG.write_text(rename_unreleased(root_text, f"## [{plan.version}] - {today}", plan.version),
+                              encoding="utf-8", newline="")
+    changed.append(ROOT_CHANGELOG.relative_to(REPO).as_posix())
     return changed
 
 
@@ -442,7 +456,7 @@ def commit_and_push(plan: Plan, changed: list[str]) -> bool:
         return False
     commit = git("commit", "-m", f"release: v{plan.version}", "-m",
                  f"Set the extension version to {plan.version} and rename the Unreleased "
-                 f"changelog section(s) to {plan.version}. Published to the VS Code Marketplace"
+                 f"changelog section to {plan.version}. Published to the VS Code Marketplace"
                  + ("" if plan.skip_open_vsx else " and Open VSX") + ".")
     print_captured(commit)
     if commit.returncode != 0:
@@ -464,8 +478,8 @@ def tag_and_push(plan: Plan) -> bool:
 
 
 def release_notes(version: str) -> str:
-    """The extension changelog section of *version* (after the rename), for the GitHub release."""
-    text = EXT_CHANGELOG.read_text(encoding="utf-8")
+    """The CHANGELOG.md section of *version* (after the rename), for the GitHub release."""
+    text = ROOT_CHANGELOG.read_text(encoding="utf-8")
     match = re.search(rf"^## \[?{re.escape(version)}\]?.*$", text, re.MULTILINE)
     # Missing means apply_version did not run; the release still gets a line.
     if not match:

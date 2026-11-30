@@ -32,6 +32,11 @@ when installed into a throwaway VS Code profile (temporary `--user-data-dir` and
 to `.vscodeignore` and the allowlist in `scripts/.shared/commands/cmd_package.py`; a unit test
 fails until it is.
 
+`CHANGELOG.md` in this folder is generated: `tools/changelog.js` copies the repo root
+`CHANGELOG.md` here (`npm run changelog`), and npm's `vscode:prepublish` runs it before every
+`vsce package`. The copy is git-ignored; edit the root file only. `build.py package` refuses a
+`.vsix` without it.
+
 Release: `py -3 scripts/publish.py dry-run`, then `py -3 scripts/publish.py full`
 (see the docstring of `scripts/publish.py`).
 

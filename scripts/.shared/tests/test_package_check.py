@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "i18n" / "tests"))
 import _isolation  # noqa: E402,F401
 
+import json  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 import zipfile  # noqa: E402
@@ -250,6 +251,35 @@ class StartGuardTests(unittest.TestCase):
             found = cmd_package.host_log_problems(Path(tmp), "p.n")
         self.assertEqual(len(found), 1)
         self.assertIn("Activating extension p.n failed", found[0])
+
+
+class RequiredFilesTests(unittest.TestCase):
+    """The .vsix must hold the manifest, README and the changelog copied from the root."""
+
+    def _missing(self, names: list[str]) -> list[str]:
+        """Zip empty files named *names* and return missing_required's problems for it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.vsix"
+            with zipfile.ZipFile(path, "w") as archive:
+                for name in names:
+                    archive.writestr(name, "")
+            return cmd_package.missing_required(path)
+
+    def test_all_present_passes(self):
+        """A package with the three required files has no problem."""
+        self.assertEqual(self._missing(list(cmd_package.REQUIRED)), [])
+
+    def test_missing_changelog_is_refused(self):
+        """A package built without the vscode:prepublish copy step names the changelog."""
+        found = self._missing(["extension/package.json", "extension/readme.md"])
+        self.assertEqual(found, ["extension/changelog.md: missing from the package"])
+
+    def test_prepublish_runs_the_one_copy_script(self):
+        """vsce runs vscode:prepublish before packaging; it must call the changelog copy script."""
+        manifest = json.loads((cmd_package.EXTENSION / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["scripts"]["vscode:prepublish"], "node tools/changelog.js")
+        lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("!CHANGELOG.md", lines)
 
 
 if __name__ == "__main__":
