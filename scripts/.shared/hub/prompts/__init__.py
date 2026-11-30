@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from . import builder, encode, languages, modes, units
 
-PROMPT_VERSION: str = "3"
+# 4: ordinal branch hints name the written form.
+PROMPT_VERSION: str = "4"
 
 __all__ = ["PROMPT_VERSION", "builder", "encode", "languages", "modes", "units"]

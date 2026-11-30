@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 
 from bench import codec, icu
 from bench import spans as sp
-from hub.validate import cldr_plurals
+from hub.validate import cldr_plurals, ordinal_forms
 
 # Plan 5.6: num_ctx is sent on every request, always; default 2048.
 DEFAULT_NUM_CTX = 2048
@@ -174,6 +174,15 @@ _ICU_TEXT = {
                      "plural/select keyword, every selector and every brace exactly; translate only "
                      "the words inside the branches."),
         "sep": ", ",
+        # How the language writes each ordinal form; the sample digits are not the value.
+        "written": ("In the selectordinal block for {name}, write the ordinal numbers this way: {forms}. "
+                    "The digits shown only stand for the number: keep what the English uses for it."),
+        "written_one": "{category} like {usual}",
+        "written_sep": "; ",
+        "variants": " ({list})",
+        "variant": "{label}: {text}",
+        # English variant labels are used as they are.
+        "labels": {},
     },
     "zh": {
         "frame": "源文是 ICU MessageFormat 消息：参数名、plural/select 关键字和花括号保持不变，只翻译分支内的文字。",
@@ -181,8 +190,40 @@ _ICU_TEXT = {
         "select": "参数 {name} 的 select 块保留全部选择器：{forms}。",
         "keep_all": "源文是 ICU MessageFormat 消息：参数名、plural/select 关键字、所有选择器和花括号保持不变，只翻译分支内的文字。",
         "sep": "、",
+        "written": "参数 {name} 的 selectordinal 块中序数的写法：{forms}。示例数字只代表实际数字，保留原文表示数字的内容。",
+        "written_one": "{category} 写作 {usual}",
+        "written_sep": "；",
+        "variants": "（{list}）",
+        "variant": "{label}：{text}",
+        # Chinese names for ordinal_forms' variant labels, so the prompt stays in one language.
+        "labels": {"feminine": "阴性", "plural": "复数", "feminine plural": "阴性复数",
+                   "masculine oblique": "阳性间接格", "before a masculine noun": "用于阳性名词前"},
     },
 }
+
+
+def _written_line(name: str, locale: str, categories: list[str], text: dict) -> str | None:
+    """The line naming how *locale* writes the ordinals of *categories*; None without an entry.
+
+    ``=N`` selectors have no entry and are skipped.
+    """
+    parts: list[str] = []
+    for category in categories:
+        entry = ordinal_forms.written(locale, category)
+        if entry is None:
+            continue
+        usual, *variants = entry.forms
+        part = text["written_one"].format(category=category, usual=ordinal_forms.shown(entry, usual))
+        if variants:
+            listed = text["written_sep"].join(
+                text["variant"].format(label=text["labels"].get(v.variant, v.variant),
+                                       text=ordinal_forms.shown(entry, v)) for v in variants)
+            part += text["variants"].format(list=listed)
+        parts.append(part)
+    # No line at all leaves the prompt as it was before the table existed.
+    if not parts:
+        return None
+    return text["written"].format(name=name, forms=text["written_sep"].join(parts))
 
 
 def _icu_nodes(nodes: list):
@@ -210,6 +251,8 @@ def icu_instructions(english: str, locale: str, prompt_language: str = "en") -> 
                 continue
             for node in _icu_nodes(icu.parse(span.text)):
                 selectors = [s for s, _body in node.branches]
+                # Set only for a selectordinal block whose locale has written forms.
+                written = None
                 if node.kind == "select":
                     line = text["select"].format(name=node.name, forms=text["sep"].join(selectors))
                 else:
@@ -218,9 +261,12 @@ def icu_instructions(english: str, locale: str, prompt_language: str = "en") -> 
                     if forms is None:
                         return [text["keep_all"]]
                     line = text["plural"].format(kind=node.kind, name=node.name, forms=text["sep"].join(forms))
-                # Repeated blocks need their rule only once.
-                if line not in lines:
-                    lines.append(line)
+                    if node.kind == "selectordinal":
+                        written = _written_line(node.name, locale, forms, text)
+                # Repeated blocks need their rule only once; the written forms follow their block's rule.
+                for item in (line, written):
+                    if item and item not in lines:
+                        lines.append(item)
     except icu.IcuError:
         return [text["keep_all"]]
     return [text["frame"], *lines] if lines else [text["keep_all"]]
