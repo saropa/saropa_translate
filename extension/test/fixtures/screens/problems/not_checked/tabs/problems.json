@@ -1,0 +1,28 @@
+{
+  "status": "not_checked",
+  "checkedAt": null,
+  "stale": false,
+  "totals": {
+    "broken": 0,
+    "warnings": 0,
+    "missing": 0,
+    "unused": null,
+    "languages": 0
+  },
+  "unusedPending": false,
+  "truncated": false,
+  "languages": [],
+  "groups": [],
+  "rows": [],
+  "known": 0,
+  "canHideKnown": false,
+  "busy": [],
+  "errors": {},
+  "notice": null,
+  "bad": null,
+  "qa": null,
+  "qaPreview": null,
+  "focus": null,
+  "dev": false,
+  "translation": true
+}

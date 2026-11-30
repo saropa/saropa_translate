@@ -111,36 +111,32 @@ export class ScreenHost {
 
   /**
    * Open a screen at a tab (a sidebar entry, a command, a link). A screen id opens its current tab.
-   * `focus` (a hover's {problemId, key, locale}, for example) goes to the tab's controller, so the
-   * tab can select that row; it is ignored for a screen id or a controller without focus().
+   *
+   * `focus` is the one way to open a tab at one item, whoever asks: the openScreen command's second
+   * argument (the hover in code, a screen's link), or another tab's ctx.open(). Integrator merge of
+   * three parallel versions (W2-1 op "select", W2-2 ctx.focus(), W2-3 controller.focus()): with a tab
+   * id, the focus is stored for ctx.focus() and handed to the controller's focus(), then the tab is
+   * drawn again. It is ignored for a screen id, which names no single tab. Untrusted shape: each tab
+   * checks it.
    */
   open(target: SectionId | TabId, focus?: unknown): void {
-    this.openOnly(target);
-    if (focus !== undefined && focus !== null && isTabId(target)) {
-      this.focusTab(target, focus);
-    }
-  }
-
-  /** Hand a focus to a tab's controller and redraw the tab; a throwing controller never breaks open(). */
-  private focusTab(tab: TabId, focus: unknown): void {
-    const controller = this.controller(tab);
-    if (!controller.focus) {
-      return;
-    }
-    try {
-      controller.focus(focus, this.ctx(tab, false, null));
-    } catch (err) {
-      this.deps.log(`focus ${tab}: ${String((err as Error)?.message || err)}`);
-    }
-    // Before the screen is ready this sends nothing; the state on ready then carries the focus.
-    this.sendTab(tab);
-  }
-
-  /** Open or reveal a screen at a tab, without a focus. */
-  private openOnly(target: SectionId | TabId): void {
     const section = isTabId(target) ? sectionOf(target) : target;
     const screen = this.screens.get(section);
     const tab = isTabId(target) ? target : screen?.active || firstTab(section);
+    if (isTabId(target) && focus !== undefined && focus !== null) {
+      // Stored before the tab opens, so the tab's first state already applies it.
+      this.focusSeq += 1;
+      this.focuses.set(tab, { seq: this.focusSeq, value: focus });
+      const controller = this.controller(tab);
+      try {
+        controller.focus?.(focus, this.ctx(tab, false, null));
+      } catch (err) {
+        // A tab that cannot read the focus still opens.
+        this.deps.log(`focus ${tab}: ${String((err as Error)?.message || err)}`);
+      }
+      // An already-open tab gets its state again, so the new focus shows without a switch.
+      this.sendTab(tab);
+    }
     if (screen) {
       screen.handle.reveal();
       if (screen.active !== tab) {
@@ -447,14 +443,8 @@ export class ScreenHost {
    * The focus is stored before the tab opens, so the tab's first state already applies it.
    */
   private openWithFocus(target: TabId, focus: unknown): void {
-    // A link without a focus still opens the tab, and must not re-apply an older hand-over.
-    if (focus !== undefined && focus !== null) {
-      this.focusSeq += 1;
-      this.focuses.set(target, { seq: this.focusSeq, value: focus });
-    }
-    this.open(target);
-    // An already-open tab gets its state again, so the new focus shows without a switch.
-    this.sendTab(target);
+    // One mechanism for every focus (see open()); a link without a focus just opens the tab.
+    this.open(target, focus);
   }
 
   private switchTo(screen: Screen, tab: TabId): void {
