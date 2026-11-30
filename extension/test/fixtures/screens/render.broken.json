@@ -19,7 +19,12 @@
     {
       "check_id": "parity.count",
       "severity": "hard",
-      "detail": "brace '{name}': English 1, value 0"
+      "detail": "'{name}' (brace): English 1, value 0"
+    },
+    {
+      "check_id": "parity.count",
+      "severity": "hard",
+      "detail": "'{nme}' (brace): English 0, value 1"
     }
   ]
 }

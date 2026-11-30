@@ -12,7 +12,7 @@
       "category": "one",
       "sample": "1",
       "text": "جهة اتصال واحدة",
-      "status": "ok"
+      "status": "wrong"
     },
     {
       "category": "two",
@@ -49,7 +49,12 @@
     {
       "check_id": "icu.categories",
       "severity": "hard",
-      "detail": "count: ar needs zero, two, few, many"
+      "detail": "count: ar needs ['few', 'many', 'two', 'zero']"
+    },
+    {
+      "check_id": "icu.hash_count",
+      "severity": "hard",
+      "detail": "'#': English 1, value 0"
     }
   ]
 }
