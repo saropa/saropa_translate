@@ -9,6 +9,8 @@ Command (``scripts/translate.py redo ...``)::
     redo review  <project> [--run ID | --all] [--decision D] [--format md|csv|json]
     redo keep    <project> [--number N ...] [--run ID] [--reason TEXT]
     redo restore <project> [--number N ...] [--run ID] [--preview] [--reason TEXT] [--backup-root DIR]
+    redo attention <project> [--old-cache DIR ...] [--format md|json]
+    redo dismiss <project> --select FILE [--reason TEXT]
 
 Filters: ``--engine`` (qwen, nllb, google, english, hub, unknown, ...),
 ``--source`` (hub, old_cache, none), ``--old-model GLOB`` (the hub's
@@ -35,6 +37,11 @@ recorded model), ``--locale``, ``--key`` (glob), ``--resource``.
 * ``keep`` records that the new values stay (journal only).
 * ``restore`` writes the old values back through ``commit_value`` (as
   imported values, never as the owner's own), after ``--preview``.
+* ``attention`` (read only) is the Review page's list: every translation with
+  a problem, changed English, an old engine, or a redo not decided yet, each
+  with its reasons.
+* ``dismiss`` keeps the strings named in ``--select`` as they are (hub
+  journal only): they leave the list until their value changes.
 
 Exit codes: 0 done; 1 the command ran and found or reported a problem (a
 refused restore, a run that stopped early); 2 usage, an unknown project, a
@@ -56,6 +63,7 @@ from hub.engines import EngineNotAllowed, require_allowed
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead, _target_paths
 from hub.l10n import t
+from hub.memory._common import value_hash
 from hub.memory.provenance import Provenance
 from hub.project_config import ConfigError
 from hub.project_config._io import JsonFileError
@@ -84,15 +92,21 @@ PAGE_FACTS = "page-facts: "
 def configure(parser) -> None:
     """The seven actions and their options."""
     actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
-    for name in ("find", "check", "preview", "run", "review", "keep", "restore"):
+    for name in ("find", "check", "attention", "preview", "run", "review", "keep", "restore", "dismiss"):
         sub = actions.add_parser(name, help=t(f"redo.{name}.help"))
         sub.add_argument("project", help=t("redo.opt.project"))
         # The old cache folders: read only, found in the project unless given.
-        if name in ("find", "check", "preview", "run"):
+        if name in ("find", "check", "attention", "preview", "run"):
             sub.add_argument("--old-cache", dest="old_cache", action="append", default=[], metavar="DIR",
                              type=Path, help=t("redo.opt.old_cache"))
         if name in ("find", "preview", "run"):
             _filters(sub, required_engine=name != "find")
+        # The Review page names its chosen strings in a file (a long list would not fit a command line).
+        if name in ("find", "preview", "run", "dismiss"):
+            sub.add_argument("--select", metavar="FILE", default=None, required=name == "dismiss",
+                             help=t("redo.opt.select"))
+        if name == "attention":
+            sub.add_argument("--format", choices=("md", "json"), default="md", help=t("redo.opt.format"))
         if name in ("find", "check", "review"):
             choices = FORMATS if name != "check" else ("md", "json")
             sub.add_argument("--format", choices=choices, default="md", help=t("redo.opt.format"))
@@ -110,6 +124,8 @@ def configure(parser) -> None:
             sub.add_argument("--all", dest="all_runs", action="store_true", help=t("redo.opt.all"))
             sub.add_argument("--decision", choices=(journal.PENDING, *journal.DECISIONS), default=None,
                              help=t("redo.opt.decision"))
+        if name == "dismiss":
+            sub.add_argument("--reason", default=None, help=t("redo.opt.reason"))
         if name in ("keep", "restore"):
             sub.add_argument("--number", action="append", type=int, default=[], metavar="N",
                              help=t("redo.opt.number"))
@@ -179,12 +195,31 @@ def _found(args, project: ProjectRef, caches) -> list[redo_find.Found]:
     except AuditError as exc:
         raise _Stop(str(exc), _common.FAILED) from exc
     try:
-        sel = redo_find.Selection(engines=frozenset(args.engine), sources=frozenset(args.source),
-                                  models=tuple(args.old_model), locales=frozenset(args.locale),
-                                  keys=tuple(args.key), resources=frozenset(args.resource))
+        sel = redo_find.Selection(engines=frozenset(getattr(args, "engine", [])),
+                                  sources=frozenset(getattr(args, "source", [])),
+                                  models=tuple(getattr(args, "old_model", [])),
+                                  locales=frozenset(getattr(args, "locale", [])),
+                                  keys=tuple(getattr(args, "key", [])),
+                                  resources=frozenset(getattr(args, "resource", [])),
+                                  selection=_selection(getattr(args, "select", None)))
     except ValueError as exc:
         raise _Stop(str(exc), _common.USAGE) from exc
     return redo_find.select(redo_find.classify(rows, project.root, caches), sel)
+
+
+def _selection(path: str | None) -> frozenset[tuple[str, str, str]] | None:
+    """Strings named in a --select file (a JSON list of {resource, key, locale}, as levels --select takes)."""
+    if not path:
+        return None
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise _Stop(t("redo.error.select", detail=str(exc)), _common.USAGE) from exc
+    # Anything but a list of objects with the three fields is refused, never guessed.
+    if not isinstance(data, list) or not all(isinstance(x, dict) and {"resource", "key", "locale"} <= set(x)
+                                             for x in data):
+        raise _Stop(t("redo.error.select", detail="expected a list of {resource, key, locale}"), _common.USAGE)
+    return frozenset((str(x["resource"]), str(x["key"]), str(x["locale"])) for x in data)
 
 
 def _write_refusal(target: _common.Target, root: Path) -> str | None:
@@ -531,7 +566,50 @@ def _restore(args, root: Path) -> int:
     return _common.FAILED if problems or report.restored else _common.OK
 
 
-ACTIONS = {"find": _find, "check": _check, "preview": _preview, "run": _run, "review": _review, "keep": _keep,
+def _attention(args, root: Path) -> int:
+    """``attention``: the translations that need a look and why (the Review page's list; read only)."""
+    _target, project = _project(args, root)
+    caches = _caches(args, project)
+    found = _found(args, project, caches)
+    try:
+        pending = journal.pick(journal.entries(root, project.name), decision=journal.PENDING)
+        kept = journal.dismissed(root, project.name)
+    except JsonFileError as exc:
+        raise _Stop(t("redo.error.journal", detail=str(exc)), _common.FAILED) from exc
+    items = redo_find.attention(found, pending, kept)
+    counts = {"reasons": dict.fromkeys(redo_find.REASONS, 0), "locales": {}}
+    for item in items:
+        for reason in item["reasons"]:
+            counts["reasons"][reason] += 1
+        counts["locales"][item["locale"]] = counts["locales"].get(item["locale"], 0) + 1
+    if args.format == "json":
+        _common.print_json({"schema": "redo-attention.v1", "project": project.name, "total": len(items),
+                            "counts": counts, "qwen_version_note": t("redo.note.qwen_version_unknown"),
+                            "items": items})
+        return _common.OK
+    _say(t("redo.attention.title", project=project.name, count=len(items)))
+    for reason, count in counts["reasons"].items():
+        # Zero counts are left out of the text view; JSON lists every reason.
+        if count:
+            _say(t("redo.find.engine_row", engine=t(f"redo.reason.{reason}"), count=count))
+    for item in items:
+        _say(t("redo.attention.row", resource=item["resource"], string=item["key"], locale=item["locale"],
+               reasons=", ".join(t(f"redo.reason.{r}") for r in item["reasons"]), value=item["value"]))
+    return _common.OK
+
+
+def _dismiss(args, root: Path) -> int:
+    """``dismiss``: keep the chosen translations as they are and stop listing them (hub journal only)."""
+    _target, project = _project(args, root)
+    found = _found(args, project, [])
+    for f in found:
+        journal.add_dismiss(root, project.name, f.row.resource, f.row.key, f.row.locale,
+                            value_hash(f.row.value), args.reason)
+    _say(t("redo.dismiss.done", count=len(found)))
+    return _common.OK
+
+
+ACTIONS = {"attention": _attention, "dismiss": _dismiss, "find": _find, "check": _check, "preview": _preview, "run": _run, "review": _review, "keep": _keep,
            "restore": _restore}
 
 

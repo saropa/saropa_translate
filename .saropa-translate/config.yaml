@@ -48,6 +48,13 @@
       "profile": "generic"
     },
     {
+      "name": "hub_redo",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/redo.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/redo.json",
+      "profile": "generic"
+    },
+    {
       "name": "hub_report",
       "adapter": "vscode_en_json",
       "source": "scripts/.shared/hub/l10n/locales/en/report.json",

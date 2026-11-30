@@ -43,6 +43,7 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "project_config/_io.py": "JSON helpers for hub settings, the project registry and audit output (WS07)",
     "audit/c5.py": "audit JSON (C5) under the hub folder (WS07)",
     "report/render.py": "report files (md, csv, json, html) into the --out folder only (WS08)",
+    "redo/journal.py": "redo journal in the hub folder (old and new values for review); never a catalog",
 }
 # Folders whose modules write hub settings, not catalogs (C15, WS07; not merged yet).
 NON_CATALOG_FOLDERS: dict[str, str] = {

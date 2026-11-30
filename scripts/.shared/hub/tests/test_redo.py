@@ -31,6 +31,8 @@ from hub.l10n import configure  # noqa: E402
 from hub.redo import find as redo_find  # noqa: E402
 from hub.redo import generator, journal, oldcache  # noqa: E402
 from hub.settings import register, registry  # noqa: E402
+from hub.memory.provenance import Provenance  # noqa: E402
+from hub.validate import VALIDATOR_VERSION  # noqa: E402
 from hub.write.commit import commit_value, end_run  # noqa: E402
 
 ENGLISH = {"a": "Open {0}", "b": "Save", "c": "Close the window", "d": "Delete {0} now", "e": "Help"}
@@ -320,6 +322,65 @@ class ReviewTests(_Case):
         self.assertEqual(code, 1)
         self.assertIn("changed again", err)
         self.assertEqual(wp.locale_values(self.project, "de")["b"], "Sichern")
+
+
+class AttentionTests(_Case):
+    """The Review page's list, Keep (dismiss) and the --select file."""
+
+    def attention(self):
+        """The list as data, by key."""
+        code, out, err = self.cli(redo_cli, "attention", self.project.name, "--format", "json")
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["schema"], "redo-attention.v1")
+        return {i["key"]: i for i in data["items"]}
+
+    def select_file(self, *keys):
+        """A --select file naming the de strings *keys*."""
+        path = self.tmp / "chosen.json"
+        path.write_text(json.dumps([{"resource": wp.ref("de").path, "key": k, "locale": "de"} for k in keys]),
+                        encoding="utf-8")
+        return str(path)
+
+    def test_listed_with_reasons(self):
+        """Old engines are listed; the hub's own and unknown values are not."""
+        items = self.attention()
+        self.assertEqual(sorted(items), ["b", "c"])
+        self.assertEqual(items["b"]["reasons"], ["nllb"])
+        self.assertEqual(items["c"]["reasons"], ["qwen"])
+
+    def test_dismiss_until_the_value_changes(self):
+        """Keep hides a string; a new value brings it back."""
+        before = tree(self.project.root)
+        code, _o, err = self.cli(redo_cli, "dismiss", self.project.name, "--select", self.select_file("b"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(sorted(self.attention()), ["c"])
+        self.assertEqual(tree(self.project.root), before)
+        # Another NLLB value brought in under b (an import naming its engine): listed again.
+        nllb_import = Provenance("legacy", "nllb", None, None, None, VALIDATOR_VERSION, "import")
+        commit_value(self.project, wp.ref("de"), "b", "de", "Sichern", nllb_import, run_id="imp-1")
+        end_run("imp-1")
+        self.assertIn("b", self.attention())
+
+    def test_redone_listed_until_decided(self):
+        """A redo not decided yet is listed with its entry number and old value; keep removes it."""
+        self.approve()
+        with mock.patch.object(redo_cli, "_go_ahead", return_value=object()), \
+                mock.patch.object(redo_cli, "_backend", return_value=FakeBackend(["ok"])):
+            self.cli(redo_cli, "run", self.project.name, "--engine", "nllb", "--model", "fake-model:9b",
+                     "--select", self.select_file("b"), "--backup-root", str(self.backups))
+        items = self.attention()
+        self.assertEqual((items["b"]["reasons"], items["b"]["entry"], items["b"]["old_value"]),
+                         (["redone"], 1, "Speichern"))
+        self.cli(redo_cli, "keep", self.project.name, "--number", "1")
+        self.assertNotIn("b", self.attention())
+
+    def test_select_narrows_preview(self):
+        """--select limits a preview to the chosen strings."""
+        code, out, _ = self.cli(redo_cli, "preview", self.project.name, "--engine", "nllb", "--engine", "qwen",
+                                "--model", "m:1", "--select", self.select_file("c"))
+        self.assertEqual(code, 0)
+        self.assertIn("1 strings would be translated again", out)
 
 
 class ApproveTests(_Case):

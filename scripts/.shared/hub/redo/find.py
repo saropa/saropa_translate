@@ -139,6 +139,8 @@ class Selection:
     locales: frozenset[str] = frozenset()
     keys: tuple[str, ...] = ()
     resources: frozenset[str] = frozenset()
+    # Explicit (resource, key, locale) strings chosen on the Review page; None passes all.
+    selection: frozenset[tuple[str, str, str]] | None = None
 
     def __post_init__(self) -> None:
         """Refuse an engine or source name that does not exist (a typo would match nothing)."""
@@ -150,6 +152,8 @@ class Selection:
     def passes(self, f: Found) -> bool:
         """True when *f* passes every filter."""
         r = f.row
+        if self.selection is not None and (r.resource, r.key, r.locale) not in self.selection:
+            return False
         if self.engines and f.engine not in self.engines:
             return False
         if self.sources and f.source not in self.sources:
@@ -183,3 +187,50 @@ def summary(found: Iterable[Found]) -> dict:
         slot[f.engine] = slot.get(f.engine, 0) + 1
     return {"total": total, "by_engine": by_engine, "by_source": by_source,
             "by_locale": dict(sorted(by_locale.items()))}
+
+
+# ---- the Review page's list ------------------------------------------------------------
+
+# Why a translation is listed for review. Old engines are the ones the owner
+# named (Qwen from the old records, NLLB, Google) and values left in English.
+OLD_ENGINES: tuple[str, ...] = ("qwen", "nllb", "google", "english")
+REASON_PROBLEM, REASON_ENGLISH_CHANGED, REASON_REDONE = "problem", "english_changed", "redone"
+REASONS: tuple[str, ...] = (REASON_PROBLEM, REASON_ENGLISH_CHANGED, *OLD_ENGINES, REASON_REDONE)
+# Levels a person approved: an old engine alone is no reason to list them again.
+_APPROVED = ("blind_approved", "native_approved")
+
+
+def attention(found: Iterable[Found], pending: Iterable, dismissed: set) -> list[dict]:
+    """The translations that need a look, each with every reason it is listed (Review page).
+
+    *pending* are the redo journal entries not decided yet; a row is
+    ``redone`` while its value is still the redo's new value. *dismissed*
+    holds (resource, key, locale, value hash) the owner chose to keep as
+    they are; such a row is left out until its value changes.
+    """
+    redone = {(e.record["resource"], e.record["key"], e.record["locale"]): e for e in pending}
+    out = []
+    for f in found:
+        r = f.row
+        ident = (r.resource, r.key, r.locale)
+        # Kept as it is by the owner, and unchanged since: not listed again.
+        if (*ident, value_hash(r.value)) in dismissed:
+            continue
+        reasons = []
+        if r.findings or r.level == "failed":
+            reasons.append(REASON_PROBLEM)
+        if r.level == "outdated" or r.source_changed is True:
+            reasons.append(REASON_ENGLISH_CHANGED)
+        if f.engine in OLD_ENGINES and r.level not in _APPROVED:
+            reasons.append(f.engine)
+        entry = redone.get(ident)
+        # Only while the shipped value is still the redo's result.
+        if entry is not None and entry.record.get("new_value") == r.value:
+            reasons.append(REASON_REDONE)
+        if not reasons:
+            continue
+        item = f.as_dict()
+        item.update({"reasons": reasons, "entry": entry.number if REASON_REDONE in reasons else None,
+                     "old_value": entry.record.get("old_value") if REASON_REDONE in reasons else None})
+        out.append(item)
+    return out

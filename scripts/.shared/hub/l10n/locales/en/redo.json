@@ -75,5 +75,19 @@
   "redo.restore.preview_row": "{number}. {resource} {string} [{locale}]: {new} -> {old}",
   "redo.restore.changed": "Not restored: {number}. {string} [{locale}] changed again since the redo.",
   "redo.restore.refused": "Not restored: {number}. {string} [{locale}]: {reason}",
-  "redo.restore.done": "Restored the old value of {count} strings."
+  "redo.restore.done": "Restored the old value of {count} strings.",
+  "redo.attention.help": "List the translations that need a look and why: a problem, changed English, an old engine, or a redo not decided yet (read only).",
+  "redo.dismiss.help": "Keep the chosen translations as they are; they leave the review list until their value changes.",
+  "redo.opt.select": "file with the chosen strings: a JSON list of {resource, key, locale}",
+  "redo.error.select": "The list of chosen strings cannot be used: {detail}",
+  "redo.attention.title": "{project}: {count} translations need a look.",
+  "redo.attention.row": "{resource} {string} [{locale}] ({reasons}): {value}",
+  "redo.reason.problem": "has a problem",
+  "redo.reason.english_changed": "English changed",
+  "redo.reason.qwen": "old Qwen",
+  "redo.reason.nllb": "NLLB",
+  "redo.reason.google": "Google",
+  "redo.reason.english": "left in English",
+  "redo.reason.redone": "redone, not decided",
+  "redo.dismiss.done": "Kept {count} translations as they are."
 }

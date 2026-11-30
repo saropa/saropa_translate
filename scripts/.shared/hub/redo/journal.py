@@ -11,6 +11,9 @@ Two record kinds:
   with its model, the run id. Its decision starts as ``pending``.
 * ``decision``: the owner kept the new value or restored the old one. Undo
   is another decision record; no record is ever changed or removed.
+* ``dismiss``: the owner chose to keep a listed translation as it is (the
+  Review page's Keep). It holds the hash of the value kept, so the string
+  is listed again as soon as its value changes.
 
 Entry numbers (``number``) are positions in the file's ``redo`` records,
 counted from 1, so the owner can name strings by number in the page and on
@@ -27,7 +30,7 @@ from hub.project_config._io import append_jsonl, read_jsonl
 
 FOLDER = "redo"
 SCHEMA = "redo-journal.v1"
-KIND_REDO, KIND_DECISION = "redo", "decision"
+KIND_REDO, KIND_DECISION, KIND_DISMISS = "redo", "decision", "dismiss"
 PENDING, KEPT, RESTORED = "pending", "kept", "restored"
 DECISIONS: tuple[str, ...] = (KEPT, RESTORED)
 
@@ -72,6 +75,22 @@ def add_decision(hub_root: Path, project: str, entry_id: str, decision: str, rea
            "decision": decision, "reason": reason}
     append_jsonl(journal_file(hub_root, project), rec)
     return rec
+
+
+def add_dismiss(hub_root: Path, project: str, resource: str, key: str, locale: str, value_hash: str | None,
+                reason: str | None = None) -> dict:
+    """Append one ``dismiss`` record (keep this value; stop listing it until it changes) and return it."""
+    rec = {"schema": SCHEMA, "kind": KIND_DISMISS, "id": new_id(), "time": utc_now(), "resource": resource,
+           "key": key, "locale": locale, "value_hash": value_hash, "reason": reason}
+    append_jsonl(journal_file(hub_root, project), rec)
+    return rec
+
+
+def dismissed(hub_root: Path, project: str) -> set[tuple[str, str, str, str | None]]:
+    """(resource, key, locale, value hash) of every value the owner chose to keep as it is."""
+    path = journal_file(hub_root, project)
+    return {(str(r.get("resource")), str(r.get("key")), str(r.get("locale")), r.get("value_hash"))
+            for r in read_jsonl(path, label=path.name) if r.get("kind") == KIND_DISMISS}
 
 
 def entries(hub_root: Path, project: str) -> list[Entry]:
