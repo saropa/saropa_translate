@@ -18,11 +18,13 @@ Severity: High
 
 ## Summary
 
-An earlier version of the now git-ignored `docs/analysis/l10n_errors_cross_project_2026.11.30.md` remains in history at `e8b8de8`. It holds details of other projects and must be removed before any public release that includes history.
+An earlier version of the now git-ignored `docs/analysis/l10n_errors_cross_project_2026.11.30.md` was held in history at `e8b8de8`. It held details of other projects, so it was removed from the history that is published.
 
 ---
 
 ## Attribution Evidence
+
+Recorded before the fix:
 
 ```
 $ git log --all --oneline -- docs/analysis/l10n_errors_cross_project_2026.11.30.md
@@ -38,19 +40,19 @@ $ git branch -a --contains e8b8de8
 
 ## Reproducer
 
-`git show e8b8de8 --stat` lists the file. Its content is not repeated here.
+Before the fix, `git show e8b8de8 --stat` listed the file. Its content is not repeated here.
 
 ---
 
 ## Root Cause
 
-The document entered history before it was ignored. `84c3512` took it out of the tree, not out of history. `e8b8de8` is also on `origin/main`.
+The document entered history before it was ignored. `84c3512` took it out of the tree, not out of history. `e8b8de8` was also on `origin/main` at that time.
 
 ---
 
 ## Suggested Fix
 
-Rewrite `main` to drop the file from all history, then force-push. This needs the owner's go-ahead and has not been run.
+Superseded by the fix under Changes Made.
 
 ---
 
