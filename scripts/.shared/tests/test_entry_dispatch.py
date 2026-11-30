@@ -84,6 +84,8 @@ class TranslateTableTests(unittest.TestCase):
                 "keyscan",
                 # WS09: the catalog gate and the manual write path.
                 "catalog_check", "set",
+                # WS09 item 13: undo a run from its backup.
+                "restore",
                 # WS08: reports from an audit file.
                 "report",
                 # WS07 task 8: quality levels per string (C12).

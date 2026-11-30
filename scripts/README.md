@@ -6,7 +6,7 @@ Two entry points plus this README; everything else lives in `.shared/` (Saropa c
 
 | Entry point | For |
 |---|---|
-| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, PC setup check, daemon, hub status, audit, scan, findings, doctor, settings, setup, key scan, reports, quality levels, catalog gate, manual set, project registration, English variants and the translation run |
+| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, PC setup check, daemon, hub status, audit, scan, findings, doctor, settings, setup, key scan, reports, quality levels, catalog gate, manual set, restore from a run backup, project registration, English variants and the translation run |
 | `build.py` | The project build: static checks, then unit tests |
 
 ## build.py
@@ -124,6 +124,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `run` (alias `translate`) | Translate a project's strings through the local model (WS10): estimate first, `--dry-run` contacts nothing; replaces the retired legacy `run` port; a `--locale` the config does not list is refused | real run: owner go-ahead, no agent env vars; writes through `commit_value` with a backup |
 | `redo` | Old translations (hub records first, then the old `i18n/.cache` files, read only): `find` lists each shipped value with its engine (`--engine`, `--source`, `--old-model`; old records cannot tell qwen2.5 from qwen3), `check` reports an old generator that would put its saved values back, `preview` (no model), `run` re-translates in place (each old value stays until the new one passes), `review` old and new side by side, `keep`, `restore` (after `--preview`) | `run`: owner go-ahead and an approved project; `restore`: approved project; the rest read only (`keep` writes the hub journal) |
 | `set` | Write one value by hand through `commit_value`; damaged values are refused (WS09); `--remove` (with `--reason`) shows English | writes one catalog value, with a backup |
+| `restore` | Undo a run from its backup (WS09, plan 8.5): without `--run` lists the runs; `--run ID` previews; `--apply` puts back only the values that run wrote, through `commit_value`; a value changed since is left alone; a protected value needs `--include-protected` | `--apply` writes catalog values with a backup into an approved project; the rest read only |
 | `import_overrides` (alias `import`) | Import a manual override file as `manual` values; `--dry-run` writes nothing; orphan keys are reported; locale or file tags in any case; an error part-way reports what was done | writes catalog values through `commit_value`, with a backup |
 | `manifest` | Rebuild a project's ARB translation manifest locally; `--check` reports a stale one; never uploads | writes `manifest.json` only |
 | `variants` | English variant locales (en-GB, en-AU, en-NZ, en-IE, en-CA) from US English by spelling rules (WS24); `--dry-run` reports only | writes variant values through `commit_value`, with a backup; no model |
@@ -158,7 +159,7 @@ hub-root option (setup's `--root`) declares it as `HUB_ROOT_DEST`, and the dispa
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `guard`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `guard`); a new module there also needs a row in `translate.py`.
 - `.shared/hub/pc_profile/`: the probes and gap rules behind `pc_profile`.
 - `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 

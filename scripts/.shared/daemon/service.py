@@ -3,7 +3,8 @@
 ``Service`` ties the pieces together for ``translate.py daemon serve``:
 
 * the instance lock (task 5): a second daemon is refused;
-* the job queue from ``<hub>/daemon/journal.jsonl`` (plan 6.6);
+* the job queue from ``<hub>/daemon/journal.jsonl`` (plan 6.6), rotated once a
+  day: jobs that ended before the log retention leave it;
 * the live server on loopback with a fresh session token (task 8) and the
   session file ``<hub>/daemon/session.json`` (port and token), readable by
   the current user only;
@@ -286,10 +287,11 @@ class Service:
             self.log.log("warning", "job_end_hook", job_id=job_id, error=type(exc).__name__)
 
     def _housekeeping(self) -> None:
-        """Daily log pruning and the morning summary when an overnight window closes."""
+        """Daily log pruning and journal rotation, and the morning summary when an overnight window closes."""
         now = self.clock.now()
         if self._pruned_on != now.date():
             self.log.prune()
+            self._rotate_journal()
             self._pruned_on = now.date()
         current = self.settings.schedule.window.current(now)
         # The window that was open at the last poll has closed: summarize it once.
@@ -300,6 +302,17 @@ class Service:
                 sch.write_summary(self.nightly, summary)
                 self.log.log("info", "nightly_summary", date=summary["date"])
         self._window = current
+
+    def _rotate_journal(self) -> None:
+        """Drop ended jobs older than the log retention (WS11 item 8); a failure never stops the daemon."""
+        try:
+            gone = self.queue.rotate(self.settings.logs.keep_days)
+        except OSError as exc:
+            # The old journal is still whole (atomic replace); the next day's poll tries again.
+            self.log.log("warning", "journal_rotate_error", error=type(exc).__name__)
+            return
+        if gone:
+            self.log.log("info", "journal_rotated", jobs=len(gone))
 
     # ---- server --------------------------------------------------------
 

@@ -169,7 +169,7 @@ COMMANDS: tuple[Command, ...] = (
     # hub.cli subcommand module, placed in the group that fits what it does;
     # the dispatch test fails when a workstream adds a module to hub/cli/
     # without a row here. Hub rows are read only except
-    # settings set (hub settings files), set, run and redo run/restore (catalog
+    # settings set (hub settings files), set, run, restore --apply and redo run/restore (catalog
     # values through commit_value), keyscan remove (after a typed yes, WS23),
     # levels --apply, variants, projects add/approve/revoke (the registry) and
     # setup fix (changes the PC only
@@ -228,6 +228,11 @@ COMMANDS: tuple[Command, ...] = (
     Command("set", "hub", "set",
             "Write one value by hand through commit_value; damaged values are refused",
             "writes one catalog value, with a backup", "writes"),
+    # WS09 item 13 (plan 8.5): undo a run from its backup, through hub.write.
+    Command("restore", "hub", "restore",
+            "Undo a run: old values back from its backup; list, preview, then --apply",
+            "--apply writes through commit_value, with a backup, into an approved project; the rest read only",
+            "writes"),
     # Manual override files (plan 7.6) come in as "manual" values through C6.
     Command("import_overrides", "hub", "import_overrides",
             "Import a manual override file as manual values; --dry-run writes nothing",
