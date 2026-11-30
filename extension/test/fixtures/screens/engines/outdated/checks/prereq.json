@@ -1,0 +1,22 @@
+{
+  "state": "ok",
+  "python": {
+    "found": true,
+    "version": "3.14.0",
+    "path": "C:\\Python314\\python.exe",
+    "ok": true,
+    "command": [
+      "py",
+      "-3"
+    ]
+  },
+  "tool": {
+    "found": true,
+    "folder": "C:\\tool"
+  },
+  "folder": {
+    "open": true,
+    "path": "D:\\src\\my_app"
+  },
+  "minimum": "3.11"
+}
