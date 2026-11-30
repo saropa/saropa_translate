@@ -77,7 +77,29 @@ class JsonCatalog:
         """Every key the locale file holds, in file order (the audit looks for orphans)."""
         return list(self.locale_map(self.load(root, ref), ref))
 
+    def key_lines(self, root: Path, ref: base.ResourceRef) -> dict[str, int]:
+        """``file key -> 1-based line`` of every key *ref*'s file holds (project-check.v1 ``line``).
+
+        Positions come from the parser that read the file, never from a text
+        search: a key that also appears as a value, as an ARB ``@key``, under
+        another parent (nested files) or written with escapes would send a
+        search to the wrong line. A key the file does not hold is absent from
+        the map, so the caller reports it as null. The parse is shared with
+        ``read`` (``_parse`` cache), so a caller that just read the file pays
+        only for one pass over its line breaks.
+        """
+        doc = self.load(root, ref)
+        return {key: doc.line_of(offset) for key, offset in self.key_offsets(doc).items()}
+
     # ----- hooks -------------------------------------------------------
+
+    def key_offsets(self, doc: JsonDoc) -> dict[str, int]:
+        """``file key -> offset`` of where each key is written; flat files by default.
+
+        The offset is the key's opening quote, the line an editor should open
+        on. Formats with nested keys override this with their own walk.
+        """
+        return {m.key: m.key_start for m in doc.root.members}
 
     def load(self, root: Path, ref: base.ResourceRef) -> JsonDoc:
         """Read and parse *ref*'s file; every failure is an AdapterReadError."""
@@ -191,6 +213,29 @@ class Nested(JsonCatalog):
                 out[key] = member.node.value
             else:
                 raise _fail(self.name, ref, key, member.node)
+
+    def key_offsets(self, doc: JsonDoc) -> dict[str, int]:
+        """``dotted key -> offset`` of each string leaf's member name.
+
+        Same walk as ``_flatten``: the leaf's own member, not its parent's, so
+        ``{"a": {"title": ..}, "b": {"title": ..}}`` gives ``a.title`` and
+        ``b.title`` their own lines. A file ``_flatten`` refuses never gets here
+        (``load`` and ``read`` already stopped on it).
+        """
+        out: dict[str, int] = {}
+
+        def walk(node: Node, prefix: str) -> None:
+            """Record each string leaf under *node*, descending into objects."""
+            for member in node.members:
+                key = prefix + member.key
+                # Objects nest; only string leaves are keys of the catalog.
+                if member.node.kind == "object":
+                    walk(member.node, key + ".")
+                elif member.node.kind == "string":
+                    out.setdefault(key, member.key_start)
+
+        walk(doc.root, "")
+        return out
 
     def source_map(self, doc: JsonDoc, ref: base.ResourceRef) -> dict[str, tuple[str, dict]]:
         """Flattened English strings, in file order."""

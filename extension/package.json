@@ -571,7 +571,7 @@
       {
         "name": "saropa_openFinding",
         "displayName": "%tool.openFinding.name%",
-        "modelDescription": "Open a translation catalog file in the editor with the cursor on one key, so the user sees a finding in place. Give the catalog file (absolute, or relative to the first workspace folder) and the key. Read only: it changes nothing.",
+        "modelDescription": "Open a translation catalog file in the editor with the cursor on one key, so the user sees a finding in place. Give the catalog file (absolute, or relative to the first workspace folder), the key and, when known, the finding's line. Read only: it changes nothing.",
         "userDescription": "%tool.openFinding.description%",
         "toolReferenceName": "saropaOpenFinding",
         "canBeReferencedInPrompt": true,
@@ -588,6 +588,11 @@
             "key": {
               "type": "string",
               "description": "The key to put the cursor on."
+            },
+            "line": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Optional: the 1-based line Saropa Translate reported for this finding (its \"line\" field). Without it, the line from the last project check is used."
             }
           },
           "required": [

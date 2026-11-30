@@ -102,18 +102,19 @@ export function relativeFile(file: string): string | undefined {
   return forward.replace(/^\.\//, "");
 }
 
-/** The 1-based line of a key in a JSON catalog text ("key": at the start of an entry), or undefined. */
-export function keyLine(text: string, key: string): number | undefined {
-  const quoted = JSON.stringify(key);
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i += 1) {
-    const at = lines[i].indexOf(quoted);
-    // The key, then optional spaces and a colon: a value that happens to equal the key does not count.
-    if (at >= 0 && /^\s*:/.test(lines[i].slice(at + quoted.length))) {
-      return i + 1;
-    }
-  }
-  return undefined;
+/**
+ * The hub's 1-based line of a finding (project-check.v1 "Key lines"), or undefined when it has none.
+ *
+ * Fix: the extension used to search the catalog text for the key, which landed on the wrong line for an
+ * ARB key named first in a value or an `@key` block, a nested leaf whose name repeats under another
+ * parent, or a key written with escapes, and read every broken file again. The hub now gives the line
+ * from the parser that read the file. A document from an older tool version has no `line`, and a missing
+ * text or language file has `null`: the place is then the file alone, never a guessed line.
+ */
+export function hubLine(row: { line?: unknown }): number | undefined {
+  const line = row.line;
+  // Only a whole positive number is a line; anything else from an untrusted or older document is unknown.
+  return typeof line === "number" && Number.isInteger(line) && line > 0 ? line : undefined;
 }
 
 /** What building an envelope needs besides the check. */
@@ -121,8 +122,6 @@ export interface BuildOptions {
   version: string;
   now: Date;
   t: Translate;
-  /** The line of a key in a project-relative catalog file, when it can be read. */
-  line(resource: string, key: string): number | undefined;
   /** The session that last edited each catalog (Saropa Chats), by resource. */
   editors?: ReadonlyMap<string, EditedBy>;
 }
@@ -136,7 +135,8 @@ export function buildEnvelope(check: ProjectCheck, o: BuildOptions): Envelope {
     if (p.severity !== "broken" || diagnostics.length >= MAX_DIAGNOSTICS) {
       continue;
     }
-    const file = relativeFile(p.resource);
+    // The hub's `file` when it gives one; older documents name the language file only as `resource`.
+    const file = relativeFile(p.file || p.resource);
     const editor = o.editors?.get(p.resource);
     const language = (check.languages || []).find((l) => l.locale === p.locale)?.name || p.locale;
     const detailParts = [p.detail || ""];
@@ -151,7 +151,8 @@ export function buildEnvelope(check: ProjectCheck, o: BuildOptions): Envelope {
       title: o.t("{kind} in {language}: {key}", { kind: kindLabel(p.kind, o.t), language, key: p.key }),
       detail: detailParts.filter(Boolean).join(" ") || undefined,
       ruleId: p.kind,
-      location: file ? { file, line: o.line(p.resource, p.key) } : undefined,
+      // No line from the hub: the file alone (a sibling opens it at the top), never a guessed line.
+      location: file ? { file, line: hubLine(p) } : undefined,
       // The project by name, never by folder: the file must hold no absolute path (openFinding maps it back).
       fix: { kind: "command", title: o.t("Open in Saropa Translate"), command: FINDING_COMMAND,
         args: [{ project, key: p.key, locale: p.locale, problemId: p.id }] },

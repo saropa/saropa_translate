@@ -269,19 +269,57 @@ def _judge(res: _Resource, source: base.ResourceRef, ref: base.ResourceRef, root
             raise ReadError(f"{res.resource.name}: {exc}") from exc
     expected = {base.file_key(e) for e in entries}
     result["extra"] = [k for k in held[ref.path] if k not in expected]
+    _add_lines(res, ref, root, entries, result)
     return result
 
 
+def _add_lines(res: _Resource, ref: base.ResourceRef, root: Path, entries: list[base.Entry], result: dict) -> None:
+    """Record the 1-based line of each key with a finding, and of each extra key (project-check.v1 ``line``).
+
+    Done here, while the file was just parsed (the adapter's parse cache makes
+    the second look cheap), and stored with the result, so ``--incremental``
+    reuses the lines with the verdicts instead of reading unchanged files
+    again. Only files with something to point at pay for it. ``lines`` is
+    keyed by the text's key, ``extra_lines`` by the file's own key (they
+    differ for TypeScript registries, whose bundles are keyed by English).
+    A key the file lacks has no line and is left out (read as null).
+    """
+    flagged = {f["key"] for f in result["findings"]} | {f["key"] for f in result["old_findings"]}
+    result["lines"] = {}
+    result["extra_lines"] = {}
+    # Nothing to point at: no reason to look for lines in this file.
+    if not flagged and not result["extra"]:
+        return
+    try:
+        by_file_key = res.adapter.ADAPTER.key_lines(root, ref)
+    except base.AdapterError:
+        # The file was read a moment ago; if it cannot be located now, a line is unknown, not a failure.
+        return
+    for entry in entries:
+        # Only keys with a row get a line; the file key bridges registry keys to bundle keys.
+        if entry.key in flagged and base.file_key(entry) in by_file_key:
+            result["lines"][entry.key] = by_file_key[base.file_key(entry)]
+    for key in result["extra"]:
+        # Extra keys are the file's own keys, so they are looked up as written.
+        if key in by_file_key:
+            result["extra_lines"][key] = by_file_key[key]
+
+
 def extra_keys(judged: Catalogs) -> list[dict]:
-    """``{resource, locale, key}`` of each key no English file has (``verify_locales`` extra).
+    """``{resource, locale, key, file, line}`` of each key no English file has (``verify_locales`` extra).
 
     A language file may serve several English files of a resource, so a key is
-    extra only when every pair of that file calls it extra.
+    extra only when every pair of that file calls it extra. ``file`` is the
+    language file and ``line`` the key's line in it (null when unknown).
     """
     found: dict[tuple[str, str, str], set[str]] = {}
+    lines: dict[tuple[str, str, str], dict[str, int]] = {}
     for pair in judged.pairs:
         marker = (pair.resource, pair.path, pair.locale)
         mine = set(pair.result["extra"])
         found[marker] = mine if marker not in found else found[marker] & mine
-    return [{"resource": path, "locale": locale, "key": key}
-            for (_resource, path, locale), keys in found.items() for key in sorted(keys)]
+        # Every pair of one file reads the same file, so any pair's lines will do.
+        lines.setdefault(marker, {}).update(pair.result.get("extra_lines") or {})
+    return [{"resource": path, "locale": locale, "key": key, "file": path, "line": lines[marker].get(key)}
+            for marker, keys in found.items() for key in sorted(keys)
+            for _resource, path, locale in [marker]]

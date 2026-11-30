@@ -135,11 +135,17 @@ def _document(args, project: ProjectRef, path: Path, *, checked: int, action: di
             "baseline": {"exists": path.exists(), "entries": len(bl.load(path))}, "action": action,
             "counts": {"failing": len(failing), "missing": len(missing), "orphans": len(orphans),
                        "repeated": len(repeated)},
+            # Every item carries the file and 1-based line an editor or log should open (null when the key
+            # is not in the file, as for a missing key); the line comes from the adapter that read the file.
             "failing": [{"resource": i.resource, "key": i.key, "locale": i.locale, "check_id": i.finding.check_id,
-                         "detail": i.finding.detail} for i in failing],
-            "missing": [{"resource": m.resource, "key": m.key, "locale": m.locale} for m in missing],
-            "orphans": [{"resource": o.resource, "key": o.key, "locale": o.locale} for o in orphans],
-            "repeated": [{"key": d.key, "paths": list(d.paths), "same_text": d.same_text} for d in repeated]}
+                         "detail": i.finding.detail, "file": i.resource, "line": i.at_line} for i in failing],
+            "missing": [{"resource": m.resource, "key": m.key, "locale": m.locale, "file": m.resource,
+                         "line": m.at_line} for m in missing],
+            "orphans": [{"resource": o.resource, "key": o.key, "locale": o.locale, "file": o.resource,
+                         "line": o.at_line} for o in orphans],
+            # A repeated key points at the last defining file, the one its text line names.
+            "repeated": [{"key": d.key, "paths": list(d.paths), "same_text": d.same_text, "file": d.paths[-1],
+                          "line": d.at_line} for d in repeated]}
 
 
 def run(args) -> int:

@@ -1,6 +1,6 @@
 # Findings surfacing: one engine, three places
 
-Status: plan only, 2026-11-30. Nothing built. Direction approved; each work item needs "go".
+Status: 2026-11-30. Items 1 and 2 built; items 3-7 not started. Direction approved; each work item needs "go".
 
 Direction: the hub stays the only check engine. Its findings show (1) in VS Code's native Problems
 panel at file and line, (2) in the Overview and Problems screens with status colors and the next action,
@@ -16,9 +16,9 @@ on warnings. Saropa Lints keeps only hard-coded Dart strings (read-only to this 
 | Hover in code | Dart/TypeScript strings: English, every language, problems, link to Problems tab | `extension/src/hover.ts:1-33`, `:277` |
 | Status bar | One item, shown only while something runs or needs attention | `extension/src/statusBar.ts:1-9`, `extension.ts:102` |
 | Notifications | "N new broken texts in M languages" | `extension/src/notifier.ts:99` |
-| Suite envelope | `.saropa/diagnostics/translate.json`: broken rows only, cap 500, key line resolved in the extension | `extension/src/envelope.ts:44`, `:130-157` |
+| Suite envelope | `.saropa/diagnostics/translate.json`: broken rows only, cap 500, key line from the hub row (item 2) | `extension/src/envelope.ts` |
 | Overview / Problems screens | Read the project check; status colors; actions fix, edit, fine, keep, remove, where | `screens/tabs/problemsModel.ts:24`, `overview.ts:251-254` |
-| Open at line | `openFile(file, line)`; `saropaTranslate.openFinding` finds the key line by text search | `extension.ts:269-276`, `:1068-1087` |
+| Open at line | `openFile(file, line)`; the agent tool `saropa_openFinding` uses the hub line (item 2) | `extension.ts`, `agents.ts` `findingLine` |
 | Commit gate | `guard install` adds pre-commit `catalog_check <p> --staged`; fails on new hard findings, repeated keys, opt-in missing/orphans; never on warnings | `hub/guard/hookfiles.py:209`, `hub/cli/catalog_check.py:38-40`, `hub/write/baseline.py:370` |
 | Gate install from UI | Reports tab "Check Before Every Commit" (status, install, remove, preview) | `screens/tabs/reports.ts:90`, `checks/kinds/reports.ts:116-119` |
 | Publish gate | None installed; config rules only flag publish scripts without a localization step | `configcheck/rules_publish.py:94`, `rules_hooks.py:102-127` |
@@ -29,17 +29,17 @@ translation or settings file; code edits alone do not rerun it (`checks/kinds/pr
 
 | Finding source | File | Line | Ref |
 |---|---|---|---|
-| Health problems (audit validators, old checks) | `resource` | No catalog line; `where` = up to 5 code uses | `docs/contracts/project-check.v1.md:99-112`, cap `:120` |
-| Unused / uncertain (keyscan) | `resource` (English) | No catalog line; `where` = evidence | contract `:31` |
-| Extra keys | language file | No | contract `:37` |
+| Health problems (audit validators, old checks) | `file` (= `resource`) | `line` (item 1); `where` = up to 5 code uses | `docs/contracts/project-check.v1.md:99-112`, cap `:120` |
+| Unused / uncertain (keyscan) | `file` (English) | `line` (item 1); `where` = evidence | contract `:31` |
+| Extra keys | `file` (language file) | `line` (item 1) | contract `:37` |
 | Settings notes (doctor/configcheck) | in `evidence` text `path:line` | Yes, as text | `configcheck/runner.py:38`, contract `:32` |
-| catalog_check items | `resource` | No | `cli/catalog_check.py:138-142` |
+| catalog_check items | `file` | `line` in JSON (item 1); text lines unchanged (item 5) | `cli/catalog_check.py:138-142` |
 | Saropa Lints hard-coded strings | `file` | `line` when given | `envelope.ts:17-18`, `problemsModel.ts:325-326` |
 
 ## Gaps
 
 1. No Problems panel entries; a broken text is invisible unless a Saropa screen is open.
-2. No hub field gives a key's catalog line; two `keyLine` copies search text (`agents.ts:62`, `envelope.ts:106`).
+2. Closed by items 1 and 2: the hub gives `line`; both `keyLine` copies are removed.
 3. Settings note evidence is not a link on Overview.
 4. Gate output has no `file:line`, so terminals and CI logs cannot jump to it.
 5. No publish-step gate.
@@ -78,11 +78,20 @@ surface runs its own validator. The problem id (`p-...`, contract `:114`) is the
 
 ## Work items (in order; each needs "go")
 
-1. Hub: `file` and `line` (1-based, null if absent) on `problems[]`, `unused[]`, `extra_keys.items[]` and
+1. [x] Hub: `file` and `line` (1-based, null if absent) on `problems[]`, `unused[]`, `extra_keys.items[]` and
    catalog-check.v1 items, from the adapter that read the file. Accept: isolated tests on ARB, JSON and
    `package.nls` fixtures give correct lines; absent key gives null; contract docs updated.
-2. Extension: envelope and `openFinding` use the hub line; both `keyLine` copies removed. Accept: unit
+   Done 2026-11-30: `key_lines` on every adapter (`_catalog.py`, nested, static JSON, TS registry), stored
+   with each file's result (health cache version 3) and located only for files with rows;
+   `test_key_lines.py` (11 tests: ARB, nested JSON, `package.nls`, static JSON, TS registry, BOM, CRLF,
+   lone CR, escapes, duplicate JSON key refused, missing text and missing language file null, gate lines
+   from staged bytes, repeated key). `repeated` items point at the last path. Contracts and fixtures
+   updated. Cost on a large project not measured.
+2. [x] Extension: envelope and `openFinding` use the hub line; both `keyLine` copies removed. Accept: unit
    tests pass on hub lines; no `keyLine` left.
+   Done 2026-11-30: `hubLine` (envelope), `findingLine` and an optional `line` input (agent tool); no line
+   opens the file at the top and says so; a missing language file is reported before opening. 764 unit
+   tests pass; no `keyLine` in `extension/src` or `extension/test`.
 3. Extension: Problems panel per design 1. Accept: fixture document gives the exact entry list per level;
    failed check keeps entries; screen count equals panel count.
 4. Extension: settings note evidence opens at its line. Accept: Overview model test gives a ref per note.
@@ -108,7 +117,9 @@ unknown fields) or bumps to v2.
 
 ## Not verified
 
-- `problems[].resource` is the language file for every adapter.
+- `problems[].resource` is the language file for every adapter: verified from code 2026-11-30 (rows are
+  built from each pair's target ref, `health/document.py` `_row`, for every adapter including the TS
+  registry's bundle).
 - Health `broken` equals the gate's HARD severity in every case.
 - Suite siblings reading `translate.json` may already show these findings in their own panels.
 - The pre-commit hook in a real Windows commit; the extension in a real VS Code window.

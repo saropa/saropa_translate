@@ -33,7 +33,7 @@ from __future__ import annotations
 import json
 import tempfile
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from hub.adapters import base as adapter_base
@@ -68,6 +68,9 @@ class Item:
     locale: str
     value: str
     finding: Finding
+    # 1-based line of the key in ``resource`` (catalog-check.v1 ``line``); None when unknown.
+    # Not compared: the same finding at another line is the same finding (the baseline ignores lines).
+    at_line: int | None = field(default=None, compare=False)
 
     @property
     def entry(self) -> tuple[str, str, str, str, str]:
@@ -86,6 +89,8 @@ class Missing:
     resource: str
     key: str
     locale: str
+    # Always None: a missing key is not in the file, so it has no line. Kept so every item has one.
+    at_line: int | None = field(default=None, compare=False)
 
     def line(self) -> str:
         """One report line, in the same order as :meth:`Item.line`."""
@@ -99,6 +104,8 @@ class Duplicate:
     key: str
     paths: tuple[str, ...]
     same_text: bool
+    # Line of the key in the last defining file (``paths[-1]``, the one the report line names); None when unknown.
+    at_line: int | None = field(default=None, compare=False)
 
     def line(self) -> str:
         """One report line naming every defining file."""
@@ -113,6 +120,8 @@ class Orphan:
     resource: str
     key: str
     locale: str
+    # 1-based line of the orphan key in ``resource``; None when unknown.
+    at_line: int | None = field(default=None, compare=False)
 
     def line(self) -> str:
         """One report line, in the same order as :meth:`Item.line`."""
@@ -286,7 +295,10 @@ def _orphans(project, read, view: Path, only) -> list[Orphan]:
             held = adapter.ADAPTER.locale_keys(view, ref)
         except adapter_base.AdapterError as exc:
             raise GateError(f"{path}: {exc}") from exc
-        out += [Orphan(path, key, ref.locale) for key in held if key not in expected.get(path, set())]
+        stale = [key for key in held if key not in expected.get(path, set())]
+        # Lines only for a file with orphans: the parse is cached, but clean files need nothing.
+        lines = _key_lines(adapter, view, ref) if stale else {}
+        out += [Orphan(path, key, ref.locale, lines.get(key)) for key in stale]
     return out
 
 
@@ -296,6 +308,8 @@ def _repeated(project, read, view, only) -> list[Duplicate]:
     defined: dict = {}
     # Bundles with a selected English file; unselected ones are not this commit's business.
     touched: set = set()
+    # Source path -> (adapter, ref), to locate a repeated key in the file its report line names.
+    located: dict = {}
     for res in project.config.resources:
         adapter = get_adapter(res.adapter)
         # Only formats whose sources share one key space can override a key.
@@ -323,12 +337,35 @@ def _repeated(project, read, view, only) -> list[Duplicate]:
                 entries = adapter.read(view, source, source)
             except adapter_base.AdapterError as exc:
                 raise GateError(f"{source.path}: {exc}") from exc
+            located[source.path] = (adapter, source)
             for entry in entries:
                 defined.setdefault((bundle, entry.key), {})[source.path] = entry.english
             if only is None or only(source, sources):
                 touched.add(bundle)
     selected = {k: v for k, v in defined.items() if k[0] in touched}
-    return [Duplicate(key, tuple(paths), same) for key, paths, same in adapter_base.repeated_keys(selected)]
+    out: list[Duplicate] = []
+    # One located file per path, however many repeated keys it holds.
+    lines: dict[str, dict[str, int]] = {}
+    for key, paths, same in adapter_base.repeated_keys(selected):
+        last = paths[-1]
+        # Located while the view still holds the copy the gate read (tree or index).
+        if last not in lines:
+            adapter, source = located[last]
+            lines[last] = _key_lines(adapter, view, source)
+        out.append(Duplicate(key, tuple(paths), same, lines[last].get(key)))
+    return out
+
+
+def _key_lines(adapter, view: Path, ref) -> dict[str, int]:
+    """``file key -> line`` of *ref* in *view*, or empty when the adapter cannot locate it.
+
+    The verdict is already made from this file; a position it cannot give is
+    an unknown line, never a reason to fail or pass the gate.
+    """
+    try:
+        return adapter.ADAPTER.key_lines(view, ref)
+    except adapter_base.AdapterError:
+        return {}
 
 
 def _disk(root: Path, rel: str) -> bytes | None:
@@ -349,6 +386,8 @@ def _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
     out: list[Item] = []
+    # Parallel to *out*: the locale file's key of each finding.
+    file_keys: list[str] = []
     for source in sources:
         try:
             entries = adapter.read(view, ref, source)
@@ -369,5 +408,11 @@ def _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_
                 # Soft findings never block; owner-accepted ones are not re-flagged.
                 if f.severity == HARD and f.check_id not in accepted:
                     out.append(Item(ref.path, entry.key, ref.locale, entry.value, f))
+                    # The file's own key (a registry bundle is keyed by English), to find the line below.
+                    file_keys.append(adapter_base.file_key(entry))
+    # Lines only for a file with findings, located once from the bytes the gate judged (tree or index).
+    if out:
+        lines = _key_lines(adapter, view, ref)
+        out = [replace(item, at_line=lines.get(key)) for item, key in zip(out, file_keys)]
     return out
 

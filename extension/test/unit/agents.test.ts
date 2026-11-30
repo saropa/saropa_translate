@@ -8,9 +8,10 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import {
-  MCP_PROVIDER_ID, OPEN_FINDING_TOOL, SHOW_PAGE_TOOL, decisionText, keyLine, openFindingTarget, proposalItem, serverSpec,
+  MCP_PROVIDER_ID, OPEN_FINDING_TOOL, SHOW_PAGE_TOOL, decisionText, findingLine, openFindingTarget, proposalItem, serverSpec,
   showPageTarget,
 } from "../../src/agents";
+import { ProjectCheck } from "../../src/checks/types";
 import { SETTINGS_ENV } from "../../src/paths";
 import { TAB_IDS } from "../../src/screens/protocol";
 import { EXTENSION, t } from "./helpers";
@@ -59,17 +60,46 @@ describe("MCP server definition", () => {
 });
 
 describe("editor tools", () => {
-  it("finds the key's line, not a value with the same text", () => {
-    const text = '{\n  "hello": "greeting",\n  "greeting": "Hi"\n}\n';
-    assert.equal(keyLine(text, "greeting"), 2);
-    assert.equal(keyLine(text, "hello"), 1);
-    assert.equal(keyLine(text, "absent"), -1);
+  it("takes the key's line from the hub's check, not from the file's text", () => {
+    const folder = path.resolve("proj");
+    const de = path.join(folder, "lib", "l10n", "app_de.arb");
+    const en = path.join(folder, "lib", "l10n", "app_en.arb");
+    const doc = {
+      project: { folder },
+      problems: [{ key: "greeting", resource: "lib/l10n/app_de.arb", file: "lib/l10n/app_de.arb", line: 7 },
+        { key: "gone", resource: "lib/l10n/app_de.arb", file: "lib/l10n/app_de.arb", line: null }],
+      extra_keys: { count: 1, items: [{ key: "old", resource: "lib/l10n/app_de.arb", locale: "de", file: "lib/l10n/app_de.arb", line: 12 }] },
+      unused: [{ key: "banner", resource: "lib/l10n/app_en.arb", dynamic: false, file: "lib/l10n/app_en.arb", line: 30 }],
+    } as unknown as ProjectCheck;
+    assert.equal(findingLine(doc, de, "greeting", false), 7);
+    assert.equal(findingLine(doc, de, "old", false), 12);
+    assert.equal(findingLine(doc, en, "banner", false), 30);
+    // A missing text (null), an unknown key, another file and no check: no line, never a guess.
+    assert.equal(findingLine(doc, de, "gone", false), undefined);
+    assert.equal(findingLine(doc, de, "absent", false), undefined);
+    assert.equal(findingLine(doc, en, "greeting", false), undefined);
+    assert.equal(findingLine(null, de, "greeting", false), undefined);
+    // Windows paths ignore case.
+    assert.equal(findingLine(doc, de.toUpperCase(), "greeting", true), 7);
+  });
+
+  it("an older tool's check without file and line gives no line", () => {
+    const folder = path.resolve("proj");
+    const doc = { project: { folder }, problems: [{ key: "greeting", resource: "lib/l10n/app_de.arb" }] } as unknown as ProjectCheck;
+    assert.equal(findingLine(doc, path.join(folder, "lib", "l10n", "app_de.arb"), "greeting", false), undefined);
   });
 
   it("resolves a relative file against the workspace and refuses missing input", () => {
     const ws = path.resolve("ws");
     assert.deepEqual(openFindingTarget({ file: "l10n/app_de.arb", key: "k" }, ws, t),
       { file: path.join(ws, "l10n/app_de.arb"), key: "k" });
+    // The hub's line passes through; anything but a whole positive number is dropped.
+    assert.deepEqual(openFindingTarget({ file: "l10n/app_de.arb", key: "k", line: 4 }, ws, t),
+      { file: path.join(ws, "l10n/app_de.arb"), key: "k", line: 4 });
+    for (const line of [0, -1, 1.5, "4", null]) {
+      assert.deepEqual(openFindingTarget({ file: "l10n/app_de.arb", key: "k", line }, ws, t),
+        { file: path.join(ws, "l10n/app_de.arb"), key: "k" });
+    }
     assert.ok("error" in openFindingTarget({ file: "a.json" }, ws, t));
     assert.ok("error" in openFindingTarget({ file: "a.json", key: "k" }, null, t));
   });

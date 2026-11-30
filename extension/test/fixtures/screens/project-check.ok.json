@@ -225,7 +225,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_de.arb",
+      "line": 2
     },
     {
       "id": "p-07a8a3536d3d47fe",
@@ -248,7 +250,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_de.arb",
+      "line": 5
     },
     {
       "id": "p-49665fd5d8e4caa7",
@@ -271,7 +275,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_fr.arb",
+      "line": 2
     },
     {
       "id": "p-7690cf30b2fb2895",
@@ -294,7 +300,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_de.arb",
+      "line": 8
     },
     {
       "id": "p-2de8a0a9b0ded8bb",
@@ -317,7 +325,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_ja.arb",
+      "line": 2
     },
     {
       "id": "p-95e1947823bf598c",
@@ -340,7 +350,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_de.arb",
+      "line": 11
     },
     {
       "id": "p-53e425ea32d96edc",
@@ -363,7 +375,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_de.arb",
+      "line": 14
     },
     {
       "id": "p-cc6898e454a8e98c",
@@ -386,7 +400,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_de.arb",
+      "line": 17
     },
     {
       "id": "p-917b931b8e1fe04f",
@@ -409,7 +425,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_de.arb",
+      "line": 20
     },
     {
       "id": "p-7c6d50e865d1bab9",
@@ -432,7 +450,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_de.arb",
+      "line": 23
     },
     {
       "id": "p-395ab343889d3764",
@@ -450,7 +470,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": 26
     },
     {
       "id": "p-ffe803dc4b73baca",
@@ -473,7 +495,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_es.arb",
+      "line": 2
     },
     {
       "id": "p-c2507137c4c90585",
@@ -496,7 +520,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_de.arb",
+      "line": 29
     },
     {
       "id": "p-094351ea00edde06",
@@ -517,7 +543,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_de.arb",
+      "line": null
     },
     {
       "id": "p-41ff1f3070e55fc7",
@@ -533,7 +561,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": null
     },
     {
       "id": "p-2c704951b37b8ba9",
@@ -549,7 +579,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": null
     },
     {
       "id": "p-c467897a98248788",
@@ -565,7 +597,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": null
     },
     {
       "id": "p-554aa72f7de34d9b",
@@ -581,7 +615,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": null
     },
     {
       "id": "p-0872eb9dc00012a6",
@@ -597,7 +633,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_de.arb",
+      "line": null
     },
     {
       "id": "p-7ff7910d20b7157a",
@@ -618,7 +656,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_es.arb",
+      "line": null
     },
     {
       "id": "p-48ccbaa5bf8e9a1d",
@@ -634,7 +674,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_es.arb",
+      "line": null
     },
     {
       "id": "p-0723400bdd0b94a3",
@@ -650,7 +692,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_es.arb",
+      "line": null
     },
     {
       "id": "p-0fbc7ed9e2840482",
@@ -666,7 +710,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_es.arb",
+      "line": null
     },
     {
       "id": "p-f4176fec0138ae92",
@@ -682,7 +728,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_es.arb",
+      "line": null
     },
     {
       "id": "p-ab05e733505532a5",
@@ -698,7 +746,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_es.arb",
+      "line": null
     },
     {
       "id": "p-13e0d54c5d70f3e9",
@@ -719,7 +769,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_fr.arb",
+      "line": null
     },
     {
       "id": "p-a4edc0827f094b57",
@@ -735,7 +787,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_fr.arb",
+      "line": null
     },
     {
       "id": "p-d6a79bdf2a670996",
@@ -751,7 +805,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_fr.arb",
+      "line": null
     },
     {
       "id": "p-dfa32d52a13ce9e4",
@@ -767,7 +823,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_fr.arb",
+      "line": null
     },
     {
       "id": "p-ad891388ab518807",
@@ -783,7 +841,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_fr.arb",
+      "line": null
     },
     {
       "id": "p-df8ef818cfbdf15f",
@@ -799,7 +859,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_fr.arb",
+      "line": null
     },
     {
       "id": "p-0575e0c042f6f710",
@@ -820,7 +882,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_it.arb",
+      "line": null
     },
     {
       "id": "p-7750b22952928796",
@@ -836,7 +900,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_it.arb",
+      "line": null
     },
     {
       "id": "p-c00a7b8cfc579a95",
@@ -852,7 +918,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_it.arb",
+      "line": null
     },
     {
       "id": "p-86f17fe68f135abc",
@@ -868,7 +936,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_it.arb",
+      "line": null
     },
     {
       "id": "p-ceb699ebd68e9ebf",
@@ -884,7 +954,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_it.arb",
+      "line": null
     },
     {
       "id": "p-d3ab11f99670015c",
@@ -900,7 +972,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_it.arb",
+      "line": null
     },
     {
       "id": "p-0524079f94d45b34",
@@ -921,7 +995,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_ja.arb",
+      "line": null
     },
     {
       "id": "p-552fa427b1764464",
@@ -937,7 +1013,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_ja.arb",
+      "line": null
     },
     {
       "id": "p-5118669c0daaeb7f",
@@ -953,7 +1031,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_ja.arb",
+      "line": null
     },
     {
       "id": "p-c7f1972e6d21ca15",
@@ -969,7 +1049,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_ja.arb",
+      "line": null
     },
     {
       "id": "p-e069c574a600edf2",
@@ -985,7 +1067,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_ja.arb",
+      "line": null
     },
     {
       "id": "p-9e130c6641266890",
@@ -1001,7 +1085,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_ja.arb",
+      "line": null
     },
     {
       "id": "p-a190b8309870ad3b",
@@ -1022,7 +1108,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_ko.arb",
+      "line": null
     },
     {
       "id": "p-8ab85475e2b4c53c",
@@ -1038,7 +1126,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_ko.arb",
+      "line": null
     },
     {
       "id": "p-ea6e852ab94e2164",
@@ -1054,7 +1144,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_ko.arb",
+      "line": null
     },
     {
       "id": "p-7f10e6b570e343fc",
@@ -1070,7 +1162,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_ko.arb",
+      "line": null
     },
     {
       "id": "p-99bd4153313aa664",
@@ -1086,7 +1180,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_ko.arb",
+      "line": null
     },
     {
       "id": "p-b81b566d42875b3f",
@@ -1102,7 +1198,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_ko.arb",
+      "line": null
     },
     {
       "id": "p-a79bc44c112ba6e0",
@@ -1123,7 +1221,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_pt_BR.arb",
+      "line": null
     },
     {
       "id": "p-189d285d9cef2b96",
@@ -1139,7 +1239,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_pt_BR.arb",
+      "line": null
     },
     {
       "id": "p-d55fb08797e0e8b6",
@@ -1155,7 +1257,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_pt_BR.arb",
+      "line": null
     },
     {
       "id": "p-05ed4c700f8cb8ff",
@@ -1171,7 +1275,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_pt_BR.arb",
+      "line": null
     },
     {
       "id": "p-47ad820f86b61b0e",
@@ -1187,7 +1293,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_pt_BR.arb",
+      "line": null
     },
     {
       "id": "p-f50aad385c22620f",
@@ -1203,7 +1311,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_pt_BR.arb",
+      "line": null
     },
     {
       "id": "p-20123b281c847cd1",
@@ -1224,7 +1334,9 @@
           "file": "lib/views/home_view.dart",
           "line": 42
         }
-      ]
+      ],
+      "file": "lib/l10n/app_zh.arb",
+      "line": null
     },
     {
       "id": "p-8d7bbbbf963236b6",
@@ -1240,7 +1352,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_zh.arb",
+      "line": null
     },
     {
       "id": "p-0240b18211c29bf7",
@@ -1256,7 +1370,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_zh.arb",
+      "line": null
     },
     {
       "id": "p-51c75d1379c19eff",
@@ -1272,7 +1388,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_zh.arb",
+      "line": null
     },
     {
       "id": "p-14e616075b3f6524",
@@ -1288,7 +1406,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_zh.arb",
+      "line": null
     },
     {
       "id": "p-a11ef5509881997c",
@@ -1304,7 +1424,9 @@
       "known": false,
       "found_by": [],
       "fix": {"available": false, "id": null},
-      "where": []
+      "where": [],
+      "file": "lib/l10n/app_zh.arb",
+      "line": null
     }
   ],
   "problems_truncated": false,
@@ -1312,14 +1434,18 @@
     {
       "key": "oldBanner",
       "resource": "lib/l10n/app_en.arb",
-      "dynamic": false
+      "dynamic": false,
+      "file": "lib/l10n/app_en.arb",
+      "line": 311
     },
     {
       "key": "status_archived",
       "resource": "lib/l10n/app_en.arb",
       "dynamic": true,
       "reason": "dynamic_prefix",
-      "where": [{"file": "lib/status.dart", "line": 12}]
+      "where": [{"file": "lib/status.dart", "line": 12}],
+      "file": "lib/l10n/app_en.arb",
+      "line": 2
     }
   ],
   "settings_notes": [
@@ -1393,6 +1519,6 @@
     "reused": 8
   },
   "audit_file": "C:\\Users\\dev\\AppData\\Local\\saropa-translate\\audits\\audit-20261129T140311Z.json",
-  "extra_keys": {"count": 1, "items": [{"resource": "lib/l10n/app_de.arb", "locale": "de", "key": "removedTitle"}]},
+  "extra_keys": {"count": 1, "items": [{"resource": "lib/l10n/app_de.arb", "locale": "de", "key": "removedTitle", "file": "lib/l10n/app_de.arb", "line": 1207}]},
   "saved_translations": {"checked": 120, "found": 3}
 }

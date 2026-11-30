@@ -28,13 +28,13 @@ Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found i
 | `groups` | list | Problem counts by kind and severity |
 | `problems` | list | The rows |
 | `problems_truncated` | boolean | True when rows were left out; counts stay exact |
-| `unused` | list | `{key, resource, dynamic, reason, where}`: `resource` is the English file; `dynamic` true when code may still use it (uncertain: never offered for removal and not in `totals.unused`); `reason` for an uncertain text is `dynamic_prefix`, `dynamic_unknown`, `name_in_source` or `scan_untrusted`, `""` otherwise; `where` is `[{file, line}]` of the evidence, or `[]` |
+| `unused` | list | `{key, resource, dynamic, reason, where, file, line}`: `resource` is the English file; `file` and `line` see [Key lines](#key-lines); `dynamic` true when code may still use it (uncertain: never offered for removal and not in `totals.unused`); `reason` for an uncertain text is `dynamic_prefix`, `dynamic_unknown`, `name_in_source` or `scan_untrusted`, `""` otherwise; `where` is `[{file, line}]` of the evidence, or `[]` |
 | `settings_notes` | list | `{rule_id, severity, detail, evidence}`; severity `critical`, `high`, `medium`, `low`; `[]` without `--doctor`. With `--doctor` filled in every `state`, also `no_files`, `only_english` and `failed` (beside `error`). A settings check that stopped with an error is a `high` note with `rule_id` `settings.check_failed` and the stopped rule's id as `evidence` (no evidence when the whole settings check could not run); the other settings checks still report |
 | `release` | object | `ready` (boolean), `blockers`: list of `{kind, count}` |
 | `since_last` | object or null | `at` (time of the previous check), `changes`: list of `{locale, kind, delta}` with non-zero signed `delta`; `changes` may be empty. Null on the first check |
 | `incremental` | object | `reread`, `reused` (file counts; `reused` is 0 without `--incremental`) |
 | `audit_file` | string or null | Absolute path of the audit file written into the tool's data folder |
-| `extra_keys` | object | `count`, `items`: at most 500 of `{resource, locale, key}`, keys a language file holds that no English file has (`resource` is the language file) |
+| `extra_keys` | object | `count`, `items`: at most 500 of `{resource, locale, key, file, line}`, keys a language file holds that no English file has (`resource` is the language file; `file`, `line` see [Key lines](#key-lines)) |
 | `saved_translations` | object or null | `checked`, `found`: the old tool's saved translations of these texts and how many are bad (what `bad_translations --check` counts); null when they cannot be read, and when `state` is not `ok` |
 
 For `no_files` and `failed`: `source.files`, `languages`, `groups`, `problems`, `unused` are `[]`,
@@ -110,6 +110,8 @@ One row per (`resource`, `key`, `locale`, `kind`). Unused texts are only in `unu
 | `found_by` | list of strings | `verify_locales`, `garbage_scan`: set only on rows the validators did not report (see "Old checks"); else `[]` |
 | `fix` | object | `available` (boolean: `repair` has a safe repair for this row), `id` (its `r-` id in [repair.v1](repair.v1.md), or null) |
 | `where` | list | Up to 5 `{file, line}` where code uses the text (project-relative, line from 1); `[]` when unknown |
+| `file` | string | The language file, equal to `resource` (see [Key lines](#key-lines)) |
+| `line` | integer or null | The key's line in `file`, from 1; null for `missing` and when unknown |
 
 **Problem id**: `"p-"` + the first 16 hex characters of SHA-256 over the UTF-8 bytes of
 `resource`, `key`, `locale`, `kind` joined with the character U+001F. It is the same between checks
@@ -119,6 +121,20 @@ while the text keeps that problem, and `repair` uses it.
 
 **Limit**: at most 500 rows per severity, and 500 `short_label` rows on their own. `problems_truncated` is true when any were left out;
 `groups`, `totals` and `languages` stay exact.
+
+### Key lines
+
+`file` is the project-relative file the finding belongs to: the language file for `problems[]` and
+`extra_keys.items[]` (`resource` for every adapter, including a TypeScript registry's locale bundle),
+the English file for `unused[]` (for a TypeScript registry, the `.ts` file that defines the key).
+`line` is the 1-based line where the key is written in that file, as the adapter that read the file
+located it while parsing (not a text search): an ARB key, not its `@key` block; a nested JSON leaf
+under its own parent; a key written with escapes; a registry bundle's key (the English text). CRLF,
+LF and a lone CR each end a line; a BOM does not shift lines. `line` is null when the key is not in
+the file (a missing text, a configured language file that does not exist) or cannot be located. A
+reader must accept a document without `file` and `line` (written by an older tool version) and
+treat it as unknown. Lines are found once per file and only for files with a listed row; with
+`--incremental` they are reused with the file's stored result.
 
 ### Old checks
 

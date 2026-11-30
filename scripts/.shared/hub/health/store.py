@@ -31,7 +31,9 @@ FILES = "files.json"
 LAST = "last.json"
 SAVED = "saved.json"
 # Bumped when the stored shape changes, so an older cache is dropped, not misread.
-CACHE_VERSION = 2
+# 3: pair results carry the key lines (``lines``, ``extra_lines``); a version 2 result would
+# reuse verdicts with no lines until its files changed.
+CACHE_VERSION = 3
 ID_HEX = 16
 
 

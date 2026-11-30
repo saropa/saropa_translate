@@ -178,20 +178,29 @@ export interface ProjectCheck {
     /** Set only on warnings that just the old checks (verify_locales, garbage scan) found. */
     found_by?: string[];
     /** Whether `repair` has a safe repair for this row, and its id. */
-    fix?: { available: boolean; id: string | null } }[];
+    fix?: { available: boolean; id: string | null };
+    /**
+     * The language file and the key's 1-based line in it, as the hub's adapter located it (contract "Key lines").
+     * `line` is null for a missing text or a missing language file; both are absent in documents from older tool versions.
+     */
+    file?: string; line?: number | null }[];
   problems_truncated: boolean;
   /**
    * `dynamic` true: uncertain (code may still read it), not in `totals.unused`, never removable.
    * `reason` and `where` (the evidence) come from tools with key scanner keyscan.2; older documents lack them.
    */
-  unused: { key: string; resource: string; dynamic: boolean; reason?: string; where?: { file: string; line: number }[] }[];
+  unused: { key: string; resource: string; dynamic: boolean; reason?: string; where?: { file: string; line: number }[];
+    /** The English file and the key's line in it (null when unknown); absent from older tool versions. */
+    file?: string; line?: number | null }[];
   settings_notes: { rule_id: string; severity: string; detail: string; evidence: string }[];
   release: { ready: boolean; blockers: { kind: string; count: number }[] };
   since_last: { at: string; changes: { locale: string; kind: string; delta: number }[] } | null;
   incremental: { reread: number; reused: number };
   audit_file: string;
   /** Keys a language file holds that no English file has (`count` exact, `items` capped). */
-  extra_keys?: { count: number; items: { resource: string; locale: string; key: string }[] };
+  extra_keys?: { count: number; items: { resource: string; locale: string; key: string;
+    /** The language file and the key's line in it (null when unknown); absent from older tool versions. */
+    file?: string; line?: number | null }[] };
   /** The old tool's saved translations of these texts, and how many are bad; null when unreadable. */
   saved_translations?: { checked: number; found: number } | null;
   /**

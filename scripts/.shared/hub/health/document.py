@@ -88,11 +88,18 @@ def _rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
 
 def _row(pair, key: str, kind: str, severity: str, checks: list[str], english: str, value: str | None,
          detail: str, known: bool, where: dict) -> dict:
-    """One ``problems[]`` row in the contract's field order."""
+    """One ``problems[]`` row in the contract's field order.
+
+    ``file`` is the language file (``resource``) and ``line`` the key's line in
+    it, as the adapter that read it found it. A missing text has no line (the
+    key is not in the file), and a result stored before lines were kept has
+    none either: both are null, never a guess.
+    """
+    line = None if value is None else (pair.result.get("lines") or {}).get(key)
     return {"id": K.problem_id(pair.path, key, pair.locale, kind), "kind": kind, "severity": severity,
             "checks": checks, "resource": pair.path, "key": key, "locale": pair.locale, "english": english,
             "value": value, "detail": detail, "known": known, "found_by": [],
-            "where": [dict(p) for p in where.get((pair.resource, key), [])]}
+            "where": [dict(p) for p in where.get((pair.resource, key), [])], "file": pair.path, "line": line}
 
 
 def _sort_and_cut(rows: list[dict]) -> tuple[list[dict], bool]:

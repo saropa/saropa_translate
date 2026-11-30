@@ -15,10 +15,16 @@ asked) missing or extra keys (document printed); `2` cannot judge (nothing on st
 | `baseline` | object | `exists` (boolean), `entries` (integer, known problems on file) |
 | `action` | object or null | `{type: "init"\|"shrink", count}` with `--init-baseline` or `--shrink-baseline` |
 | `counts` | object | `failing`, `missing`, `orphans`, `repeated` |
-| `failing` | list | `{resource, key, locale, check_id, detail}` |
-| `missing` | list | `{resource, key, locale}`; `[]` unless `--fail-on-missing` |
-| `orphans` | list | `{resource, key, locale}`; `[]` unless `--fail-on-orphans` |
-| `repeated` | list | `{key, paths, same_text}` |
+| `failing` | list | `{resource, key, locale, check_id, detail, file, line}` |
+| `missing` | list | `{resource, key, locale, file, line}`; `[]` unless `--fail-on-missing`; `line` is always null (the key is not in the file) |
+| `orphans` | list | `{resource, key, locale, file, line}`; `[]` unless `--fail-on-orphans` |
+| `repeated` | list | `{key, paths, same_text, file, line}`; `file` is the last of `paths` (the file the text line names) |
+
+`file` is the project-relative file of the item (`resource`, the language file, for `failing`,
+`missing` and `orphans`) and `line` the key's 1-based line in the bytes the gate judged (the git
+index with `--staged`), located by the adapter that read the file, as in
+[project-check.v1 Key lines](project-check.v1.md#key-lines); null when unknown. A reader must accept
+items without these fields (older tool versions).
 
 ## Fixtures
 

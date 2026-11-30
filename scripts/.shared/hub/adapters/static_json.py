@@ -56,6 +56,29 @@ class _Adapter(JsonCatalog):
         elif node.kind == "string":
             out[prefix] = node.value
 
+    def key_offsets(self, doc: JsonDoc) -> dict[str, int]:
+        """``pointer -> offset`` of each string leaf, by the same walk as ``_leaves``.
+
+        An object member points at its name; an array item has no name, so it
+        points at the string itself.
+        """
+        out: dict[str, int] = {}
+
+        def walk(node: Node, prefix: str, at: int) -> None:
+            """Record string leaves; *at* is where the current value is named."""
+            # Same branches as _leaves, so a pointer here is a key read gives.
+            if node.kind == "object":
+                for member in node.members:
+                    walk(member.node, f"{prefix}/{escape(member.key)}", member.key_start)
+            elif node.kind == "array":
+                for index, item in enumerate(node.items):
+                    walk(item, f"{prefix}/{index}", item.start)
+            elif node.kind == "string":
+                out[prefix] = at
+
+        walk(doc.root, "", doc.root.start)
+        return out
+
     def source_map(self, doc: JsonDoc, ref: base.ResourceRef) -> dict[str, tuple[str, dict]]:
         """Every English string leaf."""
         flat: dict[str, str] = {}

@@ -27,7 +27,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
-import { MCP_PROVIDER_ID, OPEN_FINDING_TOOL, Proposal, SHOW_PAGE_TOOL, decisionText, keyLine, openFindingTarget,
+import { MCP_PROVIDER_ID, OPEN_FINDING_TOOL, Proposal, SHOW_PAGE_TOOL, decisionText, findingLine, openFindingTarget,
   proposalItem, serverSpec, showPageTarget } from "./agents";
 import { Bridge } from "./bridge";
 import { DaemonClient, readSession } from "./daemonClient";
@@ -1048,7 +1048,7 @@ class Extension {
     }
     if (typeof lm?.registerTool === "function") {
       this.context.subscriptions.push(
-        lm.registerTool<{ file?: unknown; key?: unknown }>(OPEN_FINDING_TOOL, {
+        lm.registerTool<{ file?: unknown; key?: unknown; line?: unknown }>(OPEN_FINDING_TOOL, {
           invoke: async (options) => this.toolResult(await this.openFinding(options.input)),
           prepareInvocation: () => ({ invocationMessage: t("Opening the translation file") }),
         }),
@@ -1064,23 +1064,36 @@ class Extension {
     return new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
   }
 
-  /** saropa_openFinding: open a catalog file and put the cursor on the key's line. */
-  private async openFinding(input: { file?: unknown; key?: unknown }): Promise<string> {
+  /**
+   * saropa_openFinding: open a catalog file and put the cursor on the key's line.
+   *
+   * The line is the hub's (the agent's `line`, else the last project check's row for this file and key);
+   * the extension no longer searches the text for the key, which found the wrong mention. No known line
+   * (an older tool's check, a missing text) opens the file at the top and says so.
+   */
+  private async openFinding(input: { file?: unknown; key?: unknown; line?: unknown }): Promise<string> {
     const target = openFindingTarget(input, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null, t);
     if ("error" in target) {
       return target.error;
     }
+    // A configured language file that does not exist yet: say so instead of an editor error.
+    if (!fs.existsSync(target.file)) {
+      return t("{file} does not exist yet; a translation run creates it.", { file: target.file });
+    }
     try {
+      const check = goodData<ProjectCheck>(this.scheduler.get("project"))?.data;
+      const line = target.line ?? findingLine(check, target.file, target.key, process.platform === "win32");
       const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(target.file));
-      const line = keyLine(doc.getText(), target.key);
       const editor = await vscode.window.showTextDocument(doc, { preview: true });
-      if (line >= 0) {
-        const at = new vscode.Position(line, 0);
+      // A line past the end (the file changed since the check) is not trusted: the file opens at the top.
+      if (line !== undefined && line <= doc.lineCount) {
+        const at = new vscode.Position(line - 1, 0);
         editor.selection = new vscode.Selection(at, at);
         editor.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenter);
-        return t("Opened {file} at {key} (line {line}).", { file: target.file, key: target.key, line: String(line + 1) });
+        return t("Opened {file} at {key} (line {line}).", { file: target.file, key: target.key, line: String(line) });
       }
-      return t("Opened {file}; {key} is not in it.", { file: target.file, key: target.key });
+      return t("Opened {file}; the line of {key} is not known. Check the project again to find it.",
+        { file: target.file, key: target.key });
     } catch (err) {
       return t("Could not open {file}: {error}", { file: target.file, error: String((err as Error)?.message || err) });
     }

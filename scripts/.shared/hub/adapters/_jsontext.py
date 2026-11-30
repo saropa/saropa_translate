@@ -13,7 +13,9 @@ regions are byte-identical after rendering.
 """
 from __future__ import annotations
 
+import bisect
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -23,6 +25,8 @@ BOM = "﻿"
 # Default indentation step when a file shows none (an empty or one-line file).
 DEFAULT_INDENT = "  "
 _WS = " \t\r\n"
+# One line break as an editor counts it: CRLF, LF or a lone CR.
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
 @dataclass
@@ -227,6 +231,27 @@ class JsonDoc:
             if node is None:
                 return None
         return node
+
+    # ----- lines --------------------------------------------------------
+
+    def line_of(self, offset: int) -> int:
+        """1-based line of *offset* in the file as an editor shows it.
+
+        Used to point a finding at its key (project-check.v1 ``line``). The line
+        starts are found once per parsed file and kept on it, so a file with
+        thousands of findings costs one pass, not one count per finding. CRLF,
+        LF and a lone CR each end a line (JSON allows all three as whitespace,
+        and VS Code breaks lines on each). The BOM is not in ``text``, and it
+        never starts a line of its own, so it cannot shift the count.
+        """
+        starts = self.__dict__.get("_line_starts")
+        # First lookup in this file: record where every line starts.
+        if starts is None:
+            # The regex tries CRLF first, so the pair is one break, not two.
+            starts = [0] + [m.end() for m in _LINE_BREAK.finditer(self.text)]
+            self.__dict__["_line_starts"] = starts
+        # The line is the count of line starts at or before the offset.
+        return bisect.bisect_right(starts, offset)
 
     # ----- style detection --------------------------------------------
 

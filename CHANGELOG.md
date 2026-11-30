@@ -7,6 +7,9 @@
   manifest is kept with every project language, also in an `extension/` subfolder; settings that leave
   it out get a note and `projconf change --op add-resource`; `run` creates the missing locale files
   with their first checked translation (`--dry-run` lists them).
+- Added the file and line of each finding to `health --json` (problems, unused texts, extra keys) and
+  `catalog_check --format json`, found by the reader of each translation file; the line is null when
+  the text is not in the file. The first check after updating reads every file once.
 
 ## [0.2.0] - 2026-11-30
 

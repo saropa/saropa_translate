@@ -12,6 +12,7 @@
  */
 import * as path from "path";
 
+import { ProjectCheck } from "./checks/types";
 import { SETTINGS_ENV } from "./paths";
 import { Translate } from "./types";
 
@@ -58,29 +59,19 @@ export function serverSpec(place: ServerPlace): ServerSpec | null {
   return { label: MCP_LABEL, command: place.python[0], args, env, version };
 }
 
-/** The 0-based line of a key's entry in a catalog's text (JSON or ARB: `"key":`), or -1. */
-export function keyLine(text: string, key: string): number {
-  const needle = `${JSON.stringify(key)}`;
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const at = lines[i].indexOf(needle);
-    // The key, not a value that happens to hold the same text: a colon follows it.
-    if (at >= 0 && /^\s*:/.test(lines[i].slice(at + needle.length))) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-/** Input of saropa_openFinding: a catalog file (absolute, or relative to the first workspace folder) and a key. */
+/**
+ * Input of saropa_openFinding: a catalog file (absolute, or relative to the first workspace folder), a key,
+ * and optionally the 1-based line the hub reported for it (project-check.v1 `line`).
+ */
 export interface OpenFindingInput {
   file?: unknown;
   key?: unknown;
+  line?: unknown;
 }
 
-/** The absolute file and key of an openFinding call, or the reason it cannot open. */
+/** The absolute file, key and hub line (when given) of an openFinding call, or the reason it cannot open. */
 export function openFindingTarget(input: OpenFindingInput, workspace: string | null,
-  t: Translate): { file: string; key: string } | { error: string } {
+  t: Translate): { file: string; key: string; line?: number } | { error: string } {
   if (typeof input.file !== "string" || !input.file.trim() || typeof input.key !== "string" || !input.key) {
     return { error: t("Give the translation file and the text's name.") };
   }
@@ -88,7 +79,46 @@ export function openFindingTarget(input: OpenFindingInput, workspace: string | n
   if (!file) {
     return { error: t("Open a folder first, or give the file's full path.") };
   }
-  return { file, key: input.key };
+  // Only a whole positive number is a line; an agent's other value is ignored and the check's line used instead.
+  const line = typeof input.line === "number" && Number.isInteger(input.line) && input.line > 0 ? input.line : undefined;
+  return line === undefined ? { file, key: input.key } : { file, key: input.key, line };
+}
+
+/**
+ * The hub's 1-based line of *key* in the absolute *file*, from the last project check, or undefined.
+ *
+ * Replaces a text search of the catalog (which found a key's first mention, not the key: an ARB `@key`
+ * block, the same text as a value, a nested leaf under another parent). Looks in the rows that name a
+ * file: problems and extra keys (language files) and unused texts (English files). A document from an
+ * older tool version has no `line`, and a missing text or language file has null: both give undefined,
+ * so the caller opens the file without moving to a guessed line. *foldCase* compares paths ignoring
+ * case (Windows).
+ */
+export function findingLine(check: ProjectCheck | null | undefined, file: string, key: string,
+  foldCase: boolean): number | undefined {
+  const folder = check?.project?.folder;
+  // No check of a project yet: no line is known.
+  if (!check || !folder) {
+    return undefined;
+  }
+  const norm = (p: string) => {
+    const forward = p.replace(/\\/g, "/");
+    return foldCase ? forward.toLowerCase() : forward;
+  };
+  const wanted = norm(path.relative(folder, file));
+  const rows: { key: string; resource: string; file?: string; line?: number | null }[] = [
+    ...(check.problems || []), ...(check.extra_keys?.items || []), ...(check.unused || [])];
+  for (const row of rows) {
+    // The hub's `file` when present; `resource` names the same file in every row kind.
+    if (row.key === key && norm(row.file || row.resource) === wanted) {
+      const line = row.line;
+      // The first row with a usable line wins; rows of one key in one file share the line.
+      if (typeof line === "number" && Number.isInteger(line) && line > 0) {
+        return line;
+      }
+    }
+  }
+  return undefined;
 }
 
 /** Input of saropa_showPage: one of the sidebar's page ids. */

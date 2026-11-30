@@ -204,16 +204,21 @@ class OkTests(_Base):
         self.assertEqual(broken["where"], [{"file": "lib/main.dart", "line": 3}])
         recipe = "\x1f".join(("lib/l10n/app_de.arb", "hello", "de", "placeholder_changed"))
         self.assertEqual(broken["id"], "p-" + hashlib.sha256(recipe.encode("utf-8")).hexdigest()[:16])
+        # The key's line in the German file, from the adapter that read it.
+        self.assertEqual((broken["file"], broken["line"]), ("lib/l10n/app_de.arb", 3))
         missing = rows[("missing", "oldBanner")]
         self.assertEqual((missing["severity"], missing["value"], missing["checks"], missing["where"]),
                          ("missing", None, [], []))
+        # Absent from the file: no line, never a guess.
+        self.assertEqual((missing["file"], missing["line"]), ("lib/l10n/app_de.arb", None))
         # Order: broken rows before missing rows.
         self.assertEqual([r["severity"] for r in self.doc["problems"]], ["broken", "missing"])
 
     def test_unused_and_release(self):
         """oldBanner is unused and names the English file; release is blocked by kind."""
         self.assertEqual(self.doc["unused"], [{"key": "oldBanner", "resource": "lib/l10n/app_en.arb",
-                                               "dynamic": False, "reason": "", "where": []}])
+                                               "dynamic": False, "reason": "", "where": [],
+                                               "file": "lib/l10n/app_en.arb", "line": 20}])
         self.assertEqual(self.doc["totals"]["unused"], 1)
         self.assertEqual(self.doc["release"], {"ready": False, "blockers": [
             {"kind": "placeholder_changed", "count": 1}, {"kind": "missing", "count": 1},
@@ -253,7 +258,8 @@ class UncertainTests(_Base):
         doc = self.check()
         self.assertEqual(doc["unused"], [{"key": "oldBanner", "resource": "lib/l10n/app_en.arb", "dynamic": True,
                                           "reason": "name_in_source",
-                                          "where": [{"file": "lib/keys.dart", "line": 1}]}])
+                                          "where": [{"file": "lib/keys.dart", "line": 1}],
+                                          "file": "lib/l10n/app_en.arb", "line": 20}])
         self.assertEqual(doc["totals"]["unused"], 0)
         self.assertNotIn("unused", [b["kind"] for b in doc["release"]["blockers"]])
         self.assertNotIn("unused", [g["kind"] for g in doc["groups"]])
@@ -324,7 +330,8 @@ class OldCheckTests(_Base):
         # Wrong script: one row, the validators' own when they report it.
         self.assertIn(("de", "oldBanner", "script_wrong"), rows)
         self.assertEqual(doc["extra_keys"], {"count": 1, "items": [
-            {"resource": "lib/l10n/app_de.arb", "locale": "de", "key": "gone"}]})
+            {"resource": "lib/l10n/app_de.arb", "locale": "de", "key": "gone", "file": "lib/l10n/app_de.arb",
+             "line": 6}]})
         for lang in doc["languages"]:
             parts = ("clean", "warnings", "broken", "missing", "english_fallback")
             self.assertEqual(sum(lang[p] for p in parts), lang["total"])

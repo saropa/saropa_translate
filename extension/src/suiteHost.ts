@@ -18,7 +18,7 @@ import * as vscode from "vscode";
 import { cacheFile } from "./checks/cache";
 import { CHECK_KINDS, CheckKind, CheckResult, ProjectCheck } from "./checks/types";
 import { DEEP_LINKS, isTab, parseFinding, parsePage, parseProject, parseRun, resolveProject } from "./deepLinks";
-import { buildEnvelope, keyLine, relativeFile, writeEnvelope } from "./envelope";
+import { buildEnvelope, relativeFile, writeEnvelope } from "./envelope";
 import { isProtectedFolder } from "./logFile";
 import { CAPTURE_EXTENSIONS, MAX_LOG_BYTES, captureProvider, usableCapture } from "./siblings/capture";
 import { CHATS_EXTENSION, ChatsApi, EditedBy, editedBy, usableChats } from "./siblings/chats";
@@ -220,20 +220,9 @@ export class SuiteHost {
           editors.set(resource, who);
         }
       }
-      const texts = new Map<string, string | null>();
-      const line = (resource: string, key: string) => {
-        const rel = relativeFile(resource);
-        if (!rel) {
-          return undefined;
-        }
-        if (!texts.has(rel)) {
-          texts.set(rel, readOrNull(path.join(folder, ...rel.split("/"))));
-        }
-        const text = texts.get(rel);
-        return text ? keyLine(text, key) : undefined;
-      };
       const version = String(this.deps.context.extension?.packageJSON?.version || "0.0.0");
-      const envelope = buildEnvelope(check, { version, now: new Date(), t: this.deps.t, line, editors });
+      // Key lines come from the check itself (the hub's `line`); no catalog file is read again here.
+      const envelope = buildEnvelope(check, { version, now: new Date(), t: this.deps.t, editors });
       writeEnvelope(folder, envelope, {
         read: readOrNull,
         write: (file, body) => fs.writeFileSync(file, body, "utf8"),

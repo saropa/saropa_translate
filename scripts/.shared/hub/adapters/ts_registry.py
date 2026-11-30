@@ -42,6 +42,8 @@ Config: ``registries`` (glob or list of globs, for example
 """
 from __future__ import annotations
 
+import bisect
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,6 +55,8 @@ from hub.adapters._catalog import FlatMessages
 _SIMPLE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
 _QUOTES = "'\"`"
 _IDENT_START = "_$"
+# One line break as an editor counts it: CRLF, LF or a lone CR.
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
 # The registry files of one bundle are merged into one key space at run time,
 # so the audit reports a key that two of them define.
 MERGED_KEYS = True
@@ -165,8 +169,14 @@ def _string(source: str, start: int, label: str) -> tuple[Token, int]:
     return Token("tmpl" if has_expr else "str", "".join(parts), start), i
 
 
-def registry_strings(source: str, label: str) -> dict[str, str]:
-    """``key -> full English`` from every registry property in *source*."""
+def registry_strings(source: str, label: str, positions: dict[str, int] | None = None) -> dict[str, str]:
+    """``key -> full English`` from every registry property in *source*.
+
+    When *positions* is a dict, it receives ``key -> offset`` of the key token
+    of each property (the first one for an identical repeat), so
+    :meth:`_Adapter.key_lines` finds lines with the same parse that read the
+    values instead of a second, possibly different, text search.
+    """
     tokens = tokenize(source, label)
     out: dict[str, str] = {}
     # Names of enclosing object literals opened by a property (None for
@@ -207,6 +217,9 @@ def registry_strings(source: str, label: str) -> dict[str, str]:
         if full in out and out[full] != chain:
             raise base.AdapterReadError(f"ts_registry: {label}: key {full!r} has two different values")
         out.setdefault(full, chain)
+        # Asked for positions: the key token's offset, first definition only (as setdefault keeps it).
+        if positions is not None:
+            positions.setdefault(full, tok.pos)
         i = after
     return out
 
@@ -279,6 +292,28 @@ class _Adapter(FlatMessages):
             values = self.locale_map(self.load(root, ref), ref)
         return [base.Entry(key, en, values.get(en), self.profile, {base.FILE_KEY: en})
                 for key, en in english.items()]
+
+    def key_lines(self, root: Path, ref: base.ResourceRef) -> dict[str, int]:
+        """``key -> 1-based line``: registry keys in a TS file, English-text keys in a bundle.
+
+        The English refs are TypeScript, which the JSON parser cannot read, so
+        they are located by the same tokenizer that reads their values; the
+        locale bundles are JSON and use the shared JSON walk.
+        """
+        # A locale bundle: flat JSON keyed by the English text.
+        if not ref.is_source:
+            return super().key_lines(root, ref)
+        data = base.read_bytes(root, ref)
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:  # same refusal as read(): not UTF-8, not readable here
+            raise base.AdapterReadError(f"ts_registry: {ref.path}: not valid UTF-8: {exc}") from exc
+        positions: dict[str, int] = {}
+        registry_strings(text, ref.path, positions)
+        # Line starts once per file: counting from the top for every key is quadratic on large registries.
+        # The same breaks as the JSON files (CRLF, LF, lone CR), so both kinds of file agree with the editor.
+        starts = [0] + [m.end() for m in _LINE_BREAK.finditer(text)]
+        return {key: bisect.bisect_right(starts, pos) for key, pos in positions.items()}
 
 
 # Module-level contract (C4), so the module itself satisfies the Adapter protocol.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed translate.json and the "Open finding" agent tool opening the wrong line for some texts (an
+  ARB text named first in a description, a nested name used twice, a name written with escapes). The
+  line now comes from the project check; without one, the file opens at the top and says so, and a
+  language file that does not exist yet is reported as such.
+
 - Fixed extensions that ship only `package.nls.json` showing no missing languages. Overview now lists
   the manifest when the settings leave it out, with an Add to Settings button, and Translate creates
   the missing `package.nls.<language>.json` files; its confirm bar says how many new files are made.

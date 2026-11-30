@@ -11,7 +11,7 @@ import { describe, it } from "node:test";
 import { runProject } from "../../src/checks/kinds/project";
 import { CheckContext, CheckKind, CheckResult, ProjectCheck } from "../../src/checks/types";
 import { DEEP_LINKS, isTab, parseFinding, parsePage, parseProject, parseRun, resolveProject } from "../../src/deepLinks";
-import { Envelope, EnvelopeFs, FINDING_COMMAND, buildEnvelope, envelopeFile, keyLine, readLintsStrings, relativeFile, writeEnvelope,
+import { Envelope, EnvelopeFs, FINDING_COMMAND, buildEnvelope, envelopeFile, hubLine, readLintsStrings, relativeFile, writeEnvelope,
   TRANSLATE_FILE } from "../../src/envelope";
 import { buildGroups, buildRows, parseFocus } from "../../src/screens/tabs/problemsModel";
 import { RunState } from "../../src/screens/protocol";
@@ -323,7 +323,7 @@ function memFs(files: Record<string, string> = {}): EnvelopeFs & { files: Record
 }
 
 describe("Saropa Diagnostic Envelope (WS26 task 3)", () => {
-  const options = { version: "0.1.0", now: new Date("2026-11-30T12:00:00Z"), t, line: () => 7 };
+  const options = { version: "0.1.0", now: new Date("2026-11-30T12:00:00Z"), t };
 
   it("one error per broken text, source translate, category i18n, workspace-relative, the openFinding fix", () => {
     const env = buildEnvelope(check(), options);
@@ -334,7 +334,8 @@ describe("Saropa Diagnostic Envelope (WS26 task 3)", () => {
     assert.equal(d.source, "translate");
     assert.equal(d.category, "i18n");
     assert.equal(d.severity, "error");
-    assert.deepEqual(d.location, { file: "lib/l10n/app_de.arb", line: 7 });
+    // The hub's own line for the row (project-check.v1 "Key lines"), not a text search of the file.
+    assert.deepEqual(d.location, { file: "lib/l10n/app_de.arb", line: 2 });
     assert.equal(d.fix?.command, FINDING_COMMAND);
     assert.deepEqual(d.fix?.args, [{ project: "my_app", key: "appTitleCount", locale: "de", problemId: "p-d68b22b2b420118f" }]);
     assert.match(d.title, /^Placeholder changed in German: appTitleCount$/);
@@ -362,13 +363,25 @@ describe("Saropa Diagnostic Envelope (WS26 task 3)", () => {
     assert.deepEqual(JSON.parse(fsx.files[file]).diagnostics, []);
   });
 
-  it("relative paths only; key lines found by the quoted key and a colon", () => {
+  it("an older tool's check (no file or line) still gives the file; a null or bad line gives none", () => {
+    const doc = check();
+    const first = doc.problems.find((p) => p.severity === "broken")!;
+    for (const line of [undefined, null, 0, 2.5, "3"]) {
+      const row = { ...first, line: line as number | null | undefined };
+      // Older documents have no `file` either: `resource` names the file.
+      delete row.file;
+      const env = buildEnvelope({ ...doc, problems: [row] }, options);
+      assert.deepEqual(JSON.parse(JSON.stringify(env.diagnostics[0].location)), { file: "lib/l10n/app_de.arb" });
+    }
+    assert.equal(hubLine({ line: 12 }), 12);
+    assert.equal(hubLine({}), undefined);
+  });
+
+  it("relative paths only", () => {
     assert.equal(relativeFile("lib\\l10n\\app_de.arb"), "lib/l10n/app_de.arb");
     assert.equal(relativeFile("C:\\Users\\x\\app.arb"), undefined);
     assert.equal(relativeFile("/home/x/app.arb"), undefined);
     assert.equal(relativeFile("../app.arb"), undefined);
-    assert.equal(keyLine('{\n  "title": "title",\n  "a.b" : "x"\n}', "a.b"), 3);
-    assert.equal(keyLine('{\n  "x": "title"\n}', "title"), undefined);
   });
 
   it("reads Lints' hardcoded strings, tolerantly: other rules, sources, absolute paths and newer versions are skipped", () => {

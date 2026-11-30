@@ -29,7 +29,7 @@ WHERE_LIMIT = 5
 class Unused:
     """What the scan found: unused texts, where texts are used, and the C17 block for the audit file."""
 
-    unused: list[dict] = field(default_factory=list)            # {key, resource, dynamic, reason, where}
+    unused: list[dict] = field(default_factory=list)            # {key, resource, dynamic, reason, where, file, line}
     where: dict[tuple[str, str], list[dict]] = field(default_factory=dict)  # (resource name, key) -> places
     result: KeyScanResult = field(default_factory=KeyScanResult)
 
@@ -50,6 +50,43 @@ def _english_files(root: Path, cfg: dict, catalog: _scan.Catalog) -> dict[str, s
             # First file wins, as the catalog itself counts a repeated key once.
             owner.setdefault(entry.key, source.path)
     return owner
+
+
+def _add_lines(root: Path, cfg: dict, rows: list[dict]) -> None:
+    """Set ``file`` (the English file) and ``line`` (the key's line there) on one resource's unused rows.
+
+    Each English file with unused rows is located once by its adapter, the
+    parser that read it (so a key also written as a value, or nested, gets
+    its own line); files without unused rows are not read again. A key
+    that cannot be located, or a file that no longer reads, gets a null line:
+    the row itself is already decided and must not be lost over a position.
+    """
+    for row in rows:
+        row["file"], row["line"] = row["resource"], None
+    # No unused text in this resource: nothing to locate.
+    if not rows:
+        return
+    try:
+        adapter = adapters.get(cfg[_scan.CFG_ADAPTER])
+        sources = {r.path: r for r in adapter.discover(root, cfg) if r.is_source}
+    except (KeyError, base.AdapterError):
+        # The format cannot list its files now; every line stays unknown.
+        return
+    by_file: dict[str, list[dict]] = {}
+    for row in rows:
+        by_file.setdefault(row["resource"], []).append(row)
+    for path, items in by_file.items():
+        ref = sources.get(path)
+        # A resource named by its fallback (no English path) has no file to look in.
+        if ref is None:
+            continue
+        try:
+            lines = adapter.ADAPTER.key_lines(root, ref)
+        except base.AdapterError:
+            # Unreadable now: unknown line, the row stays.
+            continue
+        for row in items:
+            row["line"] = lines.get(row["key"])
 
 
 def scan(root: Path, config: ProjectConfig) -> Unused:
@@ -91,6 +128,8 @@ def scan(root: Path, config: ProjectConfig) -> Unused:
         except (KeyError, base.AdapterError) as exc:
             raise KeyScanError(f"cannot read catalog of {adapter_name!r}: {exc}") from exc
         fallback = catalog.source_paths[0] if catalog.source_paths else name
+        # This resource's rows start here; earlier rows belong to other resources.
+        first_new = len(out.unused)
         for item in out.result.unused_in_source[before_unused:]:
             # Certain: no reason to doubt, no place to look.
             out.unused.append({"key": item.key, "resource": owner.get(item.key, fallback), "dynamic": False,
@@ -101,6 +140,7 @@ def scan(root: Path, config: ProjectConfig) -> Unused:
             where = [{"file": item.file, "line": item.line}] if item.file else []
             out.unused.append({"key": item.key, "resource": owner.get(item.key, fallback), "dynamic": True,
                                "reason": item.reason, "where": where})
+        _add_lines(root, cfg, out.unused[first_new:])
     for places in out.where.values():
         places.sort(key=lambda p: (p["file"], p["line"]))
         del places[WHERE_LIMIT:]
