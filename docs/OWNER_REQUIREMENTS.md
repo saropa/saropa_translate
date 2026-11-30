@@ -40,6 +40,10 @@ names what the plan does not yet settle. Build state per workstream: `plans/READ
 | R32 | **Guidance for all plans: user-facing choices (languages, models, locations, schedules and the like) are not open questions for the owner; each is an interface where the user chooses, with a stated default.** Only real design or safety decisions stay open | `plans/README.md` "User choices with stated defaults" lists the conversions made in the plans and the `OPEN_ITEMS.md` items for the owner's session to convert | The listed `OPEN_ITEMS.md` rows are converted (D1 job-control values, D13 judge model, D16, D20, D21, D23, D24, D25) |
 | R33 | **The first published build is a private install file (.vsix) of the VS Code extension for the owner's own VS Code, limited to audit and reports (no translation runs)** | `extension/`, `extension/src/features.ts`, `scripts/build.py package` | |
 | R34 | **First principle: 100% of CLI functions MUST be available from a UI element.** | Not in the hub plan yet | |
+| R35 | **Extension web views use color and animation, with progress bars, status progress and similar live feedback; no time estimates** | Not in the hub plan yet | |
+| R36 | **The sidebar has three sections, Setup, Audit, Run, with icon plus short plain-word labels and no sentences** | Not in the hub plan yet | |
+| R37 | **The project is always the project open in the current VS Code window** | Not in the hub plan yet | |
+| R38 | **No command-line jargon in UI labels** | Not in the hub plan yet | |
 
 ## Not stated by the owner but carried by the plan
 

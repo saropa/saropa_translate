@@ -199,3 +199,4 @@
 - Fixed the catalog gate re-reading the protected-value, known-bad and level files for every string: each store now loads its file once and rereads it when the file changes, whichever process changed it.
 - Fixed `manifest --check`, dry run and real run accepting an ARB file with a duplicated key.
 - Added the extension icon (`extension/media/icon.png`, rendered from the app SVG) and the activity-bar SVG to the VS Code package; no sidebar contribution.
+- Recorded owner rulings in `docs/OWNER_REQUIREMENTS.md` (R35-R38): extension web view feedback, sidebar sections, project scope and UI label wording.
