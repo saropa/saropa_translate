@@ -66,6 +66,11 @@ class _NoPopen:
         raise RuntimeError("hub tests must not start processes")
 
 
+# Kept for the one hub test file that needs real processes (test_guard runs
+# git): the patch below is process-wide, so it has no other way back to them
+# when a file that imported this module shares its process.
+REAL_POPEN = subprocess.Popen
+
 socket.socket = _NoSocket
 socket.create_connection = _no_connection
 subprocess.Popen = _NoPopen

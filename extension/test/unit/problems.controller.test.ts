@@ -46,6 +46,33 @@ describe("Problems view model", () => {
     assert.equal(noPython.status, "unavailable");
   });
 
+  it("lists an English-only project's unused texts, with no Remove action and the uncertain ones apart", async () => {
+    // Why: the unused scan now runs before a second language exists; the removal command has no project to write
+    // then (and never edits English), so a certain text offers its place in the English file, never Remove.
+    const english = { ...fixture<ProjectCheck>("project-check.only-english.json"),
+      totals: { ...fixture<ProjectCheck>("project-check.only-english.json").totals, unused: 1 },
+      unused: [
+        { key: "oldBanner", resource: "lib/l10n/app_en.arb", dynamic: false, reason: "", where: [], file: "lib/l10n/app_en.arb", line: 20 },
+        { key: "status_archived", resource: "lib/l10n/app_en.arb", dynamic: true, reason: "dynamic_prefix",
+          where: [{ file: "lib/status.dart", line: 12 }], file: "lib/l10n/app_en.arb", line: 31 },
+      ] };
+    const r = rig({ checks: { project: passed("project", english) } });
+    const s = r.state();
+    assert.equal(s.status, "attention");
+    assert.equal(s.totals.unused, 1);
+    assert.deepEqual(s.groups.map((g) => [g.id, g.count]), [["unused:unused", 1], ["unused:maybe_used", 1]]);
+    assert.deepEqual(s.rows.map((x) => [x.key, x.kind, x.detail, x.actions]), [
+      ["oldBanner", "unused", "english_only", ["where"]],
+      ["status_archived", "maybe_used", "dynamic_prefix", ["where"]]]);
+    assert.equal(s.rows[0].where[0].label, "lib/l10n/app_en.arb:20");
+    assert.ok(!s.rows.some((x) => x.actions.includes("removeUnused")));
+    // A forged Remove click asks nothing, runs nothing, and says how to delete them instead.
+    await controller.handle("removeUnused", { ids: s.rows.map((x) => x.id) }, r.ctx);
+    assert.equal(r.confirms.length, 0);
+    assert.equal(r.runs.length, 0);
+    assert.match(r.state().notice!.text, /deleted by hand/);
+  });
+
   it("lists problems worst first, with the safe fix beside its row and unused texts last", () => {
     const s = rig().state();
     assert.equal(s.status, "attention");

@@ -262,6 +262,24 @@ describe("overview actions", () => {
     assert.equal(rec.runs.length, 0, "a link runs nothing");
   });
 
+  it("the Only English card counts uncertain texts apart and opens Problems on the unused texts", async () => {
+    // Why: English-only projects now get the unused scan; the card names both counts and links to the rows.
+    const base = fixture<ProjectCheck>("project-check.only-english.json");
+    const english = { ...base, totals: { ...base.totals, unused: 2 }, unused: [
+      { key: "a", resource: "lib/l10n/app_en.arb", dynamic: false },
+      { key: "b", resource: "lib/l10n/app_en.arb", dynamic: false },
+      { key: "c", resource: "lib/l10n/app_en.arb", dynamic: true, reason: "dynamic_prefix" }] };
+    const checks = { ...results(), project: passed("project", english) };
+    const s = stateOf(checks);
+    assert.equal(s.view, "only_english");
+    assert.equal(s.totals?.unused, 2);
+    assert.equal(s.uncertain, 1);
+    const { ctx, rec } = fakeCtx(checks);
+    await controllerWith(rec).handle("showProblems", { severity: "unused" }, ctx);
+    assert.deepEqual(rec.opened, [{ tab: "problems", focus: { severity: "unused" } }]);
+    assert.equal(rec.runs.length, 0, "a link runs nothing");
+  });
+
   it("sort is remembered; unknown ops and stale menu choices only redraw", async () => {
     const { ctx, rec } = fakeCtx(results());
     const c = controllerWith(rec);

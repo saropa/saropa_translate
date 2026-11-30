@@ -23,6 +23,11 @@
   These rows never offer Remove, and the unused group's count and the Unused chip leave them out.
   Results from an older tool version have no reason, so their rows show the built-name reason.
 
+- Fixed projects with only English never showing their unused texts. Overview's Only English card now
+  counts them, names the texts that may still be read apart, and has Show Unused Texts; Problems lists
+  them instead of the "Only English so far" card. With no other language there is no Remove button:
+  each row opens the text in the English file to delete it by hand.
+
 - Fixed Overview showing no project settings notes for a project with no translation files, only
   English, or a file that does not load. The notes now appear under those cards and under the failure
   card, with the worst note's color, border and icon and what to do next.

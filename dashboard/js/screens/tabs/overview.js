@@ -137,11 +137,36 @@
     return el("div", { class: "ov-add" }, [pick, button]);
   }
 
-  /** Only English: the count and Add Language as the one action (plan 4.2). */
+  /**
+   * The unused texts of an English-only project: the count, the uncertain ones apart, and a link to them on
+   * Problems. Null when the scan found nothing; "not counted" when it could not run (never shown as none).
+   */
+  function englishUnused(state, ctx) {
+    const totals = state.totals || {};
+    const counted = totals.unused !== null && totals.unused !== undefined;
+    const unused = counted ? totals.unused : 0;
+    const uncertain = state.uncertain || 0;
+    // Nothing found and nothing uncertain: no line, the card already says what to do next.
+    if (counted && !unused && !uncertain) { return null; }
+    const lines = [el("p", { class: "ov-head-unused", text: counted ? tp("overview.only_english.unused", unused)
+      : t("overview.only_english.unused_not_counted") })];
+    if (uncertain) {
+      lines.push(el("p", { class: "kit-muted", text: tp("overview.only_english.uncertain", uncertain) }));
+    }
+    // The way to the texts themselves: Problems, filtered to unused, where each opens in its English file.
+    if (unused || uncertain) {
+      lines.push(el("div", { class: "kit-actions" }, [kit.button({ label: t("overview.only_english.show_unused"), icon: "checklist", busyOnClick: false,
+        onClick: function () { ctx.op("showProblems", { severity: "unused" }); } })]));
+    }
+    return el("div", { class: "ov-english-unused" }, lines);
+  }
+
+  /** Only English: the count and Add Language as the one action (plan 4.2), plus any unused texts. */
   function onlyEnglishCard(state, ctx) {
     const texts = state.totals ? state.totals.texts : 0;
     return el("div", { class: "ov-stack" }, [
-      card("attention", t("overview.only_english.title"), tp("overview.only_english.why", texts), [], addLanguage(state, ctx, true)),
+      card("attention", t("overview.only_english.title"), tp("overview.only_english.why", texts), [],
+        el("div", null, [addLanguage(state, ctx, true), englishUnused(state, ctx)])),
       confirmFor(state, "general", ctx),
       resultLine(state.result, "general", ctx),
       saveBar(state, ctx),

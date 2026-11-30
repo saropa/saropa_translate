@@ -535,6 +535,7 @@
   "Use {version} for {language}? Other languages keep the default model.": "Use {version} for {language}? Other languages keep the default model.",
   "Waiting: {reason}": "Waiting: {reason}",
   "Warnings: {count}": "Warnings: {count}",
+  "With only English, unused texts are deleted by hand: open each one in the English file and delete it there.": "With only English, unused texts are deleted by hand: open each one in the English file and delete it there.",
   "Write 1 Fix": "Write 1 Fix",
   "Write 1 corrected text from {file}? A backup is kept.": "Write 1 corrected text from {file}? A backup is kept.",
   "Write 1 fix to {languages}? A backup is kept.": "Write 1 fix to {languages}? A backup is kept.",

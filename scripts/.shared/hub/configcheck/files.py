@@ -514,16 +514,26 @@ def is_generated(name: str, text: str) -> bool:
 # Folder names that hold tests. Test code and its fixtures quote the very
 # patterns the rules look for (a test of a git helper names "git add -A"),
 # and they are not the project's configuration, so code rules skip them.
-TEST_PARTS = frozenset({"test", "tests", "__tests__", "spec", "fixtures", "testdata"})
+TEST_PARTS = frozenset({"test", "tests", "__tests__", "spec", "fixture", "fixtures", "testdata"})
+
+# A file named as a fixture: ``avoid_hardcoded_locale_fixture.dart``, ``fixture_locales.py``,
+# ``menu.fixture.ts``. Fix: lint packages keep fixtures outside test folders (saropa_lints
+# ``example/lib/.../*_fixture.dart``), and a fixture's deliberately odd locale list was
+# compared with the project's real lists.
+_FIXTURE_NAME = re.compile(r"(?:^|[_.-])fixtures?(?:$|[_.-])", re.IGNORECASE)
 
 
 def is_test_path(rel_path: str) -> bool:
-    """True when *rel_path* is in a test folder or is a ``test_*`` / ``*_test`` / ``*.test.*`` file."""
+    """True when *rel_path* is in a test folder or is a test or fixture file.
+
+    Test files: ``test_*``, ``*_test``, ``*.test.*``, ``*.spec.*``. Fixture
+    files: a name with a ``fixture`` part (_FIXTURE_NAME), wherever they sit.
+    """
     parts = rel_path.split("/")
     name = parts[-1]
     stem = name.split(".", 1)[0]
     return (bool(TEST_PARTS & set(parts[:-1])) or name.startswith("test_") or stem.endswith("_test")
-            or ".test." in name or ".spec." in name)
+            or ".test." in name or ".spec." in name or bool(_FIXTURE_NAME.search(name.rsplit(".", 1)[0])))
 
 
 def code_files(root: Path, suffixes: frozenset[str] = CODE_SUFFIXES) -> Iterator[tuple[str, Path, str]]:

@@ -164,6 +164,11 @@ def _groups(rows: list[dict], unused_count: int | None) -> list[dict]:
     return sorted(out, key=lambda g: (sev[g["severity"]], rank[g["kind"]]))
 
 
+def unused_groups(unused_count: int | None) -> list[dict]:
+    """``groups`` of a document with no translation rows (only English): the unused group alone, if any."""
+    return _groups([], unused_count)
+
+
 def _release(rows: list[dict], unused_count: int | None) -> dict:
     """Strict release rule: broken, missing and unused block; warnings never do."""
     counts: dict[str, int] = {}

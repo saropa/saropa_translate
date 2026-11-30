@@ -127,6 +127,65 @@ class ListsDisagreeMatcherTests(unittest.TestCase):
         self.assertEqual(rule_evidence(rules_locales.LISTS_DISAGREE, root), [])
 
 
+# Flutter catalogs for the targets of _TARGETS (de, fr, ja), so the project's shipped locales are known.
+_CATALOGS = {f"lib/l10n/app_{tag}.arb": "{}\n" for tag in ("en", "de", "fr", "ja")}
+
+
+class ListsDisagreeNoiseTests(unittest.TestCase):
+    """Fixture files and data lists are not target lists (saropa_lints, contacts, jupiter, saropa.com)."""
+
+    def test_fixture_file_not_read(self):
+        """saropa_lints: a lint fixture under example/ is a test file, not a locale list."""
+        root = project(self, {**_TARGETS, "example/lib/i18n/avoid_hardcoded_locale_fixture.dart":
+                              "const _supportedLocales = ['de', 'fr', 'es'];\n"})
+        self.assertEqual(rule_evidence(rules_locales.LISTS_DISAGREE, root), [])
+
+    def test_example_app_list_still_read(self):
+        """A list in an ordinary example file (not a fixture) is still compared."""
+        root = project(self, {**_TARGETS, "example/lib/main.dart": "const supportedLocales = ['de', 'fr', 'ko'];\n"})
+        self.assertEqual(rule_evidence(rules_locales.LISTS_DISAGREE, root), ["example/lib/main.dart:1"])
+
+    def test_service_language_list_not_reported(self):
+        """contacts: the languages a third-party service accepts, and a script group, are data, not targets."""
+        root = project(self, {**_TARGETS, **_CATALOGS,
+                              "lib/web/search.dart": "const _yandexLanguages = <String>{'ru', 'uk', 'be', 'de'};\n",
+                              "scripts/gate.py": 'V12_EXEMPT_LANGS = {"ja", "zh", "th", "ko"}\n'})
+        self.assertEqual(rule_evidence(rules_locales.LISTS_DISAGREE, root), [])
+
+    def test_group_list_without_catalogs_not_reported(self):
+        """saropa.com (no detected catalogs): a 2-of-5 linguistic group is compared with the common list and dropped."""
+        common = 'LOCALES = ["de", "es", "fr", "it", "pt"]\n'
+        root = project(self, {"a.py": common, "b.py": common, "c.py": 'ROMANCE_LOCALES = ["es", "it", "ro"]\n'})
+        self.assertEqual(rule_evidence(rules_locales.LISTS_DISAGREE, root), [])
+
+    def test_real_disagreement_with_catalogs_still_reported(self):
+        """contacts _resolveLanguages: a copied list that drops a shipped locale still fires, against the catalogs."""
+        catalogs = {f"lib/l10n/app_{tag}.arb": "{}\n" for tag in ("en", "de", "fr", "ja", "ko")}
+        root = project(self, {**catalogs,
+                              "lib/settings.dart": "const _languageNames = {'de': 'G', 'fr': 'F', 'ja': 'J', 'ko': 'K'};\n",
+                              "lib/locale.dart": "const resolveLanguages = ['de', 'fr', 'ja'];\n",
+                              "scripts/pack.py": 'LANGS = {"de": "German", "fr": "French", "ja": "Japanese", '
+                                                 '"ko": "Korean", "nl": "Dutch"}\n'})
+        found = run(root, "fixture", rules=[rules_locales.LISTS_DISAGREE])
+        # The catalog-equal list is the reference; the short and the long copy are reported.
+        self.assertEqual(sorted(f.evidence for f in found), ["lib/locale.dart:1", "scripts/pack.py:1"])
+        self.assertIn("missing ko; extra none", [f.detail for f in found if f.evidence == "lib/locale.dart:1"][0])
+
+    def test_bare_ts_keys_read(self):
+        """drift LANGUAGE_NAMES: unquoted TS keys count, so a full map with some quoted keys agrees."""
+        targets = '["de", "fr", "ja", "ko", "pt-br"]'
+        root = project(self, {"scripts/config.py": f"LOCALES = {targets}\n",
+                              "src/runtime.ts": f"export const SUPPORTED_LANGUAGES = {targets};\n",
+                              "src/names.ts": "export const LANGUAGE_NAMES: Record<string, string> = {\n"
+                                              "  'pt-br': 'Brazilian Portuguese',\n  'ja': 'Japanese',\n"
+                                              "  'ko': 'Korean',\n  de: 'German',\n  fr: 'French',\n};\n"})
+        self.assertEqual(rule_evidence(rules_locales.LISTS_DISAGREE, root), [])
+        # A bare-keyed map that drops a target still fires.
+        (root / "src" / "names.ts").write_text("export const LANGUAGE_NAMES = {\n  'pt-br': 'B',\n  ja: 'J',\n"
+                                               "  ko: 'K',\n  de: 'G',\n};\n", encoding="utf-8")
+        self.assertEqual(rule_evidence(rules_locales.LISTS_DISAGREE, root), ["src/names.ts:1"])
+
+
 class FromDiskMatcherTests(unittest.TestCase):
     """Matcher defects of locales.discovered_from_disk seen on real projects."""
 
@@ -164,6 +223,66 @@ class BareZhMatcherTests(unittest.TestCase):
                               "  'zh_TW': Locale('zh', 'TW'),\n};\n",
                               # An engine code map (zh shipped as Simplified) is not runtime resolution.
                               "scripts/mt.py": 'LANG_MAP = {"fil": "tl", "zh": "zh-CN"}\n'})
+        self.assertEqual(rule_evidence(rules_locales.ZH_TO_SIMPLIFIED, root), [])
+
+
+def normalizer(condition: str) -> str:
+    """A drift-style TS normalizer: Traditional when *condition* holds, Simplified otherwise."""
+    return ("export function normalizeLocale(raw: string): string {\n"
+            "  const lower = raw.toLowerCase().replace(/_/g, '-');\n"
+            "  if (lower.indexOf('zh') === 0) {\n"
+            f"    if ({condition}) {{\n"
+            "      return 'zh-tw';\n"
+            "    }\n"
+            "    return 'zh-cn';\n"
+            "  }\n"
+            "  return 'en';\n"
+            "}\n")
+
+
+# A Flutter resolver that matches the device locale by language code only (jupiter-tablet).
+_LANGUAGE_ONLY = ("Locale? supportedFor(String code, List<Locale> supported) {\n"
+                  "  for (final s in supported) {\n"
+                  "    if (s.languageCode == code) return s;\n"
+                  "  }\n"
+                  "  return null;\n"
+                  "}\n")
+
+
+class ZhFunctionLogicTests(unittest.TestCase):
+    """Chinese fallback decided by function logic (drift advisor #24, jupiter-tablet J12; missed before)."""
+
+    def test_incomplete_detector_reported(self):
+        """hant, -tw and -hk tested, else zh-cn: zh-MO falls back to Simplified."""
+        root = project(self, {"assets/web/l10n.ts": normalizer(
+            "lower.indexOf('hant') !== -1 || lower.indexOf('-tw') !== -1 ||\n"
+            "        lower.indexOf('-hk') !== -1")})
+        found = run(root, "fixture", rules=[rules_locales.ZH_TO_SIMPLIFIED])
+        self.assertEqual([f.evidence for f in found], ["assets/web/l10n.ts:4"])
+        self.assertIn("zh-MO falls back", found[0].detail)
+
+    def test_complete_detector_passes(self):
+        """The same normalizer testing tw, hk and mo passes; so does an engine map sending zh-tw to "zh"."""
+        root = project(self, {"assets/web/l10n.ts": normalizer(
+            "lower.indexOf('hant') !== -1 || lower.indexOf('-tw') !== -1 ||\n"
+            "        lower.indexOf('-hk') !== -1 || lower.indexOf('-mo') !== -1"),
+                              "scripts/libre.py": 'def code(tl):\n    if tl in {"zh-tw", "zh-hant"}:\n'
+                                                  '        return "zh"\n    return tl\n'})
+        self.assertEqual(rule_evidence(rules_locales.ZH_TO_SIMPLIFIED, root), [])
+
+    def test_language_only_match_reported(self):
+        """Matching by language code with only a Simplified Chinese catalog fires."""
+        catalogs = {f"lib/l10n/app_{tag}.arb": "{}\n" for tag in ("en", "de", "zh")}
+        root = project(self, {**catalogs, "lib/logic/app_language.dart": _LANGUAGE_ONLY})
+        self.assertEqual(rule_evidence(rules_locales.ZH_TO_SIMPLIFIED, root), ["lib/logic/app_language.dart:3"])
+
+    def test_language_only_match_with_traditional_catalog_passes(self):
+        """With a zh_TW catalog (or no Chinese at all) the same resolver passes."""
+        catalogs = {f"lib/l10n/app_{tag}.arb": "{}\n" for tag in ("en", "de", "zh", "zh_TW")}
+        root = project(self, {**catalogs, "lib/logic/app_language.dart": _LANGUAGE_ONLY})
+        self.assertEqual(rule_evidence(rules_locales.ZH_TO_SIMPLIFIED, root), [])
+        no_chinese = {f"lib/l10n/app_{tag}.arb": "{}\n" for tag in ("en", "de", "fr")}
+        root = project(self, {**no_chinese, "lib/logic/app_language.dart": _LANGUAGE_ONLY})
         self.assertEqual(rule_evidence(rules_locales.ZH_TO_SIMPLIFIED, root), [])
 
 

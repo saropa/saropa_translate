@@ -72,6 +72,31 @@ def _summary(doc: dict, doctor: bool = False) -> None:
         _settings_summary(doc)
 
 
+def _english_unused_summary(doc: dict) -> None:
+    """Unused texts of an English-only project: the count, each text with its place, then what to do.
+
+    Each certain text is listed with its line, because with no other language
+    the fix is a hand edit of the English file. Uncertain texts get the same
+    "maybe still used" line as a full check and are never listed for removal.
+    """
+    totals = doc["totals"]
+    unused = totals["unused"] if totals["unused"] is not None else t("health.summary.not_counted")
+    print(t("health.summary.only_english_unused", unused=unused))
+    certain = [u for u in doc.get("unused") or [] if not u.get("dynamic")]
+    for item in certain:
+        # A key whose line could not be found still names its file.
+        # "id", not "key": t() takes the catalog key as its own first argument.
+        print(t("health.summary.only_english_unused_line", id=item["key"], file=item.get("file") or item["resource"],
+                line=item.get("line") or "?"))
+    uncertain = sum(1 for u in doc.get("unused") or [] if u.get("dynamic"))
+    # Texts code may still read are not in the unused count; say how many and what to do with them.
+    if uncertain:
+        print(t("health.summary.uncertain", count=uncertain))
+    # Only a found unused text needs a next step.
+    if certain:
+        print(t("health.summary.only_english_unused_next"))
+
+
 def _state_summary(doc: dict) -> None:
     """The lines of the check's state: counts, or why there are none."""
     name, totals = doc["project"]["name"], doc["totals"]
@@ -81,6 +106,7 @@ def _state_summary(doc: dict) -> None:
         return
     if doc["state"] == health.ONLY_ENGLISH:
         print(t("health.summary.only_english", name=name, texts=totals["texts"]))
+        _english_unused_summary(doc)
         return
     # Fix: a failed check printed zero counts here, which read as a clean project; it now names the stop.
     if doc["state"] == health.FAILED:

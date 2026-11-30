@@ -167,6 +167,29 @@ def _add_settings(doc: dict, found: project.Found, doctor: bool, progress: Progr
     doc["settings_notes"] = _settings_notes(found)[0]
 
 
+def _add_english_unused(doc: dict, found: project.Found, progress: Progress) -> None:
+    """Fill ``unused`` and ``totals.unused`` of a project that has only English.
+
+    Fix: the unused-text scan ran only for projects with a second language, so
+    an English-only project never heard about texts no code uses. The scan is
+    the same one (uncertain texts stay apart, flagged ``dynamic``, and out of
+    the count). Like the rest of this state it writes nothing: no
+    registration, cache, audit file or history.
+    """
+    progress(STEP_UNUSED, None, None, None, None)
+    try:
+        scanned = _unused.scan_resources(found.folder, found.english_resources)
+    except KeyScanError:
+        # Could not look: the count is null ("not counted"), never "none unused".
+        doc["totals"]["unused"] = None
+        return
+    count = sum(1 for u in scanned.unused if not u["dynamic"])
+    doc["unused"] = scanned.unused
+    doc["totals"]["unused"] = count
+    # The same unused group an ok document has, so every reader counts them alike.
+    doc["groups"] = document.unused_groups(count)
+
+
 @contextlib.contextmanager
 def _collector_paused():
     """Pause the cyclic garbage collector for one check, then put it back as it was.
@@ -208,6 +231,9 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
             doc["state"] = document.NO_FILES
         # Fix: these states returned before the settings check, so most projects got no settings notes.
         _add_settings(doc, found, doctor, progress)
+        # Unused texts matter before a second language exists too; still nothing is written.
+        if found.english_only:
+            _add_english_unused(doc, found, progress)
         return Outcome(doc)
     config = found.config
     cache_stamp = f"{VALIDATOR_VERSION}:{found.config_stamp}:{oldchecks.rules_stamp()}"

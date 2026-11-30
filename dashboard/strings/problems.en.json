@@ -84,6 +84,7 @@
   "problems.unused.reason.dynamic_unknown": "Why: the app builds a text name while it runs and the check cannot tell which, so it could be this one.",
   "problems.unused.reason.name_in_source": "Why: this name still appears in the code, in a form the check does not read as a use.",
   "problems.unused.reason.scan_untrusted": "Why: the check found too few texts in use to trust its own result for this project.",
+  "problems.unused.english_only": "Next: open it in the English file and delete it there. With no other language yet, there is no other file to update.",
   "problems.unused.next": "Next: check whether the app still shows this text (open the place shown, when there is one). Remove it by hand only if nothing reads it.",
   "problems.button.fix": "Fix",
   "problems.button.edit": "Edit",

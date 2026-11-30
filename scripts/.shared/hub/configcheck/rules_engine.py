@@ -30,6 +30,13 @@ _SCHEME_HANDLING = re.compile(
 # Ollama HTTP endpoints that run a model; a file calling one sends requests.
 _CALLS_MODEL = re.compile(r"/api/(?:chat|generate)\b|/v1/chat/completions")
 
+# Signs that a file talks to Ollama: its name, its default port or its host variable.
+# Fix: ``/v1/chat/completions`` is the OpenAI API path that every OpenAI-style
+# service shares (drift's NL-to-SQL setting defaults to api.openai.com), and
+# ``/api/chat`` is a common web route; num_ctx is an Ollama option, so the
+# endpoint alone did not show an Ollama request.
+_OLLAMA_SIGN = re.compile(r"ollama|:11434\b", re.IGNORECASE)
+
 # Starting the daemon or pulling a model as an argument list. The program may be
 # a literal ("ollama", "ollama.exe") or any variable named after it
 # (``[ollama_bin, "serve"]``, ``[OLLAMA_EXE, "pull", tag]``). Fix: the old
@@ -101,6 +108,10 @@ def _check_num_ctx(root: Path) -> list[ConfigFinding]:
     for name, path, text in files.code_files(root):
         # Only files that send model requests need a context size.
         if not _CALLS_MODEL.search(text) or "num_ctx" in text:
+            continue
+        # The endpoint path is shared with OpenAI-style services; only an Ollama
+        # request has a num_ctx to set (see _OLLAMA_SIGN).
+        if not _OLLAMA_SIGN.search(text):
             continue
         for number, line in files.code_lines(path):
             if _CALLS_MODEL.search(line):

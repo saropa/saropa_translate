@@ -193,7 +193,9 @@ function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: Proje
   if (check?.state === "no_files") {
     return { title: t("No translation files found"), why: t("Problems appear here once the folder has translation files."), action: overview };
   }
-  if (check?.state === "only_english") {
+  // English only: the card stays only when there is nothing to list. Unused texts (certain or uncertain) are
+  // listed even before a second language exists, so they are not hidden behind "add a language".
+  if (check?.state === "only_english" && !(check.unused || []).length && !(check.not_in_catalog || []).length) {
     return { title: t("Only English so far"), why: t("Add a language on Overview; its problems will show here."), action: overview };
   }
   return null;
@@ -826,7 +828,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       }
       const rows = rowsOf(ctx, args).filter((r) => r.actions.includes("removeUnused"));
       if (!rows.length) {
-        setNotice(ctx, "warn", t("None of these can be removed: the app may still build their names."));
+        // English only: nothing is removable here at all (no other language file, and English is edited by hand),
+        // so the notice gives that next step instead of the "may still be built" reason.
+        const englishOnly = projectData(ctx.check<ProjectCheck>("project"))?.state === "only_english";
+        setNotice(ctx, "warn", englishOnly
+          ? t("With only English, unused texts are deleted by hand: open each one in the English file and delete it there.")
+          : t("None of these can be removed: the app may still build their names."));
         return;
       }
       // Singular and plural are separate sentences, so each reads right once translated.

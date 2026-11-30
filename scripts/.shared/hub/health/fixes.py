@@ -26,7 +26,12 @@ def fill(rows: list[dict], judged: Catalogs, root: Path, config) -> str:
     """
     for row in rows:
         row["fix"] = {"available": False, "id": None}
-    wanted = {r["id"]: r for r in rows if r["severity"] == K.BROKEN and r["kind"] in REPAIRABLE}
+    # A list per id: one language file paired with several English files holding the same key
+    # (html_tm catalogs) gives rows with the same id, and each of them must get the Fix.
+    wanted: dict[str, list[dict]] = {}
+    for row in rows:
+        if row["severity"] == K.BROKEN and row["kind"] in REPAIRABLE:
+            wanted.setdefault(row["id"], []).append(row)
     # Nothing repairable: the repair engine is not even imported.
     if not wanted:
         return ""
@@ -39,18 +44,25 @@ def fill(rows: list[dict], judged: Catalogs, root: Path, config) -> str:
         project = ProjectRef(config.name, Path(root), config, None)
         known_bad = KnownBadStore.for_project(project.root)
         resources = {res.name: res for res in config.resources}
-        pairs = {(p.path, p.locale): p for p in judged.pairs}
+        # Which pair judged each text. Fix: this used to keep one pair per (language file, language),
+        # but a language file serves every English file of its resource (one html_tm TM for all
+        # catalogs), so a text from any but the last catalog was not found (StopIteration).
+        # The first pair holding the text wins, as in engine.scan, which reads each text once.
+        texts: dict[tuple[str, str, str], tuple] = {}
+        for pair in judged.pairs:
+            for item in pair.result["findings"]:
+                texts.setdefault((pair.path, pair.locale, item["key"]), (pair, item))
         # One engine pass per text, however many rows it has.
         found: list = []
-        for path, locale, key in sorted({(r["resource"], r["locale"], r["key"]) for r in wanted.values()}):
-            pair = pairs[(path, locale)]
-            item = next(f for f in pair.result["findings"] if f["key"] == key)
+        for marker in sorted({(r["resource"], r["locale"], r["key"]) for same in wanted.values() for r in same}):
+            pair, item = texts[marker]
+            key = marker[2]
             entry = base.Entry(key, item["english"], item["value"], item["profile"], {})
             found += engine._rows(project, resources[pair.resource], pair.ref, entry,  # noqa: SLF001
                                   known_bad)
         for repair in engine.plan(found).repairs:
-            row = wanted.get(repair.row.problem_id)
-            if row is not None:
+            # A repair of a row that was cut from the list has no row to mark.
+            for row in wanted.get(repair.row.problem_id, []):
                 row["fix"] = {"available": True, "id": repair.id}
     except Exception as exc:  # noqa: BLE001 - a damaged known-bad store must not fail the check
         # The rows offer no fix, and the log says why.

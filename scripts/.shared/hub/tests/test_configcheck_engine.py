@@ -120,5 +120,26 @@ class ServePullMatcherTests(unittest.TestCase):
         self.assertEqual(serve_pull(root), ["start.sh:3"])
 
 
+def num_ctx(root):
+    """Evidence of the num_ctx rule on *root*."""
+    return [f.evidence for f in run(root, "fixture", rules=[rules_engine.NUM_CTX])]
+
+
+class NumCtxMatcherTests(unittest.TestCase):
+    """Matcher defects of engine.num_ctx_missing seen on real projects."""
+
+    def test_openai_style_url_not_reported(self):
+        """drift nl-sql: a setting defaulting to api.openai.com/v1/chat/completions is not an Ollama request."""
+        root = project(self, {"src/nl-sql.ts": "const apiUrl = config.get('apiUrl',\n"
+                              "  'https://api.openai.com/v1/chat/completions');\n"})
+        self.assertEqual(num_ctx(root), [])
+
+    def test_ollama_openai_endpoint_still_reported(self):
+        """The same endpoint on the Ollama host, with no num_ctx, still fires."""
+        root = project(self, {"scripts/qwen.py": 'import os\nBASE = os.environ.get("OLLAMA_HOST", "")\n'
+                              'URL = f"{BASE}/v1/chat/completions"\n'})
+        self.assertEqual(num_ctx(root), ["scripts/qwen.py:3"])
+
+
 if __name__ == "__main__":
     unittest.main()

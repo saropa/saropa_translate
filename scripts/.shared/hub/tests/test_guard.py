@@ -2,7 +2,9 @@
 
 This file does not import ``_hub_env``: the command asks git where the hook
 is, and the check is only proven by a real ``git commit`` that runs it. The
-hub suite runs each file in its own process, so no other test is affected.
+hub suite runs each file in its own process; in a shared process another
+file's ``_hub_env`` has already blocked processes, so each repository test
+lifts that block for itself only and puts it back afterwards.
 Every repository, the tool's data folder and git's global config live in a
 temporary folder; no hook is ever installed anywhere else. The only processes
 started are git, the hook's ``sh`` and ``catalog_check`` (no model, no network).
@@ -52,6 +54,15 @@ class _Base(unittest.TestCase):
 
     def setUp(self):
         """Isolated git config and data folder, a repository, a registered and approved project."""
+        # Fix: _hub_env, imported by any other file in this process, replaces
+        # subprocess.Popen for the whole process, so every git call here raised.
+        # Resolved at run time because that import may come after this file's.
+        # Registered first, so the block returns even if the rest of setUp fails.
+        hub_env = sys.modules.get("_hub_env")
+        if hub_env is not None:
+            real = mock.patch.object(subprocess, "Popen", hub_env.REAL_POPEN)
+            real.start()
+            self.addCleanup(real.stop)
         self._tmp = tempfile.TemporaryDirectory(prefix="saropa guard ", ignore_cleanup_errors=True)
         self.tmp = Path(self._tmp.name).resolve()
         self.data = self.tmp / "data"

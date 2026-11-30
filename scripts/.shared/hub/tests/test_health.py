@@ -33,6 +33,7 @@ from unittest import mock  # noqa: E402
 
 from hub import cli  # noqa: E402
 from hub.health import document, kinds, store  # noqa: E402
+from hub.keyscan import KeyScanError  # noqa: E402
 from hub.progress import history  # noqa: E402
 from hub.validate import CHECKS  # noqa: E402
 
@@ -272,6 +273,91 @@ class UncertainTests(_Base):
         self.assertIn("Maybe still used, not counted as unused: 1 texts.", out)
 
 
+class EnglishOnlyUnusedTests(_Base):
+    """A project with only English still gets its unused texts, the uncertain ones apart, and writes nothing.
+
+    Why: the unused scan used to run only once a second language existed, so
+    an English-only project never heard about texts no code uses.
+    """
+
+    def setUp(self):
+        """English and the Dart file only: oldBanner is unused, as in the full project."""
+        super().setUp()
+        (self.project / "pubspec.yaml").write_text("name: my_app\n", encoding="utf-8")
+        write_json(self.project / "lib" / "l10n" / "app_en.arb", ENGLISH)
+        (self.project / "lib" / "main.dart").write_text(DART, encoding="utf-8")
+
+    def test_unused_listed_and_counted(self):
+        """oldBanner is unused with its English file and line; the unused group is there; release stays not ready."""
+        doc = self.check()
+        self.assertEqual(doc["state"], "only_english")
+        self.assertEqual(doc["unused"], [{"key": "oldBanner", "resource": "lib/l10n/app_en.arb",
+                                          "dynamic": False, "reason": "", "where": [],
+                                          "file": "lib/l10n/app_en.arb", "line": 20}])
+        self.assertEqual(doc["totals"]["unused"], 1)
+        self.assertEqual([(g["kind"], g["count"]) for g in doc["groups"]], [("unused", 1)])
+        self.assertFalse(doc["release"]["ready"])
+
+    def test_uncertain_kept_apart(self):
+        """A name still in code makes oldBanner uncertain: listed with why and where, never counted."""
+        (self.project / "lib" / "keys.dart").write_text("const shown = ['oldBanner'];\n", encoding="utf-8")
+        doc = self.check()
+        self.assertEqual([(u["key"], u["dynamic"], u["reason"]) for u in doc["unused"]],
+                         [("oldBanner", True, "name_in_source")])
+        self.assertEqual(doc["totals"]["unused"], 0)
+        self.assertEqual(doc["groups"], [])
+
+    def test_writes_nothing(self):
+        """No registration, cache, audit file or history, and the project is untouched."""
+        before = tree(self.project)
+        doc = self.check()
+        self.assertEqual((doc["project"]["registered"], doc["audit_file"]), (False, None))
+        self.assertEqual(list(self.hub.iterdir()), [])
+        self.assertEqual(tree(self.project), before)
+
+    def test_unreadable_code_is_not_counted(self):
+        """A scan that cannot read the code gives a null count ("not counted"), never zero."""
+        with mock.patch("hub.health.unused.scan_resources", side_effect=KeyScanError("boom")):
+            doc = self.check()
+        self.assertEqual((doc["state"], doc["totals"]["unused"], doc["unused"]), ("only_english", None, []))
+
+    def test_progress_has_the_unused_step(self):
+        """detect, then unused: the slow step is shown while it runs."""
+        code, out, err = self.cli(str(self.project), "--json", env={"SAROPA_PROGRESS": "json"})
+        self.assertEqual(code, 0, err)
+        steps = [json.loads(line[len(PREFIX):])["step"] for line in err.splitlines() if line.startswith(PREFIX)]
+        self.assertEqual(steps, ["detect", "unused"])
+
+    def test_text_output_lists_and_says_what_to_do(self):
+        """The text summary names the count, each text with its place, and the hand edit as next step."""
+        code, out, err = self.cli(str(self.project))
+        self.assertEqual(code, 0, err)
+        self.assertIn("Unused: 1 English texts no code uses.", out)
+        self.assertIn("oldBanner (lib/l10n/app_en.arb:20)", out)
+        self.assertIn("Next: remove each unused text from its English file by hand", out)
+
+    def test_removal_writes_nothing(self):
+        """keyscan remove on the English-only folder is refused with a reason and changes no file.
+
+        With no second language there are no settings and no registration, so
+        the removal command has no project to write; the English file is only
+        ever edited by hand (C6 never writes English).
+        """
+        before = tree(self.project)
+        out, err = io.StringIO(), io.StringIO()
+        # No confirm signal is needed: the command must stop before it ever asks.
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "keyscan", "remove",
+                                 "--resource", "app", "--", str(self.project), "oldBanner"])
+            except SystemExit as exc:  # argparse exits on usage errors
+                code = int(exc.code or 0)
+        self.assertNotEqual(code, 0)
+        self.assertTrue(err.getvalue().strip())
+        self.assertEqual(tree(self.project), before)
+        self.assertEqual(list(self.hub.iterdir()), [])
+
+
 class RepeatTests(_Base):
     """Second checks: the change note, incremental reading and the repeat audit file."""
 
@@ -351,6 +437,35 @@ class OldCheckTests(_Base):
         offered = {r["problem_id"]: r["id"] for r in json.loads(out.getvalue())["repairs"]}
         self.assertEqual(row["fix"], {"available": True, "id": offered[row["id"]]})
         self.assertTrue(all(r["fix"]["available"] == (r["id"] in offered) for r in doc["problems"]))
+
+    def test_fix_with_one_language_file_for_several_english_files(self):
+        """html_tm: one TM serves every catalog, so a broken text of any catalog still gets its Fix."""
+        data = self.project / "i18n_data"
+        # "shared" is in both catalogs (two rows, one id); "first" only in the catalog read first,
+        # which is the one the (language file, language) lookup used to lose.
+        write_json(data / "catalogs" / "a.en.json", {"first": "Hello {name}", "shared": "Open {file}"})
+        write_json(data / "catalogs" / "b.en.json", {"last": "Bye {name}", "shared": "Open {file}"})
+        write_json(data / "tm" / "de.json", {"first": "Hallo {nom}", "shared": "{datei} öffnen",
+                                             "last": "Tschüss {nom}"})
+        write_json(self.project / ".saropa-translate" / "config.json", {
+            "schema": "project-config.v1", "name": "my_app", "locales": ["de"],
+            "resources": [{"name": "site", "adapter": "html_tm", "catalogs": "i18n_data/catalogs/*.en.json",
+                           "pattern": "i18n_data/tm/{file_tag}.json"}]})
+        code, out, err = self.cli(str(self.project), "--json")
+        self.assertEqual(code, 0, err)
+        # The note that said the repairs could not be worked out.
+        self.assertNotIn("repairs:", err)
+        rows = [r for r in json.loads(out)["problems"] if r["severity"] == "broken"]
+        self.assertEqual(sorted(r["key"] for r in rows), ["first", "last", "shared", "shared"])
+        preview = io.StringIO()
+        with contextlib.redirect_stdout(preview):
+            code = cli.main(["--settings-dir", str(self.hub), "repair", "my_app", "--preview", "--json"])
+        self.assertEqual(code, 0)
+        offered = {r["problem_id"]: r["id"] for r in json.loads(preview.getvalue())["repairs"]}
+        # All three texts are repairable, and every row (both "shared" ones) names its repair.
+        self.assertEqual(len(offered), 3)
+        for row in rows:
+            self.assertEqual(row["fix"], {"available": True, "id": offered[row["id"]]}, row["key"])
 
     def test_saved_translations(self):
         """No cache: zero. A bad saved translation of a project text is counted, and nothing is written to it."""

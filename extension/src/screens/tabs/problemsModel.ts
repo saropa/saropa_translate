@@ -39,6 +39,12 @@ export const NOT_IN_CATALOG = "not_in_catalog";
  */
 export const MAYBE_USED = "maybe_used";
 
+/**
+ * The `detail` of a certain unused text in a project with only English: no Remove action (the removal command
+ * needs a second language's settings and never edits English), so the screen says to remove it by hand.
+ */
+export const ENGLISH_ONLY_DETAIL = "english_only";
+
 /** The kinds in their fixed order (project-check.v1 "Kinds"), then the uncertain and Lints kinds. */
 export const KINDS: readonly RowKind[] = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage",
   "short_label", "brand_changed", "script_wrong", "missing", "unused", MAYBE_USED, NOT_IN_CATALOG];
@@ -308,17 +314,26 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     };
   });
   // Unused texts are in their own list in the contract; here they are rows of the "unused" group.
+  const englishOnly = check.state === "only_english";
   for (const u of check.unused || []) {
     // Uncertain texts get their own kind and group: shown apart, with the reason code in `detail` (the screen words
     // it) and the evidence as places to open, and no Remove action.
     const kind: RowKind = u.dynamic ? MAYBE_USED : "unused";
-    const where = u.dynamic ? (u.where || []).slice(0, MAX_WHERE).map((w) => ({ label: `${w.file}:${w.line}`, ref: ref(w.file, w.line) })) : [];
+    const evidence = u.dynamic ? (u.where || []).slice(0, MAX_WHERE).map((w) => ({ label: `${w.file}:${w.line}`, ref: ref(w.file, w.line) })) : [];
+    // English only: the removal command has no project to write (no settings, no other language file) and never
+    // edits English, so a Remove button would be a dead end. The row opens the text in its English file instead.
+    const englishPlace = englishOnly && !u.dynamic && u.file
+      ? [{ label: u.line ? `${u.file}:${u.line}` : u.file, ref: u.line ? ref(u.file, u.line) : ref(u.file) }] : [];
+    const where = u.dynamic ? evidence : englishPlace;
+    // Certain texts: Remove when other languages exist; in an English-only project, open the place to edit by hand.
+    const certain: RowAction[] = englishOnly ? (where.length ? ["where"] : []) : ["removeUnused"];
     rows.push({
       id: unusedId(u.resource, u.key), group: groupId("unused", kind), severity: "unused", kind, key: u.key,
       locale: check.source?.locale || "en", resource: u.resource, english: "", value: null,
-      // A document from an older tool has no reason: "dynamic_prefix" was the only uncertain case then.
-      detail: u.dynamic ? (u.reason || "dynamic_prefix") : "", known: false, where,
-      repair: null, dynamic: !!u.dynamic, words: [], actions: u.dynamic ? (where.length ? ["where"] : []) : ["removeUnused"],
+      // A document from an older tool has no reason: "dynamic_prefix" was the only uncertain case then. A certain
+      // text in an English-only project carries "english_only", so the screen says to remove it by hand.
+      detail: u.dynamic ? (u.reason || "dynamic_prefix") : englishOnly ? ENGLISH_ONLY_DETAIL : "", known: false, where,
+      repair: null, dynamic: !!u.dynamic, words: [], actions: u.dynamic ? (where.length ? ["where"] : []) : certain,
     });
   }
   // Texts Saropa Lints found in code: a warning each, whose one action opens the line.

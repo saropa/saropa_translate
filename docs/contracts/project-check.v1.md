@@ -39,7 +39,11 @@ Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found i
 
 For `no_files` and `failed`: `source.files`, `languages`, `groups`, `problems`, `unused` are `[]`,
 the counts are 0 and `release.ready` is false. For `only_english`: `source` is filled, `languages` is
-`[]`. A screen must not show zero counts of a `failed` result as a clean result.
+`[]`, and the unused scan still runs: `unused`, `totals.unused` (null when the code could not be read)
+and the `unused` group are filled as for `ok`, with uncertain texts apart (`dynamic` true, not counted).
+Nothing is written in this state (no registration, cache, audit file or history), and the screens offer
+no removal there: the English file is edited by hand. A screen must not show zero counts of a `failed`
+result as a clean result.
 
 ### `totals`
 

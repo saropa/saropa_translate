@@ -90,17 +90,24 @@ def _add_lines(root: Path, cfg: dict, rows: list[dict]) -> None:
 
 
 def scan(root: Path, config: ProjectConfig) -> Unused:
-    """Unused texts and usage places of every resource that has a scanner.
+    """Unused texts and usage places of every resource of saved settings that has a scanner."""
+    return scan_resources(root, _scan.resource_cfgs(config))
 
-    Raises :class:`KeyScanError` when a file cannot be read: an answer from
-    half the code would call used texts unused.
+
+def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
+    """Unused texts and usage places of every resource config in *cfgs* that has a scanner.
+
+    Takes plain resource configs so a project with only English (which has no
+    settings to load) is scanned the same way, with the same uncertain-text
+    rules, as one with settings. Raises :class:`KeyScanError` when a file
+    cannot be read: an answer from half the code would call used texts unused.
     """
     root = Path(root)
     # A missing root would find no code and call every text unused.
     if not root.is_dir():
         raise KeyScanError("project root is not a folder")
     out = Unused()
-    for cfg in _scan.resource_cfgs(config):
+    for cfg in cfgs:
         adapter_name = cfg.get(_scan.CFG_ADAPTER)
         module = _scan.SCANNERS.get(adapter_name)
         options = _scanner.options_from(cfg)

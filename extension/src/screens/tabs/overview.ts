@@ -117,6 +117,8 @@ export interface OverviewState {
   error: { line: string; log?: string; logRef?: string } | null;
   project: { name: string; kind: string } | null;
   totals: ProjectCheck["totals"] | null;
+  /** Texts the unused scan could not call unused (code may still read them); kept apart from totals.unused. */
+  uncertain: number;
   level: StatusLevel | null;
   /** The change note since the last check, per language. */
   change: { at: string; items: { locale: string; name: string; problems: number; missing: number }[] } | null;
@@ -444,7 +446,7 @@ export function overviewState(ctx: TabContext): OverviewState {
   const config = dataOf(ctx.check<ProjectConfig>("projconf"));
   const review = reviewCounts(dataOf(ctx.check("review")));
   const base: OverviewState = {
-    view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, level: null, change: null,
+    view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,
     primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null,
     config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
     saveResult: m.results?.save || null,
@@ -473,8 +475,10 @@ export function overviewState(ctx: TabContext): OverviewState {
     logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined } : null;
   // A failed run's own notes are newer than the last good result's, so they win when it has them.
   const notes = notesOf(failed && projectResult.partial ? projectResult.partial : check, ctx);
+  // Uncertain texts are listed apart and never counted as unused; the screen names how many to look at by hand.
+  const uncertain = (check.unused || []).filter((u) => u.dynamic).length;
   const common = { ...base, checkedAt, error, project: { name: check.project.name, kind: check.project.kind },
-    totals: check.totals, config: configView(config, check), notes };
+    totals: check.totals, uncertain, config: configView(config, check), notes };
   if (check.state === "no_files") {
     return { ...common, view: failed ? "failed" : "no_files" };
   }
@@ -914,7 +918,12 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           primary(ctx);
           return;
         case "showProblems": {
-          const a = (args || {}) as { locale?: unknown };
+          const a = (args || {}) as { locale?: unknown; severity?: unknown };
+          // The Only English card's unused line opens Problems on the unused texts; only that one filter is passed on.
+          if (a.severity === "unused") {
+            ctx.open?.("problems", { severity: "unused" });
+            return;
+          }
           ctx.open?.("problems", typeof a.locale === "string" ? { locale: a.locale } : undefined);
           return;
         }

@@ -3,6 +3,14 @@
 ## Unreleased
 
 - Fixed many false and missed project settings notes in `doctor`.
+- Fixed more `doctor` settings notes: a menu default that starts a translation is now found when a
+  helper picks the default or a local wrapper runs the translation, and Chinese that falls back to
+  Simplified through code logic (a Traditional check that misses a region, or matching by language
+  only) is now reported. No longer reported: `num_ctx` for OpenAI-style addresses, multi-line
+  command-line defaults, test fixture files, and lists of a service's or group's languages that are
+  not copies of the project's language list.
+- Fixed `health` reporting `repairs: StopIteration` and offering no fixes when one language file
+  serves several English files (`html_tm`); repeated rows of one text now all offer the fix.
 - Fixed VS Code extensions with only `package.nls.json` (a failing build) going unreported: the
   manifest is kept with every project language, also in an `extension/` subfolder; settings that leave
   it out get a note and `projconf change --op add-resource`; `run` creates the missing locale files
@@ -10,6 +18,10 @@
 - Added the file and line of each finding to `health --json` (problems, unused texts, extra keys) and
   `catalog_check --format json`, found by the reader of each translation file; the line is null when
   the text is not in the file. The first check after updating reads every file once.
+- Fixed `health` skipping the unused-text scan for projects with only English. Those projects now get
+  their unused texts in `--json` (with the uncertain ones apart and not counted) and in the text summary,
+  each with its English file and line and the next step: delete it by hand. That state still writes
+  nothing, and `keyscan remove` there changes no file.
 
 ## [0.2.0] - 2026-11-30
 

@@ -55,6 +55,9 @@ class Found:
     config: ProjectConfig | None = None
     # English files of a project that has no other language yet: {resource, texts}.
     english_only: list[dict] = field(default_factory=list)
+    # Key-scan resource configs of those English files ({name, adapter, source, pattern, locales: []}),
+    # so the unused-text scan runs without settings: an English-only project has none to load.
+    english_resources: list[dict] = field(default_factory=list)
     # Set when the check cannot go on: a health.error.* key, and the technical detail for the log.
     error: str | None = None
     detail: str = ""
@@ -119,6 +122,19 @@ def project_kind(folder: Path, adapter_names: list[str]) -> str:
     return UNKNOWN
 
 
+def english_resources(found: list[detect.Detected]) -> list[dict]:
+    """Key-scan resource configs of detected English files, for a project with no other language yet.
+
+    The same shape ``keyscan.resource_cfgs`` gives for saved settings, named
+    the way detection names resources, with no target languages. Only read
+    by the unused-text scan; nothing is saved from it.
+    """
+    # One name per set, unique, as a config built from the same detection would have it.
+    names = detect._resource_names(found)  # noqa: SLF001 - the one shared definition of resource names
+    return [{"name": name, "adapter": item.adapter, "source": item.source, "pattern": item.pattern, "locales": []}
+            for name, item in zip(names, found)]
+
+
 def _english_texts(folder: Path, found: list[detect.Detected]) -> list[dict]:
     """``{resource, texts}`` of each detected English file (project with no other language yet)."""
     out: list[dict] = []
@@ -163,6 +179,9 @@ def find(hub: Path, folder: Path) -> Found:
     if data is None:
         try:
             found.english_only = _english_texts(folder, detected)
+            # Only sets that have an English file can be scanned for unused texts.
+            if found.english_only:
+                found.english_resources = english_resources(detected)
         except ReadError as exc:
             found.error, found.detail = ERROR_UNREADABLE, str(exc)
         return found

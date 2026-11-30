@@ -675,6 +675,9 @@
         // Why the text may still be used (the reason code from the check), then what to do about it.
         lines.push(el("p", { class: "kit-muted", text: t("problems.unused.reason." + (row.detail || "dynamic_prefix")) }));
         lines.push(el("p", { class: "kit-muted", text: t("problems.unused.next") }));
+      } else if (row.detail === "english_only") {
+        // English-only project: no Remove button (nothing but the English file holds the text), so say the next step.
+        lines.push(el("p", { class: "kit-muted", text: t("problems.unused.english_only") }));
       }
       // Each button names its row to a screen reader: many rows carry the same visible words.
       const named = function (action) {
