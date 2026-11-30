@@ -90,6 +90,8 @@ above. Design open: the proposal table, for the owner to confirm.
   (10 files) are not listed in `.saropa-translate/config.yaml`, so a run would not translate them. The
   hard-coded baseline still holds the `models_cli.py` and `storage.py` strings. Task 5 (French run)
   stays open: no `fr` catalog, needs the owner's run.
+- 2026-11-30: on `main` (2134ff5, 63d5a28) the 10 screen fragments are listed in
+  `.saropa-translate/config.yaml` and the hard-coded baseline is empty. This supersedes both gaps above.
 
 ## Language picker contract (task 3, for WS08 and WS13)
 

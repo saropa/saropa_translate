@@ -125,6 +125,8 @@ DPAPI and `%LOCALAPPDATA%` are Windows-only: LOCAL-VERIFY. Tests always pass an 
 
 ## Status log
 
+- 2026-11-30: `build/w3-1` is on `main` (7f30b12): `keys set <engine> --stdin` is accepted after a confirm
+  click. This supersedes the extension gap in the entry below. Not checked in a real VS Code window.
 - 2026-11-30: checked against the code on `build/plans` (suites not re-run). Tasks 1, 3, 4, 5 (hook line
   is in `.githooks/pre-commit`), 6 and 7 are present. Task 2 DPAPI check stays open: no recorded result.
   Gap in the extension: the Engines tab calls `keys set <engine> --stdin`, which `cmd_keys.py` does not

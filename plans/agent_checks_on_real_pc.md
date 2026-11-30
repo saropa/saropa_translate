@@ -7,7 +7,7 @@ read-only. Source items are archived under `plans/history/2026.11/2026.11.30/`.
 
 Created: 2026-11-30.
 
-## Blocked until build/integ is merged to main
+## Ready now (build/integ is on main); no recorded result
 
 1. **Register every project** (was HUB_PROJECT_SETUP_PREREQUISITE). `py -3 scripts\translate.py health <folder>`
    for each project in `docs/CONFIG_AUDIT_2026-11-29.md` registers it in the tool's data folder
