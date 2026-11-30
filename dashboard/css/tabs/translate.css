@@ -1,4 +1,53 @@
 /*
- * Run > translate tab styles: empty until its Wave 2 package fills it. Colors only through the tokens
- * in css/tokens.css; no raw color values (a test checks every file in this folder).
+ * Run > translate tab: cards stacked, language rows that wrap on a narrow window. Colors only through
+ * the tokens in css/tokens.css; no raw color values (a test checks every file in this folder).
  */
+
+/* 16 px between the parts of the tab (4 px grid). */
+.translate-tab, .translate-body { display: grid; gap: 16px; }
+.translate-body > div:empty { display: none; }
+
+.translate-card { display: grid; gap: 8px; }
+.translate-card-head, .translate-check, .translate-better {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.translate-title { font-size: 14px; font-weight: 600; margin: 0; }
+.translate-grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.translate-model { overflow-wrap: anywhere; }
+
+.translate-checks, .translate-list, .translate-preview-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+/* One language: name, counts, model, status; each wraps under the name at 380 px. */
+.translate-languages { display: grid; gap: 8px; }
+.translate-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 8px;
+}
+.translate-row:hover { background: var(--screen-hover); }
+.translate-label { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 160px; min-width: 0; }
+.translate-name { font-weight: 600; overflow-wrap: anywhere; }
+.translate-counts { flex: 2 1 200px; font-variant-numeric: tabular-nums; }
+.translate-row-model { flex: 1 1 140px; overflow-wrap: anywhere; }
+
+.translate-actions { display: grid; gap: 4px; }
+.translate-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
+}
+.translate-preview-lang { font-weight: 600; min-width: 96px; }
+.translate-details summary { cursor: pointer; margin-bottom: 4px; }

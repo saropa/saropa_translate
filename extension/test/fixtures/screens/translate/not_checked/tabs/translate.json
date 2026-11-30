@@ -1,0 +1,35 @@
+{
+  "status": "not_checked",
+  "unavailable": null,
+  "error": null,
+  "checkedAt": null,
+  "translation": true,
+  "engine": {
+    "level": "checking",
+    "models": [],
+    "items": [
+      {
+        "id": "checking",
+        "level": "checking"
+      }
+    ],
+    "better": null
+  },
+  "languages": [],
+  "total": 0,
+  "selected": {
+    "texts": 0,
+    "languages": 0
+  },
+  "preview": {
+    "open": false,
+    "rows": [],
+    "more": 0
+  },
+  "running": null,
+  "result": null,
+  "regional": null,
+  "regionalError": null,
+  "manifest": null,
+  "manifestError": null
+}

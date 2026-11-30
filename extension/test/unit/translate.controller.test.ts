@@ -1,0 +1,261 @@
+/*
+ * Run > Translate, the extension side: the check kind, the view model and the three confirmed runs,
+ * through the real screen host and run service with a fake spawn.
+ *
+ * The rule under test above all: a translation run starts only from the click on its confirm bar, and
+ * only that child gets the owner go-ahead. No process, model or project file is touched.
+ */
+import * as assert from "node:assert/strict";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+
+import { languagePlans, runTranslateFacts, TranslateFacts } from "../../src/checks/kinds/flutter";
+import { Scheduler } from "../../src/checks/scheduler";
+import { CheckContext, CheckDefinition, CheckKind, CliResult, EnginesStatus, PrereqData, ProjectCheck } from "../../src/checks/types";
+import { OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
+import { RunService } from "../../src/screens/runService";
+import { PanelFactory, ScreenHost } from "../../src/screens/screenPanel";
+import { ServiceRouter } from "../../src/screens/services";
+import { TranslateState } from "../../src/screens/tabs/translate";
+import { ToScreen } from "../../src/screens/protocol";
+import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
+import { t } from "./helpers";
+
+const FOLDER = path.resolve("proj");
+const PRE: PrereqData = { state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
+  tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11" };
+
+/** An engine that is ready (or not), with one listed model. */
+function engines(over: Partial<EnginesStatus["ollama"]> = {}, installed = true, state: "current" | "old" = "current"): EnginesStatus {
+  return {
+    schema: "engines-status.v1", ollama: { installed: true, running: true, version: "0.40", ...over }, gpu: { vram_gb: 8 },
+    default: { model: "qwen3:8b", state, replaced_by: state === "old" ? "qwen3.5:9b" : null, evidence: [] },
+    models: [{ tag: "qwen3:8b", name: "Qwen 3 8B", size_gb: 5.2, installed, fits: true, vram_need_gb: 6.7, need_source: "measured",
+      license: "Apache 2.0", quality: null, in_use: true, state: "current" }],
+    list_date: "2026-11-29", list_age_days: 0, online: null, redo_count: 0,
+  };
+}
+
+const PROJECT = {
+  state: "ok",
+  languages: [{ locale: "de", name: "German" }, { locale: "ja", name: "Japanese" }, { locale: "fr", name: "French" },
+    { locale: "en-GB", name: "English (UK)" }],
+  problems: [{ resource: "l/app_de.arb", key: "hello", locale: "de", english: "Hello" }],
+} as unknown as ProjectCheck;
+
+/** A run-dry.v1 document with n requests per (locale, level). */
+function dry(spec: [string, string, number][]) {
+  const requests = spec.flatMap(([locale, level, n]) => Array.from({ length: n }, (_x, i) =>
+    ({ resource: `l/app_${locale}.arb`, key: i === 0 ? "hello" : `k${i}`, locale, level, model: "qwen3:8b" })));
+  const locales = Object.fromEntries(spec.map(([l]) => [l, { model: "qwen3:8b" }]));
+  return { schema: "run-dry.v1", project: "proj", estimate: { locales }, requests };
+}
+
+/** The check data the tab shows. */
+function facts(spec: [string, string, number][], over: Partial<TranslateFacts> = {}): TranslateFacts {
+  return { project: "proj", languages: languagePlans(dry(spec)), planError: null,
+    regional: { locales: ["en-GB"], writes: 2, create: [], changes: [{ locale: "en-GB", previous: "Color", value: "Colour" }], errors: 0 },
+    regionalError: null, flutter: true, manifest: { stale: true, differences: ["templateKeys", "de"] }, manifestError: null, ...over };
+}
+
+/** A host over fakes, with the real translate controller. */
+async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts; translation?: boolean } = {}) {
+  const timers = new FakeTimers();
+  const spawn = new FakeSpawn();
+  const posted: ToScreen[] = [];
+  let send: (raw: unknown) => void = () => undefined;
+  let n = 0;
+  // Every check gets its own time, as two real checks never share one.
+  let clock = Date.parse("2026-12-01T00:00:00Z");
+  const current = { facts: opts.facts || (() => facts([["de", "missing", 3], ["de", "outdated", 1], ["ja", "failed", 2]])),
+    engines: opts.engines || engines() };
+  const def = (kind: CheckKind, data: () => unknown): CheckDefinition =>
+    ({ kind, triggers: {}, needsFolder: false, run: () => Promise.resolve(data()) });
+  const scheduler = new Scheduler({
+    definitions: [def("prereq", () => PRE), def("project", () => PROJECT), def("engines", () => current.engines),
+      def("flutter", () => current.facts())],
+    context: () => ({}) as CheckContext, cache: null, timers, now: () => new Date((clock += 1000)), folder: () => FOLDER, frozen: null,
+  });
+  let host: ScreenHost;
+  const runs = new RunService({
+    t, repo: () => "T", python: () => ["py"], logRoot: () => FOLDER, env: () => ({ [OWNER_GO_ENV]: "leaked" }),
+    now: () => new Date(), suspendWatch: () => scheduler.suspendWatch(), requestCheck: (k, r) => scheduler.request(k, r),
+    onChange: (section) => host.runChanged(section), spawn: spawn.spawn, newId: () => `r${++n}`,
+    writeLog: (root) => path.join(root, "reports", "x.log"),
+  });
+  const factory: PanelFactory = {
+    create: (_section, _title, events) => {
+      send = (raw) => events.message(raw);
+      return { post: (m) => { posted.push(JSON.parse(JSON.stringify(m))); }, reveal: () => undefined, visible: true, dispose: () => undefined };
+    },
+  };
+  host = new ScreenHost({
+    t, factory, scheduler, runs,
+    services: new ServiceRouter({ render: { request: () => Promise.resolve(null), dispose: () => undefined },
+      lookup: { request: () => Promise.resolve(null), dispose: () => undefined } }),
+    project: () => ({ name: "proj", folder: FOLDER }), dev: () => false, translation: opts.translation ?? true,
+    options: () => ({}), strings: () => ({}), lang: "en", openFile: () => undefined, executeCommand: () => undefined,
+    newId: () => `i${++n}`, fixtures: null, log: () => undefined,
+  });
+  host.open("translate");
+  const message = async (raw: unknown) => { send(raw); await flush(30); };
+  await message({ type: "ready" });
+  const state = (): TranslateState & { confirm: { id: string; text: string; action: string } | null } => {
+    const tabs = posted.filter((m) => m.type === "tab" && m.tab === "translate") as unknown as { state: never }[];
+    return tabs[tabs.length - 1].state;
+  };
+  const op = (name: string, args?: unknown) => message({ type: "op", tab: "translate", op: name, args });
+  const confirm = () => message({ type: "confirm", tab: "translate", confirmId: state().confirm!.id });
+  return { host, spawn, posted, message, state, op, confirm, current };
+}
+
+describe("translate check kind", () => {
+  /** A check context whose commands answer from a table. */
+  function context(answers: Record<string, Partial<CliResult>>, flutter: boolean, calls: string[][]): CheckContext {
+    return {
+      project: { name: "proj", folder: FOLDER }, data: "D", exists: () => flutter,
+      cli: async (args: string[]) => {
+        calls.push(args);
+        return { code: 0, stdout: "", stderr: "", json: null, reason: "exit", ...answers[args[0]] } as CliResult;
+      },
+    } as unknown as CheckContext;
+  }
+
+  it("counts levels per language and reads only with preview flags", async () => {
+    const calls: string[][] = [];
+    const data = await runTranslateFacts(context({
+      run: { json: dry([["de", "missing", 2], ["de", "outdated", 1], ["de", "failed", 1]]) },
+      variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], changes: [], errors: [] } },
+      manifest: { code: 1, json: { schema: "manifest-check.v1", stale: true, differences: ["de"] } },
+    }, true, calls), () => null);
+    const de = data.languages![0];
+    assert.deepEqual([de.missing, de.changed, de.broken, de.model], [2, 1, 1, "qwen3:8b"]);
+    assert.deepEqual(data.manifest, { stale: true, differences: ["de"] });
+    for (const call of calls) {
+      assert.ok(call.includes("--dry-run") || call.includes("--check"), call.join(" "));
+    }
+    // With no saved name the folder names the project.
+    assert.equal(calls[0][1], FOLDER);
+  });
+
+  it("uses the saved name, keeps one part's failure apart and skips the list outside Flutter", async () => {
+    const calls: string[][] = [];
+    const registry = JSON.stringify({ projects: { saved: { path: FOLDER } } });
+    const data = await runTranslateFacts(context({
+      run: { code: 2, stderr: "first\nno model chosen" },
+      variants: { json: { schema: "variants-dry.v1", locales: ["en-GB"], writes: 1, would_create: [{ locale: "en-GB" }] } },
+    }, false, calls), () => registry);
+    assert.equal(calls[0][1], "saved");
+    assert.equal(data.planError, "no model chosen");
+    assert.equal(data.regional!.writes, 1);
+    assert.equal(calls.length, 2);
+    assert.equal(data.manifest, null);
+  });
+});
+
+describe("translate tab view model", () => {
+  it("lists languages with counts, all ticked, regional English apart", async () => {
+    const r = await rig();
+    const s = r.state();
+    assert.equal(s.status, "ready");
+    // French has nothing waiting; English (UK) is made by rules, so it has no row.
+    assert.deepEqual(s.languages.map((l) => [l.name, l.total, l.ticked]), [["French", 0, false], ["German", 4, true], ["Japanese", 2, true]]);
+    assert.deepEqual(s.selected, { texts: 6, languages: 2 });
+    assert.equal(s.engine.level, "ok");
+    assert.deepEqual(s.engine.models[0], { tag: "qwen3:8b", name: "Qwen 3 8B", size_gb: 5.2, installed: true, build: null, date: null });
+  });
+
+  it("unticking changes the count; the preview shows English where known", async () => {
+    const r = await rig();
+    await r.op("tick", { locale: "ja", on: false });
+    assert.deepEqual(r.state().selected, { texts: 4, languages: 1 });
+    assert.equal(r.state().preview.open, false);
+    await r.op("preview");
+    assert.equal(r.state().preview.rows.length, 4);
+    assert.deepEqual(r.state().preview.rows[0], { language: "German", text: "hello", english: "Hello" });
+    assert.equal(r.spawn.calls.length, 0, "a preview starts nothing");
+  });
+
+  it("an engine that is not ready lists what is missing and refuses the question", async () => {
+    const r = await rig({ engines: engines({ running: false }, false) });
+    assert.deepEqual(r.state().engine.items.map((i) => i.id), ["not_running", "model_missing"]);
+    await r.op("translate");
+    assert.equal(r.state().confirm, null);
+  });
+
+  it("names a better model when the default is old", async () => {
+    const r = await rig({ engines: engines({}, true, "old") });
+    assert.equal(r.state().engine.level, "attention");
+    assert.equal(r.state().engine.better?.tag, "qwen3.5:9b");
+  });
+
+  it("with translation off no question is asked", async () => {
+    const r = await rig({ translation: false });
+    await r.op("translate");
+    assert.equal(r.state().confirm, null);
+    assert.equal(r.spawn.calls.length, 0);
+  });
+});
+
+describe("translate tab runs", () => {
+  it("the click on the button only asks; the confirm click hands the go-ahead to that one child", async () => {
+    const r = await rig();
+    await r.op("translate");
+    assert.equal(r.spawn.calls.length, 0);
+    assert.equal(r.state().confirm!.action, "Translate 6 Texts");
+    assert.match(r.state().confirm!.text, /Qwen 3 8B \(qwen3:8b\)/);
+    await r.confirm();
+    const call = r.spawn.last;
+    assert.deepEqual(call.args.slice(1), ["run", "proj", "--locale", "de", "--locale", "ja"]);
+    assert.equal((call.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
+    assert.deepEqual(r.state().running, ["de", "ja"]);
+    // After the run two German texts are still waiting: they are held back.
+    r.current.facts = () => facts([["de", "missing", 2]]);
+    call.child.close(0);
+    await flush(60);
+    const s = r.state();
+    assert.equal(s.running, null);
+    assert.deepEqual([s.result!.phase, s.result!.written, s.result!.left, s.result!.level], ["finished", 4, 2, "attention"]);
+  });
+
+  it("a replayed or invented confirm starts nothing", async () => {
+    const r = await rig();
+    await r.message({ type: "confirm", tab: "translate", confirmId: "made-up" });
+    assert.equal(r.spawn.calls.length, 0);
+  });
+
+  it("ticks changed while the bar is open ask again instead of running", async () => {
+    const r = await rig();
+    await r.op("translate");
+    await r.op("tick", { locale: "ja", on: false });
+    await r.confirm();
+    assert.equal(r.spawn.calls.length, 0);
+    assert.equal(r.state().confirm!.action, "Translate 4 Texts");
+  });
+
+  it("Stop reports what was written and what was not", async () => {
+    const r = await rig();
+    await r.op("translate");
+    await r.confirm();
+    r.current.facts = () => facts([["de", "missing", 1]]);
+    r.host.stopRun("run");
+    await flush(80);
+    const result = r.state().result!;
+    assert.deepEqual([result.phase, result.written, result.left], ["stopped", 5, 1]);
+  });
+
+  it("regional English and the text list run without the go-ahead", async () => {
+    const r = await rig();
+    for (const [op, args] of [["regional", ["variants", "proj"]], ["manifest", ["manifest", "proj"]]] as const) {
+      await r.op(op);
+      assert.ok(r.state().confirm);
+      await r.confirm();
+      const call = r.spawn.last;
+      assert.deepEqual(call.args.slice(1), args);
+      assert.equal((call.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
+      call.child.close(0);
+      await flush(60);
+      assert.deepEqual([r.state().result!.kind, r.state().result!.phase], [op, "finished"]);
+    }
+  });
+});

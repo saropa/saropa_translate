@@ -1,10 +1,176 @@
 /*
- * Check kind "flutter": the Flutter text list status, `translate.py manifest --check --json`.
+ * Check kind "flutter": the read-only facts of Run > Translate (plan 7.7). The name is the Wave 1
+ * kind id; besides the Flutter text list it reads what a run would translate and the regional English
+ * preview, because those are only shown on this tab.
  *
- * Stub (W1-A): the triggers are declared so the scheduler and the screens are wired; the run says it
- * is not built yet, so screens show "not checked yet". W2-5 builds the run.
+ *   translate.py run <project> --dry-run --json        what a run would send (contacts nothing)
+ *   translate.py variants <project> --dry-run --json   regional English that spelling rules would write
+ *   translate.py manifest <project> --check --json     the Flutter text list (Flutter projects only)
+ *
+ * Each part fails on its own: one that cannot be read keeps its line and never hides another
+ * (owner rule). The request list can hold thousands of rows, so only counts and the first few texts
+ * per language are kept in the cached result.
  */
-import { CheckDefinition, stubKind } from "../types";
+import * as fs from "fs";
+import * as path from "path";
 
-// Only Flutter files change its answer.
-export const kind: CheckDefinition = stubKind("flutter", { files: ["pubspec.yaml", "l10n.yaml", "**/*.arb"] }, true);
+import { registeredName } from "../../project";
+import { CheckContext, CheckDefinition, CliResult } from "../types";
+
+/** Texts kept per language for the preview; the screen shows at most this many in all. */
+export const PREVIEW_PER_LANGUAGE = 20;
+/** Regional spelling changes kept for the before-and-after preview. */
+export const REGIONAL_SAMPLE = 10;
+
+/** One text a run would send. */
+export interface PlannedText {
+  resource: string;
+  key: string;
+  locale: string;
+}
+
+/** What a run would translate in one language. */
+export interface LanguagePlan {
+  locale: string;
+  /** Texts with no translation. */
+  missing: number;
+  /** Texts whose English changed since they were translated. */
+  changed: number;
+  /** Texts whose translation is broken and would be translated again. */
+  broken: number;
+  /** The model the tool would use, or null when none is named. */
+  model: string | null;
+  preview: PlannedText[];
+}
+
+/** The regional English preview (variants-dry.v1, shortened). */
+export interface RegionalFacts {
+  locales: string[];
+  writes: number;
+  /** Languages whose file does not exist yet. */
+  create: string[];
+  changes: { locale: string; previous: string | null; value: string }[];
+  /** Texts the rules could not make. */
+  errors: number;
+}
+
+/** The data of this check. */
+export interface TranslateFacts {
+  /** What names the project to translate.py: its saved name, else its folder. */
+  project: string;
+  languages: LanguagePlan[] | null;
+  planError: string | null;
+  regional: RegionalFacts | null;
+  regionalError: string | null;
+  /** True when the project is a Flutter project (it has a pubspec.yaml). */
+  flutter: boolean;
+  manifest: { stale: boolean; differences: string[] } | null;
+  manifestError: string | null;
+}
+
+/** The one line that says why a command gave no document. */
+export function failureLine(result: CliResult): string {
+  // The last stderr line is the command's own message; a start failure has only that.
+  const lines = result.stderr.split("\n").map((l) => l.trim()).filter(Boolean);
+  return lines.length ? lines[lines.length - 1] : `exit ${result.code ?? result.reason}`;
+}
+
+/** The document of a command, when it printed one with the expected schema. */
+function documentOf<T>(result: CliResult, schema: string): T | null {
+  const doc = result.json as { schema?: unknown } | null;
+  return doc && typeof doc === "object" && doc.schema === schema ? (doc as unknown as T) : null;
+}
+
+/** Count a run-dry.v1 document per language. */
+export function languagePlans(doc: { estimate?: { locales?: Record<string, { model?: string | null }> };
+  requests?: { resource: string; key: string; locale: string; level: string; model?: string }[] }): LanguagePlan[] {
+  const out = new Map<string, LanguagePlan>();
+  for (const request of doc.requests || []) {
+    let plan = out.get(request.locale);
+    if (!plan) {
+      const named = doc.estimate?.locales?.[request.locale]?.model || request.model || null;
+      plan = { locale: request.locale, missing: 0, changed: 0, broken: 0, model: named, preview: [] };
+      out.set(request.locale, plan);
+    }
+    // The tool's levels: "outdated" is English changed, "failed" is a broken translation, else missing.
+    if (request.level === "outdated") {
+      plan.changed += 1;
+    } else if (request.level === "failed") {
+      plan.broken += 1;
+    } else {
+      plan.missing += 1;
+    }
+    if (plan.preview.length < PREVIEW_PER_LANGUAGE) {
+      plan.preview.push({ resource: request.resource, key: request.key, locale: request.locale });
+    }
+  }
+  return [...out.values()].sort((a, b) => a.locale.localeCompare(b.locale));
+}
+
+/** Shorten a variants-dry.v1 document to what the screen shows. */
+export function regionalFacts(doc: { locales?: string[]; writes?: number; would_create?: { locale: string }[];
+  changes?: { locale: string; previous: string | null; value: string }[]; errors?: unknown[] }): RegionalFacts {
+  return {
+    locales: doc.locales || [],
+    writes: doc.writes || 0,
+    create: (doc.would_create || []).map((c) => c.locale),
+    changes: (doc.changes || []).slice(0, REGIONAL_SAMPLE)
+      .map((c) => ({ locale: c.locale, previous: c.previous, value: c.value })),
+    errors: (doc.errors || []).length,
+  };
+}
+
+/** The check itself. `read` is injected so the tests need no real data folder. */
+export async function runTranslateFacts(ctx: CheckContext, read: (file: string) => string | null): Promise<TranslateFacts> {
+  // needsFolder keeps the scheduler from calling this with no project.
+  const folder = ctx.project!.folder;
+  const project = registeredName(ctx.data, folder, read) || folder;
+  const facts: TranslateFacts = { project, languages: null, planError: null, regional: null, regionalError: null,
+    flutter: ctx.exists(path.join(folder, "pubspec.yaml")), manifest: null, manifestError: null };
+
+  const plan = await ctx.cli(["run", project, "--dry-run", "--json"]);
+  const planDoc = documentOf<Parameters<typeof languagePlans>[0]>(plan, "run-dry.v1");
+  if (planDoc) {
+    facts.languages = languagePlans(planDoc);
+  } else {
+    facts.planError = failureLine(plan);
+  }
+
+  const variants = await ctx.cli(["variants", project, "--dry-run", "--json"]);
+  const variantsDoc = documentOf<Parameters<typeof regionalFacts>[0]>(variants, "variants-dry.v1");
+  if (variantsDoc) {
+    facts.regional = regionalFacts(variantsDoc);
+  } else {
+    facts.regionalError = failureLine(variants);
+  }
+
+  // Only a Flutter project has a text list; other projects are not asked.
+  if (facts.flutter) {
+    const manifest = await ctx.cli(["manifest", project, "--check", "--json"]);
+    // Exit 1 means "out of date" and still prints the document, so the document decides.
+    const doc = documentOf<{ stale: boolean; differences?: string[] }>(manifest, "manifest-check.v1");
+    if (doc) {
+      facts.manifest = { stale: !!doc.stale, differences: doc.differences || [] };
+    } else {
+      facts.manifestError = failureLine(manifest);
+    }
+  }
+  return facts;
+}
+
+/** A file's text, or null when it does not exist. */
+function readText(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+export const kind: CheckDefinition<TranslateFacts> = {
+  kind: "flutter",
+  run: (ctx) => runTranslateFacts(ctx, readText),
+  // After a project check (it saves the project the commands above need) and when its inputs change.
+  triggers: { files: ["pubspec.yaml", "l10n.yaml", "**/*.arb", ".saropa-translate/**"], after: ["project"] },
+  needsFolder: true,
+};
