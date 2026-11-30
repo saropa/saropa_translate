@@ -87,7 +87,7 @@ class ProgressLineTests(unittest.TestCase):
 
 
 class StubCommandTests(unittest.TestCase):
-    """The six new commands parse the contract's command lines and say they are not built."""
+    """The commands not built yet parse the contract's command lines and say they are not built."""
 
     # One accepted command line per form in docs/contracts/.
     LINES = (
@@ -97,10 +97,6 @@ class StubCommandTests(unittest.TestCase):
         ("render", "--serve"),
         ("render", "--json", "--request", "F"),
         ("lookup", "--serve", "--project", "FOLDER"),
-        ("projconf", "FOLDER", "show", "--json"),
-        ("projconf", "FOLDER", "change", "--op", "add-locale", "--value", "de", "--json"),
-        ("projconf", "FOLDER", "save", "--preview", "--json"),
-        ("projconf", "FOLDER", "save", "--apply", "--json"),
         ("guard", "FOLDER", "status", "--json"),
         ("guard", "FOLDER", "install", "--preview", "--json"),
         ("guard", "FOLDER", "remove", "--json"),
@@ -134,7 +130,7 @@ class StubCommandTests(unittest.TestCase):
 
     def test_a_write_needs_its_mode(self):
         """Leaving out --preview and --apply is a usage error, so no write is ever a default."""
-        for argv in (("repair", "P"), ("projconf", "FOLDER", "save")):
+        for argv in (("repair", "P"),):
             with self.subTest(argv=argv):
                 code, _out, err = self.run_cli(*argv)
                 self.assertEqual(code, 2)
