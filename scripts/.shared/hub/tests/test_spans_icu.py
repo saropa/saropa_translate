@@ -20,7 +20,7 @@ import unittest  # noqa: E402
 
 from hub.spans import IcuBlock, Run, Span, SpanParseError, iter_spans, parse, render, render_icu  # noqa: E402
 
-# Plan 3.12 ICU example (contacts lib), English column.
+# Plan 3.12 ICU example shape (made-up English with the same plural frame).
 BACKUP = "{days, plural, =1{This draft is 1 day old.} other{This draft is {days} days old.}}"
 
 
