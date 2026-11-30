@@ -24,6 +24,11 @@ body {
   font-size: var(--vscode-font-size, 13px);
   line-height: 1.4;
 }
+/* Fix: screens.html declares "light dark", which follows the OS, not the VS Code theme; with Windows
+   in dark mode a Light Modern screen drew native controls dark (an unselected radio looked filled).
+   VS Code's body classes name the theme kind, so native controls follow the theme instead. */
+body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
+body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light) { color-scheme: dark; }
 /* The content column (style guide 5.3): at most 960 px, 20 px sides, 16 px under 600 px. */
 .screen, .screen-booting {
   box-sizing: border-box;
@@ -120,7 +125,12 @@ a:hover { color: var(--screen-link-active); }
   gap: 4px;
   margin-top: 12px;
   overflow-x: auto;
-  border-bottom: 1px solid var(--screen-border);
+  /* Fix: overflow-x alone made the row scroll vertically too, and the tabs' old -1px bottom margin
+     overflowed it, so every screen showed a stray up/down scroll arrow beside the tabs. The row never
+     scrolls up and down; the line under it is an inset shadow, which the active tab's underline
+     paints over without a negative margin. */
+  overflow-y: hidden;
+  box-shadow: inset 0 -1px 0 var(--screen-border);
   scrollbar-width: thin;
 }
 .screen-tab {
@@ -130,8 +140,8 @@ a:hover { color: var(--screen-link-active); }
   flex: none;
   padding: 4px 8px 3px;
   border: 0;
+  /* The underline sits on the row's inset line (see .screen-tabs); no negative margin, which overflowed the row. */
   border-bottom: 1px solid transparent;
-  margin-bottom: -1px;
   background: transparent;
   color: var(--tab-fg);
   font: inherit;
@@ -537,6 +547,10 @@ html:not(.codicons-ready) .kit-headline-title .codicon { transform: scale(1.25);
 .kit-headline.tone-bad .kit-headline-title { color: var(--state-bad); }
 .kit-headline-detail { color: var(--screen-fg); }
 .kit-headline-time { color: var(--screen-muted); }
+/* Fix: statusFrame puts a colored border on the headline and the first-check line, and with no
+   padding the border touched the words (Problems, Reports, Translate and Review headlines). Same
+   inner spacing as a card, on the 4 px grid. */
+.kit-headline.kit-framed, .kit-first-line.kit-framed { padding: 12px 16px; }
 
 .kit-card {
   display: grid;
