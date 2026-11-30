@@ -34,9 +34,13 @@
   // The page that downloads Python; a link opens in the browser (VS Code hands http links to it).
   const PYTHON_URL = "https://www.python.org/downloads/";
 
-  /** A signed number for the change note ("+2", "-4"), with the language's separators. */
-  function signed(n) {
-    return (n > 0 ? "+" : n < 0 ? "-" : "") + kit.number(Math.abs(n));
+  /**
+   * One change since the last check as a plain phrase: "2 new problems", "4 missing texts filled".
+   * kind is "problems" or "missing"; up (more) and down (fewer) have their own words. Zero is unused
+   * (the caller picks the template without that part).
+   */
+  function changePhrase(kind, n) {
+    return tp("overview.change." + kind + (n > 0 ? "_up" : "_down"), Math.abs(n), { count: kit.number(Math.abs(n)) });
   }
 
   /** A result line (green or red word, text, Open Log, close): the outcome of one action, beside it. */
@@ -153,8 +157,12 @@
     h.unused = el("p", { class: "ov-head-unused kit-muted" });
     h.change = el("ul", { class: "ov-change", "aria-label": t("overview.change.aria") });
     h.action = el("div", { class: "kit-actions ov-head-action" });
+    // Fix (visual pass 1): the counts, the unused line and the button each took a row, so the headline
+    // pushed the language list and the chart below the fold. The counts and unused texts now share one
+    // line, and the button sits to the right of the words (the plan's wireframe) on wide screens.
     h.node = el("section", { class: "kit-headline ov-head" }, [
-      el("h2", { class: "kit-headline-title" }, [h.status.node, h.title]), h.counts, h.unused, h.change, h.action]);
+      el("h2", { class: "kit-headline-title" }, [h.status.node, h.title]),
+      el("div", { class: "ov-head-line" }, [h.counts, h.unused]), h.change, h.action]);
     h.primaryKey = null;
     /** Redraw from the state; the primary button is rebuilt only when what it does changes. */
     h.update = function (state) {
@@ -169,13 +177,17 @@
       h.counts.hidden = clean;
       // Unused texts: a number, or "still counting" while the slowest part has not finished (plan 4A.5).
       const unusedKnown = totals.unused !== null && totals.unused !== undefined;
+      // Plain wording (coordinator review): "Texts no code uses: 2" read oddly; now a sentence with plurals.
       h.unused.textContent = totals.unused_pending ? t("overview.headline.unused_pending")
-        : t("overview.headline.unused", { count: kit.number(totals.unused) });
+        : tp("overview.headline.unused", totals.unused || 0);
       h.unused.hidden = !totals.unused_pending && (!unusedKnown || totals.unused === 0);
       h.change.replaceChildren();
       const change = state.change;
       (change ? change.items : []).forEach(function (item) {
-        const params = { language: item.name, time: kit.relativeTime(change.at), problems: signed(item.problems), missing: signed(item.missing) };
+        // Plain wording (coordinator review): "problems +2, missing -4" read as math. Each change is a
+        // whole phrase from the catalog ("2 new problems", "4 missing texts filled"), with plurals.
+        const params = { language: item.name, time: kit.relativeTime(change.at),
+          problems: changePhrase("problems", item.problems), missing: changePhrase("missing", item.missing) };
         const key = item.problems && item.missing ? "both" : item.problems ? "problems" : "missing";
         // Worse is red, better is green: the note says which way it went with an icon and a word too.
         const worse = item.problems > 0 || item.missing > 0;
@@ -396,15 +408,20 @@
     v.progressKey = null;
     v.notes = el("div", { class: "ov-notes-holder" });
     v.dev = el("div", { class: "ov-dev" });
+    // Fix (visual pass 1): the three suggestion cards sat between the headline and the language list,
+    // so the list and the chart were below the fold at 1280 x 800 and four cards were above it. The
+    // answer comes first now: the headline, then the languages beside the chart (stacked when narrow),
+    // then the suggestions. The headline's button is still the one primary action above the fold.
+    // Add Language and the save bar stay with the language list they change.
     v.node = el("div", { class: "ov-result-view" }, [
       v.headline.node, v.general,
+      el("div", { class: "ov-main" }, [
+        el("section", { class: "ov-languages" }, [
+          el("div", { class: "ov-languages-head" }, [el("h2", { class: "ov-section-title", text: t("overview.section.languages") }),
+            v.sort.node]),
+          v.rows, v.add, v.save, v.source]),
+        el("section", { class: "ov-progress-section" }, [el("h2", { class: "ov-section-title", text: t("overview.section.progress") }), v.progressHolder])]),
       v.cardsTitle, v.cards,
-      el("section", { class: "ov-languages" }, [
-        el("div", { class: "ov-languages-head" }, [el("h2", { class: "ov-section-title", text: t("overview.section.languages") }),
-          v.sort.node, v.add]),
-        v.rows]),
-      v.save, v.source,
-      el("section", { class: "ov-progress-section" }, [el("h2", { class: "ov-section-title", text: t("overview.section.progress") }), v.progressHolder]),
       v.notes, v.dev]);
     return v;
   }
@@ -476,6 +493,59 @@
       v.progress.destroy();
     }
     v.progress = root.SaropaProgress.render(v.progressHolder, data, options);
+    showProblemsMeasure(v.progressHolder);
+  }
+
+  /**
+   * Open the chart on "Problems" instead of "Clean share". Why (coordinator review): shares sit near the
+   * top of the fixed 0 to 100% axis, so every language drew as one flat line over the others; problem
+   * counts use an axis sized to the data and each language's line is apart. The chart has no option for
+   * its first measure, so its own Measure pick list is set and told it changed, as a click would.
+   */
+  function showProblemsMeasure(holder) {
+    const pick = holder.querySelectorAll("select")[0];
+    // No pick list (no history yet) or no "problems" choice: the chart stays as drawn.
+    if (!pick || !Array.prototype.some.call(pick.options || [], function (o) { return o.value === "problems"; })) {
+      return;
+    }
+    pick.value = "problems";
+    if (typeof pick.dispatchEvent === "function" && typeof root.Event === "function") {
+      pick.dispatchEvent(new root.Event("change"));
+    }
+  }
+
+  // ---------------------------------------------------------------- not checked yet
+
+  /** One gray, pulsing skeleton bar (the kit's kit-skel look); `cls` sets its size. */
+  function skel(cls) {
+    return el("span", { class: "kit-skel " + cls });
+  }
+
+  /**
+   * Skeleton in the page's own shape: the headline block, then language rows beside the chart block.
+   * Why not the kit's "rings" skeleton: the page has no rings, so the placeholder did not show what
+   * was coming (visual pass 1), and its fill matched the editor background in Dark Modern. Hidden from
+   * screen readers; the first-check line above it carries the words.
+   */
+  function pageSkeleton() {
+    const rows = [];
+    for (let i = 0; i < 6; i += 1) {
+      rows.push(el("div", { class: "ov-skel-row" }, [skel("ov-skel-flag"), skel("ov-skel-name"), skel("ov-skel-bar"), skel("ov-skel-pill")]));
+    }
+    return el("div", { class: "kit-skeleton ov-skel", "aria-hidden": "true" }, [
+      el("div", { class: "ov-skel-block ov-skel-head" }, [skel("ov-skel-title"), skel("ov-skel-line"), skel("ov-skel-button")]),
+      el("div", { class: "ov-main" }, [
+        el("div", { class: "ov-skel-rows" }, [skel("ov-skel-heading")].concat(rows)),
+        el("div", { class: "ov-skel-rows" }, [skel("ov-skel-heading"), el("div", { class: "ov-skel-block" }, skel("ov-skel-plot"))])])]);
+  }
+
+  /** The kit's first-check line ("Checking for the first time: ...") over the page-shaped skeleton. */
+  function firstCheckPage(ctx) {
+    const part = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
+    // The kit's own skeleton is removed and the page's shape added after the words, which stay the kit's.
+    part.node.querySelectorAll(".kit-skeleton").forEach(function (generic) { generic.remove(); });
+    part.node.appendChild(pageSkeleton());
+    return part;
   }
 
   // ---------------------------------------------------------------- the tab
@@ -501,11 +571,11 @@
   }
 
   root.SaropaScreen.register("overview", {
-    /** Called once: skeleton rings with "Checking for the first time..." until the first state. */
+    /** Called once: the page-shaped skeleton with "Checking for the first time..." until the first state. */
     mount: function (node, ctx) {
       holder = el("div", { class: "kit-tab ov", role: "region", "aria-label": t("overview.aria") });
       node.appendChild(holder);
-      first = kit.firstCheck("rings", ctx.frame() && ctx.frame().rechecking);
+      first = firstCheckPage(ctx);
       holder.appendChild(first.node);
     },
 
@@ -523,7 +593,7 @@
       if (state.view === "first_check") {
         if (!first) {
           showBody(el("div"));
-          first = kit.firstCheck("rings", ctx.frame() && ctx.frame().rechecking);
+          first = firstCheckPage(ctx);
           body.appendChild(first.node);
         }
         lastView = state.view;

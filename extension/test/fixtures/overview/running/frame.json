@@ -1,17 +1,16 @@
 {
   "project": {
     "name": "my_app",
-    "folder": "D:srcmy_app"
+    "folder": "D:\\src\\my_app"
   },
   "run": {
     "id": "r1",
     "tab": "overview",
     "label": "Translating German",
     "phase": "running",
-    "step": "Translating: de",
+    "step": "Translating German: settingsItem3",
     "done": 2,
     "total": 6,
-    "percent": 33,
-    "startedAt": "2026-11-29T14:05:00Z"
+    "percent": 33
   }
 }
