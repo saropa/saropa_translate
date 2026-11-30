@@ -92,6 +92,8 @@ class TranslateTableTests(unittest.TestCase):
                 "projects",
                 # WS24: rule-made English variants.
                 "variants",
+                # Manual override import and the local ARB manifest rebuild.
+                "import_overrides", "manifest",
                 # WS11: the background daemon.
                 "daemon",
                 }

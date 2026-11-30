@@ -1,0 +1,113 @@
+"""``manifest``: the ARB manifest is rebuilt locally from the files; nothing is uploaded."""
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+sys.path.insert(0, str(_hub_env.fixture_dir("write")))
+import write_project as wp  # noqa: E402
+
+from hub.cli import manifest as cli  # noqa: E402
+from hub.l10n import configure  # noqa: E402
+from hub.write import arb_manifest as am  # noqa: E402
+
+
+def dates(_path):
+    """A fixed date, so no test starts git."""
+    return "2026-11-29"
+
+
+class ManifestTests(unittest.TestCase):
+    """A temp project laid out like contacts."""
+
+    def setUp(self):
+        """A 4-key template, a 3-key de, a sparse en_GB, an empty xx and a stale manifest."""
+        configure(locale="en")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name) / "app"
+        self.assets = self.root / "assets" / "l10n"
+        self.assets.mkdir(parents=True)
+        (self.root / "lib" / "l10n").mkdir(parents=True)
+        self.put(self.root / "lib" / "l10n" / "app_en.arb", {"@@locale": "en", "a": "A", "b": "B", "c": "C", "d": "D"})
+        self.put(self.assets / "app_de.arb", {"@@locale": "de", "a": "x", "@a": {}, "b": "y", "c": "z"})
+        self.put(self.assets / "app_en_GB.arb", {"a": "A"})
+        self.put(self.assets / "app_xx.arb", {"@@locale": "xx"})
+        self.out = self.assets / "manifest.json"
+        self.out.write_bytes(b'{"schemaVersion": 1, "generatedAt": "old", "templateKeys": 1, "locales": []}\n')
+        # The real date lookup runs git, which hub tests forbid.
+        self._real, am.updated_date = am.updated_date, dates
+
+    def tearDown(self):
+        """Restore the date lookup and remove the temp folder."""
+        am.updated_date = self._real
+        self._tmp.cleanup()
+
+    def put(self, path, data):
+        """Write one ARB."""
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    def cli(self, *args):
+        """Run ``manifest``; returns (exit code, stdout and stderr)."""
+        code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.root.parent / "hub"), str(self.root), *args])
+        return code, out + err
+
+    def test_schema_matches_the_consumer_generator(self):
+        """Counts, floor percent, 100 for en_ variants, hash prefix; empty files left out."""
+        self.assertEqual(self.cli()[0], cli.EXIT_OK)
+        raw = self.out.read_bytes()
+        data = json.loads(raw)
+        self.assertEqual(list(data), ["schemaVersion", "generatedAt", "templateKeys", "locales"])
+        self.assertEqual((data["schemaVersion"], data["templateKeys"]), (1, 4))
+        sha = hashlib.sha256((self.assets / "app_de.arb").read_bytes()).hexdigest()[:16]
+        self.assertEqual(data["locales"][0], {"code": "de", "file": "app_de.arb", "keys": 3, "percent": 75,
+                                              "updated": "2026-11-29", "hash": sha})
+        self.assertEqual([(r["code"], r["percent"]) for r in data["locales"]], [("de", 75), ("en_GB", 100)])
+        self.assertNotIn(b"\r", raw)
+        self.assertTrue(raw.endswith(b"}\n"))
+
+    def test_check_and_dry_run_write_nothing(self):
+        """--check exits 1 on a stale manifest and 0 once regenerated; --dry-run only reports."""
+        before = self.out.read_bytes()
+        self.assertEqual(self.cli("--check")[0], cli.EXIT_STALE)
+        self.assertEqual(self.cli("--dry-run")[0], cli.EXIT_OK)
+        self.assertEqual(self.out.read_bytes(), before)
+        self.cli()
+        self.assertEqual(self.cli("--check")[0], cli.EXIT_OK)
+
+    def test_current_manifest_is_not_rewritten(self):
+        """Only generatedAt would differ, so the file stays as it is."""
+        self.cli()
+        data = json.loads(self.out.read_bytes())
+        data["generatedAt"] = "2000-01-01T00:00:00+00:00"
+        self.out.write_text(json.dumps(data), encoding="utf-8")
+        before = self.out.read_bytes()
+        self.assertEqual(self.cli()[0], cli.EXIT_OK)
+        self.assertEqual(self.out.read_bytes(), before)
+
+    def test_unreadable_arb_stops(self):
+        """A damaged ARB is an error, never a locale silently dropped from the manifest."""
+        (self.assets / "app_de.arb").write_text("{broken", encoding="utf-8")
+        before = self.out.read_bytes()
+        code, out = self.cli()
+        self.assertEqual(code, cli.EXIT_USAGE)
+        self.assertIn("app_de.arb", out)
+        self.assertEqual(self.out.read_bytes(), before)
+
+    def test_protected_project_is_refused(self):
+        """saropa_lints is never written."""
+        with self.assertRaises(am.ManifestError):
+            am.require_writable(self.root.parent / "saropa_lints" / "manifest.json")
+
+
+if __name__ == "__main__":
+    unittest.main()

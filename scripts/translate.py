@@ -198,6 +198,14 @@ COMMANDS: tuple[Command, ...] = (
     Command("set", "hub", "set",
             "Write one value by hand through commit_value; damaged values are refused",
             "writes one catalog value, with a backup", "writes"),
+    # Manual override files (plan 7.6) come in as "manual" values through C6.
+    Command("import_overrides", "hub", "import_overrides",
+            "Import a manual override file as manual values; --dry-run writes nothing",
+            "writes catalog values through commit_value, with a backup", "writes", ("import",)),
+    # Local rebuild of the ARB manifest; publishing stays with the project.
+    Command("manifest", "hub", "manifest",
+            "Rebuild the ARB translation manifest locally; --check reports a stale one",
+            "writes manifest.json only; uploads nothing", "writes"),
     # WS24: en-GB, en-AU, en-NZ, en-IE and en-CA from US English by fixed
     # spelling rules (no model), written through commit_value.
     Command("variants", "hub", "variants",

@@ -112,6 +112,12 @@ def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSett
     own = runner.project_settings(root, project.name)
     require_allowed(runner.ENGINE_NAME, project.name, project.config.extra, own)
     models_dir = Path(root) / "models"
+    # Fix: a --locale the config does not list was dropped without a word further down
+    # (a typo ran nothing and looked like success), so it is refused here with the choices.
+    unknown = [tag for tag in args.locale if tag not in project.config.locales]
+    if unknown:
+        raise ValueError(t("engine.run.unknown_locale", tags=", ".join(unknown),
+                           known=", ".join(project.config.locales)))
     locales = args.locale or list(project.config.locales)
     plan = runner.plan_run(project, locales=locales, settings=settings,
                            model_for=lambda loc: engine_settings.model_for(settings, loc, models_dir),

@@ -198,13 +198,27 @@ class JsonDoc:
 
     # ----- reading -----------------------------------------------------
 
+    def _index(self, node: Node) -> dict[str, Node]:
+        """``key -> node`` of one object, built once.
+
+        Fix: a linear scan per lookup made reading a 26,000-key ARB quadratic (the
+        adapter looks up "@key" metadata for every key), 33 s per read. Parsed
+        nodes never change (render works on the text), and duplicate keys are
+        refused at parse, so the index cannot go stale or pick the wrong member.
+        """
+        # Stored on the node itself, so it lives exactly as long as the parsed file.
+        cached = node.__dict__.get("_by_key")
+        if cached is None:
+            cached = node.__dict__["_by_key"] = {m.key: m.node for m in node.members}
+        return cached
+
     def find(self, path: Sequence[str | int]) -> Node | None:
         """Node at *path* (object keys and array indexes), or None."""
         node = self.root
         for step in path:
-            # Object step: match a member key.
+            # Object step: look the member key up in the node's index.
             if node.kind == "object" and isinstance(step, str):
-                node = next((m.node for m in node.members if m.key == step), None)
+                node = self._index(node).get(step)
             # Array step: index in range.
             elif node.kind == "array" and isinstance(step, int) and 0 <= step < len(node.items):
                 node = node.items[step]

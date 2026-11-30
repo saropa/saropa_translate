@@ -22,6 +22,8 @@ DEFAULT_DNT: tuple[str, ...] = (
     "Saropa Lints", "Saropa Contacts", "Saropa Log Capture", "Saropa Drift Advisor",
     "Saropa Workspace", "Saropa", "Visual Studio Code", "VS Code", "pub.dev",
     "GitHub", "Flutter", "Dart", "Drift", "SQLite", "Ollama", "Google",
+    # Store and Android tool names that were being translated (saropa-log-capture).
+    "Marketplace", "Logcat",
 )
 
 # Kinds that only mean something inside ICU MessageFormat.
