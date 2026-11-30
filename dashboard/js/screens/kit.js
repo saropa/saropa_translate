@@ -1,0 +1,1152 @@
+/*
+ * The UI kit of the editor screens (plan 7, style guide 3 to 6): every piece a tab draws with, so the
+ * nine tabs look and behave as one product. Loaded by dashboard/screens.html after js/i18n.js.
+ *
+ *   window.SaropaKit = { el, icon, spinner, button, primary, iconButton, clearBusy, chips, filterChips,
+ *     groupedList, skeleton, firstCheck, headline, failure, unavailable, empty, stateView, confirmBar,
+ *     count, ring, bar, number, pct, relTime, relativeTime, clock, elapsed, refreshTimes, tp,
+ *     reducedMotion, setNow, now, stubTab }
+ *
+ * Rules every helper keeps:
+ *   - Text goes in with textContent only. Values come from translation files and can hold markup.
+ *   - No style attribute and no inline handler: the webview policy blocks both. Sizes that must be
+ *     set from code (a bar width, a ring segment) go through the style object (CSSOM), which the
+ *     policy allows.
+ *   - Colors live in css/tokens.css; this file only names classes.
+ *   - Nothing here redraws a whole tab. Components return an object with update() so a change moves
+ *     a number, a ring or a row instead of replacing the page (that is what lets motion explain it).
+ *   - Every click changes something visible at once: buttons show a pressed, busy look until the
+ *     extension answers (host.js clears it with clearBusy when the tab's next state arrives).
+ *   - Under reduce motion (the system setting or VS Code's own) values change at once.
+ */
+(function (root) {
+  "use strict";
+
+  const i18n = root.SaropaI18n;
+  const t = i18n.t;
+  const SVG = "http://www.w3.org/2000/svg";
+  // Content appearing and numbers changing take 200 to 300 ms (style guide 6.1).
+  const ROLL_MS = 260;
+  // A row leaving slides and fades in this time before it is removed.
+  const LEAVE_MS = 240;
+  const MINUTE = 60 * 1000;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+
+  // The clock is replaceable so tests (and fixture screenshots) show fixed relative times.
+  let nowFn = function () { return Date.now(); };
+
+  /** The current time in ms; see setNow. */
+  function now() {
+    return nowFn();
+  }
+
+  /** Replace the clock (tests and fixture mode); a non-function restores the real one. */
+  function setNow(fn) {
+    nowFn = typeof fn === "function" ? fn : function () { return Date.now(); };
+  }
+
+  /** The page language for number and date formats; English when the host set none. */
+  function lang() {
+    const value = root.document.documentElement.getAttribute("lang");
+    return value || "en";
+  }
+
+  /**
+   * True when motion must stop: the system's reduce-motion setting, or the class VS Code puts on
+   * <body> when its own "reduce motion" setting is on. Read at each use, because either can change
+   * while the screen is open.
+   */
+  function reducedMotion() {
+    const body = root.document.body;
+    if (body && body.classList && body.classList.contains("vscode-reduce-motion")) {
+      return true;
+    }
+    // Some hosts (and the test DOM) have no matchMedia; that means no reduce-motion request.
+    if (typeof root.matchMedia !== "function") {
+      return false;
+    }
+    return Boolean(root.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  /** The next paint, or at once where there is none (the test DOM). */
+  function nextFrame(fn) {
+    if (typeof root.requestAnimationFrame === "function") {
+      root.requestAnimationFrame(fn);
+    } else {
+      fn(now());
+    }
+  }
+
+  /** Run fn after ms, or at once under reduce motion (nothing to wait for when nothing moves). */
+  function later(ms, fn) {
+    if (reducedMotion() || typeof root.setTimeout !== "function") {
+      fn();
+      return;
+    }
+    root.setTimeout(fn, ms);
+  }
+
+  // ---------------------------------------------------------------- building nodes
+
+  /**
+   * One element. attrs: plain attributes, plus "class", "text" (textContent), "on" ({event: fn}),
+   * "dataset" and "hidden". children: nodes, strings, nested arrays; null and false are skipped.
+   */
+  function el(tag, attrs, children) {
+    const node = root.document.createElement(tag);
+    const options = attrs || {};
+    Object.keys(options).forEach(function (name) {
+      const value = options[name];
+      // Absent values are left out, so callers can pass optional attributes inline.
+      if (value === null || value === undefined || value === false) {
+        return;
+      }
+      if (name === "class") {
+        node.className = value;
+      } else if (name === "text") {
+        node.textContent = String(value);
+      } else if (name === "on") {
+        Object.keys(value).forEach(function (event) { node.addEventListener(event, value[event]); });
+      } else if (name === "dataset") {
+        Object.keys(value).forEach(function (key) { node.dataset[key] = value[key]; });
+      } else if (name === "hidden") {
+        node.hidden = true;
+      } else {
+        node.setAttribute(name, value === true ? "" : String(value));
+      }
+    });
+    append(node, children);
+    return node;
+  }
+
+  /** Append children (nodes, text, nested arrays; null skipped) to node. */
+  function append(node, children) {
+    // A single child may be passed without an array.
+    const list = Array.isArray(children) ? children : (children === undefined ? [] : [children]);
+    list.forEach(function (child) {
+      if (child === null || child === undefined || child === false) {
+        return;
+      }
+      if (Array.isArray(child)) {
+        append(node, child);
+      } else if (typeof child === "object") {
+        node.appendChild(child);
+      } else {
+        node.appendChild(root.document.createTextNode(String(child)));
+      }
+    });
+    return node;
+  }
+
+  /** One SVG element with attributes. */
+  function svg(tag, attrs) {
+    const node = root.document.createElementNS(SVG, tag);
+    Object.keys(attrs || {}).forEach(function (name) { node.setAttribute(name, String(attrs[name])); });
+    return node;
+  }
+
+  /** Class names joined; false entries are left out. */
+  function names() {
+    return Array.prototype.filter.call(arguments, Boolean).join(" ");
+  }
+
+  // ---------------------------------------------------------------- words and numbers
+
+  /**
+   * A plural string: base + "." + the language's plural category for count (Intl.PluralRules), with
+   * ".other" when the catalog has no entry for that category. {count} is the formatted number, so a
+   * caller never joins a number and a word itself (style guide 3.4).
+   */
+  function tp(base, count, params) {
+    let category = "other";
+    try {
+      category = new Intl.PluralRules(lang()).select(Number(count));
+    } catch (_err) {
+      // An unknown language tag falls back to the catalog's "other" form.
+      category = "other";
+    }
+    const key = i18n.has(base + "." + category) ? base + "." + category : base + ".other";
+    return t(key, Object.assign({}, params || {}, { count: number(count) }));
+  }
+
+  /** A whole number with the language's thousands separators ("1,380"); null reads "unknown". */
+  function number(value) {
+    // "Unknown" is shown as a word, never as 0 (style guide 4).
+    if (value === null || value === undefined || value === "" || Number.isNaN(Number(value))) {
+      return t("kit.unknown");
+    }
+    return new Intl.NumberFormat(lang(), { maximumFractionDigits: 0 }).format(Number(value));
+  }
+
+  /**
+   * A percent for a screen (style guide 3.1): whole numbers, except one decimal between 99 and 100;
+   * 100% only when complete is true (nothing missing or broken), otherwise at most 99.9%. The value
+   * is the floored share from Python (a number or text such as "95.6"); it is never rounded up.
+   */
+  function pct(value, complete) {
+    if (value === null || value === undefined || value === "" || Number.isNaN(Number(value))) {
+      return t("kit.not_tested");
+    }
+    let v = Number(value);
+    // A share from rounding can read 100 while something is still missing; it must not say 100%.
+    if (v >= 100 && complete === false) {
+      v = 99.9;
+    }
+    const between = v >= 99 && v < 100;
+    const shown = between ? Math.floor(v * 10) / 10 : Math.floor(v);
+    const text = new Intl.NumberFormat(lang(), {
+      minimumFractionDigits: between ? 1 : 0, maximumFractionDigits: between ? 1 : 0
+    }).format(shown);
+    return t("kit.fmt.pct", { value: text });
+  }
+
+  /** A parsed time in ms, or null for an absent or unreadable value. */
+  function parseTime(iso) {
+    if (iso === null || iso === undefined || iso === "") {
+      return null;
+    }
+    const ms = typeof iso === "number" ? iso : Date.parse(String(iso));
+    return Number.isNaN(ms) ? null : ms;
+  }
+
+  /** "2:03 PM": the 12-hour clock in the reader's own zone. */
+  function clock(iso) {
+    const ms = parseTime(iso);
+    if (ms === null) {
+      return t("kit.unknown");
+    }
+    return new Date(ms).toLocaleTimeString(lang(), { hour: "numeric", minute: "2-digit", hour12: true });
+  }
+
+  /**
+   * "just now", "2 min ago", "2 hours ago", "yesterday", then the date (style guide 3.1). A time in
+   * the future (a clock skew between processes) reads "just now" rather than a negative age.
+   */
+  function relativeTime(iso, nowMs) {
+    const ms = parseTime(iso);
+    if (ms === null) {
+      return t("kit.unknown");
+    }
+    const at = nowMs === undefined ? now() : nowMs;
+    const age = at - ms;
+    if (age < 45 * 1000) {
+      return t("kit.time.just_now");
+    }
+    if (age < HOUR) {
+      return tp("kit.time.min", Math.max(1, Math.round(age / MINUTE)));
+    }
+    // "Yesterday" means the calendar day before today, not "24 to 48 hours ago".
+    const then = new Date(ms);
+    const today = new Date(at);
+    const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    if (ms >= startOfToday || age < 12 * HOUR) {
+      return tp("kit.time.hour", Math.max(1, Math.floor(age / HOUR)));
+    }
+    if (ms >= startOfToday - DAY) {
+      return t("kit.time.yesterday");
+    }
+    const sameYear = then.getFullYear() === today.getFullYear();
+    const date = then.toLocaleDateString(lang(), sameYear
+      ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+    return t("kit.time.date", { date: date });
+  }
+
+  /**
+   * A <time> node showing a relative time, with the exact date and 12-hour time as its tooltip.
+   * template is an optional catalog key with a {time} placeholder ("Checked {time}"), so the whole
+   * sentence is one translatable string rather than two joined pieces. refreshTimes() rewrites every
+   * such node, so "just now" becomes "2 min ago" while the tab is open.
+   */
+  function relTime(iso, template) {
+    const ms = parseTime(iso);
+    const node = el("time", { class: "rel-time", datetime: ms === null ? null : new Date(ms).toISOString(),
+      dataset: template ? { template: template } : null });
+    paintTime(node);
+    return node;
+  }
+
+  /** Write one relative-time node from its datetime attribute (and template, when it has one). */
+  function paintTime(node) {
+    const iso = node.getAttribute("datetime");
+    const template = node.getAttribute("data-template");
+    const when = relativeTime(iso);
+    node.textContent = template ? t(template, { time: when }) : when;
+    const ms = parseTime(iso);
+    // The tooltip carries the exact moment, for a reader who wants more than "2 hours ago".
+    if (ms !== null) {
+      node.setAttribute("title", new Date(ms).toLocaleDateString(lang(),
+        { month: "short", day: "numeric", year: "numeric" }) + " " + clock(ms));
+    }
+  }
+
+  /** Rewrite every relative time under scope (frame.js calls this on its minute tick). */
+  function refreshTimes(scope) {
+    const start = scope || root.document.body;
+    start.querySelectorAll(".rel-time").forEach(paintTime);
+  }
+
+  /** Time elapsed as m:ss or h:mm:ss; this is how long it has run, never how long is left. */
+  function elapsed(fromIso, toIso) {
+    const from = parseTime(fromIso);
+    if (from === null) {
+      return null;
+    }
+    const to = parseTime(toIso);
+    const total = Math.max(0, Math.floor(((to === null ? now() : to) - from) / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const two = function (n) { return (n < 10 ? "0" : "") + n; };
+    return h > 0 ? h + ":" + two(m) + ":" + two(s) : m + ":" + two(s);
+  }
+
+  // ---------------------------------------------------------------- icons and buttons
+
+  /**
+   * A codicon (VS Code's own icon font): <span class="codicon codicon-NAME">. Decorative by default;
+   * with label it is announced as an image. css/screens.css draws a plain shape for the state icons
+   * until the codicon font is loaded (host.js marks <html> "codicons-ready" when it is), so a state
+   * never shows an empty box.
+   */
+  function icon(name, options) {
+    const o = options || {};
+    return el("span", {
+      class: names("codicon", "codicon-" + name, o.spin && "codicon-modifier-spin", o.tone && "tone-" + o.tone, o.class),
+      role: o.label ? "img" : null,
+      "aria-label": o.label || null,
+      "aria-hidden": o.label ? null : "true"
+    });
+  }
+
+  /** The spinner shown while work runs; under reduce motion it stands still (css). */
+  function spinner(label) {
+    return icon("loading", { spin: true, label: label, class: "kit-spinner" });
+  }
+
+  /**
+   * A VS Code button. spec: {label, onClick, kind: "primary"|"secondary"|"link", icon, title,
+   * disabled, busyOnClick (default true for primary and secondary)}. The click shows a busy look at
+   * once (style guide 7.9: a visible change within 100 ms); clearBusy() or the tab's next state ends it.
+   */
+  function button(spec) {
+    const s = spec || {};
+    const kind = s.kind || "secondary";
+    const node = el("button", {
+      type: "button",
+      class: names("btn", "btn-" + kind),
+      title: s.title || null,
+      "aria-label": s.ariaLabel || null
+    }, [s.icon ? icon(s.icon) : null, el("span", { class: "btn-label", text: s.label })]);
+    node.disabled = Boolean(s.disabled);
+    const busyOnClick = s.busyOnClick === undefined ? kind !== "link" : Boolean(s.busyOnClick);
+    node.addEventListener("click", function (event) {
+      // A busy button already did its work; a second click must not send the action twice.
+      if (node.getAttribute("aria-busy") === "true") {
+        return;
+      }
+      if (busyOnClick) {
+        setBusy(node, true);
+      }
+      if (typeof s.onClick === "function") {
+        s.onClick(event);
+      }
+    });
+    return node;
+  }
+
+  /** The tab's one primary button (style guide 5.2); host.js warns when a tab shows two. */
+  function primary(label, onClick, options) {
+    return button(Object.assign({}, options || {}, { label: label, onClick: onClick, kind: "primary" }));
+  }
+
+  /** A quiet toolbar icon button (Refresh, Dismiss): the label is its accessible name and tooltip. */
+  function iconButton(name, label, onClick, options) {
+    const o = options || {};
+    const node = el("button", { type: "button", class: names("icon-btn", o.class), title: label, "aria-label": label },
+      icon(name));
+    node.addEventListener("click", function (event) {
+      if (typeof onClick === "function") {
+        onClick(event);
+      }
+    });
+    return node;
+  }
+
+  /**
+   * Show or end a button's busy look: a spinner in front of its label, aria-busy, and no second
+   * click. The label stays, so the reader still sees what is running.
+   */
+  function setBusy(node, busy) {
+    const has = node.getAttribute("aria-busy") === "true";
+    if (busy === has) {
+      return;
+    }
+    if (busy) {
+      node.setAttribute("aria-busy", "true");
+      node.classList.add("is-busy");
+      node.insertBefore(spinner(), node.children[0] || null);
+    } else {
+      node.removeAttribute("aria-busy");
+      node.classList.remove("is-busy");
+      // children is a live collection in a browser; copy it before removing from it.
+      Array.prototype.slice.call(node.children).filter(function (c) {
+        return c.classList && c.classList.contains("kit-spinner");
+      }).forEach(function (c) { c.remove(); });
+    }
+  }
+
+  /** End every busy button under scope (host.js calls this when the tab's next state arrives). */
+  function clearBusy(scope) {
+    scope.querySelectorAll("button.is-busy").forEach(function (b) { setBusy(b, false); });
+  }
+
+  // ---------------------------------------------------------------- chips
+
+  /**
+   * A row of toggle chips (Problems' Broken 162, Warnings 312, ...). spec: {label (group name for a
+   * screen reader), items: [{id, label, count, tone}], selected: id or [ids], multi, onSelect(id)}.
+   * Returns {node, update(items, selected)}; counts roll to their new value.
+   */
+  function chips(spec) {
+    const s = spec || {};
+    const node = el("div", { class: "kit-chips", role: "group", "aria-label": s.label || null });
+    const known = {};
+    let selected = [];
+
+    /** True when the chip with id is pressed. */
+    function isOn(id) {
+      return selected.indexOf(id) >= 0;
+    }
+
+    /** One chip button, made once per id and then updated in place. */
+    function make(item) {
+      const counter = count(item.count);
+      const name = el("span", { class: "kit-chip-label" });
+      const chip = el("button", { type: "button", class: "kit-chip", dataset: { id: item.id } },
+        [item.tone ? icon(toneIcon(item.tone), { tone: item.tone }) : null, name, counter.node]);
+      chip.addEventListener("click", function () {
+        if (typeof s.onSelect === "function") {
+          s.onSelect(item.id);
+        }
+      });
+      // Left and Right move between chips, so the row is one stop for Tab.
+      chip.addEventListener("keydown", function (event) { roveKeys(event, node, "button.kit-chip"); });
+      return { chip: chip, counter: counter, name: name };
+    }
+
+    /** Draw items in order, reusing chips that stay. */
+    function update(items, sel) {
+      selected = Array.isArray(sel) ? sel.slice() : (sel === undefined || sel === null ? [] : [sel]);
+      const order = [];
+      (items || []).forEach(function (item) {
+        const part = known[item.id] || (known[item.id] = make(item));
+        part.name.textContent = item.label;
+        part.counter.set(item.count);
+        // A chip with no number shows only its name; zero is shown, since "Broken 0" is news.
+        part.counter.node.hidden = item.count === null || item.count === undefined;
+        part.chip.setAttribute("aria-pressed", String(isOn(item.id)));
+        part.chip.classList.toggle("is-on", isOn(item.id));
+        order.push(part.chip);
+      });
+      Object.keys(known).forEach(function (id) {
+        if (!(items || []).some(function (i) { return i.id === id; })) {
+          known[id].chip.remove();
+          delete known[id];
+        }
+      });
+      order.forEach(function (chip) { node.appendChild(chip); });
+      roveInit(node, "button.kit-chip", function (c) { return c.getAttribute("aria-pressed") === "true"; });
+    }
+
+    update(s.items, s.selected);
+    return { node: node, update: update };
+  }
+
+  /**
+   * The active filters as removable chips ("German x"). spec: {items: [{id, label}], onRemove(id)}.
+   * Returns {node, update(items)}.
+   */
+  function filterChips(spec) {
+    const s = spec || {};
+    const node = el("div", { class: "kit-filters", role: "group", "aria-label": t("kit.chip.filters") });
+    /** Draw the chips; an empty list hides the row. */
+    function update(items) {
+      node.replaceChildren();
+      (items || []).forEach(function (item) {
+        const remove = el("button", { type: "button", class: "kit-filter-remove", title: t("kit.chip.remove", { label: item.label }),
+          "aria-label": t("kit.chip.remove", { label: item.label }) }, icon("close"));
+        remove.addEventListener("click", function () {
+          // The chip fades at once, so the click is seen before the extension answers.
+          chip.classList.add("is-leaving");
+          if (typeof s.onRemove === "function") {
+            s.onRemove(item.id);
+          }
+        });
+        const chip = el("span", { class: "kit-filter" }, [el("span", { text: item.label }), remove]);
+        node.appendChild(chip);
+      });
+      node.hidden = !(items || []).length;
+    }
+    update(s.items);
+    return { node: node, update: update };
+  }
+
+  /** The codicon for a state tone. */
+  function toneIcon(tone) {
+    return { ok: "pass", warn: "warning", bad: "error", missing: "circle-outline", info: "info" }[tone] || "circle-outline";
+  }
+
+  /**
+   * Roving focus for a row of controls: only one is a Tab stop; arrows move between them. pick
+   * chooses the stop (the pressed chip, the active tab), else the first.
+   */
+  function roveInit(container, selector, pick) {
+    const all = container.querySelectorAll(selector);
+    const list = Array.prototype.slice.call(all);
+    const stop = list.find(pick) || list[0];
+    list.forEach(function (c) { c.setAttribute("tabindex", c === stop ? "0" : "-1"); });
+  }
+
+  /** Arrow, Home and End keys inside a roving row; returns the control moved to, or null. */
+  function roveKeys(event, container, selector) {
+    const list = Array.prototype.slice.call(container.querySelectorAll(selector));
+    const at = list.indexOf(event.currentTarget || event.target);
+    const moves = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 };
+    if (at < 0 || !Object.prototype.hasOwnProperty.call(moves, event.key)) {
+      return null;
+    }
+    // The page must not scroll while the arrows move focus.
+    if (event.preventDefault) {
+      event.preventDefault();
+    }
+    const next = list[(moves[event.key] + list.length) % list.length];
+    list.forEach(function (c) { c.setAttribute("tabindex", c === next ? "0" : "-1"); });
+    next.focus();
+    return next;
+  }
+
+  // ---------------------------------------------------------------- grouped, selectable list
+
+  /**
+   * The grouped list (Problems, Review): groups with a disclosure, a count and a one-line meaning;
+   * rows with a checkbox and the tab's own content. Updates are keyed by id, so a row that stays
+   * keeps its checkbox, focus and place; a row that goes slides out; a new row fades in.
+   *
+   * spec: {label, selectable, groups: [{id, title, detail, tone, count, rows: [{id, label, content,
+   *   busy, error}]}], collapsed: [groupIds], onSelect(ids), empty: node shown when no row exists}
+   * Returns {node, update(groups), selected(), select(ids), clear(), setRowBusy(id, on),
+   *   setRowError(id, text)}.
+   */
+  function groupedList(spec) {
+    const s = spec || {};
+    const node = el("div", { class: "kit-list", role: "region", "aria-label": s.label || null });
+    const groups = {};
+    const rows = {};
+    const picked = new Set();
+    const collapsed = new Set(s.collapsed || []);
+    let emptyNode = null;
+
+    /** Tell the tab which rows are selected. */
+    function notify() {
+      if (typeof s.onSelect === "function") {
+        s.onSelect(selected());
+      }
+    }
+
+    /** The selected row ids, in list order. */
+    function selected() {
+      return Object.keys(rows).filter(function (id) { return picked.has(id); });
+    }
+
+    /** Set the group checkbox from its rows: on, off or mixed. */
+    function syncGroupBox(g) {
+      if (!g.box) {
+        return;
+      }
+      const ids = g.rowIds;
+      const on = ids.filter(function (id) { return picked.has(id); }).length;
+      g.box.checked = on > 0 && on === ids.length;
+      g.box.indeterminate = on > 0 && on < ids.length;
+    }
+
+    /** Make one group's shell once: header (disclosure, checkbox, title, count, meaning) and body. */
+    function makeGroup(group) {
+      const g = { id: group.id, rowIds: [] };
+      g.title = el("span", { class: "kit-group-title" });
+      g.toggle = el("button", { type: "button", class: "kit-group-toggle", "aria-expanded": "true" },
+        [icon("chevron-down", { class: "kit-chevron" }), g.title]);
+      g.counter = count(group.count);
+      g.detail = el("span", { class: "kit-group-detail" });
+      g.body = el("ul", { class: "kit-rows", role: "list" });
+      g.toggle.addEventListener("click", function () {
+        const open = g.toggle.getAttribute("aria-expanded") !== "true";
+        setOpen(g, open);
+      });
+      if (s.selectable) {
+        g.box = el("input", { type: "checkbox", class: "kit-group-box" });
+        g.box.addEventListener("change", function () {
+          // A group box selects or clears every row of its group, never rows of another group.
+          const on = g.box.checked;
+          g.rowIds.forEach(function (id) {
+            if (on) { picked.add(id); } else { picked.delete(id); }
+            rows[id].box.checked = on;
+            rows[id].node.classList.toggle("is-selected", on);
+          });
+          syncGroupBox(g);
+          notify();
+        });
+      }
+      g.node = el("section", { class: "kit-group", dataset: { id: group.id } }, [
+        el("div", { class: "kit-group-head" }, [g.box || null, g.toggle, g.counter.node, g.detail]),
+        g.body
+      ]);
+      return g;
+    }
+
+    /** Open or close a group; closed groups keep their rows (and selection) but hide them. */
+    function setOpen(g, open) {
+      g.toggle.setAttribute("aria-expanded", String(open));
+      g.node.classList.toggle("is-collapsed", !open);
+      g.body.hidden = !open;
+      if (open) { collapsed.delete(g.id); } else { collapsed.add(g.id); }
+    }
+
+    /** Make one row's shell once: checkbox, content holder, status line. */
+    function makeRow(row) {
+      const r = { id: row.id };
+      r.content = el("div", { class: "kit-row-content" });
+      r.status = el("div", { class: "kit-row-status", role: "status", hidden: true });
+      if (s.selectable) {
+        r.box = el("input", { type: "checkbox", class: "kit-row-box" });
+        r.box.addEventListener("change", function () {
+          if (r.box.checked) { picked.add(r.id); } else { picked.delete(r.id); }
+          r.node.classList.toggle("is-selected", r.box.checked);
+          syncGroupBox(groups[r.group]);
+          notify();
+        });
+        // Up and Down move between row checkboxes; Tab still reaches each row's buttons.
+        r.box.addEventListener("keydown", function (event) {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            const boxes = Array.prototype.slice.call(node.querySelectorAll("input.kit-row-box"))
+              .filter(function (b) { return !b.closest || !b.closest("[hidden]"); });
+            const at = boxes.indexOf(r.box);
+            const next = boxes[at + (event.key === "ArrowDown" ? 1 : -1)];
+            if (next) {
+              if (event.preventDefault) { event.preventDefault(); }
+              next.focus();
+            }
+          }
+        });
+      }
+      r.node = el("li", { class: "kit-row", dataset: { id: row.id } }, [r.box || null, el("div", { class: "kit-row-main" }, [r.content, r.status])]);
+      return r;
+    }
+
+    /** Fill a row from its data: label, content, busy spinner, refused-write reason. */
+    function fillRow(r, row) {
+      if (r.box) {
+        r.box.setAttribute("aria-label", t("kit.list.select_row", { row: row.label || row.id }));
+        r.box.checked = picked.has(r.id);
+      }
+      r.node.classList.toggle("is-selected", picked.has(r.id));
+      r.content.replaceChildren();
+      append(r.content, row.content || el("span", { text: row.label || row.id }));
+      setRowBusy(r.id, Boolean(row.busy));
+      setRowError(r.id, row.error || null);
+    }
+
+    /** Remove a node after its leave motion (at once under reduce motion). */
+    function leave(target, done) {
+      target.classList.add("is-leaving");
+      later(LEAVE_MS, function () {
+        target.remove();
+        if (done) { done(); }
+      });
+    }
+
+    /** Draw groups and rows, keyed by id; see the note above groupedList. */
+    function update(next) {
+      const list = next || [];
+      const seenGroups = {};
+      const seenRows = {};
+      list.forEach(function (group) {
+        seenGroups[group.id] = true;
+        const fresh = !groups[group.id];
+        const g = groups[group.id] || (groups[group.id] = makeGroup(group));
+        g.title.textContent = group.title;
+        g.counter.set(group.count === undefined ? (group.rows || []).length : group.count);
+        g.detail.textContent = group.detail || "";
+        g.detail.hidden = !group.detail;
+        g.node.className = names("kit-group", group.tone && "tone-" + group.tone, collapsed.has(group.id) && "is-collapsed");
+        if (g.box) {
+          g.box.setAttribute("aria-label", t("kit.list.select_group", { group: group.title }));
+        }
+        g.rowIds = [];
+        (group.rows || []).forEach(function (row) {
+          seenRows[row.id] = true;
+          const isNew = !rows[row.id];
+          const r = rows[row.id] || (rows[row.id] = makeRow(row));
+          r.group = group.id;
+          g.rowIds.push(row.id);
+          fillRow(r, row);
+          g.body.appendChild(r.node);
+          // A new row (not the first draw) fades in, so the reader sees what arrived.
+          if (isNew && !fresh && !reducedMotion()) {
+            r.node.classList.add("is-entering");
+            nextFrame(function () { r.node.classList.remove("is-entering"); });
+          }
+        });
+        setOpen(g, !collapsed.has(group.id));
+        node.appendChild(g.node);
+        syncGroupBox(g);
+      });
+      let dropped = false;
+      Object.keys(rows).forEach(function (id) {
+        if (!seenRows[id]) {
+          const gone = rows[id];
+          delete rows[id];
+          // A row that left is no longer selected: a later bulk action must not touch it.
+          if (picked.delete(id)) { dropped = true; }
+          leave(gone.node);
+        }
+      });
+      Object.keys(groups).forEach(function (id) {
+        if (!seenGroups[id]) {
+          const gone = groups[id];
+          delete groups[id];
+          leave(gone.node);
+        }
+      });
+      const anyRow = list.some(function (g) { return (g.rows || []).length > 0; });
+      if (!anyRow && s.empty) {
+        emptyNode = emptyNode || s.empty;
+        node.appendChild(emptyNode);
+      } else if (emptyNode) {
+        emptyNode.remove();
+      }
+      if (dropped) { notify(); }
+    }
+
+    /** Show or end a row's spinner (a fix in progress). */
+    function setRowBusy(id, on) {
+      const r = rows[id];
+      if (!r) { return; }
+      r.node.classList.toggle("is-busy", on);
+      r.node.setAttribute("aria-busy", String(on));
+    }
+
+    /** Turn a row red with a reason (a write refused), or clear it with null. */
+    function setRowError(id, text) {
+      const r = rows[id];
+      if (!r) { return; }
+      r.node.classList.toggle("is-error", Boolean(text));
+      r.status.replaceChildren();
+      if (text) {
+        append(r.status, [icon("error", { tone: "bad" }), el("span", { text: text })]);
+      }
+      r.status.hidden = !text;
+    }
+
+    /** Replace the selection with ids (only ids of rows on screen are kept). */
+    function select(ids) {
+      picked.clear();
+      (ids || []).forEach(function (id) { if (rows[id]) { picked.add(id); } });
+      Object.keys(rows).forEach(function (id) {
+        if (rows[id].box) { rows[id].box.checked = picked.has(id); }
+        rows[id].node.classList.toggle("is-selected", picked.has(id));
+      });
+      Object.keys(groups).forEach(function (id) { syncGroupBox(groups[id]); });
+      notify();
+    }
+
+    update(s.groups);
+    return {
+      node: node, update: update, selected: selected, select: select,
+      clear: function () { select([]); }, setRowBusy: setRowBusy, setRowError: setRowError
+    };
+  }
+
+  // ---------------------------------------------------------------- the seven states
+
+  /**
+   * Skeleton rows in the result's shape (not checked yet): gray, gently pulsing, static under reduce
+   * motion. shape: "list" (rows), "rings" (a grid of rings), "cards" (blocks). Hidden from screen
+   * readers; firstCheck() carries the words.
+   */
+  function skeleton(shape, rowsCount) {
+    const kind = shape || "list";
+    const n = rowsCount || (kind === "rings" ? 8 : kind === "cards" ? 3 : 6);
+    const items = [];
+    for (let i = 0; i < n; i += 1) {
+      items.push(el("div", { class: "kit-skel-item" }, kind === "rings"
+        ? [el("span", { class: "kit-skel kit-skel-ring" }), el("span", { class: "kit-skel kit-skel-line kit-skel-short" })]
+        : [el("span", { class: "kit-skel kit-skel-line" }), el("span", { class: "kit-skel kit-skel-line kit-skel-short" })]));
+    }
+    return el("div", { class: "kit-skeleton kit-skeleton-" + kind, "aria-hidden": "true" }, items);
+  }
+
+  /**
+   * "Checking for the first time..." with what is being read, above skeleton rows. step is the
+   * frame's rechecking label (and done/total when known). Returns {node, update(step)}.
+   */
+  function firstCheck(shape, step) {
+    const words = el("p", { class: "kit-first-text" });
+    const node = el("div", { class: "kit-first", role: "status" }, [
+      el("div", { class: "kit-first-line" }, [spinner(), words]), skeleton(shape)]);
+    /** Rewrite the words for the current step. */
+    function update(next) {
+      if (next && next.label && next.total) {
+        words.textContent = t("kit.state.first_check_count", { step: next.label, done: number(next.done || 0), total: number(next.total) });
+      } else if (next && next.label) {
+        words.textContent = t("kit.state.first_check_step", { step: next.label });
+      } else {
+        words.textContent = t("kit.state.first_check");
+      }
+    }
+    update(step);
+    return { node: node, update: update };
+  }
+
+  /**
+   * The headline of a result: icon and color by tone (ok, warn, bad, info), title, one detail line
+   * and the check time. Success, needs attention and failed use it (style guide 4).
+   */
+  function headline(spec) {
+    const s = spec || {};
+    const tone = s.tone || "info";
+    return el("div", { class: names("kit-headline", "tone-" + tone) }, [
+      el("h2", { class: "kit-headline-title" }, [icon(toneIcon(tone), { tone: tone }), el("span", { text: s.title })]),
+      s.detail ? el("p", { class: "kit-headline-detail", text: s.detail }) : null,
+      s.checkedAt ? el("p", { class: "kit-headline-time" }, relTime(s.checkedAt, "kit.header.checked")) : null
+    ]);
+  }
+
+  /**
+   * The failed state: red error icon, one plain line, the fix when known, the log path and Open Log;
+   * the last good result stays below, marked "Last good check" (style guide 4, plan 4A.3).
+   * spec: {line, fix, log (path text), onOpenLog, lastGood: {at, node}}.
+   */
+  function failure(spec) {
+    const s = spec || {};
+    const card = el("div", { class: "kit-card kit-failure tone-bad", role: "alert" }, [
+      el("h2", { class: "kit-headline-title" }, [icon("error", { tone: "bad" }), el("span", { text: s.line })]),
+      s.fix ? el("p", { class: "kit-failure-fix", text: s.fix }) : null,
+      s.log ? el("p", { class: "kit-log" }, [el("span", { text: t("kit.run.log_label") }), el("code", { class: "kit-path", text: s.log })]) : null,
+      s.onOpenLog ? button({ label: t("kit.run.open_log"), icon: "go-to-file", onClick: s.onOpenLog, busyOnClick: false }) : null
+    ]);
+    const lastGood = s.lastGood && s.lastGood.node ? el("div", { class: "kit-last-good" }, [
+      el("p", { class: "kit-last-good-label" }, relTime(s.lastGood.at, "kit.state.last_good")),
+      s.lastGood.node]) : null;
+    return el("div", { class: "kit-failed" }, [card, lastGood]);
+  }
+
+  /**
+   * Not available: a card with the title, one line why and one button to fix it (never a disabled
+   * screen without a reason). spec: {title, why, action: {label, onClick}}. The button is the tab's
+   * primary, since nothing else on the tab can be done.
+   */
+  function unavailable(spec) {
+    const s = spec || {};
+    return el("div", { class: "kit-card kit-unavailable" }, [
+      el("h2", { class: "kit-headline-title" }, [icon("circle-slash", { tone: "missing" }), el("span", { text: s.title })]),
+      el("p", { text: s.why }),
+      s.action ? primary(s.action.label, s.action.onClick) : null
+    ]);
+  }
+
+  /** An empty list: why it is empty and the way out ("No problems match." + Clear Filters). */
+  function empty(text, action) {
+    return el("div", { class: "kit-empty", role: "status" }, [
+      el("p", { text: text }),
+      action ? button({ label: action.label, kind: "link", onClick: action.onClick }) : null
+    ]);
+  }
+
+  /**
+   * One of the seven states from a plain spec, for tabs that need nothing special (and for the
+   * stub tabs until Wave 2). spec.status: "not_checked" | "success" | "attention" | "failed" |
+   * "unavailable" (rechecking and running are drawn by the frame over the last result).
+   * The other fields: headline, detail, checkedAt, primary {label, op, args}, error {line, fix, log,
+   * logRef}, unavailable {title, why, action {label, op, args}}, lastGood {at, headline, detail}.
+   * ctx is the tab context from host.js (op, openRef, frame).
+   */
+  function stateView(spec, ctx, shape) {
+    const s = spec || {};
+    const opClick = function (action) {
+      return function () { ctx.op(action.op, action.args); };
+    };
+    if (!s.status || s.status === "not_checked") {
+      return firstCheck(shape, ctx.frame() && ctx.frame().rechecking).node;
+    }
+    if (s.status === "unavailable") {
+      const u = s.unavailable || {};
+      return unavailable({ title: u.title, why: u.why,
+        action: u.action ? { label: u.action.label, onClick: opClick(u.action) } : null });
+    }
+    if (s.status === "failed") {
+      const e = s.error || {};
+      const good = s.lastGood ? { at: s.lastGood.at, node: headline({ tone: "info", title: s.lastGood.headline, detail: s.lastGood.detail }) } : null;
+      return failure({ line: e.line, fix: e.fix, log: e.log, lastGood: good,
+        onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null });
+    }
+    const tone = s.status === "attention" ? "warn" : "ok";
+    return el("div", { class: "kit-state" }, [
+      headline({ tone: tone, title: s.headline, detail: s.detail, checkedAt: s.checkedAt }),
+      s.primary ? el("div", { class: "kit-actions" }, primary(s.primary.label, opClick(s.primary)))
+        : el("p", { class: "kit-muted", text: t("kit.state.nothing") })
+    ]);
+  }
+
+  // ---------------------------------------------------------------- confirmation bar
+
+  /**
+   * The inline confirmation bar (style guide 2.5 and 7.3: no pop-up). It names what changes, the
+   * backup that is kept, the action's own label ("Write 12 Fixes") and Cancel. Focus moves to the
+   * action when it appears; Escape cancels. After a click both buttons lock and the action shows a
+   * spinner until the tab's next state replaces the bar.
+   * spec: {text, detail, backup, label, tone}; handlers: {onConfirm, onCancel}. Returns the node.
+   */
+  function confirmBar(spec, handlers) {
+    const s = spec || {};
+    const h = handlers || {};
+    let ok = null;
+    let cancel = null;
+    /** Lock both buttons after the first choice, so a second click cannot change it. */
+    function lock() {
+      ok.disabled = true;
+      cancel.disabled = true;
+    }
+    ok = button({ label: s.label, kind: "primary", onClick: function () { lock(); if (h.onConfirm) { h.onConfirm(); } } });
+    cancel = button({ label: t("kit.confirm.cancel"), busyOnClick: false, onClick: function () {
+      lock();
+      node.classList.add("is-leaving");
+      if (h.onCancel) { h.onCancel(); }
+    } });
+    const node = el("div", { class: names("kit-confirm", s.tone && "tone-" + s.tone), role: "group", "aria-label": s.text }, [
+      el("div", { class: "kit-confirm-text" }, [
+        el("p", { class: "kit-confirm-title" }, [icon("warning", { tone: "warn" }), el("span", { text: s.text })]),
+        s.detail ? el("p", { class: "kit-confirm-detail", text: s.detail }) : null,
+        s.backup ? el("p", { class: "kit-confirm-backup" }, [icon("history"), el("span", { text: t("kit.confirm.backup", { name: s.backup }) })]) : null
+      ]),
+      el("div", { class: "kit-actions" }, [ok, cancel])
+    ]);
+    node.addEventListener("keydown", function (event) {
+      // Escape is the keyboard's Cancel, only while the choice is still open.
+      if (event.key === "Escape" && !cancel.disabled) {
+        cancel.click();
+      }
+    });
+    // Focus goes to the action once the bar is in the page, so a keyboard user lands on the choice.
+    nextFrame(function () { ok.focus(); });
+    return node;
+  }
+
+  // ---------------------------------------------------------------- numbers that move
+
+  /**
+   * A number that rolls to its new value (style guide 6.1: 200 to 300 ms, ease-out); under reduce
+   * motion, and on the first draw, it is set at once. Returns {node, set(value), value()}.
+   */
+  function count(initial) {
+    const node = el("span", { class: "kit-count" });
+    let shown = null;
+    let target = null;
+    let ticket = 0;
+    /** Paint a value. */
+    function paint(v) {
+      shown = v;
+      node.textContent = v === null ? t("kit.unknown") : number(Math.round(v));
+    }
+    /** Move to value: at once the first time, when unknown, or under reduce motion; else roll. */
+    function set(value) {
+      const v = value === null || value === undefined || Number.isNaN(Number(value)) ? null : Number(value);
+      if (v === target && shown === v) {
+        return;
+      }
+      target = v;
+      ticket += 1;
+      const mine = ticket;
+      if (shown === null || v === null || reducedMotion() || typeof root.requestAnimationFrame !== "function") {
+        paint(v);
+        return;
+      }
+      const from = shown;
+      const start = now();
+      node.classList.add("is-rolling");
+      /** One animation step; a newer set() wins over an older roll. */
+      function step() {
+        if (mine !== ticket) {
+          return;
+        }
+        const k = Math.min(1, (now() - start) / ROLL_MS);
+        const eased = 1 - Math.pow(1 - k, 3);
+        paint(from + (v - from) * eased);
+        if (k < 1) {
+          root.requestAnimationFrame(step);
+        } else {
+          paint(v);
+          node.classList.remove("is-rolling");
+        }
+      }
+      root.requestAnimationFrame(step);
+    }
+    set(initial);
+    return { node: node, set: set, value: function () { return target; } };
+  }
+
+  // ---------------------------------------------------------------- the four-segment ring
+
+  // Fixed order clockwise from the top (style guide 6.3), each with its state token class.
+  const RING_PARTS = ["clean", "warnings", "broken", "missing"];
+  const RING_TONES = { clean: "ok", warnings: "warn", broken: "bad", missing: "missing" };
+  const RING_R = 42;
+
+  /**
+   * The ring per language: segments clean, warnings, broken, missing (counts), in that order from
+   * the top; the center shows the clean percent from Python (clean_pct), formatted by pct(). It
+   * fills from empty on first show and from the old values to the new on update (css transition on
+   * the dash, off under reduce motion). spec: {label (language name), clean, warnings, broken,
+   * missing, cleanPct, onClick}. Returns {node, update(values)}. With onClick it is a button
+   * (Overview: open Problems for that language).
+   */
+  function ring(spec) {
+    const s = spec || {};
+    const box = svg("svg", { viewBox: "0 0 100 100", class: "kit-ring-svg", "aria-hidden": "true", focusable: "false" });
+    box.appendChild(svg("circle", { cx: 50, cy: 50, r: RING_R, class: "kit-ring-track" }));
+    const arcs = {};
+    RING_PARTS.forEach(function (part) {
+      const arc = svg("circle", { cx: 50, cy: 50, r: RING_R, pathLength: 100, transform: "rotate(-90 50 50)",
+        class: "kit-ring-arc tone-" + RING_TONES[part] });
+      // Every segment starts empty, so the first update fills the ring with motion.
+      arc.style.setProperty("stroke-dasharray", "0 100");
+      arc.style.setProperty("stroke-dashoffset", "0");
+      arcs[part] = arc;
+      box.appendChild(arc);
+    });
+    const center = el("span", { class: "kit-ring-pct" });
+    const caption = el("span", { class: "kit-ring-label" });
+    const tag = s.onClick ? "button" : "div";
+    const node = el(tag, { class: names("kit-ring", s.onClick && "is-button"), type: s.onClick ? "button" : null, role: s.onClick ? null : "img" },
+      [el("span", { class: "kit-ring-graphic" }, [box, el("span", { class: "kit-ring-center" }, [center, el("span", { class: "kit-ring-sub", text: t("kit.ring.clean") })])]), caption]);
+    if (s.onClick) {
+      node.addEventListener("click", s.onClick);
+    }
+
+    /** Draw the segments and words from counts. */
+    function update(values) {
+      const v = Object.assign({}, s, values || {});
+      const parts = RING_PARTS.map(function (p) { return Math.max(0, Number(v[p]) || 0); });
+      const total = parts.reduce(function (a, b) { return a + b; }, 0);
+      const present = parts.filter(function (n) { return n > 0; }).length;
+      // A hairline gap separates neighbors; a lone segment is a closed ring.
+      const gap = present > 1 ? 1 : 0;
+      let start = 0;
+      const apply = function () {
+        RING_PARTS.forEach(function (part, i) {
+          const size = total ? parts[i] / total * 100 : 0;
+          // A tiny part stays visible (a single broken text among thousands must still show).
+          const drawn = parts[i] > 0 ? Math.max(0.8, size - gap) : 0;
+          arcs[part].style.setProperty("stroke-dasharray", drawn + " " + (100 - drawn));
+          arcs[part].style.setProperty("stroke-dashoffset", String(-start));
+          start += size;
+        });
+      };
+      // The change happens on the next paint, so the css transition runs from the old values.
+      nextFrame(apply);
+      const complete = parts[1] === 0 && parts[2] === 0 && parts[3] === 0 && total > 0;
+      center.textContent = total ? pct(v.cleanPct, complete) : t("kit.ring.none");
+      caption.textContent = v.label || "";
+      node.setAttribute("aria-label", t("kit.ring.aria", {
+        language: v.label || "", pct: total ? pct(v.cleanPct, complete) : t("kit.ring.none"),
+        warnings: number(parts[1]), broken: number(parts[2]), missing: number(parts[3])
+      }));
+    }
+
+    update(s);
+    return { node: node, update: update };
+  }
+
+  /**
+   * A progress bar with done of total and percent beside it (style guide 6.2); an unknown total is
+   * an indeterminate bar with no fake percent. Returns {node, update({done, total, percent})}.
+   */
+  function bar() {
+    const fill = el("span", { class: "kit-bar-fill" });
+    const track = el("span", { class: "kit-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100" }, fill);
+    const counts = el("span", { class: "kit-bar-count" });
+    const percent = el("span", { class: "kit-bar-pct" });
+    const node = el("span", { class: "kit-bar-box" }, [track, counts, percent]);
+    /** Move the bar. percent wins over done/total when given (Python's floored number). */
+    function update(p) {
+      const known = p && p.total !== undefined && p.total !== null && Number(p.total) > 0;
+      track.classList.toggle("is-indeterminate", !known);
+      if (!known) {
+        fill.style.setProperty("width", "");
+        track.removeAttribute("aria-valuenow");
+        counts.textContent = p && p.done ? t("kit.run.done_only", { done: number(p.done) }) : "";
+        percent.textContent = "";
+        return;
+      }
+      const raw = p.percent !== undefined && p.percent !== null ? Number(p.percent) : Number(p.done || 0) / Number(p.total) * 100;
+      const share = Math.max(0, Math.min(100, Math.floor(raw)));
+      fill.style.setProperty("width", share + "%");
+      track.setAttribute("aria-valuenow", String(share));
+      counts.textContent = t("kit.run.of", { done: number(p.done || 0), total: number(p.total) });
+      percent.textContent = t("kit.fmt.pct", { value: number(share) });
+    }
+    update(null);
+    return { node: node, update: update };
+  }
+
+  // ---------------------------------------------------------------- stub tab
+
+  /**
+   * A tab that draws the seven states from a plain state (see stateView): what each tab file is
+   * until its Wave 2 package replaces it, and a working example of the register() API.
+   */
+  function stubTab(shape) {
+    let holder = null;
+    let first = null;
+    let last = null;
+    return {
+      /** Called once, when the tab is first shown. */
+      mount: function (node, ctx) {
+        holder = el("div", { class: "kit-tab" });
+        node.appendChild(holder);
+        first = firstCheck(shape, ctx.frame() && ctx.frame().rechecking);
+        holder.appendChild(first.node);
+      },
+      /** A new state from the extension: draw the state it names. */
+      update: function (state, ctx) {
+        last = state;
+        first = null;
+        holder.replaceChildren(stateView(state, ctx, shape));
+      },
+      /** The frame changed: only the first-check words follow it. */
+      frame: function (frameState) {
+        if (first && !last) {
+          first.update(frameState && frameState.rechecking);
+        }
+      },
+      /** The tab is going away. */
+      destroy: function () {
+        if (holder) { holder.remove(); }
+      }
+    };
+  }
+
+  root.SaropaKit = {
+    el: el, append: append, svg: svg, names: names,
+    icon: icon, spinner: spinner, button: button, primary: primary, iconButton: iconButton,
+    setBusy: setBusy, clearBusy: clearBusy,
+    chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
+    groupedList: groupedList,
+    skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
+    unavailable: unavailable, empty: empty, stateView: stateView, stubTab: stubTab,
+    confirmBar: confirmBar, count: count, ring: ring, bar: bar,
+    number: number, pct: pct, tp: tp, clock: clock, relativeTime: relativeTime, relTime: relTime,
+    refreshTimes: refreshTimes, elapsed: elapsed, toneIcon: toneIcon,
+    reducedMotion: reducedMotion, nextFrame: nextFrame, later: later, setNow: setNow, now: now
+  };
+})(typeof window !== "undefined" ? window : globalThis);
