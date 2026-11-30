@@ -10,7 +10,7 @@ extensions.
 
 | Extension (id) | Public API from `activate()` | Joins in |
 |---|---|---|
-| Saropa Capture (`saropa.saropa-log-capture` in its manifest, `saropa.saropa-capture` in the Suite pack) | `SaropaLogCaptureApi`, `apiVersion: 2`: line and session events, `writeLine`, `insertMarker`, `registerIntegrationProvider`, `getDailySummary`, `getSignalDelta` | Envelope producer and consumer; deep links `saropaCapture.openSignal`, `saropaCapture.openSqlHistoryForFingerprint`; integration providers add session headers and sidecars |
+| Saropa Capture (`saropa.saropa-log-capture`; the Suite pack listed an unpublished `saropa.saropa-capture` until saropa-suite#1) | `SaropaLogCaptureApi`, `apiVersion: 2`: line and session events, `writeLine`, `insertMarker`, `registerIntegrationProvider`, `getDailySummary`, `getSignalDelta` | Envelope producer and consumer; deep links `saropaCapture.openSignal`, `saropaCapture.openSqlHistoryForFingerprint`; integration providers add session headers and sidecars |
 | Saropa Lints (`saropa.saropa-lints`) | `SaropaLintsApi`: violations, run analysis, health score, `getDailySummary` | Envelope `lints.json`; `saropaLints.*` deep links |
 | Saropa Drift (`saropa.drift-viewer`) | `getSessionSnapshot`, `apiVersion: 1`, `getDailySummary` | Owns the canonical Saropa Diagnostic Envelope (its plan 67, section 2); envelope `advisor.json`; `driftViewer.*` deep links |
 | Saropa Workspace (`saropa.saropa-workspace`) | `apiVersion: 1`, `addBoardGroup(provider)` (Release Board groups from other extensions) | Consumer: the Suite daily report polls `getDailySummary` from a fixed `SUITE_TOOLS` list; suite recipes run sibling commands |
@@ -94,9 +94,10 @@ proposals that wait in a review list, the same shape as WS25's `ask` level.
     take a tool prefix (`saropa_translate_*`, `saropa_lints_*`) so one agent can load several; this
     WS25 server uses `saropa_translate_` from the start.
 
-## Changes needed in the sibling repositories (not made from here, contributor rule 3.1)
+## Changes needed in the sibling repositories
 
-Each is a small change in its own repository, by a session opened there:
+Each is a small change in its own repository (one PR per repository). Done 2026-11-30 except the Suite
+pack entry for Translate, which waits for publishing; see the status log.
 
 | Repository | Change |
 |---|---|
@@ -122,7 +123,7 @@ Each is a small change in its own repository, by a session opened there:
 | 2 | Deep-link commands | CLOUD (Node) | [ ] each opens the right page with a fake panel; argument commands hidden from the palette; `prepareRun` never queues |
 | 3 | Envelope producer and tolerant consumer | CLOUD (Node) | [ ] round trip against the Capture envelope fixture shape; workspace-relative paths only; setting off writes nothing; higher `schemaVersion` skipped |
 | 4 | Capture provider, Workspace board group, Chats lookup | CLOUD (Node) | [ ] each against a fake sibling export; absent sibling changes nothing |
-| 5 | Sibling changes (table above) | other repos | [ ] one PR per repository, each by its own session |
+| 5 | Sibling changes (table above) | other repos | [x] one PR per repository (Drift #83, Capture #125, Lints #424, Workspace #72, Suite #1); [ ] Suite `extensionPack` entry after WS19 publish |
 | 6 | Real Suite on the owner's PC | LOCAL | [ ] `bugs/human/WS26_SUITE_INTEGRATION.md`: Workspace daily report shows a Translate section, Capture shows the header line and signals, Lints hardcoded strings appear in the key scan |
 
 ## Dependencies
@@ -145,3 +146,12 @@ siblings show translate's diagnostics, but writing the file does not wait for it
 ## Status log
 
 - 2026-11-30: proposal written after reading the six sibling repositories.
+- 2026-11-30: task 5 sibling PRs merged. Drift Advisor saropa/saropa_drift_advisor#83 (canonical
+  envelope: `translate`, `i18n`, `translate.json`; `saropaTranslate.` allowlisted; also fixed Drift's
+  Capture lookup, which used the unpublished `saropa.saropa-capture`). Capture saropa/saropa-log-capture#125
+  (parser accepts them). Lints saropa/saropa_lints#424 (Localization pack findings get category `i18n`, so
+  task 3's consumer filters `lints.json` on `category == "i18n"`). Workspace saropa/saropa_workspace#72
+  (`SUITE_TOOLS`, recipes `suite.translate.*`, boot step). Suite saropa/saropa-suite#1: the ID mismatch
+  was the Suite's. `saropa.saropa-capture` is an accidental duplicate listing that was unpublished (Capture
+  bug 127); Capture's real ID is `saropa.saropa-log-capture`. Owner checks:
+  `bugs/human/WS26_SIBLING_REPOS_ON_REAL_PC.md`.
