@@ -10,6 +10,7 @@ import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
 import { RunOutcome, RunRequest } from "./runService";
 import { SectionId, TabId } from "./protocol";
+import { StatusLevel } from "./status";
 
 /**
  * One control a tab offers, named by its inventory id (W1-C inventory.ts), so a test can show that
@@ -131,6 +132,8 @@ export interface TabController {
   state(ctx: TabContext): unknown;
   /** The number shown beside the tab name, or null for none. */
   count(ctx: TabContext): number | null;
+  /** The status of that number (green, yellow or red); without it a number shows as attention. */
+  level?(ctx: TabContext): StatusLevel | null;
   /** One op from the screen. Must leave a visible outcome (a run, a state change or a confirm bar). */
   handle(op: string, args: unknown, ctx: TabContext): Promise<void>;
   /** The click on this tab's confirm bar, already checked by the host to be the one it issued. */

@@ -112,17 +112,30 @@
         "aria-labelledby": "tab-" + spec.id, tabindex: "0", hidden: true, dataset: { tab: spec.id } });
       body.appendChild(panel);
       tablist.appendChild(button);
-      return { id: spec.id, button: button, label: label, counter: counter, panel: panel };
+      return { id: spec.id, button: button, label: label, counter: counter, panel: panel, mark: null };
     }
 
     /** Set one tab's count: a badge only for a number above zero (a number that asks for attention). */
-    function setCount(tab, value) {
+    function setCount(tab, value, level) {
       const has = typeof value === "number" && value > 0;
       tab.counter.set(has ? value : null);
       tab.button.classList.toggle("has-count", has);
       tab.counter.node.parentNode.hidden = !has;
+      // The count carries its status: border, icon, and the word read out and shown as a tooltip
+      // (a visible word would crowd the tab row). A number that asks for attention is "attention".
+      const badge = tab.counter.node.parentNode;
+      const state = has ? kit.level(level) || "attention" : null;
+      kit.statusFrame(badge, state);
+      if (tab.mark) { tab.mark.remove(); tab.mark = null; }
+      if (state) {
+        tab.mark = kit.icon(state === "problem" ? "error" : state === "ok" ? "pass" : state === "checking" ? "loading" : "warning");
+        badge.insertBefore(tab.mark, tab.counter.node);
+      }
+      const word = state ? t("kit.status." + state) : "";
+      tab.button.setAttribute("title", word);
       tab.button.setAttribute("aria-label", has
-        ? kit.tp("kit.tabs.with_count", value, { label: tab.label.textContent }) : tab.label.textContent);
+        ? kit.tp("kit.tabs.with_count", value, { label: tab.label.textContent }) + (state === "attention" ? "" : ", " + word)
+        : tab.label.textContent);
     }
 
     /** Add, relabel and order the tabs from init. */
@@ -130,7 +143,7 @@
       order = (list || []).map(function (spec) {
         const tab = tabs[spec.id] || (tabs[spec.id] = makeTab(spec));
         tab.label.textContent = spec.label;
-        setCount(tab, spec.count);
+        setCount(tab, spec.count, spec.level);
         tablist.appendChild(tab.button);
         return spec.id;
       });
@@ -188,12 +201,9 @@
 
     // ------------------------------------------------------------ run bar
 
-    /** The icon for a run phase: spinner while running, then pass, error or stop. */
-    function phaseIcon(phase) {
-      if (phase === "running") { return kit.spinner(); }
-      if (phase === "done") { return kit.icon("pass", { tone: "ok" }); }
-      if (phase === "failed") { return kit.icon("error", { tone: "bad" }); }
-      return kit.icon("debug-stop", { tone: "missing" });
+    /** The status level of a run phase: checking while it runs, then ok, problem or (stopped) attention. */
+    function phaseLevel(phase) {
+      return { running: "checking", done: "ok", failed: "problem" }[phase] || "attention";
     }
 
     /** Words for a run: the step while it runs; the summary (or a plain default) when it ends. */
@@ -213,9 +223,13 @@
       }
       runBox.hidden = false;
       runBox.className = kit.names("run-bar", "phase-" + run.phase);
+      kit.statusFrame(runBox, phaseLevel(run.phase));
       const running = run.phase === "running";
       if (lastPhase !== run.id + ":" + run.phase) {
-        runIcon.replaceChildren(phaseIcon(run.phase));
+        // While running the word says so; ended, it says how it went.
+        runIcon.replaceChildren(kit.status({ level: phaseLevel(run.phase),
+          word: run.phase === "running" ? t("kit.status.running") : undefined }).node);
+        kit.statusFrame(runBox, phaseLevel(run.phase));
         live.textContent = running ? t("kit.run.started", { label: run.label || "" }) : runWords(run);
         // A new run resets the Stop button the last run may have left as "Stopping...".
         runStop.disabled = false;
@@ -272,7 +286,7 @@
       paintProject(current);
       paintFreshness(current);
       ((current && current.tabs) || []).forEach(function (c) {
-        if (tabs[c.id]) { setCount(tabs[c.id], c.count); }
+        if (tabs[c.id]) { setCount(tabs[c.id], c.count, c.level); }
       });
       // A check that began, or a new check time, ends the Refresh icon's busy look.
       const moved = !before || (current && (current.rechecking || current.checkedAt !== before.checkedAt));

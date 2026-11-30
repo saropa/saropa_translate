@@ -82,6 +82,14 @@ const BANNED = ["audit", "scan", "doctor", "hub", "registry", "register", "regis
 /** Phrases the plan itself uses for an online service's key (7.2), which is not a text ID. */
 const ALLOWED_PHRASES = [/\bservice keys?\b/gi, /\bAdd or Replace Key\b/g, /\bDelete Key\b/g];
 
+/**
+ * "Audit" is the owner's own name for a sidebar section (owner ruled and approved this one
+ * exception): only that exact word, only as the section name in these two places.
+ */
+const SECTION_NAME = "Audit";
+const SECTION_NAME_KEY = "kit.section.audit";
+const SECTION_NAME_SOURCE = "screens/registry.ts";
+
 /** The banned words in one text, placeholders such as {locale} left out. */
 function bannedIn(text: string): string[] {
   let rest = text.replace(/\{[^}]*\}/g, " ");
@@ -99,7 +107,8 @@ describe("banned words (style guide 3.3)", () => {
   });
 
   it("screen string fragments use plain words (keys with a .dev. part are developer-only)", () => {
-    const bad = fragmentStrings().filter(([, key]) => !key.includes(".dev."))
+    const bad = fragmentStrings().filter(([, key, text]) => !key.includes(".dev.")
+      && !(key === SECTION_NAME_KEY && text === SECTION_NAME))
       .flatMap(([file, key, text]) => bannedIn(text).map((word) => `${file} ${key}: ${word}`));
     assert.deepEqual(bad, []);
   });
@@ -109,7 +118,8 @@ describe("banned words (style guide 3.3)", () => {
     for (const [message, files] of l10n.collect()) {
       // A text used only by the old pages goes away with them.
       const newFiles = [...files].filter((f) => !OLD_SOURCES.has(f));
-      if (newFiles.length) {
+      const sectionName = message === SECTION_NAME && newFiles.every((f) => f === SECTION_NAME_SOURCE);
+      if (newFiles.length && !sectionName) {
         bad.push(...bannedIn(message).map((word) => `${newFiles.join(", ")}: "${message}": ${word}`));
       }
     }

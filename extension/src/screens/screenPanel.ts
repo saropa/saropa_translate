@@ -25,6 +25,7 @@ import { Fixtures } from "./fixtures";
 import { Frame, FromScreen, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunService } from "./runService";
+import { StatusLevel } from "./status";
 import { ServiceRouter } from "./services";
 import { TabContext, TabController } from "./tab";
 
@@ -58,6 +59,8 @@ export interface ScreenHostDeps {
   translation: boolean;
   /** The C-F gear options by key. */
   options(): Record<string, boolean>;
+  /** The user's language-to-country choices for flags (setting saropaTranslate.flags). */
+  flags?(): Record<string, string>;
   /** The merged screen strings for the display language. */
   strings(): Record<string, string>;
   lang: string;
@@ -291,10 +294,23 @@ export class ScreenHost {
       checkedAt,
       rechecking,
       run: this.deps.runs.state(section),
-      tabs: SECTION_TABS[section].map((id) => ({ id, count: this.count(id) })),
+      tabs: SECTION_TABS[section].map((id) => this.tabCount(id)),
     };
     // Fixture mode lays its own frame over the live one, for screenshots of any state.
     return this.deps.fixtures ? { ...frame, ...this.deps.fixtures.frame } as Frame : frame;
+  }
+
+  /** One tab's count and, when its controller gives one, the count's status level. */
+  private tabCount(id: TabId): Frame["tabs"][number] {
+    const count = this.count(id);
+    let level: StatusLevel | undefined;
+    try {
+      level = this.controller(id).level?.(this.ctx(id, false, null)) || undefined;
+    } catch {
+      // A level that cannot be worked out is left to the screen's default.
+      level = undefined;
+    }
+    return level ? { id, count, level } : { id, count };
   }
 
   private count(tab: TabId): number | null {
@@ -314,7 +330,7 @@ export class ScreenHost {
     screen.handle.post({
       type: "init", section: screen.section, active: screen.active, frame: this.frame(screen.section), dev: this.deps.dev(),
       tabs: SECTION_TABS[screen.section].map((id) => ({ id, label: tabLabel(id, t), count: this.count(id) })),
-      features: { translation: this.deps.translation, options: this.deps.options() },
+      features: { translation: this.deps.translation, options: this.deps.options(), flags: this.deps.flags?.() },
       strings: this.deps.strings(), lang: this.deps.lang,
     });
     this.sendTab(screen.active);

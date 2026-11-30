@@ -1,5 +1,11 @@
 {
   "kit.brand": "Saropa Translate",
+  "kit.status.ok": "OK",
+  "kit.status.attention": "Needs attention",
+  "kit.status.problem": "Problem",
+  "kit.status.checking": "Checking",
+  "kit.status.running": "Running",
+  "kit.menu.more": "More actions",
   "kit.section.setup": "Setup",
   "kit.section.audit": "Audit",
   "kit.section.run": "Run",

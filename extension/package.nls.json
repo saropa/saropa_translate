@@ -18,6 +18,7 @@
   "command.fixSetupItem": "Fix a setup item",
   "config.title": "Saropa Translate",
   "config.repoPath": "Where the Saropa Translate tool itself is (not your project): its saropa_translate download (it holds `dashboard/` and `scripts/translate.py`; the extension runs Python from it). The command **Saropa Translate: Set the translation tool location** sets it.",
+  "config.flags": "Country flag shown beside a language, as language to country code, for example `{\"en\": \"gb\"}`.",
   "config.dataPath": "Hub data folder (settings, audits, daemon session). Empty: `SAROPA_TRANSLATE_SETTINGS_DIR`, then `%LOCALAPPDATA%\\saropa-translate`.",
   "config.pythonPath": "Python command for the read-only hub commands. Empty: `py -3` on Windows, `python3` elsewhere.",
   "config.statusPollSeconds": "Seconds between daemon status reads for the status bar and notifications.",

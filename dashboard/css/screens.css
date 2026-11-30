@@ -812,3 +812,82 @@ body.vscode-high-contrast :is(.btn, .kit-chip, .icon-btn, .screen-tab, .kit-ring
   outline-offset: -1px;
 }
 body.vscode-high-contrast .screen-tab.is-active { border-bottom-width: 2px; }
+
+/* ------------------------------------------------------------------ status (style guide 5.4) */
+
+.level-ok { --status-color: var(--status-ok); }
+.level-attention { --status-color: var(--status-attention); }
+.level-problem { --status-color: var(--status-problem); }
+.level-checking { --status-color: var(--status-checking); }
+.kit-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--status-color);
+  border-radius: 11px;
+  color: var(--screen-fg);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.kit-status .codicon { color: var(--status-color); }
+.kit-status.is-compact { padding: 0 3px; }
+.kit-framed.level-ok, .kit-framed.level-attention, .kit-framed.level-problem, .kit-framed.level-checking {
+  border: 1px solid var(--status-color);
+  border-left-width: 3px;
+}
+/* High contrast gives every control its own edge; a status edge keeps the status color. */
+body.vscode-high-contrast .kit-framed.kit-framed { border-color: var(--status-color); }
+.screen-tab-badge.kit-framed { display: inline-flex; align-items: center; gap: 3px; border-left-width: 1px; }
+
+/* ------------------------------------------------------------------ language flags */
+
+.kit-flag {
+  display: inline-block;
+  flex: none;
+  width: 20px;
+  height: 15px;
+  border: 1px solid var(--screen-border);
+  vertical-align: text-bottom;
+}
+.kit-flag.is-fallback {
+  color: var(--screen-muted);
+  font-size: 9px;
+  line-height: 15px;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ context menu */
+
+.kit-menu-layer { position: fixed; inset: 0; z-index: 20; }
+.kit-menu {
+  position: fixed;
+  display: grid;
+  min-width: 200px;
+  max-width: 320px;
+  padding: 4px 0;
+  border: 1px solid var(--screen-border);
+  border-radius: 4px;
+  background: var(--screen-card);
+  animation: kit-fade-in 120ms ease-out;
+}
+.kit-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--screen-fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kit-menu-item:hover, .kit-menu-item:focus { background: var(--screen-selected); }
+.kit-menu-item:focus-visible { border-color: var(--screen-focus); outline: none; }
+.kit-menu-item:disabled { color: var(--screen-muted); cursor: default; }
+body.vscode-high-contrast .kit-menu, body.vscode-high-contrast .kit-menu-item:focus { border-color: var(--screen-contrast); }
+html:not(.codicons-ready) .codicon-ellipsis::before { content: "..."; line-height: 10px; }

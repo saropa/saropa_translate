@@ -171,6 +171,7 @@ class Extension {
       services: new ServiceRouter({ render: new RenderService(), lookup: new LookupService() }),
       project: () => this.projectRef(), dev: () => this.developerFunctions(), translation: TRANSLATION_FEATURES,
       options: () => this.gearOptions(), strings: () => this.screenStrings(), lang: vscode.env.language,
+      flags: () => this.config().get<Record<string, string>>("flags", {}),
       openFile: (file, line) => this.openFile(file, line), executeCommand: (command) => vscode.commands.executeCommand(command),
       newId, fixtures, log: (line) => this.log.appendLine(line),
     });
@@ -291,6 +292,8 @@ class Extension {
         asUri: (rel) => webview.asWebviewUri(vscode.Uri.file(path.join(dashboard, ...rel.split("/")))).toString(),
         cspSource: webview.cspSource, nonce: makeNonce(crypto.randomBytes),
         lang: vscode.env.language, section,
+        // Flags are pictures under dashboard/, already a resource root; img-src covers them.
+        flagsBase: webview.asWebviewUri(vscode.Uri.file(path.join(dashboard, "flags"))).toString() + "/",
         // A checkout without npm install has no font; the screens then keep their stand-in shapes.
         codiconCss: fs.existsSync(path.join(this.codiconFolder(), "codicon.css"))
           ? webview.asWebviewUri(vscode.Uri.file(path.join(this.codiconFolder(), "codicon.css"))).toString()

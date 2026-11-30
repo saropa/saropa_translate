@@ -51,6 +51,8 @@ export interface ScreenHtmlOptions {
   lang: string;
   /** The screen this panel shows ("setup", "audit" or "run"). */
   section: string;
+  /** The webview URI of dashboard/flags/, ending in a slash (SaropaKit.flag reads it from <html>). */
+  flagsBase?: string;
   /** The webview URI of codicon.css (the icon font); without it the screens draw stand-in shapes. */
   codiconCss?: string;
 }
@@ -73,7 +75,7 @@ export function buildScreenHtml(template: string, o: ScreenHtmlOptions): string 
     .replace(CODICON_MARK, () => (o.codiconCss ? `<link rel="stylesheet" href="${attr(o.codiconCss)}">` : CODICON_MARK))
     .replace(CSS_HREF, (_m, rel: string) => `href="${attr(o.asUri(rel))}"`)
     .replace(SCRIPT_SRC, (_m, rel: string) => `<script nonce="${o.nonce}" src="${attr(o.asUri(rel))}"`)
-    .replace(/<html[^>]*>/, `<html lang="${attr(lang)}" data-saropa-section="${section}">`);
+    .replace(/<html[^>]*>/, `<html lang="${attr(lang)}" data-saropa-section="${section}"${o.flagsBase ? ` data-saropa-flags="${attr(o.flagsBase)}"` : ""}>`);
   html = html.replace(/<head>/, `<head>\n<meta http-equiv="Content-Security-Policy" content="${csp(o.cspSource, o.nonce)}">`);
   // A script left with a relative path would be blocked by the policy and fail silently.
   if (/<script(?![^>]*\bnonce=)[^>]*\bsrc=/i.test(html)) {

@@ -45,6 +45,8 @@ names what the plan does not yet settle. Build state per workstream: `plans/READ
 | R37 | **The project is always the project open in the current VS Code window** | Not in the hub plan yet | |
 | R38 | **No command-line jargon in UI labels** | Not in the hub plan yet | |
 | R39 | **Setup is about the tooling only (engines, tool and PC settings): tabs Engines and Settings. There is no Project tab or sidebar entry; the open folder is the project and needs no page** | `plans/PLAN_extension_ux.md` 7.1 | |
+| R40 | **Checks run in the background, automatically. Reading a running engine's version and installed models needs no go-ahead; starting, downloading, loading, running and going online do** | `docs/ENGINES_CLI.md` | |
+| R41 | **Every status is color coded green, yellow or red, with a colored border and an icon and a word, on every screen and wherever a status appears** | `docs/UI_STYLE_GUIDE.md` 5.4 | |
 
 ## Not stated by the owner but carried by the plan
 

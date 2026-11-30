@@ -195,6 +195,7 @@
 
   /** Destroy every mounted tab and the frame (a new init rebuilds both). */
   function teardown() {
+    kit.closeMenus();
     Object.keys(mounted).forEach(function (tab) {
       const impl = impls[tab];
       try {
@@ -222,6 +223,8 @@
       i18n.setStrings(msg.strings);
     }
     info = { section: msg.section, dev: Boolean(msg.dev), features: msg.features || {} };
+    // The user's language-to-country choices apply to every flag drawn from now on.
+    kit.setFlags(info.features.flags);
     Object.keys(states).forEach(function (k) { delete states[k]; delete versions[k]; });
     const tabs = (msg.tabs || []).filter(function (tab) { return TAB_IDS.indexOf(tab.id) >= 0; });
     const container = root.document.getElementById("screen");

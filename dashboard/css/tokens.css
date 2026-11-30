@@ -220,6 +220,12 @@ body.vscode-high-contrast {
   --state-missing: var(--vscode-disabledForeground, GrayText);
   --state-info: var(--vscode-progressBar-background, Highlight);
 
+  /* The status component's levels (style guide 5.4). */
+  --status-ok: var(--state-ok);
+  --status-attention: var(--state-warn);
+  --status-problem: var(--state-bad);
+  --status-checking: var(--state-info);
+
   /* The one primary button per tab. */
   --accent: var(--vscode-button-background, Highlight);
   --accent-fg: var(--vscode-button-foreground, HighlightText);

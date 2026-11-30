@@ -224,6 +224,14 @@
           "default": false,
           "markdownDescription": "%config.corruption.pauseAutomaticActions%"
         },
+        "saropaTranslate.flags": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "markdownDescription": "%config.flags%"
+        },
         "saropaTranslate.setup.checkUpdates": {
           "type": "boolean",
           "default": true,

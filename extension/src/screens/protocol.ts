@@ -10,6 +10,7 @@
  *
  * No vscode import: the host logic and its tests use these types without VS Code.
  */
+import { StatusLevel } from "./status";
 
 /** Every tab, in sidebar order. */
 export const TAB_IDS = ["engines", "settings", "overview", "problems", "reports", "translate", "review", "benchmark"] as const;
@@ -70,7 +71,8 @@ export interface Frame {
   /** A recheck under way for this screen: "Checking again: <label> (<done> of <total>)". */
   rechecking: null | { label: string; done?: number; total?: number };
   run: RunState | null;
-  tabs: { id: TabId; count: number | null }[];
+  /** level: the status of the count (green, yellow or red); absent means the screen's default. */
+  tabs: { id: TabId; count: number | null; level?: StatusLevel }[];
 }
 
 /**
@@ -80,6 +82,8 @@ export interface Frame {
 export interface ScreenFeatures {
   translation: boolean;
   options: Record<string, boolean>;
+  /** The user's language-to-country choices for flags (setting saropaTranslate.flags). */
+  flags?: Record<string, string>;
 }
 
 /**

@@ -447,6 +447,7 @@
         part.counter.node.hidden = item.count === null || item.count === undefined;
         part.chip.setAttribute("aria-pressed", String(isOn(item.id)));
         part.chip.classList.toggle("is-on", isOn(item.id));
+        statusFrame(part.chip, item.tone);
         order.push(part.chip);
       });
       Object.keys(known).forEach(function (id) {
@@ -577,6 +578,7 @@
       g.toggle = el("button", { type: "button", class: "kit-group-toggle", "aria-expanded": "true" },
         [icon("chevron-down", { class: "kit-chevron" }), g.title]);
       g.counter = count(group.count);
+      g.status = status({});
       g.detail = el("span", { class: "kit-group-detail" });
       g.body = el("ul", { class: "kit-rows", role: "list" });
       g.toggle.addEventListener("click", function () {
@@ -598,7 +600,7 @@
         });
       }
       g.node = el("section", { class: "kit-group", dataset: { id: group.id } }, [
-        el("div", { class: "kit-group-head" }, [g.box || null, g.toggle, g.counter.node, g.detail]),
+        el("div", { class: "kit-group-head" }, [g.box || null, g.toggle, g.counter.node, g.detail, g.status.node]),
         g.body
       ]);
       return g;
@@ -616,6 +618,7 @@
     function makeRow(row) {
       const r = { id: row.id };
       r.content = el("div", { class: "kit-row-content" });
+      r.level = status({});
       r.status = el("div", { class: "kit-row-status", role: "status", hidden: true });
       if (s.selectable) {
         r.box = el("input", { type: "checkbox", class: "kit-row-box" });
@@ -639,7 +642,7 @@
           }
         });
       }
-      r.node = el("li", { class: "kit-row", dataset: { id: row.id } }, [r.box || null, el("div", { class: "kit-row-main" }, [r.content, r.status])]);
+      r.node = el("li", { class: "kit-row", dataset: { id: row.id } }, [r.box || null, el("div", { class: "kit-row-main" }, [r.content, r.status]), r.level.node]);
       return r;
     }
 
@@ -650,6 +653,8 @@
         r.box.checked = picked.has(r.id);
       }
       r.node.classList.toggle("is-selected", picked.has(r.id));
+      statusFrame(r.node, row.level);
+      r.level.update({ level: row.level, word: row.word });
       r.content.replaceChildren();
       append(r.content, row.content || el("span", { text: row.label || row.id }));
       setRowBusy(r.id, Boolean(row.busy));
@@ -679,6 +684,8 @@
         g.detail.textContent = group.detail || "";
         g.detail.hidden = !group.detail;
         g.node.className = names("kit-group", group.tone && "tone-" + group.tone, collapsed.has(group.id) && "is-collapsed");
+        statusFrame(g.node, group.tone);
+        g.status.update({ level: group.tone });
         if (g.box) {
           g.box.setAttribute("aria-label", t("kit.list.select_group", { group: group.title }));
         }
@@ -767,6 +774,219 @@
     };
   }
 
+  // ---------------------------------------------------------------- status (green, yellow, red)
+
+  /*
+   * One status look for the whole product (owner ruling, style guide 5.4): a color, a colored border,
+   * an icon AND a word, so color is never the only signal. Levels: "ok" (green), "attention" (yellow),
+   * "problem" (red), and "checking" (neutral, with a spinner). The same map, for the sidebar and the
+   * status bar, is extension/src/screens/status.ts.
+   */
+  const STATUS_ICONS = { ok: "pass", attention: "warning", problem: "error", checking: "loading" };
+  // Kit tones (chips, groups, headlines) to levels; "missing" is something to do, so attention.
+  const TONE_LEVELS = { ok: "ok", warn: "attention", bad: "problem", missing: "attention",
+    attention: "attention", problem: "problem", checking: "checking" };
+
+  /** The level of a tone or level name; null for none (a plain, informational thing). */
+  function level(tone) {
+    return TONE_LEVELS[tone] || null;
+  }
+
+  /** Give a card, row or chip its status border; a null level takes it away. Returns node. */
+  function statusFrame(node, value) {
+    const next = level(value);
+    Object.keys(STATUS_ICONS).forEach(function (name) { node.classList.remove("level-" + name); });
+    node.classList.toggle("kit-framed", Boolean(next));
+    if (next) { node.classList.add("level-" + next); }
+    return node;
+  }
+
+  /**
+   * The status badge: icon plus word inside a colored border. spec: {level, word (the default says the
+   * level), compact (the word is read out and shown as a tooltip only, for tight places)}.
+   * Returns {node, update(spec)}.
+   */
+  function status(spec) {
+    const node = el("span", { class: "kit-status" });
+    /** Redraw for a new level or word; no level hides the badge. */
+    function update(next) {
+      const s = next || {};
+      const value = level(s.level);
+      node.hidden = !value;
+      node.replaceChildren();
+      if (!value) { return; }
+      const word = s.word || t("kit.status." + value);
+      Object.keys(STATUS_ICONS).forEach(function (name) { node.classList.remove("level-" + name); });
+      node.classList.add("level-" + value);
+      node.classList.toggle("is-compact", Boolean(s.compact));
+      node.setAttribute("title", word);
+      node.appendChild(value === "checking" ? spinner() : icon(STATUS_ICONS[value]));
+      node.appendChild(el("span", { class: s.compact ? "sr-only" : "kit-status-word", text: word }));
+    }
+    update(spec);
+    return { node: node, update: update };
+  }
+
+  // ---------------------------------------------------------------- language flags
+
+  let flagOverrides = {};
+
+  /** The user's own language-to-country choices (setting saropaTranslate.flags; host.js passes them). */
+  function setFlags(overrides) {
+    flagOverrides = overrides && typeof overrides === "object" ? overrides : {};
+  }
+
+  /**
+   * A language's flag, or a neutral badge with the language code when there is no flag. spec:
+   * {label}: the accessible name; without it the flag is decoration beside the language's name.
+   */
+  function flag(locale, spec) {
+    const label = (spec || {}).label || null;
+    const code = root.SaropaFlags ? root.SaropaFlags.country(locale, flagOverrides) : null;
+    const badge = function () {
+      return el("span", { class: "kit-flag is-fallback", role: label ? "img" : null, "aria-label": label,
+        "aria-hidden": label ? null : "true", text: String(locale || "?").split(/[-_]/)[0].toUpperCase() });
+    };
+    if (!code) { return badge(); }
+    const base = root.document.documentElement.getAttribute("data-saropa-flags") || "flags/";
+    const image = el("img", { class: "kit-flag", src: base + code + ".svg", alt: label || "" });
+    // A missing file must not leave a broken-image mark.
+    image.addEventListener("error", function () {
+      if (image.parentNode) {
+        image.parentNode.insertBefore(badge(), image);
+        image.remove();
+      }
+    });
+    return image;
+  }
+
+  // ---------------------------------------------------------------- context menu
+
+  let openedMenu = null;
+
+  /** Close whatever menu is open (a tab being destroyed, a second menu opening). */
+  function closeMenus() {
+    if (openedMenu) { openedMenu.close(false); }
+  }
+
+  /**
+   * The context menu of a row: opened by right-click, by its "..." button, or by Shift+F10 or the
+   * Menu key. Arrows, Home and End move; Enter or Space choose; Escape closes and returns focus.
+   * spec: {label (the button's name, "More actions for German"), items: [{id, label, icon, hidden,
+   * disabled}], onSelect(id)}. Items that do not apply are passed hidden (or left out); with none the
+   * button is hidden. Returns {button, attach(row), open(x, y), close(), update(items), destroy()}.
+   */
+  function menu(spec) {
+    const s = spec || {};
+    let items = [];
+    let layer = null;
+    let origin = null;
+    const api = {};
+    const button = iconButton("ellipsis", s.label || t("kit.menu.more"), function (event) {
+      if (event && event.stopPropagation) { event.stopPropagation(); }
+      if (layer) { close(true); } else { open(); }
+    }, { class: "kit-menu-button" });
+    button.setAttribute("aria-haspopup", "menu");
+    button.setAttribute("aria-expanded", "false");
+
+    /** The items that apply now. */
+    function shownItems() {
+      return items.filter(function (item) { return !item.hidden; });
+    }
+
+    /** Close the menu; focusBack returns the keyboard to where it was. */
+    function close(focusBack) {
+      if (!layer) { return; }
+      layer.remove();
+      layer = null;
+      openedMenu = null;
+      button.setAttribute("aria-expanded", "false");
+      if (focusBack !== false && origin && origin.focus) { origin.focus(); }
+    }
+
+    /** Show the menu at (x, y), or beside its button when no point is given. */
+    function open(x, y) {
+      closeMenus();
+      const list = shownItems();
+      if (!list.length) { return; }
+      origin = root.document.activeElement || button;
+      const entries = list.map(function (item) {
+        const entry = el("button", { type: "button", role: "menuitem", class: "kit-menu-item", tabindex: "-1",
+          dataset: { id: item.id } }, [item.icon ? icon(item.icon) : null, el("span", { text: item.label })]);
+        entry.disabled = Boolean(item.disabled);
+        entry.addEventListener("click", function () {
+          close(true);
+          if (typeof s.onSelect === "function") { s.onSelect(item.id); }
+        });
+        return entry;
+      });
+      const panel = el("div", { class: "kit-menu", role: "menu", "aria-label": s.label || t("kit.menu.more") }, entries);
+      panel.addEventListener("keydown", function (event) {
+        const live = entries.filter(function (e) { return !e.disabled; });
+        const at = live.indexOf(root.document.activeElement);
+        const moves = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: live.length - 1 };
+        if (event.key === "Escape" || event.key === "Tab") {
+          if (event.key === "Escape" && event.preventDefault) { event.preventDefault(); }
+          close(true);
+        } else if (Object.prototype.hasOwnProperty.call(moves, event.key) && live.length) {
+          if (event.preventDefault) { event.preventDefault(); }
+          live[(moves[event.key] + live.length) % live.length].focus();
+        }
+      });
+      // The layer catches a click outside the menu; document listeners are not needed.
+      layer = el("div", { class: "kit-menu-layer" }, panel);
+      layer.addEventListener("click", function (event) { if (event.target === layer) { close(true); } });
+      layer.addEventListener("contextmenu", function (event) {
+        if (event.preventDefault) { event.preventDefault(); }
+        if (event.target === layer) { close(true); }
+      });
+      root.document.body.appendChild(layer);
+      openedMenu = api;
+      button.setAttribute("aria-expanded", "true");
+      let left = x;
+      let top = y;
+      if ((left === undefined || top === undefined) && button.getBoundingClientRect) {
+        const box = button.getBoundingClientRect();
+        left = box.left;
+        top = box.bottom;
+      }
+      // Kept inside the window; the size is a close upper bound of the styled menu.
+      const maxX = (root.innerWidth || 10000) - 240;
+      const maxY = (root.innerHeight || 10000) - 30 * list.length - 12;
+      panel.style.setProperty("left", Math.max(0, Math.min(left || 0, maxX)) + "px");
+      panel.style.setProperty("top", Math.max(0, Math.min(top || 0, maxY)) + "px");
+      const first = entries.find(function (e) { return !e.disabled; });
+      if (first) { first.focus(); }
+    }
+
+    /** Right-click and the keyboard's menu keys on a row open this menu. */
+    function attach(row) {
+      row.addEventListener("contextmenu", function (event) {
+        if (!shownItems().length) { return; }
+        if (event.preventDefault) { event.preventDefault(); }
+        open(event.clientX, event.clientY);
+      });
+      row.addEventListener("keydown", function (event) {
+        if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+          if (event.preventDefault) { event.preventDefault(); }
+          open();
+        }
+      });
+    }
+
+    /** New items (a row's state changed); an open menu closes, since its choices may be stale. */
+    function update(next) {
+      close(false);
+      items = (next || []).slice();
+      button.hidden = !shownItems().length;
+    }
+
+    update(s.items);
+    Object.assign(api, { button: button, attach: attach, open: open, close: close, update: update,
+      destroy: function () { close(false); } });
+    return api;
+  }
+
   // ---------------------------------------------------------------- the seven states
 
   /**
@@ -793,7 +1013,8 @@
   function firstCheck(shape, step) {
     const words = el("p", { class: "kit-first-text" });
     const node = el("div", { class: "kit-first", role: "status" }, [
-      el("div", { class: "kit-first-line" }, [spinner(), words]), skeleton(shape)]);
+      statusFrame(el("div", { class: "kit-first-line" }, [status({ level: "checking" }).node, words]), "checking"),
+      skeleton(shape)]);
     /** Rewrite the words for the current step. */
     function update(next) {
       if (next && next.label && next.total) {
@@ -815,11 +1036,13 @@
   function headline(spec) {
     const s = spec || {};
     const tone = s.tone || "info";
-    return el("div", { class: names("kit-headline", "tone-" + tone) }, [
-      el("h2", { class: "kit-headline-title" }, [icon(toneIcon(tone), { tone: tone }), el("span", { text: s.title })]),
+    // "info" is a plain result (the last good one): no status of its own.
+    return statusFrame(el("div", { class: names("kit-headline", "tone-" + tone) }, [
+      el("h2", { class: "kit-headline-title" }, [icon(toneIcon(tone), { tone: tone }), el("span", { text: s.title }),
+        level(tone) ? status({ level: tone }).node : null]),
       s.detail ? el("p", { class: "kit-headline-detail", text: s.detail }) : null,
       s.checkedAt ? el("p", { class: "kit-headline-time" }, relTime(s.checkedAt, "kit.header.checked")) : null
-    ]);
+    ]), tone);
   }
 
   /**
@@ -830,7 +1053,8 @@
   function failure(spec) {
     const s = spec || {};
     const card = el("div", { class: "kit-card kit-failure tone-bad", role: "alert" }, [
-      el("h2", { class: "kit-headline-title" }, [icon("error", { tone: "bad" }), el("span", { text: s.line })]),
+      el("h2", { class: "kit-headline-title" }, [icon("error", { tone: "bad" }), el("span", { text: s.line }),
+        status({ level: "problem" }).node]),
       s.fix ? el("p", { class: "kit-failure-fix", text: s.fix }) : null,
       s.log ? el("p", { class: "kit-log" }, [el("span", { text: t("kit.run.log_label") }), el("code", { class: "kit-path", text: s.log })]) : null,
       s.onOpenLog ? button({ label: t("kit.run.open_log"), icon: "go-to-file", onClick: s.onOpenLog, busyOnClick: false }) : null
@@ -838,7 +1062,7 @@
     const lastGood = s.lastGood && s.lastGood.node ? el("div", { class: "kit-last-good" }, [
       el("p", { class: "kit-last-good-label" }, relTime(s.lastGood.at, "kit.state.last_good")),
       s.lastGood.node]) : null;
-    return el("div", { class: "kit-failed" }, [card, lastGood]);
+    return el("div", { class: "kit-failed" }, [statusFrame(card, "problem"), lastGood]);
   }
 
   /**
@@ -848,11 +1072,12 @@
    */
   function unavailable(spec) {
     const s = spec || {};
-    return el("div", { class: "kit-card kit-unavailable" }, [
-      el("h2", { class: "kit-headline-title" }, [icon("circle-slash", { tone: "missing" }), el("span", { text: s.title })]),
+    return statusFrame(el("div", { class: "kit-card kit-unavailable" }, [
+      el("h2", { class: "kit-headline-title" }, [icon("circle-slash", { tone: "missing" }), el("span", { text: s.title }),
+        status({ level: "attention" }).node]),
       el("p", { text: s.why }),
       s.action ? primary(s.action.label, s.action.onClick) : null
-    ]);
+    ]), "attention");
   }
 
   /** An empty list: why it is empty and the way out ("No problems match." + Clear Filters). */
@@ -923,7 +1148,8 @@
       node.classList.add("is-leaving");
       if (h.onCancel) { h.onCancel(); }
     } });
-    const node = el("div", { class: names("kit-confirm", s.tone && "tone-" + s.tone), role: "group", "aria-label": s.text }, [
+    const node = el("div", { class: names("kit-confirm", "kit-framed", "level-attention", s.tone && "tone-" + s.tone),
+      role: "group", "aria-label": s.text }, [
       el("div", { class: "kit-confirm-text" }, [
         el("p", { class: "kit-confirm-title" }, [icon("warning", { tone: "warn" }), el("span", { text: s.text })]),
         s.detail ? el("p", { class: "kit-confirm-detail", text: s.detail }) : null,
@@ -1026,9 +1252,10 @@
     });
     const center = el("span", { class: "kit-ring-pct" });
     const caption = el("span", { class: "kit-ring-label" });
+    const state = status({});
     const tag = s.onClick ? "button" : "div";
     const node = el(tag, { class: names("kit-ring", s.onClick && "is-button"), type: s.onClick ? "button" : null, role: s.onClick ? null : "img" },
-      [el("span", { class: "kit-ring-graphic" }, [box, el("span", { class: "kit-ring-center" }, [center, el("span", { class: "kit-ring-sub", text: t("kit.ring.clean") })])]), caption]);
+      [el("span", { class: "kit-ring-graphic" }, [box, el("span", { class: "kit-ring-center" }, [center, el("span", { class: "kit-ring-sub", text: t("kit.ring.clean") })])]), caption, state.node]);
     if (s.onClick) {
       node.addEventListener("click", s.onClick);
     }
@@ -1057,6 +1284,10 @@
       const complete = parts[1] === 0 && parts[2] === 0 && parts[3] === 0 && total > 0;
       center.textContent = total ? pct(v.cleanPct, complete) : t("kit.ring.none");
       caption.textContent = v.label || "";
+      // The ring's own status: anything broken is a problem; warnings or missing texts ask attention.
+      const level = !total ? null : parts[2] > 0 ? "problem" : parts[1] > 0 || parts[3] > 0 ? "attention" : "ok";
+      statusFrame(node, level);
+      state.update({ level: level });
       node.setAttribute("aria-label", t("kit.ring.aria", {
         language: v.label || "", pct: total ? pct(v.cleanPct, complete) : t("kit.ring.none"),
         warnings: number(parts[1]), broken: number(parts[2]), missing: number(parts[3])
@@ -1137,6 +1368,8 @@
   }
 
   root.SaropaKit = {
+    level: level, status: status, statusFrame: statusFrame, flag: flag, setFlags: setFlags,
+    menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,
     icon: icon, spinner: spinner, button: button, primary: primary, iconButton: iconButton,
     setBusy: setBusy, clearBusy: clearBusy,
