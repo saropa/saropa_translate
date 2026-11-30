@@ -3,8 +3,11 @@
 Format (``tool.v1``)::
 
     {"schema": "tool.v1",
-     "tool": "C:/.../scripts/translate.py",
-     "python": "C:/.../python.exe"}
+     "tool": "<tool folder>/scripts/translate.py",
+     "python": "<python folder>/python.exe"}
+
+(Placeholders, not drive letters: the install file's packaging check refuses any
+drive path inside a bundled tool file.)
 
 The VS Code extension rewrites it on every start. ``guard install`` only
 fills it in when it is missing or points at files that are gone, so a console
