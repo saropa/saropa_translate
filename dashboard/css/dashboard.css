@@ -42,6 +42,11 @@ a {
   padding: 16px 0 8px;
 }
 
+/* The theme button keeps its label on one line beside a long mode badge on narrow screens. */
+.theme-toggle {
+  white-space: nowrap;
+}
+
 .nav {
   display: flex;
   flex-wrap: wrap;
@@ -70,6 +75,8 @@ a {
 h2 {
   font-size: 1.1rem;
   margin: 0 0 8px;
+  /* Section titles can be ids (setup items) with no space to break at. */
+  overflow-wrap: anywhere;
 }
 
 h2.group {
@@ -145,7 +152,10 @@ tr.row-clean td:first-child {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   display: inline-block;
-  max-width: 28em;
+  /* Without a width of its own the column shrank to a few letters on narrow screens (very tall rows):
+     short text stays short, long text wraps at the cap and the table scrolls. */
+  width: max-content;
+  max-width: min(28em, 60vw);
 }
 
 .badge {
@@ -279,6 +289,14 @@ pre.value {
 .list {
   margin: 6px 0;
   padding-left: 20px;
+}
+
+/* Hub answers (outcomes, problems, preview lines) hold long paths and keys; they wrap
+   so the page never scrolls sideways. */
+.outcome,
+.detail,
+.list {
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 480px) {

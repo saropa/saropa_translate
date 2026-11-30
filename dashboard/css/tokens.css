@@ -93,7 +93,8 @@ html:not([data-theme]) body.vscode-light {
   --color-accent: var(--vscode-textLink-foreground, #005fb8);
   --color-accent-text: var(--vscode-editor-background, #ffffff);
   --color-focus: var(--vscode-focusBorder, #005fb8);
-  --color-ok: #1a7f37;
+  /* Dark enough to read on its badge background (4.5:1). */
+  --color-ok: #187532;
   --color-ok-bg: #e3f4e8;
   --color-warn: #8a5a00;
   --color-warn-bg: #fdf1d8;
