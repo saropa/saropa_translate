@@ -80,7 +80,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 
 | Command | Does | Gate |
 |---|---|---|
-| `bench_run` | Benchmark E1 (plan 5.7, 5.9); `--dry-run` prints every request and contacts nothing | real run: no agent env vars + `--i-said-run-it` + owner go-ahead |
+| `bench_run` | Benchmark E1 (plan 5.7, 5.9): small comparison by default (A and B, de, 40 strings each), `--size full` for the matrix; same `--out` resumes; `--dry-run` prints every request and contacts nothing | real run: no agent env vars + `--i-said-run-it` + owner go-ahead |
 | `bench_blind_export` | Blind judge and native-review CSVs from a run folder | none (offline) |
 | `bench_report` | Report against the E1 pass criteria | none (offline) |
 | `bench_rescore` | Re-score a run folder with the hub validators into a new run folder; `rescore_changes.jsonl` lists flipped verdicts (WS15 task 7) | none (offline) |

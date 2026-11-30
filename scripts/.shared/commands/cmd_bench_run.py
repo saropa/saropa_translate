@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """Command ``bench_run``: benchmark run for early test E1 (plan 5.7, 5.9).
 
+By default a small comparison: candidates A and B, locale de, 40 strings
+each (80 requests). --size full runs the round-1 protocol (candidates
+A,A0,B, all locales, matrix, full and timing phases). --candidates,
+--locales and --phases override either. The request counts are printed before
+anything starts; progress is done of total, percent and time elapsed.
+Running again with the same --out and flags resumes: finished requests are
+not sent again.
+
 --dry-run prints every request (model, options, prompt hash) and the model
 lifecycle steps, and contacts nothing: no Ollama, no GPU tool, no network.
 
@@ -16,8 +24,8 @@ held, another model loaded, too little free VRAM) it waits up to
 --wait-gpu-minutes, then stops. A timing phase with more than one slot is
 refused unless OLLAMA_NUM_PARALLEL is known and covers every slot count.
 
-Usage (dry run):
-    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_run --dry-run --candidates A,B --locales de
+Usage (dry run of the small comparison):
+    D:\\Tools\\Python\\Python314\\python.exe d:\\src\\saropa_translate\\scripts\\translate.py bench_run --dry-run
 """
 from __future__ import annotations
 
@@ -33,10 +41,16 @@ SHARED = Path(__file__).resolve().parents[1]
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(SHARED))
 
-from bench import admission, gates, locales, paths, runner, server_settings, testset  # noqa: E402
+from bench import admission, gates, locales, paths, resume, runner, server_settings, testset  # noqa: E402
 from bench.adapters import base, resolve  # noqa: E402
 
 DEFAULT_SET = REPO / "bench" / "sets" / "round1.jsonl"
+# What each --size means for the flags the owner did not type. An empty
+# locale list means all of them.
+SIZE_DEFAULTS = {
+    "small": {"candidates": "A,B", "locales": "de", "phases": "full"},
+    "full": {"candidates": "A,A0,B", "locales": "", "phases": "matrix,full,timing"},
+}
 
 
 def _csv(raw: str) -> list[str]:
@@ -51,13 +65,16 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="translate.py bench_run", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--round", type=int, default=1, help="benchmark round, recorded in run_meta.json")
-    ap.add_argument("--candidates", default="A,A0,B", help="candidate IDs (built: A, A0, B, R, C, C0, C5, D)")
+    ap.add_argument("--size", choices=tuple(SIZE_DEFAULTS), default="small",
+                    help=f"small (default): {runner.SMALL_ROWS} strings per locale; full: the whole matrix")
+    ap.add_argument("--candidates", help="candidate IDs (built: A, A0, B, R, C, C0, C5, D); small: A,B")
     ap.add_argument("--set", default=str(DEFAULT_SET), help="test-set JSONL")
-    ap.add_argument("--locales", default="", help="comma list; default all 24")
+    ap.add_argument("--locales", help="comma list; small: de; full: all 24")
     ap.add_argument("--modes", default="raw,tag,sentinel,native", help="placeholder modes for the matrix phase")
     ap.add_argument("--outputs", default="plain,structured", help="output forms for the matrix phase")
-    ap.add_argument("--slots", default="1,2,4", help="concurrent requests for the timing phase")
-    ap.add_argument("--phases", default="matrix,full,timing", help="any of matrix, full, timing")
+    ap.add_argument("--slots", default="1", help="concurrent requests for the timing phase; above 1 measures "
+                    "only queueing on a server with one parallel slot (-np 1)")
+    ap.add_argument("--phases", help="any of matrix, full, timing; small: full; full: all three")
     ap.add_argument("--full-combo", default="", help="per candidate full-set combo, e.g. B=native:plain,A=raw:plain")
     ap.add_argument("--num-ctx", type=int, default=base.DEFAULT_NUM_CTX, help="sent on every request")
     ap.add_argument("--out", default="", help="run folder (reports\\, temp, or outside any git repo)")
@@ -73,6 +90,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def make_plan(args) -> tuple[runner.RunPlan, list[dict], list[str]]:
     """Validated plan from the CLI flags; exits with a message on bad input."""
+    # Filled here, not as argparse defaults, because they depend on --size.
+    for name, value in SIZE_DEFAULTS[args.size].items():
+        if getattr(args, name) is None:
+            setattr(args, name, value)
     try:
         candidates = resolve(_csv(args.candidates))
         locale_list = locales.parse_locales(args.locales)
@@ -83,7 +104,8 @@ def make_plan(args) -> tuple[runner.RunPlan, list[dict], list[str]]:
             raise ValueError(f"unknown phase(s) {bad}")
         plan = runner.plan_run(candidates, rows, locale_list, _csv(args.modes), _csv(args.outputs),
                                [int(s) for s in _csv(args.slots)], runner.parse_full_combo(args.full_combo),
-                               num_ctx=args.num_ctx, phases=phases)
+                               num_ctx=args.num_ctx, phases=phases,
+                               full_limit=runner.SMALL_ROWS if args.size == "small" else None)
     except (ValueError, OSError, testset.TestSetError) as exc:
         # Bad flags or a bad set file: say what and stop before anything runs.
         sys.stderr.write(f"bench_run: {exc}\n")
@@ -95,6 +117,61 @@ def full_combos(plan: runner.RunPlan, args) -> dict[str, list[str]]:
     """Candidate ID to its full-set [mode, output], recorded for the report."""
     chosen = runner.parse_full_combo(args.full_combo)
     return {c.id: list(chosen.get(c.id, (c.adapter.default_mode, "plain"))) for c in plan.candidates}
+
+
+def run_meta(args, plan: runner.RunPlan, locale_list: list[str], parallel) -> dict:
+    """The run_meta.json content for these flags."""
+    return {"round": args.round, "set": str(Path(args.set).resolve()), "set_sha256": testset.file_hash(args.set),
+            "size": args.size, "phases": _csv(args.phases),
+            "candidates": [c.id for c in plan.candidates], "locales": locale_list, "num_ctx": plan.num_ctx,
+            "modes": _csv(args.modes), "outputs": _csv(args.outputs), "slots": plan.slots,
+            "full_combo": full_combos(plan, args), "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "requests_planned": len(plan.requests), "argv": sys.argv[1:],
+            "ollama_num_parallel": parallel.as_dict(), "wait_gpu_minutes": args.wait_gpu_minutes}
+
+
+def execute(plan: runner.RunPlan, meta: dict, out: Path, client, mutex_factory, sampler_factory,
+            memory_query, wait_s: float) -> int:
+    """Show the counts, then run or resume into *out*; every expected stop is a message, not a traceback.
+
+    Separate from ``main`` so tests drive it with fakes; ``main`` reaches it
+    only after every real-run gate has passed.
+    """
+    from bench.gpu import GpuBusy  # noqa: PLC0415 - never loaded by a dry run
+    from bench.ollama_client import OllamaError, OllamaTimeout, OllamaUnavailable  # noqa: PLC0415
+
+    resume_hint = f"Run the same command again to resume; finished requests in {out} are not sent again."
+    try:
+        # Both checks run before anything is contacted.
+        previous = resume.previous_meta(out, meta)
+        state = resume.scan(out, plan)
+        if previous:
+            # The first session's start date names the test in quality.v1.json.
+            meta = {**meta, "started": previous.get("started"),
+                    "resumed": previous.get("resumed", []) + [meta["started"]]}
+            print(f"[bench_run] resuming the run in {out}")
+        runner.print_counts(plan, done=state.done_per_candidate(plan))
+        sys.stdout.flush()
+        with mutex_factory(wait_s=wait_s):
+            meta["ollama_version"] = client.version().get("version")
+            (out / "run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+            executor = runner.Executor(plan, client, out, sampler_factory, wait_s=wait_s, memory_query=memory_query)
+            executor.run()
+    except resume.ResumeError as exc:
+        sys.stderr.write(f"\n[bench_run] STOPPED: {exc}\n")
+        return 2
+    except (GpuBusy, OllamaUnavailable, OllamaError, OllamaTimeout, runner.RunAborted) as exc:
+        sys.stderr.write(f"\n[bench_run] STOPPED: {exc}\n{resume_hint}\n")
+        return 3
+    except KeyboardInterrupt:
+        sys.stderr.write(f"\n[bench_run] interrupted. {resume_hint}\n")
+        return 130
+    print(f"[bench_run] done: {executor.done} of {executor.total} requests, {executor.failed} failed; "
+          f"results in {out}")
+    # Failed or skipped work is still owed, and the same command picks it up.
+    if executor.failed or executor.done < executor.total:
+        print(f"[bench_run] {resume_hint}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -129,27 +206,11 @@ def main(argv: list[str] | None = None) -> int:
         gates.refuse(f"bench_run: {slots_issue}.")
     out = paths.require_out_dir(args.out, "bench_run")
     # Imported only now: a dry run never loads the socket or GPU modules.
-    from bench.gpu import GpuBusy, GpuMutex, GpuSampler, query_memory  # noqa: PLC0415
-    from bench.ollama_client import OllamaClient, OllamaUnavailable  # noqa: PLC0415
+    from bench.gpu import GpuMutex, GpuSampler, query_memory  # noqa: PLC0415
+    from bench.ollama_client import OllamaClient  # noqa: PLC0415
 
-    client = OllamaClient(port=args.port)
-    meta = {"round": args.round, "set": str(Path(args.set).resolve()), "set_sha256": testset.file_hash(args.set),
-            "candidates": [c.id for c in plan.candidates], "locales": locale_list, "num_ctx": plan.num_ctx,
-            "modes": _csv(args.modes), "outputs": _csv(args.outputs), "slots": plan.slots,
-            "full_combo": full_combos(plan, args), "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "requests_planned": len(plan.requests), "argv": sys.argv[1:],
-            "ollama_num_parallel": parallel.as_dict(), "wait_gpu_minutes": args.wait_gpu_minutes}
-    try:
-        wait_s = max(0.0, args.wait_gpu_minutes) * 60
-        with GpuMutex(wait_s=wait_s):
-            meta["ollama_version"] = client.version().get("version")
-            (out / "run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-            runner.Executor(plan, client, out, GpuSampler, wait_s=wait_s, memory_query=query_memory).run()
-    except (GpuBusy, OllamaUnavailable, runner.RunAborted) as exc:
-        sys.stderr.write(f"\n[bench_run] STOPPED: {exc}\n")
-        return 3
-    print(f"[bench_run] done; results in {out}")
-    return 0
+    return execute(plan, run_meta(args, plan, locale_list, parallel), out, OllamaClient(port=args.port),
+                   GpuMutex, GpuSampler, query_memory, max(0.0, args.wait_gpu_minutes) * 60)
 
 
 if __name__ == "__main__":

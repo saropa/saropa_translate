@@ -131,6 +131,13 @@ def _parallel_text(recorded: dict | None) -> str:
     return f"{recorded.get('value')} ({recorded.get('source')})"
 
 
+def _slot_label(slots: int, recorded: dict | None) -> str:
+    """What a timing row measures; more than one slot is never called throughput without a caveat."""
+    if server_settings.queueing_only(slots, recorded):
+        return "queueing only"
+    return "throughput" if slots <= 1 else "unverified (queueing only if -np 1)"
+
+
 def _p90(values: list[float]) -> float | None:
     """90th percentile (inclusive method), None for fewer than two values."""
     return statistics.quantiles(values, n=10, method="inclusive")[-1] if len(values) >= 2 else None
@@ -201,6 +208,8 @@ def render(summary: dict) -> str:
     lines = ["# Benchmark report", ""]
     if meta:
         lines += [f"- Round {meta.get('round')}, set `{meta.get('set')}` (sha256 `{str(meta.get('set_sha256'))[:16]}`)",
+                  # A small comparison must not be read as the full protocol's result.
+                  f"- size {meta.get('size', 'not recorded')}",
                   f"- num_ctx {meta.get('num_ctx')}, locales {', '.join(meta.get('locales', []))}",
                   f"- started {meta.get('started')}, Ollama {meta.get('ollama_version')}",
                   # WS15 task 4: the server slot setting decides what the slot rows measure.
@@ -235,7 +244,11 @@ def render(summary: dict) -> str:
             med = f"{t['median_s']:.2f}" if t.get("median_s") else "n/a"
             lines.append(f"| {t['candidate']} | {t['slots']} | {t['repeat']} | {t['requests']} | {t['errors']} | "
                          f"{t['elapsed_s']:.1f} | {sps} | {med} | "
-                         f"{'queueing only' if server_settings.queueing_only(t['slots'], recorded) else 'throughput'} |")
+                         f"{_slot_label(t['slots'], recorded)} |")
+        if any(t["slots"] > 1 for t in summary["timing"]):
+            # The server's real slot count (llama-server -np) is not readable here.
+            lines += ["", "Rows with 2 or more slots measure only queueing when the server runs one parallel "
+                      "slot (-np 1). The configured setting is not proof of the running server's -np."]
     if summary["errors"]:
         lines += ["", "Transient errors (not counted as attempts): "
                   + ", ".join(f"{k} {v}" for k, v in sorted(summary["errors"].items()))]

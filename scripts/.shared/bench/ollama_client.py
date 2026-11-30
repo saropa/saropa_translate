@@ -11,6 +11,7 @@ Rules from the plan and hazards file:
 """
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -24,7 +25,11 @@ class OllamaUnavailable(RuntimeError):
 
 
 class OllamaError(RuntimeError):
-    """Ollama answered with an HTTP error for one request."""
+    """Ollama answered with an HTTP error or an unreadable body for one request."""
+
+
+class OllamaTimeout(RuntimeError):
+    """One request got no answer in time. The server may be fine, so this alone never stops a run."""
 
 
 class OllamaClient:
@@ -39,7 +44,7 @@ class OllamaClient:
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def _call(self, method: str, path: str, body: dict | None = None) -> dict:
-        """One request; maps connection failures to OllamaUnavailable."""
+        """One request; maps every failure to OllamaError, OllamaTimeout or OllamaUnavailable."""
         data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
         req = urllib.request.Request(self.base + path, data=data, method=method,
                                      headers={"Content-Type": "application/json"})
@@ -51,9 +56,16 @@ class OllamaClient:
             detail = exc.read().decode("utf-8", "replace")[:500]
             raise OllamaError(f"{method} {path}: HTTP {exc.code}: {detail}") from exc
         except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as exc:
+            # A timeout used to count as "server gone" and aborted the whole run.
+            # urllib raises it bare (while reading) or wrapped in URLError (while connecting).
+            if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+                raise OllamaTimeout(f"{method} {path}: no answer within {self.timeout:.0f} s") from exc
             raise OllamaUnavailable(
                 f"Ollama did not answer at {self.base} ({exc}). This harness never starts "
                 "or pulls anything; start Ollama yourself, then rerun.") from exc
+        except (http.client.HTTPException, ValueError) as exc:
+            # A cut-off or non-JSON body is neither of the above and used to surface as a traceback.
+            raise OllamaError(f"{method} {path}: unreadable answer ({type(exc).__name__}: {exc})") from exc
 
     def version(self) -> dict:
         """GET /api/version, recorded in run metadata."""

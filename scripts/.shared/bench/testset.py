@@ -77,6 +77,20 @@ def rows_for(rows: list[dict], locale: str) -> list[dict]:
     return [r for r in rows if r.get("subset")]
 
 
+def sample_rows(rows: list[dict], limit: int | None) -> list[dict]:
+    """At most *limit* rows, evenly spaced and deterministic; None means all.
+
+    The small comparison draws from the 60-row subset when that is big enough,
+    so every locale gets the same strings whether or not it runs the full set.
+    Even spacing keeps all categories; the first N rows would not.
+    """
+    if limit is None or len(rows) <= limit:
+        return list(rows)
+    subset = [r for r in rows if r.get("subset")]
+    pool = subset if len(subset) >= limit else rows
+    return [pool[i * len(pool) // limit] for i in range(limit)]
+
+
 def matrix_rows(rows: list[dict], locale: str) -> list[dict]:
     """Placeholder and markup rows this locale runs, for the mode-by-output matrix."""
     return [r for r in rows_for(rows, locale) if r["category"] in MATRIX_CATEGORIES]

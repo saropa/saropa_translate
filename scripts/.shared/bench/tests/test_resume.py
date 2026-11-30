@@ -1,0 +1,323 @@
+"""Harness defects: small default, counts and progress without estimates, resume, timeouts, HTTP errors.
+
+Everything runs against fakes. Sockets and subprocesses are blocked by
+``_bench_env``, and no test sets the owner go-ahead.
+"""
+import sys
+from pathlib import Path
+
+# Repo rule: the isolation helper is imported first, before any pipeline module.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _bench_env  # noqa: E402
+
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import re  # noqa: E402
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
+import urllib.error  # noqa: E402
+
+from bench import report, resume, runner, testset  # noqa: E402
+from bench.adapters import INDEX_TAG, resolve  # noqa: E402
+from bench.ollama_client import OllamaClient, OllamaError, OllamaTimeout, OllamaUnavailable  # noqa: E402
+
+sys.path.insert(0, str(_bench_env.SHARED / "commands"))
+import cmd_bench_run as bench_run  # noqa: E402
+
+ROWS = testset.load(_bench_env.SET_PATH)
+QWEN = "qwen3.5:9b"
+# No estimate of any kind may appear in what the owner reads.
+ESTIMATE = re.compile(r"\bETA\b|\bestimate\b|remaining|time left|about [\d.]+ ?h\b", re.I)
+
+
+def _plan(cands=("A",), limit=4, phases=("full",), slots=(1,)):
+    """A tiny plan: *limit* German strings per candidate."""
+    return runner.plan_run(resolve(list(cands)), ROWS, ["de"], ["raw"], ["plain"], list(slots),
+                           phases=phases, full_limit=limit)
+
+
+def _folder():
+    """A fresh run folder in the temp area."""
+    return Path(tempfile.mkdtemp(prefix="bench_resume_"))
+
+
+def _run(plan, client, out, lines=None):
+    """Execute *plan* into *out*, collecting log lines into *lines*."""
+    log = lines.append if lines is not None else (lambda _m: None)
+    runner.Executor(plan, client, out, _bench_env.FakeSampler, log=log).run()
+
+
+def _rows(out, name="results.jsonl"):
+    """Stored rows of one run file."""
+    return [json.loads(x) for x in (out / name).read_text(encoding="utf-8").splitlines()]
+
+
+def _chats(client):
+    """Number of chat requests a fake received."""
+    return sum(c[0] == "chat" for c in client.calls)
+
+
+class _Failing(_bench_env.FakeClient):
+    """Fake whose chosen chat calls (1-based) raise *error*."""
+
+    def __init__(self, error, fail_calls, **kw):
+        """Remember which calls fail."""
+        super().__init__(pulled=[QWEN, INDEX_TAG], **kw)
+        self.error, self.fail_calls, self.n = error, set(fail_calls), 0
+
+    def chat(self, body):
+        """Fail on the chosen calls, else answer."""
+        self.n += 1
+        if self.n in self.fail_calls:
+            raise self.error
+        return super().chat(body)
+
+
+class SizeTest(unittest.TestCase):
+    """The default is the small comparison; the matrix runs only when chosen."""
+
+    def _plan_for(self, *argv):
+        """The command's plan for *argv*."""
+        return bench_run.make_plan(bench_run.build_parser().parse_args(list(argv)))[0]
+
+    def test_default_is_forty_strings(self):
+        """A and B, de, 40 distinct strings each, full phase only, one slot."""
+        plan = self._plan_for()
+        self.assertEqual([c.id for c in plan.candidates], ["A", "B"])
+        self.assertEqual({p.phase for p in plan.requests}, {"full"})
+        self.assertEqual({p.locale for p in plan.requests}, {"de"})
+        self.assertEqual(len(plan.requests), 80)
+        self.assertEqual(len({p.row["id"] for p in plan.requests}), 40)
+        self.assertEqual(plan.slots, [1])
+
+    def test_full_only_when_chosen(self):
+        """--size full brings back every phase and all 24 locales."""
+        plan = self._plan_for("--size", "full", "--candidates", "A")
+        self.assertEqual({p.phase for p in plan.requests}, {"matrix", "full", "timing"})
+        self.assertEqual(len({p.locale for p in plan.requests}), 24)
+
+    def test_dry_run_counts_without_estimate(self):
+        """The counts come before the request list, and no time is estimated."""
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(bench_run.main(["--dry-run"]), 0)
+        text = buf.getvalue()
+        self.assertLess(text.index("total: 80 requests"), text.index(" hash="))
+        # "est_prompt" is a token count per request, not a time.
+        self.assertIsNone(ESTIMATE.search(text.split("== candidate")[0]))
+        self.assertNotIn("s each", text)
+
+
+class ProgressTest(unittest.TestCase):
+    """Done of total, percent, elapsed."""
+
+    def test_lines(self):
+        """One line per request, ending at 100%, with no estimate."""
+        lines = []
+        _run(_plan(), _bench_env.FakeClient(pulled=[QWEN]), _folder(), lines)
+        progress = [x for x in lines if " of " in x]
+        self.assertEqual(len(progress), 4)
+        self.assertRegex(progress[0], r"^\[bench\] 1 of 4 \(25%\), elapsed \d+:\d\d:\d\d, ")
+        self.assertIn("4 of 4 (100%)", progress[-1])
+        self.assertFalse(any(ESTIMATE.search(x) for x in lines))
+
+
+class ResumeTest(unittest.TestCase):
+    """A second run into the same folder sends only what is missing and writes nothing twice."""
+
+    def test_rerun_of_finished_run_adds_nothing(self):
+        """No load, no request, no new row."""
+        out, plan = _folder(), _plan(phases=("full", "timing"))
+        _run(plan, _bench_env.FakeClient(pulled=[QWEN]), out)
+        before = {n: _rows(out, n) for n in ("results.jsonl", "loads.jsonl", "timing.jsonl")}
+        again = _bench_env.FakeClient(pulled=[QWEN])
+        _run(plan, again, out)
+        self.assertEqual(again.calls, [])
+        self.assertEqual({n: _rows(out, n) for n in before}, before)
+
+    def test_interrupted_run_continues(self):
+        """Server loss on the third request: the rerun sends the other two only."""
+        out, plan = _folder(), _plan()
+        with self.assertRaises(runner.RunAborted):
+            _run(plan, _Failing(OllamaUnavailable("gone"), [3]), out)
+        # A crash mid-write leaves a cut-off line, which must not break the resume.
+        with open(out / "results.jsonl", "a", encoding="utf-8") as handle:
+            handle.write('{"candidate": "A", "att')
+        client = _bench_env.FakeClient(pulled=[QWEN])
+        _run(plan, client, out)
+        self.assertEqual(_chats(client), 2)
+        self.assertEqual(sorted(r["row_id"] for r in _rows(out)), sorted(p.row["id"] for p in plan.requests))
+        self.assertEqual(len(_rows(out, "loads.jsonl")), 1)
+
+    def test_owed_retry_only(self):
+        """A failing first answer whose retry never ran gets the retry, not a second first attempt."""
+        out, plan = _folder(), _plan(limit=1)
+        with self.assertRaises(runner.RunAborted):
+            _run(plan, _Failing(OllamaUnavailable("gone"), [2], responder=lambda _b: ""), out)
+        client = _bench_env.FakeClient(pulled=[QWEN])
+        _run(plan, client, out)
+        self.assertEqual(_chats(client), 1)
+        self.assertEqual([r["attempt"] for r in _rows(out)], [1, 2])
+
+    def test_other_prompts_refused(self):
+        """A folder whose stored prompt is not this plan's is never appended to."""
+        out = _folder()
+        _run(_plan(), _bench_env.FakeClient(pulled=[QWEN]), out)
+        with self.assertRaises(resume.ResumeError):
+            resume.scan(out, _plan(cands=("B",)))
+
+
+class TimeoutTest(unittest.TestCase):
+    """One timeout is a failed request; a hung server still stops the run."""
+
+    def test_one_timeout_goes_on_and_is_redone(self):
+        """The run finishes; the rerun sends only the timed-out request and drops its error row."""
+        out, plan = _folder(), _plan()
+        client = _Failing(OllamaTimeout("slow"), [2])
+        _run(plan, client, out)
+        self.assertEqual(client.n, 4)
+        self.assertEqual(sum(r["attempt"] == 0 for r in _rows(out)), 1)
+        again = _bench_env.FakeClient(pulled=[QWEN])
+        _run(plan, again, out)
+        self.assertEqual(_chats(again), 1)
+        self.assertEqual([r["attempt"] for r in _rows(out)], [1, 1, 1, 1])
+
+    def test_three_in_a_row_stop(self):
+        """Consecutive timeouts abort with the rest left for a resume."""
+        client = _Failing(OllamaTimeout("slow"), [1, 2, 3])
+        with self.assertRaises(runner.RunAborted):
+            _run(_plan(limit=6), client, _folder())
+        self.assertEqual(client.n, 3)
+
+    def test_timing_timeout_remeasured(self):
+        """A timing group with an error is replaced, not duplicated, on the next run."""
+        out, plan = _folder(), _plan(phases=("timing",))
+        _run(plan, _Failing(OllamaTimeout("slow"), [5]), out)
+        _run(plan, _bench_env.FakeClient(pulled=[QWEN]), out)
+        timing = _rows(out, "timing.jsonl")
+        self.assertEqual(len(timing), runner.TIMING_REPEATS)
+        self.assertFalse(any(t["errors"] for t in timing))
+
+
+class _Opener:
+    """urllib opener stand-in that raises *error*."""
+
+    def __init__(self, error):
+        """Keep the error."""
+        self.error = error
+
+    def open(self, req, timeout):
+        """Raise it, as a real request would."""
+        raise self.error
+
+
+class ClientErrorTest(unittest.TestCase):
+    """The client sorts failures into timeout, HTTP error and server gone."""
+
+    def _raises(self, error, expected):
+        """GET /api/ps with *error* underneath raises *expected*."""
+        client = OllamaClient()
+        client._opener = _Opener(error)
+        with self.assertRaises(expected):
+            client.ps()
+
+    def test_mapping(self):
+        """Bare and wrapped timeouts, an HTTP 500 and a refused connection."""
+        self._raises(TimeoutError("read"), OllamaTimeout)
+        self._raises(urllib.error.URLError(TimeoutError("connect")), OllamaTimeout)
+        self._raises(urllib.error.HTTPError("u", 500, "boom", {}, io.BytesIO(b"bad")), OllamaError)
+        self._raises(urllib.error.URLError(ConnectionRefusedError()), OllamaUnavailable)
+
+
+class _HttpFails(_bench_env.FakeClient):
+    """Fake whose *method* answers with an HTTP error, for one model on load."""
+
+    def __init__(self, method):
+        """Remember the failing call."""
+        super().__init__(pulled=[QWEN, INDEX_TAG])
+        self.method = method
+
+    def models(self):
+        """/api/tags, failing when chosen."""
+        if self.method == "tags":
+            raise OllamaError("GET /api/tags: HTTP 500")
+        return super().models()
+
+    def ps(self):
+        """/api/ps, failing when chosen."""
+        if self.method == "ps":
+            raise OllamaError("GET /api/ps: HTTP 500")
+        return super().ps()
+
+    def load(self, model, num_ctx, keep_alive):
+        """Load, failing for Qwen only when chosen."""
+        if self.method == "load" and model == QWEN:
+            raise OllamaError("POST /api/generate: HTTP 500")
+        return super().load(model, num_ctx, keep_alive)
+
+
+class HttpErrorTest(unittest.TestCase):
+    """HTTP errors on tags, ps and load end in a message, never a traceback."""
+
+    def _execute(self, client, plan, out):
+        """The command's run step with fakes; returns (exit code, stdout, stderr)."""
+        args = bench_run.build_parser().parse_args([])
+        bench_run.make_plan(args)
+        meta = bench_run.run_meta(args, plan, ["de"], bench_run.server_settings.Setting(1, "test"))
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = bench_run.execute(plan, meta, out, client, lambda wait_s: contextlib.nullcontext(),
+                                     _bench_env.FakeSampler, None, 0.0)
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_tags_and_ps_stop_cleanly(self):
+        """Exit 3 with the reason and the resume hint."""
+        for method in ("tags", "ps"):
+            code, _out, err = self._execute(_HttpFails(method), _plan(), _folder())
+            self.assertEqual(code, 3, method)
+            self.assertIn(f"STOPPED: GET /api/{method}: HTTP 500", err)
+            self.assertIn("resume", err)
+
+    def test_load_skips_that_candidate(self):
+        """The other candidate still runs, and the counts were printed first."""
+        out = _folder()
+        code, text, _err = self._execute(_HttpFails("load"), _plan(cands=("A", "B")), out)
+        self.assertEqual(code, 0)
+        self.assertLess(text.index("total: 8 requests"), text.index("1 of 8"))
+        self.assertEqual({r["candidate"] for r in _rows(out)}, {"B"})
+        loads = {r["candidate"]: r for r in _rows(out, "loads.jsonl")}
+        self.assertIn("load failed", loads["A"]["skipped"])
+        # Resuming runs the skipped candidate and keeps one load record each.
+        code, text, _err = self._execute(_bench_env.FakeClient(pulled=[QWEN, INDEX_TAG]),
+                                         _plan(cands=("A", "B")), out)
+        self.assertEqual(code, 0)
+        self.assertIn("4 already done, 4 to send", text)
+        self.assertEqual(len(_rows(out, "loads.jsonl")), 2)
+        self.assertEqual(len(_rows(out)), 8)
+
+    def test_different_flags_refused(self):
+        """A folder from another run exits 2 before anything is contacted."""
+        out = _folder()
+        (out / "run_meta.json").write_text(json.dumps({"size": "full"}), encoding="utf-8")
+        client = _bench_env.FakeClient(pulled=[QWEN])
+        code, _out, err = self._execute(client, _plan(), out)
+        self.assertEqual(code, 2)
+        self.assertIn("different", err)
+        self.assertEqual(client.calls, [])
+
+
+class SlotLabelTest(unittest.TestCase):
+    """2 and 4 slot rows are never reported as plain throughput."""
+
+    def test_label(self):
+        """Even a setting of 4 does not prove the server's -np."""
+        self.assertEqual(report._slot_label(1, {"value": 4}), "throughput")
+        self.assertIn("-np 1", report._slot_label(2, {"value": 4}))
+        self.assertEqual(report._slot_label(4, {"value": 1}), "queueing only")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -109,7 +109,7 @@ class PlanAndDryRunTest(unittest.TestCase):
         buf = io.StringIO()
         with redirect_stdout(buf):
             code = bench_run.main(["--dry-run", "--candidates", "A,B", "--locales", "de",
-                                   "--phases", "full", "--show-prompts", "1"])
+                                   "--size", "full", "--phases", "full", "--show-prompts", "1"])
         out = buf.getvalue()
         self.assertEqual(code, 0)
         self.assertIn("DRY RUN: nothing is contacted", out)

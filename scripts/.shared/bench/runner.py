@@ -19,7 +19,10 @@ Execution, per candidate: refuse if it is not pulled or another model is
 loaded; load once at the run's num_ctx; require ``size_vram == size``;
 sample GPU memory every second; run; unload with keep_alive 0; confirm the
 unload. Results are appended and flushed per request, so an interrupted run
-keeps everything it finished.
+keeps everything it finished, and running again into the same folder sends
+only what is missing (``resume``). Progress is done of total, percent and time
+elapsed; no remaining time is ever estimated. The command's default (small)
+run caps the ``full`` phase at ``SMALL_ROWS`` strings per locale.
 """
 from __future__ import annotations
 
@@ -31,15 +34,17 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bench import admission, checks, codec, testset
+from bench import admission, checks, codec, resume, testset
 from bench.adapters import Candidate, base
 
 # Plan 5.7 timing protocol.
 TIMING_LOCALE = "de"
 TIMING_REPEATS = 3
-# Plan E1 pass criterion "median at most 3 s per string" doubles as the
-# planning rate for the dry run's duration estimate (an estimate, not measured).
-EST_SECONDS_PER_REQUEST = 3.0
+# Strings per locale in the small (default) comparison.
+SMALL_ROWS = 40
+# One timeout is recorded and the run goes on; this many in a row means the
+# server is hung, and waiting out every remaining request would take hours.
+MAX_CONSECUTIVE_TIMEOUTS = 3
 
 
 @dataclass
@@ -86,8 +91,12 @@ def parse_full_combo(raw: str | None) -> dict[str, tuple[str, str]]:
 def plan_run(candidates: list[Candidate], rows: list[dict], locale_list: list[str],
              modes: list[str], outputs: list[str], slots: list[int],
              full_combo: dict[str, tuple[str, str]] | None = None,
-             num_ctx: int = base.DEFAULT_NUM_CTX, phases: tuple[str, ...] = ("matrix", "full", "timing")) -> RunPlan:
-    """Every first-attempt request of the run, deterministic for identical inputs."""
+             num_ctx: int = base.DEFAULT_NUM_CTX, phases: tuple[str, ...] = ("matrix", "full", "timing"),
+             full_limit: int | None = None) -> RunPlan:
+    """Every first-attempt request of the run, deterministic for identical inputs.
+
+    *full_limit* caps the full phase's strings per locale (the small comparison).
+    """
     plan = RunPlan(candidates, num_ctx=num_ctx, slots=list(slots))
     combos = full_combo or {}
     for cand in candidates:
@@ -124,7 +133,7 @@ def plan_run(candidates: list[Candidate], rows: list[dict], locale_list: list[st
                             add("matrix", locale, row, mode, output)
         if "full" in phases:
             for locale in cand_locales:
-                for row in testset.rows_for(rows, locale):
+                for row in testset.sample_rows(testset.rows_for(rows, locale), full_limit):
                     add("full", locale, row, mode_full, out_full)
         if "timing" in phases:
             for slots_n in slots:
@@ -135,17 +144,50 @@ def plan_run(candidates: list[Candidate], rows: list[dict], locale_list: list[st
     return plan
 
 
+def print_counts(plan: RunPlan, done: dict[str, int] | None = None, out=None) -> dict:
+    """Requests per candidate and in total, shown before anything starts. Returns the per-candidate counts."""
+    w = (out or sys.stdout).write
+    finished = done or {}
+    totals = {cand.id: len(plan.for_candidate(cand)) for cand in plan.candidates}
+    w("Requests (first attempts; a retry after a hard finding is extra):\n")
+    for cid, n in totals.items():
+        # "already done" appears only on a resume, so a fresh run reads cleanly.
+        had = f", {finished[cid]} already done" if finished.get(cid) else ""
+        w(f"   {cid}: {n} requests{had}\n")
+    total, had_all = sum(totals.values()), sum(finished.values())
+    w(f"   total: {total} requests" + (f", {had_all} already done, {total - had_all} to send" if had_all else "")
+      + "\n")
+    if any(p.phase == "timing" and p.slots > 1 for p in plan.requests):
+        # With llama-server -np 1 the extra requests only wait in line.
+        w("Note: timing rows with 2 or more slots measure only queueing if the server runs one parallel "
+          "slot (-np 1).\n")
+    return totals
+
+
+def elapsed_text(seconds: float) -> str:
+    """Time elapsed as h:mm:ss."""
+    minutes, secs = divmod(int(max(0.0, seconds)), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}"
+
+
+def _say(message: str) -> None:
+    """Print and flush, so progress shows at once when output is piped."""
+    print(message, flush=True)
+
+
 def print_dry_run(plan: RunPlan, out=None, show_prompts: int = 0) -> dict:
     """Print every planned request and the lifecycle steps; contacts nothing. Returns totals."""
     # Resolved at call time, not definition time, so redirected stdout is honored.
     w = (out or sys.stdout).write
     w("DRY RUN: nothing is contacted (no Ollama, no GPU, no network).\n")
     w(f"num_ctx {plan.num_ctx} on every request; host 127.0.0.1; GPU mutex Local\\saropa-gpu-llm.\n\n")
-    totals: dict[str, int] = {}
+    # Counts first as well as last: the list between them can run to thousands of lines.
+    print_counts(plan, out=out)
+    w("\n")
     shown = 0
     for cand in plan.candidates:
         reqs = plan.for_candidate(cand)
-        totals[cand.id] = len(reqs)
         w(f"== candidate {cand.id}: {cand.model} ({cand.adapter.name}) -- {cand.note}\n")
         if cand.adapter.excluded_locales:
             # Said up front, so a missing locale in the list is not a surprise.
@@ -172,13 +214,7 @@ def print_dry_run(plan: RunPlan, out=None, show_prompts: int = 0) -> dict:
         w(f"   step: on any hard finding, one retry naming the defect, temperature {base.RETRY_TEMPERATURE} "
           "(not listed above: it depends on the first answer)\n")
         w(f"   step: POST /api/generate unload, keep_alive 0; GET /api/ps to confirm\n\n")
-    grand = sum(totals.values())
-    w("Totals (first attempts, before retries):\n")
-    for cid, n in totals.items():
-        w(f"   {cid}: {n} requests, about {n * EST_SECONDS_PER_REQUEST / 3600:.1f} h at "
-          f"{EST_SECONDS_PER_REQUEST:.0f} s each (estimate)\n")
-    w(f"   all: {grand} requests\n")
-    return totals
+    return print_counts(plan, out=out)
 
 
 class RunAborted(RuntimeError):
@@ -196,13 +232,16 @@ class Executor:
     """Runs a RunPlan against an injected client; writes JSONL into the run folder."""
 
     def __init__(self, plan: RunPlan, client, out_dir: Path, sampler_factory, clock=time.monotonic,
-                 log=print, wait_s: float = 0.0, memory_query=None, sleep=time.sleep,
+                 log=_say, wait_s: float = 0.0, memory_query=None, sleep=time.sleep,
                  poll_s: float = admission.POLL_SECONDS):
         """*client* is an OllamaClient or a test fake; *sampler_factory* returns a GpuSampler-like object.
 
         *wait_s* is how long a candidate waits for a busy GPU before the run
         stops (0: stop at once). *memory_query* returns (used, total) MiB or
         None; None (the default) skips the free-VRAM signal.
+
+        *out_dir* may hold an earlier run of the same plan: what it finished is
+        not sent again. Raises ``resume.ResumeError`` when it holds another plan.
         """
         self.plan = plan
         self.client = client
@@ -214,13 +253,22 @@ class Executor:
         self.memory_query = memory_query
         self.sleep = sleep
         self.poll_s = poll_s
+        # Read (and refuse a mismatch) before touching any file, then remove
+        # what will be redone so a rerun never leaves two rows for one request.
+        self.state = resume.scan(self.out_dir, plan)
+        resume.clean(self.out_dir)
+        # Progress counters; *done* starts at what the folder already holds.
+        self.total = len(plan.requests)
+        self.done = sum(self.state.done_per_candidate(plan).values())
+        self.failed = 0
+        self._timeouts_in_a_row = 0
+        self._started = clock()
         self._results = open(self.out_dir / "results.jsonl", "a", encoding="utf-8")
-        self._loads = open(self.out_dir / "loads.jsonl", "a", encoding="utf-8")
         self._timing = open(self.out_dir / "timing.jsonl", "a", encoding="utf-8")
 
     def close(self) -> None:
         """Flush and close every output file."""
-        for handle in (self._results, self._loads, self._timing):
+        for handle in (self._results, self._timing):
             handle.close()
 
     @staticmethod
@@ -231,11 +279,40 @@ class Executor:
 
     def run(self) -> None:
         """Every candidate in order; each is unloaded before the next loads."""
+        # Imported here so a dry run never loads the socket module.
+        from bench.ollama_client import OllamaError, OllamaTimeout  # noqa: PLC0415
+        self._started = self.clock()
         try:
             for cand in self.plan.candidates:
+                # A finished candidate is not loaded again; its load record stays as measured.
+                if not self._pending(cand):
+                    self.log(f"[bench] {cand.id}: already done; not loaded")
+                    continue
                 self._run_candidate(cand)
+        except (OllamaError, OllamaTimeout) as exc:
+            # /api/tags or /api/ps failed: nothing can be verified, so stop with a message.
+            raise RunAborted(str(exc)) from exc
         finally:
             self.close()
+
+    def _pending(self, cand: Candidate) -> list[Planned]:
+        """This candidate's requests that the folder does not already hold."""
+        return [p for p in self.plan.for_candidate(cand) if not self.state.is_done(p)]
+
+    def _progress(self, p: Planned) -> None:
+        """One line per finished request: done of total, percent, elapsed. Never a remaining time."""
+        self.done += 1
+        failed = f", {self.failed} failed" if self.failed else ""
+        self.log(f"[bench] {self.done} of {self.total} ({100 * self.done // max(1, self.total)}%), "
+                 f"elapsed {elapsed_text(self.clock() - self._started)}, {p.candidate.id} {p.phase} "
+                 f"{p.locale} {p.row['id']}{failed}")
+
+    def _count_timeout(self, exc: Exception | None) -> None:
+        """Track consecutive timeouts; any other outcome resets the count."""
+        from bench.ollama_client import OllamaTimeout  # noqa: PLC0415
+        self._timeouts_in_a_row = self._timeouts_in_a_row + 1 if isinstance(exc, OllamaTimeout) else 0
+        if self._timeouts_in_a_row >= MAX_CONSECUTIVE_TIMEOUTS:
+            raise RunAborted(f"{self._timeouts_in_a_row} requests in a row timed out ({exc})")
 
     def _loaded(self, model: str) -> dict | None:
         """The /api/ps entry for *model*, if loaded."""
@@ -243,15 +320,20 @@ class Executor:
 
     def _run_candidate(self, cand: Candidate) -> None:
         """Load, verify fit, run, unload; one loads.jsonl record whatever happens."""
+        from bench.ollama_client import OllamaError, OllamaTimeout  # noqa: PLC0415
         record = {"candidate": cand.id, "model": cand.model, "num_ctx": self.plan.num_ctx}
         pulled = {m.get("name"): m for m in self.client.models()}
         if cand.model not in pulled:
             record["skipped"] = "not pulled (the harness never pulls)"
-            self._write(self._loads, record)
+            resume.put_load(self.out_dir, record)
             self.log(f"[bench] {cand.id}: {cand.model} is not pulled; skipped")
             return
         # The digest names the exact weights in the quality records (C11).
         record["digest"] = pulled[cand.model].get("digest")
+        # A resume must not mix answers from two different sets of weights.
+        earlier = self.state.digests.get(cand.id)
+        if earlier and earlier != record["digest"] and any(self.state.is_done(p) for p in self.plan.for_candidate(cand)):
+            raise RunAborted(f"{cand.model} changed since this folder's earlier run; use a new --out")
         # Plan 6.2: a model loaded by something outside the lock means another
         # client is active; never unload someone else's model. Task 3: wait for
         # it (and for enough free VRAM) up to the time limit instead of stopping.
@@ -268,7 +350,13 @@ class Executor:
         sampler.start()
         try:
             started = self.clock()
-            resp = self.client.load(cand.model, self.plan.num_ctx, base.RUN_KEEP_ALIVE)
+            try:
+                resp = self.client.load(cand.model, self.plan.num_ctx, base.RUN_KEEP_ALIVE)
+            except (OllamaError, OllamaTimeout) as exc:
+                # One model that will not load must not take the other candidates with it.
+                record["skipped"] = f"load failed: {exc}"
+                self.log(f"[bench] {cand.id}: load failed; skipped ({exc})")
+                return
             record["load_wall_s"] = self.clock() - started
             record["load_duration_ns"] = resp.get("load_duration")
             entry = self._loaded(cand.model) or {}
@@ -282,7 +370,7 @@ class Executor:
                 record["skipped"] = "size_vram != size (spills to CPU)"
                 self.log(f"[bench] {cand.id}: not fully on GPU ({entry}); skipped")
                 return
-            for p in self.plan.for_candidate(cand):
+            for p in self._pending(cand):
                 if p.phase != "timing":
                     self._run_one(p)
             self._run_timing(cand)
@@ -291,8 +379,13 @@ class Executor:
             try:
                 self.client.unload(cand.model)
                 record["unloaded"] = self._loaded(cand.model) is None
+            except Exception as exc:  # noqa: BLE001
+                # Raising here would hide the error that ended the candidate; record it instead.
+                record["unloaded"] = False
+                record["unload_error"] = f"{type(exc).__name__}: {exc}"
+                self.log(f"[bench] {cand.id}: unload not confirmed ({exc})")
             finally:
-                self._write(self._loads, record)
+                resume.put_load(self.out_dir, record)
 
     def _ask(self, p: Planned, built: base.BuiltRequest) -> tuple[dict, float]:
         """Send one body; returns the response and wall seconds."""
@@ -329,41 +422,54 @@ class Executor:
 
     def _run_one(self, p: Planned) -> None:
         """First attempt, then at most one retry naming the defect (plan 5.7 metrics)."""
-        try:
-            resp, wall = self._ask(p, p.built)
-        except Exception as exc:  # noqa: BLE001 - classified below
-            self._transient(p, exc)
-            return
-        restored, findings = self._score(p, p.built, resp)
-        self._record(p, p.built, 1, resp, wall, restored, findings)
-        hard_ids = [f.id for f in checks.hard(findings)]
-        if not hard_ids:
-            return
-        content = (resp.get("message") or {}).get("content", "") or ""
-        hints = base.defect_lines(p.built.encoded, content, hard_ids)
-        retry = p.candidate.adapter.build(p.candidate.model, p.candidate.options, p.row, p.locale, p.mode,
-                                          p.output, num_ctx=self.plan.num_ctx, defect_lines=hints, retry=True)
-        try:
-            resp2, wall2 = self._ask(p, retry)
-        except Exception as exc:  # noqa: BLE001
-            self._transient(p, exc)
-            return
-        restored2, findings2 = self._score(p, retry, resp2)
-        self._record(p, retry, 2, resp2, wall2, restored2, findings2)
+        # Set when an earlier run stored a failing first answer but no retry:
+        # only the retry is owed, so the first attempt is not sent or written again.
+        stored = self.state.retry_owed.get(resume.ident(p))
+        if stored is None:
+            try:
+                resp, wall = self._ask(p, p.built)
+            except Exception as exc:  # noqa: BLE001 - classified below
+                self._transient(p, exc)
+                return
+            restored, findings = self._score(p, p.built, resp)
+            self._record(p, p.built, 1, resp, wall, restored, findings)
+            hard_ids = [f.id for f in checks.hard(findings)]
+            content = (resp.get("message") or {}).get("content", "") or ""
+        else:
+            hard_ids = [f["id"] for f in stored.get("findings", []) if f["severity"] == checks.HARD]
+            content = stored.get("content") or ""
+        if hard_ids:
+            hints = base.defect_lines(p.built.encoded, content, hard_ids)
+            retry = p.candidate.adapter.build(p.candidate.model, p.candidate.options, p.row, p.locale, p.mode,
+                                              p.output, num_ctx=self.plan.num_ctx, defect_lines=hints, retry=True)
+            try:
+                resp2, wall2 = self._ask(p, retry)
+            except Exception as exc:  # noqa: BLE001
+                self._transient(p, exc)
+                return
+            restored2, findings2 = self._score(p, retry, resp2)
+            self._record(p, retry, 2, resp2, wall2, restored2, findings2)
+        self._count_timeout(None)
+        self._progress(p)
 
     def _transient(self, p: Planned, exc: Exception) -> None:
         """Plan 3.9: a transient failure is never recorded as an attempt; server loss stops the run."""
         from bench.ollama_client import OllamaUnavailable  # noqa: PLC0415 - avoids import at dry run
         if isinstance(exc, OllamaUnavailable):
             raise RunAborted(str(exc)) from exc
+        # attempt 0 rows are dropped and redone by the next run into this folder.
         self._write(self._results, {
             "candidate": p.candidate.id, "phase": p.phase, "locale": p.locale, "row_id": p.row["id"],
             "mode": p.mode, "output": p.output, "attempt": 0, "error": f"{type(exc).__name__}: {exc}",
         })
+        self.failed += 1
+        self._progress(p)
+        self._count_timeout(exc)
 
     def _run_timing(self, cand: Candidate) -> None:
         """Timing subset per slot count; requests run concurrently up to the slot count."""
-        reqs = [p for p in self.plan.for_candidate(cand) if p.phase == "timing"]
+        # A group is one measurement: it is either already recorded or redone whole.
+        reqs = [p for p in self._pending(cand) if p.phase == "timing"]
         groups: dict[tuple[int, int], list[Planned]] = {}
         for p in reqs:
             groups.setdefault((p.slots, p.repeat), []).append(p)
@@ -371,12 +477,21 @@ class Executor:
             started = self.clock()
             walls: list[float] = []
             errors = 0
-            with ThreadPoolExecutor(max_workers=slots_n) as pool:
-                for result in pool.map(lambda q: self._timed(q), group):
-                    if result is None:
-                        errors += 1
+            pool = ThreadPoolExecutor(max_workers=slots_n)
+            try:
+                futures = [pool.submit(self._timed, q) for q in group]
+                for p, future in zip(group, futures):
+                    wall, exc = future.result()
+                    if exc is None:
+                        walls.append(wall)
                     else:
-                        walls.append(result)
+                        errors += 1
+                        self.failed += 1
+                    self._progress(p)
+                    self._count_timeout(exc)
+            finally:
+                # On an abort or Ctrl-C, queued requests are dropped instead of sent.
+                pool.shutdown(wait=True, cancel_futures=True)
             elapsed = self.clock() - started
             self._write(self._timing, {
                 "candidate": cand.id, "model": cand.model, "slots": slots_n, "repeat": repeat,
@@ -385,13 +500,13 @@ class Executor:
                 "median_s": statistics.median(walls) if walls else None,
             })
 
-    def _timed(self, p: Planned) -> float | None:
-        """One timing request: wall seconds, or None on a non-fatal error."""
+    def _timed(self, p: Planned) -> tuple[float | None, Exception | None]:
+        """One timing request: (wall seconds, None), or (None, the non-fatal error)."""
         try:
             _resp, wall = self._ask(p, p.built)
-            return wall
+            return wall, None
         except Exception as exc:  # noqa: BLE001
             from bench.ollama_client import OllamaUnavailable  # noqa: PLC0415
             if isinstance(exc, OllamaUnavailable):
                 raise RunAborted(str(exc)) from exc
-            return None
+            return None, exc
