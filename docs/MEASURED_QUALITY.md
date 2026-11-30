@@ -68,7 +68,7 @@ space, prompt echo, truncation). A broken answer got one retry. Gate: at most 0.
 | B | 57 (8.5%) | 46 (6.9%) | 17 | 8 | 26 (3.9%) |
 
 - The first four number columns are what the harness reported. They include checker false positives
-  (`bugs/bench_checks_false_positive_*.md`).
+  (`plans/history/2026.11/2026.11.29/bench_checks_false_positive_*.md`).
 - "Corrected" re-scores the same saved answers with the three false positives removed. It was done
   with a temporary patch; the current checker's figures are in the next subsection.
 - No candidate passes the gate, before or after correction.

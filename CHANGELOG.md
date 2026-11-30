@@ -172,3 +172,4 @@
 - Added the optional `english_variants` config block (`keep_us_keys`, `protected_phrases`, `enabled`).
 - `variants` now creates a missing variant file as an empty catalog first (`hub/write/create.py`, an explicit create step in the write path that never replaces a file and never touches the US English source); `--dry-run` only lists them.
 - Translation runs (`generate_locales.py`, behind `translate.py run`) skip en-GB, en-AU, en-NZ, en-IE and en-CA and say so, because the spelling rules make them.
+- Closed four validator false-positive reports (three benchmark checker, one hub validator ICU order) and moved them to `plans/history/2026.11/2026.11.29/`. The cache-load report stays open: `bad_translations.py --purge` can overwrite a good cache backup with a damaged file.

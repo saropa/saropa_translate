@@ -1,6 +1,6 @@
 # BUG: A brand name that touches Japanese or Arabic letters is counted as missing
 
-**Status: Fix Ready**
+**Status: Closed**
 
 Created: 2026-11-29
 Area: Validator
@@ -75,7 +75,9 @@ public as `hub.spans.parser.blocks_dnt`. The frozen span lists in the test set s
 
 ## Commits
 
-`5bb9c92`
+- `5bb9c92` fix: remove three false positives from the benchmark checker
+
+Closed 2026-11-29: verified against the code, tests passing.
 
 ---
 

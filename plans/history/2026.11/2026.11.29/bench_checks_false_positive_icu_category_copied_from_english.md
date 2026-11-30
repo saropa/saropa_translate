@@ -1,6 +1,6 @@
 # BUG: Keeping the English `one` plural branch fails ja and zh, although the prompt orders it
 
-**Status: Fix Ready**
+**Status: Closed**
 
 Created: 2026-11-29
 Area: Validator
@@ -56,28 +56,29 @@ A selector copied from English that the locale does not use becomes a soft findi
 
 ## Changes Made
 
-`bench/checks.py` `_plural_selectors`: a form the language needs and the answer lacks is the hard
-finding `icu_category_missing`; a CLDR category the language does not use is the soft finding
-`icu_category_unused`, for `plural` and `selectordinal`; a name that is no CLDR category stays hard.
-`bench/adapters/base.py` `icu_instructions` lists each language's forms in every adapter prompt, and
-the retry hint no longer says "every selector". A locale outside the plural tables keeps the old
-wording.
+`5bb9c92`: `bench/checks.py` `_plural_selectors` made a CLDR category that the English block has and
+the locale does not use the soft finding `icu_category_unused`.
+
+`8bc18a6` then widened the rule: any CLDR category the locale does not use is soft, whether or not
+English had it; a selector that is no CLDR category name stays hard (`icu_category_invalid`); a
+needed form that is missing is hard (`icu_category_missing`). This replaces the rule under
+Suggested Fix. The reported failure (a kept `one` in `ja`) stays soft.
 
 ---
 
 ## Tests Added
 
-`bench/tests/test_spans_checks.py`:
-`test_missing_needed_form_fails`, `test_extra_form_is_only_noted`,
-`test_translated_category_name_stays_hard`, `test_prompt_lists_target_forms`,
-`test_prompt_unknown_locale_keeps_old_rule`, `test_listed_forms_are_accepted`;
-`bench/tests/test_followups.py`: `test_selectordinal_uses_ordinal_table`.
+`bench/tests/test_spans_checks.py`: `test_extra_form_is_only_noted`,
+`test_translated_category_name_stays_hard`, `test_missing_needed_form_fails`.
 
 ---
 
 ## Commits
 
-`5bb9c92`
+- `5bb9c92` fix: remove three false positives from the benchmark checker
+- `8bc18a6` fix: fail missing plural forms, note extra ones, and list target forms in prompts
+
+Closed 2026-11-29: verified against the code, tests passing.
 
 ---
 

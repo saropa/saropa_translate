@@ -1,6 +1,6 @@
 # BUG: Hub validator rejects a translation that reorders two ICU blocks
 
-**Status: Fix Ready**
+**Status: Closed**
 
 Created: 2026-11-29
 Area: Validator
@@ -59,7 +59,9 @@ Limit: blocks sharing both argument name and type still pair in source order.
 
 ## Commits
 
-`7215487`
+- `7215487` fix: accept reordered ICU blocks in the hub validator
+
+Closed 2026-11-29: verified against the code, tests passing.
 
 ---
 

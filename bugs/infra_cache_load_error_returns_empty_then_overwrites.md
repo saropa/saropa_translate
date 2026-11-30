@@ -1,6 +1,6 @@
 # BUG: Cache and provenance loads return empty on a read error, and the next save overwrites the file
 
-**Status: Open**
+**Status: Investigating**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -93,20 +93,39 @@ Callers that load and then save:
 
 ## Changes Made
 
-None.
+`577b76e`, `i18n/mt_fallback.py` (checked 2026-11-29):
+
+- Done: only a missing file loads as empty. A read error, invalid UTF-8, invalid JSON or a
+  non-object raises `CacheLoadError` naming the file, and a later save to that path is refused.
+- Done: every save through `save_mt_cache` / `save_provenance` first copies the current file to
+  `<name>.bak` (temp file, then `os.replace`).
+- Not built: refusing a save that shrinks a file sharply (the optional third suggestion).
+
+### Remaining (why this stays open)
+
+"Without overwriting the only good backup" is not met on one path. `bad_translations.py --purge`
+runs `shutil.copyfile(_CACHE_PATH, mt_strings.json.bak)` **before** `load_mt_cache()`. With a damaged
+`mt_strings.json` and a good `mt_strings.json.bak`, that copy replaces the good backup with the damaged
+file; the load then raises and tells the owner to restore from that same `.bak`. Found by code
+reading; not executed. No test covers it. Fix: remove that copy (`save_mt_cache` already backs up),
+or load before copying, and add a test.
+
+Also true of the current design: `.bak` is one generation, so two saves in one run replace the
+pre-run content in it.
 
 ---
 
 ## Tests Added
 
-None. A fix needs a test (importing `_isolation` first) that corrupts each file in the
-temporary cache folder, then asserts that the load raises and the file is unchanged.
+`i18n/tests/test_cache_load_safety.py` (9 tests, added in `577b76e`): damaged files raise and are not
+overwritten, the save block, and the backup before each save. The `i18n` suite passes (2026-11-29).
+None runs the `--purge` path.
 
 ---
 
 ## Commits
 
-None.
+- `577b76e` fix: harden the ported i18n pipeline (WS14 tasks 1, 2, 3, 3b)
 
 ---
 
