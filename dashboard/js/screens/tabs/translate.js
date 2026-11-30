@@ -168,20 +168,47 @@
     view.languages.hidden = state.languages.length === 0;
   }
 
+  /** True while the project may not be written, so no button that writes it is shown. */
+  function writeBlocked() {
+    return state.approval === "needed" || state.approval === "read_only";
+  }
+
+  /** The Allow Changes line (or the read-only sentence) and why the last try failed; null when neither. */
+  function approvalBox() {
+    view.approvalButton = null;
+    const line = kit.approvalLine({ state: state.approval, primary: !state.confirm, disabled: busy(),
+      onAllow: function () { ctx.op("approveProject"); } });
+    if (line) {
+      view.approvalButton = line.querySelectorAll("button")[0] || null;
+    }
+    const error = state.approvalError
+      ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "problem", compact: true }).node,
+        el("span", { class: "translate-grow", text: state.approvalError })]) : null;
+    return line || error ? el("div", { class: "translate-approval" }, [line, error]) : null;
+  }
+
   /** The headline above the list: how much waits, or that nothing does. */
   function drawHeadline() {
     view.headline.replaceChildren();
-    if (state.status !== "ready") { return; }
+    const approval = approvalBox();
+    if (state.status !== "ready") {
+      // With no headline (the count failed) the line still says why the buttons are gone.
+      kit.append(view.headline, [approval]);
+      return;
+    }
     const done = state.total === 0;
     // "Nothing to do" is only true when the regional files and the text list are current too.
     const filesWait = Boolean((state.regional && (state.regional.writes > 0 || state.regional.create.length)) ||
       (state.manifest && state.manifest.stale));
-    view.headline.appendChild(kit.headline({
+    const headline = kit.headline({
       tone: done ? "ok" : "warn",
       title: done ? t("translate.head.done") : kit.tp("translate.head.waiting", state.total),
       detail: done && !filesWait ? t("translate.head.done_detail") : null,
       checkedAt: state.checkedAt
-    }));
+    });
+    // Inside the headline card, beside what it holds back.
+    kit.append(headline, [approval]);
+    view.headline.appendChild(headline);
   }
 
   /** Why the Translate button is off, or null when it may be clicked. */
@@ -202,13 +229,16 @@
     view.go.querySelectorAll("span.btn-label")[0].textContent = texts ? kit.tp("translate.go", texts) : t("translate.go.none");
     view.go.disabled = blocked !== null;
     // The open question carries this same label; two of one button would read as two actions.
-    view.go.hidden = Boolean(state.confirm && state.confirm.action === view.go.textContent);
+    // Nor is it offered while the project may not be written; Preview stays.
+    view.go.hidden = writeBlocked() || Boolean(state.confirm && state.confirm.action === view.go.textContent);
     let line = blocked ? t(blocked) : t("translate.go.line", { texts: kit.number(texts),
       languages: kit.number(state.selected.languages),
       model: state.engine.models.map(function (m) { return m.name; }).join(", ") });
     // While a translation goes, say what Stop does.
     if (busy() && state.running) { line = t("translate.go.stop_keeps"); }
     view.goLine.textContent = line;
+    // The line under the button says what a click would do, so it goes with the button.
+    view.goLine.hidden = writeBlocked();
     view.previewButton.querySelectorAll("span.btn-label")[0].textContent =
       t(state.preview.open ? "translate.preview.close" : "translate.preview.open");
     // A screen reader hears whether the preview below is open.
@@ -306,7 +336,7 @@
       return;
     }
     const waiting = r.writes > 0 || r.create.length > 0;
-    if (waiting) {
+    if (waiting && !writeBlocked()) {
       view.regionalButton = kit.button({ label: t("translate.regional.button"), busyOnClick: true,
         disabled: busy(), onClick: function () { ctx.op("regional"); } });
     }
@@ -343,7 +373,7 @@
       }
       return;
     }
-    if (m.stale) {
+    if (m.stale && !writeBlocked()) {
       view.listButton = kit.button({ label: t("translate.list.button"), disabled: busy(),
         onClick: function () { ctx.op("manifest"); } });
     }
@@ -364,20 +394,22 @@
   }
 
   /**
-   * Exactly one primary: none while the confirm bar (it has its own) is open; else review of held
-   * back texts, then the engine when it blocks the run, then Translate, then the two file updates.
+   * Exactly one primary: none while the confirm bar (it has its own) is open; else Allow Changes while
+   * it is needed; else review of held back texts, then the engine when it blocks the run, then Translate, then the two file updates.
    */
   function pickPrimary() {
     const engineButtons = view.engine.querySelectorAll("button");
     const blockedByEngine = state.translation && state.total > 0 && state.engine.items.length > 0 && engineButtons.length > 0;
     const order = [view.review, blockedByEngine ? engineButtons[0] : null,
-      state.total > 0 && !blockedByEngine ? view.go : null, view.regionalButton, view.listButton];
+      state.total > 0 && !blockedByEngine && !writeBlocked() ? view.go : null, view.regionalButton, view.listButton];
     const failureButtons = Array.prototype.slice.call(view.failure.querySelectorAll("button"));
     // When the counts failed, the log is the next step; nothing else may start from unknown numbers.
     let chosen = state.status === "failed" ? failureButtons[0] || null : order.find(Boolean) || null;
+    // Until writes are allowed, allowing them is the next step.
+    if (view.approvalButton) { chosen = view.approvalButton; }
     // An open question carries its own primary, and a run has only Stop.
     if (state.confirm || busy()) { chosen = null; }
-    [view.review, view.go, view.regionalButton, view.listButton].concat(Array.prototype.slice.call(engineButtons), failureButtons)
+    [view.approvalButton, view.review, view.go, view.regionalButton, view.listButton].concat(Array.prototype.slice.call(engineButtons), failureButtons)
       .forEach(function (node) { setPrimary(node, node === chosen); });
   }
 
@@ -442,7 +474,7 @@
     /** Build the boxes once. */
     mount: function (node, context) {
       ctx = context;
-      view = { rows: {}, confirmId: null, review: null, regionalButton: null, listButton: null };
+      view = { rows: {}, confirmId: null, approvalButton: null, review: null, regionalButton: null, listButton: null };
       ["whole", "failure", "headline", "result", "engine", "preview", "confirm", "regional", "textList"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
@@ -475,6 +507,7 @@
         if (view.rows[data.locale]) { fillRow(view.rows[data.locale], data); }
       });
       drawActions();
+      if (view.approvalButton) { view.approvalButton.disabled = busy(); }
       if (view.regionalButton) { view.regionalButton.disabled = busy(); }
       if (view.listButton) { view.listButton.disabled = busy(); }
       pickPrimary();

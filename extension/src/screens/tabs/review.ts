@@ -30,6 +30,7 @@ import * as path from "path";
 
 import { CheckResult } from "../../checks/types";
 import { stamp } from "../../logFile";
+import { approvalQuestion } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController, stubState } from "../tab";
 import {
@@ -1025,8 +1026,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         notify(ctx, { tone: "attention", text: t("This folder is not known to the tool yet. Open Overview once, then try again.") });
         return;
       }
-      ctx.askConfirm({ text: t("Allow Saropa Translate to change the translation files of {name}? Every change keeps a backup.", { name }),
-        action: t("Allow Changes"), data: { op: "approveProject", name } });
+      // The same question as every other Allow Changes button.
+      ctx.askConfirm({ ...approvalQuestion(ctx, name), data: { op: "approveProject", name } });
       return;
     }
     case "dismissNotice":

@@ -67,6 +67,16 @@
     return ctx.confirmBar({ id: c.id, text: c.text, label: c.action });
   }
 
+  /**
+   * Whether the project may be written: the Allow Changes line (or the read-only sentence), its inline
+   * question and its result. All null when writes are allowed or not known and nothing was answered.
+   */
+  function approvalParts(state, ctx) {
+    return [kit.approvalLine({ state: state.approval, primary: !state.confirm, disabled: Boolean(state.busy),
+      onAllow: function () { ctx.op("approveProject", null); } }),
+      confirmFor(state, "approval", ctx), resultLine(state.approvalResult, "approval", ctx)];
+  }
+
   // ---------------------------------------------------------------- cards that replace the result
 
   /** A card with a status, title, one line why, and its buttons (plan 4.2). */
@@ -164,9 +174,12 @@
   /** Only English: the count and Add Language as the one action (plan 4.2), plus any unused texts. */
   function onlyEnglishCard(state, ctx) {
     const texts = state.totals ? state.totals.texts : 0;
+    const approval = el("div", { class: "ov-approval" });
+    kit.append(approval, approvalParts(state, ctx));
     return el("div", { class: "ov-stack" }, [
       card("attention", t("overview.only_english.title"), tp("overview.only_english.why", texts), [],
-        el("div", null, [addLanguage(state, ctx, true), englishUnused(state, ctx)])),
+        // While changes are not approved, Allow Changes is the one primary action.
+        el("div", null, [approval, addLanguage(state, ctx, state.approval !== "needed"), englishUnused(state, ctx)])),
       confirmFor(state, "general", ctx),
       resultLine(state.result, "general", ctx),
       saveBar(state, ctx),
@@ -186,12 +199,13 @@
     h.unused = el("p", { class: "ov-head-unused kit-muted" });
     h.change = el("ul", { class: "ov-change", "aria-label": t("overview.change.aria") });
     h.action = el("div", { class: "kit-actions ov-head-action" });
+    h.approval = el("div", { class: "ov-approval" });
     // Fix (visual pass 1): the counts, the unused line and the button each took a row, so the headline
     // pushed the language list and the chart below the fold. The counts and unused texts now share one
     // line, and the button sits to the right of the words (the plan's wireframe) on wide screens.
     h.node = el("section", { class: "kit-headline ov-head" }, [
       el("h2", { class: "kit-headline-title" }, [h.status.node, h.title]),
-      el("div", { class: "ov-head-line" }, [h.counts, h.unused]), h.change, h.action]);
+      el("div", { class: "ov-head-line" }, [h.counts, h.unused]), h.change, h.action, h.approval]);
     h.primaryKey = null;
     /** Redraw from the state; the primary button is rebuilt only when what it does changes. */
     h.update = function (state) {
@@ -235,6 +249,15 @@
           h.action.appendChild(kit.primary(label, function () { ctx.op("primary"); }));
         }
       }
+      // The headline's button only opens a tab; while changes are not approved it steps back so
+      // Allow Changes is the one primary action.
+      const link = h.action.querySelectorAll("button")[0];
+      if (link) {
+        link.classList.toggle("btn-primary", state.approval !== "needed");
+        link.classList.toggle("btn-secondary", state.approval === "needed");
+      }
+      h.approval.replaceChildren();
+      kit.append(h.approval, approvalParts(state, ctx));
     };
     return h;
   }
@@ -268,14 +291,19 @@
       c.off.hidden = !data.off;
       c.off.textContent = data.off ? t("overview.off." + data.off) : "";
       c.running.hidden = !data.busy;
-      const key = [data.total, data.busy, Boolean(data.off), state.busy].join(":");
+      const key = [data.total, data.busy, Boolean(data.off), state.busy, Boolean(data.blocked)].join(":");
       if (key !== c.key) {
         c.key = key;
         const button = kit.button({ label: tp("overview.card." + id + ".action", data.total), icon: id === "cleanup" ? "trash" : id === "repairs" ? "wrench" : "globe",
           onClick: function () { ctx.op("card", { id: id }); } });
         // While any run of this screen is under way a second start would be refused, so it waits.
         button.disabled = Boolean(data.off) || Boolean(state.busy);
-        c.actions.replaceChildren(button);
+        // A write the tool would refuse is not offered; the card keeps its languages and counts.
+        if (data.blocked) {
+          c.actions.replaceChildren();
+        } else {
+          c.actions.replaceChildren(button);
+        }
       }
       c.slot.replaceChildren();
       kit.append(c.slot, [confirmFor(state, "card:" + id, ctx), resultLine(data.result, "card:" + id, ctx)]);
@@ -371,11 +399,16 @@
     if (!save) {
       return el("div", { class: "ov-save-holder" }, [confirmFor(state, "save", ctx), resultLine(state.saveResult, "save", ctx)]);
     }
+    // While the project may not be written the bar keeps saying what is unsaved, without its button.
+    const blocked = state.approval === "needed" || state.approval === "read_only";
     return kit.statusFrame(el("div", { class: "ov-save", role: "region", "aria-label": t("overview.save.button") }, [
       el("p", { class: "ov-save-text" }, [kit.icon("save"), el("span", { text: tp("overview.save.text", save.changes) })]),
       save.refused && save.refused.length ? el("p", { class: "kit-muted", text: t("overview.save.refused", { reason: save.refused[0] }) }) : null,
-      el("div", { class: "kit-actions" }, kit.button({ label: t("overview.save.button"), icon: "save", onClick: function () { ctx.op("save"); } })),
-      confirmFor(state, "save", ctx)
+      blocked ? null
+        : el("div", { class: "kit-actions" }, kit.button({ label: t("overview.save.button"), icon: "save", onClick: function () { ctx.op("save"); } })),
+      confirmFor(state, "save", ctx),
+      // With no button, the reason a stale Save click did not start shows here.
+      blocked ? resultLine(state.saveResult, "save", ctx) : null
     ]), "attention");
   }
 

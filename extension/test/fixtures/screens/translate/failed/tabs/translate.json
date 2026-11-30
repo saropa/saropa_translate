@@ -7,6 +7,8 @@
   },
   "checkedAt": "2026-11-29T14:03:11Z",
   "translation": true,
+  "approval": "ok_or_unknown",
+  "approvalError": "",
   "engine": {
     "level": "ok",
     "models": [

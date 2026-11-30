@@ -409,11 +409,9 @@
       if (!show) {
         return;
       }
-      p.approval.replaceChildren(
-        el("p", { class: "review-approval-text" }, [kit.status({ level: "attention" }).node, el("span", { text: t("review.approval.text") })]),
-        // Until writes are allowed every change is refused, so this is the tab's one primary action.
-        kit.button({ label: t("review.approval.button"), kind: state.confirm ? "secondary" : "primary",
-          onClick: function () { ctx.op("approveProject", null); } }));
+      // Until writes are allowed every change is refused, so its button is the tab's one primary action.
+      p.approval.replaceChildren(kit.approvalLine({ state: "needed", text: t("review.approval.text"), primary: !state.confirm,
+        onAllow: function () { ctx.op("approveProject", null); } }));
       // Inside the headline card, so the approval does not add a fourth card above the fold.
       p.headline.appendChild(p.approval);
     }

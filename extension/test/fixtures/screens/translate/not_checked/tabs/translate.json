@@ -4,6 +4,8 @@
   "error": null,
   "checkedAt": null,
   "translation": true,
+  "approval": "ok_or_unknown",
+  "approvalError": "",
   "engine": {
     "level": "checking",
     "models": [],

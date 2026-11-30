@@ -8,6 +8,9 @@
 .translate-body > div:empty { display: none; }
 
 .translate-card { display: grid; gap: 8px; }
+/* The approval line and why the last try failed, inside the headline card. */
+.translate-approval { display: grid; gap: 8px; }
+.translate-approval-error { display: flex; align-items: center; gap: 8px; margin: 0; }
 /* Fix: the kit card shrinks its children to their content, which wrapped a checklist line's words
    onto a second row; these cards use their full width. */
 .kit-card.translate-card { justify-items: stretch; }

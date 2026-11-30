@@ -58,8 +58,14 @@ function facts(spec: [string, string, number][], over: Partial<TranslateFacts> =
     regionalError: null, flutter: true, manifest: { stale: true, differences: ["templateKeys", "de"] }, manifestError: null, ...over };
 }
 
+/** A Review check result: whether writes are allowed, and where an export would go. */
+function reviewOf(approved: boolean | null, exportFolder = path.join(FOLDER, "reports")) {
+  return { approval: { approved, name: "my_app" }, exportFolder };
+}
+
 /** A host over fakes, with the real translate controller. */
-async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts; translation?: boolean } = {}) {
+async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts; translation?: boolean;
+  review?: () => unknown } = {}) {
   const timers = new FakeTimers();
   const spawn = new FakeSpawn();
   const posted: ToScreen[] = [];
@@ -67,13 +73,13 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   let n = 0;
   // Every check gets its own time, as two real checks never share one.
   let clock = Date.parse("2026-12-01T00:00:00Z");
-  const current = { facts: opts.facts || (() => facts([["de", "missing", 3], ["de", "outdated", 1], ["ja", "failed", 2]])),
+  const current = { review: opts.review || (() => reviewOf(true)), facts: opts.facts || (() => facts([["de", "missing", 3], ["de", "outdated", 1], ["ja", "failed", 2]])),
     engines: opts.engines || engines() };
   const def = (kind: CheckKind, data: () => unknown): CheckDefinition =>
     ({ kind, triggers: {}, needsFolder: false, run: () => Promise.resolve(data()) });
   const scheduler = new Scheduler({
     definitions: [def("prereq", () => PRE), def("project", () => PROJECT), def("engines", () => current.engines),
-      def("flutter", () => current.facts())],
+      def("flutter", () => current.facts()), def("review", () => current.review())],
     context: () => ({}) as CheckContext, cache: null, timers, now: () => new Date((clock += 1000)), folder: () => FOLDER, frozen: null,
   });
   let host: ScreenHost;
@@ -106,8 +112,50 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   };
   const op = (name: string, args?: unknown) => message({ type: "op", tab: "translate", op: name, args });
   const confirm = () => message({ type: "confirm", tab: "translate", confirmId: state().confirm!.id });
-  return { host, spawn, posted, message, state, op, confirm, current };
+  return { host, spawn, posted, message, state, op, confirm, current, scheduler };
 }
+
+describe("translate and the project's write approval", () => {
+  it("not approved: no write is asked; Allow Changes asks, records the approval, and the writes return", async () => {
+    const r = await rig({ review: () => reviewOf(false) });
+    assert.equal(r.state().approval, "needed");
+    for (const op of ["translate", "regional", "manifest"]) {
+      await r.op(op);
+      assert.ok(!r.state().confirm, op);
+    }
+    await r.op("approveProject");
+    assert.equal(r.state().confirm!.action, "Allow Changes");
+    assert.match(r.state().confirm!.text, /my_app/);
+    assert.equal(r.spawn.calls.length, 0, "nothing runs before the click");
+    r.current.review = () => reviewOf(true);
+    await r.confirm();
+    assert.deepEqual(r.spawn.calls[0].args.slice(-4), ["projects", "approve", "my_app", "--yes"]);
+    r.spawn.calls[0].child.close(0);
+    await flush(30);
+    assert.equal(r.state().approval, "ok_or_unknown");
+  });
+
+  it("an approval lost while the question was open stops the write with a visible line", async () => {
+    const r = await rig();
+    await r.op("manifest");
+    r.current.review = () => reviewOf(false);
+    r.scheduler.request("review", "test");
+    await flush(30);
+    await r.confirm();
+    assert.equal(r.spawn.calls.length, 0);
+    assert.match(r.state().result!.line, /Use Allow Changes first/);
+  });
+
+  it("read-only is named as such, and an unknown approval runs as before", async () => {
+    const readOnly = await rig({ review: () => reviewOf(false, path.resolve("tool_reports")) });
+    assert.equal(readOnly.state().approval, "read_only");
+    await readOnly.op("approveProject");
+    assert.ok(!readOnly.state().confirm);
+    const unknown = await rig({ review: () => reviewOf(null) });
+    await unknown.op("manifest");
+    assert.ok(unknown.state().confirm);
+  });
+});
 
 describe("translate check kind", () => {
   /** A check context whose commands answer from a table. */

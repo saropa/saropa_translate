@@ -9,6 +9,8 @@
  *     owner go-ahead can be handed on, and only to that child (the run service enforces it);
  *   - the engine checklist, the languages, regional English and the text list are separate parts; one
  *     failing or finishing never hides another;
+ *   - while the project's changes are not approved, the headline offers Allow Changes and no button
+ *     that writes the project is shown (screens/approval.ts);
  *   - the screen gets data (numbers, codes, names); its sentences come from translate.en.json. Only
  *     confirm bars and refusal lines are written here.
  *
@@ -16,6 +18,7 @@
  */
 import { CheckResult, EnginesStatus, ProjectCheck } from "../../checks/types";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
+import { ApprovalState, approvalName, approvalQuestion, approvalRefusal, approvalState, approveProject } from "../approval";
 import { TabContext, TabController } from "../tab";
 import { StatusLevel } from "../status";
 
@@ -81,6 +84,10 @@ export interface TranslateState {
   checkedAt: string | null;
   /** False in a build without translation runs. */
   translation: boolean;
+  /** Whether the tool may write this project; "needed" shows Allow Changes in the headline. */
+  approval: ApprovalState;
+  /** Why the last Allow Changes did not work (the tool's own sentence); "" otherwise. */
+  approvalError: string;
   engine: { level: StatusLevel; models: ModelView[]; items: ChecklistItem[]; better: ModelView | null };
   languages: LanguageRow[];
   /** Texts waiting in all languages, and in the ticked ones. */
@@ -116,7 +123,8 @@ interface Ended {
 type ConfirmData =
   | { kind: "translate"; locales: string[]; total: number }
   | { kind: "regional" }
-  | { kind: "manifest" };
+  | { kind: "manifest" }
+  | { kind: "approve"; name: string };
 
 /** The data of a check: this run's, else the last good one kept beside a failure. */
 function dataOf<T>(result: CheckResult<T> | null): T | null {
@@ -324,6 +332,8 @@ export function translateState(ctx: TabContext): TranslateState {
     error: uncounted ? logView(ctx, log) : null,
     checkedAt: check ? (check.ok ? check.at : check.lastGood?.at || null) : null,
     translation: ctx.translation,
+    approval: approvalState(ctx),
+    approvalError: (ctx.memory.approvalError as string | undefined) || "",
     engine: engineReadiness(ctx, rows),
     languages: rows,
     total: rows.reduce((n, r) => n + r.total, 0),
@@ -348,8 +358,9 @@ function askTranslate(ctx: TabContext): void {
   const rows = languageRows(ctx);
   const picked = selection(rows);
   const engine = engineReadiness(ctx, rows);
-  // The screen disables the button in these cases; a stale click still gets a visible redraw.
-  if (!ctx.translation || !picked.texts || engine.items.length) {
+  // The screen disables or leaves out the button in these cases; a stale click still gets a visible redraw
+  // (for the approval, the redraw is what shows the Allow Changes line).
+  if (!ctx.translation || !picked.texts || engine.items.length || approvalState(ctx) !== "ok_or_unknown") {
     ctx.refresh();
     return;
   }
@@ -374,7 +385,8 @@ function askTranslate(ctx: TabContext): void {
 /** Ask before writing regional English; the card above the bar shows the before and after. */
 function askRegional(ctx: TabContext): void {
   const regional = dataOf(ctx.check<TranslateFacts>("flutter"))?.regional;
-  if (!regional || (!regional.writes && !regional.create.length)) {
+  // Nothing to write, or a project that may not be written: the redraw shows which.
+  if (!regional || (!regional.writes && !regional.create.length) || approvalState(ctx) !== "ok_or_unknown") {
     ctx.refresh();
     return;
   }
@@ -389,7 +401,8 @@ function askRegional(ctx: TabContext): void {
 
 /** Ask before writing the Flutter text list. */
 function askManifest(ctx: TabContext): void {
-  if (!dataOf(ctx.check<TranslateFacts>("flutter"))?.manifest?.stale) {
+  // An up to date list, or a project that may not be written, has nothing to ask.
+  if (!dataOf(ctx.check<TranslateFacts>("flutter"))?.manifest?.stale || approvalState(ctx) !== "ok_or_unknown") {
     ctx.refresh();
     return;
   }
@@ -400,8 +413,37 @@ function askManifest(ctx: TabContext): void {
   });
 }
 
+/** The headline's Allow Changes: ask inline before the approval is recorded. */
+function askApprove(ctx: TabContext): void {
+  // An old failure line must not read as the answer to this click.
+  delete ctx.memory.approvalError;
+  // Only "needed" has anything to allow; a stale click just redraws what applies now.
+  if (approvalState(ctx) !== "needed") {
+    ctx.refresh();
+    return;
+  }
+  const name = approvalName(ctx);
+  // Only a registered project has an approval to record.
+  if (!name) {
+    ctx.memory.approvalError = ctx.t("This folder is not known to the tool yet. Open Overview once, then try again.");
+    ctx.refresh();
+    return;
+  }
+  const data: ConfirmData = { kind: "approve", name };
+  ctx.askConfirm({ ...approvalQuestion(ctx, name), data });
+}
+
+/** Record the approval behind a clicked confirm bar; a failure says why under the approval line. */
+async function approve(ctx: TabContext, name: string): Promise<void> {
+  const outcome = await approveProject(ctx, name);
+  if (!outcome.ok) {
+    ctx.memory.approvalError = outcome.summary;
+  }
+  ctx.refresh();
+}
+
 /** Start the run behind a clicked confirm bar and keep how it ended. */
-async function startRun(ctx: TabContext, data: ConfirmData): Promise<void> {
+async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" }>): Promise<void> {
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
   if (!facts) {
     ctx.refresh();
@@ -471,7 +513,8 @@ export const controller: TabController = {
   id: "translate",
   section: "run",
   // The prerequisite check comes first: without Python nothing else can run (plan 4A.2).
-  checks: ["prereq", "project", "engines", "flutter"],
+  // The review check says whether the project may be written at all.
+  checks: ["prereq", "project", "engines", "flutter", "review"],
   controls: [
     { fn: "run.dry_run", label: "Preview Texts", gate: "read" },
     { fn: "run.real", label: "Translate Texts", gate: "model" },
@@ -480,6 +523,7 @@ export const controller: TabController = {
     { fn: "manifest.dry_run", label: "Flutter text list differences", gate: "auto" },
     { fn: "manifest.write", label: "Update Flutter Text List", gate: "write" },
     { fn: "engines.status", label: "Engine checklist", gate: "auto" },
+    { fn: "projects.approve", label: "Allow Changes", gate: "write" },
   ],
   state: (ctx) => translateState(ctx),
   // The number of texts waiting; none when everything is translated or not yet counted.
@@ -506,6 +550,8 @@ export const controller: TabController = {
       askRegional(ctx);
     } else if (op === "manifest") {
       askManifest(ctx);
+    } else if (op === "approveProject") {
+      askApprove(ctx);
     } else {
       ctx.refresh();
     }
@@ -514,6 +560,20 @@ export const controller: TabController = {
     const data = ctx.confirmData() as ConfirmData | null;
     // Only a redeemed click carries data; anything else runs nothing.
     if (!ctx.clicked || !data) {
+      ctx.refresh();
+      return;
+    }
+    if (data.kind === "approve") {
+      await approve(ctx, data.name);
+      return;
+    }
+    // Checked again at the click: the confirm bar may have been open while the approval changed.
+    const state = approvalState(ctx);
+    if (state !== "ok_or_unknown") {
+      const line = approvalRefusal(ctx, state);
+      // Shown as a start that was refused, so the click ends in something visible.
+      ctx.memory.ended = { kind: data.kind, previous: null, ok: false, stopped: false, line, log: null, locales: [], before: 0,
+        view: { kind: data.kind, level: "attention", phase: "failed", written: 0, left: 0, line, log: null } } as Ended;
       ctx.refresh();
       return;
     }

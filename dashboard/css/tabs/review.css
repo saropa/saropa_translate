@@ -16,27 +16,13 @@
   gap: 8px;
 }
 
-/* The approval line sits inside the headline card; only its own padding is dropped. */
-.review-top .review-approval {
-  padding: 8px 0 0;
-}
-
-/* The approval line and the notice: one line with its own button (never a pop-up). */
-.review-approval,
+/* The notice: one line with its own button (never a pop-up). */
 .review-notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
   padding: 8px 12px;
-}
-
-.review-approval-text {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  flex: 1 1 280px;
 }
 
 .review-notice-text {

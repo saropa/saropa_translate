@@ -3,7 +3,7 @@
  * nine tabs look and behave as one product. Loaded by dashboard/screens.html after js/i18n.js.
  *
  *   window.SaropaKit = { el, icon, spinner, button, primary, iconButton, clearBusy, chips, filterChips,
- *     groupedList, skeleton, firstCheck, headline, failure, unavailable, empty, stateView, confirmBar,
+ *     groupedList, skeleton, firstCheck, headline, failure, unavailable, approvalLine, empty, stateView, confirmBar,
  *     count, ring, bar, number, pct, relTime, relativeTime, clock, elapsed, refreshTimes, tp,
  *     reducedMotion, setNow, now, stubTab }
  *
@@ -1056,6 +1056,27 @@
   }
 
   /**
+   * Whether the tool may write the open project (extension/src/screens/approval.ts), as one line inside
+   * a headline card. spec: {state: "needed" | "read_only" | other, text, primary, disabled, onAllow}.
+   * "needed" carries Allow Changes, the tab's one primary action until writes are allowed (pass
+   * primary: false while a confirm bar is open); "read_only" has no button, since nothing can be
+   * allowed. Any other state returns null: no line.
+   */
+  function approvalLine(spec) {
+    const s = spec || {};
+    const needed = s.state === "needed";
+    if (!needed && s.state !== "read_only") {
+      return null;
+    }
+    return el("div", { class: "kit-approval" }, [
+      el("p", { class: "kit-approval-text" }, [status({ level: "attention" }).node,
+        el("span", { text: needed ? s.text || t("kit.approval.text") : t("kit.approval.read_only") })]),
+      needed ? button({ label: t("kit.approval.button"), kind: s.primary === false ? "secondary" : "primary",
+        disabled: s.disabled, onClick: s.onAllow }) : null
+    ]);
+  }
+
+  /**
    * The failed state: red error icon, one plain line, the fix when known, the log path and Open Log;
    * the last good result stays below, marked "Last good check" (style guide 4, plan 4A.3).
    * spec: {line, fix, log (path text), onOpenLog, lastGood: {at, node}}.
@@ -1386,7 +1407,7 @@
     chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
     groupedList: groupedList,
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
-    unavailable: unavailable, empty: empty, stateView: stateView, stubTab: stubTab,
+    unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, count: count, ring: ring, bar: bar,
     number: number, pct: pct, tp: tp, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, toneIcon: toneIcon,

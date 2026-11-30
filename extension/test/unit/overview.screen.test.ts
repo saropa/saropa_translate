@@ -125,6 +125,25 @@ describe("overview screen", () => {
     assert.ok(byClass(l.panel, "kit-skeleton").length > 0, "still no result: still the skeleton");
   });
 
+  // Changes not allowed: Allow Changes is the one primary action and no write is offered. On a read-only
+  // project there is nothing to allow, so the headline link to Problems keeps its place.
+  it("offers Allow Changes in the headline while the project may not be written", () => {
+    for (const exportFolder of [path.join(FOLDER, "reports"), path.resolve("tool_reports")]) {
+      const readOnly = !exportFolder.startsWith(FOLDER);
+      const l = load();
+      l.tab(state({ review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }) }));
+      const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
+      assert.deepEqual(primaries.map((b) => b.textContent.trim()), readOnly ? ["Open 9 Broken Texts"] : ["Allow Changes"]);
+      assert.ok(one(one(l.panel, "ov-head"), "kit-approval"));
+      byClass(l.panel, "ov-card").filter((c) => c.getAttribute("data-card") !== "cleanup")
+        .forEach((c) => assert.equal(c.findAll((el) => el.tagName === "BUTTON").length, 0));
+      if (!readOnly) {
+        primaries[0].click();
+        assert.equal(ops(l.posted).at(-1)!.op, "approveProject");
+      }
+    }
+  });
+
   it("draws the headline with its status, counts, change note and exactly one primary button", () => {
     const l = load();
     l.tab(state());

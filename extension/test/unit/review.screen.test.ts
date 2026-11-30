@@ -181,7 +181,7 @@ describe("review screen", () => {
     const notApproved = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck), approval: { approved: false, name: "my_app" } }) };
     s.tab(viewOf(notApproved, { notice: { tone: "ok", text: "Saved 3 texts.", ref: "tok1", refLabel: "Open File" } }),
       { id: "c9", text: "Redo 3 texts in German with Qwen 3, 8B?", action: "Redo 3 Texts" });
-    assert.ok(shown(byClass(s.screen, "review-approval")[0]));
+    assert.ok(shown(byClass(s.screen, "kit-approval")[0]));
     buttons(s.screen, "Allow Changes")[0].click();
     assert.equal(s.ops().pop()!.op, "approveProject");
     buttons(s.screen, "Open File")[0].click();

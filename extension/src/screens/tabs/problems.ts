@@ -38,7 +38,7 @@ import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
-import { ReviewCheck, approveProjectArgs } from "./reviewModel";
+import { approvalName, approvalQuestion, approvalRefusal, approvalState, approveProject } from "../approval";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, dismissLabelArgs, dismissedItems, restoreLabelArgs, buildBad, buildGroups, buildQa, buildRows, forgetBadArgs, hideKnownArgs,
   meaningArgs, parseFocus, projconfArgs, qaCloseArgs, qaCloseChanges, removeArgs, removeUnusedArgs, repairApplyArgs,
@@ -383,44 +383,30 @@ function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad", text: string, u
  * Known Problems wrote into any registered project; the tool now refuses an unapproved one
  * (hub.write.approval), so the tab says so before a confirmation instead of every row turning red with
  * the tool's command-line wording. The approval comes from the Review check, which runs after every
- * project check; when it is unknown the write runs and the tool's answer is shown.
+ * project check. When it is unknown, or the project is read-only (the tool answers each write itself;
+ * It's Fine still works, its record goes to the tool's data folder), the write runs and the tool's
+ * answer is shown.
  */
 function writeBlocked(ctx: TabContext): boolean {
-  const review = ctx.check<ReviewCheck>("review");
-  const data = review ? (review.ok ? review.data : review.lastGood?.data || null) : null;
-  // Only a known "not allowed" stops here; allowed or unknown goes on to the tool, the last judge.
-  if (data?.approval.approved !== false) {
+  const state = approvalState(ctx);
+  // Only "needed" stops here: it is the one state Allow Changes can change.
+  if (state !== "needed") {
     return false;
   }
-  // A read-only project (saropa_lints) can never be allowed, so Allow Changes would be a dead end; there the
-  // tool answers each write itself (It's Fine still works: its record goes to the tool's data folder). The
-  // Review check sends a read-only project's exports to the tool's folder, outside the project: that is the sign.
-  const folder = ctx.project?.folder;
-  if (folder && data.exportFolder && !isInside(data.exportFolder, folder)) {
-    return false;
-  }
-  setNotice(ctx, "warn", ctx.t("Changes to this project are not approved yet. Use Allow Changes first."), null, true);
+  setNotice(ctx, "warn", approvalRefusal(ctx, state), null, true);
   return true;
-}
-
-/** True when *file* is *folder* or inside it (case-insensitive, as Windows paths are). */
-function isInside(file: string, folder: string): boolean {
-  const rel = path.relative(path.resolve(folder).toLowerCase(), path.resolve(file).toLowerCase());
-  // An empty relative path is the folder itself; one starting with ".." or on another drive is outside.
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
 /** Allow Changes from the notice: the same question and command as Review's approval line. */
 function askApprove(ctx: TabContext): void {
-  const data = projectData(ctx.check<ProjectCheck>("project"));
-  const name = data?.project?.registered ? data.project.name : "";
+  const name = approvalName(ctx);
   // Only a registered project has an approval to record; the project check registers the open folder.
   if (!name) {
     setNotice(ctx, "warn", ctx.t("This folder is not known to the tool yet. Open Overview once, then try again."));
     return;
   }
-  ask(ctx, ctx.t("Allow Saropa Translate to change the translation files of {name}? Every change keeps a backup.", { name }),
-    ctx.t("Allow Changes"), { kind: "approveProject", name });
+  const question = approvalQuestion(ctx, name);
+  ask(ctx, question.text, question.action, { kind: "approveProject", name });
 }
 
 /** Write the selected fixes through repair --apply, then show what was written and what was refused. */
@@ -729,9 +715,7 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
     }
     case "approveProject": {
       // The confirm click is the owner's yes (O1); the Review check reads the new approval again.
-      const outcome = await ctx.run({ label: ctx.t("Approving changes to {name}", { name: data.name }), script: "translate",
-        args: approveProjectArgs(data.name), log: "onFailure" });
-      ctx.requestCheck("review", "changes allowed");
+      const outcome = await approveProject(ctx, data.name);
       // Allowed: the notice has done its job. Refused: the tool's line says why.
       if (outcome.ok) {
         mem.notice = null;

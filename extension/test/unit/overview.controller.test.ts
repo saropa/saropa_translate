@@ -471,13 +471,72 @@ describe("overview actions", () => {
   });
 });
 
+/** The usual results with a Review check that says writes are not allowed. */
+function notApproved(exportFolder = path.join(FOLDER, "reports")): Partial<Record<CheckKind, CheckResult>> {
+  const unsaved = { ...fixture<ProjectConfig>("project-config.unsaved.json"), save_preview:
+    fixture<ProjectConfig["save_preview"]>("project-config-save.preview.json") };
+  return { ...results(), projconf: passed("projconf", unsaved),
+    review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }) };
+}
+
+describe("overview and the project's write approval", () => {
+  it("not approved: write cards and menu items are blocked, and every write click is refused visibly", async () => {
+    const checks = notApproved();
+    const memory: Record<string, unknown> = {};
+    const s = stateOf(checks);
+    assert.equal(s.approval, "needed");
+    assert.deepEqual(s.cards.filter((c) => c.blocked).map((c) => c.id), s.cards.filter((c) => c.id !== "cleanup").map((c) => c.id));
+    assert.ok(s.languages.every((r) => !r.menu.some((m) => ["translate_missing", "repair", "retranslate_broken"].includes(m))));
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    const controller = controllerWith(rec);
+    await controller.handle("card", { id: "repairs" }, ctx);
+    await controller.handle("save", null, ctx);
+    await controller.handle("menu", { locale: "de", item: "translate_missing" }, ctx);
+    assert.equal(rec.runs.length + rec.confirms.length, 0);
+    assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /Use Allow Changes first/);
+  });
+
+  it("Allow Changes asks inline, then records the approval and checks again", async () => {
+    const checks = notApproved();
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    await controllerWith(rec).handle("approveProject", null, ctx);
+    assert.equal(rec.confirms[0].action, "Allow Changes");
+    assert.equal(rec.runs.length, 0);
+    await clickConfirm(checks, rec, memory);
+    assert.deepEqual(rec.runs[0].args, ["projects", "approve", "my_app", "--yes"]);
+    assert.ok(rec.requested.includes("review") && rec.requested.includes("projconf"));
+    assert.equal(overviewState(fakeCtx(checks, { memory }).ctx).approvalResult!.level, "ok");
+  });
+
+  it("a write confirmed after the approval was lost does not run", async () => {
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(results(), { memory });
+    await controllerWith(rec).handle("card", { id: "finish" }, ctx);
+    // The translated-share card may be absent from the fixture; the menu's write asks the same way.
+    if (!rec.confirms.length) {
+      await controllerWith(rec).handle("menu", { locale: "de", item: "translate_missing" }, ctx);
+    }
+    await clickConfirm(notApproved(), rec, memory);
+    assert.equal(rec.runs.length, 0);
+  });
+
+  it("read-only has nothing to allow", async () => {
+    const checks = notApproved(path.resolve("tool_reports"));
+    assert.equal(stateOf(checks).approval, "read_only");
+    const { ctx, rec } = fakeCtx(checks);
+    await controllerWith(rec).handle("approveProject", null, ctx);
+    assert.equal(rec.confirms.length, 0);
+  });
+});
+
 describe("overview screenshot fixtures (test/fixtures/overview/<state>)", () => {
   // The view each folder must give, so a screenshot of a folder shows the state its name promises.
   const EXPECTED: Record<string, OverviewState["view"]> = {
     "first-check": "first_check", "no-python": "unavailable", "old-python": "unavailable", "no-folder": "unavailable",
     "no-files": "no_files", "only-english": "only_english", attention: "result", rechecking: "result", running: "result",
     done: "result", clean: "result", large: "result", unsaved: "result", failed: "failed", "failed-first": "failed",
-    confirm: "result", "card-running": "result", results: "result",
+    confirm: "result", "card-running": "result", results: "result", "not-approved": "result", "read-only": "result",
   };
 
   it("every state folder loads in fixture mode and gives its view", () => {

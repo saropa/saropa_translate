@@ -5,6 +5,10 @@
 - Ready for the VS Code Marketplace and Open VSX: a README for users (features, requirements,
   getting started, settings), a current description, categories and keywords, and links to the
   source and issue tracker. Developer notes moved to `DEVELOPMENT.md`, which is not packaged.
+- Fixed Audit > Overview and Run > Translate offering buttons that were then refused for a project
+  whose changes are not approved yet. Both now show Allow Changes in the headline (it asks inline
+  first) and leave out the buttons that would write the project until it is allowed. Previews, links,
+  exports and removing bad saved translations stay. A project the tool never changes says so.
 
 - Fixed translate.json and the "Open finding" agent tool opening the wrong line for some texts (an
   ARB text named first in a description, a nested name used twice, a name written with escapes). The

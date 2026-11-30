@@ -15,6 +15,9 @@
  *     Code's picker only when detection fails, and a Save to Project bar only after a change;
  *   - the animated chart of progress over time (dashboard/js/progress.js) and the settings notes.
  *
+ * When the project's changes are not approved yet, the headline offers Allow Changes as the one primary
+ * action and every button that would write the project is left out (screens/approval.ts).
+ *
  * Words for the screen live in dashboard/strings/overview.en.json; this controller sends numbers, ids
  * and names. Confirmation questions and run results are sentences made here with ctx.t, because the
  * confirm bar and the run bar show text the extension sends.
@@ -27,6 +30,7 @@ import * as path from "path";
 
 import { BadTranslations, CheckResult, OverviewHistory, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChange,
   ProjectConfigSave, RepairApply, RepairPreview } from "../../checks/types";
+import { ApprovalState, approvalName, approvalQuestion, approvalRefusal, approvalState, approveProject } from "../approval";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -48,6 +52,9 @@ const MODEL_ITEMS: readonly MenuItem[] = ["translate_missing", "retranslate_brok
 /** The suggestion cards, in the order they are shown. */
 export const CARD_IDS = ["finish", "repairs", "cleanup"] as const;
 export type CardId = typeof CARD_IDS[number];
+
+/** Menu items that write the project's files: left out while writes are not allowed. */
+const WRITE_ITEMS: readonly MenuItem[] = ["translate_missing", "repair", "retranslate_broken"];
 
 /** The two sort orders of the language list. */
 export type SortOrder = "name" | "complete";
@@ -105,6 +112,8 @@ export interface SuggestionCard {
   off: string | null;
   busy: boolean;
   result: ResultLine | null;
+  /** True when the card's button would write a project the tool may not write; the button is left out. */
+  blocked: boolean;
 }
 
 /** The whole state of the tab. */
@@ -144,6 +153,10 @@ export interface OverviewState {
   result: ResultLine | null;
   /** The result of Save to Project, shown where the save bar was. */
   saveResult: ResultLine | null;
+  /** Whether the tool may write this project; "needed" shows Allow Changes in the headline. */
+  approval: ApprovalState;
+  /** The result of Allow Changes, shown under the approval line. */
+  approvalResult: ResultLine | null;
   translation: boolean;
   dev: boolean;
   /** True while this tab's run is under way (buttons that start runs wait). */
@@ -167,7 +180,8 @@ type Pending =
     after?: "history" | "projconf" }
   | { kind: "repair"; target: string; ids: string[]; locales: string[]; then?: { args: string[] } | null }
   | { kind: "remove"; target: string; locale: string }
-  | { kind: "save"; target: string };
+  | { kind: "save"; target: string }
+  | { kind: "approveProject"; target: string; name: string };
 
 /** Files the controller writes outside the project: only the repair selection, in the system temp folder. */
 export interface OverviewIo {
@@ -278,7 +292,9 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
       bad: bad[l.locale] || 0,
       menu: [], off: {}, busy: m.busy === target, result: m.results?.[target] || null,
     };
-    row.menu = menuFor(row, listed.has(l.locale));
+    // A write the tool would refuse is not offered; the headline says how to allow it.
+    const blocked = approvalState(ctx) !== "ok_or_unknown";
+    row.menu = menuFor(row, listed.has(l.locale)).filter((item) => !blocked || !WRITE_ITEMS.includes(item));
     for (const item of row.menu) {
       // Shown but off, with the reason: never a hidden capability without a word (style guide 4).
       if (MODEL_ITEMS.includes(item) && !ctx.translation) {
@@ -336,6 +352,8 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
     id, languages, total: total ?? languages.reduce((sum, l) => sum + l.count, 0), more, model,
     off: model && !ctx.translation ? "translation_off" : null,
     busy: m.busy === "card:" + id, result: m.results?.["card:" + id] || null,
+    // Cleanup changes only the tool's saved copy, so it needs no approval.
+    blocked: id !== "cleanup" && approvalState(ctx) !== "ok_or_unknown",
   });
   const cards: SuggestionCard[] = [];
   // Almost finished: most texts are there, a few are missing; the fewest missing first.
@@ -449,7 +467,7 @@ export function overviewState(ctx: TabContext): OverviewState {
     view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,
     primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null,
     config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
-    saveResult: m.results?.save || null,
+    saveResult: m.results?.save || null, approval: approvalState(ctx), approvalResult: m.results?.approval || null,
     translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
   };
   const prereq = pre?.ok ? pre.data : null;
@@ -512,6 +530,7 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "bad_translations.check", label: "Cleanup needed", gate: "auto" },
   { fn: "projconf.change", label: "Add Language", gate: "write" },
   { fn: "projconf.save", label: "Save to Project", gate: "write" },
+  { fn: "projects.approve", label: "Allow Changes", gate: "write" },
   { fn: "run.real", label: "Translate Missing Texts", gate: "model" },
   { fn: "repair.preview", label: "Write Safe Fixes", gate: "read" },
   { fn: "repair.apply", label: "Write Safe Fixes", gate: "write" },
@@ -581,6 +600,19 @@ async function runFor(ctx: TabContext, target: string, request: Parameters<TabCo
   }
 }
 
+/**
+ * True (with the reason shown beside the target) when the project may not be written. Checked again at
+ * every write click: the approval can change after the buttons were drawn.
+ */
+function refused(ctx: TabContext, target: string): boolean {
+  const state = approvalState(ctx);
+  if (state === "ok_or_unknown") {
+    return false;
+  }
+  setResult(ctx, target, { level: "attention", line: approvalRefusal(ctx, state) });
+  return true;
+}
+
 /** Write a repair selection file (repair --apply reads ids from a file, never from the command line). */
 function selectFile(io: OverviewIo, ids: string[]): string {
   return io.writeTemp(`overview-repair-${Date.now()}-${Math.floor(Math.random() * 1e6)}.json`, JSON.stringify(ids));
@@ -632,6 +664,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     const a = (args || {}) as { locale?: unknown; item?: unknown };
     const row = rowOf(ctx, a.locale);
     const item = a.item as MenuItem;
+    // A menu opened before the approval was known can still send a write: say why it does not start.
+    if (row && WRITE_ITEMS.includes(item) && refused(ctx, "lang:" + row.locale)) {
+      return;
+    }
     // A stale or forged choice (the row changed since the menu opened) does nothing but redraw.
     if (!row || !row.menu.includes(item)) {
       ctx.refresh();
@@ -748,6 +784,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       return;
     }
     const target = "card:" + shown.id;
+    // The cleanup card writes only the tool's saved copy; the other two write the project.
+    if (shown.id !== "cleanup" && refused(ctx, target)) {
+      return;
+    }
     if (shown.off) {
       setResult(ctx, target, { level: "attention", line: ctx.t("Translation runs are off in this build.") });
       return;
@@ -771,6 +811,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
 
   /** The Save to Project bar's button: the inline confirm names what changes, then the write. */
   function askSave(ctx: TabContext): void {
+    // Saving writes the project's settings file.
+    if (refused(ctx, "save")) {
+      return;
+    }
     const config = dataOf(ctx.check<ProjectConfig>("projconf"));
     const diff = config?.save_preview?.diff || [];
     if (!diff.length) {
@@ -781,6 +825,26 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     ask(ctx, { kind: "save", target: "save" },
       plural(ctx, diff.length, "Write {count} change to {file} in the project?", "Write {count} changes to {file} in the project?", { file }),
       ctx.t("Save to Project"));
+  }
+
+  /** The headline's Allow Changes: ask inline before the approval is recorded. */
+  function askApprove(ctx: TabContext): void {
+    // Only "needed" has anything to allow; a stale click just redraws what applies now.
+    if (approvalState(ctx) !== "needed") {
+      ctx.refresh();
+      return;
+    }
+    const name = approvalName(ctx);
+    // Only a registered project has an approval to record.
+    if (!name) {
+      setResult(ctx, "approval", { level: "attention",
+        line: ctx.t("This folder is not known to the tool yet. Open Overview once, then try again.") });
+      return;
+    }
+    // An older result line under the button would read as the answer to this new question.
+    delete mem(ctx).results?.approval;
+    const question = approvalQuestion(ctx, name);
+    ask(ctx, { kind: "approveProject", target: "approval", name }, question.text, question.action);
   }
 
   /** "Choose Translation File": VS Code's picker, only on that click; the choice becomes the English file. */
@@ -839,6 +903,18 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     const m = mem(ctx);
     m.confirmFor = null;
     const check = checkOf(ctx);
+    if (pending.kind === "approveProject") {
+      const outcome = await approveProject(ctx, pending.name, (request) => runFor(ctx, pending.target, request));
+      setResult(ctx, pending.target, outcomeLine(ctx, outcome, ctx.t("Changes to {name} are allowed.", { name: pending.name })));
+      // The settings view carries the approval too (the save bar's refused line).
+      ctx.requestCheck("projconf", "changes allowed");
+      return;
+    }
+    // Checked again at the click: the confirm bar may have been open while the approval changed.
+    const writes = pending.kind === "repair" || pending.kind === "save" || (pending.kind === "run" && pending.writes);
+    if (writes && refused(ctx, pending.target)) {
+      return;
+    }
     if (pending.kind === "run") {
       const outcome = await runFor(ctx, pending.target, { label: pending.label, script: "translate", args: pending.args,
         ownerGo: pending.model, writesProject: pending.writes, log: "always" });
@@ -972,6 +1048,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           return;
         case "save":
           askSave(ctx);
+          return;
+        case "approveProject":
+          askApprove(ctx);
           return;
         case "checkAll":
           await checkAll(ctx);

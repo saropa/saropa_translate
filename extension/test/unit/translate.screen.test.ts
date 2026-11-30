@@ -65,6 +65,7 @@ const EXPECTED: Record<string, string | null> = {
   better_model: "Translate 114 Texts", engine_missing: "Open Engines", translation_off: "Translate 114 Texts",
   running: null, finished_held: "Review 12 Held Back", stopped: "Translate 114 Texts", nothing_to_do: null,
   failed: "Open Log", not_available: "Open Overview", confirm: "Translate 114 Texts",
+  not_approved: "Allow Changes", read_only: null,
 };
 
 describe("translate screen states", () => {
@@ -92,6 +93,23 @@ describe("translate screen states", () => {
     const l = show("translation_off");
     assert.ok(button(l.panel, "Translate 114 Texts").disabled);
     assert.match(l.panel.textContent, /Translation runs are not part of this version\./);
+  });
+
+  // Changes not allowed: no button that writes the project; the preview stays.
+  it("not approved offers Allow Changes only; read-only says so with no button", () => {
+    for (const name of ["not_approved", "read_only"]) {
+      const l = show(name);
+      const labels = l.panel.querySelectorAll("button").filter((b) => visible(b, l.panel)).map((b) => b.textContent);
+      for (const label of ["Translate 114 Texts", "Create Regional English", "Update Flutter Text List"]) {
+        assert.ok(!labels.includes(label), `${name}: ${label}`);
+      }
+      assert.ok(labels.includes("Preview Texts"), name);
+      assert.equal(labels.includes("Allow Changes"), name === "not_approved");
+    }
+    const l = show("not_approved");
+    button(l.panel, "Allow Changes").click();
+    assert.equal(l.posted[l.posted.length - 1].op, "approveProject");
+    assert.match(show("read_only").panel.textContent, /Saropa Translate never changes this project\./);
   });
 
   it("states the model's tag and size, and what each language needs", () => {

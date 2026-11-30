@@ -32,6 +32,10 @@
 .ov-head-line { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .ov-head-counts, .ov-head-unused { margin: 0; }
 .ov-head-action { grid-column: 2; grid-row: 1 / span 3; align-self: center; margin: 0; }
+/* The approval line, its question and its result run the full width under the headline's words. */
+.ov-approval { display: grid; gap: 8px; }
+.ov-head > .ov-approval { grid-column: 1 / -1; }
+.ov-approval:empty { display: none; }
 .ov-change { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .ov-change-item { display: flex; align-items: center; gap: 6px; }
 
