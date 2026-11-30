@@ -639,8 +639,10 @@ async function loadRestore(ctx: TabContext, wanted: string): Promise<void> {
   const run = runs.some((r) => r.run === wanted) ? wanted : runs[0].run;
   m.restore = { run, preview: null, loading: true, error: null };
   ctx.refresh();
+  // `auto`: opening or changing the section (or a finished restore) reads this by itself, so it is not a
+  // use of the tool. Fix: it was counted toward the rating request like a run the user asked for.
   const outcome = await ctx.run({ label: ctx.t("Reading the backup"), script: "translate",
-    args: restorePreviewArgs(folder, run), log: "onFailure" });
+    args: restorePreviewArgs(folder, run), log: "onFailure", auto: true });
   const preview = outcome.ok ? parseRestorePreview(outcome.json) : null;
   m.restore = { run, preview, loading: false, error: preview ? null : outcome.summary };
   ctx.refresh();

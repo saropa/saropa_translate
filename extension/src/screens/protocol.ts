@@ -49,6 +49,8 @@ export interface RunState {
   tab: TabId;
   label: string;
   phase: "running" | "done" | "failed" | "stopped";
+  /** The screen started the run by itself (RunRequest.auto); absent for a run a click started. */
+  auto?: boolean;
   step?: string;
   done?: number;
   total?: number;

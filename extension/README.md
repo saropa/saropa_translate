@@ -74,6 +74,7 @@ daemon status poll, notifications, job controls, live page, setup check and fixe
 | `src/sidebar.ts`, `src/sidebarModel.ts` | The sidebar entries, counts, options and menus |
 | `src/inventory.ts` | Every command-line function and how a screen reaches it |
 | `src/logFile.ts` | The log file of a run |
+| `src/ratePrompt.ts` | The store rating request: when it shows, its wording and links, what each answer stores |
 | `src/paths.ts` | Where the checkout and the hub data are |
 | `src/statusBar.ts` | Status bar states and the hub catalog's reason words |
 | `src/daemonClient.ts` | The loopback API client; the token stays in the extension |

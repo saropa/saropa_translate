@@ -1,6 +1,6 @@
 /*
- * The run service (contract C-C): every user-started run of scripts/translate.py or scripts/build.py
- * from a screen goes through here.
+ * The run service (contract C-C): every run of scripts/translate.py or scripts/build.py from a screen
+ * goes through here, whether a click started it or the screen did by itself (marked `auto`).
  *
  * Rules it enforces:
  *   - the owner go-ahead reaches the child only when the request says ownerGo AND came from a confirm
@@ -38,6 +38,11 @@ export interface RunRequest {
   ownerGo?: boolean;
   /** Set by the host, true only for a run started from a confirm click. */
   click?: boolean;
+  /**
+   * The screen started this run by itself (a read-only preview, say); no one asked for a run. It is
+   * shown like any other, but is not counted as a use by the rating request.
+   */
+  auto?: boolean;
   /** Text written to the child's stdin, then closed. Never logged (a key may travel this way). */
   stdin?: string;
   /** The run writes into the project: pause the watch, recheck at the end. */
@@ -231,6 +236,10 @@ export class RunService {
     const id = this.deps.newId();
     const started = this.deps.now();
     const state: RunState = { id, tab: request.tab, label: request.label, phase: "running", startedAt: started.toISOString() };
+    // Carried on the state because the change handler sees only that, never the request.
+    if (request.auto) {
+      state.auto = true;
+    }
     let stopReason: "cancel" | "timeout" | null = null;
     let child: ChildProcess | null = null;
     const live: Live = { state, section, log: null, cancel: () => undefined };

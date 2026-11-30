@@ -53,6 +53,7 @@ import { hoverProviders } from "./hover";
 import { LOG_FOLDER, isProtectedFolder, logRoot, writeLog } from "./logFile";
 import { childEnvFor } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
+import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
 import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
@@ -124,6 +125,8 @@ class Extension {
   /** Shows every notification, one at a time (plan 4A.6). */
   private readonly notices: NoticeGate;
   private readonly runEnds = new RunEnds();
+  /** Asks for a store rating after successful runs. */
+  private readonly rate: RatePrompt;
   /** Broken texts per language at the last project check, to tell what is new. */
   private broken: ReturnType<typeof brokenByLanguage> = null;
   /** Whether each folder holds translation files (the multi-root rule); cleared when folders change. */
@@ -141,6 +144,17 @@ class Extension {
     // Shown only while something runs or needs attention (updateBar); hidden otherwise.
     this.bar.name = t("Saropa Translate status");
     this.notices = new NoticeGate(this.showNotice);
+    // globalState: asked once per installation, not once per workspace. The notification is shown
+    // directly, not through NoticeGate, which keeps only the newest waiting notice and could drop it.
+    this.rate = new RatePrompt({
+      get: (key) => context.globalState.get(key),
+      update: (key, value) => context.globalState.update(key, value),
+      show: (message, ...buttons) => vscode.window.showInformationMessage(message, ...buttons),
+      open: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+      copy: (text) => vscode.env.clipboard.writeText(text),
+      log: (line) => this.log.appendLine(line),
+      t,
+    });
     this.sidebar = new Sidebar(t, () => this.repo() !== null);
     const newId = () => crypto.randomBytes(12).toString("hex");
     const readOrNull = (file: string): string | null => {
@@ -502,6 +516,9 @@ class Extension {
     this.screens.runChanged(section);
     this.suite.runChanged(run);
     this.queueView();
+    // Before the return below: a successful run counts whether or not its screen is visible. Not
+    // awaited, and it never rejects, so it cannot delay or change what follows.
+    void this.rate.runChanged(run);
     // runEnds is asked every time, so a run seen running is recognized when it ends.
     if (!this.runEnds.ended(run) || this.screenVisible(section) || !this.gearOptions()["run.notifyOnEnd"]) {
       return;

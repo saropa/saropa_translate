@@ -402,6 +402,19 @@ describe("run service (contract C-C)", () => {
     assert.equal((await first).ok, true);
   });
 
+  it("a run marked as the screen's own says so on every state; any other run does not", async () => {
+    const states: (boolean | undefined)[] = [];
+    const { s, spawn } = service({ onChange: (_s, run) => states.push(run.auto) });
+    const own = s.start({ tab: "review", label: "A", script: "translate", args: [], log: "onFailure", auto: true });
+    spawn.last.child.close(0);
+    await own;
+    assert.deepEqual(states.splice(0), [true, true]);
+    const asked = s.start({ tab: "review", label: "B", script: "translate", args: [], log: "onFailure" });
+    spawn.last.child.close(0);
+    await asked;
+    assert.deepEqual(states, [undefined, undefined]);
+  });
+
   it("logs only on failure when asked; never writes stdin into the log", async () => {
     const { s, spawn, logs } = service();
     const ok = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], stdin: "sk-secret-value", log: "onFailure" });

@@ -76,8 +76,12 @@ const BANNED = ["audit", "scan", "doctor", "hub", "registry", "register", "regis
   "text ID", "catalog", "resource", "ARB file", "bundle", "finding", "severity", "hard", "soft", "baseline",
   "provenance", "model tag", "quant", "Q4_K_M", "endpoint", "port", "daemon", "orphan host", "dry run", "purge",
   "levels", "blind_approved", "native_approved", "VRAM", "flag", "option", "argument", "exit code", "stdout"];
-/** Phrases the plan itself uses for an online service's key (7.2), which is not a text ID. */
-const ALLOWED_PHRASES = [/\bservice keys?\b/gi, /\bAdd or Replace Key\b/g, /\bDelete Key\b/g];
+/**
+ * Phrases the plan itself uses for an online service's key (7.2), which is not a text ID, and the
+ * opening of the owner's rating request, where "Finding" is the everyday verb, not a check result.
+ */
+const ALLOWED_PHRASES = [/\bservice keys?\b/gi, /\bAdd or Replace Key\b/g, /\bDelete Key\b/g,
+  /\bFinding Saropa Translate helpful\?/g];
 
 /**
  * "Audit" is the owner's own name for a sidebar section (owner ruled and approved this one
@@ -101,6 +105,9 @@ describe("banned words (style guide 3.3)", () => {
     assert.deepEqual(bannedIn("Run an audit of 3 locales"), ["audit", "locale"]);
     assert.deepEqual(bannedIn("Keyboard shortcuts, a report, {locale} text"), []);
     assert.deepEqual(bannedIn("Add or Replace Key for the service"), []);
+    // Only that exact opening is let through; the noun is still caught.
+    assert.deepEqual(bannedIn("Finding Saropa Translate helpful?"), []);
+    assert.deepEqual(bannedIn("1 finding"), ["finding"]);
   });
 
   it("screen string fragments use plain words (keys with a .dev. part are developer-only)", () => {

@@ -272,7 +272,11 @@ the matching colored codicon (`extension/src/screens/status.ts`) with the word i
 5. **No silent network calls.** Anything that goes online says so on its button or option.
 6. **Notifications**: only for something new and serious while no Saropa screen is visible, or a run
    ending while its screen is hidden; one at a time, with **Open** and "Do not show again"; never for
-   routine results.
+   routine results. One accepted exception: the store rating request, shown after successful runs
+   (even with a screen visible), with its own buttons ("Rate on Marketplace", "Rate on Open VSX",
+   "Not now", "Don’t ask again"); it can appear beside a run-ended notification. Its opening words
+   "Finding Saropa Translate helpful?" are also let through the banned-word check (3.3): the verb,
+   not a check result.
 7. **Status bar**: at most one item, only while something runs or needs attention, no custom colors.
 8. **Sidebar counts and icon colors** update after every check, even when no screen is open.
 9. **Every click responds within 100 ms** with a visible change (pressed state, spinner, row change).

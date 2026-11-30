@@ -515,5 +515,7 @@ describe("review tab: every project and restore", () => {
     await r.click();
     assert.deepEqual(r.runs[1].args.slice(0, 4), ["restore", "my_app", "--run=r1", "--apply"]);
     assert.ok(!r.runs[1].args.includes("--include-protected"));
+    // The preview, and its re-read after the restore, are the screen's own runs; the write is the user's.
+    assert.deepEqual(r.runs.map((x) => !!x.auto), [true, false, true]);
   });
 });
