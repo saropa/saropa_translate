@@ -328,13 +328,21 @@ def apply(the_plan: Plan, project, *, reason: str | None, store: lv.LevelStore |
         RefusedWrite,
         commit_value,
         end_run,
+        is_read_only,
     )
 
     # Only a WS09 project reference carries the backup root the write path needs.
     if not isinstance(project, ProjectRef):
         raise TypeError("apply needs a hub.write.commit.ProjectRef")
-    store = store or lv.LevelStore.for_project(project.root)
     out = Outcome(action_id=action_id or uuid.uuid4().hex)
+    # Fix: approve, lock, unlock, queue and detect append to the project's own levels.jsonl without
+    # commit_value, and only the migration approval stood in front of them; a read-only project
+    # (saropa_lints) is now refused here for every caller (CLI and daemon), each row said as refused.
+    if is_read_only(project.root):
+        out.refused += [(row, f"{project.name} is read only (protected); nothing is written into it")
+                        for row in the_plan.changes]
+        return out
+    store = store or lv.LevelStore.for_project(project.root)
     if the_plan.action == "clear":
         run_id = f"levels-clear-{out.action_id[:12]}"
         owner = Provenance(tier="manual", engine=None, model=None, model_digest=None, prompt_version=None,

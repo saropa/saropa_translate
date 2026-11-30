@@ -1,4 +1,7 @@
-"""Dismissing the "suspicious short label" warnings of the project check.
+"""Dismissing the "suspicious short label" warnings of the project check, and honoring every "It's fine".
+
+The project check also drops a validator finding the owner accepted with
+``set --accept-finding`` (:func:`drop_dismissed`), read from the same store.
 
 The warning comes from the old ``verify_locales`` rule (``oldchecks``), not
 from a validator, so ``set --accept-finding`` cannot record it. It is
@@ -77,23 +80,32 @@ def is_dismissed(accepted: ProtectedStore, label: Label) -> bool:
 
 
 def drop_dismissed(judged: catalogs.Catalogs, folder: Path, hub: Path) -> None:
-    """Take the dismissed warnings out of *judged* before anything is counted.
+    """Take the dismissed warnings and the accepted validator findings out of *judged* before anything is counted.
 
     Done on the judged files, not on the rows, so the language counts, the
     totals, the groups and the rows always agree. Each changed result is a
     copy: the per-file cache keeps the full verdicts, so undoing a dismissal
     needs no file to change.
+
+    Fix: only short labels were dropped, so "It's fine" on any other row
+    (``set --accept-finding``, stored in the same file) came back at the next
+    check. A validator finding now leaves when its check id is accepted for
+    that exact text, as the catalog gate (``baseline.scan``) already treats it.
     """
     accepted = dismissal_store(folder, hub)
     # No record at all is the common case; nothing to look up.
     if not accepted.path.exists():
         return
     for index, pair in enumerate(judged.pairs):
-        kept = [item for item in pair.result["old_findings"]
-                if item["kind"] != K.SHORT_LABEL
-                or not is_dismissed(accepted, Label(pair.path, item["key"], pair.locale, item["value"]))]
-        if len(kept) != len(pair.result["old_findings"]):
-            judged.pairs[index] = replace(pair, result={**pair.result, "old_findings": kept})
+        kept_old = [item for item in pair.result["old_findings"]
+                    if item["kind"] != K.SHORT_LABEL
+                    or not is_dismissed(accepted, Label(pair.path, item["key"], pair.locale, item["value"]))]
+        kept = [item for item in pair.result["findings"]
+                if item["check_id"] not in accepted.accepted_findings(
+                    StringId(pair.path, item["key"], pair.locale), item["value"])]
+        # Only a result that lost something is copied; the rest stay shared with the cache.
+        if len(kept_old) != len(pair.result["old_findings"]) or len(kept) != len(pair.result["findings"]):
+            judged.pairs[index] = replace(pair, result={**pair.result, "old_findings": kept_old, "findings": kept})
 
 
 @dataclass(frozen=True)

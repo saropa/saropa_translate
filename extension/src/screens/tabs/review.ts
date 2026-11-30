@@ -351,6 +351,26 @@ function folderOf(ctx: TabContext): string | null {
 }
 
 /**
+ * The project's registered name for a write the tool only accepts by name, or null with a notice.
+ * Fix: level changes and redo writes sent the folder path, and the tool never writes a project named by
+ * folder (D30: a path carries no recorded approval), so Approve, Lock, Redo and Restore Old were always
+ * refused. The name comes from the same check data the restore and Allow Changes controls use.
+ */
+function writeNameOf(ctx: TabContext): string | null {
+  // No folder open: the folder notice says what to do first.
+  if (!folderOf(ctx)) {
+    return null;
+  }
+  const name = rowsNow(ctx).data?.approval.name;
+  // The folder is not registered yet, so there is no name to write to; the guard is never bypassed.
+  if (!name) {
+    notify(ctx, { tone: "attention", text: ctx.t("This folder is not known to the tool yet. Open Overview once, then try again.") });
+    return null;
+  }
+  return name;
+}
+
+/**
  * One run for a set of rows: they show busy until it ends; a failed run marks them with its line; the
  * list is read again after any write. The selection file (when the args need one) is removed after.
  */
@@ -420,6 +440,13 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
   if (!folder) {
     return;
   }
+  // The level and redo commands write only to a project named by its registered name (D30); without
+  // one these ops stop here with the notice, the others (edit, import) still take the folder.
+  const byName = a.op === "level" || a.op === "detect" || a.op === "restore" || a.op === "redo" || a.op === "queue";
+  const name = byName ? writeNameOf(ctx) : null;
+  if (byName && !name) {
+    return;
+  }
   const { rows } = rowsNow(ctx);
   const byIds = (ids: string[]) => pick(rows, null, ids);
   switch (a.op) {
@@ -431,7 +458,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         unblock: pl(n, t("Unlocking 1 text"), t("Unlocking {count} texts", { count: n })),
         clear: pl(n, t("Showing English for 1 text"), t("Showing English for {count} texts", { count: n })) };
       const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
-      await runFor(ctx, chosen, labels[a.what], levelArgs(a.what, folder, temp), { writesProject: true, temp });
+      await runFor(ctx, chosen, labels[a.what], levelArgs(a.what, name!, temp), { writesProject: true, temp });
       return;
     }
     case "edit": {
@@ -444,12 +471,12 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       return;
     }
     case "detect":
-      await runFor(ctx, [], t("Marking texts whose English changed"), detectArgs(folder), { writesProject: true });
+      await runFor(ctx, [], t("Marking texts whose English changed"), detectArgs(name!), { writesProject: true });
       return;
     case "restore": {
       const chosen = byIds(a.ids).filter((r) => r.entry !== null);
       await runFor(ctx, chosen, pl(chosen.length, t("Putting back 1 old text"), t("Putting back {count} old texts", { count: chosen.length })),
-        restoreArgs(folder, chosen),
+        restoreArgs(name!, chosen),
         { writesProject: true });
       return;
     }
@@ -458,7 +485,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
       // The one run that loads a model: the owner go-ahead goes to this child only, from this click.
       await runFor(ctx, chosen, pl(a.count, t("Redoing 1 text"), t("Redoing {count} texts", { count: a.count })),
-        redoRunArgs(folder, temp, a.model),
+        redoRunArgs(name!, temp, a.model),
         { writesProject: true, ownerGo: true, temp });
       return;
     }
@@ -466,7 +493,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       const chosen = byIds(a.ids);
       const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
       await runFor(ctx, chosen, pl(chosen.length, t("Marking 1 text for the next run"),
-        t("Marking {count} texts for the next run", { count: chosen.length })), queueArgs(folder, temp),
+        t("Marking {count} texts for the next run", { count: chosen.length })), queueArgs(name!, temp),
         { writesProject: true, temp });
       return;
     }
@@ -641,8 +668,10 @@ function chosenModel(ctx: TabContext, args: unknown): string | null {
 /** Redo: preview the chosen rows (no model), then ask. With translation runs off, mark them for the next run. */
 async function redo(ctx: TabContext, args: unknown): Promise<void> {
   const t = ctx.t;
-  const folder = folderOf(ctx);
-  if (!folder) {
+  // The preview reports whether the run may write, and the CLI answers "no" for any folder path (D30),
+  // so the preview and the run both name the registered project.
+  const name = writeNameOf(ctx);
+  if (!name) {
     return;
   }
   const { chip, ids } = picked(args);
@@ -671,7 +700,7 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
     // The preview names the count the run will really do and what the project's own generator would undo.
     const outcome = await ctx.run({ label: pl(chosen.length, t("Preparing the redo of 1 text"),
       t("Preparing the redo of {count} texts", { count: chosen.length })),
-      script: "translate", args: redoPreviewArgs(folder, temp, model), log: "always" });
+      script: "translate", args: redoPreviewArgs(name, temp, model), log: "always" });
     if (outcome.ok && outcome.log) {
       try {
         facts = previewFacts(reviewHooks.readText(outcome.log));

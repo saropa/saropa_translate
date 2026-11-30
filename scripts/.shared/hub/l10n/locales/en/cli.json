@@ -151,6 +151,7 @@
   "cli.levels.error.select": "The selection file cannot be used: {detail}",
   "cli.levels.error.not_registered": "Not applied: {project} is not a registered project, so no migration approval is recorded for it.",
   "cli.levels.error.not_approved": "Not applied: the migration of {project} is not approved, so the hub does not write into it.",
+  "cli.levels.error.protected": "Not applied: {project} is read only (protected); the hub never changes its files.",
   "cli.levels.none": "No strings match.",
   "cli.levels.opt.all_projects": "Every active registered project, instead of one project.",
   "cli.levels.opt.since": "Report every hard check added or tightened after this validator version (default: one below the current version).",

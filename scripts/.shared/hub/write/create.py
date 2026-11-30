@@ -28,7 +28,7 @@ from pathlib import Path
 from hub.adapters import base as adapter_base
 
 from .atomic import atomic_write_bytes
-from .commit import MISSING_FILE, SOURCE_LOCALE, ProjectRef, RefusedWrite, _resolve
+from .commit import MISSING_FILE, PROTECTED_FOLDER, SOURCE_LOCALE, ProjectRef, RefusedWrite, _resolve, is_read_only
 
 # The ARB key naming the file's locale (hub.adapters.arb.LOCALE_KEY); kept
 # here as text so this module does not reach into one adapter's internals.
@@ -51,6 +51,11 @@ def create_locale_file(project: ProjectRef, resource: adapter_base.ResourceRef) 
     Raises RefusedWrite for the source file, for a ref the config does not
     name, and when the adapter cannot read the new file.
     """
+    # Fix: a read-only project (saropa_lints) had a new catalog file created in it, since this second
+    # write path asked nothing about protection; it is refused the way commit_value refuses it.
+    if is_read_only(project.root):
+        raise RefusedWrite(f"{project.name} is read only (protected); nothing is written into it",
+                           reasons=[PROTECTED_FOLDER])
     # The US English file is the source; it is never created or replaced here.
     if resource.is_source:
         raise RefusedWrite(f"{resource.path} is the source file", reasons=[SOURCE_LOCALE])

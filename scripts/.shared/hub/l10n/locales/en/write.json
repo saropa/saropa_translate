@@ -60,6 +60,8 @@
   "write.check.shrunk": "Baseline: removed {count} fixed entries.",
   "write.check.initialized": "Baseline created with {count} entries.",
   "write.check.staged_baseline": "--staged cannot change the baseline; run without --staged.",
+  "write.check.read_only": "{project} is read only (protected): its known-problems list is not written or changed.",
+  "write.set.read_only": "{project} is read only (protected): no text is written or removed in it. Only \"It's fine\" on the current text is kept, by the tool.",
   "write.check.opt.format": "text (default), or json: the result as one JSON document",
   "write.manifest.opt.json": "with --check: print the result as JSON",
   "write.manifest.json_needs_check": "--json needs --check.",

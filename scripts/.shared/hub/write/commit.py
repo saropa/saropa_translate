@@ -3,6 +3,8 @@
 Hub plan 3.9: every catalog write (engine runs, ``set``, review import,
 repair tools) goes through here. It refuses before touching the file when:
 
+* the project is read only (``target_paths.is_protected``: saropa_lints and
+  any ``SAROPA_TRANSLATE_PROTECTED`` root), whatever command called it;
 * the string is ``blocked`` (C12);
 * a machine value would replace a protected (manual or reviewed) value or
   an approved level (plan 8.2, C12 invariants);
@@ -53,6 +55,8 @@ UNKNOWN_KEY = "unknown_key"
 SOURCE_LOCALE = "source_locale"
 ACCEPT_REFUSED = "accept_refused"
 LEVEL_REFUSED = "level_refused"
+# The project itself is read only (target_paths.is_protected); nothing is written into it.
+PROTECTED_FOLDER = "protected_folder"
 # The one write-path reason the owner may override with --accept-finding,
 # like a C2 id (an English value the owner wants, such as a brand name).
 ACCEPTABLE_REASONS = (ENGLISH_COPY,)
@@ -235,6 +239,12 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     provenance record), so source-change detection (C12 ``outdate``) can
     tell when the English moved on.
     """
+    # Fix: a read-only project (saropa_lints) was written by any caller that skipped its own check
+    # (``set`` wrote values and acceptance records into it). The one write path now refuses it first,
+    # before any store under the project is opened, so no caller can forget.
+    if is_read_only(project.root):
+        raise RefusedWrite(f"{project.name} is read only (protected); nothing is written into it",
+                           reasons=[PROTECTED_FOLDER])
     # The English file is the source of truth; translations never write it.
     if resource.is_source or locale != resource.locale:
         raise RefusedWrite(f"{resource.path} is not the {locale} file", reasons=[SOURCE_LOCALE])
@@ -302,8 +312,20 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
                         rec["level_to"] if rec else level, backup_path)
 
 
-def _check_value(project, res, sid, entry, value, protected, known_bad, accept_finding):
-    """Run C2 validation and the English-copy rule; return (soft findings, accepted id) or raise."""
+def is_read_only(root: Path) -> bool:
+    """True when nothing may be written into the project at *root* (``target_paths.is_protected``)."""
+    # Imported late, as hub.health.labels does: the gate module sits in the i18n folder, imported flat.
+    from hub.engines.gate import _target_paths  # noqa: PLC0415
+
+    return _target_paths().is_protected(Path(root))
+
+
+def _judge(project, res, sid, entry, value, known_bad):
+    """``(findings, hard findings, blocking ids)`` of *value*: C2 plus the English-copy rule.
+
+    Shared by the write and by :func:`blocking_findings`, so an acceptance
+    recorded without a write is checked exactly as a write would be.
+    """
     ctx = validate_context(project, res, entry, sid.locale, known_bad.values_for(sid))
     findings = validate(entry.english, value, ctx)
     hard = [f for f in findings if f.severity == HARD]
@@ -313,6 +335,27 @@ def _check_value(project, res, sid, entry, value, protected, known_bad, accept_f
     if (value.strip() and value.strip() == entry.english.strip()
             and not project.config.identical_ok(res.name, sid.key, sid.locale)):
         blocking_ids.append(ENGLISH_COPY)
+    return findings, hard, blocking_ids
+
+
+def blocking_findings(project: ProjectRef, resource: adapter_base.ResourceRef, key: str, locale: str,
+                      value: str) -> tuple[list[str], list[Finding]]:
+    """``(blocking ids, hard findings)`` of *value* for *key*, judged as ``commit_value`` would. Read only.
+
+    For an "It's fine" on a read-only project: the acceptance is stored in
+    the tool's data folder without a write, and must still name a finding
+    the value really has (an id it lacks would silently accept a future defect).
+    """
+    adapter, sources, res = _resolve(project, resource)
+    entry, _source = _entry(project, adapter, resource, sources, key)
+    sid = StringId(resource.path, key, locale)
+    _findings, hard, blocking_ids = _judge(project, res, sid, entry, value, KnownBadStore.for_project(project.root))
+    return blocking_ids, hard
+
+
+def _check_value(project, res, sid, entry, value, protected, known_bad, accept_finding):
+    """Run C2 validation and the English-copy rule; return (soft findings, accepted id) or raise."""
+    findings, hard, blocking_ids = _judge(project, res, sid, entry, value, known_bad)
     accepted = set(protected.accepted_findings(sid, value))
     accepted_now = None
     if accept_finding is not None:

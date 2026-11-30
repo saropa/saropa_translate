@@ -275,6 +275,11 @@ def _apply_one(project: commit.ProjectRef, item: Item, run_id: str,
             # The file changed between planning and writing, or cannot be rendered.
             return replace(item, status=REFUSED, detail=str(exc))
     elif item.status == RECORD:
+        # Fix: this branch writes the project's provenance and protected.jsonl without commit_value,
+        # so a read-only project (saropa_lints) was written; it is refused like an APPLY item is there.
+        if commit.is_read_only(project.root):
+            return replace(item, status=REFUSED,
+                           detail=f"{project.name} is read only (protected); nothing is written into it")
         # No byte changes, so commit_value would record nothing: record the
         # provenance and the protection directly.
         sid = StringId(item.ref.path, d.key, d.locale)

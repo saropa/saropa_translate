@@ -16,6 +16,12 @@ next machine run. ``--unaccept-finding`` undoes that override for the value the
 file holds now: it changes no catalog file, the finding is reported again, and
 the protection the override had added to a machine value is lifted.
 
+A read-only project (``target_paths.is_protected``, saropa_lints) is never
+written: a value or a removal is refused, and "It's fine" on the value the
+file holds now (``--accept-finding`` / ``--unaccept-finding``) is kept in the
+tool's data folder instead, the same store ``findings accept`` uses
+(``hub.health.labels.dismissal_store``), which the project check reads.
+
 Who runs it: a person at a terminal. Values typed here carry provenance
 tier ``manual`` and actor ``owner``. Backups go to ``--backup-root`` or the
 ``%LOCALAPPDATA%`` default (plan 6.6).
@@ -28,16 +34,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from hub.adapters import get as get_adapter
+from hub.health import labels
 from hub.l10n import t
 from hub.memory._common import StringId
 from hub.memory._jsonl import StoreReadError
-from hub.memory.protected import ProtectedStore
 from hub.memory.provenance import Provenance
 from hub.project_config import ConfigError
 from hub.settings import registry
 from hub.validate import VALIDATOR_VERSION
 from hub.write.backup import BackupError
-from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
+from hub.write.commit import ProjectRef, RefusedWrite, blocking_findings, commit_value, end_run, is_read_only
 
 from . import _common
 
@@ -115,12 +121,13 @@ def _current_value(project: ProjectRef, ref, key: str) -> str | None:
     return None
 
 
-def _unaccept(args, project: ProjectRef, ref) -> int:
+def _unaccept(args, project: ProjectRef, ref, hub: Path) -> int:
     """``--unaccept-finding``: undo "It's fine" for the current value; no catalog file changes."""
     sid = StringId(ref.path, args.key, args.locale)
     try:
         value = _current_value(project, ref, args.key)
-        store = ProtectedStore.for_project(project.root)
+        # The store the acceptance went to: the project's own, or the tool's for a read-only project.
+        store = labels.dismissal_store(project.root, hub)
         # Accepted findings belong to one exact value: a changed or missing value has none to undo.
         if value is None or args.unaccept_finding not in store.accepted_findings(sid, value):
             _say(t("write.set.not_accepted", finding=args.unaccept_finding, string=args.key, locale=args.locale))
@@ -131,6 +138,40 @@ def _unaccept(args, project: ProjectRef, ref) -> int:
         _common.err(t("write.config.error", error=str(exc)))
         return EXIT_USAGE
     _say(t("write.set.unaccepted", finding=args.unaccept_finding, string=args.key, locale=args.locale))
+    return EXIT_OK
+
+
+def _accept_read_only(args, project: ProjectRef, ref, hub: Path) -> int:
+    """"It's fine" on a read-only project: recorded in the tool's data folder, never in the project.
+
+    Only an acceptance of the value the file holds now is possible: writing a
+    new value or removing one would change the project's files.
+    """
+    try:
+        value = _current_value(project, ref, args.key)
+        # A new value, a removal or a missing value would all need a write into the project.
+        if args.remove or value is None or args.value != value:
+            _say(t("write.set.read_only", project=project.name))
+            return EXIT_REFUSED
+        blocking, hard = blocking_findings(project, ref, args.key, args.locale, value)
+        # Same rule as commit_value: an id the value does not have would accept a future defect.
+        if args.accept_finding not in blocking:
+            _say(t("write.set.refused", reason=f"{args.accept_finding!r} is not a finding of this value "
+                                               f"(found: {blocking or 'none'})"))
+            for f in hard:
+                _say(t("write.set.finding", check=f.check_id, detail=f.detail))
+            return EXIT_REFUSED
+        # The same records commit_value writes for "It's fine" on an unchanged value (accept plus protect).
+        labels.dismissal_store(project.root, hub).accept_many(
+            [(StringId(ref.path, args.key, args.locale), value)], args.accept_finding, args.reason, "owner")
+    except RefusedWrite as exc:
+        _say(t("write.set.refused", reason=str(exc)))
+        return EXIT_REFUSED
+    except (OSError, ValueError, RuntimeError, StoreReadError) as exc:
+        # An unreadable file or history is reported; nothing is guessed or rewritten.
+        _common.err(t("write.config.error", error=str(exc)))
+        return EXIT_USAGE
+    _say(t("write.set.accepted", finding=args.accept_finding, string=args.key, locale=args.locale))
     return EXIT_OK
 
 
@@ -149,8 +190,9 @@ def run(args) -> int:
     if args.accept_finding and not (args.reason and args.reason.strip()):
         _common.err(t("write.set.reason_needed"))
         return EXIT_USAGE
+    hub = _common.hub_root(args)
     try:
-        target = _common.resolve_project(args.project, _common.hub_root(args))
+        target = _common.resolve_project(args.project, hub)
         project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
         targets = _targets(project, args.key, args.locale)
     except (LookupError, registry.RegistryError, ConfigError, OSError, ValueError, RuntimeError) as exc:
@@ -168,7 +210,14 @@ def run(args) -> int:
         return EXIT_USAGE
     ref = targets[0]
     if args.unaccept_finding:
-        return _unaccept(args, project, ref)
+        return _unaccept(args, project, ref, hub)
+    # Fix: a read-only project (saropa_lints) was written like any other. Only "It's fine" on the
+    # current value is possible there, and it is kept in the tool's data folder.
+    if is_read_only(project.root):
+        if args.accept_finding:
+            return _accept_read_only(args, project, ref, hub)
+        _say(t("write.set.read_only", project=project.name))
+        return EXIT_REFUSED
     accept = (args.accept_finding, args.reason) if args.accept_finding else None
     run_id = new_run_id()
     try:

@@ -49,7 +49,7 @@ from hub.l10n import t
 from hub.project_config import ConfigError
 from hub.settings import registry
 from hub.write import baseline as bl
-from hub.write.commit import ProjectRef
+from hub.write.commit import ProjectRef, is_read_only
 
 from . import _common
 
@@ -154,6 +154,12 @@ def run(args) -> int:
         project = ProjectRef.load(target.root, target.name, fallback=target.hub_config)
     except (LookupError, registry.RegistryError, ConfigError) as exc:
         _common.err(t("write.config.error", error=str(exc)))
+        return EXIT_ERROR
+    # Fix: --init-baseline and --shrink-baseline wrote baseline.json into a read-only project
+    # (saropa_lints). Its known-problems list is the project's own file, so it is refused, not moved:
+    # the gate of that project reads it from there. The plain gate below still only reads.
+    if (args.init or args.shrink) and is_read_only(project.root):
+        _common.err(t("write.check.read_only", project=project.name))
         return EXIT_ERROR
     path = bl.baseline_path(project.root)
     # None means "do not look": the default gate says nothing about absent keys.

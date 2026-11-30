@@ -324,7 +324,7 @@ describe("review tab: other actions", () => {
     await controller.handle("restore", { chip: "redone", ids: [] }, r.ctx);
     assert.equal(r.confirms[0].action, "Restore 1 Old Text");
     await r.click();
-    assert.deepEqual(r.runs[0].args.slice(0, 5), ["redo", "restore", FOLDER, "--number", "4"]);
+    assert.deepEqual(r.runs[0].args.slice(0, 5), ["redo", "restore", "my_app", "--number", "4"]);
   });
 
   it("Edit saves through the one write path", async () => {
@@ -377,12 +377,47 @@ describe("review tab: other actions", () => {
   it("Mark English Changed and Allow Changes", async () => {
     const r = rig();
     await controller.handle("markChanged", null, r.ctx);
-    assert.deepEqual(r.runs[0].args, ["levels", "detect", FOLDER, "--apply"]);
+    assert.deepEqual(r.runs[0].args, ["levels", "detect", "my_app", "--apply"]);
     await controller.handle("approveProject", null, r.ctx);
     assert.match(r.confirms[0].text, /change the translation files of my_app/);
     await r.click();
     assert.deepEqual(r.runs[1].args, ["projects", "approve", "my_app", "--yes"]);
     assert.equal(r.runs[1].click, true);
+  });
+
+  // Fix: these sent the open folder's path, and the tool never writes to a project named by path (D30),
+  // so Approve, Lock, Unlock, Use English, Mark, Redo and Restore Old were all refused.
+  it("level and redo writes name the registered project, never the folder", async () => {
+    const named = (approval: m.ReviewCheck["approval"]) =>
+      ({ review: ok("review", { ...reviewData(), approval }) } as Partial<Record<CheckKind, CheckResult>>);
+    const r = rig({ checks: named({ approved: true, name: "registered_app" }) });
+    files.texts.set("D:\\logs\\run.log", "page-facts: " + JSON.stringify({ project: "registered_app", count: 1,
+      models: ["qwen3:8b"], approved: true, at_risk: 0 }));
+    await controller.handle("approve", { chip: "old_engine", ids: [idOf("labelOk", "es")] }, r.ctx);
+    await controller.handle("lock", { chip: "old_engine", ids: [idOf("labelOk", "es")] }, r.ctx);
+    await controller.handle("unlock", { chip: "locked", ids: [] }, r.ctx);
+    await controller.handle("markChanged", null, r.ctx);
+    await controller.handle("useEnglish", { chip: null, ids: [idOf("labelOk", "es")] }, r.ctx);
+    await r.click();
+    await controller.handle("restore", { chip: "redone", ids: [] }, r.ctx);
+    await r.click();
+    await controller.handle("redo", { chip: "old_engine", ids: [idOf("labelOk", "es")] }, r.ctx);
+    await r.click();
+    assert.deepEqual(r.runs.map((x) => x.args.slice(0, 3)), [["levels", "approve", "registered_app"],
+      ["levels", "block", "registered_app"], ["levels", "unblock", "registered_app"], ["levels", "detect", "registered_app"],
+      ["levels", "clear", "registered_app"], ["redo", "restore", "registered_app"], ["redo", "preview", "registered_app"],
+      ["redo", "run", "registered_app"]]);
+    assert.ok(!r.runs.some((x) => x.args.includes(FOLDER)));
+    // Translation runs off: Redo marks the texts for the next run, by name too.
+    const off = rig({ translation: false, checks: named({ approved: true, name: "registered_app" }) });
+    await controller.handle("redo", { chip: "english_changed", ids: [] }, off.ctx);
+    assert.deepEqual(off.runs[0].args.slice(0, 3), ["levels", "queue", "registered_app"]);
+    // A folder the tool does not know yet has no name: nothing runs, and the tab says what to do.
+    const unknown = rig({ checks: named({ approved: null, name: null }) });
+    await controller.handle("approve", { chip: "old_engine", ids: [idOf("labelOk", "es")] }, unknown.ctx);
+    await controller.handle("redo", { chip: "old_engine", ids: [idOf("labelOk", "es")] }, unknown.ctx);
+    assert.equal(unknown.runs.length, 0);
+    assert.match(unknown.view().notice!.text, /not known to the tool yet/);
   });
 
   it("an unknown op still answers by sending the tab again", async () => {
