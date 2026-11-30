@@ -198,7 +198,11 @@ class WindowsLogicTests(unittest.TestCase):
             ctx = Context(platform_name="windows", env={"LOCALAPPDATA": t, "SAROPA_X": "1",
                                                         "USERNAME": "someone"},
                           home=Path(t), runner=fake_runner({}), now=lambda: NOW,
-                          which=lambda n: None, sysmem_policy=lambda: {"sysmem_fallback": None})
+                          which=lambda n: None, sysmem_policy=lambda: {"sysmem_fallback": None},
+                          memory_status=lambda: {"visible_total_bytes": 16 * 1024 ** 3,
+                                                 "available_bytes": 8 * 1024 ** 3,
+                                                 "installed_total_bytes": 16 * 1024 ** 3,
+                                                 "unified_memory": False})
             parts = probes_windows.collect(ctx, reg)
         env = parts["environment"]
         self.assertEqual(env["user"], {"OLLAMA_MODELS": "X:\\Store"})
@@ -207,6 +211,7 @@ class WindowsLogicTests(unittest.TestCase):
         self.assertEqual(parts["gpu"]["devices"], [])
         self.assertIn("nvidia-smi unavailable", parts["gpu"]["note"])
         # No PowerShell answer: the memory totals stay, the module list says why.
+        self.assertEqual(parts["ram"]["available_bytes"], 8 * 1024 ** 3)
         self.assertEqual(parts["ram"]["modules"], [])
         self.assertIn("powershell failed", parts["ram"]["modules_error"])
 

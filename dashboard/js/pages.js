@@ -737,6 +737,104 @@
     });
   }
 
+  // ---- Agent requests (WS25, access level "ask") ----
+
+  /** The one-line description of what an agent asks for; every part is untrusted text. */
+  function proposalLabel(p) {
+    const args = p.arguments || {};
+    const project = p.project || "";
+    const named = { project: project, key: String(args.key), locale: String(args.locale) };
+    if (p.tool === "start_translation_job") {
+      return t("proposals.tool.translate", { project: project,
+        locales: Array.isArray(args.locales) ? args.locales.map(String).join(", ") : "" });
+    }
+    if (p.tool === "set_value") {
+      return t(args.value === null ? "proposals.tool.remove_value" : "proposals.tool.set_value", named);
+    }
+    if (p.tool === "make_variants") {
+      return t("proposals.tool.make_variants", { project: project });
+    }
+    if (p.tool === "remove_keys") {
+      return t("proposals.tool.remove_keys", { project: project,
+        count: Array.isArray(args.keys) ? args.keys.length : 0 });
+    }
+    return t("proposals.tool.other", { tool: String(p.tool), project: project });
+  }
+
+  /** The outcome line after a decision (the daemon's result record states). */
+  function proposalOutcome(res) {
+    const state = res && res.state;
+    if (state === "queued") {
+      return ui.outcome("ok", t("proposals.state.queued", { job: res.job_id || "" }));
+    }
+    if (state === "done" || state === "rejected") {
+      return ui.outcome(state === "done" ? "ok" : "info", t("proposals.state." + state));
+    }
+    return el("div", null, [ui.outcome("bad", t("proposals.state.refused"))]
+      .concat(refusedLines((res && res.problems) || [])));
+  }
+
+  /**
+   * The agent requests card: each request an agent made at level "ask", with Approve and Reject.
+   * The click is the user's approval; nothing is approved without it. Live pages only.
+   */
+  function proposalsCard(layer) {
+    const body = el("div");
+    let shownIds = null;
+    // Requests decided on this page keep their outcome line until the page is left.
+    const decided = new Map();
+
+    function row(p) {
+      const args = p.arguments || {};
+      const result = el("div", { class: "action-result" });
+      const details = [];
+      if (typeof args.value === "string") {
+        // The proposed value is shown in full: the user approves what they read.
+        details.push(t("proposals.value", { value: args.value }));
+      }
+      details.push(t("proposals.by", { client: p.client || t("proposals.agent"), time: p.created_at || "" }));
+      function decide(kind) {
+        buttons.replaceChildren();
+        result.replaceChildren(ui.outcome("busy", t("proposals.sending")));
+        layer.act({ kind: kind, request_id: p.request_id }).then(function (res) {
+          decided.set(p.request_id, true);
+          result.replaceChildren(proposalOutcome(res));
+        }, function (err) {
+          result.replaceChildren(failed(err));
+        });
+      }
+      const buttons = el("div", { class: "actions" }, [
+        ui.button(t("proposals.approve"), function () { decide("proposals.approve"); }, "primary"),
+        ui.button(t("proposals.reject"), function () { decide("proposals.reject"); })
+      ]);
+      return el("div", { class: "proposal" }, [el("p", { text: proposalLabel(p) }),
+        el("p", { class: "muted", text: details.join(" - ") }), buttons, result]);
+    }
+
+    /** Read the waiting requests; the list is redrawn only when requests come or go. */
+    function load() {
+      return layer.act({ kind: "proposals.list" }).then(function (res) {
+        const list = (res && Array.isArray(res.proposals) ? res.proposals : []).filter(function (p) {
+          return p && typeof p.request_id === "string";
+        });
+        const ids = list.map(function (p) { return p.request_id; }).join("\u0000");
+        if (ids === shownIds || decided.size) {
+          // A decision's outcome stays on screen; the next visit shows the new list.
+          return;
+        }
+        shownIds = ids;
+        body.replaceChildren.apply(body, list.length
+          ? [el("p", { class: "muted", text: t("proposals.intro") })].concat(list.map(row))
+          : [ui.message("empty", t("proposals.none"))]);
+      }, function () {
+        body.replaceChildren(ui.message("empty", t("proposals.unavailable")));
+      });
+    }
+
+    load();
+    return { node: ui.section(t("proposals.title"), body), load: load };
+  }
+
   // ---- Jobs, PC profile, setup, key scan (tasks 10 and 11) ----
 
   /**
@@ -802,7 +900,9 @@
       }
 
       show(view);
-      const node = el("div", null, page.concat([asOf, summary, stale,
+      // Agent requests wait for a click, so they come first; a static report has no buttons.
+      const requests = layer.live ? proposalsCard(layer) : null;
+      const node = el("div", null, page.concat([asOf, summary, stale, requests ? requests.node : null,
         el("h2", { class: "group", text: t("jobs.title") }), list, ui.section(t("jobs.alerts"), alerts)]));
       if (layer.live) {
         // Both loops end by themselves once another page replaces this one.
@@ -816,6 +916,7 @@
             }
             stale.replaceChildren();
             show(next);
+            requests.load();
           }).catch(function () {
             // The older values stay on screen, with a visible note that they are older.
             stale.replaceChildren(ui.outcome("warn", t("jobs.refresh_failed")));

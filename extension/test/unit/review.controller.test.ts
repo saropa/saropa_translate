@@ -341,7 +341,8 @@ describe("review tab: other actions", () => {
     const r = rig({ answer: (s) => (s.args.includes("--dry-run")
       ? { json: { schema: "import.v1", project: "my_app", dry_run: true, counts: { apply: 2, drift: 1 }, problems: [{ status: "drift" }] } }
       : { json: { schema: "import.v1", counts: { done: 2 } } }) });
-    files.pick = "C:\\Users\\me\\back.csv";
+    // A path in the host's own form, as the picker returns it: the name is cut at path.sep.
+    files.pick = path.join(path.sep, "Users", "me", "back.csv");
     files.texts.set(files.pick, "a,b,c,d,e,f,g\nde,German,buttonSave,Save,Speichern,Sichern,x\nfr,French,labelNew,New,,Nouveau,y\n");
     await controller.handle("import", null, r.ctx);
     assert.deepEqual(r.runs[0].args.slice(0, 1), ["import_overrides"]);
