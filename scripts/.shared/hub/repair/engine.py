@@ -1,0 +1,416 @@
+"""Find broken translations, work out safe repairs, and write the chosen ones.
+
+Read side (``plan``): every target-language value of the project is
+checked with the hub validators, exactly as the write path checks it
+(``commit.validate_context``, known-bad values included). Each broken row
+(one text, language and problem kind) becomes either a repair or a skipped
+row with its reason. A repair is offered only when the repaired value has
+no hard finding left and is not the English text: re-validated here, by the
+same rules ``commit_value`` applies, so a preview never offers a repair the
+write would refuse.
+
+Write side (``apply``): the repairs are worked out again from the files as
+they are now; a selected id that no longer matches is refused, never
+written from an old preview. Every write goes through ``commit_value``
+(backup before the first write, atomic write, history records) as a
+``rule`` value: made by fixed rules with no model, so it is a machine value
+that never overwrites a person's or an approved one, and a reviewer may
+replace it.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+from hub.adapters import base as adapter_base
+from hub.adapters import get as get_adapter
+from hub.l10n import t
+from hub.memory._common import StringId
+from hub.memory.known_bad import KnownBadStore
+from hub.memory.provenance import Provenance
+from hub.project_config import Resource
+from hub.validate import HARD, VALIDATOR_VERSION, Finding, ValidateContext, validate
+from hub.write import commit as commit_mod
+from hub.write.backup import BackupError, RunBackup
+from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
+
+from . import fixes, kinds
+
+SCHEMA = "repair.v1"
+APPLY_SCHEMA = "repair-apply.v1"
+
+# repair-apply.v1 refusal reasons (catalog keys).
+REFUSED_STALE = "repair.refused.stale"
+REFUSED_NOT_APPROVED = "repair.refused.not_approved"
+REFUSED_PROTECTED = "repair.refused.protected"
+REFUSED_WRITE = "repair.refused.write_refused"
+REFUSED_UNKNOWN = "repair.refused.unknown_id"
+
+# Write-path reasons that mean "a person's or an approved value is there".
+_PROTECTED_REASONS = frozenset({commit_mod.PROTECTED, commit_mod.APPROVED, commit_mod.BLOCKED})
+# A well-formed problem or repair id; anything else was never an id.
+_ID = re.compile(r"^[pr]-[0-9a-f]{16}$")
+# The engine name on provenance and history records of repaired values.
+ENGINE_NAME = "repair"
+
+
+class ScanError(RuntimeError):
+    """A catalog file could not be read: the command stops instead of guessing (exit 1)."""
+
+
+@dataclass(frozen=True)
+class Row:
+    """One broken problem row: a text in one language with one problem kind.
+
+    Fields:
+        problem_id: the project-check ``p-`` id.
+        kind: the project-check kind.
+        checks: the hard and soft check ids of this row.
+        ref: the language's catalog file.
+        entry: the text as the adapter reads it (English and value).
+        resource: the project config resource the file belongs to.
+        ctx: the validator context the write path would use.
+        identical_ok: the config allows this text to equal English here.
+    """
+
+    problem_id: str
+    kind: str
+    checks: frozenset[str]
+    ref: adapter_base.ResourceRef
+    entry: adapter_base.Entry
+    resource: Resource
+    ctx: ValidateContext
+    identical_ok: bool = False
+
+    @property
+    def order(self) -> tuple[str, str, str, str]:
+        """Sort key of the contract: locale, resource, key (then the id, for a stable tie)."""
+        return (self.ref.locale, self.ref.path, self.entry.key, self.problem_id)
+
+
+@dataclass(frozen=True)
+class Repair:
+    """One offered repair (a ``repairs[]`` row of repair.v1) and the row it fixes."""
+
+    id: str
+    row: Row
+    fix: fixes.Fix
+
+    def as_dict(self) -> dict:
+        """The repair.v1 JSON row; marks are turned into UTF-16 offsets for the screen."""
+        before, after = self.row.entry.value or "", self.fix.after
+        return {"id": self.id, "problem_id": self.row.problem_id, "kind": self.fix.kind,
+                "resource": self.row.ref.path, "key": self.row.entry.key, "locale": self.row.ref.locale,
+                "before": before, "after": after,
+                "highlight": {"before": [utf16_range(before, r) for r in self.fix.before_marks],
+                              "after": [utf16_range(after, r) for r in self.fix.after_marks]},
+                "needs_review": self.fix.needs_review, "revalidated": True}
+
+
+@dataclass
+class Plan:
+    """What ``plan`` found: the repairs and the skipped rows, in contract order."""
+
+    repairs: list[Repair] = field(default_factory=list)
+    skipped: list[dict] = field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        """The repair.v1 document."""
+        return {"schema": SCHEMA, "repairs": [r.as_dict() for r in self.repairs], "skipped": list(self.skipped)}
+
+
+def utf16_range(text: str, span: tuple[int, int]) -> list[int]:
+    """A Python ``(start, end)`` range as UTF-16 code-unit offsets (JavaScript string positions)."""
+    start, end = span
+    # Characters outside the Basic Multilingual Plane (emoji) take two units in JavaScript.
+    return [len(text[:start].encode("utf-16-le")) // 2, len(text[:end].encode("utf-16-le")) // 2]
+
+
+def _progress(label_key: str, done: int, total: int, item: str | None) -> None:
+    """One progress line (contract C-A), imported late so the engine has no CLI import at load."""
+    from hub.cli import _common  # noqa: PLC0415 - the helper lives with the CLI
+    _common.progress(t(label_key, file=item or ""), done, total, item, step="repair_read")
+
+
+def _targets(project: ProjectRef, locales: set[str] | None):
+    """(config resource, adapter, English refs, language refs) for every resource; ScanError on read failure."""
+    out = []
+    for res in project.config.resources:
+        adapter = get_adapter(res.adapter)
+        try:
+            refs = adapter.discover(project.root, res.cfg)
+        except adapter_base.AdapterError as exc:
+            # No English file, or a glob that matches nothing readable: cannot compare.
+            raise ScanError(f"{project.name}/{res.name}: {exc}") from exc
+        sources = [r for r in refs if r.is_source]
+        targets = [r for r in refs if not r.is_source and (locales is None or r.locale in locales)]
+        out.append((res, adapter, sources, targets))
+    return out
+
+
+def scan(project: ProjectRef, locales: Iterable[str] | None = None) -> list[Row]:
+    """Every broken problem row of the project (optionally only some languages).
+
+    Values the project keeps as English on purpose, and values allowed to
+    equal English, are not checked (as the audit counts them). A language
+    file that does not exist yet has only missing texts, which no repair
+    fixes, so it is passed over.
+    """
+    wanted = set(locales) if locales else None
+    plan = _targets(project, wanted)
+    total = sum(len(targets) * len(sources) for _, _, sources, targets in plan)
+    known_bad = KnownBadStore.for_project(project.root)
+    rows: list[Row] = []
+    seen: set[tuple[str, str]] = set()
+    done = 0
+    for res, adapter, sources, targets in plan:
+        for ref in targets:
+            for source in sources:
+                _progress("repair.progress.read", done, total, ref.path)
+                done += 1
+                try:
+                    entries = adapter.read(project.root, ref, source)
+                except adapter_base.MissingResourceError:
+                    # Not translated yet: every text is missing, nothing is broken.
+                    continue
+                except adapter_base.AdapterError as exc:
+                    raise ScanError(f"{project.name}/{res.name}: {exc}") from exc
+                for entry in entries:
+                    # One English text read through two sources is one text.
+                    if (ref.path, entry.key) in seen:
+                        continue
+                    seen.add((ref.path, entry.key))
+                    rows += _rows(project, res, ref, entry, known_bad)
+    _progress("repair.progress.done", done, total, None)
+    return rows
+
+
+def _rows(project: ProjectRef, res: Resource, ref: adapter_base.ResourceRef, entry: adapter_base.Entry,
+          known_bad: KnownBadStore) -> list[Row]:
+    """The broken rows of one value: its findings grouped by project-check kind."""
+    # No value: missing, which only a translation fixes.
+    if entry.value is None:
+        return []
+    # English allowed here, or English the project left in place on purpose: not checked.
+    if entry.value == entry.english and (project.config.identical_ok(res.name, entry.key, ref.locale)
+                                         or entry.meta.get(adapter_base.ENGLISH_FALLBACK)):
+        return []
+    sid = StringId(ref.path, entry.key, ref.locale)
+    ctx = commit_mod.validate_context(project, res, entry, ref.locale, known_bad.values_for(sid))
+    grouped: dict[str, list[Finding]] = {}
+    for item in validate(entry.english, entry.value, ctx):
+        grouped.setdefault(kinds.kind_of(item), []).append(item)
+    identical_ok = project.config.identical_ok(res.name, entry.key, ref.locale)
+    rows = []
+    for kind, found in grouped.items():
+        # Warnings only: the text is not broken, so there is nothing to repair.
+        if not any(f.severity == HARD for f in found):
+            continue
+        rows.append(Row(kinds.problem_id(ref.path, entry.key, ref.locale, kind), kind,
+                        frozenset(f.check_id for f in found), ref, entry, res, ctx, identical_ok))
+    return rows
+
+
+# Checks each repair kind can fix. A row with any other check has more
+# wrong with it than a mechanical repair can put right.
+_PLACEHOLDER_CHECKS = frozenset({"parity.count"})
+_PLURAL_CHECKS = frozenset({"icu.categories", "icu.categories_extra"})
+
+
+def candidate(row: Row) -> fixes.Fix:
+    """The repair of *row*, re-validated; raises fixes.NoFix with the skip reason."""
+    english, value = row.entry.english, row.entry.value or ""
+    if row.kind == kinds.PLACEHOLDER and row.checks <= _PLACEHOLDER_CHECKS:
+        fix = fixes.placeholder_fix(english, value, row.ctx)
+    elif row.kind == kinds.PLURAL and "icu.categories" in row.checks and row.checks <= _PLURAL_CHECKS:
+        fix = fixes.plural_fix(english, value, row.ctx)
+    else:
+        raise fixes.NoFix(fixes.NO_SAFE_FIX)
+    if not revalidate(row, fix.after):
+        raise fixes.NoFix(fixes.STILL_BROKEN)
+    return fix
+
+
+def revalidate(row: Row, after: str) -> bool:
+    """True when ``commit_value`` would take *after*: no hard finding and not a copy of the English.
+
+    The same two rules as ``commit._check_value``. Findings the owner once
+    accepted belong to the old value, so they do not carry over.
+    """
+    if any(f.severity == HARD for f in validate(row.entry.english, after, row.ctx)):
+        return False
+    # English is not a translation, unless the config allows this key to equal it.
+    if after.strip() and after.strip() == row.entry.english.strip():
+        return row.identical_ok
+    return True
+
+
+def plan(rows: Sequence[Row], select: Sequence[str] | None = None) -> Plan:
+    """Repairs and skipped rows for *rows*; with *select*, only those ids (repair.v1 ``--select``)."""
+    result = Plan()
+    chosen = list(dict.fromkeys(select)) if select is not None else None
+    matched: set[str] = set()
+    for row in sorted(rows, key=lambda r: r.order):
+        try:
+            fix = candidate(row)
+        except fixes.NoFix as why:
+            # Only rows the selection names, when there is one.
+            if chosen is None or row.problem_id in chosen:
+                matched.add(row.problem_id)
+                result.skipped.append({"problem_id": row.problem_id, "reason_key": why.reason_key})
+            continue
+        repair = Repair(kinds.repair_id(row.problem_id, fix.kind, fix.after), row, fix)
+        if chosen is None or row.problem_id in chosen or repair.id in chosen:
+            matched.update((row.problem_id, repair.id))
+            result.repairs.append(repair)
+    # A selected id nothing matches any more: the problem is gone or the text changed.
+    for sel in chosen or ():
+        if sel not in matched:
+            result.skipped.append({"problem_id": sel, "reason_key": fixes.NOT_FOUND})
+    return result
+
+
+def write_refusal(target, hub_root: Path) -> str | None:
+    """The repair-apply refusal for the whole project, or None when writing is allowed (D30).
+
+    A folder given by path has no recorded approval, so it is never
+    written; a protected folder (saropa_lints) is never written either.
+    """
+    from hub.engines.gate import _target_paths  # noqa: PLC0415 - the repo's gate module, imported flat
+    from hub.settings import registry  # noqa: PLC0415
+
+    if _target_paths().is_protected(Path(target.root)):
+        return REFUSED_PROTECTED
+    if not target.registered:
+        return REFUSED_NOT_APPROVED
+    entry = registry.find(registry.load(hub_root), target.name)
+    if entry is None or not entry.migration_approved:
+        return REFUSED_NOT_APPROVED
+    return None
+
+
+def provenance() -> Provenance:
+    """Provenance of a repaired value: tier ``rule`` (fixed rules, no model), a machine value."""
+    return Provenance(tier="rule", engine=ENGINE_NAME, model=None, model_digest=None, prompt_version=None,
+                      validator_version=VALIDATOR_VERSION, actor="engine")
+
+
+def new_run_id() -> str:
+    """A run id for one apply: time plus a short random part (a safe backup folder name)."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"repair-{stamp}-{uuid.uuid4().hex[:8]}"
+
+
+def refusal(sel_id: str, reason_key: str) -> dict:
+    """One ``refused[]`` row: the selected id, the reason key and its text."""
+    return {"id": sel_id, "reason_key": reason_key, "reason": t(reason_key)}
+
+
+def refuse_all(select: Sequence[str], reason_key: str) -> dict:
+    """The repair-apply.v1 document when the whole project may not be written."""
+    return {"schema": APPLY_SCHEMA, "written": [],
+            "refused": [refusal(s, reason_key) for s in dict.fromkeys(select)], "backup": None}
+
+
+def apply(project: ProjectRef, rows: Sequence[Row], select: Sequence[str], backup_root: Path) -> dict:
+    """Write the selected repairs through ``commit_value``; return the repair-apply.v1 document.
+
+    *rows* must come from a fresh ``scan``: the repairs are worked out again
+    here, so an id from an older preview whose text has changed matches
+    nothing and is refused as stale.
+    """
+    current = plan(rows)
+    by_id: dict[str, Repair] = {}
+    for repair in current.repairs:
+        by_id[repair.id] = repair
+        by_id[repair.row.problem_id] = repair
+    problems = {s["problem_id"] for s in current.skipped}
+    run_id = new_run_id()
+    written: list[Repair] = []
+    refused: list[dict] = []
+    touched: set[tuple[str, str]] = set()
+    for sel in dict.fromkeys(select):
+        repair = by_id.get(sel)
+        if repair is None:
+            refused.append(refusal(sel, _unmatched_reason(sel, problems)))
+            continue
+        # Selected twice (by problem id and by repair id): written once.
+        if repair in written:
+            continue
+        where = (repair.row.ref.path, repair.row.entry.key)
+        # A second repair of a text already changed in this run was worked out on the old text.
+        if where in touched:
+            refused.append(refusal(sel, REFUSED_STALE))
+            continue
+        try:
+            commit_value(project, repair.row.ref, repair.row.entry.key, repair.row.ref.locale, repair.fix.after,
+                         provenance(), run_id=run_id, reason=_history_reason(repair))
+        except RefusedWrite as exc:
+            protected = any(r in _PROTECTED_REASONS for r in exc.reasons)
+            refused.append(refusal(sel, REFUSED_PROTECTED if protected else REFUSED_WRITE))
+            continue
+        except BackupError:
+            # No backup, no write (invariant 4). Before the first write the
+            # whole command stops (exit 2, nothing written); after it, the
+            # earlier writes stand and this one is refused.
+            if not written:
+                end_run(run_id)
+                raise
+            refused.append(refusal(sel, REFUSED_WRITE))
+            continue
+        touched.add(where)
+        written.append(repair)
+    report = end_run(run_id)
+    # The run-end re-read put a value back: that repair is not on disk, so it is not written.
+    if not report.ok:
+        written, undone = _still_on_disk(project, written)
+        refused += [refusal(r.id, REFUSED_WRITE) for r in undone]
+    backup = str(RunBackup(backup_root, project.name, run_id).folder.resolve()) if written else None
+    return {"schema": APPLY_SCHEMA, "written": [r.id for r in written], "refused": refused, "backup": backup}
+
+
+def _unmatched_reason(sel: str, skipped_problems: set[str]) -> str:
+    """Why a selected id matches no repair now: no repair for that problem, stale, or not an id."""
+    # Not an id at all: no repair ever had it.
+    if not _ID.match(sel):
+        return REFUSED_UNKNOWN
+    # The problem is still there but has no safe repair.
+    if sel in skipped_problems:
+        return REFUSED_UNKNOWN
+    # A well-formed id that matches nothing: the text changed since the preview.
+    return REFUSED_STALE
+
+
+def _history_reason(repair: Repair) -> str:
+    """The level-history reason of a repaired value; a copied plural form says it needs review."""
+    # Stored history text in English (like the other history reasons), not screen text.
+    return f"repair {repair.fix.kind}{' (needs review)' if repair.fix.needs_review else ''}"
+
+
+def _still_on_disk(project: ProjectRef, written: list[Repair]) -> tuple[list[Repair], list[Repair]]:
+    """Split *written* into repairs whose value is on disk and repairs the run end put back."""
+    kept, undone = [], []
+    for repair in written:
+        adapter = get_adapter(repair.row.ref.adapter)
+        try:
+            entries = adapter.read(project.root, repair.row.ref, _source_of(project, repair))
+            now = next((e.value for e in entries if e.key == repair.row.entry.key), None)
+        except adapter_base.AdapterError:
+            now = None
+        (kept if now == repair.fix.after else undone).append(repair)
+    return kept, undone
+
+
+def _source_of(project: ProjectRef, repair: Repair) -> adapter_base.ResourceRef:
+    """The English file whose keys include the repaired text (as ``scan`` read it)."""
+    adapter = get_adapter(repair.row.ref.adapter)
+    sources = [r for r in adapter.discover(project.root, repair.row.resource.cfg) if r.is_source]
+    for source in sources:
+        # The first English file holding the key is the one scan paired it with.
+        if any(e.key == repair.row.entry.key for e in adapter.read(project.root, source, source)):
+            return source
+    return sources[0]

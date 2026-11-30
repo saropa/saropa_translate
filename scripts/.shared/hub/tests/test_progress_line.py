@@ -92,8 +92,6 @@ class StubCommandTests(unittest.TestCase):
     # One accepted command line per form in docs/contracts/.
     LINES = (
         ("health", "FOLDER", "--json", "--incremental", "--doctor"),
-        ("repair", "P", "--preview", "--json", "--select", "F", "--locale", "de"),
-        ("repair", "P", "--apply", "--select", "F", "--json"),
         ("render", "--serve"),
         ("render", "--json", "--request", "F"),
         ("lookup", "--serve", "--project", "FOLDER"),

@@ -6,6 +6,7 @@
   "repair.opt.select": "file with a JSON list of problem or repair ids",
   "repair.opt.locale": "only this language (repeatable)",
   "repair.opt.json": "print the result as JSON",
+  "repair.opt.backup_root": "folder for the backup (default: the tool's folder in local app data)",
   "repair.skip.no_safe_fix": "No safe automatic fix exists for this problem.",
   "repair.skip.ambiguous_position": "The place for the missing part is not certain.",
   "repair.skip.ambiguous_name": "It is not certain which name belongs where.",
@@ -16,5 +17,17 @@
   "repair.refused.protected": "This text or folder is protected from changes.",
   "repair.refused.write_refused": "The checks refused the repaired text.",
   "repair.refused.unknown_id": "No repair has this id.",
-  "repair.not_built": "This command is not built yet."
+  "repair.progress.read": "Reading {file}",
+  "repair.progress.done": "Checked the translations",
+  "repair.preview.row": "{locale} {text_id}: {before} -> {after}",
+  "repair.preview.summary": "Safe repairs: {repairs}. Problems without a safe repair: {skipped}.",
+  "repair.apply.refused_row": "Not written {id}: {reason}",
+  "repair.apply.summary": "Written: {written}. Refused: {refused}.",
+  "repair.apply.backup": "Backup of the changed files: {path}",
+  "repair.error.select_needed": "--apply needs --select FILE with the ids to write.",
+  "repair.error.select": "Cannot read the selection file {file}: {error}",
+  "repair.error.select_shape": "the file must hold a JSON list of ids",
+  "repair.error.config": "Cannot use this project: {error}",
+  "repair.error.read": "A translation file cannot be read: {error}",
+  "repair.error.backup": "No backup is possible, so nothing was written: {error}"
 }
