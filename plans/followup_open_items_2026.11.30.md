@@ -36,8 +36,11 @@ The step files are in the local, git-ignored `bugs/human/`.
 ## Loose ends, open
 
 16. The error report's coverage numbers predate the matcher, missing-file and line-number fixes.
-17. The reported missing manifest language files do not exist yet; creating them needs project
-    approval and "run it".
+17. The ten manifest language files now exist as English copies, with none of the 262 texts translated
+    (report in the local, git-ignored `bugs/qa_queue/`). Translating them still needs project approval
+    and "run it".
 18. The first version of the error report is still in git history (`e8b8de8`). Remove it before any
     public release that includes history.
 19. `/finish` has not been run for this session.
+
+New bug reports filed 2026-11-30, in `bugs/`: `configcheck_false_positive_lists_disagree_deliberate_subset.md`, `infra_doctor_cli_one_rule_crash_ends_check.md`, `infra_git_history_holds_private_analysis.md`, `infra_created_static_json_file_turns_arrays_into_objects.md`, `infra_remove_unused_confirmation_says_english.md`.
