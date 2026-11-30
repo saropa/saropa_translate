@@ -87,6 +87,12 @@ local cache), `coverage_report` (`--readme` writes the target repo's README),
 `locale_catalog_check`, `vram_report`; `semantic_check`, `nllb_engine`
 setup/probe and Qwen start/pull also need the owner go-ahead.
 
+The unified project check (`hub/health/`) also calls the copied checks: `verify_locales` and
+`check_locale_garbage` on every translation it reads, and `bad_translations.judge_saved` for its count of
+bad saved translations. For this, `bad_translations.py` gained `judge_saved` (one judge for `--check`,
+`--purge` and the project check), and `check_locale_garbage.py` skips script tests for ASCII values and
+uses one pattern per script. Both differ further from their saropa_lints originals.
+
 ## Lints-product data kept
 
 `dictionaries.py`, `manual_translations*.py`, `invented_repairs/*.json`,
