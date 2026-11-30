@@ -23,6 +23,17 @@ button. The inventory lives in `extension/src/pageSpecs.ts` (`FUNCTIONS`); the u
 | `run.real` | translate | Runs a model; off in this build | Translation features on, then a model-run button after the preview |
 | `daemon.serve` | settings | Starts the background helper that runs jobs; off in this build | Translation features on and the daemon start design (D1, D27) |
 | `daemon.open` | settings | Needs the running background helper; off in this build | Translation features on (the existing open-in-browser command) |
+| `redo.attention` | review | The new Review page (a list with filter chips, inline Edit, Keep, Redo, bulk select, inline confirmations, summary and log path) is built in `extension/src/reviewModel.ts`, `reviewRender.ts` and `reviewPanel.ts` but not connected to the sidebar or compiled and tested yet | Connect `ReviewPanel` in `pagePanel.ts` (page id `review`) on top of the shared runner and log file, add its strings to the bundle, unit tests for the model and markup |
+| `redo.find` | review | Same: the Review list's More menu runs it (Save Engine List) | The Review list connected |
+| `redo.check` | review | Same: the Review list's More menu runs it (Check Old Generator) | The Review list connected |
+| `redo.preview` | review | Same: the Review list runs it before a model redo, for the inline confirmation's count and model | The Review list connected |
+| `redo.run` | review | Runs a model; off in this build. The Review list's Redo runs it after its inline confirmation, which alone gives the go-ahead to that child | Translation features on and the Review list connected |
+| `redo.review` | review | Same: redone rows show old and new in the list | The Review list connected |
+| `redo.keep` | review | Same: Keep New on a redone row | The Review list connected |
+| `redo.restore` | review | Same: Restore Old on a redone row, after its inline confirmation | The Review list connected |
+| `redo.dismiss` | review | Same: Keep on any other row | The Review list connected |
+| `projects.approve` | projects | The inline approval (shown when a redo needs it) is built in `reviewPanel.ts`, not connected | The Review list connected, and an approval control on Projects |
+| `projects.revoke` | projects | No control yet | A control on Projects next to the approval |
 
 ## Awaiting placement: progress charts
 

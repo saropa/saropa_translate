@@ -426,5 +426,17 @@
   "The problems could not be counted.": "The problems could not be counted.",
   "By severity: {counts}": "By severity: {counts}",
   "By language: {counts}": "By language: {counts}",
-  "Most common: {counts}": "Most common: {counts}"
+  "Most common: {counts}": "Most common: {counts}",
+  "Show Reported Bugs": "Show Reported Bugs",
+  "Translations to review": "Translations to review",
+  "Engine behind each translation": "Engine behind each translation",
+  "Old generator check": "Old generator check",
+  "Preview a redo": "Preview a redo",
+  "Redo with a model": "Redo with a model",
+  "Old and new side by side": "Old and new side by side",
+  "Keep new values": "Keep new values",
+  "Restore old values": "Restore old values",
+  "Keep as it is": "Keep as it is",
+  "Allow changes to project files": "Allow changes to project files",
+  "Stop changes to project files": "Stop changes to project files"
 }

@@ -164,6 +164,22 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "audit", page: "overview" },
   { id: "scan", page: "overview" },
   { id: "findings.list", page: "problems" },
+  // The QA queue intake (ws07): the reports in bugs/qa_queue as tracked items, read only.
+  { id: "findings.qa", page: "problems" },
+  // Old-engine translations (translate.py redo): the Review list that runs these is built
+  // (reviewModel.ts, reviewRender.ts, reviewPanel.ts) but not connected to the sidebar yet.
+  { id: "redo.attention", page: "review", unwired: "the new Review list is built but not connected yet" },
+  { id: "redo.find", page: "review", unwired: "the new Review list is built but not connected yet" },
+  { id: "redo.check", page: "review", unwired: "the new Review list is built but not connected yet" },
+  { id: "redo.preview", page: "review", unwired: "the new Review list is built but not connected yet" },
+  { id: "redo.run", page: "review", unwired: "runs a model; off in this build, and the Review list is not connected yet" },
+  { id: "redo.review", page: "review", unwired: "the new Review list is built but not connected yet" },
+  { id: "redo.keep", page: "review", unwired: "the new Review list is built but not connected yet" },
+  { id: "redo.restore", page: "review", unwired: "the new Review list is built but not connected yet" },
+  { id: "redo.dismiss", page: "review", unwired: "the new Review list is built but not connected yet" },
+  // The owner's write approval (D30): the inline confirmation is built in reviewPanel.ts, not connected yet.
+  { id: "projects.approve", page: "projects", unwired: "the inline approval is built but not connected yet" },
+  { id: "projects.revoke", page: "projects", unwired: "the inline approval is built but not connected yet" },
   { id: "report", page: "reports" },
   { id: "keyscan.scan", page: "problems" },
   { id: "keyscan.remove", page: "problems" },
@@ -497,6 +513,9 @@ function problemsPage(t: Translate): Page {
       { id: "findings.list", label: t("Show Problems"), gate: "read", fn: ["findings.list"],
         build: (v, c, t) => withProject(c, t, (p) => tr("findings", "list", "--project", p, ...many(v, "locale", "--locale"),
           ...opt(v, "severity", "--severity"), ...many(v, "check", "--check"), "--format", text(v, "format") || "md", ...sd(c))) },
+      // The reported translation bugs of this project (bugs/qa_queue), with the tool status of each.
+      { id: "findings.qa", label: t("Show Reported Bugs"), gate: "read", fn: ["findings.qa"],
+        build: (v, c, t) => withProject(c, t, (p) => tr("findings", "qa", "--project", p, "--format", text(v, "format") || "md", ...sd(c))) },
     ] },
     { id: "broken", title: t("Broken text"), fields: [C("staged", t("Only files about to be committed")),
       S("failOn", t("Count as failed when"), [{ value: "new", label: t("There is a new problem") }, { value: "any", label: t("There is any problem") }]),
@@ -753,6 +772,11 @@ export function functionName(t: Translate, id: string): string {
     "coverage_report.show": t("Progress per language"), "coverage_report.readme": t("Progress table in the README"),
     semantic_check: t("Meaning check"), "nllb_status.setup": t("Download and set up NLLB"),
     "nllb_status.probe": t("Test NLLB"), "bench_run.real": t("Run comparison"), "levels.reject": t("Reject"),
+    "redo.attention": t("Translations to review"), "redo.find": t("Engine behind each translation"),
+    "redo.check": t("Old generator check"), "redo.preview": t("Preview a redo"), "redo.run": t("Redo with a model"),
+    "redo.review": t("Old and new side by side"), "redo.keep": t("Keep new values"), "redo.restore": t("Restore old values"),
+    "redo.dismiss": t("Keep as it is"), "projects.approve": t("Allow changes to project files"),
+    "projects.revoke": t("Stop changes to project files"),
     "run.dry_run": t("Preview a translation run"), "run.real": t("Translate"),
     "daemon.serve": t("Start background helper"), "daemon.open": t("Open live status page"),
   };
