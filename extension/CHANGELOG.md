@@ -1,5 +1,31 @@
 # Saropa Translate extension changes
 
+## Unreleased
+
+- Added collapsible sections to every screen. The main status and the next step stay open; the rest
+  starts closed, each header showing a count and a status color and icon. What you open or close is
+  kept across rechecks, reopening the screen and restarting VS Code.
+- Changed the Setup model list: models too big for the graphics card, and models not on this PC with
+  no known fit or test result, are in closed "Too big for this card" and "Other models" groups. The
+  model in use and the suggested one stay in view.
+- Changed Problems and Review to open only the first group of their lists. A filter or search on
+  Problems opens the matching groups.
+
+- Changed Setup to show red only for real failures (a check that did not finish, unreadable
+  translation files, a damaged model file, missing tool files). Ollama stopped or not installed, a
+  missing model and other fixable or not-yet-set-up items are now yellow warnings, on the step, the
+  headline, the engine row, the tab badges and the sidebar.
+- Fixed a setup problem being shown twice: the step's command and buttons are now in the step itself,
+  and the separate "Next step" panel is gone.
+- Fixed the model list flagging an upgrade on several rows: only the suggested model is marked, the
+  model in use just says "in use", and each row states its status once.
+- Fixed Try on 20 Texts, Start Ollama and other confirmed actions being refused as an AI agent
+  session when the Claude Code extension was active in the same window: it adds
+  `CLAUDE_AGENT_SDK_VERSION` to every extension's environment. A confirmed click no longer passes
+  that one variable on; all other agent variables are still passed on and refused.
+- Fixed a stopped model action showing only "The run did not finish": the screen now says why
+  and what to do, including when Ollama is not running.
+
 ## 0.2.2
 
 - Fixed 0.2.1 not starting ("Cannot find module './siblings/capture'"): the compiled `siblings`

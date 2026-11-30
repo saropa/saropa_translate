@@ -126,6 +126,8 @@ export type ToScreen =
     strings?: Record<string, string>;
     /** Additive to C-B: the VS Code display language, for number and date formats. */
     lang?: string;
+    /** Additive to C-B: the sections the user opened (true) or closed (false), by section id. */
+    folds?: Record<string, boolean>;
   }
   | { type: "frame"; frame: Frame }
   | { type: "tab"; tab: TabId; state: unknown; version: number }
@@ -150,7 +152,9 @@ export type FromScreen =
   | { type: "cancelConfirm"; tab: TabId; confirmId: string }
   | { type: "service"; id: string | number; name: ServiceName; request: unknown }
   /** args: only for saropaTranslate.openScreen (see commandArgs); empty for every other command. */
-  | { type: "command"; command: string; args: unknown[] };
+  | { type: "command"; command: string; args: unknown[] }
+  /** Additive to C-B: the user opened or closed a section; the extension keeps the choice. */
+  | { type: "fold"; id: string; open: boolean };
 
 /**
  * VS Code commands a screen may run by name. Only commands that open something or change nothing in
@@ -200,6 +204,9 @@ function commandArgs(command: string, raw: unknown): unknown[] | null {
 
 /** Longest op name or token accepted; a longer one is not something this extension issued. */
 const MAX_ID = 64;
+
+/** Longest section id kept; a list group's id can carry a language and a project name. */
+const MAX_FOLD_ID = 200;
 
 /** A short identifier string, else null. */
 function id(value: unknown): string | null {
@@ -258,6 +265,10 @@ export function parseFromScreen(raw: unknown): FromScreen | null {
       const args = commandArgs(m.command, m.args);
       return args ? { type: "command", command: m.command, args } : null;
     }
+    case "fold":
+      // Only a bounded text id and a real boolean are stored.
+      return typeof m.id === "string" && m.id.length > 0 && m.id.length <= MAX_FOLD_ID && typeof m.open === "boolean"
+        ? { type: "fold", id: m.id, open: m.open } : null;
     default:
       return null;
   }

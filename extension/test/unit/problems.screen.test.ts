@@ -86,6 +86,12 @@ function rowIds(node: FakeElement): string[] {
     .map((el) => el.getAttribute("data-id")!);
 }
 
+/** Open every closed group of the list, as a reader does before using a row further down. */
+function openGroups(node: FakeElement): void {
+  node.findAll((el) => el.classList.contains("kit-group-toggle") && el.getAttribute("aria-expanded") === "false")
+    .forEach((el) => el.click());
+}
+
 /** One shown row by id. */
 function row(node: FakeElement, id: string): FakeElement {
   const found = node.findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === id)[0];
@@ -156,6 +162,8 @@ describe("Problems screen: the list", () => {
     assert.ok(s.panel().textContent.includes("No problems match."));
     assert.ok(!s.panel().textContent.includes("Nothing broken"), "a search that finds nothing is not a clean result");
     buttons(s.panel(), "Clear Filters")[0].click();
+    // Unfiltered again, only the first group is open until the reader opens the others.
+    openGroups(s.panel());
     assert.ok(rowIds(s.panel()).length > 4);
   });
 
@@ -164,6 +172,7 @@ describe("Problems screen: the list", () => {
     s.show(model());
     const remove = s.panel().findAll((el) => el.classList.contains("kit-filter-remove") && (el.getAttribute("aria-label") || "").includes("known"))[0];
     remove.click();
+    openGroups(s.panel());
     assert.ok(rowIds(s.panel()).includes("p-2de8a0a9b0ded8bb"));
   });
 
@@ -219,6 +228,7 @@ describe("Problems screen: row actions", () => {
   it("the row menu offers Keep in English with the words to pick, never a typed field", () => {
     const s = screen();
     s.show(model());
+    openGroups(s.panel());
     const r = row(s.panel(), "p-395ab343889d3764");
     r.fire("contextmenu", { clientX: 10, clientY: 10 } as never);
     const items = s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item"));

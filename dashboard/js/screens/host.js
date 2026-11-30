@@ -7,11 +7,11 @@
  *   SaropaScreen.send(msg)
  *
  * Extension to screen: init {section, tabs:[{id,label,count}], active, frame, dev, features,
- *   strings?}, frame {frame}, tab {tab, state, version}, serviceReply {id, ok, result?, error?},
+ *   strings?, folds?}, frame {frame}, tab {tab, state, version}, serviceReply {id, ok, result?, error?},
  *   activate {tab}.
  * Screen to extension: ready, switchTab {tab}, refresh, stop {runId}, openLog {runId},
  *   openRef {ref}, op {tab, op, args}, confirm {tab, confirmId}, cancelConfirm {tab, confirmId},
- *   service {id, name, request}, command {command}.
+ *   service {id, name, request}, command {command}, fold {id, open}.
  *
  * A tab is mounted the first time it is shown, then only updated: update() gets the tab's whole view
  * model each time, and the tab moves what changed (kit components have update()). The screen never
@@ -29,7 +29,7 @@
   // The ids contract C-B allows; anything else is a defect in a tab and is dropped with a warning.
   const TAB_IDS = ["engines", "settings", "overview", "problems", "reports", "translate", "review", "benchmark"];
   const SECTION_IDS = ["setup", "audit", "run"];
-  const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command"];
+  const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold"];
   // Messages that name a tab must name an allowed one.
   const TABBED = ["switchTab", "op", "confirm", "cancelConfirm"];
 
@@ -233,6 +233,8 @@
       i18n.setStrings(msg.strings);
     }
     info = { section: msg.section, dev: Boolean(msg.dev), features: msg.features || {} };
+    // Sections stay open or closed as the user left them; each new choice goes to the extension to keep.
+    kit.setFolds(msg.folds, function (id, open) { send({ type: "fold", id: id, open: open }); });
     // The user's language-to-country choices apply to every flag drawn from now on.
     kit.setFlags(info.features.flags);
     Object.keys(states).forEach(function (k) { delete states[k]; delete versions[k]; });

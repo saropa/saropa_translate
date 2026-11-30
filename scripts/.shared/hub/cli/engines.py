@@ -41,6 +41,7 @@ Every check, download, trial and default change is logged
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
 import shutil
 import sys
@@ -163,6 +164,35 @@ def configure(parser) -> None:
 def _say(text: str) -> None:
     """One output line."""
     sys.stdout.write(text + "\n")
+
+
+def _stopped(args, message: str) -> None:
+    """Say why an action stopped: on stderr (the log) and, for the page, as the JSON ``summary``.
+
+    The run bar shows only a JSON ``summary`` from stdout; with stderr alone it said just
+    "The run did not finish", so the person never learned why or what to do.
+    """
+    _common.err(message)
+    # Text output already has the line above; only the page's formats need the second copy.
+    if getattr(args, "format", "text") in ("json", "jsonl"):
+        # One line, so it parses both as a whole document and as the last line of a JSON-lines stream.
+        _say(json.dumps({"summary": message}, ensure_ascii=False))
+
+
+def _no_go(args, exc: Exception) -> None:
+    """A refused go-ahead; agent settings get their own wording because the fix is different."""
+    names = agent_variables(os.environ)
+    # Agent variables are inherited from whatever started the window, so restarting it is the fix.
+    _stopped(args, t("engines.no_go.agent", names=", ".join(names)) if names else t("engines.no_go", error=str(exc)))
+
+
+def _failure(args, exc: Exception, otherwise: str) -> None:
+    """A failed action; a stopped Ollama is named, with the button that starts it."""
+    from hub.engines.ollama import OllamaUnavailable  # noqa: PLC0415
+
+    # A timeout means the server answered slowly, not that it is stopped: keep the detail then.
+    down = isinstance(exc, OllamaUnavailable) and not exc.timeout
+    _stopped(args, t("engines.ollama_down") if down else otherwise)
 
 
 def _registry(args) -> tuple[list[dict], dict]:
@@ -306,18 +336,18 @@ def _pull(args, root: Path) -> int:
     try:
         client = _action_client()
     except NoGoAhead as exc:
-        _common.err(t("engines.no_go", error=str(exc)))
+        _no_go(args, exc)
         return _common.USAGE
     try:
         actions.pull(client, args.tag, need_bytes=need, free_bytes=reading.free if reading.ok else None,
                      emit=_emit(args), now=_now)
     except actions.DiskTooSmall as exc:
         eventlog.write("engines.pull.refused", {"tag": args.tag, "reason": str(exc)})
-        _common.err(t("engines.pull.disk", tag=args.tag, detail=str(exc)))
+        _stopped(args, t("engines.pull.disk", tag=args.tag, detail=str(exc)))
         return _common.USAGE
     except (OllamaError, OllamaUnavailable, Stalled) as exc:
         eventlog.write("engines.pull.failed", {"tag": args.tag, "error": str(exc)})
-        _common.err(t("engines.pull.failed", tag=args.tag, error=str(exc)))
+        _failure(args, exc, t("engines.pull.failed", tag=args.tag, error=str(exc)))
         return _common.FAILED
     return _common.OK
 
@@ -340,7 +370,7 @@ def _trial(args, root: Path) -> int:
         # Checked before any model work, so a refused trial loads nothing.
         GoAhead.owner_run()
     except NoGoAhead as exc:
-        _common.err(t("engines.no_go", error=str(exc)))
+        _no_go(args, exc)
         return _common.USAGE
     settings = engine_settings.load(root)
     _models, meta = _registry(args)
@@ -353,7 +383,7 @@ def _trial(args, root: Path) -> int:
                                    now=_now())
     except (LoadRefused, NoGoAhead, OllamaError, OllamaUnavailable) as exc:
         eventlog.write("engines.trial.failed", {"old": old, "new": new, "error": str(exc)})
-        _common.err(t("engines.trial.failed", error=str(exc)))
+        _failure(args, exc, t("engines.trial.failed", error=str(exc)))
         return _common.FAILED
     upgrade.append_trial(root, {k: v for k, v in record.items() if k != "side_by_side"})
     if args.format == "json":
@@ -440,7 +470,7 @@ def _remove(args, root: Path) -> int:
     try:
         client = _action_client()
     except NoGoAhead as exc:
-        _common.err(t("engines.no_go", error=str(exc)))
+        _no_go(args, exc)
         return _common.USAGE
     try:
         actions.remove(client, args.tag, refuse=(default.tag, hub_model))
@@ -448,7 +478,7 @@ def _remove(args, root: Path) -> int:
         _common.err(t("engines.remove.is_default", tag=args.tag))
         return _common.USAGE
     except (OllamaError, OllamaUnavailable) as exc:
-        _common.err(t("engines.remove.failed", tag=args.tag, error=str(exc)))
+        _failure(args, exc, t("engines.remove.failed", tag=args.tag, error=str(exc)))
         return _common.FAILED
     if args.format == "json":
         _common.print_json({"schema": "engines-remove.v1", "removed": args.tag})
@@ -574,7 +604,7 @@ def _ollama(args, root: Path) -> int:
         # Checked before any process starts, so a refused click changes nothing.
         GoAhead.owner_run()
     except NoGoAhead as exc:
-        _common.err(t("engines.no_go", error=str(exc)))
+        _no_go(args, exc)
         return _common.USAGE
     label = t(f"engines.progress.{args.step}")
     eventlog.write(f"engines.ollama.{args.step}", {"command": step["line"]})

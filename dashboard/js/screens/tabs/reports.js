@@ -40,12 +40,13 @@
     };
   }
 
-  /** A card with a title and an optional status badge beside it. */
-  function card(title, badge, children) {
-    return el("section", { class: "reports-card", "aria-label": title }, [
-      el("div", { class: "reports-card-head" }, [el("h3", { class: "reports-title", text: title }), badge]),
-      children
-    ]);
+  /**
+   * A closed card: title, count and status stay in view. level: the worst thing inside, so a closed
+   * card never hides a warning or an error.
+   */
+  function card(id, title, level, count, children) {
+    return kit.fold({ id: "reports." + id, title: title, titleClass: "reports-title", level: level, count: count,
+      class: "reports-card", children: children }).node;
   }
 
   /** The outcome of the last click of one part: a status badge and one sentence. */
@@ -98,7 +99,7 @@
   /** What blocks a release, each row with its count and its status word. */
   function blockers(r) {
     if (r.state !== "blocked" || !r.blockers.length) { return null; }
-    return el("ul", { class: "reports-list" }, r.blockers.map(function (b) {
+    const list = el("ul", { class: "reports-list" }, r.blockers.map(function (b) {
       const level = SOFT_KINDS.indexOf(b.kind) < 0 ? "problem" : "attention";
       return kit.statusFrame(el("li", { class: "reports-row" }, [
         el("span", { class: "reports-row-main", text: t("reports.blocker." + (KINDS.indexOf(b.kind) < 0 ? "other" : b.kind)) }),
@@ -107,6 +108,10 @@
         kit.status({ level: level }).node
       ]), level);
     }));
+    // The headline already says the release is blocked; the reasons open on request.
+    const hard = r.blockers.some(function (b) { return SOFT_KINDS.indexOf(b.kind) < 0; });
+    return kit.fold({ id: "reports.blockers", title: t("reports.blockers.title"), count: r.blockers.length,
+      level: hard ? "problem" : "attention", children: list }).node;
   }
 
   /** Release readiness: skeleton, failure with the last good answer, or the headline. */
@@ -209,7 +214,7 @@
 
   /** The past reports and logs; a failed listing keeps the last good list below its line. */
   function files(f, ctx) {
-    if (f.state === "loading") { return card(t("reports.files.title"), null, kit.skeleton("list", 3)); }
+    if (f.state === "loading") { return card("files", t("reports.files.title"), "checking", null, kit.skeleton("list", 3)); }
     const list = f.rows.length
       ? [el("ul", { class: "reports-list" }, f.rows.map(function (row) { return fileRow(row, ctx); })),
         f.total > f.rows.length ? el("p", { class: "kit-muted",
@@ -218,7 +223,12 @@
       : kit.empty(t("reports.files.empty"));
     const failure = f.state === "failed" ? kit.failure({ line: f.error || t("reports.files.failed"), log: f.log,
       onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }) : null;
-    return card(t("reports.files.title"), null, [failure, f.state === "failed" && !f.rows.length ? null : list]);
+    // A failed listing, or the worst outcome among the files, colors the closed header.
+    const outcomes = f.rows.map(function (row) { return row.outcome ? OUTCOME_LEVELS[row.outcome] : null; });
+    const level = f.state === "failed" || outcomes.indexOf("problem") >= 0 ? "problem"
+      : outcomes.indexOf("attention") >= 0 ? "attention" : "ok";
+    return card("files", t("reports.files.title"), level, f.total || f.rows.length,
+      [failure, f.state === "failed" && !f.rows.length ? null : list]);
   }
 
   /** The inline confirmation bar, only inside the card whose change it asks about. */
@@ -228,19 +238,22 @@
     return ctx.confirmBar({ id: c.id, text: c.text, label: c.action });
   }
 
-  /** One part of the shared card: its own title, status border and badge. */
-  function part(title, badge, children) {
-    return el("div", { class: "reports-part", role: "group", "aria-label": title }, [
-      el("div", { class: "reports-card-head" }, [el("h4", { class: "reports-subtitle", text: title }), badge]),
-      children
-    ]);
+  /**
+   * One part of the shared card, closed until opened, with its status on the header. reveal: open it
+   * now (it holds a question or the answer to a click).
+   */
+  function part(id, title, level, word, children, reveal) {
+    const made = kit.fold({ id: "reports." + id, title: title, titleClass: "reports-subtitle", level: level, word: word,
+      class: "reports-part", children: children });
+    if (reveal) { made.reveal(); }
+    return made.node;
   }
 
   /** The commit check part. */
   function guard(state, ctx) {
     const g = state.guard;
     const title = t("reports.guard.title");
-    if (g.state === "loading") { return part(title, kit.status({ level: "checking" }).node, kit.skeleton("list", 1)); }
+    if (g.state === "loading") { return part("guard", title, "checking", undefined, kit.skeleton("list", 1)); }
     const level = g.state === "installed" ? "ok" : "attention";
     const word = t("reports.guard." + (g.state === "installed" ? "on" : g.state === "absent" ? "off" : "unknown"));
     const asking = Boolean(state.confirm) && (state.pending === "guard_install" || state.pending === "guard_remove");
@@ -260,27 +273,27 @@
       el("pre", { class: "reports-preview", tabindex: "0", text: preview.lines.join("\n") }),
       preview.chains_existing ? el("p", { class: "kit-muted", text: t("reports.guard.keeps") }) : null
     ] : null;
-    return kit.statusFrame(part(title, kit.status({ level: level, word: word }).node, [
+    return part("guard", title, level, word, [
       el("p", { text: t(g.state === "unknown" ? "reports.guard.unknown_body" : "reports.guard.body") }),
       refusals(g.refused),
       lines,
       confirmFor(state, ["guard_install", "guard_remove"], ctx),
       change ? el("div", { class: "kit-actions" }, change) : why,
       note(g.note, { installed: t("reports.guard.installed"), removed: t("reports.guard.removed"), failed: t("reports.write.failed") })
-    ]), level);
+    ], asking || Boolean(g.note));
   }
 
   /** The README progress table part. */
   function readme(state, ctx) {
     const r = state.readme;
     const title = t("reports.readme.title");
-    if (r.state === "loading") { return part(title, kit.status({ level: "checking" }).node, kit.skeleton("list", 1)); }
+    if (r.state === "loading") { return part("readme", title, "checking", undefined, kit.skeleton("list", 1)); }
     const level = r.state === "current" ? "ok" : "attention";
     const word = t("reports.readme." + (r.state === "refused" ? "blocked" : r.state));
     const asking = Boolean(state.confirm) && state.pending === "readme";
     const change = r.state === "outdated" && !asking ? kit.button({ label: t("reports.readme.button"), busyOnClick: false,
       onClick: function () { ctx.op("readme"); } }) : null;
-    return kit.statusFrame(part(title, kit.status({ level: level, word: word }).node, [
+    return part("readme", title, level, word, [
       el("p", { text: t(r.state === "unknown" ? "reports.readme.unknown_body" : "reports.readme.body") }),
       refusals(r.refused),
       asking && r.after ? [el("p", { text: t("reports.readme.new_table", { file: r.file || "" }) }),
@@ -288,7 +301,7 @@
       confirmFor(state, ["readme"], ctx),
       change ? el("div", { class: "kit-actions" }, change) : null,
       note(r.note, { written: t("reports.readme.written"), failed: t("reports.write.failed") })
-    ]), level);
+    ], asking || Boolean(r.note));
   }
 
   /** The card shown instead of everything when a prerequisite is missing. */

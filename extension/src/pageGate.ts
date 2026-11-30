@@ -19,6 +19,14 @@ export const CLICK_VALUE = "confirmed";
 const DROPPED = [OWNER_GO_ENV, CLICK_ENV, "SAROPA_TRANSLATE_TARGET", "SAROPA_I18N_MACHINE_TRANSLATE"];
 
 /**
+ * The one agent marker removed from a clicked run. The Claude Code extension assigns it to
+ * process.env of the extension host that all extensions share, so every child inherited it and the
+ * Python gate refused the owner's own click as an agent session. A real agent session also sets
+ * CLAUDECODE or CLAUDE_CODE_* variables, which are passed on and still refused.
+ */
+const LEAKED_BY_ANOTHER_EXTENSION = "CLAUDE_AGENT_SDK_VERSION";
+
+/**
  * True for the translate.py commands that need a typed "yes" (for `keys set --stdin`, a person): a
  * fixed list, so a click on any other button never hands out a confirmation. Previews never ask.
  */
@@ -52,6 +60,10 @@ export function childEnvFor(base: Record<string, string | undefined>, ownerGo: b
     }
   }
   out.PYTHONIOENCODING = "utf-8";
+  // Only for a run a person clicked; automatic runs keep the environment as inherited.
+  if (clicked) {
+    delete out[LEAKED_BY_ANOTHER_EXTENSION];
+  }
   // Both conditions: the action runs a model AND the person clicked its confirm button.
   if (ownerGo && clicked) {
     out[OWNER_GO_ENV] = OWNER_GO_VALUE;

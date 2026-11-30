@@ -527,6 +527,109 @@
     return next;
   }
 
+  // ---------------------------------------------------------------- collapsible sections
+
+  /*
+   * The one open-and-close part of the product. What the user chose is kept here by id, so a redraw or
+   * an automatic recheck cannot close or reopen a section, and handed to the extension (host.js), which
+   * keeps it after the panel is closed. Only a click or a key press is a choice: opening done by code
+   * (a question or a result inside, a search hit) is never remembered.
+   */
+  let foldChoices = {};
+  let saveFold = null;
+
+  /** Take the remembered choices and the function that stores a new one (host.js, on init). */
+  function setFolds(initial, save) {
+    // A copy, so a later choice never changes the message it came from.
+    foldChoices = Object.assign({}, initial && typeof initial === "object" ? initial : {});
+    saveFold = typeof save === "function" ? save : null;
+  }
+
+  /** The user's own choice for a section, or undefined when they never made one. */
+  function foldChoice(id) {
+    return Object.prototype.hasOwnProperty.call(foldChoices, id) ? Boolean(foldChoices[id]) : undefined;
+  }
+
+  /** Keep a choice here and in the extension. */
+  function rememberFold(id, open) {
+    foldChoices[id] = Boolean(open);
+    if (saveFold) { saveFold(id, Boolean(open)); }
+  }
+
+  /**
+   * A collapsible section on the native <details>, so Tab, Enter and Space work without extra code.
+   * spec: {id (remembered by it), title, count, level and word (the header's status, so a closed part
+   * never hides a warning), note (a short line on the header), open (default when the user never
+   * chose; closed otherwise), class, titleClass, children, onToggle(open)}.
+   * Returns {node, body, update(next), isOpen(), setOpen(open), reveal(), defaultOpen(open), restore()}.
+   */
+  function fold(spec) {
+    const s = spec || {};
+    let wanted = Boolean(s.open);
+    const title = el("span", { class: names("kit-fold-title", s.titleClass) });
+    const counter = el("span", { class: "kit-count kit-fold-count", hidden: true });
+    const badge = status({});
+    const note = el("span", { class: "kit-fold-note", hidden: true });
+    const summary = el("summary", { class: "kit-fold-head" },
+      [icon("chevron-right", { class: "kit-fold-chevron" }), title, counter, badge.node, note]);
+    const body = el("div", { class: "kit-fold-body" }, s.children);
+    const node = el("details", { class: names("kit-fold", s.class), dataset: { fold: s.id } }, [summary, body]);
+
+    /** True while the section is open (the attribute is what the browser keeps current). */
+    function isOpen() { return node.hasAttribute("open"); }
+
+    /** Open or close without remembering it. */
+    function setOpen(open) {
+      if (open) { node.setAttribute("open", ""); } else { node.removeAttribute("open"); }
+    }
+
+    /** Back to what the user chose, else the default (after a search or a forced opening). */
+    function restore() {
+      const chosen = foldChoice(s.id);
+      setOpen(chosen === undefined ? wanted : chosen);
+    }
+
+    /** The default can depend on data that arrives later (a step with something to do). */
+    function defaultOpen(open) {
+      wanted = Boolean(open);
+      // A section the user already opened or closed stays as they left it.
+      if (foldChoice(s.id) === undefined) { setOpen(wanted); }
+    }
+
+    /** Redraw the header; fields left out keep what they show. */
+    function update(next) {
+      const n = next || {};
+      if (n.title !== undefined) { title.textContent = n.title; }
+      if ("count" in n) {
+        const none = n.count === null || n.count === undefined;
+        counter.hidden = none;
+        counter.textContent = none ? "" : number(n.count);
+      }
+      if ("level" in n) {
+        badge.update({ level: n.level, word: n.word });
+        statusFrame(node, n.level);
+      }
+      if ("note" in n) {
+        note.hidden = !n.note;
+        note.textContent = n.note || "";
+      }
+    }
+
+    // A click (the browser also sends one for Enter and Space) is the user's choice. It is applied
+    // here and the browser's own toggle is stopped, so the two never undo each other.
+    summary.addEventListener("click", function (event) {
+      if (event && event.preventDefault) { event.preventDefault(); }
+      const open = !isOpen();
+      setOpen(open);
+      rememberFold(s.id, open);
+      if (typeof s.onToggle === "function") { s.onToggle(open); }
+    });
+    update({ title: s.title, count: s.count, level: s.level, word: s.word, note: s.note });
+    restore();
+    return { node: node, body: body, update: update, isOpen: isOpen, setOpen: setOpen,
+      reveal: function () { setOpen(true); }, defaultOpen: defaultOpen, restore: restore };
+  }
+
   // ---------------------------------------------------------------- grouped, selectable list
 
   /**
@@ -534,8 +637,9 @@
    * rows with a checkbox and the tab's own content. Updates are keyed by id, so a row that stays
    * keeps its checkbox, focus and place; a row that goes slides out; a new row fades in.
    *
-   * spec: {label, selectable, groups: [{id, title, detail, tone, count, rows: [{id, label, content,
-   *   busy, error}]}], collapsed: [groupIds], onSelect(ids), empty: node shown when no row exists}
+   * spec: {label, selectable, groups: [{id, title, detail, tone, count, collapsed (starts closed),
+   *   rows: [{id, label, content, busy, error}]}], collapsed: [groupIds], foldId (remember each
+   *   group's open or closed choice under it), onSelect(ids), empty: node shown when no row exists}
    * Returns {node, update(groups), selected(), select(ids), clear(), setRowBusy(id, on),
    *   setRowError(id, text)}.
    */
@@ -586,6 +690,8 @@
       g.toggle.addEventListener("click", function () {
         const open = g.toggle.getAttribute("aria-expanded") !== "true";
         setOpen(g, open);
+        // The user's choice outlives a rebuild of the list and the panel (same store as fold()).
+        if (s.foldId) { rememberFold(s.foldId + ":" + g.id, open); }
       });
       if (s.selectable) {
         g.box = el("input", { type: "checkbox", class: "kit-group-box" });
@@ -681,6 +787,13 @@
         seenGroups[group.id] = true;
         const fresh = !groups[group.id];
         const g = groups[group.id] || (groups[group.id] = makeGroup(group));
+        // Only a new group takes its starting state: its default, then what the user chose before.
+        if (fresh) {
+          if (group.collapsed) { collapsed.add(group.id); }
+          const chosen = s.foldId ? foldChoice(s.foldId + ":" + group.id) : undefined;
+          if (chosen === true) { collapsed.delete(group.id); }
+          if (chosen === false) { collapsed.add(group.id); }
+        }
         g.title.textContent = group.title;
         g.counter.set(group.count === undefined ? (group.rows || []).length : group.count);
         g.detail.textContent = group.detail || "";
@@ -1405,7 +1518,7 @@
     icon: icon, spinner: spinner, button: button, primary: primary, iconButton: iconButton,
     setBusy: setBusy, clearBusy: clearBusy,
     chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
-    groupedList: groupedList,
+    groupedList: groupedList, fold: fold, setFolds: setFolds,
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
     unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, count: count, ring: ring, bar: bar,

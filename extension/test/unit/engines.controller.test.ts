@@ -185,7 +185,10 @@ describe("engines view: the setup flowchart", () => {
 
   it("a broken step marks the steps after it as waiting (Ollama not running)", () => {
     const v = view("stopped");
-    assert.deepEqual(v.flow.map((n) => n.level), ["problem", "waiting", "waiting", "waiting"]);
+    // A stopped engine is a warning, not a failure, and still holds back the later steps.
+    assert.deepEqual(v.flow.map((n) => n.level), ["attention", "waiting", "waiting", "waiting"]);
+    assert.equal(v.status, "attention");
+    assert.equal(v.blocked, true);
     assert.deepEqual(v.primary, { op: "ollama", args: { step: "start" }, label: "engines.action.start" });
     // The start command is shown beside the button, from the status (one source).
     assert.equal(v.flow[0].command, fixtureData("stopped").cli.ollama_commands!.start.line);
@@ -193,7 +196,7 @@ describe("engines view: the setup flowchart", () => {
 
   it("no Ollama: Install Ollama runs the shown winget line", () => {
     const v = view("not-installed");
-    assert.equal(v.flow[0].level, "problem");
+    assert.equal(v.flow[0].level, "attention");
     assert.equal(v.primary?.op, "ollama");
     assert.deepEqual(v.primary?.args, { step: "install" });
     assert.match(v.flow[0].command || "", /^winget install --id Ollama\.Ollama/);
@@ -252,6 +255,15 @@ describe("engines view: models and the upgrade", () => {
 
   it("only the default tag is in use", () => {
     assert.equal(view("outdated").models.filter((m) => m.inUse).length, 1);
+  });
+
+  it("one suggested upgrade, and the model in use is not flagged", () => {
+    const models = view("outdated").models;
+    // The same model the upgrade card offers, and no other row.
+    assert.deepEqual(models.filter((m) => m.level === "attention").map((m) => m.tag), [view("outdated").upgrade!.suggested.tag]);
+    assert.equal(models.filter((m) => m.role === "suggested").length, 1);
+    const used = models.find((m) => m.inUse)!;
+    assert.deepEqual([used.level, used.word], [null, null]);
   });
 
   it("not tested is null, never 0", () => {
@@ -415,7 +427,7 @@ describe("engines actions", () => {
   it("the tab count and level follow the open steps", () => {
     assert.equal(controller.count(context("current").ctx), null);
     assert.ok((controller.count(context("outdated").ctx) || 0) >= 2);
-    assert.equal(controller.level!(context("stopped").ctx), "problem");
+    assert.equal(controller.level!(context("stopped").ctx), "attention");
   });
 
   it("buildView is pure: the same inputs give the same view", () => {

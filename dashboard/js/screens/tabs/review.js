@@ -125,7 +125,8 @@
     // Ticked texts of the backup preview, and whether a person's texts may be put back too (off by default).
     let restoreTicked = {};
     let restoreProtected = false;
-    let restoreOpen = false;
+    // The backup whose preview was last asked for, so an open section asks once and not on every state.
+    let restoreAsked = null;
     const contents = {};
     const p = {};
 
@@ -216,7 +217,7 @@
       } });
       p.empty = el("div", { class: "kit-empty", role: "status" }, [p.emptyText, p.emptyLink]);
       p.list = kit.groupedList({ label: t("review.list.label"), selectable: true, groups: [], empty: p.empty,
-        onSelect: function () { drawActions(); } });
+        foldId: "review", onSelect: function () { drawActions(); } });
       p.more = el("div", { class: "review-more" });
       // Every project: the whole group at once, for the changes that are not the primary button.
       p.allEnglish = kit.button({ label: "", kind: "link", icon: "discard", onClick: function () { act("useEnglish", []); } });
@@ -227,7 +228,9 @@
       p.exportBtn = kit.button({ label: t("review.more.export"), kind: "link", icon: "export",
         onClick: function () { act("export"); } });
       kit.append(p.more, [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn]);
-      kit.append(p.body, [p.chips.node, p.hint, p.stricterUnknown, p.actions, p.hidden, p.list.node, p.more]);
+      // The rarer actions below the list are secondary: one closed section.
+      p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: p.more });
+      kit.append(p.body, [p.chips.node, p.hint, p.stricterUnknown, p.actions, p.hidden, p.list.node, p.moreFold.node]);
       kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.confirm, p.loading, p.body, p.restore]);
       node.appendChild(p.holder);
     }
@@ -252,21 +255,31 @@
       p.restoreButton = kit.button({ label: "", icon: "history", onClick: function () {
         ctx.op("restoreBackup", { ids: Object.keys(restoreTicked), includeProtected: restoreProtected });
       } });
-      const summary = el("summary", { class: "review-restore-title", text: t("review.restore.title") });
-      summary.addEventListener("click", function () {
-        // The click toggles after this handler: closed now means it is being opened.
-        restoreOpen = !restoreOpen;
-        const r = state && state.restore;
-        if (restoreOpen && r && !r.items && !r.loading) {
-          ctx.op("restoreOpen", { run: r.run });
-        }
-      });
-      p.restore = el("details", { class: "review-restore", hidden: true }, [summary,
-        el("p", { class: "kit-muted", text: t("review.restore.hint") }),
-        el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.restore.run") }), p.restoreRun]),
-        p.restoreStatus, p.restoreList,
-        el("label", { class: "review-restore-option" }, [personal, el("span", { text: t("review.restore.personal") })]),
-        el("div", { class: "kit-actions" }, [p.restoreButton])]);
+      p.restoreFold = kit.fold({ id: "review.restore", title: t("review.restore.title"), class: "review-restore",
+        titleClass: "review-restore-title", onToggle: function (open) {
+          // Opening asks for the preview again if an earlier question got no answer.
+          if (open) { restoreAsked = null; readPreview(); }
+        },
+        children: [
+          el("p", { class: "kit-muted", text: t("review.restore.hint") }),
+          el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.restore.run") }), p.restoreRun]),
+          p.restoreStatus, p.restoreList,
+          el("label", { class: "review-restore-option" }, [personal, el("span", { text: t("review.restore.personal") })]),
+          el("div", { class: "kit-actions" }, [p.restoreButton])] });
+      p.restore = p.restoreFold.node;
+      p.restore.hidden = true;
+    }
+
+    /**
+     * Read the newest backup's preview by itself while the section is open: after a click, and also
+     * when the section comes back already open (the user left it that way). Asked once per backup.
+     */
+    function readPreview() {
+      const r = state && state.restore;
+      if (p.restoreFold.isOpen() && r && !r.items && !r.loading && !r.error && restoreAsked !== r.run) {
+        restoreAsked = r.run;
+        ctx.op("restoreOpen", { run: r.run });
+      }
     }
 
     /** A backup's time in the reader's own 12-hour clock. */
@@ -290,6 +303,9 @@
       if (!r) {
         return;
       }
+      // The header says when the preview failed or the project refuses the write.
+      p.restoreFold.update({ count: r.runs.length, level: r.error ? "problem" : r.refused ? "attention" : null });
+      readPreview();
       p.restoreRun.replaceChildren();
       r.runs.forEach(function (run) {
         p.restoreRun.appendChild(el("option", { value: run.run, selected: run.run === r.run,
@@ -565,11 +581,15 @@
       p.mark.querySelectorAll(".btn-label")[0].textContent = tp("review.more.mark", state.markChanged || 0);
       p.exportBtn.hidden = !chipCount() || every();
       p.importBtn.hidden = every();
+      // With every button hidden there is no section to open (set again below after the bulk links).
       const whole = chipCount();
       p.allEnglish.hidden = !(every() && chip === "held_back" && whole && !n);
       p.allApprove.hidden = !(every() && chip === "english_changed" && whole && !n);
       p.allEnglish.querySelectorAll(".btn-label")[0].textContent = tp("review.more.all_english", whole || 0);
       p.allApprove.querySelectorAll(".btn-label")[0].textContent = tp("review.more.all_approve", whole || 0);
+      const offered = [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn].filter(function (b) { return !b.hidden; }).length;
+      p.moreFold.update({ count: offered });
+      p.moreFold.node.hidden = !offered;
     }
 
     /** One row's buttons: the common ones inline, every one in its menu. */
@@ -737,8 +757,10 @@
         return languageName(locales[a]).localeCompare(languageName(locales[b]), lang()) || a.localeCompare(b);
       });
       const tone = chipTone(chip, rows.length) === "bad" ? "bad" : ACTION_CHIPS.indexOf(chip) >= 0 ? "warn" : null;
-      p.list.update(order.map(function (code) {
-        return { id: code, title: languageName(locales[code]), detail: projects[code] || locales[code], tone: tone, rows: byLang[code] };
+      // The first language starts open and the rest closed; each header keeps its count and status.
+      p.list.update(order.map(function (code, i) {
+        return { id: code, title: languageName(locales[code]), detail: projects[code] || locales[code], tone: tone, collapsed: i > 0,
+          rows: byLang[code] };
       }));
       // A new chip starts with nothing ticked: a selection of another chip's rows must not carry over.
       if (chipChanged) {

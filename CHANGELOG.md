@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Changed `engines pull`, `trial`, `remove` and `ollama` to give a `summary` in `--format json` and
+  `jsonl` output when refused or failed, naming agent variables or a stopped Ollama and the fix.
+
 ## [0.2.2] - 2026-11-30
 
 - Fixed the 0.2.1 extension package missing `out/src/siblings` (it did not activate); details in

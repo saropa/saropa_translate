@@ -115,6 +115,17 @@ describe("the owner go-ahead", () => {
     // The base environment object is never changed.
     assert.equal(inherited[OWNER_GO_ENV], "run-it");
   });
+
+  it("a clicked run drops the variable another extension leaks, and no other agent marker", () => {
+    const inherited = { CLAUDE_AGENT_SDK_VERSION: "0.3.332", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "sdk-ts" };
+    const clicked = childEnvFor(inherited, true, true);
+    assert.equal(clicked.CLAUDE_AGENT_SDK_VERSION, undefined);
+    // A real agent session keeps its other markers, so the Python gate still refuses it.
+    assert.equal(clicked.CLAUDECODE, "1");
+    assert.equal(clicked.CLAUDE_CODE_ENTRYPOINT, "sdk-ts");
+    // Without a click nothing is changed.
+    assert.equal(childEnvFor(inherited, true, false).CLAUDE_AGENT_SDK_VERSION, "0.3.332");
+  });
 });
 
 describe("older command ids open the screens", () => {
@@ -288,7 +299,8 @@ describe("what the sidebar shows (UX plan 6)", () => {
     assert.equal(engines("old").level, "attention");
     assert.ok(engines("old").tooltip.includes("A better model is available."));
     assert.equal(engines("stopped").level, "attention");
-    assert.equal(engines("not-installed").level, "problem");
+    // Not set up yet is a warning, as on the Setup screens.
+    assert.equal(engines("not-installed").level, "attention");
   });
 
   it("other numbers and levels are the tab controllers' own; nothing lingers without a folder", () => {

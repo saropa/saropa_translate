@@ -116,28 +116,11 @@
   overflow-wrap: anywhere;
 }
 
-/* "Next step below": ties a colored node to its panel under the chart. */
-.engines-node-pointer {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0;
-  color: var(--screen-link);
-  font-size: 12px;
-}
+/* A node with something to do takes the whole row, so its command and buttons have room. */
+.engines-node.has-step { grid-column: 1 / -1; }
 
-/* A step panel: the full-width home of a node's command and buttons. */
-.engines-step {
-  display: grid;
-  gap: 8px;
-}
-
-.engines-part-steps {
-  display: grid;
-  gap: 12px;
-}
-
-.engines-part-steps[hidden] { display: none; }
+/* Arrows assume equal nodes in a row; with a full-row node they are left out (the numbers keep order). */
+.engines-flow.has-steps .engines-node::after { display: none; }
 
 /* The step number in front of the title, so the order reads without the arrows. */
 .engines-node-title::before {

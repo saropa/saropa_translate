@@ -30,7 +30,8 @@
   let nothing = null;
   let sections = {};
   let signatures = {};
-  let openSections = {};
+  // True while the search box holds text, so closing the search can restore the user's own choices.
+  let searching = false;
   let context = null;
   let built = false;
 
@@ -113,13 +114,9 @@
     return el("div", { class: "set-copy" }, [el("code", { class: "kit-path", text: text }), button]);
   }
 
-  /**
-   * The clickable line of an open-and-close part: a codicon chevron that turns when open, then the
-   * words. The browser's own text triangle is hidden by CSS (visual pass 1: text triangles are not
-   * VS Code's look). cls adds a class (the section title's larger type).
-   */
-  function toggle(text, cls) {
-    return el("summary", { class: kit.names("set-toggle", cls) }, [kit.icon("chevron-right", { class: "set-chevron" }), el("span", { text: text })]);
+  /** A small closed list inside a section (the shared collapsible part). */
+  function more(id, title, count, lines) {
+    return kit.fold({ id: id, title: title, count: count, class: "set-more", children: el("ul", { class: "set-lines" }, lines) }).node;
   }
 
   /** A setup item in plain words: the tool sends a message id and values, the words are the screen's own. */
@@ -302,8 +299,8 @@
           ])
         ]), item.level);
       });
-      const fine = s.fine.length ? el("details", { class: "set-more" }, [toggle(kit.tp("settings.setup.fine", s.fine.length)),
-        el("ul", { class: "set-lines" }, s.fine.map(function (i) { return el("li", { text: sentence(i) }); }))]) : null;
+      const fine = s.fine.length ? more("settings.setup.fine", kit.tp("settings.setup.fine", s.fine.length), null,
+        s.fine.map(function (i) { return el("li", { text: sentence(i) }); })) : null;
       return [head, rows.length ? el("ul", { class: "set-list" }, rows) : null, fine];
     },
 
@@ -327,8 +324,8 @@
           ? t("settings.dev.helper_running", { state: dev.helper.state || t("kit.unknown"), jobs: dev.helper.jobs })
           : t("settings.dev.helper_stopped") }),
         kit.status({ level: dev.helper.running ? "ok" : "attention", compact: true }).node]) : unknown();
-      const signals = dev.signals ? el("details", { class: "set-more" }, [toggle(t("settings.dev.signals")),
-        el("ul", { class: "set-lines" }, dev.signals.map(function (s) { return el("li", { text: s.name + ": " + s.value }); }))]) : unknown();
+      const signals = dev.signals ? more("settings.dev.signals", t("settings.dev.signals"), dev.signals.length,
+        dev.signals.map(function (s) { return el("li", { text: s.name + ": " + s.value }); })) : unknown();
       const projects = !dev.projects ? unknown() : !dev.projects.length
         ? el("p", { class: "kit-muted", text: t("settings.dev.projects_none") })
         : el("ul", { class: "set-list" }, dev.projects.map(function (p) {
@@ -382,19 +379,52 @@
     }
   }
 
-  /** One collapsible section shell. History and Developer start closed. */
+  /** One collapsible section. All start closed; the setup list opens itself while it has a step. */
   function makeSection(id) {
     const body = el("div", { class: "set-body" });
     const confirm = el("div", { class: "set-confirm" });
-    const node = el("details", { class: "set-section", dataset: { section: id } },
-      [toggle(t(TITLES[id]), "set-title"), confirm, body]);
-    const open = openSections[id] === undefined ? id !== "history" && id !== "dev" : openSections[id];
-    if (open) { node.setAttribute("open", ""); }
-    node.addEventListener("toggle", function () {
-      openSections[id] = Boolean(node.open);
-      context.ui.set(openSections);
-    });
-    return { node: node, body: body, confirm: confirm };
+    const part = kit.fold({ id: "settings." + id, title: t(TITLES[id]), class: "set-section", titleClass: "set-title",
+      children: [confirm, body] });
+    part.node.dataset.section = id;
+    return { node: part.node, fold: part, body: body, confirm: confirm };
+  }
+
+  /**
+   * Each section's header: how many things it holds and its status, so a closed section never hides a
+   * warning or a failed check.
+   */
+  function paintSummaries(state) {
+    const settings = state.settings || {};
+    const pc = state.pc || {};
+    const put = function (id, count, level, note) { sections[id].fold.update({ count: count, level: level, note: note || null }); };
+    // What a part's check says before its own content can: failed is red, still reading is neutral.
+    const checkLevel = function (part, hasData) {
+      return part.phase === "failed" ? "problem" : hasData ? null : "checking";
+    };
+    const groups = settings.groups;
+    const bad = checkLevel(settings, Boolean(groups));
+    put("languages", groups ? groups.languages.selected.length : null,
+      bad || (groups.languages.selected.length ? "ok" : "attention"));
+    put("words", groups ? groups.words.length : null, bad || "ok");
+    // Overnight runs are not offered yet, so the closed header says they are off.
+    put("schedule", null, bad, groups ? t("settings.off") : null);
+    put("limits", null, bad || "ok");
+    put("folders", groups ? groups.folders.length : null, bad || "ok");
+    const facts = pc.facts;
+    const missing = facts && facts.ollama && !facts.ollama.installed;
+    put("pc", null, checkLevel(pc, Boolean(facts)) || (missing || !facts.python ? "attention" : "ok"));
+    const setup = pc.setup;
+    const open = setup ? setup.open : [];
+    // The worst open item sets the header: red only when an item itself is red.
+    const worst = open.some(function (i) { return i.level === "problem"; }) ? "problem" : open.length ? "attention" : "ok";
+    put("setup", setup ? open.length : null, pc.phase === "failed" ? "problem" : setup ? worst : "checking");
+    // The setup list is the tab's next step only while something in it is open.
+    sections.setup.fold.defaultOpen(open.length > 0);
+    put("history", settings.history ? settings.history.length : null, groups && !settings.history ? "attention" : null);
+    const dev = state.dev;
+    const devWaits = dev && ((dev.helper && !dev.helper.running)
+      || (dev.projects || []).some(function (p) { return !p.approved; }));
+    put("dev", null, dev ? (devWaits || !dev.helper ? "attention" : "ok") : null);
   }
 
   /** Hide sections with nothing to show, and those whose words do not hold the search text. */
@@ -407,7 +437,10 @@
       const hit = !wanted || section.node.textContent.toLowerCase().indexOf(wanted) >= 0;
       section.node.hidden = !there || !hit;
       if (there && hit) { shown += 1; }
+      // A search hit is shown open; clearing the search puts each section back as the user had it.
+      if (wanted && hit) { section.fold.reveal(); } else if (!wanted && searching) { section.fold.restore(); }
     });
+    searching = Boolean(wanted);
     nothing.hidden = !wanted || shown > 0;
   }
 
@@ -439,7 +472,8 @@
     const c = state.confirm;
     if (!c) { return; }
     const section = sections[state.confirmAt] || sections.setup;
-    section.node.setAttribute("open", "");
+    // A question must be seen, so its section opens (not remembered as the user's choice).
+    section.fold.reveal();
     section.confirm.appendChild(context.confirmBar({ id: c.id, text: c.text, label: c.action }));
   }
 
@@ -539,6 +573,7 @@
     paint("setup", pc.facts ? { setup: pc.setup, at: pc.checkedAt || null, primaryOk: primaryOk } : null, function () { return draw.setup(pc, primaryOk); });
     paint("history", settings.groups ? { history: settings.history } : null, function () { return draw.history(settings.history); });
     paint("dev", state.dev || null, function () { return draw.dev(state.dev); });
+    paintSummaries(state);
     paintConfirm(state);
     filter();
   }
@@ -549,7 +584,7 @@
       signatures = {};
       sections = {};
       built = false;
-      openSections = ctx.ui.get() || {};
+      searching = false;
       holder = el("div", { class: "kit-tab set-tab" });
       search = el("input", { type: "search", class: "set-input set-search", "aria-label": t("settings.find"), placeholder: t("settings.find") });
       search.addEventListener("input", function () { if (built) { filter(); } });

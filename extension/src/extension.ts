@@ -205,6 +205,12 @@ class Extension {
       flags: () => this.config().get<Record<string, string>>("flags", {}),
       openFile: (file, line) => this.openFile(file, line), executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
       newId, fixtures, log: (line) => this.log.appendLine(line),
+      // Open or closed sections are the user's choice for every project, kept across restarts.
+      folds: {
+        all: () => context.globalState.get<Record<string, boolean>>("screenFolds", {}),
+        set: (id, open) => void context.globalState.update("screenFolds",
+          { ...context.globalState.get<Record<string, boolean>>("screenFolds", {}), [id]: open }),
+      },
       // Integrator wiring (W2-2/W2-9): without it every "choose a file" control resolved null, so a
       // project whose translation files were not detected could never be pointed at them.
       pickFile: async (request) => {

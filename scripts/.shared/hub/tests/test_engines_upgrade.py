@@ -592,6 +592,24 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("Refused", err)
 
+    def test_a_refused_page_run_says_why_in_the_summary(self):
+        """The run bar reads the JSON summary: it names the agent variable and the fix."""
+        with mock.patch.dict("os.environ", {"CLAUDE_AGENT_SDK_VERSION": "0.3.332"}):
+            code, out, _ = self.cli("trial", "--old", "qwen3:8b", "--new", "qwen3.5:9b", "--format", "json")
+        self.assertEqual(code, 2)
+        summary = json.loads(out)["summary"]
+        self.assertIn("CLAUDE_AGENT_SDK_VERSION", summary)
+        self.assertIn("try again", summary)
+
+    def test_a_stopped_ollama_is_said_with_the_button_to_press(self):
+        """A refused connection names Start Ollama; a timeout keeps its own detail."""
+        for exc, expected in ((OllamaUnavailable("refused"), "Start Ollama"),
+                              (OllamaUnavailable("slow", timeout=True), "other")):
+            with self.subTest(expected=expected), mock.patch.object(engines_cli, "_say") as say, \
+                    mock.patch.object(engines_cli._common, "err"):
+                engines_cli._failure(mock.Mock(format="json"), exc, "other")
+                self.assertIn(expected, json.loads(say.call_args.args[0])["summary"])
+
     def test_remove_never_takes_the_default(self):
         """actions.remove refuses the default before any request."""
         client = FakeClient()

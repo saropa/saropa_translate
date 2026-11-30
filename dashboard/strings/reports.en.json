@@ -43,6 +43,7 @@
   "reports.export.open_failed": "The browser did not start. The report is in {folder}",
   "reports.export.gone": "That report is no longer there.",
   "reports.dev.all": "All Projects Report",
+  "reports.blockers.title": "What blocks a release",
   "reports.files.title": "Past reports and logs",
   "reports.files.empty": "Reports appear here after the first check.",
   "reports.files.more": "Showing the {shown} newest of {total}.",

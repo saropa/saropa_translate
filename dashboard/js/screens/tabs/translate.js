@@ -57,13 +57,13 @@
       size: model.size_gb === null ? t("translate.model.size_unknown") : t("translate.model.size", { size: model.size_gb }) });
   }
 
-  /** A card with a title and a status badge. */
-  function card(title, level, word, children) {
-    return kit.statusFrame(el("section", { class: "kit-card translate-card" }, [
-      el("div", { class: "translate-card-head" }, [el("h2", { class: "translate-title", text: title }),
-        kit.status({ level: level, word: word }).node]),
-      children
-    ]), level);
+  /**
+   * A collapsible card: the title and status badge stay in view when closed. open: its default, true
+   * only while it holds the tab's next step.
+   */
+  function card(id, title, level, word, children, open, count) {
+    return kit.fold({ id: "translate." + id, title: title, titleClass: "translate-title", level: level, word: word, open: open,
+      count: count === undefined ? null : count, class: "kit-card translate-card", children: children }).node;
   }
 
   /** "Full log: <path>" for a card about something that failed; null when no log was written. */
@@ -110,7 +110,9 @@
         ready ? kit.button({ label: t("translate.engine.see"), onClick: openEngines, busyOnClick: false }) : null
       ]) : null
     ];
-    view.engine.replaceChildren(card(t("translate.engine.title"), engine.level, undefined, body));
+    // Open only while the engine needs something; a ready engine is a closed line.
+    view.engine.replaceChildren(card("engine", t("translate.engine.title"), engine.level, undefined, body, !ready,
+      lines.length || null));
   }
 
   /** Make one language row once; fillRow keeps it current. */
@@ -170,6 +172,10 @@
       }
     });
     view.languages.hidden = state.languages.length === 0;
+    const waiting = state.languages.filter(function (l) { return l.total > 0; }).length;
+    view.languagesFold.update({ count: state.languages.length, level: waiting ? "attention" : "ok" });
+    // While a run goes the rows show where it is.
+    view.languagesFold.defaultOpen(busy());
   }
 
   /** True while the project may not be written, so no button that writes it is shown. */
@@ -330,8 +336,8 @@
     const r = state.regional;
     if (!r) {
       if (state.regionalError) {
-        view.regional.appendChild(card(t("translate.regional.title"), "problem", undefined,
-          partFailure(t("translate.regional.failed"), state.regionalError)));
+        view.regional.appendChild(card("regional", t("translate.regional.title"), "problem", undefined,
+          partFailure(t("translate.regional.failed"), state.regionalError), false));
       }
       return;
     }
@@ -352,16 +358,17 @@
         el("span", { text: c.value })
       ]);
     });
-    view.regional.appendChild(card(t("translate.regional.title"), waiting || r.errors ? "attention" : "ok", undefined, [
+    view.regional.appendChild(card("regional", t("translate.regional.title"), waiting || r.errors ? "attention" : "ok", undefined, [
       el("p", { class: "kit-muted", text: t("translate.regional.about") }),
       el("p", { text: !waiting ? t("translate.regional.current")
         : t("translate.regional.waiting", { count: kit.number(r.writes), languages: regionalNames(r.locales) }) }),
       r.create.length ? el("p", { text: t("translate.regional.create", { languages: regionalNames(r.create) }) }) : null,
       r.errors ? el("p", { text: t("translate.regional.errors", { count: kit.number(r.errors) }) }) : null,
-      changes.length ? el("details", { class: "translate-details" }, [
-        el("summary", { text: t("translate.regional.preview") }), el("ul", { class: "translate-preview-list" }, changes)]) : null,
+      changes.length ? kit.fold({ id: "translate.regional.changes", title: t("translate.regional.preview"), count: changes.length,
+        class: "translate-details", children: el("ul", { class: "translate-preview-list" }, changes) }).node : null,
       view.regionalButton ? el("div", { class: "kit-actions" }, view.regionalButton) : null
-    ]));
+      // With nothing to translate, a waiting regional update is the next step, so it opens.
+    ], waiting && state.total === 0, r.writes || null));
   }
 
   /** The Flutter text list: up to date, or what differs and Update. */
@@ -372,8 +379,8 @@
     if (!m) {
       // A project that is not Flutter has neither a list nor an error: nothing shows.
       if (state.manifestError) {
-        view.textList.appendChild(card(t("translate.list.title"), "problem", undefined,
-          partFailure(t("translate.list.failed"), state.manifestError)));
+        view.textList.appendChild(card("list", t("translate.list.title"), "problem", undefined,
+          partFailure(t("translate.list.failed"), state.manifestError), false));
       }
       return;
     }
@@ -381,13 +388,15 @@
       view.listButton = kit.button({ label: t("translate.list.button"), disabled: busy(),
         onClick: function () { ctx.op("manifest"); } });
     }
-    view.textList.appendChild(card(t("translate.list.title"), m.stale ? "attention" : "ok",
+    // The list is the next step only when nothing waits to be translated or written to regional files.
+    const regionalWaits = Boolean(state.regional && (state.regional.writes > 0 || state.regional.create.length));
+    view.textList.appendChild(card("list", t("translate.list.title"), m.stale ? "attention" : "ok",
       t(m.stale ? "translate.list.stale" : "translate.list.current"), [
         m.stale ? el("ul", { class: "translate-checks" }, m.differences.map(function (d) {
           return el("li", { text: t("translate.list.diff." + d.id, { language: d.name }) });
         })) : null,
         view.listButton ? el("div", { class: "kit-actions" }, view.listButton) : null
-      ]));
+      ], m.stale && state.total === 0 && !regionalWaits, m.stale ? m.differences.length : null));
   }
 
   /** Make node the tab's primary button or not. */
@@ -483,8 +492,9 @@
         view[name] = el("div", { class: "translate-" + name });
       });
       view.list = el("ul", { class: "translate-list" });
-      view.languages = el("section", { class: "translate-languages" }, [
-        el("h2", { class: "translate-title", text: t("translate.lang.title") }), view.list]);
+      view.languagesFold = kit.fold({ id: "translate.languages", title: t("translate.lang.title"), titleClass: "translate-title",
+        class: "translate-languages", children: view.list });
+      view.languages = view.languagesFold.node;
       view.go = kit.button({ label: t("translate.go.none"), kind: "primary", onClick: function () { ctx.op("translate"); } });
       view.previewButton = kit.button({ label: t("translate.preview.open"), onClick: function () { ctx.op("preview"); } });
       view.goLine = el("p", { class: "kit-muted" });
@@ -510,6 +520,7 @@
       state.languages.forEach(function (data) {
         if (view.rows[data.locale]) { fillRow(view.rows[data.locale], data); }
       });
+      view.languagesFold.defaultOpen(busy());
       drawActions();
       if (view.approvalButton) { view.approvalButton.disabled = busy(); }
       if (view.regionalButton) { view.regionalButton.disabled = busy(); }

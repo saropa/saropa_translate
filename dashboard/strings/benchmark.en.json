@@ -80,6 +80,7 @@
   "benchmark.reason.other": "Another check did not pass. The report has the detail.",
   "benchmark.tools.title": "Judge meaning and share",
   "benchmark.result.aria": "{model}: {verdict}. Broken texts {broken}. Good meaning {good}.",
+  "benchmark.results.by_model": "Results by model",
   "benchmark.table.title": "As a table",
   "benchmark.table.model": "Model",
   "benchmark.table.broken": "Broken texts",

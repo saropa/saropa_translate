@@ -111,16 +111,15 @@
 
   /** No translation files: what was searched, the formats read, and the file picker (only here). */
   function noFilesCard(state, ctx) {
-    const formats = el("div", { class: "ov-formats" }, [
-      el("p", { class: "ov-formats-title", text: t("overview.formats.title") }),
-      el("ul", null, ["flutter", "vscode", "web"].map(function (k) { return el("li", { text: t("overview.formats." + k) }); }))
-    ]);
+    // Background for the one step above it (pick the file): closed until asked for.
+    const formats = kit.fold({ id: "fold.overview.formats", title: t("overview.formats.title"), class: "ov-formats",
+      children: el("ul", null, ["flutter", "vscode", "web"].map(function (k) { return el("li", { text: t("overview.formats." + k) }); })) }).node;
     return el("div", { class: "ov-stack" }, [
       card("attention", t("overview.no_files.title"), t("overview.no_files.why"),
         [kit.primary(t("overview.no_files.pick"), function () { ctx.op("pickSource"); }, { icon: "folder-opened" })], formats),
       resultLine(state.result, "general", ctx),
-      // The settings check runs without translation files too (a .resx project has notes); shown open.
-      notesBlock(state.notes, true)
+      // The settings check runs without translation files too (a .resx project has notes).
+      notesBlock(state.notes)
     ]);
   }
 
@@ -183,8 +182,8 @@
       confirmFor(state, "general", ctx),
       resultLine(state.result, "general", ctx),
       saveBar(state, ctx),
-      // An English-only project's settings notes (an l10n.yaml without a missing-texts file); shown open.
-      notesBlock(state.notes, true)
+      // An English-only project's settings notes (an l10n.yaml without a missing-texts file).
+      notesBlock(state.notes)
     ]);
   }
 
@@ -447,34 +446,29 @@
   }
 
   /**
-   * The settings notes: an expandable part that is already filled (no Show button; plan 7.4). Its
-   * summary carries the worst note's color, border and icon (green when there are none) and says what
-   * to do next, so the part reads closed. Returns null when the notes are hidden (the gear option).
+   * The settings notes: a collapsible part that is already filled (no Show button; plan 7.4). Its
+   * header carries the count and the worst note's color, border and icon (green when there are none),
+   * so the part reads closed. Returns null when the notes are hidden (the gear option).
    */
-  function notesBlock(notes, open) {
+  function notesBlock(notes) {
     if (!notes) { return null; }
     // The worst note sets the part's level: one red note makes it red, else yellow, else green.
     const level = notes.some(function (n) { return n.level === "problem"; }) ? "problem"
       : notes.length ? "attention" : "ok";
-    const details = el("details", { class: "ov-notes" }, [
-      el("summary", null, [kit.status({ level: level, compact: true }).node,
-        el("span", { text: tp("overview.notes.title", notes.length) })]),
+    return kit.fold({ id: "fold.overview.notes", title: tp("overview.notes.title", notes.length), level: level, class: "ov-notes", children: [
       notes.length ? el("ul", { class: "ov-notes-list" }, notes.map(function (n) {
         return kit.statusFrame(el("li", { class: "ov-note" }, [kit.status({ level: n.level, compact: true }).node,
           el("span", { text: n.detail }), n.evidence ? el("code", { class: "kit-path", text: n.evidence }) : null]), n.level);
       })) : el("p", { class: "kit-muted", text: t("overview.notes.none") }),
       // What to do next, only when there is something to do.
-      notes.length ? el("p", { class: "kit-muted", text: t("overview.notes.next") }) : null]);
-    // Kept open across updates when the reader opened it.
-    details.open = Boolean(open);
-    return kit.statusFrame(details, level);
+      notes.length ? el("p", { class: "kit-muted", text: t("overview.notes.next") }) : null] }).node;
   }
 
   /** The settings notes in a holder that is kept between updates (the result view). */
   function notesPart(state, holder) {
-    const wasOpen = holder.firstChild && holder.firstChild.open;
     holder.replaceChildren();
-    kit.append(holder, [notesBlock(state.notes, wasOpen)]);
+    // The user's open or closed choice is kept by the shared part, not read back from the old node.
+    kit.append(holder, [notesBlock(state.notes)]);
   }
 
   /** The whole result: headline, cards, languages, save bar, chart, notes. Built once, then updated. */
@@ -482,8 +476,10 @@
     const v = {};
     v.headline = makeHeadline(ctx);
     v.general = el("div", { class: "ov-slot" });
-    v.cardsTitle = el("h2", { class: "ov-section-title", text: t("overview.section.suggestions") });
     v.cards = el("div", { class: "ov-cards" });
+    // Suggestions are extra steps beside the headline's one, so they start closed.
+    v.cardsFold = kit.fold({ id: "fold.overview.suggestions", title: t("overview.section.suggestions"), titleClass: "ov-section-title",
+      children: v.cards });
     v.cardParts = {};
     v.sort = kit.chips({ label: t("overview.sort.label"), items: [
       { id: "name", label: t("overview.sort.name") }, { id: "complete", label: t("overview.sort.complete") }],
@@ -508,17 +504,40 @@
     // answer comes first now: the headline, then the languages beside the chart (stacked when narrow),
     // then the suggestions. The headline's button is still the one primary action above the fold.
     // Add Language and the save bar stay with the language list they change.
+    // The languages are the result itself, so they start open; the save bar stays outside, in view.
+    v.languagesFold = kit.fold({ id: "fold.overview.languages", title: t("overview.section.languages"), titleClass: "ov-section-title",
+      open: true, class: "ov-languages", children: [el("div", { class: "ov-languages-head" }, [v.sort.node]), v.rows, v.add] });
+    v.sourceFold = kit.fold({ id: "fold.overview.files", title: t("overview.files.title"), children: v.source });
+    v.progressFold = kit.fold({ id: "fold.overview.progress", title: t("overview.section.progress"), titleClass: "ov-section-title",
+      class: "ov-progress-section", children: v.progressHolder });
+    v.devFold = kit.fold({ id: "fold.overview.dev", title: t("overview.dev.title"), children: v.dev });
     v.node = el("div", { class: "ov-result-view" }, [
-      v.headline.node, v.general,
-      el("div", { class: "ov-main" }, [
-        el("section", { class: "ov-languages" }, [
-          el("div", { class: "ov-languages-head" }, [el("h2", { class: "ov-section-title", text: t("overview.section.languages") }),
-            v.sort.node]),
-          v.rows, v.add, v.save, v.source]),
-        el("section", { class: "ov-progress-section" }, [el("h2", { class: "ov-section-title", text: t("overview.section.progress") }), v.progressHolder])]),
-      v.cardsTitle, v.cards,
-      v.notes, v.dev]);
+      v.headline.node, v.general, v.save,
+      el("div", { class: "ov-main" }, [v.languagesFold.node, v.progressFold.node]),
+      v.sourceFold.node, v.cardsFold.node, v.notes, v.devFold.node]);
     return v;
+  }
+
+  /** The headers of the result's sections: count and worst status; a question or result opens its own. */
+  function updateFolds(v, state) {
+    const worst = function (levels) {
+      return ["problem", "attention", "ok"].find(function (l) { return levels.indexOf(l) >= 0; }) || null;
+    };
+    v.languagesFold.update({ count: state.languages.length, level: worst(state.languages.map(function (r) { return r.level; })) });
+    const target = state.confirm ? String(state.confirmFor || "") : "";
+    // A row's question or outcome must not sit in a closed section.
+    if (target.indexOf("lang:") === 0 || state.languages.some(function (r) { return r.result || r.busy; })) { v.languagesFold.reveal(); }
+    v.cardsFold.node.hidden = !state.cards.length;
+    // Broken texts (repairs) turn the header red; the other suggestions are warnings.
+    v.cardsFold.update({ count: state.cards.length,
+      level: state.cards.some(function (c) { return c.id === "repairs"; }) ? "problem" : "attention" });
+    if (target.indexOf("card:") === 0 || state.cards.some(function (c) { return c.result || c.busy; })) { v.cardsFold.reveal(); }
+    const unlisted = (state.config && state.config.unlisted) || [];
+    const candidates = (state.config && state.config.candidates) || [];
+    const choices = candidates.length < 2 ? 0 : candidates.length;
+    v.sourceFold.node.hidden = !unlisted.length && !choices;
+    v.sourceFold.update({ count: unlisted.length + choices, level: unlisted.length ? "problem" : "attention" });
+    v.devFold.node.hidden = !state.dev;
   }
 
   /** Update the result parts from the state. */
@@ -537,8 +556,7 @@
     Object.keys(v.cardParts).forEach(function (id) {
       if (!seenCards[id]) { v.cardParts[id].node.remove(); delete v.cardParts[id]; }
     });
-    v.cardsTitle.hidden = !state.cards.length;
-    v.cards.hidden = !state.cards.length;
+
     v.sort.update(v.sortItems, state.sort);
     // Rows keyed by language; appending in the new order moves them without rebuilding.
     const seenRows = {};
@@ -563,6 +581,7 @@
       v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
     }
     notesPart(state, v.notes);
+    updateFolds(v, state);
     v.dev.replaceChildren();
     if (state.dev) {
       v.dev.appendChild(kit.button({ label: t("overview.dev.check_all"), icon: "checklist", onClick: function () { ctx.op("checkAll"); } }));
@@ -734,7 +753,7 @@
         // A failure with no good result before it: the settings notes the failed run made sit under
         // the failure card, so a file that does not load hides no settings note.
         if (state.view === "failed" && !hasData) {
-          kit.append(failedSlot, [notesBlock(state.notes, true)]);
+          kit.append(failedSlot, [notesBlock(state.notes)]);
         }
       }
       lastView = state.view;

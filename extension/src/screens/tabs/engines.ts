@@ -24,7 +24,7 @@
 import { EnginesData, CliModelRow, CliCommand, REFRESH_ARGS } from "../../checks/kinds/engines";
 import { KeysData } from "../../checks/kinds/keys";
 import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
-import { StatusLevel } from "../status";
+import { setupLevel, StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
@@ -58,6 +58,8 @@ export interface FlowNode {
   id: "ollama" | "models" | "files" | "ready";
   /** "waiting": a node before it is broken, so this one cannot be judged yet. */
   level: StatusLevel | "waiting";
+  /** The step is unfinished, so the steps after it cannot be judged. Separate from the color. */
+  blocks?: boolean;
   /** String key of the status word, and of the one-line detail with its params. */
   word: string;
   detail: string;
@@ -164,7 +166,9 @@ export interface EnginesView {
   status: "not_checked" | "ok" | "attention" | "problem" | "failed" | "unavailable";
   checkedAt: string | null;
   /** Prerequisite card (plan 4.2) when Python or the tool files are missing. */
-  unavailable: null | { reason: PrereqData["state"]; minimum: string };
+  unavailable: null | { reason: PrereqData["state"]; minimum: string; level: StatusLevel };
+  /** A step of the chain is unfinished, so the headline says setup is not finished. */
+  blocked: boolean;
   /**
    * The failure of the engine check, with the last good result still drawn below. `line` is Python's
    * own words, kept for tests and logs only: the screen shows its plain sentence instead, since the raw
@@ -223,15 +227,21 @@ const READ_LICENSES: ViewAction = { op: "learn", label: "engines.action.read_lic
 
 /** The model row the table shows for one CLI row. */
 function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | null): ModelRow {
-  const role: ModelRow["role"] = r.is_default ? "current" : r.too_big ? "too_big" : r.relation === "newer" ? "suggested"
+  // Only the tool's chosen replacement is the suggestion. Fix: every newer model that fits was marked
+  // "suggested", so two rows were flagged although the upgrade card offers one.
+  const isSuggested = !r.is_default && cli.default.replacement?.tag === r.tag;
+  const role: ModelRow["role"] = r.is_default ? "current" : r.too_big ? "too_big" : isSuggested ? "suggested"
     : r.relation === "older" ? "older" : "other";
   let level: StatusLevel | null = null;
   let word: string | null = null;
   // The default model's row carries the default's state; a suggested upgrade asks attention.
   if (r.is_default) {
     const s = cli.default.state;
-    level = s === "current" ? "ok" : s === "old" || s === "unknown" ? "attention" : "problem";
-    word = `engines.model.state.${s}`;
+    // "old" gets no status here: the upgrade is flagged once, on the suggested row; this row just says in use.
+    if (s !== "old") {
+      level = s === "current" ? "ok" : s === "unknown" ? "attention" : setupLevel(`models.${s}`);
+      word = `engines.model.state.${s}`;
+    }
   } else if (role === "suggested") {
     level = "attention";
     word = "engines.model.state.suggested";
@@ -282,14 +292,15 @@ function ollamaNode(data: EnginesData): FlowNode {
   if (cli.ollama.state === "not_installed") {
     // Installed by the command shown when this PC has one (winget, Homebrew, the Linux script); else the page.
     const install = cmds?.install;
-    return { ...base, level: "problem", word: "engines.node.ollama.missing", detail: "engines.node.ollama.missing_detail", params: {},
+    return { ...base, level: setupLevel("ollama.missing"), blocks: true, word: "engines.node.ollama.missing", detail: "engines.node.ollama.missing_detail", params: {},
       next: usable(install) ? { op: "ollama", args: { step: "install" }, label: "engines.action.install", gate: "download" } : null,
       link: usable(install) ? null : { label: "engines.action.get_ollama", url },
       command: usable(install) ? install.line : null };
   }
   if (cli.ollama.state === "not_running") {
     const start = cmds?.start;
-    return { ...base, level: "problem", word: "engines.node.ollama.stopped", detail: "engines.node.ollama.stopped_detail", params: {},
+    // Installed but stopped is one click from working: a warning, though the later steps still wait.
+    return { ...base, level: setupLevel("ollama.stopped"), blocks: true, word: "engines.node.ollama.stopped", detail: "engines.node.ollama.stopped_detail", params: {},
       next: usable(start) ? { op: "ollama", args: { step: "start" }, label: "engines.action.start" } : null,
       command: usable(start) ? start.line : "ollama serve" };
   }
@@ -331,12 +342,12 @@ function modelsNode(data: EnginesData, waiting: boolean): FlowNode {
   }
   const params = { version: row.version || d.tag, size: row.download_text || "" };
   if (d.state === "not_installed") {
-    return { ...base, level: "problem", word: "engines.node.models.missing", detail: "engines.node.models.missing_detail", params,
+    return { ...base, level: setupLevel("models.not_installed"), blocks: true, word: "engines.node.models.missing", detail: "engines.node.models.missing_detail", params,
       next: { op: "download", args: { tag: d.tag }, label: row.download_text ? "engines.action.download_size" : "engines.action.download", params, gate: "download" },
       command: row.commands?.pull.line ?? `ollama pull ${d.tag}` };
   }
   if (d.state === "too_big") {
-    return { ...base, level: "problem", word: "engines.node.models.too_big", detail: "engines.node.models.too_big_detail",
+    return { ...base, level: setupLevel("models.too_big"), blocks: true, word: "engines.node.models.too_big", detail: "engines.node.models.too_big_detail",
       params: { ...params, need: row.vram_need_gb ?? "", card: cli.card.total_gb ?? "" }, next: null };
   }
   // A newer build of the same tag (only once the digest check is proven; Python leaves it null until then).
@@ -369,13 +380,15 @@ function filesNode(project: CheckResult<ProjectCheck> | null, prereq: PrereqData
   }
   const data = dataOf(project);
   if (!data) {
-    return { ...base, level: project && !project.ok ? "problem" : "checking", word: project && !project.ok ? "engines.node.files.failed" : "engines.node.checking",
+    const failedCheck = !!project && !project.ok;
+    return { ...base, level: failedCheck ? setupLevel("check.failed") : "checking", blocks: failedCheck, word: project && !project.ok ? "engines.node.files.failed" : "engines.node.checking",
       detail: project && !project.ok ? "engines.node.files.failed_detail" : "engines.node.files.checking_detail", params: {} };
   }
   const kindKey = `engines.files.kind.${data.project?.kind || "unknown"}`;
   const params = { kind: kindKey, source: data.source?.locale || "", languages: data.totals?.languages ?? 0 };
   if (data.state === "no_files" || data.state === "failed") {
-    return { ...base, level: "problem", word: `engines.node.files.${data.state}`, detail: `engines.node.files.${data.state}_detail`, params };
+    // No files yet is a warning; files that could not be read are a failure. Both stop the chain.
+    return { ...base, level: setupLevel(`files.${data.state}`), blocks: true, word: `engines.node.files.${data.state}`, detail: `engines.node.files.${data.state}_detail`, params };
   }
   if (data.state === "only_english") {
     return { ...base, level: "attention", word: "engines.node.files.only_english", detail: "engines.node.files.only_english_detail", params };
@@ -393,7 +406,8 @@ function chain(nodes: FlowNode[]): FlowNode[] {
         next: null, outdated: null, command: null, link: null };
       return kept;
     }
-    if (n.level === "problem" || n.level === "waiting") {
+    // Blocking, not color, stops the chain: a stopped engine is only a warning.
+    if (n.blocks || n.level === "waiting") {
       broken = true;
     }
     return n;
@@ -479,7 +493,8 @@ function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<
       word: engines && !engines.ok ? "engines.engine.failed" : "engines.engine.checking", detail: "engines.engine.ollama.checking", params: {}, key: null, devOnly: false });
   } else {
     const state = ollama?.state || (data.cli.ollama.state === "running" ? "ready" : "missing");
-    rows.push({ id: "ollama", name: "Ollama", level: state === "ready" ? "ok" : state === "unknown" ? "attention" : "problem",
+    // Missing or stopped is fixable from the chart above: yellow, never red.
+    rows.push({ id: "ollama", name: "Ollama", level: state === "ready" ? "ok" : setupLevel(`ollama.${state}`),
       word: `engines.engine.${state}`, detail: `engines.engine.ollama.${data.cli.ollama.state}`, params: { version: data.cli.ollama.version || "" },
       key: null, devOnly: false });
   }
@@ -524,7 +539,7 @@ export interface ViewInput {
 export function buildView(input: ViewInput): EnginesView {
   const pre = input.prereq?.ok ? input.prereq.data : null;
   const empty: EnginesView = {
-    status: "not_checked", checkedAt: null, unavailable: null, error: null, flow: [], primary: null, upgrade: null, followUps: null,
+    status: "not_checked", blocked: false, checkedAt: null, unavailable: null, error: null, flow: [], primary: null, upgrade: null, followUps: null,
     engines: engineRows(input.engines, input.keys, input.dev).rows, models: [],
     machine: { cardGb: null, freeText: null, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
@@ -532,7 +547,7 @@ export function buildView(input: ViewInput): EnginesView {
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
-    return { ...empty, status: "unavailable", unavailable: { reason: pre.state, minimum: pre.minimum } };
+    return { ...empty, status: "unavailable", unavailable: { reason: pre.state, minimum: pre.minimum, level: setupLevel(`unavailable.${pre.state}`) } };
   }
   const data = dataOf(input.engines);
   const failed = input.engines && !input.engines.ok
@@ -544,7 +559,7 @@ export function buildView(input: ViewInput): EnginesView {
   const models = cli.models.map((r) => modelRow(r, cli, input.dismissed));
   const oNode = ollamaNode(data);
   const ollamaUsable = cli.ollama.state === "running";
-  const mNode = modelsNode(data, !ollamaUsable && oNode.level === "problem");
+  const mNode = modelsNode(data, !ollamaUsable && !!oNode.blocks);
   const flow = chain([oNode, mNode, filesNode(input.project, pre)]);
   const upgrade = upgradeCard(data, models, input.dismissed);
   // One primary: the first node's next step in chain order, else the upgrade card's step.
@@ -555,7 +570,8 @@ export function buildView(input: ViewInput): EnginesView {
   const online = onlineState(data);
   const project = dataOf(input.project);
   return {
-    status: failed ? "failed" : worst, checkedAt: input.engines?.at || null, unavailable: null, error: failed,
+    // The ready node waits exactly when a step before it is unfinished.
+    status: failed ? "failed" : worst, blocked: flow.some((n) => n.id === "ready" && n.level === "waiting"), checkedAt: input.engines?.at || null, unavailable: null, error: failed,
     flow, primary, upgrade, followUps: followUps(data), engines, models,
     machine: { cardGb: cli.card.total_gb, freeText: cli.disk.free_text, listDate: cli.model_list.date, listStale: cli.model_list.stale,
       listAge: cli.model_list.age_days },

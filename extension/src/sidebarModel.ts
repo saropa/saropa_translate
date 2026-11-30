@@ -10,7 +10,7 @@
  */
 import { CheckKind, CheckResult, EnginesStatus, PrereqData, ProjectCheck } from "./checks/types";
 import { GEAR_OPTIONS, SectionId, TabId, TAB_IDS } from "./screens/protocol";
-import { STATUS_ICONS, StatusLevel } from "./screens/status";
+import { setupLevel, STATUS_ICONS, StatusLevel } from "./screens/status";
 import { Translate } from "./types";
 
 /** One sidebar entry: the screen tab it opens, its icon (a codicon name) and its one-word label. */
@@ -176,7 +176,8 @@ function engines(result: CheckResult | null, t: Translate): Judged | null {
     return null;
   }
   if (data.ollama?.installed === false) {
-    return { level: "problem", reason: t("The engine is not installed.") };
+    // Not set up yet is a warning, decided in one place with the Setup screens.
+    return { level: setupLevel("ollama.missing"), reason: t("The engine is not installed.") };
   }
   if (data.ollama?.running === false) {
     return { level: "attention", reason: t("The engine is not running.") };

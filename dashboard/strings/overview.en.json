@@ -116,6 +116,8 @@
   "overview.notes.title.other": "Project settings: {count} notes",
   "overview.notes.none": "No notes on the project's settings.",
   "overview.notes.next": "Fix the red notes first, then check again with the refresh icon in the header.",
+  "overview.dev.title": "Developer",
+  "overview.files.title": "Translation file settings",
   "overview.dev.check_all": "Check Every Project",
   "overview.result.open": "Open Log",
   "overview.result.dismiss": "Close this message",

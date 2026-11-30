@@ -51,16 +51,16 @@
       text: ctx.t("benchmark.model.size", { size: (model.bytes / 1e9).toFixed(1) }) }) : null;
   }
 
-  // Which folds the user opened; a redraw builds new nodes, which must not close them again.
-  let opened = {};
-
-  /** A closed section with its summary line; stays as the user left it across redraws. */
-  function fold(name, label, children) {
-    const summary = el("summary", { text: label, dataset: { key: "fold-" + name } });
-    const node = el("details", { class: "bench-fold" }, [summary, children]);
-    node.open = Boolean(opened[name]);
-    node.addEventListener("toggle", function () { opened[name] = node.open; });
-    return node;
+  /**
+   * A closed section (the shared collapsible part, which keeps the user's choice across redraws).
+   * extra: {count, level, word, class} for its header.
+   */
+  function fold(name, label, children, extra) {
+    const made = kit.fold(Object.assign({ id: "benchmark." + name, title: label, children: children }, extra || {}));
+    made.node.classList.add("bench-fold");
+    // redraw() puts the keyboard back on the control with the same key.
+    made.node.querySelectorAll("summary")[0].dataset.key = "fold-" + name;
+    return made.node;
   }
 
   /** "Qwen 3.5, 9B (Usual settings)": two contestants can be one model with different settings. */
@@ -149,7 +149,8 @@
         { models: chosen.map(function (m) { return fullName(m, ctx); }).join("; ") }) }) : null,
       missing.length ? el("p", { class: "bench-missing" }, [kit.status({ level: "attention", word: t("benchmark.model.not_installed") }).node,
         el("span", { text: missing.map(function (m) { return m.name; }).join("; ") })]) : null,
-      fold("models", t("benchmark.models.change"), [list, tags])]);
+      fold("models", t("benchmark.models.change"), [list, tags],
+        { count: chosen.length, level: missing.length ? "attention" : null })]);
   }
 
   /** The developer block: every other comparison choice. */
@@ -218,7 +219,9 @@
     const broken = barRow("broken", ctx);
     const good = barRow("good", ctx);
     const meta = el("p", { class: "kit-muted bench-meta" });
-    const why = el("details", { class: "bench-why" });
+    // Made on the first update, when the model's id is known (each model keeps its own choice).
+    const why = el("div", { class: "bench-why-slot" });
+    let whyFold = null;
     const node = el("li", { class: "bench-result" }, [
       el("div", { class: "bench-result-head" }, [name, variant, verdict.node]), broken.node, good.node, meta, why]);
     return {
@@ -235,8 +238,12 @@
         meta.textContent = ctx.t("benchmark.result.meta",
           { date: day(m.date, ctx), sample: kit.number(m.sample), judged: kit.number(m.judged) });
         // Behind a disclosure: why it did not pass, in plain words, and the exact model tag.
-        why.replaceChildren(el("summary", { text: ctx.t("benchmark.result.why") }),
-          el("ul", {}, (m.reasons || []).map(function (r) { return el("li", { text: plainReason(r, ctx) }); })),
+        if (!whyFold) {
+          whyFold = kit.fold({ id: "benchmark.why." + m.id + "." + m.mode, title: ctx.t("benchmark.result.why"), class: "bench-why" });
+          why.appendChild(whyFold.node);
+        }
+        whyFold.update({ count: (m.reasons || []).length || null });
+        whyFold.body.replaceChildren(el("ul", {}, (m.reasons || []).map(function (r) { return el("li", { text: plainReason(r, ctx) }); })),
           el("p", { class: "bench-tag", text: m.tag }));
         node.setAttribute("aria-label", ctx.t("benchmark.result.aria", {
           model: m.name, verdict: word,
@@ -267,6 +274,7 @@
   // ---------------------------------------------------------------- the tab
 
   let holder = null;
+  let devFold = null;
   let parts = null;
   let rows = {};
   let last = null;
@@ -280,13 +288,14 @@
       confirm: el("div", { class: "bench-slot" }),
       note: el("div", { class: "bench-slot", role: "status" }),
       results: el("div", { class: "kit-card bench-card" }),
-      dev: el("details", { class: "kit-card bench-card bench-dev" })
+      dev: null
     };
+    // The developer choices: one section whose body is redrawn, so the section itself stays put.
+    devFold = kit.fold({ id: "benchmark.dev", class: "kit-card bench-card bench-dev" });
+    parts.dev = devFold.body;
     rows = {};
     drawn = {};
-    // A tab built again starts with everything folded.
-    opened = {};
-    holder.replaceChildren.apply(holder, Object.keys(parts).map(function (k) { return parts[k]; }));
+    holder.replaceChildren.apply(holder, Object.keys(parts).map(function (k) { return k === "dev" ? devFold.node : parts[k]; }));
   }
 
   /** Replace a place's content only when its data changed, keeping keyboard focus on the same control. */
@@ -403,9 +412,11 @@
           log: result.errorLog, onOpenLog: result.errorRef ? function () { ctx.openRef(result.errorRef); } : null }) : null,
         headline,
         !result.error && !models.length ? kit.empty(t("benchmark.results.empty")) : null,
-        models.length ? list : null,
-        models.length ? el("details", { class: "bench-as-table" },
-          [el("summary", { text: t("benchmark.table.title") }), table(models, ctx)]) : null,
+        // The headline says how many passed; the bars per model and the table are detail, closed,
+        // with the worst verdict on the header.
+        models.length ? fold("results", t("benchmark.results.by_model"), list, { count: models.length,
+          level: models.some(function (m) { return m.verdict === "fail"; }) ? "problem" : passed < models.length ? "attention" : "ok" }) : null,
+        models.length ? fold("table", t("benchmark.table.title"), table(models, ctx), { class: "bench-as-table" }) : null,
         tools(result, ctx, locked)
       ];
     });
@@ -460,9 +471,10 @@
         [kit.status({ level: n.level, compact: true }).node, el("span", { text: t(n.key, params) })]), n.level);
     });
     drawResults(state, ctx, locked);
-    parts.dev.hidden = !state.dev;
+    devFold.node.hidden = !state.dev;
+    devFold.update({ title: t("benchmark.dev.title") });
     redraw("dev", [state.dev, locked], function () {
-      return state.dev ? [el("summary", { text: t("benchmark.dev.title") }), developer(state, ctx, locked)] : null;
+      return state.dev ? developer(state, ctx, locked) : null;
     });
   }
 

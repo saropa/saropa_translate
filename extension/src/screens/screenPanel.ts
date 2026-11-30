@@ -76,6 +76,17 @@ export interface ScreenHostDeps {
    * in tests and older hosts: the picker then resolves null and the tab says nothing was chosen.
    */
   pickFile?(request: PickFileRequest): Promise<string | null>;
+  /**
+   * Where the open or closed choice of each section is kept (extension.ts: global state, so it holds
+   * after a panel or the window closes). Absent in tests and older hosts: the host keeps them itself.
+   */
+  folds?: FoldStore;
+}
+
+/** The remembered open (true) or closed (false) sections. */
+export interface FoldStore {
+  all(): Record<string, boolean>;
+  set(id: string, open: boolean): void;
 }
 
 /** One screen's panel and the tab it shows. */
@@ -88,6 +99,8 @@ interface Screen {
 }
 
 export class ScreenHost {
+  /** The choices when no store was given: they last as long as this host. */
+  private readonly localFolds: Record<string, boolean> = {};
   private readonly screens = new Map<SectionId, Screen>();
   private readonly versions = new Map<TabId, number>();
   private readonly memory = new Map<TabId, Record<string, unknown>>();
@@ -301,6 +314,14 @@ export class ScreenHost {
         // args were checked by parseFromScreen: openScreen's target and focus, else none.
         await this.deps.executeCommand(m.command, ...m.args);
         return;
+      case "fold":
+        // Nothing is redrawn: the screen already shows the choice.
+        if (this.deps.folds) {
+          this.deps.folds.set(m.id, m.open);
+        } else {
+          this.localFolds[m.id] = m.open;
+        }
+        return;
     }
   }
 
@@ -367,6 +388,8 @@ export class ScreenHost {
       tabs: SECTION_TABS[screen.section].map((id) => ({ id, label: tabLabel(id, t), count: this.count(id) })),
       features: { translation: this.deps.translation, options: this.deps.options(), flags: this.deps.flags?.() },
       strings: this.deps.strings(), lang: this.deps.lang,
+      // A reopened screen gets the sections as the user left them.
+      folds: this.deps.folds ? this.deps.folds.all() : { ...this.localFolds },
     });
     this.sendTab(screen.active);
   }

@@ -301,10 +301,14 @@
 
     /** A collapsed table with its own scroll box. */
     function table(head, rows) {
-      return el("details", { class: "progress-details" }, [el("summary", { text: t("progress.table") }),
-        el("div", { class: "progress-scroll" }, el("table", null, [
-          el("thead", null, el("tr", null, head.map(function (h) { return el("th", { scope: "col", text: h }); }))),
-          el("tbody", null, rows)]))]);
+      const box = el("div", { class: "progress-scroll" }, el("table", null, [
+        el("thead", null, el("tr", null, head.map(function (h) { return el("th", { scope: "col", text: h }); }))),
+        el("tbody", null, rows)]));
+      // On the editor screens the shared part keeps the user's choice; the browser dashboard has no kit.
+      if (root.SaropaKit && root.SaropaKit.fold) {
+        return root.SaropaKit.fold({ id: "progress.table", title: t("progress.table"), class: "progress-details", children: box }).node;
+      }
+      return el("details", { class: "progress-details" }, [el("summary", { text: t("progress.table") }), box]);
     }
 
     /** Draw the line chart into box at its current width; animate: draw the lines in. */

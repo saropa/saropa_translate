@@ -118,6 +118,7 @@
   "review.more.all_english.other": "Use English for All {count} Held Back Texts",
   "review.more.all_approve.one": "Approve {count} Changed Text",
   "review.more.all_approve.other": "Approve All {count} Changed Texts",
+  "review.more.title": "More actions",
   "review.restore.title": "Restore From Backup",
   "review.restore.hint": "Every run keeps a backup. Pick one to see what it changed, then put texts back.",
   "review.restore.run": "Backup",

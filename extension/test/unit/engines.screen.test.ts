@@ -92,7 +92,7 @@ describe("engines screen: flowchart", () => {
     // The model step states tag and size under the version; the source language is named, not coded.
     assert.ok(nodes[1].textContent.includes("qwen3.5:9b · 6.6 GB"));
     assert.ok(nodes[2].textContent.includes("English"));
-    assert.equal(byClass(l.screen, "engines-step").length, 0, "nothing to do: no step panel");
+    assert.equal(byClass(l.screen, "has-step").length, 0, "nothing to do: no step");
     // Every step's status is the shared component, with its word.
     assert.equal(byClass(nodes[0], "kit-status").length, 1);
     assert.equal(primaries(l.screen).length, 0, "nothing to do: no primary button");
@@ -105,21 +105,20 @@ describe("engines screen: flowchart", () => {
     const primary = primaries(l.screen);
     assert.equal(primary.length, 1);
     assert.equal(primary[0].textContent, "Start Ollama");
-    // The command sits in the step panel under the chart, not in the node (the nodes stay short).
-    const panels = byClass(l.screen, "engines-step");
-    assert.equal(panels.length, 1);
-    assert.equal(panels[0].dataset?.id, "ollama");
-    assert.equal(byClass(panels[0], "engines-command-text").length, 1);
-    assert.equal(byClass(nodes[0], "engines-command-text").length, 0);
-    assert.equal(byClass(nodes[0], "engines-node-pointer").length, 1);
+    // The step is said once, in the node itself: one command, one sentence about the problem.
+    assert.equal(byClass(l.screen, "engines-step").length, 0, "no second panel");
+    assert.ok(nodes[0].classList.contains("has-step"));
+    assert.equal(byClass(nodes[0], "engines-command-text").length, 1);
+    assert.equal(byClass(l.screen, "engines-command-text").length, 1);
+    assert.equal(l.screen.textContent.split("Ollama is installed but not running").length - 1, 1);
     primary[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "ollama", args: { step: "start" } });
   });
 
-  it("out of date: the command with Copy, the run button and Re-check in the step's panel", () => {
+  it("out of date: the command with Copy, the run button and Re-check in the step's node", () => {
     const l = showing("outdated");
-    const node = byClass(l.screen, "engines-step")[0];
-    // "Ollama 0.41.0 is out" is said once, in the panel; the node only says a newer version is out.
+    const node = byClass(l.screen, "has-step")[0];
+    // "Ollama 0.41.0 is out" is said once.
     assert.equal(l.screen.textContent.split("0.41.0 is out").length - 1, 1);
     const block = byClass(node, "engines-outdated");
     assert.equal(block.length, 1);
@@ -225,5 +224,37 @@ describe("engines screen: model licenses", () => {
     button[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "learn", args: null });
     assert.ok(l.screen.textContent.includes("Licenses recorded for 3 models. 1 needs a person to read it."));
+  });
+});
+
+describe("engines screen: collapsed sections", () => {
+  /** The rows of one model group and whether its header is open. */
+  const group = (l: ReturnType<typeof showing>, id: string) => {
+    const node = byClass(l.screen, "kit-group").find((el) => el.getAttribute("data-id") === id);
+    return node ? { open: byClass(node, "kit-group-toggle")[0].getAttribute("aria-expanded") === "true", head: byClass(node, "kit-group-head")[0],
+      rows: byClass(node, "kit-row").map((el) => el.getAttribute("data-id")) } : null;
+  };
+
+  it("keeps models of no use here in closed groups and the one in use in view", () => {
+    const state = stateOf("current") as { models: Record<string, unknown>[] };
+    const base = state.models[0];
+    const model = (tag: string, extra: Record<string, unknown>) => ({ ...base, tag, level: null, word: null, role: "other", inUse: false,
+      installed: false, fits: null, brokenPct: null, goodPct: null, actions: [], ...extra });
+    state.models = [model("used:9b", { inUse: true, role: "current", installed: true, fits: true }),
+      model("big:27b", { role: "too_big", fits: false }), model("unknown:7b", {})];
+    const l = load();
+    l.send({ type: "tab", tab: "engines", state, version: 1 });
+    assert.deepEqual(l.win.warnings, []);
+    assert.deepEqual(group(l, "models")!.rows, ["used:9b"]);
+    assert.equal(group(l, "models")!.open, true);
+    assert.deepEqual([group(l, "too_big")!.rows, group(l, "too_big")!.open], [["big:27b"], false]);
+    assert.deepEqual([group(l, "other")!.rows, group(l, "other")!.open], [["unknown:7b"], false]);
+    assert.ok(group(l, "too_big")!.head.textContent.includes("Too big for this card"));
+    assert.equal(group(l, "engines")!.open, false);
+    // Opening a group is sent to the extension and survives the next state.
+    byClass(l.screen, "kit-group").find((el) => el.getAttribute("data-id") === "too_big")!.findAll((el) => el.classList.contains("kit-group-toggle"))[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "fold").pop(), { type: "fold", id: "engines.models:too_big", open: true });
+    l.send({ type: "tab", tab: "engines", state, version: 2 });
+    assert.equal(group(l, "too_big")!.open, true);
   });
 });

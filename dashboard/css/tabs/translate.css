@@ -58,4 +58,4 @@
   overflow-wrap: anywhere;
 }
 .translate-preview-lang { font-weight: 600; min-width: 96px; }
-.translate-details summary { cursor: pointer; margin-bottom: 4px; }
+.translate-details { margin-bottom: 4px; }

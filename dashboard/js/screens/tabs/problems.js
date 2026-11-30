@@ -180,7 +180,7 @@
       Object.keys(menus).forEach(function (id) { menus[id].destroy(); delete menus[id]; });
       parts.empty = kit.empty(t("problems.empty.filtered"), { label: t("problems.empty.clear"), onClick: clearFilters });
       parts.list = kit.groupedList({ label: t("problems.list.label"), selectable: true, groups: [], empty: parts.empty,
-        collapsed: [LABEL_GROUP],
+        collapsed: [LABEL_GROUP], foldId: "problems",
         onSelect: function (ids) {
           selection = ids;
           drawActions();
@@ -414,12 +414,13 @@
       parts.bad.replaceChildren();
       const bad = state.bad;
       if (!bad || !bad.found) { return; }
-      parts.bad.appendChild(kit.statusFrame(el("div", { class: "kit-card pr-bad" }, [
-        el("h3", { class: "pr-card-title" }, [kit.icon("history"), el("span", { text: t("problems.bad.title") })]),
-        el("p", { text: tp("problems.bad.text", bad.found, { checked: kit.number(bad.checked) }) }),
-        el("div", { class: "kit-actions" }, kit.button({ label: tp("problems.bad.action", bad.found), icon: "trash",
-          onClick: function () { ctx.op("forgetBad"); } }))
-      ]), "attention"));
+      // Secondary to the problem list: closed, with its count and warning on the header.
+      parts.bad.appendChild(kit.fold({ id: "fold.problems.bad", title: t("problems.bad.title"), count: bad.found, level: "attention",
+        class: "pr-bad", children: [
+          el("p", { text: tp("problems.bad.text", bad.found, { checked: kit.number(bad.checked) }) }),
+          el("div", { class: "kit-actions" }, kit.button({ label: tp("problems.bad.action", bad.found), icon: "trash",
+            onClick: function () { ctx.op("forgetBad"); } }))
+        ] }).node);
     }
 
     /** The severity chips with the check's exact counts, and Reported Bugs when the tool has reports. */
@@ -499,9 +500,9 @@
         const labels = rows.filter(function (r) { return r.kind === "short_label"; });
         const whole = (state.groups || []).find(function (g) { return g.id === LABEL_GROUP; });
         if (whole) { groups.push(labelGroup(whole, labels, toRow)); }
-        return groups.filter(function (g) { return g.rows.length; });
+        return firstOpen(groups.filter(function (g) { return g.rows.length; }));
       }
-      return (state.groups || []).map(function (g) {
+      return firstOpen((state.groups || []).map(function (g) {
         const mine = rows.filter(function (r) { return r.group === g.id; });
         if (g.id === LABEL_GROUP) { return labelGroup(g, mine, toRow); }
         // Unfiltered, the check's exact count is shown (rows may have been cut short); filtered, the rows shown.
@@ -509,7 +510,13 @@
         const count = exact ? g.count : mine.length;
         return { id: g.id, title: t("problems.kind." + g.kind), detail: t("problems.meaning." + g.kind), tone: SEVERITY_TONES[g.severity],
           count: count, rows: mine.map(toRow) };
-      }).filter(function (g) { return g.rows.length; });
+      }).filter(function (g) { return g.rows.length; }));
+    }
+
+    /** The first group (the worst) starts open and the rest closed; each header keeps count and status. */
+    function firstOpen(groups) {
+      groups.forEach(function (g, i) { g.collapsed = i > 0; });
+      return groups;
     }
 
     /** The one entry for the short labels: its count, its rows and the button for all of them. */
@@ -535,7 +542,15 @@
       const caret = editing && typeof editing.selectionStart === "number" ? [editing.selectionStart, editing.selectionEnd] : null;
       // A redraw rebuilds each row's buttons, so the focused one is named now and found again after.
       const held = !editing && active && active.dataset && active.dataset.act ? { row: active.dataset.row, act: active.dataset.act } : null;
-      parts.list.update(listGroups());
+      const groups = listGroups();
+      parts.list.update(groups);
+      // A filter or a search asks to see the matches, so their groups open (not remembered as a choice).
+      // The short labels stay closed until opened, as before.
+      if (filtered()) {
+        groups.forEach(function (g) {
+          if (g.id !== LABEL_GROUP && g.rows.length) { parts.list.reveal(g.rows[0].id); }
+        });
+      }
       forgetGoneRows();
       attachMenus();
       if (editing && editing.focus) {

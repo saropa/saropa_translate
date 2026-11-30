@@ -18,7 +18,7 @@ import { PcData, SetupItemData } from "../../checks/kinds/pc";
 import { HistoryRecord, SettingsData } from "../../checks/kinds/settings";
 import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
 import { RunOutcome } from "../runService";
-import { StatusLevel } from "../status";
+import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 
 /** Languages offered for "all projects" besides those already chosen. */
@@ -36,9 +36,6 @@ const ROLES = ["models", "cache", "tm"] as const;
 type Role = typeof ROLES[number];
 /** Newest changes listed; the file keeps them all. */
 const MAX_HISTORY = 50;
-/** Setup details that mean something on this PC does not work (red); other open items are yellow. */
-const SERIOUS = new Set(["setup.ollama.missing", "setup.ollama.not_running", "setup.models.missing", "setup.models.blob_missing",
-  "setup.python.old", "setup.gap.other"]);
 /** Details that mean "out of date": those rows get a Re-check button (owner ruling). */
 const OUT_OF_DATE = new Set(["setup.python.old", "setup.update.available"]);
 /** The setup detail of "no model selected yet" (hub/setup/checks.py): fixed by a choice on Setup > Engines. */
@@ -216,7 +213,8 @@ function versionOf(ctx: TabContext, tag: string): string | null {
  * fallback (owner ruling: the model version is stated plainly everywhere; visual pass 1 showed tags).
  */
 function setupRow(item: SetupItemData, ctx: TabContext) {
-  const level: StatusLevel = item.state === "ok" ? "ok" : SERIOUS.has(item.detail) ? "problem" : "attention";
+  // Red or yellow for an open item is decided in ../status, the same as on the Engines tab.
+  const level: StatusLevel = item.state === "ok" ? "ok" : setupLevel(item.detail);
   const params: Record<string, unknown> = { ...(item.params || {}) };
   const tag = typeof params.tag === "string" ? params.tag : null;
   const version = tag ? versionOf(ctx, tag) : null;
@@ -633,7 +631,8 @@ export const controller: TabController = {
   controls,
   state,
   count: (ctx) => (shown(ctx.check<PcData>("pc"))?.setup ? openItems(ctx).length : null),
-  level: (ctx) => (openItems(ctx).some((i) => SERIOUS.has(i.detail)) ? "problem" : "attention"),
+  // The badge takes the worst open item's level, so it is red only when a row below is red.
+  level: (ctx) => (openItems(ctx).some((i) => setupLevel(i.detail) === "problem") ? "problem" : "attention"),
   handle,
   confirm,
 };

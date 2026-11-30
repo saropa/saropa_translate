@@ -4,9 +4,9 @@
  *
  *   1. the setup flowchart: Ollama -> Models -> Translation files -> Ready to translate, under a headline
  *      with the overall status and check time. Each node has the shared status (color, border, icon,
- *      word), its current version and one sentence; a node with something to do points to its step
- *      panel right under the chart, which holds the exact command (selectable, Copy), the button that
- *      runs that same command, and Re-check when out of date;
+ *      word), its current version and one sentence; a node with something to do takes the whole row
+ *      and holds the exact command (selectable, Copy), the button that runs that same command, and
+ *      Re-check when out of date;
  *   2. the upgrade card (a better measured model fits this PC) with Not Now, and the follow-ups after a
  *      default change (Go Back, Remove the old model, texts the old model made);
  *   3. every engine, one row each with its own status (a result updates only its own row);
@@ -140,47 +140,38 @@
   }
 
   /**
-   * One node of the setup chain: number and title, the status on its own line, the version large, then
-   * one short sentence. The node's commands and buttons sit in the step panel under the chart, so the
-   * four nodes stay short and equal and the chain reads at a glance (visual pass 1: a long winget line
-   * inside the first node made it three times taller than the others).
+   * What a node has to do: the out-of-date block (sentence, command with Copy, run button, Re-check),
+   * or the next step's command and button.
+   */
+  function stepBody(ctx, view, node) {
+    if (node.outdated) { return [outdatedBlock(ctx, view, node.outdated)]; }
+    // A plain next step: its command (when it runs one) above the button, so the user sees what runs.
+    return [node.command && node.next ? commandBox(ctx, node.command) : null,
+      el("div", { class: "kit-actions" }, [
+        node.next ? actionButton(ctx, view, node.next) : null,
+        node.link ? pageLink(ctx, node.link.label, node.link.url) : null
+      ])];
+  }
+
+  /**
+   * One node of the setup chain: number and title, the status on its own line, the version large, one
+   * short sentence, then what to do about it. Fix: the step was repeated in a second panel under the
+   * chart, so one problem showed twice. A node with a step takes the whole row instead, which keeps a
+   * long command readable without making one narrow node much taller than the others.
    */
   function flowNode(ctx, view, node) {
     const title = ctx.t("engines.node." + node.id + ".title");
+    const step = hasStep(node);
     const body = [
       el("div", { class: "engines-node-head" }, [el("h3", { class: "engines-node-title", text: title }), levelBadge(ctx, node.level, node.word)]),
       node.version ? el("p", { class: "engines-node-version", text: node.version }) : null,
       node.model ? modelFacts(ctx, node.model) : null,
-      el("p", { class: "engines-node-detail", text: ctx.t(node.detail, translateParams(ctx, node.params)) }),
-      // A pointer to the panel below, so the eye goes from the colored step to what to do about it.
-      hasStep(node) ? el("p", { class: "engines-node-pointer" }, [kit.icon("arrow-down"), el("span", { text: ctx.t("engines.flow.step_below") })]) : null
-    ];
-    const card = el("li", { class: "engines-node", dataset: { id: node.id } }, body);
+      // An out-of-date block states the same fact with both versions, so the short sentence is left out.
+      step && node.outdated ? null : el("p", { class: "engines-node-detail", text: ctx.t(node.detail, translateParams(ctx, node.params)) })
+    ].concat(step ? stepBody(ctx, view, node) : []);
+    const card = el("li", { class: kit.names("engines-node", step && "has-step"), dataset: { id: node.id } }, body);
     if (node.level !== "waiting") { kit.statusFrame(card, node.level); } else { card.classList.add("is-waiting"); }
     return card;
-  }
-
-  /**
-   * The step panel of one node, full width under the chart: the out-of-date block (sentence, command
-   * with Copy, run button, Re-check), or the next step's command and button. Full width lets a long
-   * command sit on one or two lines instead of six.
-   */
-  function stepPanel(ctx, view, node) {
-    const title = ctx.t("engines.node." + node.id + ".title");
-    const body = [el("h2", { class: "kit-headline-title" }, [el("span", { text: ctx.t("engines.step.title", { title: title }) }),
-      levelBadge(ctx, node.level, node.word)])];
-    if (node.outdated) {
-      body.push(outdatedBlock(ctx, view, node.outdated));
-    } else {
-      // A plain next step: its command (when it runs one) above the button, so the user sees what runs.
-      if (node.command && node.next) { body.push(commandBox(ctx, node.command)); }
-      body.push(el("div", { class: "kit-actions" }, [
-        node.next ? actionButton(ctx, view, node.next) : null,
-        node.link ? pageLink(ctx, node.link.label, node.link.url) : null
-      ]));
-    }
-    const panel = el("section", { class: "kit-card engines-step", dataset: { id: node.id }, "aria-label": ctx.t("engines.step.title", { title: title }) }, body);
-    return kit.statusFrame(panel, node.level);
   }
 
   /** A language code as its name in the screen's language ("en" -> "English"); the code when unknown. */
@@ -218,7 +209,9 @@
   function flowHead(ctx, view) {
     const failed = view.status === "failed";
     const level = failed ? "problem" : view.status === "problem" ? "problem" : view.status === "attention" ? "attention" : "ok";
-    const title = failed ? ctx.t("engines.flow.failed") : ctx.t("engines.flow." + (level === "ok" ? "ok" : level));
+    // The words follow whether the chain is unfinished; the color follows severity (a warning can block).
+    const words = view.blocked ? "problem" : level === "ok" ? "ok" : "attention";
+    const title = ctx.t("engines.flow." + (failed ? "failed" : words));
     return el("div", { class: "engines-flow-head" }, [
       el("h2", { class: "engines-section-title" }, [el("span", { text: title }), failed ? null : kit.status({ level: level }).node]),
       view.checkedAt && !failed ? el("p", { class: "kit-muted engines-flow-time" }, kit.relTime(view.checkedAt, "kit.header.checked")) : null
@@ -308,8 +301,9 @@
         r.endsGoBack ? el("span", { class: "engines-small", text: ctx.t("engines.follow.ends_go_back") }) : null]));
     });
     if (actions.length) { parts.push(el("div", { class: "kit-actions" }, actions)); }
-    return el("section", { class: "kit-card engines-follow", "aria-label": ctx.t("engines.follow.title") }, [
-      el("h2", { class: "kit-headline-title" }, [kit.icon("history"), el("span", { text: ctx.t("engines.follow.title") })]), parts]);
+    // Secondary (nothing here is needed for setup to work), so it starts closed with its action count.
+    return kit.fold({ id: "engines.follow", title: ctx.t("engines.follow.title"), count: actions.length || null,
+      class: "engines-follow", children: parts }).node;
   }
 
   // ------------------------------------------------------------------ engines
@@ -374,9 +368,10 @@
   /** One model row's content (a table row that stacks under 600 px). */
   function modelContent(ctx, m, menuFor) {
     const tags = [];
-    if (m.role === "current") { tags.push(ctx.t("engines.table.role.current")); }
-    if (m.role === "suggested") { tags.push(ctx.t("engines.table.role.suggested")); }
-    if (m.role === "too_big") { tags.push(ctx.t("engines.table.role.too_big")); }
+    // Each card states its status once: a role chip only when the row has no status badge saying it.
+    // (The suggested row always has one, so it needs no chip at all.)
+    if (!m.word && m.role === "current") { tags.push(ctx.t("engines.table.role.current")); }
+    if (!m.word && m.role === "too_big") { tags.push(ctx.t("engines.table.role.too_big")); }
     const box = el("div", { class: kit.names("engines-model", m.role === "too_big" && "is-dim") }, [
       el("div", { class: "engines-model-name" }, [el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
         tags.map(function (tag) { return el("span", { class: "engines-role", text: tag }); })]),
@@ -396,6 +391,26 @@
     return box;
   }
 
+  /**
+   * Which model group a row belongs to. The model in use and the suggestion always stay in the main
+   * list; a model this card cannot run, or one that is not on this PC and has no known fit or test
+   * result, is of no use here and goes to a closed group.
+   */
+  function modelGroup(m) {
+    if (m.inUse || m.role === "suggested") { return "models"; }
+    if (m.role === "too_big" || m.fits === false) { return "too_big"; }
+    const untested = m.brokenPct === null && m.goodPct === null;
+    return m.installed !== true && (untested || m.fits === null) ? "other" : "models";
+  }
+
+  /** The tone of a group header: its worst row, so a closed group never hides a warning or an error. */
+  function worstLevel(rows) {
+    const found = ["problem", "attention", "checking", "ok"].find(function (level) {
+      return rows.some(function (r) { return r.level === level; });
+    });
+    return found || null;
+  }
+
   // ------------------------------------------------------------------ the tab
 
   /** The tab implementation registered with the host. */
@@ -406,6 +421,8 @@
     let lastView = null;
     let models = null;
     let engines = null;
+    // The closed section with the model list's background facts.
+    let about = null;
     const menus = {};
     const drawn = {};
     let picker = null;
@@ -512,10 +529,10 @@
       const key = "engines.unavailable." + u.reason;
       return kit.statusFrame(el("div", { class: "kit-card kit-unavailable" }, [
         el("h2", { class: "kit-headline-title" }, [kit.icon("circle-slash", { tone: "missing" }), el("span", { text: ctx.t(key + ".title") }),
-          kit.status({ level: "problem" }).node]),
+          kit.status({ level: u.level }).node]),
         el("p", { text: ctx.t(key + ".why", { minimum: u.minimum }) }),
         u.reason === "no_python" || u.reason === "old_python" ? pageLink(ctx, "engines.unavailable.get_python", "https://www.python.org/downloads/") : null
-      ]), "problem");
+      ]), u.level);
     }
 
     /** Draw the whole view by parts. */
@@ -531,9 +548,10 @@
       const blocked = view.status === "unavailable";
       parts["engines-list"].hidden = blocked;
       parts["models-list"].hidden = blocked;
+      about.node.hidden = blocked;
       if (blocked) {
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
-        ["error", "flow", "steps", "upgrade", "follow", "keysNote", "licenses", "list", "online", "picker"].forEach(function (name) { redraw(name, null); });
+        ["error", "flow", "upgrade", "follow", "keysNote", "licenses", "list", "online", "picker"].forEach(function (name) { redraw(name, null); });
         return;
       }
       redraw("unavailable", null);
@@ -545,33 +563,45 @@
           onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null }),
           e.lastGoodAt && view.flow.length ? el("p", { class: "kit-last-good-label" }, kit.relTime(e.lastGoodAt, "kit.state.last_good")) : null];
       });
-      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, at: view.checkedAt } : null, function () {
+      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, at: view.checkedAt, primary: view.primary } : null, function () {
         return [flowHead(ctx, view),
-          el("ol", { class: "engines-flow", "aria-label": ctx.t("engines.flow.title") }, view.flow.map(function (n) { return flowNode(ctx, view, n); }))];
-      });
-      // The step panels under the chart: one per step with something to do, in chain order.
-      const steps = view.flow.filter(hasStep);
-      redraw("steps", steps.length ? { steps: steps, primary: view.primary } : null, function () {
-        return steps.map(function (n) { return stepPanel(ctx, view, n); });
+          // With a full-row node the left-to-right arrows would point nowhere; the step numbers keep the order.
+          el("ol", { class: kit.names("engines-flow", view.flow.some(hasStep) && "has-steps"), "aria-label": ctx.t("engines.flow.title") }, view.flow.map(function (n) { return flowNode(ctx, view, n); }))];
       });
       redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary } : null, function (d) { return upgradeCard(ctx, view, d.card); });
       redraw("follow", view.followUps, function (f) { return followUps(ctx, view, f); });
-      // Engines: one keyed list; a row changes only when its own data does (kit groupedList).
-      engines.update([{ id: "engines", title: ctx.t("engines.engines.title"), count: view.engines.length,
-        rows: view.engines.filter(function (r) { return !r.devOnly || view.dev; }).map(function (r) {
+      // Engines: one keyed list; a row changes only when its own data does (kit groupedList). The
+      // chart above already says what matters, so the list starts closed under its worst status.
+      const shownEngines = view.engines.filter(function (r) { return !r.devOnly || view.dev; });
+      engines.update([{ id: "engines", title: ctx.t("engines.engines.title"), count: shownEngines.length, collapsed: true,
+        tone: worstLevel(shownEngines),
+        rows: shownEngines.map(function (r) {
           return { id: r.id, level: r.level, word: ctx.t(r.word), label: r.name, content: cached("engine:" + r.id, r, function () { return engineContent(ctx, r); }) };
         }) }]);
       redraw("keysNote", view.keysNote, function (key) { return el("p", { class: "kit-muted", text: ctx.t(key) }); });
       // Models: one keyed list too, with the machine facts as the group's detail line.
       const facts = view.machine.cardGb === null ? ctx.t("engines.machine.card_unknown") : ctx.t("engines.machine.card", { gb: String(view.machine.cardGb) });
       const disk = view.machine.freeText ? ctx.t("engines.machine.disk", { free: view.machine.freeText }) : "";
-      models.update(view.models.length ? [{ id: "models", title: ctx.t("engines.models.title"), count: view.models.length,
-        detail: [facts, disk].filter(Boolean).join(" · "), tone: null,
-        rows: view.models.map(function (m) {
-          return { id: m.tag, level: m.level, word: m.word ? ctx.t(m.word) : undefined, label: m.version,
-            content: cached("model:" + m.tag, m, function () { return modelContent(ctx, m, menuFor(ctx)); }) };
-        }) }] : []);
+      // Useful models first and open; the ones of no use here in closed groups with their count.
+      const toRow = function (m) {
+        return { id: m.tag, level: m.level, word: m.word ? ctx.t(m.word) : undefined, label: m.version,
+          content: cached("model:" + m.tag, m, function () { return modelContent(ctx, m, menuFor(ctx)); }) };
+      };
+      const modelGroups = [
+        { id: "models", title: ctx.t("engines.models.title"), detail: [facts, disk].filter(Boolean).join(" · ") },
+        { id: "too_big", title: ctx.t("engines.models.too_big_group"), collapsed: true },
+        { id: "other", title: ctx.t("engines.models.other_group"), collapsed: true }
+      ].map(function (group) {
+        const mine = view.models.filter(function (m) { return modelGroup(m) === group.id; });
+        return Object.assign(group, { count: mine.length, tone: worstLevel(mine), rows: mine.map(toRow) });
+      });
+      // An empty group is left out, so no header says zero.
+      models.update(modelGroups.filter(function (group) { return group.rows.length; }));
       // Read Model Licenses and what the last click recorded, under the models card.
+      const stale = Boolean(view.machine.listStale);
+      const unreached = view.online.state === "failed" || view.online.state === "offline";
+      // The header carries a warning for an old list or an online lookup that did not get through.
+      about.update({ level: stale || unreached ? "attention" : "ok" });
       redraw("licenses", view.readLicenses ? { action: view.readLicenses, result: view.licenses } : null, function (d) {
         const r = d.result;
         // Two counted sentences, so each takes its own plural form; a refused start shows its own words.
@@ -605,17 +635,21 @@
         lastView = null;
         holder = el("div", { class: "kit-tab engines-tab" });
         node.appendChild(holder);
-        engines = kit.groupedList({ label: ctx.t("engines.engines.title") });
-        models = kit.groupedList({ label: ctx.t("engines.models.title") });
-        // "steps" follows "flow" at once: each step panel sits right under the chart that points to it.
-        ["confirm", "unavailable", "error", "flow", "steps", "upgrade", "follow"].forEach(function (name) { holder.appendChild(part(name)); });
+        engines = kit.groupedList({ label: ctx.t("engines.engines.title"), foldId: "engines.engines" });
+        models = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.models" });
+        // Licenses, the list's date and the online lookup are background facts: one closed section.
+        about = kit.fold({ id: "engines.about", title: ctx.t("engines.about.title") });
+        ["confirm", "unavailable", "error", "flow", "upgrade", "follow"].forEach(function (name) { holder.appendChild(part(name)); });
         holder.appendChild(part("engines-list"));
         parts["engines-list"].appendChild(engines.node);
         holder.appendChild(part("keysNote"));
         holder.appendChild(part("models-list"));
         parts["models-list"].appendChild(models.node);
-        ["picker", "licenses", "list", "online"].forEach(function (name) { holder.appendChild(part(name)); });
+        holder.appendChild(part("picker"));
+        holder.appendChild(about.node);
+        ["licenses", "list", "online"].forEach(function (name) { about.body.appendChild(part(name)); });
         Object.keys(parts).forEach(function (name) { if (name !== "engines-list" && name !== "models-list") { parts[name].hidden = true; } });
+        about.node.hidden = true;
         first = firstCheckView(ctx);
         holder.insertBefore(first.node, holder.firstChild);
       },
@@ -626,6 +660,7 @@
         // Back to "not checked yet" (another folder opened): the skeleton returns over hidden parts.
         if (waiting && !first) {
           Object.keys(parts).forEach(function (name) { parts[name].hidden = true; drawn[name] = undefined; });
+          about.node.hidden = true;
           first = firstCheckView(ctx);
           holder.insertBefore(first.node, holder.firstChild);
           return;

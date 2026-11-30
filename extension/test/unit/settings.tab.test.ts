@@ -228,9 +228,9 @@ describe("settings controller", () => {
     assert.deepEqual(r.runs[1].args, ["package"]);
   });
 
-  it("counts the setup items that need attention, red when something does not work", () => {
+  it("counts the setup items that need attention, fixable ones are yellow, not red", () => {
     assert.equal(controller.count(rig().ctx), 3);
-    assert.equal(controller.level!(rig().ctx), "problem");
+    assert.equal(controller.level!(rig().ctx), "attention");
     assert.equal(controller.count(rig({ results: { pc: good("pc", pcData("setup-check.ok.json")) } }).ctx), 0);
   });
 });
