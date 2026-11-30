@@ -15,7 +15,7 @@ Starting versus running:
 * GPU: before our model is loaded, utilization must stay under the limit
   for the quiet window and free VRAM must cover the model's need plus the
   margin; once it is loaded, its own use is expected (V5), so only other
-  processes' dedicated memory counts.
+  processes' memory on the card counts.
 
 Run now (proposal; whether admission applies to Run now is open in D1): the
 owner pressed the button at the PC, so the idle wait, the window and the
@@ -24,7 +24,7 @@ starts under a game or a build and still yields to them.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from . import signals as sg
@@ -43,7 +43,7 @@ class Thresholds:
         vram_margin_bytes: free VRAM beyond the model's need (0.5 GiB).
         gpu_util_pct: other GPU load limit while our model is not loaded (15%).
         gpu_quiet_seconds: how long the GPU must stay under that limit (2 minutes).
-        other_gpu_process_bytes: dedicated memory one other process may hold (1 GiB).
+        other_gpu_process_bytes: GPU memory one other process may hold on the card (1 GiB).
         free_ram_bytes: free RAM needed (8 GB).
         offload_ram_extra_bytes: added to the model's RAM share for an offload model (6 GB).
         cpu_pct: other-process CPU limit, averaged (40%).
@@ -157,11 +157,13 @@ def decide(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context,
         need = (ctx.model_vram_bytes or 0) + th.vram_margin_bytes
         if snap.free_vram_bytes is None or snap.free_vram_bytes < need:
             failing["vram"] = {"free": snap.free_vram_bytes, "need": need}
-    others = {name: size for name, size in (snap.other_gpu_process_bytes or {}).items()
+    listed = snap.other_gpu_process_bytes
+    others = {name: size for name, size in (listed or {}).items()
               if size > th.other_gpu_process_bytes}
     # Utilization counts only while our model is not loaded (V5: its own use is expected).
     gpu_load = not ctx.model_loaded and not history.gpu_quiet(th.gpu_quiet_seconds, th.gpu_util_pct)
-    if others or gpu_load:
+    # An unreadable process list (None, not empty) blocks: other GPU users cannot be ruled out.
+    if listed is None or others or gpu_load:
         top = max(others.items(), key=lambda kv: kv[1]) if others else None
         failing["gpu_busy"] = {"process": top[0], "bytes": top[1]} if top else {"util": snap.gpu_util_pct}
     ram_need = th.free_ram_bytes
@@ -172,9 +174,11 @@ def decide(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context,
         failing["ram"] = {"free": snap.free_ram_bytes, "need": ram_need}
     cpu = history.cpu_average(th.cpu_window_seconds)
     if cpu is None or cpu >= th.cpu_pct:
-        failing["cpu"] = {"pct": cpu}
-    if snap.busy_processes:
-        failing["busy_process"] = {"process": snap.busy_processes[0]}
+        # Ollama's part is carried for the report only; None means unknown, not zero.
+        failing["cpu"] = {"pct": cpu, "ollama_pct": history.ollama_cpu_average(th.cpu_window_seconds)}
+    # None means processes could not be listed, so a running build cannot be ruled out.
+    if snap.busy_processes is None or snap.busy_processes:
+        failing["busy_process"] = {"process": snap.busy_processes[0] if snap.busy_processes else None}
     if ctx.repo_reason:
         failing["repo_state"] = {"state": ctx.repo_reason}
     if th.require_ac and snap.on_ac is not True:
@@ -192,6 +196,31 @@ def decide(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context,
             failing.pop(name, None)
     reasons = tuple(r for r in st.REASONS if r in failing)
     return Decision(admitted=not reasons, reasons=reasons, params={r: failing[r] for r in reasons})
+
+
+# Rules that depend on a queued job or the running daemon; one reading cannot judge them.
+JOB_RULES = ("owner_record", "expired", "repo_state", "daily_cap", "window", "night_cap", "backoff")
+# The reading each remaining rule looks at, to name it in the one-shot report.
+RULE_READINGS = {"fullscreen": "notification_state", "user_input": "idle_seconds", "vram": "free_vram_bytes",
+                 "gpu_busy": "other_gpu_process_bytes, gpu_util_pct", "ram": "free_ram_bytes",
+                 "cpu": "other_cpu_pct", "busy_process": "busy_processes", "power": "on_ac"}
+
+
+def decide_single_sample(snap: sg.Snapshot, th: Thresholds) -> Decision:
+    """Whether the signal rules would let a job start, judged from one reading (``daemon signals``).
+
+    The timed rules (GPU quiet, CPU average) are given this reading as if it
+    had held for their whole window, so ``decide`` itself applies every rule.
+    ``JOB_RULES`` are left out, and the model's VRAM need is unknown, so only
+    the VRAM margin is checked.
+    """
+    span = max(th.cpu_window_seconds, th.gpu_quiet_seconds)
+    history = sg.SignalHistory(keep_seconds=span)
+    history.add(replace(snap, time=snap.time - timedelta(seconds=span)))
+    history.add(snap)
+    decision = decide(snap, history, Context(owner_ok=True), th)
+    reasons = tuple(r for r in decision.reasons if r not in JOB_RULES)
+    return Decision(admitted=not reasons, reasons=reasons, params={r: decision.params[r] for r in reasons})
 
 
 class YieldBackoff:

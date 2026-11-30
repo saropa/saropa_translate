@@ -6,7 +6,7 @@ Usage:
     py -3 scripts/translate.py daemon open                              # a new dashboard link
     py -3 scripts/translate.py daemon status                            # the status file as JSON
     py -3 scripts/translate.py daemon status --json                     # whether it runs, plus that file
-    py -3 scripts/translate.py daemon signals                           # each Windows signal, once (read only)
+    py -3 scripts/translate.py daemon signals                           # each signal and the start verdict (read only)
 
 ``serve`` runs until Ctrl+C. It serves the dashboard on 127.0.0.1 only
 (D27), keeps the job queue and writes ``status.json``. Jobs run through the
@@ -30,7 +30,8 @@ from pathlib import Path
 _SHARED = Path(__file__).resolve().parents[1]
 if str(_SHARED) not in sys.path:
     sys.path.insert(0, str(_SHARED))
-from daemon import api, locks, service, signals_windows  # noqa: E402
+from daemon import admission, api, locks, service, signals_windows  # noqa: E402
+from daemon import settings as daemon_settings  # noqa: E402
 from daemon import clock as daemon_clock  # noqa: E402
 from hub.l10n import t  # noqa: E402
 from hub.settings import paths  # noqa: E402
@@ -145,16 +146,31 @@ def _status_json(root: Path) -> int:
     return OK
 
 
-def _signals() -> int:
-    """Task 4 check: read every signal once and print it (read only; changes nothing)."""
+def _verdict(snap, thresholds) -> dict:
+    """Whether a job could start on this one reading, and what blocks it (the admission rules themselves)."""
+    decision = admission.decide_single_sample(snap, thresholds)
+    blocked = [{"rule": r, "text": t(f"daemon.reason.{r}"), "reading": admission.RULE_READINGS[r],
+                **decision.params[r]} for r in decision.reasons]
+    return {"would_run": decision.admitted, "blocked_by": blocked,
+            "judged_on_one_sample": {
+                "cpu": t("daemon.signals.judged_cpu", seconds=f"{thresholds.cpu_window_seconds:.0f}"),
+                "gpu_util_pct": t("daemon.signals.judged_gpu", seconds=f"{thresholds.gpu_quiet_seconds:.0f}")},
+            # The running daemon alone checks engine and gpu_lock: trying the lock here would take it.
+            "not_judged": ["engine", "gpu_lock", *admission.JOB_RULES, t("daemon.signals.vram_need")]}
+
+
+def _signals(root: Path) -> int:
+    """Task 4 check: read every signal once and print it with the start verdict (read only)."""
     reader = signals_windows.default_signals(daemon_clock.SystemClock())
     if reader is None:
         print(t("daemon.cli.no_signals"), file=sys.stderr)
         return FAILED
     snap = reader.read()
+    out = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in vars(snap).items()}
+    # The thresholds are the user's settings, as the daemon would apply them.
+    out.update(_verdict(snap, daemon_settings.load(root).thresholds))
     # l10n-ignore: machine output (JSON) for the owner's check
-    print(json.dumps({k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in vars(snap).items()},
-                     indent=2, default=list))
+    print(json.dumps(out, indent=2, default=list))
     return OK
 
 
@@ -167,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "open":
         return _open(root)
     if args.action == "signals":
-        return _signals()
+        return _signals(root)
     return _status_json(root) if args.json else _status(root)
 
 

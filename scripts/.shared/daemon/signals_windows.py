@@ -18,8 +18,9 @@ Raw calls (plan 6.4):
 | fullscreen | ``shell32.SHQueryUserNotificationState`` |
 | free RAM | ``hub.pc_profile.live`` (``GlobalMemoryStatusEx``, WS18) |
 | VRAM and GPU load | NVML (``nvml.dll``: ``nvmlDeviceGetMemoryInfo``, ``nvmlDeviceGetUtilizationRates``); else WS18's read-only ``nvidia-smi`` query for VRAM |
-| other GPU processes | PDH ``\\GPU Process Memory(*)\\Dedicated Usage`` (per-process memory; ``nvidia-smi`` shows N/A under WDDM) |
+| other GPU processes | PDH ``\\GPU Process Memory(*)\\Local Usage`` (memory resident on the card per process; ``nvidia-smi`` shows N/A under WDDM) |
 | CPU | PDH ``\\Processor(_Total)\\% Processor Time`` minus the daemon's own (``time.process_time``) |
+| Ollama CPU (reported only) | ``kernel32.GetProcessTimes`` of each Ollama process over the same interval and scale |
 | power | ``kernel32.GetSystemPowerStatus`` |
 | busy processes | Toolhelp32 snapshot: image name and parent of every process |
 | keep awake | ``kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`` (display may sleep, D25) |
@@ -39,15 +40,27 @@ from . import signals as sg
 # SHQueryUserNotificationState result values (QUERY_USER_NOTIFICATION_STATE, shellapi.h).
 QUNS = {1: sg.NOTIFY_NOT_PRESENT, 2: sg.NOTIFY_BUSY, 3: sg.NOTIFY_D3D_FULLSCREEN, 4: sg.NOTIFY_PRESENTATION,
         5: sg.NOTIFY_ACCEPTS, 6: sg.NOTIFY_QUIET_TIME, 7: sg.NOTIFY_APP}
-# SetThreadExecutionState flags (winbase.h).
 # Shortest span between two PDH collections for a rate counter such as
 # % Processor Time. Shorter spans read 0 or 100 percent, or fail, because
 # Windows updates idle time on its clock tick (measured on the owner's PC).
 MIN_PDH_INTERVAL_S = 1.0
+# SetThreadExecutionState flags (winbase.h).
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
+# The Ollama server and its model runners (their CPU is monitored).
+OLLAMA_IMAGES = frozenset({"ollama.exe", "ollama app.exe", "llama-server.exe", "ollama_llama_server.exe"})
 # Images whose GPU memory is ours: the daemon itself and the Ollama server it owns.
-OWN_GPU_IMAGES = frozenset({"ollama.exe", "ollama app.exe", "llama-server.exe", "ollama_llama_server.exe"})
+OWN_GPU_IMAGES = OLLAMA_IMAGES
+# Known limit of the resident figure: when the card is oversubscribed Windows moves
+# memory off it, so a paged-out game can hold less than the 1 GiB limit here. The
+# notification state still catches a fullscreen game; a windowed one while our model
+# is loaded can be missed. Total committed is no substitute: dwm.exe alone had
+# 1012 MiB, at the limit, which would block every job.
+# Per-process GPU counter. Fix: "Dedicated Usage" is not usable. On the owner's PC it
+# gave dwm.exe 3150 MiB against 1012 MiB total committed, and its per-process sum
+# (7488 MiB) exceeded what the whole card had in use (4622 MiB). "Local Usage" (memory
+# resident on the card) agreed with the adapter's own local figure (3106 vs 3025 MiB).
+GPU_PROCESS_COUNTER = "\\GPU Process Memory(*)\\Local Usage"
 # Busy processes (plan 6.4: flutter, dart analyze, dart test, npm run compile,
 # publish scripts) are found by image and parent chain, never by command
 # line (V7): one of these images whose ancestors include a shell was started
@@ -86,7 +99,7 @@ def pdh_pid(instance: str) -> int | None:
 
 
 def gpu_by_process(instances: Mapping[str, float], procs: Iterable[Proc], own_pids: set[int]) -> dict[str, int]:
-    """Dedicated GPU bytes per other process image (summed over adapters), ours excluded."""
+    """Resident GPU bytes per other process image (summed over adapters and its processes), ours excluded."""
     names = {p.pid: p.image for p in procs}
     out: dict[str, int] = {}
     for instance, value in instances.items():
@@ -131,6 +144,25 @@ def busy_processes(procs: Iterable[Proc], own_pid: int) -> tuple[str, ...]:
     return tuple(sorted(found))
 
 
+def ollama_cpu_pct(before: Mapping[int, float] | None, after: Mapping[int, float] | None,
+                   wall: float, cpus: int) -> float | None:
+    """Ollama's share of all CPUs between two samples of {pid: CPU seconds used}.
+
+    None (unknown) when either sample failed, no time passed, or an Ollama
+    process ended inside the interval: its CPU since the first sample cannot
+    be read, and leaving it out would understate. One that started inside the
+    interval counts in full (all its CPU time falls in it), so loading a model
+    does not make the share unknown. No Ollama process in both is a known 0.
+    """
+    if before is None or after is None or wall <= 0 or not before.keys() <= after.keys():
+        return None
+    used = [after[pid] - before.get(pid, 0.0) for pid in after]
+    # A total that went down means the process id now belongs to another process.
+    if any(seconds < 0 for seconds in used):
+        return None
+    return 100.0 * sum(used) / (wall * cpus)
+
+
 class CpuMeter:
     """Other processes' CPU: total minus the daemon's own share since the last reading."""
 
@@ -138,13 +170,20 @@ class CpuMeter:
         """*cpus* defaults to ``os.cpu_count()``; the time functions are injectable for tests."""
         self.cpus = cpus or os.cpu_count() or 1
         self._pt, self._mono = process_time, monotonic
-        self._last = (process_time(), monotonic())
+        self.restart()
+
+    def restart(self) -> None:
+        """Start the own-CPU interval now (called when the PDH counter is primed, so both span the same time)."""
+        self._last = (self._pt(), self._mono())
+        # Length of the last interval ``other`` measured; Ollama's share uses the same one.
+        self.wall = 0.0
 
     def other(self, total_pct: float | None) -> float | None:
         """*total_pct* (PDH, all CPUs) minus the daemon's own percent over the same interval."""
         pt, mono = self._pt(), self._mono()
         used, wall = pt - self._last[0], mono - self._last[1]
         self._last = (pt, mono)
+        self.wall = wall
         if total_pct is None:
             return None
         own = 100.0 * used / (wall * self.cpus) if wall > 0 else 0.0
@@ -155,13 +194,22 @@ class WindowsSignals:
     """``signals.Signals`` from a native layer (``Win32Native`` on the owner's PC)."""
 
     def __init__(self, clock: _clock.Clock, native=None, resources=None, own_pid: int | None = None,
-                 cpu: CpuMeter | None = None):
-        """*native* and *resources* default to the real Windows readers."""
+                 cpu: CpuMeter | None = None, monotonic=time.monotonic):
+        """*native* and *resources* default to the real Windows readers; *monotonic* is injectable for tests."""
         self.clock = clock
         self.native = native if native is not None else Win32Native()
         self.resources = resources
         self.own_pid = own_pid or os.getpid()
         self.cpu = cpu or CpuMeter()
+        self._mono = monotonic
+        # Last CPU reading and when it was taken; None until the first one.
+        self._cpu_at: float | None = None
+        self._cpu_value: float | None = None
+        # True once the counter is primed and the own-CPU interval restarted with it.
+        self._primed = False
+        # Ollama's CPU seconds at the last collection, and its share over that interval.
+        self._ollama_times: dict[int, float] | None = None
+        self._ollama_pct: float | None = None
 
     def _try(self, fn, *args):
         """Call one reader; any failure is an unknown reading (``None``)."""
@@ -188,23 +236,77 @@ class WindowsSignals:
         free = [r.free for r in readings if r.free is not None]
         return (max(free) if free else None), None
 
+    def _ollama_sample(self) -> dict[int, float] | None:
+        """{pid: CPU seconds used} of every Ollama process now; None when any cannot be read."""
+        procs = self._try(self.native.processes)
+        # An empty listing is a failed one (see read).
+        if not procs:
+            return None
+        times = {p.pid: self._try(self.native.process_cpu_seconds, p.pid)
+                 for p in procs if p.image.lower() in OLLAMA_IMAGES}
+        # One unreadable process makes the total unknown, not smaller.
+        return None if any(v is None for v in times.values()) else times
+
+    def _other_cpu(self) -> float | None:
+        """Other processes' CPU; a read within MIN_PDH_INTERVAL_S of the last one repeats its value.
+
+        The worker reads the signals before every string, so reads can be
+        milliseconds apart. Collecting then would either give a garbage rate
+        or stall the run while the native layer waits. Neither the counter nor
+        ``CpuMeter`` is touched, so both still measure the same interval at
+        the next real reading. An unknown (None) reading is repeated as
+        unknown, never replaced by a number.
+        """
+        if self._cpu_at is not None and self._mono() - self._cpu_at < MIN_PDH_INTERVAL_S:
+            return self._cpu_value
+        # Fix: the own-CPU interval began when CpuMeter was made, the PDH one when
+        # the counter was primed (later), so the first reading subtracted a share
+        # measured over a different span. Prime first, then restart the meter.
+        if not self._primed:
+            try:
+                self.native.prime()
+            except Exception:  # noqa: BLE001 - the CPU read below fails too and reports unknown
+                pass
+            else:
+                self.cpu.restart()
+                # Ollama's baseline is taken at the same moment.
+                self._ollama_times = self._ollama_sample()
+                self._primed = True
+        self._cpu_value = self.cpu.other(self._try(self.native.cpu_total_pct))
+        # Sampled right after the collection, over the interval CpuMeter just measured.
+        # No extra wait: reads within the interval repeat this value with the CPU one.
+        before, self._ollama_times = self._ollama_times, self._ollama_sample()
+        self._ollama_pct = ollama_cpu_pct(before, self._ollama_times, self.cpu.wall, self.cpu.cpus)
+        # Stamped after the collection, so the next real one is a full interval after it.
+        self._cpu_at = self._mono()
+        return self._cpu_value
+
     def read(self) -> sg.Snapshot:
         """Every reading now; unknown values are None."""
-        procs = self._try(self.native.processes) or []
+        # CPU first: its collection refreshes the PDH query the GPU figures come
+        # from (reading GPU first returned the previous collection's figures).
+        # It may wait, so the process list and the rest are read after it.
+        cpu = self._other_cpu()
+        # Windows always has processes, so an empty list is a failed listing, not a quiet PC.
+        procs = self._try(self.native.processes) or None
         idle = self._try(self.native.idle_ticks)
         free_vram, util = self._vram()
         gpu = self._try(self.native.gpu_process_memory)
+        # Unknown stays None so admission blocks. Without the process list our own
+        # and Ollama's GPU memory cannot be told from others', so that is unknown too.
+        other_gpu = gpu_by_process(gpu, procs, {self.own_pid}) if gpu is not None and procs is not None else None
         return sg.Snapshot(
             time=self.clock.now(),
             idle_seconds=idle_seconds(*idle) if idle else None,
             notification_state=notification_name(self._try(self.native.notification_state)),
             free_vram_bytes=free_vram,
             gpu_util_pct=util,
-            other_gpu_process_bytes=gpu_by_process(gpu, procs, {self.own_pid}) if gpu is not None else {},
+            other_gpu_process_bytes=other_gpu,
             free_ram_bytes=self._try(self._free_ram),
-            other_cpu_pct=self.cpu.other(self._try(self.native.cpu_total_pct)),
+            other_cpu_pct=cpu,
+            ollama_cpu_pct=self._ollama_pct,
             on_ac=self._try(self.native.on_ac),
-            busy_processes=busy_processes(procs, self.own_pid) if procs else (),
+            busy_processes=busy_processes(procs, self.own_pid) if procs is not None else None,
         )
 
 
@@ -241,6 +343,8 @@ class Win32Native:
         self._mono, self._sleep = monotonic, sleep
         # Time of the last PDH collection; None until the query is primed.
         self._pdh_at: float | None = None
+        # False after a failed collection: the counters then still hold older data.
+        self._pdh_ok = True
         import ctypes  # noqa: PLC0415
         from ctypes import wintypes  # noqa: PLC0415
         self.ctypes, self.wt = ctypes, wintypes
@@ -323,13 +427,17 @@ class Win32Native:
             if pdh.PdhOpenQueryW(None, 0, ct.byref(query)) != 0:
                 raise OSError("PdhOpenQueryW failed")
             pdh.PdhAddEnglishCounterW(query, "\\Processor(_Total)\\% Processor Time", 0, ct.byref(cpu))
-            pdh.PdhAddEnglishCounterW(query, "\\GPU Process Memory(*)\\Dedicated Usage", 0, ct.byref(gpu))
+            pdh.PdhAddEnglishCounterW(query, GPU_PROCESS_COUNTER, 0, ct.byref(gpu))
             # Rate counters need two collections; the first one primes them.
-            pdh.PdhCollectQueryData(query)
+            self._pdh_ok = pdh.PdhCollectQueryData(query) == 0
             self._pdh = (pdh, query, cpu, gpu)
             # When the priming collection ran, so the next one can keep its distance.
             self._pdh_at = self._mono()
         return self._pdh
+
+    def prime(self) -> None:
+        """Open and prime the query if not done yet (starts the CPU counter's first interval)."""
+        self._pdh_query()
 
     def _collect_rate(self, pdh, query) -> None:
         """Collect the query, first waiting until MIN_PDH_INTERVAL_S has passed since the last collection.
@@ -338,15 +446,20 @@ class Win32Native:
         again milliseconds later. Windows updates processor idle time on its
         clock tick, so a span that short reads 0 or 100 percent (or fails);
         on the owner's idle PC it gave other_cpu_pct 99.5 while Windows said
-        6 to 8. ``daemon serve`` reads seconds apart and never waits here.
+        6 to 8. In practice only the first reading after priming waits:
+        ``WindowsSignals`` does not collect again within the interval.
         """
         if self._pdh_at is not None:
             gap = MIN_PDH_INTERVAL_S - (self._mono() - self._pdh_at)
-            # Only the first reading after priming (or a burst of reads) waits.
+            # Too soon after the last collection (normally just after priming): wait out the rest.
             if gap > 0:
                 self._sleep(gap)
-        pdh.PdhCollectQueryData(query)
+        status = pdh.PdhCollectQueryData(query)
         self._pdh_at = self._mono()
+        # A failed collection leaves the old samples in place; reading them would pass old data as new.
+        self._pdh_ok = status == 0
+        if not self._pdh_ok:
+            raise OSError("PdhCollectQueryData failed")
 
     def cpu_total_pct(self) -> float:
         """Total CPU percent since the previous collection (at least MIN_PDH_INTERVAL_S ago)."""
@@ -364,9 +477,11 @@ class Win32Native:
         return float(value.doubleValue)
 
     def gpu_process_memory(self) -> dict[str, float]:
-        """Instance name -> dedicated bytes for every GPU process instance."""
+        """Instance name -> resident GPU bytes for every GPU process instance; raises when unreadable."""
         ct, wt = self.ctypes, self.wt
-        pdh, query, _, gpu = self._pdh_query()
+        pdh, _, _, gpu = self._pdh_query()
+        if not self._pdh_ok:
+            raise OSError("PDH data is stale: the last collection failed")
         PDH_FMT_LARGE = 0x00000400
         PDH_MORE_DATA = 0x800007D2
 
@@ -378,13 +493,38 @@ class Win32Native:
 
         size, count = wt.DWORD(0), wt.DWORD(0)
         status = pdh.PdhGetFormattedCounterArrayW(gpu, PDH_FMT_LARGE, ct.byref(size), ct.byref(count), None)
-        if status != PDH_MORE_DATA:
+        # Success with nothing to fetch: no process holds GPU memory.
+        if status == 0 and count.value == 0:
             return {}
+        # Fix: ctypes returns the status as a signed int, so 0x800007D2 never
+        # compared equal and the list was always empty (no other GPU users).
+        # Mask to 32 bits; any other status is an unknown reading, not an empty one.
+        if status & 0xFFFFFFFF != PDH_MORE_DATA:
+            raise OSError("PDH GPU counter failed")
         buf = ct.create_string_buffer(size.value)
         if pdh.PdhGetFormattedCounterArrayW(gpu, PDH_FMT_LARGE, ct.byref(size), ct.byref(count), buf) != 0:
             raise OSError("PDH GPU counter failed")
         items = ct.cast(buf, ct.POINTER(ITEM))
         return {items[i].szName: float(items[i].FmtValue.largeValue) for i in range(count.value)}
+
+    def process_cpu_seconds(self, pid: int) -> float:
+        """Kernel plus user CPU seconds process *pid* has used; raises when it cannot be opened."""
+        ct, wt = self.ctypes, self.wt
+        k32 = self.kernel32
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        k32.OpenProcess.restype = wt.HANDLE
+        handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            raise OSError("OpenProcess failed")
+        try:
+            created, ended, kernel, user = (wt.FILETIME() for _ in range(4))
+            if not k32.GetProcessTimes(wt.HANDLE(handle), ct.byref(created), ct.byref(ended),
+                                       ct.byref(kernel), ct.byref(user)):
+                raise OSError("GetProcessTimes failed")
+        finally:
+            k32.CloseHandle(wt.HANDLE(handle))
+        # FILETIME counts 100-nanosecond units in two 32-bit halves.
+        return sum((f.dwHighDateTime << 32) + f.dwLowDateTime for f in (kernel, user)) / 1e7
 
     def processes(self) -> list[Proc]:
         """Every process: id, parent id, image name (Toolhelp32 snapshot)."""

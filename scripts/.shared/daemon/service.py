@@ -159,12 +159,26 @@ class Service:
         self.log.log("warning" if record["severity"] != "info" else "info", "alert",
                      code=record["code"], params=record["params"], toast=record["toast"])
 
-    def _set(self, state: str, reason: str | None = None, **params) -> dict:
-        """Set the daemon block with the reason's text from the catalog."""
+    def _set(self, state: str, reason: str | None = None, params: Mapping | None = None) -> dict:
+        """Set the daemon block with the reason's text from the catalog.
+
+        Fix: *params* is one mapping, not keyword arguments. The fullscreen and
+        repo_state readings are named ``state``, which collided with this
+        method's *state* and raised TypeError, ending ``daemon serve``.
+        """
         from hub.l10n import t  # noqa: PLC0415
+        params = dict(params or {})
         block = st.daemon_block(state, reason=reason, reason_params=params)
         # The page shows this text as is; the code stays for the extension.
         block["reason_text"] = t(f"daemon.reason.{reason}") if reason else None
+        # A CPU block also says how much of the load is Ollama's.
+        if reason == "cpu" and "ollama_pct" in params:
+            def shown(value):
+                """A percent, or the word for unknown (never 0 for a missing reading)."""
+                return t("daemon.cpu.unknown") if value is None else f"{value:.0f}%"
+            # No average yet (just started, or a reading failed): do not claim other programs are busy.
+            block["reason_text"] = t("daemon.cpu.unmeasured") if params.get("pct") is None else \
+                t("daemon.cpu.detail", other=shown(params["pct"]), ollama=shown(params["ollama_pct"]))
         self.daemon_state = block
         return block
 
@@ -222,7 +236,7 @@ class Service:
             else:
                 decision = adm.decide(snap, self.history, self._context(entry, False), self.settings.thresholds)
                 if not decision.admitted:
-                    block = self._set(st.WAITING, decision.reason, **decision.params.get(decision.reason, {}))
+                    block = self._set(st.WAITING, decision.reason, decision.params.get(decision.reason))
                 else:
                     block = self._run(entry)
         self.write_status()
@@ -266,11 +280,17 @@ class Service:
         if self.gpu.last == "abandoned":
             self.log.log("warning", "gpu_lock_abandoned", job_id=entry.job_id)
 
+        # Readings behind the last yield reason, for the log and the status.
+        why: dict[str, dict] = {}
+
         def should_yield() -> str | None:
             snap = self._read()
             if snap is None:
                 return "signals"
             decision = adm.decide(snap, self.history, self._context(entry, True), self.settings.thresholds)
+            why.clear()
+            if decision.reason:
+                why[decision.reason] = decision.params.get(decision.reason, {})
             return decision.reason
 
         def on_string(e: q.JobEntry) -> None:
@@ -294,13 +314,16 @@ class Service:
             self._end_parts(entry.job_id)
             self.gpu.release()
             self.awake.update(False)
-        self.log.log("info", "job_end", job_id=entry.job_id, state=result.state, reason=result.reason)
+        # Empty when the run ended for another reason than a failed admission rule.
+        params = why.get(result.reason, {})
+        self.log.log("info", "job_end", job_id=entry.job_id, state=result.state, reason=result.reason,
+                     reason_params=params)
         if result.state == st.QUEUED and result.reason not in (None, "transient"):
             # A yield: back off after repeated yields (plan 6.5).
             self.backoff.record_yield(self.clock.now())
         self._alert(self.alerter.ended(job, result.state, result.reason, entry.count(q.OK),
                                        max(entry.total, len(entry.finished)), self.clock.now()))
-        return self._set(st.WAITING, result.reason) if result.state == st.QUEUED and result.reason \
+        return self._set(st.WAITING, result.reason, params) if result.state == st.QUEUED and result.reason \
             in st.REASONS else self._set(st.IDLE)
 
     def _end_parts(self, job_id: str) -> None:

@@ -113,7 +113,8 @@ class AdmissionTableTests(unittest.TestCase):
     def test_unknown_readings_block(self):
         for field, reason in (("free_vram_bytes", "vram"), ("gpu_util_pct", "gpu_busy"),
                               ("free_ram_bytes", "ram"), ("other_cpu_pct", "cpu"), ("on_ac", "power"),
-                              ("notification_state", "fullscreen"), ("idle_seconds", "user_input")):
+                              ("notification_state", "fullscreen"), ("idle_seconds", "user_input"),
+                              ("other_gpu_process_bytes", "gpu_busy"), ("busy_processes", "busy_process")):
             with self.subTest(field=field):
                 self.assertIn(reason, self._decide(**{field: None}).reasons)
 
@@ -123,6 +124,40 @@ class AdmissionTableTests(unittest.TestCase):
         hist.add(fake.read())
         reasons = adm.decide(hist.last(), hist, self.ctx, self.th).reasons
         self.assertEqual(reasons, ("gpu_busy", "cpu"))
+
+    def test_cpu_block_reports_ollama_share(self):
+        """The CPU reason carries Ollama's average; an unknown reading stays None."""
+        for ollama in (30.0, None):
+            with self.subTest(ollama=ollama):
+                decision = self._decide(other_cpu_pct=50.0, ollama_cpu_pct=ollama)
+                self.assertEqual(decision.params["cpu"], {"pct": 50.0, "ollama_pct": ollama})
+        # Ollama's figure alone blocks nothing.
+        self.assertTrue(self._decide(ollama_cpu_pct=99.0).admitted)
+
+    def test_cpu_average_is_weighted_by_time(self):
+        """Many close readings must not outweigh a long busy stretch measured by few."""
+        fake = sg.FakeSignals(self.clock, other_cpu_pct=90.0)
+        hist = sg.SignalHistory()
+        hist.add(fake.read())
+        # Four busy minutes in 20 s strings.
+        for _ in range(12):
+            self.clock.advance(20)
+            hist.add(fake.read())
+        fake.set(other_cpu_pct=5.0)
+        # One quiet minute in 600 fast reads.
+        for _ in range(600):
+            self.clock.advance(0.1)
+            hist.add(fake.read())
+        self.assertAlmostEqual(hist.cpu_average(300.0), (90.0 * 240 + 5.0 * 60) / 300, places=3)
+
+    def test_single_sample_verdict(self):
+        """One reading judges the timed rules as if it had held; a lone history would block them."""
+        quiet = sg.FakeSignals(self.clock).read()
+        self.assertTrue(adm.decide_single_sample(quiet, self.th).admitted)
+        busy = sg.FakeSignals(self.clock, other_cpu_pct=90.0, gpu_util_pct=90.0).read()
+        self.assertEqual(adm.decide_single_sample(busy, self.th).reasons, ("gpu_busy", "cpu"))
+        # Job rules are never reported, even when a setting would trip one.
+        self.assertTrue(adm.decide_single_sample(quiet, adm.Thresholds(daily_cap_hours=0.0)).admitted)
 
     def test_preemption_order(self):
         everything = dict(notification_state=sg.NOTIFY_D3D_FULLSCREEN, idle_seconds=0.0, free_vram_bytes=0,
@@ -168,6 +203,16 @@ class RunningRuleTests(unittest.TestCase):
         other = self._poll(loaded, idle_seconds=4000.0, other_gpu_process_bytes={"chrome": int(1.4 * GIB)})
         self.assertEqual(other.reasons, ("gpu_busy",))
         self.assertEqual(other.params["gpu_busy"]["process"], "chrome")
+
+    def test_unknown_process_lists_stop_a_running_job(self):
+        """A list that cannot be read mid-run yields, even with our model loaded; empty does not."""
+        loaded = adm.Context(owner_ok=True, running=True, model_loaded=True)
+        gpu = self._poll(loaded, idle_seconds=4000.0, other_gpu_process_bytes=None)
+        self.assertEqual(gpu.reasons, ("gpu_busy",))
+        busy = self._poll(loaded, idle_seconds=4000.0, other_gpu_process_bytes={}, busy_processes=None)
+        self.assertEqual(busy.reasons, ("busy_process",))
+        self.assertEqual(busy.params["busy_process"], {"process": None})
+        self.assertTrue(self._poll(loaded, idle_seconds=4000.0, busy_processes=()).admitted)
 
     def test_run_now_exemptions(self):
         ctx = adm.Context(owner_ok=True, run_now=True, in_window=False,

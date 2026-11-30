@@ -279,6 +279,61 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.engine_calls, [])
         self.assertEqual(self.svc.queue.get(job_id).state, st.QUEUED)
 
+    def test_cpu_pause_records_ollama_share(self):
+        """A CPU block says Ollama's share in the status text and the log, and says unknown when it is."""
+        self.make(n=50)
+        job_id = self.add()
+        self.warm()
+
+        def translate(job, item):
+            self.clock.advance(10)
+            # Heavy load from here on, with Ollama's part unreadable.
+            self.signals.set(other_cpu_pct=100.0, ollama_cpu_pct=None, idle_seconds=4000.0)
+            self.svc.history.add(self.signals.read())
+            self.clock.advance(400)
+            return worker.Outcome(worker.OUT_OK, value="v")
+
+        self.svc.parts = service.RunParts(translate, lambda job, loc, vals: {}, lambda job: items(50))
+        block = self.svc.tick()
+        self.assertEqual((block["state"], block["reason"]), (st.WAITING, "cpu"))
+        self.assertEqual(block["reason_params"], {"pct": 100.0, "ollama_pct": None})
+        self.assertIn("Ollama unknown", block["reason_text"])
+        self.assertEqual(self.svc.queue.get(job_id).state, st.QUEUED)
+        rows = [json.loads(x) for x in
+                self.svc.log.path_for(self.clock.now()).read_text(encoding="utf-8").splitlines()]
+        end = [r for r in rows if r["event"] == "job_end"][-1]
+        self.assertIn("ollama_pct", json.dumps(end))
+        # A known share is shown as a number on the next waiting poll.
+        self.signals.set(ollama_cpu_pct=60.0)
+        self.warm()
+        self.assertIn("Ollama 60%", self.svc.tick()["reason_text"])
+
+    def test_fullscreen_blocks_before_and_during_a_run(self):
+        """The fullscreen reading is named ``state``; passing it on used to raise TypeError."""
+        self.make(n=50)
+        job_id = self.add()
+        self.warm()
+
+        def translate(job, item):
+            # A game starts while the first string is translating.
+            self.signals.set(notification_state=sg.NOTIFY_D3D_FULLSCREEN)
+            self.clock.advance(10)
+            return worker.Outcome(worker.OUT_OK, value="v")
+
+        self.svc.parts = service.RunParts(translate, lambda job, loc, vals: {}, lambda job: items(50))
+        # The first tick yields mid-run; the second refuses the start.
+        for _ in range(2):
+            block = self.svc.tick()
+            self.assertEqual((block["state"], block["reason"]), (st.WAITING, "fullscreen"))
+            self.assertEqual(block["reason_params"], {"state": sg.NOTIFY_D3D_FULLSCREEN})
+        self.assertEqual(self.svc.queue.get(job_id).state, st.QUEUED)
+
+    def test_cpu_wait_before_a_full_window_says_not_measured(self):
+        """A daemon that just started has no average, so it must not say other programs are busy."""
+        self.make()
+        block = self.svc._set(st.WAITING, "cpu", {"pct": None, "ollama_pct": None})
+        self.assertIn("not been measured", block["reason_text"])
+
     def test_user_input_yields_and_backs_off(self):
         self.make(n=50)
         job_id = self.add()

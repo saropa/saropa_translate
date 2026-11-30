@@ -47,12 +47,16 @@ class Snapshot:
         notification_state: one of ``NOTIFY_STATES``.
         free_vram_bytes: free dedicated GPU memory.
         gpu_util_pct: GPU utilization in percent.
-        other_gpu_process_bytes: dedicated GPU memory per other process
-            (name -> bytes), the daemon's own and Ollama's excluded.
+        other_gpu_process_bytes: GPU memory resident on the card per other process
+            (name -> bytes), the daemon's own and Ollama's excluded; empty
+            means no other user, ``None`` means the list could not be read.
         free_ram_bytes: available physical memory.
         other_cpu_pct: total CPU use minus the daemon's own, in percent.
+        ollama_cpu_pct: the part of that used by Ollama processes, same interval
+            and scale; reported only, no rule reads it.
         on_ac: running on mains power.
-        busy_processes: names of running builds, tests or publish scripts.
+        busy_processes: names of running builds, tests or publish scripts;
+            empty means none, ``None`` means processes could not be listed.
     """
 
     time: datetime
@@ -60,11 +64,12 @@ class Snapshot:
     notification_state: str | None = NOTIFY_ACCEPTS
     free_vram_bytes: int | None = 16 * 1024 ** 3
     gpu_util_pct: float | None = 0.0
-    other_gpu_process_bytes: dict = field(default_factory=dict)
+    other_gpu_process_bytes: dict | None = field(default_factory=dict)
     free_ram_bytes: int | None = 32 * 1000 ** 3
     other_cpu_pct: float | None = 5.0
     on_ac: bool | None = True
-    busy_processes: tuple = ()
+    busy_processes: tuple | None = ()
+    ollama_cpu_pct: float | None = 0.0
 
 
 class Signals(Protocol):
@@ -132,8 +137,32 @@ class SignalHistory:
 
     def cpu_average(self, seconds: float) -> float | None:
         """Mean other-process CPU over the last *seconds*; None when not covered or unknown."""
+        return self._average("other_cpu_pct", seconds)
+
+    def ollama_cpu_average(self, seconds: float) -> float | None:
+        """Mean Ollama CPU over the same window; None when not covered or unknown."""
+        return self._average("ollama_cpu_pct", seconds)
+
+    def _average(self, name: str, seconds: float) -> float | None:
+        """Mean of the snapshot field *name* over the window, weighted by the time each reading covers.
+
+        Fix: a plain mean counted readings, not time. A running job reads before
+        every string and reads under a second apart repeat the last value, so a
+        minute of fast strings outweighed four busy minutes of slow ones.
+        """
         window = self._window(seconds)
         # One unknown reading makes the mean unknown (it would hide a busy minute).
-        if not window or any(s.other_cpu_pct is None for s in window):
+        if not window or any(getattr(s, name) is None for s in window):
             return None
-        return sum(s.other_cpu_pct for s in window) / len(window)
+        start = self.last().time - timedelta(seconds=seconds)
+        # A CPU reading is the rate since the reading before it, so that gap (cut at
+        # the window start) is its weight. The oldest kept item has none before it.
+        items = list(self._items)
+        before = {id(later): earlier for earlier, later in zip(items, items[1:])}
+        weights = [(s.time - max(before[id(s)].time, start)).total_seconds() if id(s) in before else 0.0
+                   for s in window]
+        total = sum(weights)
+        # No time between the readings (a zero-length window): the plain mean.
+        if total <= 0:
+            return sum(getattr(s, name) for s in window) / len(window)
+        return sum(getattr(s, name) * w for s, w in zip(window, weights)) / total
