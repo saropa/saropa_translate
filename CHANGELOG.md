@@ -201,3 +201,4 @@
 - Fixed `manifest --check`, dry run and real run accepting an ARB file with a duplicated key.
 - Added the extension icon (`extension/media/icon.png`, rendered from the app SVG) and the activity-bar SVG to the VS Code package; no sidebar contribution.
 - Recorded owner rulings in `docs/OWNER_REQUIREMENTS.md` (R35-R38): extension web view feedback, sidebar sections, project scope and UI label wording.
+- Fixed the Dependabot alert GHSA-g3hv-75wg-m249 (minimatch denial of service, development-only, used by `@vscode/vsce`): an `overrides` entry in `extension/package.json` moves minimatch 10 to 11.0.1 or later.
