@@ -78,12 +78,20 @@
     }));
     const main = ui.el("main", { id: "main", tabindex: "-1" });
     const mode = ui.badge(meta.mode === "live" ? "ok" : "muted", t("mode." + meta.mode));
+    // The heading stays through loading and failed states, so every screen says "Saropa".
+    const current = ui.el("span", { class: "brand-project" });
     const top = ui.el("header", { class: "top" }, [
-      ui.el("div", { class: "brand" }, [ui.el("strong", { text: t("app.title") }), " ", mode]), toggle
+      ui.el("div", { class: "brand" }, [ui.el("h1", { text: t("app.title") }), mode, current]), toggle
     ]);
     const app = doc.getElementById("app");
     app.replaceChildren(top, nav, main);
-    return { main: main, nav: nav };
+    return { main: main, nav: nav, current: current };
+  }
+
+  /** Name the current project under the heading; nothing is written when there is none. */
+  function showCurrent(meta, parts) {
+    const name = pages.current(meta.projects || []);
+    parts.current.textContent = name ? t("app.project", { name: name }) : "";
   }
 
   /** Render the page for the current hash into main, marking the active navigation link. */
@@ -99,6 +107,8 @@
     parts.main.replaceChildren(ui.message("busy", t("state.loading")));
     pages.routes[route.name](layer, route.params, meta).then(function (node) {
       parts.main.replaceChildren(node);
+      // After the page: opening a project's page makes it the current one.
+      showCurrent(meta, parts);
       doc.title = t("app.title_page", { page: t("nav." + (route.name === "project" || route.name === "language"
         ? "overview" : route.name)) });
     }, function (err) {
