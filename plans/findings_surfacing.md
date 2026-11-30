@@ -1,6 +1,7 @@
 # Findings surfacing: one engine, three places
 
-Status: 2026-11-30. Items 1 and 2 built; items 3-7 not started. Direction approved; each work item needs "go".
+Status: 2026-11-30. Items 1 and 2 built; items 3-7 not started, each written out with files, steps and
+acceptance checks. Direction approved; each work item needs "go".
 
 Direction: the hub stays the only check engine. Its findings show (1) in VS Code's native Problems
 panel at file and line, (2) in the Overview and Problems screens with status colors and the next action,
@@ -92,14 +93,124 @@ surface runs its own validator. The problem id (`p-...`, contract `:114`) is the
    Done 2026-11-30: `hubLine` (envelope), `findingLine` and an optional `line` input (agent tool); no line
    opens the file at the top and says so; a missing language file is reported before opening. 764 unit
    tests pass; no `keyLine` in `extension/src` or `extension/test`.
-3. Extension: Problems panel per design 1. Accept: fixture document gives the exact entry list per level;
-   failed check keeps entries; screen count equals panel count.
-4. Extension: settings note evidence opens at its line. Accept: Overview model test gives a ref per note.
-5. Hub: gate lines carry `path:line`; critical settings notes fail the gate. Accept: isolated tests for
-   both; other exit codes unchanged.
-6. Hub + extension: `guard` publish target (status, install, remove, preview), shown on Reports beside
-   "Check Before Every Commit". Accept: guard.v1 tests; preview shows exact lines; refused without approval.
-7. Rollout: install commit and publish gates per project only after that project is approved.
+Items 3-7 below are the build specs for the open items 1-5 of `followup_open_items_2026.11.30.md`.
+Build order: 4 step 1 before 3 (the panel places settings notes with it), then 3, 5, 6, 7. Every new
+user-facing string goes in the l10n catalogs; every new function and condition gets a why-comment;
+`CHANGELOG.md` gets one line per item under `## Unreleased`. Nothing new in the `scripts/` root.
+
+3. Extension: Problems panel per design 1.
+   - Files: new `extension/src/problemsPanel.ts` (a pure `panelEntries(doc, choices)` and a small
+     controller that owns the one `DiagnosticCollection`); `extension/src/extension.ts` (create on
+     activate, feed from `scheduler.onResult` at `:990`, dispose); `extension/package.json` (the three
+     panel settings from "Choices", the code action, l10n keys); `screens/tabs/problemsModel.ts` (export
+     the shared filter, step 2); new `extension/test/unit/problemsPanel.test.ts` and fixture
+     `extension/test/fixtures/panel/project-check.json`.
+   - Steps:
+     1. `panelEntries` maps one project-check document to rows `{file, line, severity, message, code,
+        tags}` by the severity table of design 1. `code` is the problem id. `file` is resolved against the
+        open folder. A null line goes on line 1 and the message says the line is not known.
+     2. Move the "leave out known and accepted findings" filter from `problemsModel.ts` into one exported
+        function that both the screen and the panel call, so their counts cannot drift.
+     3. Settings notes use the `file` and `line` fields from item 4 step 1; a note without a file is not
+        listed (it stays on Overview).
+     4. Cap: past the contract cap of 500 per severity, one Information entry on the English file gives
+        the remainder and links to the Problems screen.
+     5. Controller: a project result with `ok` replaces the collection; a failed result keeps it; a
+        folder change clears it; level "Off" clears it and stops listening.
+     6. A `CodeActionProvider` for entries from source "Saropa Translate" with one action, "Show in Saropa
+        Translate", that runs `saropaTranslate.openFinding` with the problem id. No writes from the editor.
+   - Accept: the fixture gives the exact entry list for each of the four levels (one expected list per
+     level in the test); a failed result keeps the entries; a folder change clears them; Error plus Warning
+     entries equal the Problems screen headline on the same fixture; a truncated fixture gives one
+     remainder entry; no entry for Saropa Lints rows; the quick fix calls `openFinding` with the right id;
+     extension unit tests pass.
+
+4. Extension (with one hub step): settings note evidence opens at its line.
+   - Files: hub `scripts/.shared/hub/configcheck/runner.py` (one evidence parser),
+     `scripts/.shared/hub/health/check.py` (`_settings_notes`), `docs/contracts/project-check.v1.md` and its
+     fixtures; extension `checks/types.ts:195`, `screens/tabs/overview.ts` (`notesOf` at `:251`), the
+     Overview message handler, `dashboard/js/screens/tabs/overview.js` (renders the notes); tests in
+     `scripts/.shared/hub/tests/test_configcheck_runner.py`, `extension/test/unit/overview.controller.test.ts`
+     and `overview.screen.test.ts`.
+   - Steps:
+     1. Hub: one function splits `evidence` (`path:line`, or a bare path) into `file` and `line` (null for a
+        bare path). Each settings note gains both fields; `evidence` stays as it is. The contract lists the
+        new fields; consumers ignore unknown fields.
+     2. Extension: the note type gains optional `file` and `line`; `notesOf` passes a ref per note.
+     3. Overview shows the evidence as a link; a click opens the file at the line through `openFile`. A file
+        that no longer exists says so on the card (no silent click).
+     4. An older document without the fields shows the evidence as plain text. No second parser in the
+        extension.
+   - Accept: hub test: `a/b.py:12` gives file `a/b.py`, line 12; a bare path gives line null; a path with a
+     colon in a folder name keeps it. Overview model test gives a ref per note; controller test opens the
+     right file and line; an old document shows text and no link.
+
+5. Hub: gate lines carry `path:line`; critical settings notes fail the gate.
+   - Files: `scripts/.shared/hub/write/baseline.py` (`line()` at `:80`, `:95`, `:110`, `:126`),
+     `scripts/.shared/hub/cli/catalog_check.py` (`run`, `_document`), `scripts/.shared/hub/configcheck/runner.py`
+     (`run` already takes a rule list), `docs/contracts/catalog-check.v1.md`, the gate's l10n catalog; a new
+     isolated test file `scripts/.shared/hub/tests/test_catalog_check_lines.py`.
+   - Steps:
+     1. Text lines become `path:line: error: <current text>`, or `path: error: <current text>` when the line
+        is null (missing keys). Everything after the severity word stays as it is, so readers of the old
+        text still find it. "error" marks what fails the gate; "warning" marks what only prints.
+     2. After the catalog scan, run only the critical settings rules (`runner.run` with the rules whose
+        severity is `critical`), so the commit check does not walk the tree for every rule.
+     3. With `--staged`, a critical note fails the gate only when its evidence file is staged; without
+        `--staged` (the publish check) every critical note fails it. Same rule as findings: a commit is
+        stopped for what it touches, so an old note does not block every commit.
+     4. JSON: a new `settings` list (`rule_id`, `severity`, `detail`, `file`, `line`) and `counts.settings`;
+        `ok` is false when the list is not empty; exit 1. Exit codes 0, 1 and 2 keep their meaning; no
+        bypass flag.
+     5. Check `checks/kinds/reports.ts` and the Reports preview for parsing of the old text lines; update
+        them in the same change if they parse it.
+   - Accept: isolated tests: each item kind prints `path:line: error:`; a null line prints `path: error:`;
+     a fixture with a critical rule hit exits 1 and lists it in text and JSON; the same fixture with that
+     file not staged exits 0 under `--staged`; a high note never fails the gate; the existing catalog-check
+     tests pass unchanged apart from the line format; the JSON matches the updated contract.
+   - Owner decision: step 3 (staged file only at commit time). Recommended as written; the other choice is
+     every critical note on every commit.
+
+6. Hub + extension: `guard` publish target.
+   - Files: `scripts/.shared/hub/guard/service.py` (a `target` of commit or publish),
+     `scripts/.shared/hub/guard/hookfiles.py` (the publish block text per file kind),
+     `scripts/.shared/hub/cli/guard.py` (`--target commit|publish`, default commit),
+     `scripts/.shared/hub/configcheck/rules_publish.py` (reuse `_release_files` to find publish steps;
+     make it public), `docs/contracts/guard.v1.md`, `l10n/locales/en/guard.json`,
+     `scripts/.shared/hub/tests/test_guard.py`; extension `checks/kinds/reports.ts:116-119`,
+     `screens/tabs/reports.ts:90`, new fixtures beside `extension/test/fixtures/screens/guard.*.json`,
+     `extension/test/unit/reports.kind.test.ts` and `reports.tab.test.ts`.
+   - Steps:
+     1. `status --target publish` lists the publish, release and deploy steps found (same finder as the
+        settings rule) and whether each already has the block. When there are several, a picker chooses one;
+        default: the first found.
+     2. Supported file kinds in the first version: a `package.json` script entry (the check runs first,
+        joined with `&&`), PowerShell, POSIX shell and a CI workflow (one step before the publish step).
+        The block uses the same start and end markers as the commit hook. Any other kind (for example a
+        Python publish script) is refused with a new reason id and the preview shows the exact line to add
+        by hand.
+     3. The block calls the same check script as the commit hook, without `--staged`, read-only, and stops
+        the publish on exit 1 or 2.
+     4. `install` and `remove` keep every existing refusal (no git, protected, not approved, foreign hook,
+        no settings). `remove` restores the file byte for byte. A second `install` changes nothing.
+     5. `guard.v1` gains `target`; output with no target is the current commit output, unchanged.
+     6. Reports shows "Check Before Every Publish" under "Check Before Every Commit", with the same status
+        colors, preview and inline confirmation.
+   - Accept: `test_guard.py` covers status, install, remove and preview for each supported kind, refusal
+     without approval and in a protected folder, a byte-identical file after remove, a no-op second
+     install, and refusal with a hand line for an unsupported kind; the preview shows the exact bytes added;
+     extension unit tests on the new fixtures show the row in each state.
+
+7. Rollout: install the commit and publish checks in each project, one project at a time.
+   - Needs: items 5 and 6 built; that project's approval recorded (existing approval gate); the owner's go
+     for that project.
+   - Steps per project: `guard status` for both targets; show the owner the preview; install; one commit
+     with a known broken value staged (it must stop with `path:line`) and one clean commit (it must pass);
+     one publish dry step if the project has one; confirm a warning prints and does not stop.
+   - Record the per-project state in the local, git-ignored `bugs/human/` notes, not in this plan: this
+     plan stays free of project names.
+   - Accept per project: status says installed for both targets; the broken commit stops and names the
+     file and line; the clean commit passes; removing the checks restores the files byte for byte.
 
 ## Choices (pickers with these defaults)
 

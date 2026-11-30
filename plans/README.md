@@ -21,7 +21,8 @@ work only on the owner's disk.
 | [SCRIPT_INVENTORY.md](SCRIPT_INVENTORY.md) | Every translation script found in the owner's projects |
 | [PORTING_i18n_pipeline_pending_signoff.md](PORTING_i18n_pipeline_pending_signoff.md) | How the saropa_lints pipeline was ported |
 | [PLAN_extension_ux.md](PLAN_extension_ux.md) | The VS Code extension rebuilt around new users. Waves 1-2, visual pass, click path, walkthrough, old checks in the project check and old-page removal are on `main`; release build and a check in a real VS Code window unverified |
-| [findings_surfacing.md](findings_surfacing.md) | Plan, not built: translation findings in the Problems panel, the screens and the commit/publish check from one engine |
+| [findings_surfacing.md](findings_surfacing.md) | Translation findings in the Problems panel, the screens and the commit/publish check from one engine. Items 1-2 built; 3-7 (Problems panel, clickable settings notes, gate lines and critical notes, publish check, rollout) planned with files, steps and checks |
+| [detect_missed_error_types.md](detect_missed_error_types.md) | Plan, not built: checks for the 18 error types no hub check finds, in priority order; 8 machine-checkable, 10 not (with what covers them instead) |
 | [PLAN_wow_features.md](PLAN_wow_features.md) | Standout features. 1-7, 9, 11, 12 built with the rebuild; 8 waits on O3, 10 on the translation memory |
 | [PLAN_engine_upgrade.md](PLAN_engine_upgrade.md) | Notice and upgrade an old engine model. B1-B3, B5-B10 built (on `main`); B4 manual hash proof, D7 and the first real trial open |
 | [sidebar_unwired_functions.md](sidebar_unwired_functions.md) | Command-line functions no screen offers, and choices the removed pages had; a test keeps the table in step with the inventory. |
