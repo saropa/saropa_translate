@@ -496,6 +496,8 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "bad_translations.purge", label: "Remove Bad Translations", gate: "delete" },
   { fn: "report", label: "Export", gate: "write" },
   { fn: "scan.all", label: "Check Every Project", gate: "dev" },
+  // The Audit section's "..." menu entry, which opens the live report when the background helper runs.
+  { fn: "daemon.open", label: "Open report in browser", gate: "read" },
 ];
 
 /** Store a result line for a target and redraw. */

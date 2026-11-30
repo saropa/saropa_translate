@@ -97,5 +97,6 @@
   "reports.folder.tool": "Saropa Translate's reports folder",
   "reports.files.where": "Saved in {folder}.",
   "reports.keep.title": "Keep the project in step",
-  "reports.guard.no_change": "Saropa cannot change this check right now."
+  "reports.guard.no_change": "Saropa cannot change this check right now.",
+  "reports.blocker.short_label": "Suspicious short labels"
 }

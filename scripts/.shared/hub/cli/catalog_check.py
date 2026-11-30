@@ -43,6 +43,8 @@ import sys
 from pathlib import Path
 
 from hub.adapters import get as get_adapter
+from hub.health import labels
+from hub.health.catalogs import ReadError
 from hub.l10n import t
 from hub.project_config import ConfigError
 from hub.settings import registry
@@ -184,20 +186,24 @@ def run(args) -> int:
         else:
             items = bl.scan(project, missing=missing, duplicates=repeated, orphans=orphaned)
             checked = _count(project, None)
+        # The known-problems list also covers the project check's short-label warnings. They are only
+        # listed or kept here: the gate itself never fails on them.
+        warned = (labels.baseline_items(project.root, project.config, _common.hub_root(args))
+                  if args.init or args.shrink else [])
         # In JSON mode the counts go into "action"; stdout holds the document only.
         if args.init:
-            action = {"type": "init", "count": bl.init(path, items)}
+            action = {"type": "init", "count": bl.init(path, items + warned)}
             if not as_json:
                 _say(t("write.check.initialized", count=action["count"]))
         if args.shrink:
-            action = {"type": "shrink", "count": bl.shrink(path, items)}
+            action = {"type": "shrink", "count": bl.shrink(path, items + warned)}
             if not as_json:
                 _say(t("write.check.shrunk", count=action["count"]))
             baseline = bl.load(path)
     except bl.BaselineError as exc:
         _common.err(t("write.check.baseline_error", error=str(exc)))
         return EXIT_ERROR
-    except (bl.GateError, OSError, ValueError, RuntimeError) as exc:
+    except (bl.GateError, ReadError, OSError, ValueError, RuntimeError) as exc:
         _common.err(t("write.check.error", error=str(exc)))
         return EXIT_ERROR
     # Fix: --init-baseline returned before repeated and missing keys were looked at.

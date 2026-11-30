@@ -63,7 +63,8 @@
 }
 
 /* The model picker: VS Code's own dropdown look through the input tokens. */
-.review-model {
+.review-model,
+.review-pick {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -73,7 +74,8 @@
   color: var(--screen-muted);
 }
 
-.review-model-select {
+.review-model-select,
+.review-pick-select {
   min-width: 0;
   max-width: 100%;
   height: 26px;
@@ -86,7 +88,8 @@
   font-size: var(--vscode-font-size);
 }
 
-.review-model-select:focus {
+.review-model-select:focus,
+.review-pick-select:focus {
   outline: 1px solid var(--screen-focus);
   outline-offset: -1px;
 }
@@ -231,4 +234,49 @@
   .review-tag {
     flex-basis: 72px;
   }
+}
+
+/* Every project being read, and the backup status: icon beside its words. */
+.review-loading,
+.review-restore-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Restore From Backup, closed until asked for. */
+.review-restore {
+  border-top: 1px solid var(--screen-border);
+  padding-top: 8px;
+}
+
+.review-restore-title {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.review-restore-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-restore-item,
+.review-restore-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.review-restore-item {
+  padding: 8px;
+}
+
+.review-restore-text {
+  flex: 1 1 240px;
+  min-width: 0;
 }

@@ -158,7 +158,7 @@ describe("screen controls (registry.TABS)", () => {
   // The source decides: a stale compiled file must not stand in for a removed registry.
   const skip = fs.existsSync(REGISTRY_SOURCE) ? false : "screens/registry.ts is not in this checkout yet";
 
-  it("every declared control names an inventory row; coverage may be incomplete until Wave 4", { skip }, (ctx) => {
+  it("every declared control names an inventory row; and every control row has one", { skip }, () => {
     const tabs = Object.values(loadRegistry().TABS as object) as
       { id: string; controls: { fn: string; label: string; gate: string }[] }[];
     assert.ok(tabs.length > 0);
@@ -175,7 +175,7 @@ describe("screen controls (registry.TABS)", () => {
         claimed.push(c.fn);
       }
     }
-    // Reported, not failed: Wave 4 turns this into an assertion.
-    ctx.diagnostic(`functions still without a control: ${unclaimed(claimed).length}`);
+    // Every function that needs a control has one (owner rule R34).
+    assert.deepEqual(unclaimed(claimed), []);
   });
 });

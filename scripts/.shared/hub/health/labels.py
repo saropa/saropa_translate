@@ -1,0 +1,113 @@
+"""Dismissing the "suspicious short label" warnings of the project check.
+
+The warning comes from the old ``verify_locales`` rule (``oldchecks``), not
+from a validator, so ``set --accept-finding`` cannot record it. It is
+dismissed here with the same records as any "It's fine": an
+``accept_finding`` (and the protection that goes with it) in
+``protected.jsonl``, tied to the exact translated text, so a changed text
+warns again.
+
+Where the records live:
+
+* a normal project: ``<project>/.saropa-translate/protected.jsonl``, the
+  same file every other "It's fine" is written to;
+* a protected project (``target_paths.is_protected``, read only): the same
+  file format in the tool's data folder, because nothing may be written
+  into such a project.
+
+The known-problems list (``baseline.json``) also covers these warnings:
+:func:`baseline_items` hands them to ``catalog_check`` when it writes or
+shrinks the list.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from hub.memory._common import STATE_FOLDER, StringId
+from hub.memory.protected import FILE_NAME, ProtectedStore
+
+from . import catalogs, store
+from . import kinds as K
+
+
+@dataclass(frozen=True)
+class Label:
+    """One translated text the short-label rule warns about."""
+
+    resource: str  # the language file, project-relative
+    key: str
+    locale: str
+    value: str
+
+    @property
+    def sid(self) -> StringId:
+        """The string identity the stores use."""
+        return StringId(self.resource, self.key, self.locale)
+
+
+def is_protected_project(folder: Path) -> bool:
+    """True when nothing may be written into *folder*."""
+    from hub.engines.gate import _target_paths  # noqa: PLC0415 - the repo's gate module, imported flat
+
+    return _target_paths().is_protected(Path(folder))
+
+
+def dismissal_store(folder: Path, hub: Path) -> ProtectedStore:
+    """The store that holds this project's dismissals (see the module docstring for which)."""
+    if is_protected_project(folder):
+        return ProtectedStore(store.project_folder(hub, folder) / FILE_NAME)
+    return ProtectedStore(Path(folder) / STATE_FOLDER / FILE_NAME)
+
+
+def of(judged: catalogs.Catalogs) -> list[Label]:
+    """Every short-label warning of a judged project, once per string, in file order."""
+    found: dict[StringId, Label] = {}
+    for pair in judged.pairs:
+        for item in pair.result["old_findings"]:
+            if item["kind"] == K.SHORT_LABEL:
+                label = Label(pair.path, item["key"], pair.locale, item["value"])
+                found.setdefault(label.sid, label)
+    return list(found.values())
+
+
+def is_dismissed(accepted: ProtectedStore, label: Label) -> bool:
+    """True when the owner accepted this exact translated text."""
+    return K.LABEL_CHECK in accepted.accepted_findings(label.sid, label.value)
+
+
+def drop_dismissed(judged: catalogs.Catalogs, folder: Path, hub: Path) -> None:
+    """Take the dismissed warnings out of *judged* before anything is counted.
+
+    Done on the judged files, not on the rows, so the language counts, the
+    totals, the groups and the rows always agree. Each changed result is a
+    copy: the per-file cache keeps the full verdicts, so undoing a dismissal
+    needs no file to change.
+    """
+    accepted = dismissal_store(folder, hub)
+    # No record at all is the common case; nothing to look up.
+    if not accepted.path.exists():
+        return
+    for index, pair in enumerate(judged.pairs):
+        kept = [item for item in pair.result["old_findings"]
+                if item["kind"] != K.SHORT_LABEL
+                or not is_dismissed(accepted, Label(pair.path, item["key"], pair.locale, item["value"]))]
+        if len(kept) != len(pair.result["old_findings"]):
+            judged.pairs[index] = replace(pair, result={**pair.result, "old_findings": kept})
+
+
+@dataclass(frozen=True)
+class _Finding:
+    """The two fields of a validator finding a baseline entry and its report line use."""
+
+    check_id: str = K.LABEL_CHECK
+    detail: str = "suspicious short label"
+
+
+def baseline_items(root: Path, config, hub: Path) -> list:
+    """The warnings not dismissed, as ``baseline.Item`` entries for the known-problems list."""
+    from hub.write.baseline import Item  # noqa: PLC0415 - the write path loads only for the list
+
+    judged = catalogs.read(root, config, previous={}, incremental=False)
+    drop_dismissed(judged, root, hub)
+    return [Item(x.resource, x.key, x.locale, x.value, _Finding()) for x in of(judged)]

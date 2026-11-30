@@ -158,6 +158,7 @@ function kindWords(kind: string, t: Translate): string {
     markup_broken: t("Formatting changed"),
     english_left: t("English left in the text"),
     garbage: t("Damaged text"),
+    short_label: t("Suspicious short label"),
     brand_changed: t("A name that must stay was changed"),
     script_wrong: t("Wrong writing system"),
     missing: t("Not translated"),

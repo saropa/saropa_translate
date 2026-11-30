@@ -4,6 +4,9 @@
  * its view model and sends back what the user did.
  *
  * Layout, top to bottom (one primary button, style guide 2):
+ *   the "Projects" picker (this project is the default; "Every project" offers only level changes);
+ *   Restore From Backup below the list (the preview loads when it is opened); for developers, a
+ *   warning when the project's old generator would undo texts;
  *   the headline (what waits, when it was checked) or the first-check skeleton, the failure card or
  *   the not-available card; the approval line when writes to the project are not approved; a notice
  *   line; the inline confirmation bar; the chips with counts; the action bar (model picker, the one
@@ -25,7 +28,7 @@
   const el = kit.el;
 
   // The chips that need action: their primary button redoes (or keeps, for redone texts).
-  const REDO_CHIPS = ["held_back", "english_changed", "old_engine"];
+  const REDO_CHIPS = ["held_back", "english_changed", "old_engine", "stricter"];
   const ACTION_CHIPS = REDO_CHIPS.concat(["redone"]);
 
   /** The page language for language names. */
@@ -119,12 +122,21 @@
     let model = null;
     let editing = null;
     let confirmId = null;
+    // Ticked texts of the backup preview, and whether a person's texts may be put back too (off by default).
+    let restoreTicked = {};
+    let restoreProtected = false;
+    let restoreOpen = false;
     const contents = {};
     const p = {};
 
     /** Remember the chip on screen, so the tab opens on it next time. */
     function remember() {
       ctx.ui.set({ chip: chip });
+    }
+
+    /** True while the list covers every project. */
+    function every() {
+      return Boolean(state && state.scope === "every");
     }
 
     /** The rows of the chip on screen. */
@@ -160,6 +172,17 @@
     function build(node) {
       p.holder = el("div", { class: "kit-tab review-tab" });
       p.top = el("div", { class: "review-top" });
+      // Whose texts: a picker with this project selected (never a typed field).
+      p.scope = el("select", { class: "review-pick-select review-scope-select" }, [
+        el("option", { value: "this", text: t("review.scope.this") }),
+        el("option", { value: "every", text: t("review.scope.every") })]);
+      p.scope.addEventListener("change", function () { editing = null; chip = null; ctx.op("scope", { scope: p.scope.value }); });
+      p.scopeBox = el("label", { class: "review-pick review-scope", hidden: true },
+        [el("span", { class: "review-model-label", text: t("review.scope.label") }), p.scope]);
+      p.generator = el("div", { class: "review-notice review-generator", role: "status", hidden: true });
+      p.loading = el("div", { class: "review-loading", role: "status", hidden: true });
+      p.stricterUnknown = el("p", { class: "kit-muted review-stricter-unknown", hidden: true, text: t("review.stricter.unknown") });
+      buildRestore();
       p.approval = el("div", { class: "review-approval", hidden: true });
       p.notice = el("div", { class: "review-notice", role: "status", hidden: true });
       p.confirm = el("div", { class: "review-confirm" });
@@ -195,15 +218,136 @@
       p.list = kit.groupedList({ label: t("review.list.label"), selectable: true, groups: [], empty: p.empty,
         onSelect: function () { drawActions(); } });
       p.more = el("div", { class: "review-more" });
+      // Every project: the whole group at once, for the changes that are not the primary button.
+      p.allEnglish = kit.button({ label: "", kind: "link", icon: "discard", onClick: function () { act("useEnglish", []); } });
+      p.allApprove = kit.button({ label: "", kind: "link", icon: "check", onClick: function () { act("approve", []); } });
       p.mark = kit.button({ label: "", kind: "link", icon: "history", onClick: function () { ctx.op("markChanged", null); } });
       p.importBtn = kit.button({ label: t("review.more.import"), kind: "link", icon: "cloud-download",
         onClick: function () { ctx.op("import", null); } });
       p.exportBtn = kit.button({ label: t("review.more.export"), kind: "link", icon: "export",
         onClick: function () { act("export"); } });
-      kit.append(p.more, [p.mark, p.importBtn, p.exportBtn]);
-      kit.append(p.body, [p.chips.node, p.hint, p.actions, p.hidden, p.list.node, p.more]);
-      kit.append(p.holder, [p.top, p.notice, p.confirm, p.body]);
+      kit.append(p.more, [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn]);
+      kit.append(p.body, [p.chips.node, p.hint, p.stricterUnknown, p.actions, p.hidden, p.list.node, p.more]);
+      kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.confirm, p.loading, p.body, p.restore]);
       node.appendChild(p.holder);
+    }
+
+    // ---------------------------------------------------------------- restore from backup
+
+    /** The collapsed section; opening it reads the preview of the newest backup by itself. */
+    function buildRestore() {
+      p.restoreRun = el("select", { class: "review-pick-select review-restore-run" });
+      p.restoreRun.addEventListener("change", function () {
+        restoreTicked = {};
+        ctx.op("restoreOpen", { run: p.restoreRun.value });
+      });
+      p.restoreStatus = el("div", { class: "review-restore-status", role: "status" });
+      p.restoreList = el("ul", { class: "review-restore-list" });
+      const personal = el("input", { type: "checkbox", class: "review-restore-protected" });
+      personal.addEventListener("change", function () {
+        restoreProtected = Boolean(personal.checked);
+        drawRestore();
+      });
+      p.restoreProtected = personal;
+      p.restoreButton = kit.button({ label: "", icon: "history", onClick: function () {
+        ctx.op("restoreBackup", { ids: Object.keys(restoreTicked), includeProtected: restoreProtected });
+      } });
+      const summary = el("summary", { class: "review-restore-title", text: t("review.restore.title") });
+      summary.addEventListener("click", function () {
+        // The click toggles after this handler: closed now means it is being opened.
+        restoreOpen = !restoreOpen;
+        const r = state && state.restore;
+        if (restoreOpen && r && !r.items && !r.loading) {
+          ctx.op("restoreOpen", { run: r.run });
+        }
+      });
+      p.restore = el("details", { class: "review-restore", hidden: true }, [summary,
+        el("p", { class: "kit-muted", text: t("review.restore.hint") }),
+        el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.restore.run") }), p.restoreRun]),
+        p.restoreStatus, p.restoreList,
+        el("label", { class: "review-restore-option" }, [personal, el("span", { text: t("review.restore.personal") })]),
+        el("div", { class: "kit-actions" }, [p.restoreButton])]);
+    }
+
+    /** A backup's time in the reader's own 12-hour clock. */
+    function when(iso) {
+      const date = new Date(iso);
+      if (isNaN(date.getTime())) {
+        return iso;
+      }
+      return date.toLocaleString(lang(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+    }
+
+    /** True when restoring would write this text. */
+    function restorable(item) {
+      return item.status === "ready" || (restoreProtected && item.status === "protected");
+    }
+
+    /** The backups, the preview of the picked one and the button naming how many texts it puts back. */
+    function drawRestore() {
+      const r = state && state.status === "ready" ? state.restore : null;
+      p.restore.hidden = !r;
+      if (!r) {
+        return;
+      }
+      p.restoreRun.replaceChildren();
+      r.runs.forEach(function (run) {
+        p.restoreRun.appendChild(el("option", { value: run.run, selected: run.run === r.run,
+          text: t("review.restore.option", { when: when(run.savedAt), files: run.files }) }));
+      });
+      p.restoreRun.value = r.run;
+      p.restoreProtected.checked = restoreProtected;
+      p.restoreStatus.replaceChildren();
+      const say = function (level, text) {
+        kit.append(p.restoreStatus, [kit.status({ level: level }).node, el("span", { text: text })]);
+      };
+      if (r.loading) {
+        say("checking", t("review.restore.loading"));
+      } else if (r.error) {
+        say("problem", r.error);
+      } else if (r.items && !r.items.length) {
+        say("ok", t("review.restore.empty"));
+      } else if (r.refused) {
+        say("attention", t("review.restore.refused"));
+      }
+      p.restoreList.replaceChildren();
+      const items = r.items || [];
+      const shown = function (value) { return value === null ? t("review.row.none") : value; };
+      items.forEach(function (item) {
+        const can = restorable(item);
+        if (!can) {
+          delete restoreTicked[item.id];
+        }
+        const box = el("input", { type: "checkbox", disabled: !can, "aria-label": item.key });
+        box.checked = Boolean(restoreTicked[item.id]);
+        box.addEventListener("change", function () {
+          if (box.checked) { restoreTicked[item.id] = true; } else { delete restoreTicked[item.id]; }
+          drawRestoreButton(items, r);
+        });
+        const level = can ? "attention" : item.status === "same" ? "ok" : "problem";
+        const entry = el("li", { class: "review-restore-item" }, [box,
+          el("div", { class: "review-restore-text" }, [
+            el("p", { class: "review-id", text: t("review.restore.where", { language: languageName(item.locale), key: item.key }) }),
+            el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.restore.now") }),
+              el("span", { class: "review-text", dir: "auto", text: shown(item.current) })]),
+            el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.restore.before") }),
+              el("span", { class: "review-text", dir: "auto", text: shown(item.before) })])]),
+          kit.status({ level: level, word: t("review.restore.status." + item.status) }).node]);
+        kit.statusFrame(entry, level);
+        p.restoreList.appendChild(entry);
+      });
+      drawRestoreButton(items, r);
+    }
+
+    /** The restore button: the ticked texts, or every one that can be put back. */
+    function drawRestoreButton(items, r) {
+      const ticked = Object.keys(restoreTicked).length;
+      const n = ticked || items.filter(restorable).length;
+      // Refused (changes not allowed) or nothing to write: no button rather than one that fails.
+      p.restoreButton.hidden = !n || Boolean(r.refused) || r.loading || Boolean(state.confirm);
+      if (n) {
+        p.restoreButton.querySelectorAll(".btn-label")[0].textContent = tp("review.restore.button", n);
+      }
     }
 
     // ---------------------------------------------------------------- the top: the seven states
@@ -251,7 +395,8 @@
 
     /** The approval line: writes to this project are not approved yet (plan 7.8). */
     function drawApproval() {
-      const show = state.status === "ready" && state.approved === false;
+      // Over every project the command itself leaves unapproved projects alone and says so.
+      const show = state.status === "ready" && state.approved === false && !every();
       p.approval.hidden = !show;
       if (!show) {
         return;
@@ -263,6 +408,26 @@
           onClick: function () { ctx.op("approveProject", null); } }));
       // Inside the headline card, so the approval does not add a fourth card above the fold.
       p.headline.appendChild(p.approval);
+    }
+
+    /** The picker, the old generator warning (developers) and the spinner while every project is read. */
+    function drawScope() {
+      const ready = state.status === "ready";
+      p.scopeBox.hidden = !ready;
+      p.scope.value = state.scope || "this";
+      const files = ready ? state.oldGenerator : null;
+      p.generator.hidden = !files;
+      p.generator.replaceChildren();
+      if (files) {
+        kit.statusFrame(p.generator, "attention");
+        kit.append(p.generator, [kit.status({ level: "attention" }).node,
+          el("span", { class: "review-notice-text", text: t("review.generator", { files: files.join(", ") }) })]);
+      }
+      p.loading.hidden = !(ready && state.everyLoading);
+      p.loading.replaceChildren();
+      if (!p.loading.hidden) {
+        kit.append(p.loading, [kit.status({ level: "checking" }).node, el("span", { text: t("review.scope.loading") })]);
+      }
     }
 
     /** A line that is not a run: a refused start, a saved export, nothing to do. */
@@ -293,6 +458,10 @@
       }
       confirmId = c.id;
       p.confirm.replaceChildren(ctx.confirmBar({ id: c.id, text: c.text, label: c.action }));
+      // The bar sits above the list; a question asked from the section below must be seen.
+      if (p.confirm.scrollIntoView) {
+        p.confirm.scrollIntoView({ block: "nearest" });
+      }
     }
 
     // ---------------------------------------------------------------- chips, actions, list
@@ -311,7 +480,8 @@
         return null;
       }
       if (REDO_CHIPS.indexOf(chip) >= 0) {
-        return state.translation
+        // Over every project a redo only marks: no model runs from that view.
+        return state.translation && !every()
           ? { label: tp("review.primary.redo", n), op: "redo" }
           : { label: tp("review.primary.queue", n), op: "redo" };
       }
@@ -332,7 +502,7 @@
     /** The model picker: installed models, the current default first and selected (handover item 6). */
     function drawModels() {
       // Only a redo loads a model, so the picker shows only where the primary button redoes.
-      const show = state.translation && state.approved !== false && REDO_CHIPS.indexOf(chip) >= 0 && coverCount() > 0;
+      const show = !every() && state.translation && state.approved !== false && REDO_CHIPS.indexOf(chip) >= 0 && coverCount() > 0;
       p.modelBox.hidden = !show;
       const m = state.models || { choices: [], defaultTag: null };
       const choices = m.choices.length ? m.choices : [{ tag: "", name: "", isDefault: true }];
@@ -359,11 +529,12 @@
       const spec = primarySpec();
       // While a question is open its own button is the one primary action (style guide 2: one per tab).
       // The approval button takes over while writes are not allowed.
-      p.primary.hidden = !spec || Boolean(state.confirm) || state.approved === false;
+      p.primary.hidden = !spec || Boolean(state.confirm) || (state.approved === false && !every());
       // With nothing waiting, locking or unlocking is optional: the button must not look like a to-do.
       p.primary.classList.toggle("btn-primary", Boolean(state.total));
       p.primary.classList.toggle("btn-secondary", !state.total);
       p.hint.textContent = t("review.hint." + chip);
+      p.stricterUnknown.hidden = !(chip === "stricter" && state.stricterUnknown);
       if (spec) {
         p.primary.querySelectorAll(".btn-label")[0].textContent = spec.label;
       }
@@ -376,15 +547,23 @@
             p.bulk.appendChild(kit.button({ label: tp(key, n), onClick: function () { act(op); } }));
           }
         };
-        add("review.bulk.keep", "keep", REDO_CHIPS.indexOf(chip) >= 0);
+        add("review.bulk.keep", "keep", !every() && REDO_CHIPS.indexOf(chip) >= 0);
         add("review.bulk.restore", "restore", chip === "redone");
-        add("review.bulk.approve", "approve", ACTION_CHIPS.indexOf(chip) >= 0);
+        // A text a check stops cannot be approved, so those two groups do not offer it.
+        add("review.bulk.approve", "approve", ACTION_CHIPS.indexOf(chip) >= 0 && !(every() && (chip === "held_back" || chip === "stricter")));
         add("review.bulk.lock", "lock", ACTION_CHIPS.indexOf(chip) >= 0);
+        add("review.bulk.english", "useEnglish", every() && (chip === "held_back" || chip === "stricter"));
       }
       p.bulk.hidden = !n;
       p.mark.hidden = !state.markChanged;
       p.mark.querySelectorAll(".btn-label")[0].textContent = tp("review.more.mark", state.markChanged || 0);
-      p.exportBtn.hidden = !chipCount();
+      p.exportBtn.hidden = !chipCount() || every();
+      p.importBtn.hidden = every();
+      const whole = chipCount();
+      p.allEnglish.hidden = !(every() && chip === "held_back" && whole && !n);
+      p.allApprove.hidden = !(every() && chip === "english_changed" && whole && !n);
+      p.allEnglish.querySelectorAll(".btn-label")[0].textContent = tp("review.more.all_english", whole || 0);
+      p.allApprove.querySelectorAll(".btn-label")[0].textContent = tp("review.more.all_approve", whole || 0);
     }
 
     /** One row's buttons: the common ones inline, every one in its menu. */
@@ -392,7 +571,16 @@
       const one = function (op, extra) { return function () { act(op, [row.id], extra); }; };
       const redoChip = REDO_CHIPS.indexOf(chip) >= 0;
       const inline = [];
-      if (row.redone) {
+      if (every()) {
+        // Level changes only: editing, keeping and redoing belong to the open project.
+        if (chip === "approved") {
+          inline.push(kit.button({ label: t("review.row.lock"), onClick: one("lock") }));
+        } else if (chip === "locked") {
+          inline.push(kit.button({ label: t("review.row.unlock"), onClick: one("unlock") }));
+        } else {
+          inline.push(kit.button({ label: t("review.row.queue"), onClick: one("redo") }));
+        }
+      } else if (row.redone) {
         inline.push(kit.button({ label: t("review.row.keep_new"), onClick: one("keepNew") }));
         inline.push(kit.button({ label: t("review.row.restore"), onClick: one("restore") }));
       } else if (chip === "approved") {
@@ -407,9 +595,9 @@
       }
       const locked = row.chips.indexOf("locked") >= 0;
       const menu = kit.menu({ label: t("review.row.menu", { text: row.english }), items: [
-        { id: "keep", label: t("review.row.keep"), hidden: row.redone || !redoChip },
-        { id: "edit", label: t("review.row.edit"), hidden: locked },
-        { id: "redo", label: state.translation ? t("review.row.redo") : t("review.row.queue"), hidden: row.redone || locked || row.chips.indexOf("approved") >= 0 },
+        { id: "keep", label: t("review.row.keep"), hidden: every() || row.redone || !redoChip },
+        { id: "edit", label: t("review.row.edit"), hidden: every() || locked },
+        { id: "redo", label: state.translation && !every() ? t("review.row.redo") : t("review.row.queue"), hidden: row.redone || locked || row.chips.indexOf("approved") >= 0 },
         { id: "keepNew", label: t("review.row.keep_new"), hidden: !row.redone },
         { id: "restore", label: t("review.row.restore"), hidden: !row.redone },
         { id: "approve", label: t("review.row.approve"), hidden: locked || row.chips.indexOf("approved") >= 0 },
@@ -520,18 +708,26 @@
       const word = rowLevel(chip);
       const busy = state.busy || [];
       const errors = state.errors || {};
+      const locales = {};
+      const projects = {};
       rows.forEach(function (row) {
-        if (!byLang[row.locale]) {
-          byLang[row.locale] = [];
-          order.push(row.locale);
+        // Over every project a group is one project's language, so two projects never mix.
+        const key = row.project ? row.locale + "|" + row.project : row.locale;
+        locales[key] = row.locale;
+        projects[key] = row.project || null;
+        if (!byLang[key]) {
+          byLang[key] = [];
+          order.push(key);
         }
-        byLang[row.locale].push({ id: row.id, label: row.english, content: contentOf(row), level: word.level, word: word.word,
+        byLang[key].push({ id: row.id, label: row.english, content: contentOf(row), level: word.level, word: word.word,
           busy: busy.indexOf(row.id) >= 0, error: errors[row.id] || null });
       });
-      order.sort(function (a, b) { return languageName(a).localeCompare(languageName(b), lang()); });
+      order.sort(function (a, b) {
+        return languageName(locales[a]).localeCompare(languageName(locales[b]), lang()) || a.localeCompare(b);
+      });
       const tone = chipTone(chip, rows.length) === "bad" ? "bad" : ACTION_CHIPS.indexOf(chip) >= 0 ? "warn" : null;
       p.list.update(order.map(function (code) {
-        return { id: code, title: languageName(code), detail: code, tone: tone, rows: byLang[code] };
+        return { id: code, title: languageName(locales[code]), detail: projects[code] || locales[code], tone: tone, rows: byLang[code] };
       }));
       // A new chip starts with nothing ticked: a selection of another chip's rows must not carry over.
       if (chipChanged) {
@@ -557,6 +753,7 @@
       if (!chip && saved && saved.chip && counts[saved.chip]) {
         chip = saved.chip;
       }
+      // A chip the current view does not have (old engine over every project) gives way to the default.
       if (!chip || counts[chip] === undefined) {
         chip = state.defaultChip || (counts.approved ? "approved" : counts.locked ? "locked" : "held_back");
       }
@@ -577,11 +774,14 @@
         state.chips = state.chips || [];
         drawTop();
         const ready = state.status === "ready";
-        p.body.hidden = !ready;
+        // While every project is still being read there is no list to show, only the spinner.
+        p.body.hidden = !ready || Boolean(state.everyLoading);
         drawApproval();
+        drawScope();
         drawNotice();
         drawConfirm();
-        if (!ready) {
+        drawRestore();
+        if (!ready || state.everyLoading) {
           return;
         }
         chooseChip();

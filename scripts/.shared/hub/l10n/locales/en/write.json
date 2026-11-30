@@ -74,6 +74,7 @@
   "write.restore.opt.locale": "only this locale (repeatable)",
   "write.restore.opt.resource": "only this locale file",
   "write.restore.opt.include_protected": "also replace values a person wrote or accepted; the restored value is then protected",
+  "write.restore.opt.json": "print one restore.v1 JSON document instead of text",
   "write.restore.no_value": "(no value)",
   "write.restore.no_runs": "No run of {project} has a backup.",
   "write.restore.run_row": "{run}  {when}  {files}",

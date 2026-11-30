@@ -291,9 +291,9 @@ class OldCheckTests(_Base):
         doc = self.check()
         rows = {(r["locale"], r["key"], r["kind"]): r for r in doc["problems"]}
         self.assertEqual(len(rows), len(doc["problems"]))
-        label = rows[("de", "bye", "garbage")]
+        label = rows[("de", "bye", "short_label")]
         self.assertEqual((label["severity"], label["checks"], label["found_by"], label["known"]),
-                         ("warning", [], ["verify_locales"], False))
+                         ("warning", ["label.suspicious"], ["verify_locales"], False))
         # Wrong script: one row, the validators' own when they report it.
         self.assertIn(("de", "oldBanner", "script_wrong"), rows)
         self.assertEqual(doc["extra_keys"], {"count": 1, "items": [

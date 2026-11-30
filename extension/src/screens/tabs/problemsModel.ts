@@ -28,10 +28,43 @@ export const SEVERITIES: readonly (ProblemSeverity)[] = ["broken", "warning", "m
 
 /** The kinds in their fixed order (project-check.v1 "Kinds"). */
 export const KINDS: readonly ProblemKind[] = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage",
-  "brand_changed", "script_wrong", "missing", "unused"];
+  "short_label", "brand_changed", "script_wrong", "missing", "unused"];
 
 /** Kinds whose rows may be a word or text that should stay English (WOW 7). */
 const KEEP_KINDS: readonly ProblemKind[] = ["english_left", "brand_changed"];
+
+/** The short-label warnings: one group, dismissed by their own command (`findings accept`). */
+export const LABEL_KIND: ProblemKind = "short_label";
+
+/** `findings accept <folder> (--all | --select FILE)`: dismiss short-label warnings (dismiss.v1). */
+export function dismissLabelArgs(folder: string, selectFile: string | null, reason: string): string[] {
+  return ["findings", "accept", ...(selectFile ? ["--select", selectFile] : ["--all"]), "--reason", reason, "--format", "json",
+    "--", folder];
+}
+
+/** `findings unaccept <folder> --select FILE`: the undo. */
+export function restoreLabelArgs(folder: string, selectFile: string): string[] {
+  return ["findings", "unaccept", "--select", selectFile, "--format", "json", "--", folder];
+}
+
+/** One dismissed text, as dismiss.v1 names it. */
+export interface LabelItem {
+  resource: string;
+  key: string;
+  locale: string;
+}
+
+/** The texts of a dismiss.v1 document; [] for anything else. */
+export function dismissedItems(json: unknown): LabelItem[] {
+  const doc = json && typeof json === "object" ? json as { schema?: unknown; items?: unknown } : null;
+  if (doc?.schema !== "dismiss.v1" || !Array.isArray(doc.items)) {
+    return [];
+  }
+  return doc.items.filter((i) => i && typeof i === "object").map((i) => {
+    const x = i as Record<string, unknown>;
+    return { resource: String(x.resource ?? ""), key: String(x.key ?? ""), locale: String(x.locale ?? "") };
+  });
+}
 
 /** At most this many words of the English are offered for "Always Keep a Word in English". */
 const MAX_WORDS = 8;

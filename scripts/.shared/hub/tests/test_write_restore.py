@@ -5,6 +5,7 @@ inside the temp folder, so no real backup or registry is read.
 """
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -176,6 +177,28 @@ class RestoreCliTests(_Base):
         code, out = self.run_cli("--run", "nope")
         self.assertEqual(code, 2, out)
         self.assertIn("no backup of run nope", out)
+
+    def test_json_list_preview_and_apply(self):
+        """``--json`` prints one restore.v1 document at each step (what the Review screen reads)."""
+        self.machine_run()
+        code, out = self.run_cli("--json")
+        self.assertEqual(code, 0, out)
+        listed = json.loads(out)
+        self.assertEqual((listed["schema"], [r["run"] for r in listed["runs"]]), ("restore.v1", ["r1"]))
+        self.assertTrue(listed["runs"][0]["saved_at"].endswith("+00:00"))
+        code, out = self.run_cli("--run", "r1", "--json")
+        self.assertEqual(code, 0, out)
+        preview = json.loads(out)
+        self.assertEqual({i["key"]: i["status"] for i in preview["items"]}, {"a": "ready", "b": "ready"})
+        # A folder given by path is not approved: the document says why an apply would be refused.
+        self.assertIn("approved migration", preview["refused"])
+        self.assertEqual(self.values()["b"], "Sichern")
+        with mock.patch.object(repair_engine, "write_refusal", return_value=None):
+            code, out = self.run_cli("--run", "r1", "--apply", "--json")
+        self.assertEqual(code, 0, out)
+        done = json.loads(out)
+        self.assertEqual((done["restored"], done["skipped"]), (2, 0))
+        self.assertIn("Restored 2 values", done["summary"])
 
     def test_discovered(self):
         """The dispatcher finds the module."""

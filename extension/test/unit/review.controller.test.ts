@@ -139,7 +139,7 @@ describe("review check kind", () => {
     assert.deepEqual(data.approval, { approved: false, name: "my_app" });
     // No tool folder: the project cannot be shown to be safe to write, so exports go to the tool's data.
     assert.equal(data.exportFolder, "D:\\data");
-    assert.deepEqual(calls.map((c) => c.slice(0, 2).join(" ")), ["redo attention", "levels list", "projects list"]);
+    assert.deepEqual(calls.map((c) => c.slice(0, 2).join(" ")), ["redo attention", "levels list", "projects list", "levels preview", `restore ${FOLDER}`, "redo check"]);
     assert.equal(calls[0][2], FOLDER);
   });
 
@@ -168,7 +168,7 @@ describe("review tab: view model", () => {
     assert.equal(v.total, 4);
     assert.equal(v.defaultChip, "old_engine");
     assert.deepEqual(v.chips.map((c) => [c.id, c.count]), [["held_back", 1], ["english_changed", 1], ["old_engine", 2], ["redone", 1],
-      ["approved", 2], ["locked", 1]]);
+      ["stricter", 0], ["approved", 2], ["locked", 1]]);
     assert.equal(v.models.defaultTag, "qwen3.5:9b");
     assert.equal(v.models.choices[0].isDefault, true);
     assert.equal(v.rows.find((r) => r.key === "buttonSave")!.madeBy.kind, "qwen_unknown");
@@ -390,5 +390,60 @@ describe("review tab: other actions", () => {
     await controller.handle("nonsense", null, r.ctx);
     assert.equal(r.refreshes(), 1);
     assert.equal(r.runs.length, 0);
+  });
+});
+
+describe("review tab: every project and restore", () => {
+  const level = (project: string, lv: string, key: string) => ({ resource: "lib/l10n/app_de.arb", key, locale: "de", level: lv,
+    english: "Save", value: "Sichern", sourceChanged: false, project });
+  const EVERY = ok("review_all", { stricter: [], levels: { counts: {}, strings: [level("a", "blocked", "k"), level("b", "blocked", "j")] } });
+
+  it("choosing every project asks for its list and offers its own chips", async () => {
+    const r = rig({ checks: { review_all: EVERY } });
+    assert.equal(r.view().scope, "this");
+    await controller.handle("scope", { scope: "every" }, r.ctx);
+    assert.ok(r.requested.includes("review_all"));
+    const v = r.view();
+    assert.equal(v.scope, "every");
+    assert.deepEqual(v.chips.map((c) => c.id), ["held_back", "english_changed", "stricter", "approved", "locked"]);
+    assert.equal(v.rows.length, 2);
+  });
+
+  it("unlocking a whole group asks, then runs once with --all-projects", async () => {
+    const r = rig({ checks: { review_all: EVERY } });
+    await controller.handle("scope", { scope: "every" }, r.ctx);
+    await controller.handle("unlock", { chip: "locked", ids: [] }, r.ctx);
+    assert.equal(r.runs.length, 0);
+    await r.click();
+    assert.equal(r.runs.length, 1);
+    assert.deepEqual(r.runs[0].args.slice(0, 5), ["levels", "unblock", "--all-projects", "--level", "blocked"]);
+  });
+
+  it("ticked texts go to their own project by name, never by folder", async () => {
+    const r = rig({ checks: { review_all: EVERY } });
+    await controller.handle("scope", { scope: "every" }, r.ctx);
+    await controller.handle("unlock", { chip: "locked", ids: [r.view().rows[1].id] }, r.ctx);
+    await r.click();
+    assert.deepEqual(r.runs[0].args.slice(0, 3), ["levels", "unblock", "b"]);
+    assert.ok(!r.runs[0].args.includes("--all-projects"));
+    // One-project actions do nothing in this view.
+    await controller.handle("keep", { chip: "locked", ids: [] }, r.ctx);
+    assert.equal(r.runs.length, 1);
+  });
+
+  it("restore: the preview loads, nothing is written before the click, the write names the project", async () => {
+    const data = { ...reviewData(), backups: [{ run: "r1", savedAt: AT, files: ["lib/l10n/app_de.arb"] }] };
+    const preview = { schema: "restore.v1", run: "r1", refused: null, items: [{ resource: "lib/l10n/app_de.arb", key: "a",
+      locale: "de", status: "ready", current: "x", before: "y" }] };
+    const r = rig({ checks: { review: ok("review", data) }, answer: (run) => (run.args.includes("--apply") ? {} : { json: preview }) });
+    await controller.handle("restoreOpen", {}, r.ctx);
+    assert.deepEqual(r.runs[0].args, ["restore", FOLDER, "--run=r1", "--json"]);
+    assert.equal(r.view().restore!.items!.length, 1);
+    await controller.handle("restoreBackup", { ids: [], includeProtected: false }, r.ctx);
+    assert.equal(r.runs.length, 1);
+    assert.equal(r.confirms[0].action, "Restore 1 Text");
+    await r.click();
+    assert.deepEqual(r.runs[1].args.slice(0, 4), ["restore", "my_app", "--run=r1", "--apply"]);
+    assert.ok(!r.runs[1].args.includes("--include-protected"));
   });
 });

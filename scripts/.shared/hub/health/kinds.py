@@ -18,11 +18,16 @@ PLURAL = "plural_broken"
 MARKUP = "markup_broken"
 ENGLISH = "english_left"
 GARBAGE = "garbage"
+# A kind of its own, so thousands of these warnings are one group that can be dismissed together.
+SHORT_LABEL = "short_label"
+# The id its "It's fine" and known-list entries carry; not a validator check (see ``health.labels``).
+LABEL_CHECK = "label.suspicious"
 BRAND = "brand_changed"
 SCRIPT = "script_wrong"
 MISSING = "missing"
 UNUSED = "unused"
-KIND_ORDER: tuple[str, ...] = (PLACEHOLDER, PLURAL, MARKUP, ENGLISH, GARBAGE, BRAND, SCRIPT, MISSING, UNUSED)
+KIND_ORDER: tuple[str, ...] = (PLACEHOLDER, PLURAL, MARKUP, ENGLISH, GARBAGE, SHORT_LABEL, BRAND, SCRIPT,
+                              MISSING, UNUSED)
 
 # Row and group severities, in the contract's order.
 BROKEN = "broken"

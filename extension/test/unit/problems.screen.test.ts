@@ -11,7 +11,7 @@ import { describe, it } from "node:test";
 import { ProblemsState } from "../../src/screens/tabs/problemsModel";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD } from "./helpers";
-import { fixture, passed, rig } from "./problemsFixtures";
+import { fixture, labelCheck, passed, rig } from "./problemsFixtures";
 
 const NOW = new Date(2026, 10, 30, 14, 5, 0).getTime();
 
@@ -318,5 +318,19 @@ describe("Problems screen strings", () => {
     for (const action of ["fix", "edit", "fine", "removeUnused"]) {
       assert.ok(catalog[`problems.button.${action}`], action);
     }
+  });
+});
+
+describe("Problems screen: suspicious short labels", () => {
+  it("shows one closed group with a Dismiss All button that opens to the texts", () => {
+    const s = screen();
+    s.show(model({ checks: { project: passed("project", labelCheck()) } }));
+    assert.ok(s.panel().textContent.includes("Suspicious short labels"));
+    assert.ok(!rowIds(s.panel()).includes("p-label-ok"));
+    buttons(s.panel(), "Dismiss All 3 Warnings")[0].click();
+    assert.equal(s.ops().pop()!.op, "dismissLabels");
+    const toggle = s.panel().findAll((el) => el.classList.contains("kit-group-toggle") && el.textContent.includes("Suspicious short labels"))[0];
+    toggle.click();
+    assert.ok(rowIds(s.panel()).includes("p-label-ok"));
   });
 });

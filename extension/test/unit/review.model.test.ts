@@ -58,7 +58,7 @@ describe("review model: chips and rows", () => {
   it("puts each row in its chips; approved and locked come from the levels list", () => {
     const rows = m.allRows(check());
     const counts = m.chipCounts(rows);
-    assert.deepEqual(counts, { held_back: 1, english_changed: 1, old_engine: 2, redone: 1, approved: 2, locked: 1 });
+    assert.deepEqual(counts, { held_back: 1, english_changed: 1, old_engine: 2, redone: 1, stricter: 0, approved: 2, locked: 1 });
     // A text listed as made by an old engine but approved by a person is one row, and no longer waits.
     const save = rows.filter((r) => r.key === "buttonSave");
     assert.equal(save.length, 1);
@@ -67,10 +67,10 @@ describe("review model: chips and rows", () => {
   });
 
   it("opens on the largest group that needs action, or none", () => {
-    assert.equal(m.defaultChip({ held_back: 1, english_changed: 1, old_engine: 3, redone: 1, approved: 9, locked: 9 }), "old_engine");
+    assert.equal(m.defaultChip({ held_back: 1, english_changed: 1, old_engine: 3, redone: 1, stricter: 0, approved: 9, locked: 9 }), "old_engine");
     // Ties keep the earlier chip: held back first.
-    assert.equal(m.defaultChip({ held_back: 2, english_changed: 2, old_engine: 0, redone: 0, approved: 0, locked: 0 }), "held_back");
-    assert.equal(m.defaultChip({ held_back: 0, english_changed: 0, old_engine: 0, redone: 0, approved: 4, locked: 1 }), null);
+    assert.equal(m.defaultChip({ held_back: 2, english_changed: 2, old_engine: 0, redone: 0, stricter: 0, approved: 0, locked: 0 }), "held_back");
+    assert.equal(m.defaultChip({ held_back: 0, english_changed: 0, old_engine: 0, redone: 0, stricter: 0, approved: 4, locked: 1 }), null);
   });
 
   it("an action covers the ticked rows, or the whole chip when nothing is ticked", () => {
@@ -226,5 +226,64 @@ describe("review model: placeholders", () => {
     assert.deepEqual(m.placeholders("{count, plural, one{1 {thing}} other{{count} things}}"), ["count"]);
     assert.deepEqual(m.lostPlaceholders("{count} contacts", "{anzahl} Kontakte"), ["count"]);
     assert.deepEqual(m.lostPlaceholders("Hello {name}", "Hallo {name}"), []);
+  });
+});
+
+describe("review model: newer checks, every project and restore", () => {
+  /** The same text in two projects, one level each. */
+  const text = (project: string, level: string, key: string) => ({ resource: "l10n/app_de.arb", key, locale: "de", level,
+    english: "Save", value: "Sichern", sourceChanged: false, project });
+
+  it("reads the newer-check list and adds its chip, with a row for a text not listed yet", () => {
+    const items = m.parsePreview({ checks: ["dnt.count"], rows: [{ project: "a", resource: "l10n/app_de.arb", key: "k",
+      locale: "de", level: "translated" }] })!;
+    assert.equal(items.length, 1);
+    assert.equal(m.parsePreview({ rows: [] }), null);
+    const rows = m.allRows({ attention: { project: "a", total: 0, items: [] }, levels: { counts: {}, strings: [] },
+      approval: { approved: true, name: "a" }, exportFolder: null, stricter: items });
+    assert.deepEqual(rows.map((r) => [r.key, r.chips, r.project]), [["k", ["stricter"], undefined]]);
+  });
+
+  it("every project: chips follow the levels, and two projects never share a row", () => {
+    const rows = m.everyRows({ stricter: null, levels: { counts: {}, strings: [text("a", "blocked", "k"), text("b", "blocked", "k"),
+      text("b", "failed", "x"), text("b", "translated", "y")] } });
+    assert.deepEqual(rows.map((r) => [r.project, r.chips[0]]), [["a", "locked"], ["b", "locked"], ["b", "held_back"]]);
+    assert.equal(new Set(rows.map((r) => r.id)).size, 3);
+  });
+
+  it("every-project commands carry --all-projects and the chip's levels; a chip without a level has none", () => {
+    assert.deepEqual(m.everyLevelArgs("unblock", "locked"), ["levels", "unblock", "--all-projects", "--level", "blocked",
+      "--reason", m.SCREEN_REASON, "--apply"]);
+    assert.ok(m.everyLevelArgs("queue", "held_back")!.includes("--include-translated"));
+    // Without a filter the change would cover every text of every project.
+    assert.equal(m.everyLevelArgs("block", "stricter"), null);
+    assert.deepEqual(m.levelsAllArgs().slice(0, 3), ["levels", "list", "--all-projects"]);
+    assert.deepEqual(m.previewArgs(null).slice(0, 3), ["levels", "preview", "--all-projects"]);
+    assert.deepEqual(m.detectAllArgs(), ["levels", "detect", "--all-projects", "--apply"]);
+  });
+
+  it("restore names only the texts that can be written, grouped by file and language", () => {
+    const item = (key: string, locale: string, status: string) => ({ resource: `app_${locale}.arb`, key, locale, status,
+      current: "x", before: "y" });
+    const preview = { run: "r1", refused: null, items: [item("a", "de", "ready"), item("b", "de", "changed"),
+      item("a", "fr", "ready"), item("c", "fr", "protected")] };
+    const all = m.restoreCalls("p", preview, [], false);
+    assert.equal(all.count, 2);
+    assert.equal(all.calls.length, 2);
+    assert.ok(all.calls[0].includes("--key=a") && all.calls[0].includes("--locale=de") && !all.calls[0].includes("--key=b"));
+    assert.equal(m.restoreCalls("p", preview, [], true).count, 3);
+    assert.equal(m.restoreCalls("p", preview, [m.itemId(preview.items[1])], false).count, 0);
+    // Everything restorable: one call with nothing narrowed.
+    const whole = m.restoreCalls("p", { run: "r1", refused: null, items: [item("a", "de", "ready")] }, [], false);
+    assert.equal(whole.calls.length, 1);
+    assert.ok(!whole.calls[0].some((x) => x.startsWith("--key")));
+  });
+
+  it("reads the backup list, the preview and the old generator answer", () => {
+    assert.deepEqual(m.parseBackups({ schema: "restore.v1", runs: [{ run: "r1", saved_at: "t", files: ["a"] }] }),
+      [{ run: "r1", savedAt: "t", files: ["a"] }]);
+    assert.equal(m.parseRestorePreview({ schema: "restore.v1", runs: [] }), null);
+    assert.deepEqual(m.parseOldGenerator({ schema: "redo-check.v1", would_overwrite: false, generator_files: ["g.py"] }), []);
+    assert.deepEqual(m.parseOldGenerator({ schema: "redo-check.v1", would_overwrite: true, generator_files: ["g.py"] }), ["g.py"]);
   });
 });

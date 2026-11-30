@@ -12,6 +12,10 @@
  *     current default selected), the six chips of plan 7.8, the levels list and project approval
  *     readers, model names with their version ("Qwen 3.5, 9B"), and the translator export and import.
  *
+ * Also here: the newer-check list (`levels preview`), the every-project form of the list and of the
+ * level changes (`levels ... --all-projects`), restore from a backup (`restore --json`) and the old
+ * generator warning (`redo check`).
+ *
  * Owner rules this file carries: no typed IDs, file or folder fields (chosen texts reach the CLI in a
  * selection file); old records that only say "qwen" are "Qwen, version unknown"; no time estimates.
  */
@@ -30,11 +34,23 @@ export const MAX_ROWS = 200;
 /** The reason recorded with screen edits and level changes (the CLI asks for one). */
 export const SCREEN_REASON = "Review screen";
 
-/** The chips of plan 7.8, in display order. The first four need action. */
-export const CHIPS = ["held_back", "english_changed", "old_engine", "redone", "approved", "locked"] as const;
+/** The chips of plan 7.8 plus "fails a newer check", in display order. The first five need action. */
+export const CHIPS = ["held_back", "english_changed", "old_engine", "redone", "stricter", "approved", "locked"] as const;
 export type ChipId = typeof CHIPS[number];
 /** Chips whose rows wait for a person; Approved and Locked are there to look back and undo. */
-export const ACTION_CHIPS: readonly ChipId[] = ["held_back", "english_changed", "old_engine", "redone"];
+export const ACTION_CHIPS: readonly ChipId[] = ["held_back", "english_changed", "old_engine", "redone", "stricter"];
+/**
+ * The chips of the every-project view: only what the level records and the preview know. Old engines
+ * and undecided redos come from `redo attention`, which reads one project at a time.
+ */
+export const EVERY_CHIPS: readonly ChipId[] = ["held_back", "english_changed", "stricter", "approved", "locked"];
+/**
+ * The levels behind each chip of the every-project view. A change with nothing ticked sends these as
+ * `--level` filters, so it covers exactly the rows the chip counts. "stricter" has no level.
+ */
+export const EVERY_LEVELS: Partial<Record<ChipId, readonly string[]>> = {
+  held_back: ["failed"], english_changed: ["outdated"], approved: ["blind_approved", "native_approved"], locked: ["blocked"],
+};
 
 /** One translation that needs a look (redo-attention.v1 items[]). */
 export interface ReviewItem {
@@ -73,6 +89,8 @@ export interface LevelRow {
   value: string | null;
   /** true, false, or null when unknown. */
   sourceChanged: boolean | null;
+  /** The project's name, only in an every-project list. */
+  project?: string;
 }
 
 /** The levels list. */
@@ -96,11 +114,27 @@ export interface ReviewCheck {
   approval: Approval;
   /** The folder whose reports\ takes exports: the project, or the tool's own for a protected project. */
   exportFolder: string | null;
+  /** Texts a newer check fails; null or absent when that list could not be read. */
+  stricter?: PreviewItem[] | null;
+  /** Runs that have a backup, newest first; null or absent when they could not be read. */
+  backups?: BackupRun[] | null;
+  /** Files of the project's old generator that would put saved values back; empty means none. */
+  oldGenerator?: string[] | null;
 }
 
-/** A row's id: its three identity fields, which can hold any character, as JSON. */
-export function itemId(i: { resource: string; key: string; locale: string }): string {
-  return JSON.stringify([i.resource, i.key, i.locale]);
+/** What the every-project check gives (checks/kinds/reviewAll.ts). */
+export interface EveryCheck {
+  levels: LevelsData;
+  /** null when the newer-check list could not be read. */
+  stricter: PreviewItem[] | null;
+}
+
+/**
+ * A row's id: its identity fields, which can hold any character, as JSON. An every-project row adds
+ * the project, since two projects can hold the same file, key and language.
+ */
+export function itemId(i: { resource: string; key: string; locale: string; project?: string }): string {
+  return JSON.stringify(i.project ? [i.project, i.resource, i.key, i.locale] : [i.resource, i.key, i.locale]);
 }
 
 /** A plain object, or null. */
@@ -169,6 +203,8 @@ export function parseLevels(output: unknown): LevelsData | null {
       level: String(r.level ?? ""), english: String(r.english ?? ""),
       value: typeof r.value === "string" ? r.value : null,
       sourceChanged: typeof r.source_changed === "boolean" ? r.source_changed : null,
+      // Present only with --all-projects (the one-project list keeps its shape).
+      ...(typeof r.project === "string" && r.project ? { project: r.project } : {}),
     };
   });
   return { counts, strings: rows };
@@ -192,6 +228,91 @@ export function parseApproval(output: unknown, folder: string): Approval {
     return { approved: null, name: null };
   }
   return { approved: entry.migration_approved === true, name: String(entry.name ?? "") || null };
+}
+
+/** One stored translation a newer check fails (`levels preview --format json` rows[]). */
+export interface PreviewItem {
+  project: string;
+  resource: string;
+  key: string;
+  locale: string;
+  level: string;
+}
+
+/** The newer-check list; null when the output is not it. */
+export function parsePreview(output: unknown): PreviewItem[] | null {
+  const raw = record(jsonOf(output));
+  // No schema field: the checks and the rows are its shape.
+  if (!raw || !Array.isArray(raw.checks) || !Array.isArray(raw.rows)) {
+    return null;
+  }
+  return raw.rows.map((x): PreviewItem => {
+    const r = record(x) || {};
+    return { project: String(r.project ?? ""), resource: String(r.resource ?? ""), key: String(r.key ?? ""),
+      locale: String(r.locale ?? ""), level: String(r.level ?? "") };
+  });
+}
+
+/** One run that has a backup (restore.v1 runs[]). */
+export interface BackupRun {
+  run: string;
+  savedAt: string;
+  files: string[];
+}
+
+/** The backup list; null when the output is not restore.v1's list. */
+export function parseBackups(output: unknown): BackupRun[] | null {
+  const raw = record(jsonOf(output));
+  if (!raw || raw.schema !== "restore.v1" || !Array.isArray(raw.runs)) {
+    return null;
+  }
+  return raw.runs.map((x) => record(x) || {})
+    .map((r) => ({ run: String(r.run ?? ""), savedAt: String(r.saved_at ?? ""), files: strings(r.files) }))
+    .filter((r) => r.run);
+}
+
+/** One text a backup's run wrote, and what restoring would do with it (restore.v1 items[]). */
+export interface RestoreItem {
+  resource: string;
+  key: string;
+  locale: string;
+  /** ready, same, changed, protected, gone or bad_backup. */
+  status: string;
+  current: string | null;
+  /** The text before the run; null when the run added it. */
+  before: string | null;
+}
+
+/** The preview of one run's restore. */
+export interface RestorePreview {
+  run: string;
+  items: RestoreItem[];
+  /** Why writing would be refused, in the tool's words; null when it would not. */
+  refused: string | null;
+}
+
+/** The preview; null when the output is not restore.v1's preview. */
+export function parseRestorePreview(output: unknown): RestorePreview | null {
+  const raw = record(jsonOf(output));
+  if (!raw || raw.schema !== "restore.v1" || !Array.isArray(raw.items)) {
+    return null;
+  }
+  const items = raw.items.map((x): RestoreItem => {
+    const r = record(x) || {};
+    return { resource: String(r.resource ?? ""), key: String(r.key ?? ""), locale: String(r.locale ?? ""),
+      status: String(r.status ?? ""), current: typeof r.current === "string" ? r.current : null,
+      before: typeof r.before === "string" ? r.before : null };
+  });
+  return { run: String(raw.run ?? ""), items, refused: typeof raw.refused === "string" ? raw.refused : null };
+}
+
+/** The old generator's files that would overwrite the tool's texts (redo-check.v1); null when not that. */
+export function parseOldGenerator(output: unknown): string[] | null {
+  const raw = record(jsonOf(output));
+  if (!raw || raw.schema !== "redo-check.v1") {
+    return null;
+  }
+  return raw.would_overwrite === true ? strings(raw.generator_files) : [];
 }
 
 // ---- chips and rows -----------------------------------------------------------------------------
@@ -238,6 +359,45 @@ export interface Row {
   model: string;
   notes: string[];
   reasons: string[];
+  /** The project's name, only in the every-project view. */
+  project?: string;
+}
+
+/** A row for a text known only from the level records (no engine, redo or reason known). */
+function levelRow(s: LevelRow, chips: ChipId[]): Row {
+  return { id: itemId(s), chips, resource: s.resource, key: s.key, locale: s.locale, level: s.level,
+    english: s.english, value: s.value, oldValue: null, entry: null, engine: "unknown", model: "", notes: [],
+    reasons: [], ...(s.project ? { project: s.project } : {}) };
+}
+
+/** Give every text the newer-check list names the "stricter" chip, adding a row for one not listed yet. */
+function addStricter(rows: Map<string, Row>, levels: readonly LevelRow[], items: readonly PreviewItem[], every: boolean): void {
+  // The preview carries no texts; the level list has the English and the translation of every text.
+  const texts = new Map(levels.map((s) => [itemId(s), s]));
+  for (const p of items) {
+    const identity = { resource: p.resource, key: p.key, locale: p.locale, ...(every ? { project: p.project } : {}) };
+    const id = itemId(identity);
+    const known = rows.get(id);
+    if (known) {
+      known.chips.push("stricter");
+      continue;
+    }
+    const text = texts.get(id);
+    rows.set(id, levelRow(text ?? { ...identity, level: p.level, english: "", value: null, sourceChanged: null }, ["stricter"]));
+  }
+}
+
+/** Every row of the every-project view: chips by level, then the newer-check list. */
+export function everyRows(check: EveryCheck): Row[] {
+  const rows = new Map<string, Row>();
+  for (const s of check.levels.strings) {
+    const chip = EVERY_CHIPS.find((c) => EVERY_LEVELS[c]?.includes(s.level));
+    if (chip) {
+      rows.set(itemId(s), levelRow(s, [chip]));
+    }
+  }
+  addStricter(rows, check.levels.strings, check.stricter ?? [], true);
+  return [...rows.values()];
 }
 
 /**
@@ -265,11 +425,10 @@ export function allRows(check: ReviewCheck): Row[] {
       known.chips.push(chip);
       known.level = s.level;
     } else {
-      rows.set(id, { id, chips: [chip], resource: s.resource, key: s.key, locale: s.locale, level: s.level,
-        english: s.english, value: s.value, oldValue: null, entry: null, engine: "unknown", model: "", notes: [],
-        reasons: [] });
+      rows.set(id, levelRow(s, [chip]));
     }
   }
+  addStricter(rows, check.levels?.strings ?? [], check.stricter ?? [], false);
   return [...rows.values()];
 }
 
@@ -539,6 +698,93 @@ export function previewFacts(output: string): { count: number; models: string[];
   } catch {
     return null;
   }
+}
+
+// ---- the newer-check list, every project, restore and the old generator ------------------------------
+
+/** The texts a newer check fails (read only). Without a project it covers every one. */
+export function previewArgs(project: string | null): string[] {
+  return ["levels", "preview", ...(project === null ? ["--all-projects"] : [project]), "--format", "json"];
+}
+
+/** The level list of every project (read only). */
+export function levelsAllArgs(): string[] {
+  return ["levels", "list", "--all-projects", "--format", "json"];
+}
+
+/**
+ * A level change over every project, narrowed to the levels of one chip; null for a chip with no
+ * level, which must name its texts instead (without a filter the change would cover every text).
+ */
+export function everyLevelArgs(what: "approve" | "block" | "unblock" | "clear" | "queue", chip: ChipId): string[] | null {
+  const levels = EVERY_LEVELS[chip];
+  if (!levels) {
+    return null;
+  }
+  return ["levels", what, "--all-projects", ...levels.flatMap((l) => ["--level", l]),
+    ...(what === "queue" ? ["--include-translated"] : []), "--reason", SCREEN_REASON, "--apply"];
+}
+
+/** Record changed English as outdated in every project. */
+export function detectAllArgs(): string[] {
+  return ["levels", "detect", "--all-projects", "--apply"];
+}
+
+/** The runs that have a backup (read only). */
+export function restoreListArgs(project: string): string[] {
+  return ["restore", project, "--json"];
+}
+
+/** What restoring one run would do (read only). */
+export function restorePreviewArgs(project: string, run: string): string[] {
+  // "=" keeps a run folder name that starts with "-" from reading as an option.
+  return ["restore", project, `--run=${run}`, "--json"];
+}
+
+/** True when restoring would write this text: ready, or a person's text with the option on. */
+export function restorable(item: RestoreItem, includeProtected: boolean): boolean {
+  return item.status === "ready" || (includeProtected && item.status === "protected");
+}
+
+/** Most keys named in one call, so a long list stays under the Windows command line limit. */
+const KEYS_PER_CALL = 100;
+
+/**
+ * The commands that restore the ticked texts (none ticked: every restorable one) and how many they
+ * write. Only restorable texts are named, so a text changed since the run does not fail the run. Keys
+ * are grouped by file and language, because --key and --locale together mean every combination.
+ */
+export function restoreCalls(project: string, preview: RestorePreview, ids: readonly string[], includeProtected: boolean):
+{ count: number; calls: string[][] } {
+  const wanted = new Set(ids);
+  const chosen = preview.items.filter((i) => restorable(i, includeProtected) && (!wanted.size || wanted.has(itemId(i))));
+  const base = ["restore", project, `--run=${preview.run}`, "--apply", "--reason", SCREEN_REASON,
+    ...(includeProtected ? ["--include-protected"] : []), "--json"];
+  if (!chosen.length) {
+    return { count: 0, calls: [] };
+  }
+  // Everything the run wrote is wanted and restorable: one call with no narrowing.
+  if (chosen.length === preview.items.length) {
+    return { count: chosen.length, calls: [base] };
+  }
+  const groups = new Map<string, RestoreItem[]>();
+  for (const i of chosen) {
+    const at = JSON.stringify([i.resource, i.locale]);
+    groups.set(at, [...(groups.get(at) ?? []), i]);
+  }
+  const calls: string[][] = [];
+  for (const items of groups.values()) {
+    for (let from = 0; from < items.length; from += KEYS_PER_CALL) {
+      const keys = items.slice(from, from + KEYS_PER_CALL).map((i) => `--key=${i.key}`);
+      calls.push([...base, `--resource=${items[0].resource}`, `--locale=${items[0].locale}`, ...keys]);
+    }
+  }
+  return { count: chosen.length, calls };
+}
+
+/** Whether the project's old generator would undo the tool's texts (read only). */
+export function oldGeneratorArgs(project: string): string[] {
+  return ["redo", "check", project, "--format", "json"];
 }
 
 // ---- export for a translator, import of corrections ----------------------------------------------

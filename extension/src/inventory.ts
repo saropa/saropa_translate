@@ -86,6 +86,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("set.remove", "problems", { also: ["review"] }),
   control("set.accept_finding", "problems"),
   control("set.unaccept_finding", "problems", { pending: true }),
+  // The short-label warnings: one, or the whole group, and the undo.
+  control("findings.accept", "problems"),
+  control("findings.unaccept", "problems"),
   auto("repair.preview", "problems"),
   control("repair.apply", "problems"),
   // The live preview under an edit field asks this long-running process.
@@ -109,8 +112,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("manifest.check", "translate"),
   auto("manifest.dry_run", "translate"),
   control("manifest.write", "translate"),
-  // The gear option "run in the background when idle" starts the helper.
-  control("daemon.serve", "translate", { note: "a real run: only the user's click gives the go-ahead" }),
+  // The gear option "run in the background when idle" shows "Not available yet": it would start the helper.
+  without("daemon.serve", "translate", "blocked", "waits on the background-run ruling (O3: D1, D24, D27)"),
 
   // ---- Run > Review ----
   auto("levels.list", "review"),
@@ -122,11 +125,14 @@ export const INVENTORY: readonly InventoryEntry[] = [
   without("levels.reject", "review", "blocked", "waits on the quality-level ruling"),
   control("levels.block", "review"),
   control("levels.unblock", "review"),
-  // The preview of stricter checks (also with --all-projects) is built; no screen offers it yet.
-  without("levels.preview", "review", "none", "no button yet: list stored translations a stricter check fails"),
+  // The "Fails a newer check" group fills itself; its --since, --check, --locale and --resource filters are not offered.
+  auto("levels.preview", "review"),
+  // The Projects picker: the list, preview and level changes then run with --all-projects.
+  control("levels.all_projects", "review"),
   auto("redo.find", "review"),
   auto("redo.attention", "review"),
-  control("redo.check", "review", { dev: true }),
+  // Read only, so it runs by itself and warns developers when the old generator would undo texts.
+  auto("redo.check", "review", { dev: true }),
   control("redo.preview", "review"),
   control("redo.run", "review", { note: "a real run: only the user's click gives the go-ahead" }),
   auto("redo.review", "review"),
@@ -134,8 +140,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("redo.restore", "review"),
   control("redo.dismiss", "review"),
   control("import_overrides", "review"),
-  // Built after the Review screen (p-write); R34 wants a Restore From Backup control here, preview first.
-  without("restore", "review", "none", "no button yet: put values back from a run's backup, preview first"),
+  // Restore From Backup: the preview loads itself, then the inline confirmation.
+  control("restore", "review"),
 
   // ---- Run > Benchmark ----
   control("bench_run.dry_run", "benchmark"),
@@ -157,8 +163,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("build.check", "settings", { dev: true }),
   control("build.test", "settings", { dev: true }),
   control("build.package", "settings", { dev: true }),
-  // build.py screens exists now (W2-20), so the row is no longer pending; it still has no button.
-  without("build.screens", null, "none", "the screenshot tool for building the screens", { dev: true }),
+  control("build.screens", "settings", { dev: true }),
 
   // ---- Setup > Engines ----
   auto("qwen_status", "engines"),

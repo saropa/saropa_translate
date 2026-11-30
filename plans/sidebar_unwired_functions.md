@@ -46,6 +46,9 @@ button. The inventory lives in `extension/src/pageSpecs.ts` (`FUNCTIONS`); the u
 | `restore` | review | The command is built (put values back from a run's backup); no button on a screen yet | A Restore From Backup control on Run > Review: preview first, then an inline confirm |
 | `levels.preview` | review | The command is built (list stored translations a stricter check fails, one project or `--all-projects`); no button on a screen yet | A control on Run > Review, read only, with a switch for every project |
 
+The rows above are about the old sidebar pages. The screens now offer `restore`, `levels preview`
+and `build.screens`; the live inventory is `extension/src/inventory.ts`.
+
 ## Awaiting placement: progress charts
 
 Not rows of the table above: `status progress` is a sub-command of `status`, which the inventory in

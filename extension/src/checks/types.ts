@@ -12,7 +12,8 @@ import { ProgressEvent } from "../progressLine";
 
 /** Every check kind (C-C). Each has a file checks/kinds/<kind>.ts. */
 export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf", "engines", "keys", "pc", "settings",
-  "review", "flutter", "reports", "bench"] as const;
+  "review", "flutter", "reports", "bench",
+  "review_all"] as const;
 export type CheckKind = typeof CHECK_KINDS[number];
 
 /** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */
@@ -145,7 +146,7 @@ export interface PrereqData {
 // ---- C-D result types (one per schema) ------------------------------------------------
 
 /** The fixed problem kinds (C-D). */
-export type ProblemKind = "placeholder_changed" | "plural_broken" | "markup_broken" | "english_left" | "garbage" | "brand_changed"
+export type ProblemKind = "placeholder_changed" | "plural_broken" | "markup_broken" | "english_left" | "garbage" | "short_label" | "brand_changed"
   | "script_wrong" | "missing" | "unused";
 export type ProblemSeverity = "broken" | "warning" | "missing" | "unused";
 

@@ -139,16 +139,20 @@ def encode(record: Mapping) -> str:
     return json.dumps(dict(record), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def append_record(path: Path, record: Mapping) -> None:
-    """Append *record* as one line; the file is read first so a damaged store is never extended."""
+def append_records(path: Path, records: list[Mapping]) -> None:
+    """Append every record in one write; the file is read first so a damaged store is never extended."""
     path = Path(path)
     # Validates the whole file: appending to a damaged store would hide the damage.
     read_records(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    line = encode(record) + "\n"
     # Binary append keeps LF on Windows (text mode would write CRLF and make
     # the store differ by platform).
     with path.open("ab") as handle:
-        handle.write(line.encode("utf-8"))
+        handle.write("".join(encode(r) + "\n" for r in records).encode("utf-8"))
         handle.flush()
         os.fsync(handle.fileno())
+
+
+def append_record(path: Path, record: Mapping) -> None:
+    """Append *record* as one line (see :func:`append_records`)."""
+    append_records(path, [record])

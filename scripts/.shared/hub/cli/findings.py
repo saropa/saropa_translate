@@ -17,16 +17,27 @@ p] [--dry-run] [--format md|json]`` applies the lifecycle
 (``hub.audit.qa_ledger``): closes each report whose linked checks all ran
 and passed, reopens a closed one whose check fires again, and writes the
 ledger. It never edits, moves or deletes a report and opens no project.
+
+``findings accept <folder> (--all | --select FILE) --reason R [--format md|json]``
+dismisses the project check's "suspicious short label" warnings, one or all
+of them (``hub.health.labels``); ``findings unaccept`` with the same options
+undoes it. A dismissal holds for the exact translated text only. ``--select``
+takes a JSON list of ``{"resource", "key", "locale"}``.
 """
 from __future__ import annotations
 
 import csv
 import io
+import json
 import sys
 from pathlib import Path
 
 from hub import audit as _audit
 from hub.audit import qa_ledger, qa_queue
+from hub.health import catalogs, labels
+from hub.health import kinds as health_kinds
+from hub.health import project as health_project
+from hub.memory import StoreReadError
 from hub.l10n import t
 from hub.project_config._io import JsonFileError
 from hub.settings import paths
@@ -79,6 +90,17 @@ def configure(parser) -> None:
     close.add_argument("--project", action="append", default=[], metavar="NAME", help=t("cli.scan.opt.project"))
     close.add_argument("--dry-run", action="store_true", help=t("cli.findings.qa_close.opt.dry_run"))
     close.add_argument("--format", choices=CLOSE_FORMATS, default="md", help=t("cli.findings.opt.format"))
+    # Dismissing the short-label warnings of the project check, and the undo.
+    for name in ("accept", "unaccept"):
+        child = actions.add_parser(name, help=t(f"cli.findings.{name}.help"))
+        child.add_argument("folder", help=t("cli.findings.accept.opt.folder"))
+        which = child.add_mutually_exclusive_group(required=True)
+        which.add_argument("--all", dest="every", action="store_true", help=t("cli.findings.accept.opt.all"))
+        which.add_argument("--select", metavar="FILE", help=t("cli.findings.accept.opt.select"))
+        child.add_argument("--check", choices=(health_kinds.LABEL_CHECK,), default=health_kinds.LABEL_CHECK,
+                           help=t("cli.findings.accept.opt.check"))
+        child.add_argument("--reason", default=None, help=t("cli.settings.opt.reason"))
+        child.add_argument("--format", choices=CLOSE_FORMATS, default="md", help=t("cli.findings.opt.format"))
 
 
 def select(doc: dict, *, projects=(), locales=(), severity=None, checks=()) -> list[dict]:
@@ -132,7 +154,65 @@ def run(args) -> int:
         return run_qa(args)
     if args.action == "qa-close":
         return run_qa_close(args)
+    if args.action in ("accept", "unaccept"):
+        return run_dismiss(args)
     return run_list(args)
+
+
+def _selected(path: str) -> set[tuple[str, str, str]]:
+    """The identities of a ``--select`` file; ValueError when it is not a list of them."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, list) or not all(
+            isinstance(i, dict) and all(isinstance(i.get(f), str) for f in ("resource", "key", "locale"))
+            for i in data):
+        raise ValueError("expected a list of {resource, key, locale}")
+    return {(i["resource"], i["key"], i["locale"]) for i in data}
+
+
+def run_dismiss(args) -> int:
+    """``accept`` / ``unaccept``: 0 done, 1 unreadable project or store, 2 usage."""
+    accepting = args.action == "accept"
+    # Plan 3.11: an override without a reason is refused before anything runs.
+    if accepting and not (args.reason and args.reason.strip()):
+        _common.err(t("write.set.reason_needed"))
+        return _common.USAGE
+    folder = Path(args.folder)
+    if not folder.is_dir():
+        _common.err(t("cli.error.no_project", project=args.folder))
+        return _common.USAGE
+    hub = _common.hub_root(args)
+    try:
+        wanted = None if args.every else _selected(args.select)
+    except (OSError, ValueError) as exc:
+        _common.err(t("cli.levels.error.select", detail=str(exc)))
+        return _common.USAGE
+    try:
+        # The same detection and judging as the project check, so the same texts are meant.
+        found = health_project.find(hub, folder)
+        if found.config is None:
+            _common.err(t("cli.findings.accept.no_config"))
+            return _common.USAGE
+        warned = labels.of(catalogs.read(found.folder, found.config, previous={}, incremental=False))
+        chosen = [x for x in warned if wanted is None or (x.resource, x.key, x.locale) in wanted]
+        store = labels.dismissal_store(found.folder, hub)
+        pairs = [(x.sid, x.value) for x in chosen]
+        if accepting:
+            done = store.accept_many(pairs, args.check, args.reason, "owner")
+        else:
+            done = store.unaccept_many(pairs, args.check, "owner")
+    except (catalogs.ReadError, StoreReadError, OSError, ValueError, RuntimeError) as exc:
+        _common.err(t("write.config.error", error=str(exc)))
+        return _common.FAILED
+    summary = t(f"cli.findings.{args.action}.done", count=len(done))
+    if args.format == "json":
+        _common.print_json({"schema": "dismiss.v1", "action": args.action, "check": args.check, "count": len(done),
+                            "stored": "tool" if labels.is_protected_project(found.folder) else "project",
+                            "items": [{"resource": sid.resource, "key": sid.key, "locale": sid.locale}
+                                      for sid, _value in done],
+                            "summary": summary})
+    else:
+        sys.stdout.write(summary + "\n")
+    return _common.OK
 
 
 def run_list(args) -> int:

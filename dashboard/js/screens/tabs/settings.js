@@ -336,7 +336,7 @@
               onClick: function () { context.op(p.approved ? "revoke" : "approve", { name: p.name }); } }))
           ]), level);
         }));
-      const build = el("div", { class: "set-row" }, ["full", "check", "test", "package"].map(function (mode) {
+      const build = el("div", { class: "set-row" }, ["full", "check", "test", "package", "screens"].map(function (mode) {
         return kit.button({ label: t("settings.dev." + mode), onClick: function () { context.op("build", { mode: mode }); } });
       }));
       return [el("h3", { text: t("settings.dev.helper") }), helper, signals,

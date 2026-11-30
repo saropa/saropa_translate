@@ -8,6 +8,8 @@
  *   Fix / Fix All          repair --apply --select FILE            (inline confirm, backup)
  *   Edit                   set <value>                              (inline confirm, backup)
  *   It's Fine              set --accept-finding (Undo: --unaccept-finding)
+ *   It's Fine (short label) findings accept --select (Undo: findings unaccept)
+ *   Dismiss All            findings accept --all (the short-label group; inline confirm)
  *   Always Keep in English projconf change --op add-english-only | add-dnt (Undo: the remove op)
  *   Remove Translation     set --remove                             (inline confirm, backup)
  *   Remove Unused Text     keyscan remove                           (inline confirm; the click is the "yes", O1)
@@ -32,7 +34,7 @@ import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import {
-  FocusArgs, ProblemsState, RowView, acceptArgs, buildBad, buildGroups, buildQa, buildRows, forgetBadArgs, hideKnownArgs,
+  FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, dismissLabelArgs, dismissedItems, restoreLabelArgs, buildBad, buildGroups, buildQa, buildRows, forgetBadArgs, hideKnownArgs,
   meaningArgs, parseFocus, projconfArgs, qaCloseArgs, qaCloseChanges, removeArgs, removeUnusedArgs, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs,
 } from "./problemsModel";
@@ -43,6 +45,8 @@ const CONTROLS: ControlSpec[] = [
   { fn: "set.value", label: "Edit", gate: "write" },
   { fn: "set.accept_finding", label: "It's Fine", gate: "write" },
   { fn: "set.unaccept_finding", label: "Undo", gate: "write" },
+  { fn: "findings.accept", label: "Dismiss All", gate: "write" },
+  { fn: "findings.unaccept", label: "Undo", gate: "write" },
   { fn: "set.remove", label: "Remove Translation", gate: "delete" },
   { fn: "keyscan.remove", label: "Remove Unused Text", gate: "delete" },
   { fn: "projconf.change", label: "Always Keep in English", gate: "write" },
@@ -101,7 +105,7 @@ interface Memory {
 
 /** How the last undoable action is undone. */
 type Undo =
-  | { kind: "fine"; rows: { row: RowView; check: string }[] }
+  | { kind: "fine"; rows: { row: RowView; check: string }[]; labels?: LabelItem[] }
   | { kind: "keep"; op: "remove-english-only" | "remove-dnt"; value: string };
 
 /** The confirm data of each confirmable action (kept in the extension; only text goes to the screen). */
@@ -113,7 +117,8 @@ type Pending =
   | { kind: "hideKnown"; count: number }
   | { kind: "forgetBad"; count: number }
   | { kind: "meaning"; locales: string[] }
-  | { kind: "qaClose"; count: number };
+  | { kind: "qaClose"; count: number }
+  | { kind: "dismissLabels" };
 
 /** The tab's memory, made on first use. */
 function memoryOf(ctx: TabContext): Memory {
@@ -252,7 +257,7 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
     languages: (data.languages || []).map((l) => ({ locale: l.locale, name: l.name })),
     groups, rows, known,
     // Hide Known Problems writes the first known list; once one exists the tool refuses a second.
-    canHideKnown: known === 0 && rows.some((r) => r.severity === "broken"),
+    canHideKnown: known === 0 && rows.some((r) => r.severity === "broken" || r.kind === LABEL_KIND),
   };
 }
 
@@ -448,14 +453,50 @@ async function doFine(ctx: TabContext, rows: RowView[], reasonId: string): Promi
     setNotice(ctx, "warn", ctx.t("These texts cannot be marked as fine here. Edit them instead."));
     return;
   }
-  const checks = new Map(fine.map((r) => [r.id, firstCheck(ctx, r)]));
-  const written = await eachRow(ctx, fine,
-    (i) => ctx.t("Marking {done} of {total} as fine", { done: i + 1, total: fine.length }),
-    (row) => acceptArgs(projectArg(ctx), row, row.value ?? "", checks.get(row.id)!, reason), "onFailure");
-  if (written.length) {
-    const undo: Undo = { kind: "fine", rows: fine.filter((r) => written.includes(r.id)).map((row) => ({ row, check: checks.get(row.id)! })) };
-    setNotice(ctx, "ok", written.length === 1 ? ctx.t("1 text marked as fine.") : ctx.t("{count} texts marked as fine.", { count: written.length }), undo);
+  // Short labels go to their own command in one run; every other check is accepted row by row.
+  const labelRows = fine.filter((r) => r.kind === LABEL_KIND);
+  const others = fine.filter((r) => r.kind !== LABEL_KIND);
+  const labels = labelRows.length ? await dismissLabels(ctx, labelRows, reason) : [];
+  const checks = new Map(others.map((r) => [r.id, firstCheck(ctx, r)]));
+  const written = others.length ? await eachRow(ctx, others,
+    (i) => ctx.t("Marking {done} of {total} as fine", { done: i + 1, total: others.length }),
+    (row) => acceptArgs(projectArg(ctx), row, row.value ?? "", checks.get(row.id)!, reason), "onFailure") : [];
+  const total = written.length + labels.length;
+  if (total) {
+    const undo: Undo = { kind: "fine", rows: others.filter((r) => written.includes(r.id)).map((row) => ({ row, check: checks.get(row.id)! })),
+      labels };
+    setNotice(ctx, "ok", total === 1 ? ctx.t("1 text marked as fine.") : ctx.t("{count} texts marked as fine.", { count: total }), undo);
   }
+}
+
+/**
+ * Dismiss short-label warnings: the given rows, or with null every one the project has (more than
+ * the list shows). Returns the texts the tool says it dismissed.
+ */
+async function dismissLabels(ctx: TabContext, rows: RowView[] | null, reason: string): Promise<LabelItem[]> {
+  const mem = memoryOf(ctx);
+  // The rows that leave the list: the chosen ones, or every listed short label.
+  const leaving = rows ?? problemsState(ctx).rows.filter((r) => r.kind === LABEL_KIND);
+  const ids = leaving.map((r) => r.id);
+  startRows(ctx, mem, ids);
+  const file = rows
+    ? problemsFiles.writeTemp(JSON.stringify(rows.map((r) => ({ resource: r.resource, key: r.key, locale: r.locale })))) : null;
+  let outcome: RunOutcome;
+  try {
+    outcome = await ctx.run({ label: ctx.t("Dismissing short label warnings"), script: "translate",
+      args: dismissLabelArgs(ctx.project?.folder || "", file, reason), writesProject: true, log: "onFailure" });
+  } finally {
+    if (file) {
+      problemsFiles.removeTemp(file);
+    }
+  }
+  endRows(ctx, mem, outcome.ok ? ids : [], outcome.ok ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)])), ids);
+  if (!outcome.ok) {
+    setNotice(ctx, "bad", refusal(ctx, outcome));
+    return [];
+  }
+  ctx.refresh();
+  return dismissedItems(outcome.json);
 }
 
 /** The one check id of a row (from the project check; rows offer "fine" only with exactly one). */
@@ -514,6 +555,17 @@ async function doUndo(ctx: TabContext): Promise<void> {
     return;
   }
   let failed = 0;
+  // Dismissed short labels come back with one run.
+  if (undo.labels?.length) {
+    const file = problemsFiles.writeTemp(JSON.stringify(undo.labels));
+    try {
+      const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
+        args: restoreLabelArgs(ctx.project?.folder || "", file), writesProject: true, log: "onFailure" });
+      failed += outcome.ok ? 0 : undo.labels.length;
+    } finally {
+      problemsFiles.removeTemp(file);
+    }
+  }
   for (const { row, check } of undo.rows) {
     const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: unacceptArgs(projectArg(ctx), row, check),
       writesProject: true, log: "onFailure" });
@@ -584,6 +636,14 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         const ids = rows.map((r) => r.id);
         endRows(ctx, mem, outcome.ok ? ids : [], outcome.ok ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)])), ids);
         ctx.refresh();
+      }
+      return;
+    }
+    case "dismissLabels": {
+      const labels = await dismissLabels(ctx, null, FINE_REASONS.correct);
+      if (labels.length) {
+        setNotice(ctx, "ok", labels.length === 1 ? ctx.t("1 text marked as fine.") : ctx.t("{count} texts marked as fine.", { count: labels.length }),
+          { kind: "fine", rows: [], labels });
       }
       return;
     }
@@ -688,10 +748,21 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       rows.length === 1 ? t("Remove 1 Unused Text") : t("Remove {count} Unused Texts", { count: rows.length }), { kind: "removeUnused", rows });
       return;
     }
+    case "dismissLabels": {
+      // The group's exact count, which can exceed the listed rows.
+      const count = problemsState(ctx).groups.find((g) => g.kind === LABEL_KIND)?.count || 0;
+      if (!count) {
+        setNotice(ctx, "ok", t("No short label warning is left to dismiss."));
+        return;
+      }
+      ask(ctx, t("Mark every suspicious short label as fine ({count}, in all languages)? Each one stays hidden until its translation changes.", { count }),
+        count === 1 ? t("Dismiss 1 Warning") : t("Dismiss {count} Warnings", { count }), { kind: "dismissLabels" });
+      return;
+    }
     case "hideKnown": {
       const state = problemsState(ctx);
-      const count = state.rows.filter((r) => r.severity === "broken").length;
-      ask(ctx, t("Remember today's broken texts as known ({count})? Only new problems will show here and before each commit.", { count }),
+      const count = state.rows.filter((r) => r.severity === "broken" || r.kind === LABEL_KIND).length;
+      ask(ctx, t("Remember today's broken texts and short label warnings as known ({count})? Only new problems will show here and before each commit.", { count }),
         count === 1 ? t("Hide 1 Known Problem") : t("Hide {count} Known Problems", { count }), { kind: "hideKnown", count });
       return;
     }

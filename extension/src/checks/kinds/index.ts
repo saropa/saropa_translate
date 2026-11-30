@@ -15,7 +15,8 @@ import { kind as project } from "./project";
 import { kind as repairs } from "./repairs";
 import { kind as reports } from "./reports";
 import { kind as review } from "./review";
+import { kind as reviewAll } from "./reviewAll";
 import { kind as settings } from "./settings";
 
 export const KINDS: readonly CheckDefinition[] = [prereq, project, history, repairs, projconf, engines, keys, pc, settings,
-  review, flutter, reports, bench] as CheckDefinition[];
+  review, flutter, reports, bench, reviewAll] as CheckDefinition[];

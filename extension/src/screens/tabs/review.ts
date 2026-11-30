@@ -13,6 +13,10 @@
  *   - Restore Old, Use English Instead, Import Corrections, Allow Changes: always the
  *     inline confirmation first (they replace translations or change a safety setting).
  *
+ * Also on this tab: a "Projects" picker (this project, or every project, which runs the level changes
+ * with --all-projects), the "Fails a newer check" group, Restore From Backup (the preview loads itself,
+ * then the inline confirmation) and, for developers, the old generator warning.
+ *
  * Every op ends in something visible: busy rows and the run bar, a confirmation bar, or a notice line
  * on the tab (style guide 7.9; global rule: no silent async).
  *
@@ -29,10 +33,11 @@ import { stamp } from "../../logFile";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController, stubState } from "../tab";
 import {
-  ACTION_CHIPS, CHIPS, ChipId, MadeBy, ModelPicker, ReviewCheck, Row, allRows, approveProjectArgs, chipCounts,
-  defaultChip, detectArgs, dismissArgs, editArgs, exportCsv, importArgs, importFacts, keepNewArgs, levelArgs,
-  madeBy, modelLabel, modelPicker, overridesFromFile, pick, previewFacts, queueArgs, redoPreviewArgs, redoRunArgs,
-  restoreArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
+  ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, RestorePreview, ReviewCheck, Row, allRows,
+  approveProjectArgs, chipCounts, defaultChip, detectAllArgs, detectArgs, dismissArgs, editArgs, everyLevelArgs, everyRows,
+  exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, madeBy, modelLabel, modelPicker, overridesFromFile,
+  parseRestorePreview, pick, previewFacts, queueArgs, redoPreviewArgs, redoRunArgs, restorable, restoreArgs, restoreCalls,
+  restorePreviewArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
 } from "./reviewModel";
 
 // ---- what the screen gets ---------------------------------------------------------------------
@@ -50,6 +55,36 @@ export interface RowView {
   level: string;
   reasons: string[];
   madeBy: MadeBy;
+  /** Only in the every-project view. */
+  project?: string;
+}
+
+/** Whose texts the list shows. */
+export type Scope = "this" | "every";
+
+/** One text of a restore preview as the screen draws it. */
+export interface RestoreRowView {
+  id: string;
+  key: string;
+  locale: string;
+  status: string;
+  current: string | null;
+  before: string | null;
+}
+
+/** Restore From Backup. */
+export interface RestoreView {
+  runs: { run: string; savedAt: string; files: string }[];
+  /** The run picked (the newest until another is chosen). */
+  run: string;
+  /** True while the preview is being read. */
+  loading: boolean;
+  /** null until the section is opened. */
+  items: RestoreRowView[] | null;
+  /** Why writing is refused, in the tool's words. */
+  refused: string | null;
+  /** Why the preview could not be read. */
+  error: string | null;
 }
 
 /** A line on the tab that is not a run (a refused start, an export, a picker closed). */
@@ -88,6 +123,15 @@ export interface ReviewView {
   busy: string[];
   errors: Record<string, string>;
   notice: Notice | null;
+  scope: Scope;
+  /** Every project is chosen and its list is not read yet. */
+  everyLoading: boolean;
+  /** True when the newer-check list could not be read (its group would read as "none"). */
+  stricterUnknown: boolean;
+  /** null when this project has no backup, or in the every-project view. */
+  restore: RestoreView | null;
+  /** Developer only: files of the old generator that would put saved values back; null when not shown. */
+  oldGenerator: string[] | null;
 }
 
 // ---- hooks (the one VS Code call, and the clock and files for the tests) --------------------------
@@ -151,6 +195,8 @@ interface Memory {
   busy: string[];
   errors: Record<string, string>;
   notice: Notice | null;
+  scope: Scope;
+  restore: { run: string; preview: RestorePreview | null; loading: boolean; error: string | null };
 }
 
 /**
@@ -167,6 +213,9 @@ function mem(ctx: TabContext): Memory {
   m.busy = m.busy || [];
   m.errors = m.errors || {};
   m.notice = m.notice === undefined ? null : m.notice;
+  // This project is the default every time another folder is opened (memory is cleared then).
+  m.scope = m.scope || "this";
+  m.restore = m.restore || { run: "", preview: null, loading: false, error: null };
   return m as Memory;
 }
 
@@ -180,9 +229,20 @@ function dataOf(result: CheckResult<ReviewCheck> | null): { data: ReviewCheck | 
   return { data: result?.lastGood?.data || null, lastGood: !!result?.lastGood };
 }
 
+/** The every-project data: this result's, or the last good one's while a recheck failed. */
+function everyData(ctx: TabContext): EveryCheck | null {
+  const r = ctx.check<EveryCheck>("review_all");
+  return (r?.ok ? r.data : r?.lastGood?.data) || null;
+}
+
 /** Every row of the newest usable data (an action covers rows the screen may not have drawn). */
 function rowsNow(ctx: TabContext): { data: ReviewCheck | null; rows: Row[] } {
   const { data } = dataOf(ctx.check<ReviewCheck>("review"));
+  // The chosen projects decide which rows an action can name.
+  if (mem(ctx).scope === "every") {
+    const every = everyData(ctx);
+    return { data, rows: every ? everyRows(every) : [] };
+  }
   return { data, rows: data ? allRows(data) : [] };
 }
 
@@ -196,7 +256,26 @@ function enginesData(ctx: TabContext): unknown {
 function rowView(r: Row): RowView {
   return { id: r.id, chips: r.chips, locale: r.locale, key: r.key, english: r.english, value: r.value,
     oldValue: r.oldValue, redone: r.entry !== null && r.chips.includes("redone"), level: r.level, reasons: r.reasons,
-    madeBy: madeBy(r) };
+    madeBy: madeBy(r), ...(r.project ? { project: r.project } : {}) };
+}
+
+/** Restore From Backup's view: the backups of the check and the preview read since. */
+function restoreView(ctx: TabContext, data: ReviewCheck | null): RestoreView | null {
+  const m = mem(ctx);
+  const runs = data?.backups ?? [];
+  // No backup, no section: there is nothing to put back.
+  if (m.scope === "every" || !runs.length) {
+    return null;
+  }
+  const run = runs.some((r) => r.run === m.restore.run) ? m.restore.run : runs[0].run;
+  // A preview of another run (the picked one left the list) is not shown as this one's.
+  const preview = m.restore.preview?.run === run ? m.restore.preview : null;
+  return {
+    runs: runs.map((r) => ({ run: r.run, savedAt: r.savedAt, files: r.files.join(", ") })),
+    run, loading: m.restore.loading, error: m.restore.error, refused: preview?.refused ?? null,
+    items: preview ? preview.items.map((i) => ({ id: itemId(i), key: i.key, locale: i.locale, status: i.status,
+      current: i.current, before: i.before })) : null,
+  };
 }
 
 /** The whole view model. */
@@ -205,7 +284,11 @@ function state(ctx: TabContext): ReviewView {
   const base = stubState(ctx, controller.checks);
   const result = ctx.check<ReviewCheck>("review");
   const { data, lastGood } = dataOf(result);
-  const rows = data ? allRows(data) : [];
+  const every = m.scope === "every";
+  const all = every ? everyData(ctx) : null;
+  const everyResult = every ? ctx.check<EveryCheck>("review_all") : null;
+  const rows = every ? (all ? everyRows(all) : []) : data ? allRows(data) : [];
+  const chips = every ? EVERY_CHIPS : CHIPS;
   const counts = chipCounts(rows);
   const shown = shownRows(rows);
   const hidden: Partial<Record<ChipId, number>> = {};
@@ -215,7 +298,9 @@ function state(ctx: TabContext): ReviewView {
       hidden[chip] = left;
     }
   }
-  const failed = result && !result.ok ? { line: result.error?.line || "", logRef: result.error?.log ? ctx.ref(result.error.log) : null } : null;
+  // The failure shown is the one of the list on screen.
+  const broken = [everyResult, result].find((r) => r && !r.ok);
+  const failed = broken ? { line: broken.error?.line || "", logRef: broken.error?.log ? ctx.ref(broken.error.log) : null } : null;
   // A missing prerequisite wins; otherwise a list (even a last good one) beats "not checked yet".
   const status: ReviewView["status"] = base.status === "not_available" ? "unavailable"
     : data ? "ready" : failed ? "failed" : "not_checked";
@@ -223,10 +308,14 @@ function state(ctx: TabContext): ReviewView {
     status, prereq: base.prereq, checkedAt: result ? (result.ok ? result.at : result.lastGood?.at || null) : null,
     failure: failed, lastGood, project: data?.attention.project || ctx.project?.name || "",
     approved: data ? data.approval.approved : null, translation: ctx.translation,
-    chips: CHIPS.map((id) => ({ id, count: counts[id] })), defaultChip: defaultChip(counts),
+    chips: chips.map((id) => ({ id, count: counts[id] })), defaultChip: defaultChip(counts),
     total: waiting(rows), rows: shown.map(rowView), hidden,
-    models: modelPicker(enginesData(ctx)), markChanged: unmarkedEnglishChanged(data?.levels ?? null),
+    models: modelPicker(enginesData(ctx)), markChanged: unmarkedEnglishChanged((every ? all?.levels : data?.levels) ?? null),
     busy: m.busy, errors: m.errors, notice: m.notice,
+    scope: m.scope, everyLoading: every && !all && !everyResult,
+    stricterUnknown: every ? !!all && all.stricter === null : !!data && data.stricter === null,
+    restore: restoreView(ctx, data),
+    oldGenerator: ctx.dev && !every && data?.oldGenerator?.length ? data.oldGenerator : null,
   };
 }
 
@@ -290,6 +379,10 @@ async function runFor(ctx: TabContext, rows: readonly Row[], label: string, args
     m.busy = m.busy.filter((id) => !ids.includes(id));
     // The journal and level history live outside the watched translation files: read the list again.
     ctx.requestCheck("review", "review action");
+    // The every-project list is its own check; it changed too.
+    if (m.scope === "every") {
+      ctx.requestCheck("review_all", "review action");
+    }
     ctx.refresh();
   }
 }
@@ -312,7 +405,13 @@ type Action =
   | { op: "redo"; ids: string[]; model: string | null; count: number }
   | { op: "queue"; ids: string[] }
   | { op: "import"; file: string; count: number }
-  | { op: "approveProject"; name: string };
+  | { op: "approveProject"; name: string }
+  | { op: "every"; what: EveryWhat; chip: ChipId; ids: string[] }
+  | { op: "everyDetect" }
+  | { op: "restoreBackup"; calls: string[][]; count: number };
+
+/** The level changes the every-project view offers. */
+type EveryWhat = "approve" | "block" | "unblock" | "clear" | "queue";
 
 /** Run one change. Rows are looked up again: one may have left the list while the bar was open. */
 async function perform(ctx: TabContext, a: Action): Promise<void> {
@@ -379,7 +478,143 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
     case "approveProject":
       await runFor(ctx, [], t("Approving changes to {name}", { name: a.name }), approveProjectArgs(a.name));
       return;
+    case "every":
+      await performEvery(ctx, a);
+      return;
+    case "everyDetect":
+      await runFor(ctx, [], t("Marking texts whose English changed in every project"), detectAllArgs(), { writesProject: true });
+      return;
+    case "restoreBackup": {
+      const label = pl(a.count, t("Putting back 1 text from the backup"), t("Putting back {count} texts from the backup", { count: a.count }));
+      for (const args of a.calls) {
+        // A failed part stops the rest: the run bar and the log say what happened.
+        if (!await runFor(ctx, [], label, args, { writesProject: true })) {
+          break;
+        }
+      }
+      // The texts changed, so the preview is read again for the same backup.
+      await loadRestore(ctx, mem(ctx).restore.run);
+      return;
+    }
   }
+}
+
+/** The run bar label of a level change that spans projects. */
+function everyLabel(ctx: TabContext, what: EveryWhat, n: number): string {
+  const t = ctx.t;
+  return {
+    approve: pl(n, t("Approving 1 text"), t("Approving {count} texts", { count: n })),
+    block: pl(n, t("Locking 1 text"), t("Locking {count} texts", { count: n })),
+    unblock: pl(n, t("Unlocking 1 text"), t("Unlocking {count} texts", { count: n })),
+    clear: pl(n, t("Showing English for 1 text"), t("Showing English for {count} texts", { count: n })),
+    queue: pl(n, t("Marking 1 text for the next run"), t("Marking {count} texts for the next run", { count: n })),
+  }[what];
+}
+
+/**
+ * A level change in the every-project view. With nothing ticked, one --all-projects command over the
+ * chip's level; ticked rows (or the group with no level) go project by project with a selection file,
+ * since a selection names no project (the command refuses it with --all-projects).
+ */
+async function performEvery(ctx: TabContext, a: Extract<Action, { op: "every" }>): Promise<void> {
+  const chosen = pick(rowsNow(ctx).rows, a.chip, a.ids);
+  if (!chosen.length) {
+    notify(ctx, { tone: "attention", text: ctx.t("Those texts are no longer in the list. Nothing was changed.") });
+    return;
+  }
+  const whole = a.ids.length ? null : everyLevelArgs(a.what, a.chip);
+  if (whole) {
+    await runFor(ctx, chosen, everyLabel(ctx, a.what, chosen.length), whole, { writesProject: true });
+    return;
+  }
+  for (const project of [...new Set(chosen.map((r) => r.project!))]) {
+    const part = chosen.filter((r) => r.project === project);
+    const temp = reviewHooks.writeTemp("select.json", selectionJson(part));
+    // The registered name, not a folder: only a name may be written to (D30).
+    const args = a.what === "queue" ? queueArgs(project, temp) : levelArgs(a.what, project, temp);
+    // One project refused (not allowed yet) does not stop the others; its rows show why.
+    await runFor(ctx, part, everyLabel(ctx, a.what, part.length), args, { writesProject: true, temp });
+  }
+}
+
+/** Ask before a change in the every-project view: it always asks, since it spans projects. */
+function askEvery(ctx: TabContext, what: EveryWhat, args: unknown): void {
+  const t = ctx.t;
+  const { chip, ids } = picked(args);
+  const chosen = chip ? pick(rowsNow(ctx).rows, chip, ids) : [];
+  if (!chip || !chosen.length) {
+    notify(ctx, { tone: "attention", text: t("Nothing to change: none of the chosen texts can take this action.") });
+    return;
+  }
+  const n = chosen.length;
+  const values = { count: n, projects: new Set(chosen.map((r) => r.project)).size };
+  const [one, many, action] = {
+    approve: [t("Approve 1 text? Only projects you allowed changes to are changed."),
+      t("Approve {count} texts (projects: {projects})? Only projects you allowed changes to are changed.", values),
+      pl(n, t("Approve 1 Text"), t("Approve {count} Texts", values))],
+    block: [t("Lock 1 text? Only projects you allowed changes to are changed."),
+      t("Lock {count} texts (projects: {projects})? Only projects you allowed changes to are changed.", values),
+      pl(n, t("Lock 1 Text"), t("Lock {count} Texts", values))],
+    unblock: [t("Unlock 1 text? Only projects you allowed changes to are changed."),
+      t("Unlock {count} texts (projects: {projects})? Only projects you allowed changes to are changed.", values),
+      pl(n, t("Unlock 1 Text"), t("Unlock {count} Texts", values))],
+    clear: [t("Remove the translation of 1 text so the app shows English? A backup is kept. Only projects you allowed changes to are changed."),
+      t("Remove the translation of {count} texts (projects: {projects}) so the apps show English? A backup is kept. Only projects you allowed changes to are changed.", values),
+      pl(n, t("Use English for 1 Text"), t("Use English for {count} Texts", values))],
+    queue: [t("Mark 1 text to be translated again? Only projects you allowed changes to are changed."),
+      t("Mark {count} texts (projects: {projects}) to be translated again? Only projects you allowed changes to are changed.", values),
+      pl(n, t("Mark 1 Text"), t("Mark {count} Texts", values))],
+  }[what];
+  ctx.askConfirm({ text: pl(n, one, many), action, data: { op: "every", what, chip, ids } as Action });
+}
+
+/** Read the preview of one backup (read only); the section asks by itself when opened or changed. */
+async function loadRestore(ctx: TabContext, wanted: string): Promise<void> {
+  const m = mem(ctx);
+  const folder = ctx.project?.folder;
+  const runs = dataOf(ctx.check<ReviewCheck>("review")).data?.backups ?? [];
+  if (!folder || !runs.length || m.restore.loading) {
+    ctx.refresh();
+    return;
+  }
+  // Only a run the check listed is read: the webview cannot name any other.
+  const run = runs.some((r) => r.run === wanted) ? wanted : runs[0].run;
+  m.restore = { run, preview: null, loading: true, error: null };
+  ctx.refresh();
+  const outcome = await ctx.run({ label: ctx.t("Reading the backup"), script: "translate",
+    args: restorePreviewArgs(folder, run), log: "onFailure" });
+  const preview = outcome.ok ? parseRestorePreview(outcome.json) : null;
+  m.restore = { run, preview, loading: false, error: preview ? null : outcome.summary };
+  ctx.refresh();
+}
+
+/** Restore the ticked texts of the previewed backup (none ticked: all that can be): ask first. */
+function askRestore(ctx: TabContext, args: unknown): void {
+  const t = ctx.t;
+  const preview = mem(ctx).restore.preview;
+  const { data } = dataOf(ctx.check<ReviewCheck>("review"));
+  const includeProtected = (args as Record<string, unknown> | null)?.includeProtected === true;
+  // Writing needs the project's registered name: a project named by folder is never written (D30).
+  const name = data?.approval.name;
+  if (!preview) {
+    notify(ctx, { tone: "attention", text: t("The backup has not been read yet.") });
+    return;
+  }
+  if (!name) {
+    notify(ctx, { tone: "attention", text: t("This folder is not known to the tool yet. Open Overview once, then try again.") });
+    return;
+  }
+  const { count, calls } = restoreCalls(name, preview, picked(args).ids, includeProtected);
+  if (!count) {
+    const personal = !includeProtected && preview.items.some((i) => restorable(i, true));
+    notify(ctx, { tone: "attention", text: personal
+      ? t("Only texts a person wrote or accepted can be put back here. Tick the box to include them.")
+      : t("Nothing to put back: the chosen texts already match or have changed since.") });
+    return;
+  }
+  ctx.askConfirm({ text: pl(count, t("Put back 1 text as it was before that run? A backup of the current text is kept."),
+    t("Put back {count} texts as they were before that run? A backup of the current texts is kept.", { count })),
+  action: pl(count, t("Restore 1 Text"), t("Restore {count} Texts", { count })), data: { op: "restoreBackup", calls, count } as Action });
 }
 
 /** The language names of rows, for a confirmation ("German and French", or "5 languages"). */
@@ -567,7 +802,39 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   const t = ctx.t;
   const folder = ctx.project?.folder || "";
   const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  // The every-project view offers only level changes; they take their own path.
+  if (mem(ctx).scope === "every" && op !== "scope" && op !== "dismissNotice") {
+    const what = ({ redo: "queue", approve: "approve", lock: "block", unlock: "unblock", useEnglish: "clear" } as
+      Record<string, EveryWhat>)[op];
+    if (what) {
+      askEvery(ctx, what, args);
+    } else if (op === "markChanged") {
+      const n = unmarkedEnglishChanged(everyData(ctx)?.levels ?? null);
+      ctx.askConfirm({ text: pl(n, t("Mark 1 text whose English changed as needing a new translation, in every project you allowed changes to?"),
+        t("Mark {count} texts whose English changed as needing a new translation, in every project you allowed changes to?", { count: n })),
+      action: pl(n, t("Mark 1 Text"), t("Mark {count} Texts", { count: n })), data: { op: "everyDetect" } as Action });
+    } else {
+      // Keep, edit, export and the rest belong to one project: the tab is only sent again.
+      ctx.refresh();
+    }
+    return;
+  }
   switch (op) {
+    case "scope": {
+      const scope: Scope = a.scope === "every" ? "every" : "this";
+      mem(ctx).scope = scope;
+      mem(ctx).notice = null;
+      if (scope === "every") {
+        ctx.requestCheck("review_all", "every project chosen");
+      }
+      ctx.refresh();
+      return;
+    }
+    case "restoreOpen":
+      return loadRestore(ctx, typeof a.run === "string" ? a.run : mem(ctx).restore.run);
+    case "restoreBackup":
+      askRestore(ctx, args);
+      return;
     case "redo":
       return redo(ctx, args);
     case "keep": {
@@ -749,6 +1016,10 @@ const controls: ControlSpec[] = [
   { fn: "import_overrides", label: "Import Corrections", gate: "write" },
   // Matches the button the screen shows and Settings' developer control: one wording, "Allow Changes".
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
+  { fn: "levels.preview", label: "Fails a newer check", gate: "auto" },
+  { fn: "levels.all_projects", label: "Projects: Every project", gate: "write" },
+  { fn: "restore", label: "Restore From Backup", gate: "write" },
+  { fn: "redo.check", label: "Old generator warning", gate: "auto" },
 ];
 
 export const controller: TabController = {
@@ -756,6 +1027,8 @@ export const controller: TabController = {
   section: "run",
   // The prerequisite comes first on every tab; engines fills the redo model picker by itself.
   checks: ["prereq", "review", "engines"],
+  // Read only after "Every project" is picked.
+  watches: ["review_all"],
   controls,
   state,
   count,

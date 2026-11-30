@@ -139,6 +139,54 @@ class ProtectedStore:
         return self._append(sid, UNACCEPT, actor, finding_id=finding_id, reason=reason,
                             value_hash=value_hash(value), unprotect=unprotect)
 
+    def accept_many(self, items: list[tuple[StringId, str]], finding_id: str, reason: str,
+                    actor: str) -> list[tuple[StringId, str]]:
+        """:meth:`accept_finding` plus :meth:`protect` for many (string, value) pairs, in one append.
+
+        The same records ``commit_value`` writes for "It's fine" on an
+        unchanged value. Thousands of single appends would reread the whole
+        file for each; here every question is asked first. Returns the pairs
+        that were not accepted already.
+        """
+        if not reason or not reason.strip():
+            raise ValueError("--accept-finding needs --reason")
+        done: list[tuple[StringId, str]] = []
+        records: list[dict] = []
+        for sid, value in items:
+            if finding_id in self.accepted_findings(sid, value):
+                continue
+            want = value_hash(value)
+            # locks: only an unprotected value becomes protected by this, so an undo may lift it.
+            records.append(self._record(sid, ACCEPT, actor, finding_id=finding_id, reason=reason,
+                                        value_hash=want, locks=self.protection(sid) is None))
+            records.append(self._record(sid, PROTECT, actor, tier="manual", value=value, value_hash=want))
+            done.append((sid, value))
+        self._append_all(records)
+        return done
+
+    def unaccept_many(self, items: list[tuple[StringId, str]], finding_id: str,
+                      actor: str) -> list[tuple[StringId, str]]:
+        """:meth:`unaccept_finding` for many pairs, in one append; returns those that had it."""
+        done: list[tuple[StringId, str]] = []
+        records: list[dict] = []
+        for sid, value in items:
+            accepted = self.accepted_findings(sid, value)
+            if finding_id not in accepted:
+                continue
+            unprotect = not (accepted - {finding_id}) and self._locked_by_acceptance(sid, value_hash(value))
+            records.append(self._record(sid, UNACCEPT, actor, finding_id=finding_id, reason="",
+                                        value_hash=value_hash(value), unprotect=unprotect))
+            done.append((sid, value))
+        self._append_all(records)
+        return done
+
+    def _append_all(self, records: list[dict]) -> None:
+        """Append many records with one write."""
+        if not records:
+            return
+        _jsonl.append_records(self.path, records)
+        self._cache.forget()
+
     def _locked_by_acceptance(self, sid: StringId, want: str | None) -> bool:
         """True when the value is protected only because a finding on it was accepted.
 
@@ -159,10 +207,15 @@ class ProtectedStore:
             previous = rec
         return locked
 
+    @staticmethod
+    def _record(sid: StringId, action: str, actor: str, **extra) -> dict:
+        """One new record."""
+        return {"schema": SCHEMA, "id": new_id(), "time": utc_now(), "action": action, "actor": actor,
+                **sid.fields(), **extra}
+
     def _append(self, sid: StringId, action: str, actor: str, **extra) -> dict:
         """Append one record and return it."""
-        rec = {"schema": SCHEMA, "id": new_id(), "time": utc_now(), "action": action, "actor": actor,
-               **sid.fields(), **extra}
+        rec = self._record(sid, action, actor, **extra)
         _jsonl.append_record(self.path, rec)
         # The next query must include this record.
         self._cache.forget()

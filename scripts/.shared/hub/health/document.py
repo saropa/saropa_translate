@@ -72,9 +72,13 @@ def _rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
             if (item["key"], item["kind"]) not in grouped:
                 old.setdefault((item["key"], item["kind"]), []).append(item)
         for (key, kind), items in old.items():
-            # No validator check ids, so never "known" and no "It's fine" (it records a check id).
-            row = _row(pair, key, kind, K.WARNING, [], items[0]["english"], items[0]["value"], items[0]["detail"],
-                       False, where)
+            # A short label has a check id of its own, so it can be known and dismissed; the other old
+            # findings have none, so they are never "known" and have no "It's fine".
+            checks = [K.LABEL_CHECK] if kind == K.SHORT_LABEL else []
+            known = bool(checks) and (pair.path, key, pair.locale, K.LABEL_CHECK,
+                                      value_hash(items[0]["value"])) in baseline
+            row = _row(pair, key, kind, K.WARNING, checks, items[0]["english"], items[0]["value"], items[0]["detail"],
+                       known, where)
             row["found_by"] = sorted({i["found_by"] for i in items})
             rows.append(row)
         for key, english in pair.result["missing"]:
@@ -97,12 +101,14 @@ def _sort_and_cut(rows: list[dict]) -> tuple[list[dict], bool]:
     sev = {s: i for i, s in enumerate(K.SEVERITY_ORDER)}
     rows.sort(key=lambda r: (sev[r["severity"]], rank[r["kind"]], r["locale"], r["resource"], r["key"]))
     chosen: set[int] = set()
-    per: dict[str, int] = {}
+    per: dict[tuple[str, bool], int] = {}
     # Validator rows take their places first, so old-check warnings never push one out.
     for row in sorted(rows, key=lambda r: bool(r.get("found_by"))):
-        per[row["severity"]] = per.get(row["severity"], 0) + 1
+        # Short labels are cut on their own: thousands of them must not push other warnings out.
+        bucket = (row["severity"], row["kind"] == K.SHORT_LABEL)
+        per[bucket] = per.get(bucket, 0) + 1
         # Cut per severity, so a flood of missing texts cannot push broken ones out.
-        if per[row["severity"]] <= ROW_LIMIT:
+        if per[bucket] <= ROW_LIMIT:
             chosen.add(id(row))
     kept = [row for row in rows if id(row) in chosen]
     return kept, len(kept) < len(rows)

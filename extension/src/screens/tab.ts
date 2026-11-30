@@ -156,6 +156,11 @@ export interface TabController {
   section: SectionId;
   /** The check kinds the tab shows; each is rechecked when the tab opens and its result is stale. */
   checks: CheckKind[];
+  /**
+   * Check kinds the tab shows but does not run on opening: the controller asks for one when the user
+   * picks the view that needs it. Their results and progress redraw the tab like `checks`.
+   */
+  watches?: CheckKind[];
   /** Every control the tab offers (the inventory union test reads these). */
   controls: ControlSpec[];
   /** The tab's whole view model, as plain JSON. The host adds the reserved key `confirm`. */

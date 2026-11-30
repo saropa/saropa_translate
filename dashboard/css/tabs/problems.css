@@ -145,3 +145,9 @@
   .pr-search { width: 100%; }
   .pr-line { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
+
+/* The whole-group button sits in the group header and wraps under the title when narrow. */
+.pr-tab .kit-group-action {
+  display: inline-flex;
+  flex-wrap: wrap;
+}

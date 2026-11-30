@@ -6,6 +6,9 @@ Commands (``scripts/translate.py restore ...``)::
     restore <project> --run ID                 preview (nothing written)
     restore <project> --run ID --apply [--include-protected] [--reason TEXT]
 
+``--json`` prints one ``restore.v1`` document instead of the text lines
+(docs/contracts/restore.v1.md); the VS Code Review screen reads it.
+
 ``--key``, ``--locale`` and ``--resource`` narrow the preview and the apply.
 Values go back through ``commit_value`` (``hub.write.restore``); a value
 changed since the run is left alone, and a protected value needs
@@ -47,6 +50,7 @@ def configure(parser) -> None:
     parser.add_argument("--reason", default=None, help=t("write.set.opt.reason"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("write.set.opt.backup_root"))
+    parser.add_argument("--json", action="store_true", help=t("write.restore.opt.json"))
 
 
 def new_run_id() -> str:
@@ -65,9 +69,26 @@ def _shown(value: str | None) -> str:
     return t("write.restore.no_value") if value is None else repr(value)
 
 
-def _list(project: ProjectRef, backup_root: Path) -> int:
+def _document(project: str, **fields: object) -> None:
+    """One ``restore.v1`` document on stdout."""
+    _common.print_json({"schema": "restore.v1", "project": project, **fields})
+
+
+def _item(item: restore.Item) -> dict:
+    """One string of a preview as JSON (the project-relative path only)."""
+    return {"resource": item.resource, "key": item.key, "locale": item.locale, "status": item.status,
+            "current": item.current, "before": item.before}
+
+
+def _list(project: ProjectRef, backup_root: Path, as_json: bool) -> int:
     """Without ``--run``: the runs that have a backup, newest first."""
     runs = restore.list_runs(backup_root, project.name)
+    if as_json:
+        # UTC with an offset, so the screen shows the reader's own local time.
+        _document(project.name, runs=[{"run": run.run_id, "files": list(run.files),
+                                       "saved_at": datetime.fromtimestamp(run.saved_at, timezone.utc).isoformat()}
+                                      for run in runs])
+        return _common.OK
     if not runs:
         _say(t("write.restore.no_runs", project=project.name))
         return _common.OK
@@ -100,7 +121,7 @@ def run(args) -> int:
             if args.apply:
                 _common.err(t("write.restore.apply_needs_run"))
                 return _common.USAGE
-            return _list(project, backup_root)
+            return _list(project, backup_root, args.json)
         backup = restore.load_run(backup_root, project.name, args.run_id)
         items = restore.plan(project, backup, keys=args.keys, locales=args.locales, resource=args.resource)
         refusal = repair_engine.write_refusal(target, hub)
@@ -111,14 +132,23 @@ def run(args) -> int:
             RuntimeError) as exc:
         _common.err(t("write.config.error", error=str(exc)))
         return _common.USAGE
-    if not items:
-        _say(t("write.restore.nothing", run=args.run_id))
-        return _common.OK
-    _preview(items, args.include_protected)
     refused_text = None
     if refusal:
         key = "protected_folder" if refusal == repair_engine.REFUSED_PROTECTED else "not_approved"
         refused_text = t(f"write.restore.{key}", project=target.name)
+    # The JSON preview is one document, empty or not; the text lines below are not mixed into it.
+    if args.json and not args.apply:
+        _document(project.name, run=args.run_id, items=[_item(i) for i in items], refused=refused_text)
+        return _common.OK
+    if not items:
+        if args.json:
+            _document(project.name, run=args.run_id, restored=0, skipped=0,
+                      summary=t("write.restore.nothing", run=args.run_id))
+        else:
+            _say(t("write.restore.nothing", run=args.run_id))
+        return _common.OK
+    if not args.json:
+        _preview(items, args.include_protected)
     if not args.apply:
         # The preview says up front when an apply would be refused.
         if refused_text:
@@ -140,14 +170,22 @@ def run(args) -> int:
     except (StoreReadError, OSError, ValueError, RuntimeError) as exc:
         _common.err(t("write.config.error", error=str(exc)))
         return _common.USAGE
+    # Anything left that differs from before the run is a failure the owner must see.
+    skipped = [i for i in items if i.status in (restore.CHANGED, restore.GONE, restore.BAD_BACKUP)
+               or (i.status == restore.PROTECTED and not args.include_protected)]
+    code = _common.FAILED if skipped or outcome.refused or outcome.verify else _common.OK
+    done = t("write.restore.done", count=len(outcome.restored), run=run_id)
+    if args.json:
+        _document(project.name, run=args.run_id, restore_run=run_id, restored=len(outcome.restored),
+                  skipped=len(skipped), refused=[{"key": i.key, "locale": i.locale, "reason": why}
+                                                 for i, why in outcome.refused],
+                  verify=list(outcome.verify), summary=done)
+        return code
     for item, why in outcome.refused:
         _say(t("write.restore.refused", string=item.key, locale=item.locale, reason=why))
     for line in outcome.verify:
         _say(t("write.set.verify_failed", line=line))
-    _say(t("write.restore.done", count=len(outcome.restored), run=run_id))
-    # Anything left that differs from before the run is a failure the owner must see.
-    skipped = [i for i in items if i.status in (restore.CHANGED, restore.GONE, restore.BAD_BACKUP)
-               or (i.status == restore.PROTECTED and not args.include_protected)]
+    _say(done)
     if skipped:
         _say(t("write.restore.skipped", count=len(skipped)))
-    return _common.FAILED if skipped or outcome.refused or outcome.verify else _common.OK
+    return code

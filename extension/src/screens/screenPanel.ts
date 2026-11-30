@@ -317,7 +317,7 @@ export class ScreenHost {
     const main = checks.find((k) => k !== "prereq") || "prereq";
     const result = this.deps.scheduler.get(main);
     const checkedAt = result ? (result.ok ? result.at : result.lastGood?.at || null) : null;
-    const runningKind = checks.find((k) => this.deps.scheduler.isRunning(k));
+    const runningKind = this.shownKinds(active).find((k) => this.deps.scheduler.isRunning(k));
     let rechecking: Frame["rechecking"] = null;
     if (runningKind) {
       const p = this.deps.scheduler.progress(runningKind);
@@ -473,6 +473,18 @@ export class ScreenHost {
     for (const kind of this.controller(tab).checks) {
       this.deps.scheduler.request(kind, "refresh");
     }
+    // A watched kind is read again only once the user has asked for it (it has a result).
+    for (const kind of this.controller(tab).watches ?? []) {
+      if (this.deps.scheduler.get(kind)) {
+        this.deps.scheduler.request(kind, "refresh");
+      }
+    }
+  }
+
+  /** Every kind a tab draws: those it runs on opening and those it only watches. */
+  private shownKinds(tab: TabId): CheckKind[] {
+    const controller = this.controller(tab);
+    return [...controller.checks, ...(controller.watches ?? [])];
   }
 
   /** Tell the scheduler which kinds visible screens show (repeating checks run only then). */
@@ -490,7 +502,7 @@ export class ScreenHost {
     for (const screen of this.screens.values()) {
       // Counts on the tab strip may come from any tab of the screen, so the frame always goes.
       this.sendFrame(screen.section);
-      if (this.controller(screen.active).checks.includes(kind)) {
+      if (this.shownKinds(screen.active).includes(kind)) {
         this.sendTab(screen.active);
       }
     }
@@ -498,7 +510,7 @@ export class ScreenHost {
 
   private progressChanged(kind: CheckKind): void {
     for (const screen of this.screens.values()) {
-      if (this.controller(screen.active).checks.includes(kind)) {
+      if (this.shownKinds(screen.active).includes(kind)) {
         this.sendFrame(screen.section);
       }
     }
