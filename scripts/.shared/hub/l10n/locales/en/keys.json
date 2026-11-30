@@ -29,6 +29,7 @@
   "keys.error.protect": "The key for {engine} could not be protected.",
   "keys.error.unprotect": "The key for {engine} could not be opened (another Windows user or PC, or a damaged entry).",
   "keys.error.absent": "No key is stored for {engine}.",
+  "keys.error.bad_env": "The environment variable {variable} does not hold a usable key for {engine}: 8 to 4096 printable characters without spaces or quotes.",
   "keys.cloud.refused": "Project {project} has not allowed cloud engines, so no strings were sent. Turn on 'allow cloud engines' in the project settings to use one.",
   "keys.cloud.disclosure": "Cloud engines send this project's strings to an outside service. Turn this on only if that is allowed for this project."
 }
