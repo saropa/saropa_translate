@@ -1,6 +1,6 @@
 # BUG: Cache and provenance loads return empty on a read error, and the next save overwrites the file
 
-**Status: Investigating**
+**Status: Closed**
 
 <!-- Status values: Open → Investigating → Fix Ready → Closed -->
 
@@ -101,31 +101,36 @@ Callers that load and then save:
   `<name>.bak` (temp file, then `os.replace`).
 - Not built: refusing a save that shrinks a file sharply (the optional third suggestion).
 
-### Remaining (why this stays open)
+### `--purge` backup (`5f29e96`)
 
-"Without overwriting the only good backup" is not met on one path. `bad_translations.py --purge`
-runs `shutil.copyfile(_CACHE_PATH, mt_strings.json.bak)` **before** `load_mt_cache()`. With a damaged
-`mt_strings.json` and a good `mt_strings.json.bak`, that copy replaces the good backup with the damaged
-file; the load then raises and tells the owner to restore from that same `.bak`. Found by code
-reading; not executed. No test covers it. Fix: remove that copy (`save_mt_cache` already backs up),
-or load before copying, and add a test.
+Root cause: `bad_translations.py --purge` ran `shutil.copyfile(mt_strings.json, mt_strings.json.bak)`
+**before** `load_mt_cache()`. With a damaged cache and a good backup, the copy replaced the backup with
+the damaged file; the load then raised and named that same `.bak` for the restore. A damaged
+provenance file likewise replaced the cache backup in a run that saved nothing. Reproduced by test
+before the fix (5 failures).
 
-Also true of the current design: `.bak` is one generation, so two saves in one run replace the
-pre-run content in it.
+Fix: the extra copy is removed. `--purge` writes only through `save_mt_cache` and `save_provenance`,
+both of which go through `_stream_dict_to_json`, which backs up the file first;
+`prune_bad_cache_entries` changes memory only. A search of `scripts/` found no other copy made over a
+backup before a load.
+
+By design: `.bak` is one generation, so a later save replaces the earlier content in it.
 
 ---
 
 ## Tests Added
 
-`i18n/tests/test_cache_load_safety.py` (9 tests, added in `577b76e`): damaged files raise and are not
-overwritten, the save block, and the backup before each save. The `i18n` suite passes (2026-11-29).
-None runs the `--purge` path.
+`i18n/tests/test_cache_load_safety.py`: 9 tests from `577b76e` (damaged files raise and are not
+overwritten, the save block, the backup before each save), and 3 from `5f29e96` that run `--purge`
+(damaged cache, damaged provenance, healthy purge backing up both files). The `i18n` suite: 284 run,
+0 failures, 5 skipped (2026-11-29). `--purge` also checked through `translate.py` in a temporary cache.
 
 ---
 
 ## Commits
 
 - `577b76e` fix: harden the ported i18n pipeline (WS14 tasks 1, 2, 3, 3b)
+- `5f29e96` fix: keep the good cache backup when --purge hits a damaged cache
 
 ---
 

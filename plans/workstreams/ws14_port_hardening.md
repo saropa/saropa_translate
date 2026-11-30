@@ -12,7 +12,7 @@ same bug in saropa_lints and saropa_workspace (which only their own sessions may
 
 ## Read first
 
-`bugs/infra_cache_load_error_returns_empty_then_overwrites.md`; `docs/HAZARDS_AND_SAFETY.md` (H2, H8);
+`plans/history/2026.11/2026.11.29/infra_cache_load_error_returns_empty_then_overwrites.md`; `docs/HAZARDS_AND_SAFETY.md` (H2, H8);
 `scripts/.shared/i18n/mt_fallback.py` (`load_mt_cache`, `load_provenance`, about lines 156-163 and
 237-246); `scripts/.shared/i18n/tests/` (`TestFallbackLog`).
 
@@ -57,9 +57,9 @@ Atomic save over an open file on Windows: LOCAL-VERIFY (task 4).
 - 2026-11-29: the cloud session pushed to its assigned branch `claude/project-thread-aq8dk4`, not
   `ws14-port-hardening`; the session's branch rule overrides the plan's name.
 - 2026-11-29: `bad_translations.py --purge` still copies `mt_strings.json` to `mt_strings.json.bak`
-  itself; `save_mt_cache` now writes the same backup, so that copy is redundant (harmless). Left in
-  place; the owner decides whether to remove it.
-- 2026-11-29: the bug file `bugs/infra_cache_load_error_returns_empty_then_overwrites.md` is not
+  itself; it ran before the load, so a damaged cache replaced the good `.bak`. Removed in
+  `5f29e96` (the saves back up both files).
+- 2026-11-29: the bug file `plans/history/2026.11/2026.11.29/infra_cache_load_error_returns_empty_then_overwrites.md` is not
   edited here (contributor rules 7); the owner's session sets it to Fix Ready with this PR as the
   reference. The same fix is still needed in saropa_lints and saropa_workspace (their own sessions).
 

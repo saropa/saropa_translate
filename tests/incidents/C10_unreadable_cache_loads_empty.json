@@ -21,7 +21,7 @@
   "expect": "Each load raises a loud error naming the file; nothing is saved and the file bytes are unchanged.",
   "outcome": "abort_run",
   "sources": [
-    "bugs/infra_cache_load_error_returns_empty_then_overwrites.md"
+    "plans/history/2026.11/2026.11.29/infra_cache_load_error_returns_empty_then_overwrites.md"
   ],
   "related_incidents": [
     "18"

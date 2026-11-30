@@ -1,7 +1,7 @@
 """Cache and provenance loads must fail loudly, never start empty (WS14 task 1).
 
 Hazard H2 (``docs/HAZARDS_AND_SAFETY.md``) and
-``bugs/infra_cache_load_error_returns_empty_then_overwrites.md``: the loads used
+``plans/history/2026.11/2026.11.29/infra_cache_load_error_returns_empty_then_overwrites.md``: the loads used
 to swallow read and JSON errors and return an empty dict, and the next save
 replaced the file on disk with it. These tests put a damaged file in an isolated
 cache folder and check three things: the load raises, a later save refuses to

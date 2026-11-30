@@ -13,7 +13,7 @@ Why this shape:
   the file name and line number. A store that cannot be read is never
   treated as empty, because an empty store saved back over the real one
   is how protected values were lost (incident C10,
-  ``bugs/infra_cache_load_error_returns_empty_then_overwrites.md``).
+  ``plans/history/2026.11/2026.11.29/infra_cache_load_error_returns_empty_then_overwrites.md``).
 * **A missing file is empty.** A new project has no stores yet; that is
   the only case that reads as empty.
 """

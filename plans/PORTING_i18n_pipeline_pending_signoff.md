@@ -77,7 +77,7 @@ Keep the files in one flat directory: they import each other as siblings
 ## Behavior the new project inherits (do not break)
 
 - **Cache** `.cache/mt_strings.json` is gitignored and unrecoverable once deleted;
-  `bad_translations.py --purge` copies it to `mt_strings.json.bak` first.
+  every save, including `bad_translations.py --purge`, copies it to `mt_strings.json.bak` first.
 - **Cache key**: `mt_fallback._cache_key(locale, text, engine)`: bare `locale:hash` for
   google, `engine:locale:hash` otherwise. Changing it orphans every cached translation.
 - **Provenance** (`.cache/mt_provenance.json`): `manual` entries and curated dictionary

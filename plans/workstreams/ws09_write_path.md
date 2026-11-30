@@ -15,7 +15,7 @@ shrink-only baseline behind `check --staged` and `audit --fail-on new`.
 
 ## Read first
 
-Hub plan 3.9-3.11, 6.6, 11, 11.1; `bugs/infra_cache_load_error_returns_empty_then_overwrites.md` (the
+Hub plan 3.9-3.11, 6.6, 11, 11.1; `plans/history/2026.11/2026.11.29/infra_cache_load_error_returns_empty_then_overwrites.md` (the
 failure mode the stores must not repeat).
 
 ## Rulings that bind it
