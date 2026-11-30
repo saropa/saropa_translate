@@ -89,12 +89,12 @@ class ProgressLineTests(unittest.TestCase):
 class StubCommandTests(unittest.TestCase):
     """The commands not built yet parse the contract's command lines and say they are not built."""
 
-    # One accepted command line per form in docs/contracts/.
+    # One accepted command line per form in docs/contracts/. health is built
+    # (hub/tests/test_health.py covers its command line), so it is not here.
     LINES = (
-        ("health", "FOLDER", "--json", "--incremental", "--doctor"),
-        # render (W2-11), repair (W2-12), projconf (W2-16), guard (W2-17) and
-        # lookup (W2-19) are built and tested in their own suites, so only the
-        # commands still waiting for their package stay in this stub list.
+        # health (W2-13), render (W2-11), repair (W2-12), projconf (W2-16),
+        # guard (W2-17) and lookup (W2-19) are built and tested in their own
+        # suites; the list stays for any later stub command.
     )
 
     def setUp(self):

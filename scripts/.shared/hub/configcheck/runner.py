@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from . import files
+
 # Severity names, most severe first; the order sorts findings in a report.
 SEVERITIES = ("critical", "high", "medium", "low")
 
@@ -106,7 +108,9 @@ def checked_rules(project_root: Path, rules: Sequence[Rule] | None = None) -> li
     if not root.is_dir():
         raise FileNotFoundError(f"project root is not a folder: {root}")
     chosen = all_rules() if rules is None else list(rules)
-    return [rule.rule_id for rule in chosen if rule.applies(root)]
+    # Same shared walk as run: applies() predicates list the tree too.
+    with files.session():
+        return [rule.rule_id for rule in chosen if rule.applies(root)]
 
 
 def run(project_root: Path, project: str, rules: Sequence[Rule] | None = None) -> list[ConfigFinding]:
@@ -123,13 +127,23 @@ def run(project_root: Path, project: str, rules: Sequence[Rule] | None = None) -
         raise FileNotFoundError(f"project root is not a folder: {root}")
     chosen = all_rules() if rules is None else list(rules)
     results: list[ConfigFinding] = []
-    for rule in chosen:
-        # Rules that do not apply (no matching files) are skipped quietly.
-        if not rule.applies(root):
-            continue
+    # One walk and one read per file for all rules (files.session); the rules only read.
+    with files.session():
+        for rule in chosen:
+            _run_rule(rule, root, project, results)
+    return _sorted(results)
+
+
+def _run_rule(rule: Rule, root: Path, project: str, results: list[ConfigFinding]) -> None:
+    """Add one rule's findings to *results*, with the project and audit reference filled in."""
+    # Rules that do not apply (no matching files) are skipped quietly.
+    if rule.applies(root):
         for item in rule.check(root):
             ref = item.audit_ref if item.audit_ref is not None else rule.audit_refs.get(project)
             results.append(dataclasses.replace(item, project=project, audit_ref=ref))
-    # Most severe first, then by rule and evidence, so output is stable.
+
+
+def _sorted(results: list[ConfigFinding]) -> list[ConfigFinding]:
+    """Most severe first, then by rule and evidence, so output is stable."""
     results.sort(key=lambda f: (SEVERITIES.index(f.severity), f.rule_id, f.evidence))
     return results

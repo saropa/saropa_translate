@@ -124,14 +124,18 @@ def engine_mix(project_root: Path, rows: list) -> dict[str, int]:
     return mix
 
 
-def add_live_state(point: dict, project_root: Path, name: str) -> None:
+def add_live_state(point: dict, project_root: Path, name: str, config=None) -> None:
     """Fill review-state counts and engine mix from the project as it is now (read only).
 
     A project whose catalogs or stores cannot be read keeps ``None``: not
-    measured is never shown as zero.
+    measured is never shown as zero. *config* is the settings the caller
+    already used; the project check passes it because a project whose
+    settings live only in the tool's data folder has no file here to load.
     """
     try:
-        config = project_config.load(project_root, name)
+        # Loaded only when the caller has none: the project's own file is the default.
+        if config is None:
+            config = project_config.load(project_root, name)
         rows = lvl.collect(project_root, config)
     except (project_config.ConfigError, _audit.AuditError, _jsonl.StoreReadError, OSError, ValueError):
         return
@@ -175,11 +179,20 @@ def _backfill(root: Path, project: str, before: str) -> None:
 
 
 def record(root: Path, project_root: Path, block: dict, *, time: str, source: str,
-           validator_version: str) -> dict:
-    """Append one point for *block*, backfilling older audits when the history is new."""
+           validator_version: str, config=None, live: bool = True) -> dict:
+    """Append one point for *block*, backfilling older audits when the history is new.
+
+    *config* (optional) is the project's settings as the caller loaded them;
+    see :func:`add_live_state`. ``live=False`` leaves review states and the
+    engine mix unmeasured (``None``): the automatic project check passes it
+    because measuring them re-reads and re-judges every text, which was
+    half the time of a check on a large project.
+    """
     name = block["name"]
     point = point_from_block(block, time=time, source=source, validator_version=validator_version)
-    add_live_state(point, project_root, name)
+    # Not measured stays None, never zero (module rule).
+    if live:
+        add_live_state(point, project_root, name, config)
     # Only a new history is backfilled; later runs never rewrite or repeat old points.
     if not history_file(root, name).exists():
         _backfill(root, name, time)

@@ -51,6 +51,7 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "engines/upgrade.py": "engine trial summaries in the hub folder (B6); never a catalog",
     # The project's settings file is its one write into a project, behind the D30 approval.
     "cli/projconf.py": "project settings: the hub copy, and .saropa-translate/config.yaml when approved; never a catalog",
+    "health/store.py": "project check cache and change-note record in the hub folder (W2-13); never a catalog",
 }
 # Folders whose modules write hub settings, not catalogs (C15, WS07; not merged yet).
 NON_CATALOG_FOLDERS: dict[str, str] = {

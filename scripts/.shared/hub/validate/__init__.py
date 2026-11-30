@@ -21,6 +21,7 @@ thresholds are for the benchmark, not for validators.
 """
 from __future__ import annotations
 
+import functools
 from collections.abc import Sequence
 
 from hub.spans import Parsed, SpanParseError, parse
@@ -61,9 +62,22 @@ __all__ = [
 ]
 
 
+# Parses kept for reuse. Fix for slow project checks: every language
+# re-parsed the same English text, once per language, and parsing was most
+# of the time of a large project's check. Parsed is frozen, so sharing one
+# result is safe; the bound keeps memory flat.
+_PARSE_CACHE_SIZE = 65536
+
+
+@functools.lru_cache(maxsize=_PARSE_CACHE_SIZE)
+def _parse_cached(text: str, profile: str, dnt_terms: tuple[str, ...]) -> Parsed:
+    """One parse per (text, profile, terms); a SpanParseError is raised again each time, never cached."""
+    return parse(text, profile, dnt_terms)
+
+
 def _parse(text: str, ctx: ValidateContext) -> Parsed:
     """Parse with the context's profile and project terms (raises SpanParseError)."""
-    return parse(text, ctx.profile, ctx.dnt_terms)
+    return _parse_cached(text, ctx.profile, ctx.dnt_terms)
 
 
 def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:

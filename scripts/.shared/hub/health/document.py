@@ -1,0 +1,262 @@
+"""Turn the judged files into ``project-check.v1`` and into the audit file's C5 block.
+
+Pure: no file is read or written here, so every counting rule of the
+contract (``docs/contracts/project-check.v1.md``) can be tested on plain
+data. The rules that matter most:
+
+* per language, ``clean + warnings + broken + missing + english_fallback ==
+  total``; a text with a broken and a warning problem counts as broken;
+* one problem row per (language file, text, language, kind), at most 500 rows
+  per severity, with exact counts beside them;
+* release needs nothing broken, nothing missing and no unused text.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+
+from hub.audit.run import MISSING_FILE_RULE
+from hub.memory._common import value_hash
+from hub.report.numbers import floor_share
+from hub.validate import HARD
+
+from . import kinds as K
+from .catalogs import Catalogs
+
+SCHEMA = "project-check.v1"
+SOURCE_LOCALE = "en"
+# Rows kept per severity (contract limit); counts stay exact.
+ROW_LIMIT = 500
+# project.state values.
+OK, NO_FILES, ONLY_ENGLISH, FAILED = "ok", "no_files", "only_english", "failed"
+# Separator of a counts key (locale, kind) in the stored change-note record.
+_COUNT_SEP = "\x1f"
+
+
+def base_document(*, generated_at: str, project: dict, state: str) -> dict:
+    """A document with every field present and empty: the shape of ``no_files`` and ``failed``.
+
+    Every listed field is always present (contracts README), so a screen
+    never has to guess whether an absent field means zero.
+    """
+    return {"schema": SCHEMA, "generated_at": generated_at, "project": project, "state": state, "error": None,
+            "source": {"locale": SOURCE_LOCALE, "files": []},
+            "totals": {"languages": 0, "texts": 0, "broken": 0, "warnings": 0, "missing": 0, "unused": 0,
+                       "unused_pending": False},
+            "languages": [], "groups": [], "problems": [], "problems_truncated": False, "unused": [],
+            "settings_notes": [], "release": {"ready": False, "blockers": []}, "since_last": None,
+            "incremental": {"reread": 0, "reused": 0}, "audit_file": None}
+
+
+def _rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
+    """Every problem row, unsorted and uncut."""
+    rows: list[dict] = []
+    for pair in catalogs.pairs:
+        grouped: dict[tuple[str, str], list[dict]] = {}
+        for item in pair.result["findings"]:
+            kind = K.kind_of(item["check_id"], item.get("span_kind"))
+            grouped.setdefault((item["key"], kind), []).append(item)
+        for (key, kind), items in grouped.items():
+            checks = sorted({i["check_id"] for i in items}, key=K.check_rank)
+            hard = [i for i in items if i["severity"] == HARD]
+            # The row is as bad as its worst check; its headline detail is that check's.
+            lead = (hard or items)[0]
+            # Known only when the project's known-problems list covers every check of this exact value.
+            known = all((pair.path, key, pair.locale, c, value_hash(lead["value"])) in baseline for c in checks)
+            rows.append(_row(pair, key, kind, K.BROKEN if hard else K.WARNING, checks, lead["english"],
+                             lead["value"], lead["detail"], known, where))
+        for key, english in pair.result["missing"]:
+            rows.append(_row(pair, key, K.MISSING, K.MISSING, [], english, None, "", False, where))
+    return rows
+
+
+def _row(pair, key: str, kind: str, severity: str, checks: list[str], english: str, value: str | None,
+         detail: str, known: bool, where: dict) -> dict:
+    """One ``problems[]`` row in the contract's field order."""
+    return {"id": K.problem_id(pair.path, key, pair.locale, kind), "kind": kind, "severity": severity,
+            "checks": checks, "resource": pair.path, "key": key, "locale": pair.locale, "english": english,
+            "value": value, "detail": detail, "known": known,
+            "where": [dict(p) for p in where.get((pair.resource, key), [])]}
+
+
+def _sort_and_cut(rows: list[dict]) -> tuple[list[dict], bool]:
+    """Rows in contract order, at most ROW_LIMIT per severity; True when any were left out."""
+    rank = {kind: i for i, kind in enumerate(K.KIND_ORDER)}
+    sev = {s: i for i, s in enumerate(K.SEVERITY_ORDER)}
+    rows.sort(key=lambda r: (sev[r["severity"]], rank[r["kind"]], r["locale"], r["resource"], r["key"]))
+    kept: list[dict] = []
+    per: dict[str, int] = {}
+    for row in rows:
+        per[row["severity"]] = per.get(row["severity"], 0) + 1
+        # Cut per severity, so a flood of missing texts cannot push broken ones out.
+        if per[row["severity"]] <= ROW_LIMIT:
+            kept.append(row)
+    return kept, len(kept) < len(rows)
+
+
+def _languages(catalogs: Catalogs, order: list[str], names: dict[str, str]) -> list[dict]:
+    """One row per target language, in project order, with the five parts adding up to ``total``."""
+    rows: dict[str, dict] = {}
+    for pair in catalogs.pairs:
+        r = pair.result
+        fallback = set(r["fallback"])
+        # English left on purpose is counted as such even when it also has a finding.
+        hard = {f["key"] for f in r["findings"] if f["severity"] == HARD} - fallback
+        soft = {f["key"] for f in r["findings"]} - hard - fallback
+        row = rows.setdefault(pair.locale, {"locale": pair.locale, "name": names.get(pair.locale, pair.locale),
+                                            "total": 0, "clean": 0, "warnings": 0, "broken": 0, "missing": 0,
+                                            "english_fallback": 0, "clean_pct": None})
+        row["total"] += r["texts"]
+        row["broken"] += len(hard)
+        row["warnings"] += len(soft)
+        row["missing"] += len(r["missing"])
+        row["english_fallback"] += len(fallback) + r["english_only"]
+    for row in rows.values():
+        parts = row["broken"] + row["warnings"] + row["missing"] + row["english_fallback"]
+        # Clamped: a damaged count must never print a negative clean figure.
+        row["clean"] = max(0, row["total"] - parts)
+        row["clean_pct"] = floor_share(row["clean"], row["total"])
+    rank = {tag: i for i, tag in enumerate(order)}
+    return sorted(rows.values(), key=lambda r: (rank.get(r["locale"], len(rank)), r["locale"]))
+
+
+def _groups(rows: list[dict], unused_count: int | None) -> list[dict]:
+    """Row counts per (kind, severity), in contract order, with the checks behind each."""
+    found: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        group = found.setdefault((row["kind"], row["severity"]),
+                                 {"kind": row["kind"], "severity": row["severity"], "count": 0, "checks": set()})
+        group["count"] += 1
+        group["checks"].update(row["checks"])
+    out = [dict(g, checks=sorted(g["checks"], key=K.check_rank)) for g in found.values()]
+    # Unused texts are counted on their own, never as rows.
+    if unused_count:
+        out.append({"kind": K.UNUSED, "severity": K.UNUSED, "count": unused_count, "checks": []})
+    rank = {kind: i for i, kind in enumerate(K.KIND_ORDER)}
+    sev = {s: i for i, s in enumerate(K.SEVERITY_ORDER)}
+    return sorted(out, key=lambda g: (sev[g["severity"]], rank[g["kind"]]))
+
+
+def _release(rows: list[dict], unused_count: int | None) -> dict:
+    """Strict release rule: broken, missing and unused block; warnings never do."""
+    counts: dict[str, int] = {}
+    for row in rows:
+        # Warnings are for review, not a reason to hold a release.
+        if row["severity"] in (K.BROKEN, K.MISSING):
+            counts[row["kind"]] = counts.get(row["kind"], 0) + 1
+    if unused_count:
+        counts[K.UNUSED] = unused_count
+    blockers = [{"kind": kind, "count": counts[kind]} for kind in K.KIND_ORDER if counts.get(kind)]
+    # An unused scan that could not run is not "none unused": not ready, with nothing to point at.
+    return {"ready": not blockers and unused_count is not None, "blockers": blockers}
+
+
+def counts_by_kind(rows: list[dict], unused_count: int | None) -> dict[str, int]:
+    """``"locale U+001F kind" -> rows``, the numbers the change note compares between checks."""
+    out: dict[str, int] = {}
+    for row in rows:
+        key = row["locale"] + _COUNT_SEP + row["kind"]
+        out[key] = out.get(key, 0) + 1
+    # Unused texts belong to the English files.
+    if unused_count:
+        out[SOURCE_LOCALE + _COUNT_SEP + K.UNUSED] = unused_count
+    return out
+
+
+def since_last(previous: dict | None, now: dict[str, int], order: list[str]) -> dict | None:
+    """``{at, changes}`` against the last good check, or None on the first one."""
+    if previous is None:
+        return None
+    before = {k: v for k, v in previous["counts"].items() if isinstance(v, int)}
+    changes = []
+    for key in set(before) | set(now):
+        delta = now.get(key, 0) - before.get(key, 0)
+        # Only what moved; an empty list means "checked again, nothing changed".
+        if delta and _COUNT_SEP in key:
+            locale, kind = key.split(_COUNT_SEP, 1)
+            changes.append({"locale": locale, "kind": kind, "delta": delta})
+    rank = {tag: i for i, tag in enumerate([SOURCE_LOCALE, *order])}
+    kind_rank = {kind: i for i, kind in enumerate(K.KIND_ORDER)}
+    changes.sort(key=lambda c: (rank.get(c["locale"], len(rank)), c["locale"], kind_rank.get(c["kind"], 99)))
+    return {"at": previous["at"], "changes": changes}
+
+
+def fingerprint(rows: list[dict], unused: list[dict], languages: list[dict]) -> str:
+    """A hash of everything the result says, so an unchanged project writes no repeat audit file."""
+    data = [sorted((r["id"], r["severity"], r["checks"], r["value"]) for r in rows),
+            sorted((u["resource"], u["key"], u["dynamic"]) for u in unused), languages]
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, str], baseline: frozenset,
+         where: dict, unused: list[dict] | None, incremental: bool) -> tuple[list[dict], int | None]:
+    """Fill an ``ok`` document from the judged files; returns all rows (uncut) and the unused count.
+
+    *unused* is None when the unused scan could not run: the count is then
+    null (never counted), not zero.
+    """
+    rows = _rows(catalogs, baseline, where)
+    # Built up from code by an ID: shown, never counted or offered for removal (ruling R31).
+    unused_count = None if unused is None else sum(1 for u in unused if not u["dynamic"])
+    languages = _languages(catalogs, order, names)
+    kept, truncated = _sort_and_cut(list(rows))
+    doc["source"]["files"] = catalogs.sources
+    doc["totals"] = {"languages": len(languages), "texts": sum(f["texts"] for f in catalogs.sources),
+                     "broken": sum(r["broken"] for r in languages),
+                     "warnings": sum(r["warnings"] for r in languages),
+                     "missing": sum(r["missing"] for r in languages),
+                     "unused": unused_count, "unused_pending": False}
+    doc["languages"] = languages
+    doc["groups"] = _groups(rows, unused_count)
+    doc["problems"] = kept
+    doc["problems_truncated"] = truncated
+    doc["unused"] = list(unused or [])
+    doc["release"] = _release(rows, unused_count)
+    # Without --incremental nothing was reused, by definition.
+    doc["incremental"] = {"reread": len(catalogs.reread), "reused": len(catalogs.reused) if incremental else 0}
+    return rows, unused_count
+
+
+def c5_block(name: str, catalogs: Catalogs, order: list[str]) -> dict:
+    """The audit file's project block (contract C5) from the same judged files.
+
+    C5 counts differ from project-check.v1 on purpose, as the audit counts:
+    a text absent on purpose is ``missing`` there, and English left in place
+    is ``english_fallback`` without the texts kept in English by setting.
+    """
+    rows: dict[str, dict] = {}
+    findings: list[dict] = []
+    config_findings: list[dict] = []
+    for pair in catalogs.pairs:
+        r = pair.result
+        row = rows.setdefault(pair.locale, {"total": 0, "missing": 0, "fallback": 0, "flagged": 0,
+                                            "identical": 0, "by_check": {}})
+        row["total"] += r["texts"]
+        row["missing"] += len(r["missing"]) + r["english_only"]
+        row["fallback"] += len(r["fallback"])
+        row["identical"] += r["identical"]
+        row["flagged"] += len({f["key"] for f in r["findings"]} & set(r["fallback"]))
+        for f in r["findings"]:
+            row["by_check"][f["check_id"]] = row["by_check"].get(f["check_id"], 0) + 1
+            findings.append({"resource": pair.path, "key": f["key"], "locale": pair.locale,
+                             "check_id": f["check_id"], "severity": f["severity"], "english": f["english"],
+                             "value": f["value"], "detail": f["detail"]})
+        # Same note as the audit: a configured language without a file, said once per file.
+        if r["file_missing"] and not any(c["evidence"] == pair.path for c in config_findings):
+            config_findings.append({"rule_id": MISSING_FILE_RULE, "severity": "high", "evidence": pair.path,
+                                    "detail": f"resource {pair.resource}: configured locale {pair.locale} "
+                                              "has no file"})
+    locales = []
+    rank = {tag: i for i, tag in enumerate(order)}
+    for locale in sorted(rows, key=lambda t: (rank.get(t, len(rank)), t)):
+        row = rows[locale]
+        out = {"locale": locale, "total": row["total"], "present": row["total"] - row["missing"] - row["fallback"],
+               "missing": row["missing"], "identical_allowed": row["identical"],
+               "findings_by_check": dict(sorted(row["by_check"].items()))}
+        # Optional in C5: written only when there is something to count.
+        if row["fallback"]:
+            out["english_fallback"] = row["fallback"]
+        if row["flagged"]:
+            out["english_fallback_flagged"] = row["flagged"]
+        locales.append(out)
+    return {"name": name, "locales": locales, "findings": findings, "config_findings": config_findings}
