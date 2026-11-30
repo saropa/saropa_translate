@@ -213,6 +213,11 @@ class ConfigTests(unittest.TestCase):
         rows = config_views.key_rows([{"engine_id": "x", "status": "present", "value": "leak"}])
         self.assertEqual(rows, [{"engine": "x", "status": "present", "actions": ["replace", "delete"]}])
 
+    def test_key_from_environment_only_offers_set(self):
+        """A key present only through an environment variable cannot be replaced or deleted by the tool."""
+        rows = config_views.key_rows([{"engine_id": "x", "status": "present", "stored": False}])
+        self.assertEqual(rows, [{"engine": "x", "status": "present", "actions": ["set"]}])
+
 
 class OpsTests(unittest.TestCase):
     """Tasks 10 and 11: jobs, PC profile, setup and key-scan states."""

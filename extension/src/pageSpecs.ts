@@ -224,6 +224,8 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "guard", page: "reports", unwired: "stub command; the new screens are not built yet" },
   { id: "engines", page: "engines", unwired: "waits for the new Engines screen" },
   { id: "findings.qa_close", page: "problems", unwired: "waits for the new Problems screen" },
+  // translate.py restore (p-write): built, but no screen offers it yet; R34 needs a control.
+  { id: "restore", page: "review", unwired: "the command is built; no button on a screen yet" },
 ];
 
 // ---- value helpers ---------------------------------------------------------
@@ -793,6 +795,7 @@ export function functionName(t: Translate, id: string): string {
     "run.dry_run": t("Preview a translation run"), "run.real": t("Translate"),
     "daemon.serve": t("Start background helper"), "daemon.open": t("Open live status page"),
     "build.screens": t("Capture the screens"),
+    restore: t("Put back values from a backup"),
   };
   return names[id] || id;
 }

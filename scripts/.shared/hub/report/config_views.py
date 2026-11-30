@@ -36,16 +36,21 @@ def change_request(scope: str, path: str, value: object, reason: str = "") -> di
 def key_rows(keys: Iterable[Mapping]) -> list[dict]:
     """Key rows for the page: engine, status and actions; any other field is dropped.
 
-    Only ``engine_id`` and ``status`` are read, so even a view that carried
-    more could not put a value on the page.
+    Only ``engine_id``, ``status`` and ``stored`` are read, so even a view that
+    carried more could not put a value on the page.
     """
     rows = []
     for item in keys:
         status = item.get("status")
         # Anything but "present" shows as absent (C15 passes only the two statuses).
         state = PRESENT if status == PRESENT else "absent"
+        # A key present only through an environment variable is not in the file: the tool can
+        # neither replace nor delete it, so it offers "set" (store one that wins), the same rule
+        # as KeyStore.status_view. Rows without "stored" (older views) count a present key as stored.
+        stored = bool(item.get("stored", state == PRESENT))
+        actions = KEY_ACTIONS.get(state, ABSENT_ACTIONS) if stored else ABSENT_ACTIONS
         rows.append({"engine": str(item.get("engine_id") or ""), "status": state,
-                     "actions": list(KEY_ACTIONS.get(state, ABSENT_ACTIONS))})
+                     "actions": list(actions)})
     rows.sort(key=lambda r: r["engine"])
     return rows
 

@@ -7,6 +7,8 @@ temp folders only.
 """
 from __future__ import annotations
 
+import importlib.util
+import io
 import json
 import os
 import sys
@@ -108,6 +110,20 @@ class OptInTests(EnvCase):
         rows = self.store.status_view(["deepl"])
         self.assertEqual(rows, [{"engine": "deepl", "status": PRESENT, "actions": ["set"]}])
         self.assertNotIn(fake_key("env"), json.dumps(rows))
+
+    def test_saving_over_a_variable_key_says_saved(self):
+        """Storing a key while only the variable supplies one replaces nothing, so it says "saved"."""
+        # cmd_keys is a command file run by translate.py, so it is loaded by path.
+        spec = importlib.util.spec_from_file_location("keys_env_set", _hub_env.SHARED / "commands" / "cmd_keys.py")
+        keys_cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(keys_cli)
+        out = io.StringIO()
+        self.assertEqual(keys_cli._set(self.store, "deepl", lambda: fake_key("file"), out), 0)
+        self.assertEqual(out.getvalue().strip(), l10n.t("keys.saved", engine="deepl"))
+        # A second save does replace the stored key.
+        out = io.StringIO()
+        keys_cli._set(self.store, "deepl", lambda: fake_key("file2"), out)
+        self.assertEqual(out.getvalue().strip(), l10n.t("keys.replaced", engine="deepl"))
 
     def test_unusable_value_not_echoed(self):
         """A spaced value is absent; the error names the variable, not the value."""

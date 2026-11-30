@@ -10,7 +10,7 @@
  *     Run gear option "Ask before every file change" is on;
  *   - Redo: a preview first (no model), then the inline confirmation; only that click hands the owner
  *     go-ahead to the one redo child (owner ruling O2). The model picker sends the chosen model;
- *   - Restore Old, Use English Instead, Import Corrections, Approve Writes to This Project: always the
+ *   - Restore Old, Use English Instead, Import Corrections, Allow Changes: always the
  *     inline confirmation first (they replace translations or change a safety setting).
  *
  * Every op ends in something visible: busy rows and the run bar, a confirmation bar, or a notice line
@@ -747,7 +747,8 @@ const controls: ControlSpec[] = [
   { fn: "levels.queue", label: "Mark for the Next Run", gate: "write" },
   { fn: "levels.detect_apply", label: "Mark English Changed", gate: "write" },
   { fn: "import_overrides", label: "Import Corrections", gate: "write" },
-  { fn: "projects.approve", label: "Approve Writes to This Project", gate: "write" },
+  // Matches the button the screen shows and Settings' developer control: one wording, "Allow Changes".
+  { fn: "projects.approve", label: "Allow Changes", gate: "write" },
 ];
 
 export const controller: TabController = {

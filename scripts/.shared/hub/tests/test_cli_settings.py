@@ -124,8 +124,9 @@ class ViewTests(_Hub):
         store.set("deepl", FAKE_KEY)
         with mock.patch.object(models_bridge, "keyed_engines", return_value=["deepl", "openai"]):
             view = settings.view(self.root, key_store=store)
-        self.assertEqual(view["keys"], [{"engine_id": "deepl", "status": "present"},
-                                        {"engine_id": "openai", "status": "absent"}])
+        # "stored" tells a key in the file from one supplied by an environment variable.
+        self.assertEqual(view["keys"], [{"engine_id": "deepl", "status": "present", "stored": True},
+                                        {"engine_id": "openai", "status": "absent", "stored": False}])
         self.assertEqual(view["source"]["keys"], "key store")
         self.assertNotIn(FAKE_KEY, json.dumps(view))
 

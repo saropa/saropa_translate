@@ -59,8 +59,9 @@ const controls: ControlSpec[] = [
   { fn: "daemon.status", label: "Background Helper", gate: "dev" },
   { fn: "daemon.signals", label: "Power and Graphics Signals", gate: "dev" },
   { fn: "projects.list", label: "Checked Projects", gate: "dev" },
-  { fn: "projects.approve", label: "Approve Writes to This Project", gate: "dev" },
-  { fn: "projects.revoke", label: "Stop Allowing Writes", gate: "dev" },
+  // Same wording as Review's approval button, so the user meets one name for one action.
+  { fn: "projects.approve", label: "Allow Changes", gate: "dev" },
+  { fn: "projects.revoke", label: "Stop Allowing Changes", gate: "dev" },
   { fn: "build.full", label: "Check and Test", gate: "dev" },
   { fn: "build.check", label: "Check Only", gate: "dev" },
   { fn: "build.test", label: "Test Only", gate: "dev" },
@@ -511,9 +512,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     if (project) {
       if (op === "approve") {
         ask(ctx, "dev", ctx.t("Allow Saropa Translate to write into {name} ({folder})?", { name: project.name, folder: project.path }),
-          ctx.t("Approve Writes to This Project"), { op, name: project.name });
+          // One wording for project approval everywhere: Review's button also says "Allow Changes".
+          ctx.t("Allow Changes"), { op, name: project.name });
       } else {
-        ask(ctx, "dev", ctx.t("Stop allowing writes into {name}?", { name: project.name }), ctx.t("Stop Allowing Writes"),
+        ask(ctx, "dev", ctx.t("Stop allowing changes to {name}?", { name: project.name }), ctx.t("Stop Allowing Changes"),
           { op, name: project.name });
       }
       return;

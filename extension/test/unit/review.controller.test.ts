@@ -374,7 +374,7 @@ describe("review tab: other actions", () => {
     assert.ok(notice.ref!.startsWith("ref:"));
   });
 
-  it("Mark English Changed and Approve Writes to This Project", async () => {
+  it("Mark English Changed and Allow Changes", async () => {
     const r = rig();
     await controller.handle("markChanged", null, r.ctx);
     assert.deepEqual(r.runs[0].args, ["levels", "detect", FOLDER, "--apply"]);

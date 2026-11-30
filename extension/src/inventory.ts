@@ -132,6 +132,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("redo.restore", "review"),
   control("redo.dismiss", "review"),
   control("import_overrides", "review"),
+  // Built after the Review screen (p-write); R34 wants a Restore From Backup control here, preview first.
+  without("restore", "review", "none", "no button yet: put values back from a run's backup, preview first"),
 
   // ---- Run > Benchmark ----
   control("bench_run.dry_run", "benchmark"),

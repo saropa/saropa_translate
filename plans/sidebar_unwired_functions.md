@@ -43,6 +43,7 @@ button. The inventory lives in `extension/src/pageSpecs.ts` (`FUNCTIONS`); the u
 | `engines` | engines | Waits for the new Engines screen | Setup > Engines (docs/ENGINES_CLI.md) |
 | `findings.qa_close` | problems | Waits for the new Problems screen | The Reported Bugs chip on Audit > Problems |
 | `build.screens` | tool | Opens its own VS Code window to capture the screens; no button yet | A developer button on Setup > Settings |
+| `restore` | review | The command is built (put values back from a run's backup); no button on a screen yet | A Restore From Backup control on Run > Review: preview first, then an inline confirm |
 
 ## Awaiting placement: progress charts
 

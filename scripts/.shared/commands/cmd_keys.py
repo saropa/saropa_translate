@@ -40,7 +40,7 @@ if str(_SHARED) not in sys.path:
 from hub.cli import _common  # noqa: E402
 from hub.keystore import shapes  # noqa: E402
 from hub.keystore.redaction import install_excepthook, redact  # noqa: E402
-from hub.keystore.store import PRESENT, KeyStore, KeyStoreError, check_engine_id, default_path  # noqa: E402
+from hub.keystore.store import KeyStore, KeyStoreError, check_engine_id, default_path  # noqa: E402
 from hub.l10n import t  # noqa: E402
 from hub.models import model_registry  # noqa: E402
 
@@ -191,7 +191,10 @@ def _list_json(store: KeyStore, out: TextIO) -> int:
 
 def _set(store: KeyStore, engine: str, read: Callable[[], str | None], out: TextIO) -> int:
     """Get the key from *read* (hidden prompt or stdin) and store it."""
-    existed = store.status(engine) == PRESENT
+    # "Replaced" only when the store file already held a key: status() also says present for a key
+    # supplied by the environment variable, and saving one then replaces nothing. A missing file is
+    # not read, so no protector is needed for a first save.
+    existed = store.path.exists() and engine in store.engines()
     value = read()
     if value is None:
         return FAILED
