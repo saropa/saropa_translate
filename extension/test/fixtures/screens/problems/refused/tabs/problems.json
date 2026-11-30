@@ -1622,12 +1622,12 @@
   "canHideKnown": false,
   "busy": [],
   "errors": {
-    "p-07a8a3536d3d47fe": "Refused: the new text still loses the {name} the app fills in."
+    "p-d68b22b2b420118f": "The text changed since the check, so the fix was not written."
   },
   "notice": {
-    "tone": "ok",
-    "text": "1 text marked as fine.",
-    "undo": true
+    "tone": "warn",
+    "text": "Fixes written: 1. Refused: 1. Each refused row says why.",
+    "undo": false
   },
   "bad": {
     "found": 2,

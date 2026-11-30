@@ -35,7 +35,7 @@ const KEEP_KINDS: readonly ProblemKind[] = ["english_left", "brand_changed"];
 
 /** At most this many words of the English are offered for "Always Keep a Word in English". */
 const MAX_WORDS = 8;
-/** At most this many places of use are offered per row ("Show Where Used"). */
+/** At most this many places of use are offered per row ("Open in Code"). */
 const MAX_WHERE = 3;
 
 /** One row as the screen draws it. */

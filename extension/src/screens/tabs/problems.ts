@@ -11,9 +11,9 @@
  *   Always Keep in English projconf change --op add-english-only | add-dnt (Undo: the remove op)
  *   Remove Translation     set --remove                             (inline confirm, backup)
  *   Remove Unused Text     keyscan remove                           (inline confirm; the click is the "yes", O1)
- *   Show Where Used        opens the source file at the line (a token; the screen never sees a path)
+ *   Open in Code           opens the source file at the line (a token; the screen never sees a path)
  *   Hide Known Problems    catalog_check --init-baseline            (inline confirm)
- *   Forget Bad Saved ...   bad_translations --purge                 (inline confirm)
+ *   Remove Bad ...         bad_translations --purge                 (inline confirm)
  *   Check Meaning          semantic_check                           (developer only; model run, inline confirm)
  *   Close Fixed Reports    findings qa-close --dry-run, then for real (Reported Bugs chip; inline confirm)
  *
@@ -47,7 +47,7 @@ const CONTROLS: ControlSpec[] = [
   { fn: "keyscan.remove", label: "Remove Unused Text", gate: "delete" },
   { fn: "projconf.change", label: "Always Keep in English", gate: "write" },
   { fn: "catalog_check.init_baseline", label: "Hide Known Problems", gate: "write" },
-  { fn: "bad_translations.purge", label: "Forget Bad Saved Translations", gate: "delete" },
+  { fn: "bad_translations.purge", label: "Remove Bad Translations", gate: "delete" },
   { fn: "semantic_check", label: "Check Meaning", gate: "model" },
   { fn: "findings.qa", label: "Reported Bugs", gate: "dev" },
   { fn: "findings.qa_close", label: "Close Fixed Reports", gate: "dev" },
@@ -389,7 +389,28 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
   if (written.length) {
     await shrinkKnown(ctx);
   }
-  ctx.refresh();
+  reportFix(ctx, written.length, Object.keys(refused).length, outcome.json);
+}
+
+/**
+ * Say what a fix run did, in the tab itself: the run bar only says finished or not, and a refused row
+ * may be below the fold. The backup is named by its folder name, never by a full path.
+ */
+function reportFix(ctx: TabContext, written: number, refused: number, json: unknown): void {
+  if (refused) {
+    setNotice(ctx, written ? "warn" : "bad", ctx.t("Fixes written: {written}. Refused: {refused}. Each refused row says why.",
+      { written, refused }));
+    return;
+  }
+  // A run that wrote nothing and refused nothing has no result to name; the redraw is enough.
+  if (!written) {
+    ctx.refresh();
+    return;
+  }
+  const backup = record(json).backup;
+  setNotice(ctx, "ok", typeof backup === "string" && backup
+    ? ctx.t("Fixes written: {count}. Backup: {name}", { count: written, name: path.basename(backup) })
+    : ctx.t("Fixes written: {count}.", { count: written }));
 }
 
 /** One `set`-style write per row, in turn; each row leaves or turns red on its own. */
@@ -575,10 +596,10 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       return;
     }
     case "forgetBad": {
-      const outcome = await ctx.run({ label: ctx.t("Forgetting bad saved translations"), script: "translate",
+      const outcome = await ctx.run({ label: ctx.t("Removing bad saved translations"), script: "translate",
         args: forgetBadArgs(projectArg(ctx)), log: "always" });
-      ctx.requestCheck("repairs", "forget bad translations");
-      setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.ok ? ctx.t("Bad saved translations forgotten.") : outcome.summary);
+      ctx.requestCheck("repairs", "remove bad translations");
+      setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.ok ? ctx.t("Bad saved translations removed.") : outcome.summary);
       return;
     }
     case "meaning": {
@@ -677,11 +698,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "forgetBad": {
       const count = problemsState(ctx).bad?.found || 0;
       if (!count) {
-        setNotice(ctx, "ok", t("No bad saved translations to forget."));
+        setNotice(ctx, "ok", t("No bad saved translations to remove."));
         return;
       }
-      ask(ctx, t("Forget the old tool's bad saved translations ({count})? Your translation files do not change.", { count }),
-        count === 1 ? t("Forget 1 Saved Translation") : t("Forget {count} Saved Translations", { count }), { kind: "forgetBad", count });
+      // The same words as Overview's cleanup card, so one action has one name.
+      ask(ctx, t("Remove bad saved translations ({count})? Your translation files do not change. A backup is kept.", { count }),
+        count === 1 ? t("Remove 1 Bad Translation") : t("Remove {count} Bad Translations", { count }), { kind: "forgetBad", count });
       return;
     }
     case "meaning": {

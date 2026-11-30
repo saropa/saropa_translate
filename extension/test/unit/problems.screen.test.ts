@@ -116,12 +116,12 @@ describe("Problems screen: the list", () => {
     assert.ok(fix.classList.contains("kit-framed") && fix.classList.contains("level-problem"));
   });
 
-  it("has exactly one primary button, Fix All with the count, which asks for the safe fixes", () => {
+  it("has exactly one primary button, the fix with its count, which asks for the safe fixes", () => {
     const s = screen();
     s.show(model());
     const primary = s.panel().findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
     assert.equal(primary.length, 1);
-    assert.equal(primary[0].textContent, "Fix All 2 With a Safe Fix");
+    assert.equal(primary[0].textContent, "Fix 2 Broken Texts");
     primary[0].click();
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "fix", args: { ids: ["p-d68b22b2b420118f", "p-7690cf30b2fb2895"] } });
   });
@@ -215,11 +215,11 @@ describe("Problems screen: row actions", () => {
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "keepWord", args: { id: "p-395ab343889d3764", word: "Fahrenheit" } });
   });
 
-  it("Show Where Used opens the place by token; busy and refused rows show their state", () => {
+  it("Open in Code opens the place by token; busy and refused rows show their state", () => {
     const s = screen();
     const m = model();
     s.show({ ...m, busy: ["p-d68b22b2b420118f"], errors: { "p-07a8a3536d3d47fe": "The value still loses {name}." } });
-    buttons(row(s.panel(), "p-d68b22b2b420118f"), "Show Where Used")[0].click();
+    buttons(row(s.panel(), "p-d68b22b2b420118f"), "Open in Code")[0].click();
     const open = s.posted.filter((x) => x.type === "openRef").pop() as { ref: string };
     assert.equal(open.ref, m.rows.find((x) => x.id === "p-d68b22b2b420118f")!.where[0].ref);
     assert.ok(row(s.panel(), "p-d68b22b2b420118f").classList.contains("is-busy"));
@@ -294,7 +294,7 @@ describe("Problems screen: other states", () => {
   it("the saved bad translations card shows its count before the click", () => {
     const s = screen();
     s.show(model());
-    const b = buttons(s.panel(), "Forget 2 Bad Saved Translations")[0];
+    const b = buttons(s.panel(), "Remove 2 Bad Translations")[0];
     assert.ok(s.panel().textContent.includes("2 of 4,200 translations the old tool saved fail the checks."));
     b.click();
     assert.equal(s.ops().pop()!.op, "forgetBad");
