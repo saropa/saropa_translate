@@ -153,7 +153,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("build.check", "settings", { dev: true }),
   control("build.test", "settings", { dev: true }),
   control("build.package", "settings", { dev: true }),
-  without("build.screens", null, "none", "the screenshot tool for building the screens", { dev: true, pending: true }),
+  // build.py screens exists now (W2-20), so the row is no longer pending; it still has no button.
+  without("build.screens", null, "none", "the screenshot tool for building the screens", { dev: true }),
 
   // ---- Setup > Engines ----
   auto("qwen_status", "engines"),

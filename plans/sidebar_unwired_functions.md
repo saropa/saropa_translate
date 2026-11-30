@@ -35,13 +35,14 @@ button. The inventory lives in `extension/src/pageSpecs.ts` (`FUNCTIONS`); the u
 | `projects.approve` | projects | The inline approval (shown when a redo needs it) is built in `reviewPanel.ts`, not connected | The Review list connected, and an approval control on Projects |
 | `projects.revoke` | projects | No control yet | A control on Projects next to the approval |
 | `health` | overview | Stub command; the new screens are not built yet | The project check, then Audit > Overview |
-| `repair` | problems | Stub command; the new screens are not built yet | The repair engine, then Audit > Problems |
-| `render` | problems | Stub command; the new screens are not built yet | The live preview under an edit field |
-| `lookup` | problems | Stub command; the new screens are not built yet | The hover in source files |
-| `projconf` | project | Stub command; the new screens are not built yet | The command, then Setup > Project |
-| `guard` | reports | Stub command; the new screens are not built yet | The command, then Audit > Reports |
+| `repair` | problems | The command is built; the new screens are not built yet | The repair engine, then Audit > Problems |
+| `render` | problems | The command is built; the new screens are not built yet | The live preview under an edit field |
+| `lookup` | problems | The command is built; the new screens are not built yet | The hover in source files |
+| `projconf` | project | The command is built; the new screens are not built yet | The command, then Setup > Project |
+| `guard` | reports | The command is built; the new screens are not built yet | The command, then Audit > Reports |
 | `engines` | engines | Waits for the new Engines screen | Setup > Engines (docs/ENGINES_CLI.md) |
 | `findings.qa_close` | problems | Waits for the new Problems screen | The Reported Bugs chip on Audit > Problems |
+| `build.screens` | tool | Opens its own VS Code window to capture the screens; no button yet | A developer button on Setup > Settings |
 
 ## Awaiting placement: progress charts
 

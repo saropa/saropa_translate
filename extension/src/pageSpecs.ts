@@ -211,6 +211,9 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "build.check", page: "tool" },
   { id: "build.test", page: "tool" },
   { id: "build.package", page: "tool" },
+  // build.py screens (W2-20) captures the screens for the visual check; it opens its own
+  // VS Code window, so it has no button on the old pages.
+  { id: "build.screens", page: "tool", unwired: "opens its own VS Code window; no button yet" },
   // Commands added for the screen rebuild: the old pages never get them (src/inventory.ts places
   // them on the new screens).
   { id: "health", page: "overview", unwired: "stub command; the new screens are not built yet" },
@@ -789,6 +792,7 @@ export function functionName(t: Translate, id: string): string {
     "projects.revoke": t("Stop changes to project files"),
     "run.dry_run": t("Preview a translation run"), "run.real": t("Translate"),
     "daemon.serve": t("Start background helper"), "daemon.open": t("Open live status page"),
+    "build.screens": t("Capture the screens"),
   };
   return names[id] || id;
 }
