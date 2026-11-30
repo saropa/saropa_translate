@@ -22,9 +22,14 @@ SUITES: dict[str, str] = {
     "models": "hub/models/tests",
     # WS11: daemon queue, admission and scheduler on fakes.
     "daemon": "daemon/tests",
+    # The VS Code extension's own tests (npm test); skipped without node_modules.
+    "extension": "../../extension",
 }
 
 # Suites whose files run one child process each: the hub suite, because
 # _hub_env patches socket and subprocess for its whole process and hub
 # streams opt into it file by file (see cmd_test._patterns).
 PER_FILE: frozenset[str] = frozenset({"hub"})
+
+# Suites run with "npm test" in their folder instead of unittest discovery.
+NPM: frozenset[str] = frozenset({"extension"})

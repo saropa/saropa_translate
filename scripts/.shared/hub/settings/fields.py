@@ -16,7 +16,9 @@ Project sections (``settings.<name>`` under one project): ``locales``,
 ``glossary``, ``do_not_translate``, ``parity_exceptions`` and
 ``allow_cloud_engines`` (WS20 opt-in, default false) and ``tm`` (WS12
 cross-project reuse, default ``exact``). The shared ``tm`` section (WS12)
-holds the translation memory database file and export repository.
+holds the translation memory database file and export repository, and
+``keys_from_env`` (WS20 open item 2, default false) lets the key store also
+read an engine key from an environment variable.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ import re
 from collections.abc import Callable
 
 from hub.keystore import optin as _cloud
+from hub.keystore import store as _keystore
 from hub.project_config import schema as _config_schema
 
 LOCALE_TAG = _config_schema.LOCALE_TAG
@@ -252,6 +255,9 @@ SHARED: dict[str, tuple[object, Validator]] = {
     "engine": ({}, _engine),
     # WS12 task 8 (D20): database file and export repository; null means the default.
     "tm": ({"database": None, "export_repo": None}, _tm),
+    # WS20 open item 2 (owner guidance R32): also read an engine key from an
+    # environment variable; default off. Name and default live in the key store.
+    _keystore.ENV_SETTING: (_keystore.ENV_DEFAULT, _flag),
 }
 # Top-level fields of the shared settings file outside ``shared``.
 TOP: dict[str, tuple[object, Validator]] = {"ui_locale": (None, _ui_locale)}

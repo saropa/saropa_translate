@@ -72,8 +72,10 @@ class ViewTests(_Hub):
         self.assertEqual(view["schema"], "settings.v1")
         self.assertIsNone(view["ui_locale"])
         self.assertEqual(set(view["shared"]), {"languages", "model_selection", "glossary", "do_not_translate",
-                                               "schedule", "limits", "storage", "daemon", "engine", "tm"})
+                                               "schedule", "limits", "storage", "daemon", "engine", "tm", "keys_from_env"})
         self.assertEqual(view["shared"]["languages"], ["fr"])
+        # WS20 open item 2: reading keys from the environment is off until the user turns it on.
+        self.assertIs(view["shared"]["keys_from_env"], False)
         self.assertEqual(view["keys"], [])
         self.assertEqual(set(view["source"]), {"shared", "projects", "keys"})
         self.assertEqual(self.files(), before)
