@@ -42,7 +42,10 @@ ALLOWED = (
     r"extension/media/(error-bundle\.json|webviewTransport\.js)",
     # The extension icon and activity-bar glyph; the app SVG source stays out.
     r"extension/media/(icon\.png|saropa-translate-activitybar\.svg)",
-    r"extension/out/src/[A-Za-z0-9_]+\.js",
+    # The top level and the screen rebuild's folders; without them every package was refused.
+    r"extension/out/src/((screens|checks|services)/([A-Za-z0-9_]+/)*)?[A-Za-z0-9_]+\.js",
+    # The one runtime dependency: the icon font the screens use, and its license.
+    r"extension/node_modules/@vscode/codicons/(dist/codicon\.(css|ttf)|LICENSE)",
 )
 
 # Text that must not be inside any packaged file: a drive path (a machine's
@@ -108,8 +111,8 @@ def main() -> int:
     license_copy = EXTENSION / "LICENSE"
     shutil.copyfile(REPO / "LICENSE", license_copy)
     try:
-        # --no-dependencies: the extension has no runtime dependency to bundle.
-        code = _run([node, str(VSCE), "package", "--no-dependencies", "--out", target.name], env)
+        # Dependencies are included so the icon font ships; .vscodeignore picks its three files.
+        code = _run([node, str(VSCE), "package", "--out", target.name], env)
     finally:
         license_copy.unlink(missing_ok=True)
     if code or not target.is_file():

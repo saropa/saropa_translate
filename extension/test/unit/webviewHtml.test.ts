@@ -59,6 +59,16 @@ describe("webview HTML", () => {
 });
 
 describe("screen HTML (W1-A: the three screens load dashboard/screens.html)", () => {
+  it("puts the icon font's stylesheet at the marker, or none", () => {
+    const template = "<html><head><!-- saropa:codicons --></head><body></body></html>";
+    const o = { asUri: (rel: string) => rel, cspSource: "vscode-resource:", nonce: "N0nce", lang: "en", section: "audit" };
+    assert.ok(buildScreenHtml(template, { ...o, codiconCss: "vscode-resource://font/codicon.css" })
+      .includes('href="vscode-resource://font/codicon.css"'));
+    assert.ok(!buildScreenHtml(template, o).includes("<link"));
+    // The policy lets the font file itself load from the extension's roots.
+    assert.ok(csp("vscode-resource:", "N0nce").includes("font-src vscode-resource:"));
+  });
+
   // A stand-in template; the real screens.html is W1-B's and arrives with the Wave 1 merge.
   const TEMPLATE = [
     '<!DOCTYPE html><html lang="en"><head>',

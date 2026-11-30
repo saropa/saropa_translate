@@ -113,6 +113,12 @@ input for the hub's planned shared translation memory.
 | Lints plans/bugs about `l10n()` key diagnostics (`audit-scope-picker-i18n`, `l10n-checker-and-type-resolution-fixes`, `fix-l10n-param-extraction-regex`, `l10n-diagnostic-test-exclusion`, `fix-l10n-opaque-params-false-positive`, `remove-orphaned-config-suggestions-l10n-keys`, `infra_check_l10n_keys_dead_key_report_overcounts_...`) | Concern the lints extension's key checker, not translation. |
 | Lints plans about locale-related Dart lint rules (`require_number_format_locale...`, `avoid_hardcoded_locale...`, `prefer_l10n_yaml_config...`, US spelling rule plans) | Lint rules for user code, not translation. |
 
+## Third-party packages shipped in the install file
+
+| Package | Version | Source | License | Shipped files |
+|---|---|---|---|---|
+| `@vscode/codicons` | 0.0.46-24 | npm registry (integrity in `extension/package-lock.json`) | CC BY 4.0 (Microsoft) | `dist/codicon.css`, `dist/codicon.ttf`, `LICENSE`, unmodified |
+
 ## Copied files
 
 All files under `scripts/.shared/i18n/tests/` also gained the `import _isolation` line (not marked individually).

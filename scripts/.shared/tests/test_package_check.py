@@ -41,6 +41,17 @@ class CheckVsixTests(unittest.TestCase):
         }), [])
         self.assertEqual(len(self._problems({"extension/media/saropa-translate-app.svg": ""})), 1)
 
+    def test_screen_folders_and_icon_font_pass(self):
+        """The compiled screen folders and the three icon font files ship; the rest of the package does not."""
+        self.assertEqual(self._problems({
+            "extension/out/src/screens/tabs/overview.js": "",
+            "extension/out/src/checks/kinds/prereq.js": "",
+            "extension/node_modules/@vscode/codicons/dist/codicon.css": "",
+            "extension/node_modules/@vscode/codicons/dist/codicon.ttf": "",
+            "extension/node_modules/@vscode/codicons/LICENSE": "",
+        }), [])
+        self.assertEqual(len(self._problems({"extension/node_modules/@vscode/codicons/dist/codicon.html": ""})), 1)
+
     def test_unlisted_file_is_refused(self):
         """Tests, source maps and private notes are not on the allowlist."""
         for name in ("extension/out/test/unit/a.test.js", "extension/out/src/a.js.map", "extension/CLAUDE.md"):

@@ -145,7 +145,9 @@ class TokenTests(unittest.TestCase):
 
     def test_both_themes_define_every_token(self):
         css = (DASH / "css" / "tokens.css").read_text(encoding="utf-8")
-        blocks = re.findall(r"(:root[^{]*)\{([^}]*)\}", css)
+        # Fix: the editor screens added one more :root block, aliases of VS Code variables that need
+        # no theme of their own. Only the --color- palettes have a light and a dark form.
+        blocks = [b for b in re.findall(r"(:root[^{]*)\{([^}]*)\}", css) if "--color-" in b[1]]
         names = [set(re.findall(r"(--[a-z-]+):", body)) for _, body in blocks]
         self.assertEqual(len(blocks), 3)
         self.assertTrue(all(n == names[0] for n in names))

@@ -250,7 +250,8 @@ class Extension {
           enableScripts: true,
           // Kept while hidden so animations and the selection survive a tab switch; only three exist.
           retainContextWhenHidden: true,
-          localResourceRoots: [vscode.Uri.file(dashboard)],
+          // The icon font is the one thing the screens load from outside dashboard/.
+          localResourceRoots: [vscode.Uri.file(dashboard), vscode.Uri.file(this.codiconFolder())],
           enableCommandUris: false,
           enableForms: false,
         });
@@ -268,6 +269,11 @@ class Extension {
     };
   }
 
+  /** Where VS Code's icon font is: the extension's own @vscode/codicons dependency. */
+  private codiconFolder(): string {
+    return path.join(this.context.extensionPath, "node_modules", "@vscode", "codicons", "dist");
+  }
+
   /** dashboard/screens.html for one screen; a missing or broken template shows the reason (a build defect). */
   private screenHtml(webview: vscode.Webview, dashboard: string, section: SectionId): string {
     try {
@@ -276,6 +282,10 @@ class Extension {
         asUri: (rel) => webview.asWebviewUri(vscode.Uri.file(path.join(dashboard, ...rel.split("/")))).toString(),
         cspSource: webview.cspSource, nonce: makeNonce(crypto.randomBytes),
         lang: vscode.env.language, section,
+        // A checkout without npm install has no font; the screens then keep their stand-in shapes.
+        codiconCss: fs.existsSync(path.join(this.codiconFolder(), "codicon.css"))
+          ? webview.asWebviewUri(vscode.Uri.file(path.join(this.codiconFolder(), "codicon.css"))).toString()
+          : undefined,
       });
     } catch (err) {
       const reason = String((err as Error)?.message || err).replace(/[&<>"]/g, "");

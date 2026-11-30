@@ -14,20 +14,20 @@ button. The inventory lives in `extension/src/pageSpecs.ts` (`FUNCTIONS`); the u
 | `bad_translations.purge` | problems | Same target variable; deletes saved translations | A project argument and a preview, then a delete-confirmed button |
 | `coverage_report.show` | overview | Same target variable | A project argument, then a button on Overview |
 | `coverage_report.readme` | translate | Same target variable; rewrites a README | A project argument and a preview, then a write button on Translate |
-| `semantic_check` | problems | Runs a model (bge-m3); off in this build | Translation features on, then a model-run button with its modal |
+| `semantic_check` | problems | Runs a model (bge-m3) | The new Problems screen, then a model-run button with its modal |
 | `nllb_status.setup` | engines | Downloads a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
 | `nllb_status.probe` | engines | Runs a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
-| `bench_run.real` | benchmark | Runs models; off in this build (audit and reports only). The button and its modal are built and shown only when translation features are on | Translation features on (`extension/src/features.ts`) |
+| `bench_run.real` | benchmark | Runs models; its button shows on the old Benchmark page now that translation features are on | The new Benchmark screen |
 | `levels.reject` | review | Not decided yet in the quality-level rules (C12) | The decision on what reject records |
-| `run.dry_run` | translate | Translation runs are off in this build | Translation features on, then a preview button on Translate |
-| `run.real` | translate | Runs a model; off in this build | Translation features on, then a model-run button after the preview |
-| `daemon.serve` | settings | Starts the background helper that runs jobs; off in this build | Translation features on and the daemon start design (D1, D27) |
-| `daemon.open` | settings | Needs the running background helper; off in this build | Translation features on (the existing open-in-browser command) |
+| `run.dry_run` | translate | No button on the old pages | A preview button on the new Translate screen |
+| `run.real` | translate | Runs a model; no button on the old pages | A model-run button on the new Translate screen |
+| `daemon.serve` | settings | Starts the background helper that runs jobs | The daemon start design (D1, D27) |
+| `daemon.open` | settings | Needs the running background helper | A button (the open-in-browser command exists) |
 | `redo.attention` | review | The new Review page (a list with filter chips, inline Edit, Keep, Redo, bulk select, inline confirmations, summary and log path) is built in `extension/src/reviewModel.ts`, `reviewRender.ts` and `reviewPanel.ts` but not connected to the sidebar or compiled and tested yet | Connect `ReviewPanel` in `pagePanel.ts` (page id `review`) on top of the shared runner and log file, add its strings to the bundle, unit tests for the model and markup |
 | `redo.find` | review | Same: the Review list's More menu runs it (Save Engine List) | The Review list connected |
 | `redo.check` | review | Same: the Review list's More menu runs it (Check Old Generator) | The Review list connected |
 | `redo.preview` | review | Same: the Review list runs it before a model redo, for the inline confirmation's count and model | The Review list connected |
-| `redo.run` | review | Runs a model; off in this build. The Review list's Redo runs it after its inline confirmation, which alone gives the go-ahead to that child | Translation features on and the Review list connected |
+| `redo.run` | review | Runs a model. The Review list's Redo runs it after its inline confirmation, which alone gives the go-ahead to that child | The Review list connected |
 | `redo.review` | review | Same: redone rows show old and new in the list | The Review list connected |
 | `redo.keep` | review | Same: Keep New on a redone row | The Review list connected |
 | `redo.restore` | review | Same: Restore Old on a redone row, after its inline confirmation | The Review list connected |

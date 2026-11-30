@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added the three editor screens' base: screen host, check scheduler, run service and progress lines in the extension, and the screen frame and UI kit in `dashboard/` (tabs are placeholders).
+- Turned translation features on (`TRANSLATION_FEATURES`): daemon status and job controls, the setup check and the Run Comparison button are offered. A real model run starts only from the user's click.
+- Added VS Code's icon font (`@vscode/codicons`, CC BY 4.0) to the screens and the install file, and fixed `build.py package` refusing the new compiled screen folders.
 - Added written ordinal forms to `selectordinal` prompts for 12 locales plus English (French `1er`, `2e`), read from the CLDR number rules in the ICU of Windows 11; locales the source does not settle keep the older wording. `PROMPT_VERSION` is now 4.
 - Added `translate.py engines` (`status`, `online`, `pull`, `trial`, `make-default`, `go-back`, `remove`, `old-strings`) to notice an old default model and upgrade it; the JSON is described in `docs/ENGINES_CLI.md`. `pull`, `trial` and `remove` need the owner go-ahead.
 - Added `translate.py findings qa-close`, which closes QA queue reports when their linked checks pass and records a QA status per report in `bugs/qa_queue/qa_status.json`; added 11 configuration checks and linked 14 more reports to checks.

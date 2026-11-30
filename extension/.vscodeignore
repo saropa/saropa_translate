@@ -18,3 +18,7 @@
 !out/src/screens/**/*.js
 !out/src/checks/**/*.js
 !out/src/services/**/*.js
+# VS Code's icon font for the screens (@vscode/codicons, CC BY 4.0), with its license.
+!node_modules/@vscode/codicons/dist/codicon.css
+!node_modules/@vscode/codicons/dist/codicon.ttf
+!node_modules/@vscode/codicons/LICENSE

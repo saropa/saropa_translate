@@ -130,9 +130,9 @@ describe("paths follow hub/settings/paths.py", () => {
   });
 });
 
-describe("report-only build (features.ts)", () => {
-  it("translation features are off, and the palette hides every translation command behind the key", () => {
-    assert.equal(TRANSLATION_FEATURES, false);
+describe("translation features (features.ts)", () => {
+  it("translation features are on (owner ruling), and the palette hides every translation command behind the key", () => {
+    assert.equal(TRANSLATION_FEATURES, true);
     // Only the entries behind the translation key count: other palette rules ("never", or a screen
     // command's own condition) are not about translation.
     const hidden = (JSON.parse(MANIFEST).contributes.menus.commandPalette as { command: string; when: string }[])

@@ -10,8 +10,9 @@
   - No inline script, no inline style, no style attribute: the policy allows none.
   - No transport script: host.js is the only holder of the VS Code API handle (it can be taken once).
   - css/tokens.css first: it is the one file with color values; every other sheet uses its tokens.
-  - The VS Code icon font (codicons) is not bundled yet. When it is, its stylesheet goes right after
-    tokens.css; host.js notices the font and css/screens.css drops its stand-in icon shapes.
+  - The VS Code icon font: the extension puts the stylesheet of its @vscode/codicons dependency where
+    the saropa:codicons comment is; host.js notices the font and css/screens.css then drops its
+    stand-in icon shapes. Without it the comment stays and the stand-ins remain.
 -->
 <html lang="en">
 <head>
@@ -20,6 +21,7 @@
 <meta name="color-scheme" content="light dark">
 <title>Saropa Translate</title>
 <link rel="stylesheet" href="css/tokens.css">
+<!-- saropa:codicons -->
 <link rel="stylesheet" href="css/screens.css">
 <link rel="stylesheet" href="css/pluralPreview.css">
 <link rel="stylesheet" href="css/tabs/project.css">

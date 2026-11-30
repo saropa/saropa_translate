@@ -104,13 +104,13 @@ export const INVENTORY: readonly InventoryEntry[] = [
 
   // ---- Run > Translate ----
   control("run.dry_run", "translate"),
-  control("run.real", "translate", { note: "off until translation runs are switched on" }),
+  control("run.real", "translate", { note: "a real run: only the user's click gives the go-ahead" }),
   control("variants", "translate"),
   auto("manifest.check", "translate"),
   auto("manifest.dry_run", "translate"),
   control("manifest.write", "translate"),
   // The gear option "run in the background when idle" starts the helper.
-  control("daemon.serve", "translate", { note: "off until translation runs are switched on" }),
+  control("daemon.serve", "translate", { note: "a real run: only the user's click gives the go-ahead" }),
 
   // ---- Run > Review ----
   auto("levels.list", "review"),
@@ -126,7 +126,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("redo.attention", "review"),
   control("redo.check", "review", { dev: true }),
   control("redo.preview", "review"),
-  control("redo.run", "review", { note: "off until translation runs are switched on" }),
+  control("redo.run", "review", { note: "a real run: only the user's click gives the go-ahead" }),
   auto("redo.review", "review"),
   control("redo.keep", "review"),
   control("redo.restore", "review"),
@@ -135,7 +135,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
 
   // ---- Run > Benchmark ----
   control("bench_run.dry_run", "benchmark"),
-  control("bench_run.real", "benchmark", { note: "off until translation runs are switched on" }),
+  control("bench_run.real", "benchmark", { note: "a real run: only the user's click gives the go-ahead" }),
   control("bench_blind_export", "benchmark"),
   control("bench_report", "benchmark"),
   control("bench_rescore", "benchmark"),
