@@ -1,11 +1,311 @@
 /*
- * Audit > reports tab: a stub until its Wave 2 package replaces this file (BUILD_PLAN section 4).
- * It already works: the kit's stub tab draws all seven states from a plain state (SaropaKit.stateView),
- * with "cards" skeleton rows while the first check runs, so the frame can be screenshotted per state.
+ * Audit > Reports tab (plan 7.6): release readiness with Export Report, the past reports and logs,
+ * the commit check and the README progress table. The view model is built by
+ * extension/src/screens/tabs/reports.ts (ReportsView).
+ *
+ * Each part has its own slot and is redrawn only when its own data changes, so a button keeps the
+ * focus and one result never hides or replaces another.
  */
 (function (root) {
   "use strict";
 
-  // The shape of the skeleton matches the result this tab will show.
-  root.SaropaScreen.register("reports", root.SaropaKit.stubTab("cards"));
+  const kit = root.SaropaKit;
+  const el = kit.el;
+  const t = root.SaropaI18n.t;
+  const tp = kit.tp;
+
+  // Blocker kinds with their own words (contract project-check.v1); anything else reads "Other".
+  const KINDS = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage", "brand_changed",
+    "script_wrong", "missing", "unused"];
+  // Kinds that mean work still to do rather than damaged text: yellow, not red.
+  const SOFT_KINDS = ["missing", "unused"];
+  const FORMATS = ["html", "csv", "md", "json"];
+  const OUTCOME_LEVELS = { done: "ok", failed: "problem", stopped: "attention", check_failed: "problem" };
+  const NOTE_LEVELS = { saved: "ok", opened: "ok", installed: "ok", removed: "ok", written: "ok",
+    failed: "problem", open_failed: "problem", refused: "attention", gone: "attention" };
+
+  /** A holder that redraws only when the data it shows changes. */
+  function slot(className) {
+    const node = el("div", { class: className });
+    let shown = null;
+    return {
+      node: node,
+      draw: function (data, build) {
+        const key = JSON.stringify(data);
+        if (key === shown) { return; }
+        shown = key;
+        node.replaceChildren();
+        kit.append(node, build());
+      }
+    };
+  }
+
+  /** A card with a title and an optional status badge beside it. */
+  function card(title, badge, children) {
+    return el("section", { class: "reports-card", "aria-label": title }, [
+      el("div", { class: "reports-card-head" }, [el("h3", { class: "reports-title", text: title }), badge]),
+      children
+    ]);
+  }
+
+  /** The outcome of the last click of one part: a status badge and one sentence. */
+  function note(n, words) {
+    if (!n) { return null; }
+    const text = words[n.code] || n.text || words.failed;
+    return el("p", { class: "reports-note", role: "status" }, [
+      kit.status({ level: NOTE_LEVELS[n.code] || "attention", compact: true }).node,
+      el("span", { text: text })
+    ]);
+  }
+
+  /** The refusals the tool reported, each in its own words, with the way out when approval is missing. */
+  function refusals(list) {
+    if (!list || !list.length) { return null; }
+    const approve = list.some(function (r) { return /\.not_approved$/.test(r.reason_key); });
+    return el("div", { class: "reports-refused" }, [
+      list.map(function (r) {
+        return el("p", { class: "reports-note" }, [kit.status({ level: "attention", compact: true }).node, el("span", { text: r.reason })]);
+      }),
+      approve ? el("p", { class: "kit-muted", text: t("reports.write.approve") }) : null
+    ]);
+  }
+
+  /** The headline of one readiness (not loading, not failed). */
+  function readinessHeadline(r) {
+    const extra = [];
+    if (r.warnings > 0) { extra.push(tp("reports.release.warnings", r.warnings)); }
+    if (r.unusedPending) { extra.push(t("reports.release.unused_pending")); }
+    if (r.state === "ready") {
+      return kit.headline({ tone: "ok", title: tp("reports.release.ready", r.languages), checkedAt: r.checkedAt,
+        detail: extra.join(" ") || null });
+    }
+    if (r.state === "blocked") {
+      // Damaged text is red; only missing or unused texts is yellow.
+      const hard = r.blockers.some(function (b) { return SOFT_KINDS.indexOf(b.kind) < 0; });
+      return kit.headline({ tone: hard ? "bad" : "warn", title: t("reports.release.blocked"), checkedAt: r.checkedAt,
+        detail: [t("reports.release.blocked_detail")].concat(extra).join(" ") });
+    }
+    return kit.headline({ tone: "warn", title: t("reports.release." + r.state), detail: t("reports.release." + r.state + "_detail"),
+      checkedAt: r.checkedAt });
+  }
+
+  /** Switch to another tab of this screen. */
+  function goTo(ctx, tab) {
+    ctx.send({ type: "switchTab", tab: tab });
+  }
+
+  /** What blocks a release, with the one link to where it is fixed. */
+  function blockers(r, ctx) {
+    if (r.state === "no_files" || r.state === "only_english") {
+      return el("div", { class: "kit-actions" }, kit.button({ label: t("reports.release.go_overview"), kind: "link",
+        onClick: function () { goTo(ctx, "overview"); } }));
+    }
+    if (r.state !== "blocked" || !r.blockers.length) { return null; }
+    return el("div", { class: "reports-blockers" }, [
+      el("ul", { class: "reports-list" }, r.blockers.map(function (b) {
+        const level = SOFT_KINDS.indexOf(b.kind) < 0 ? "problem" : "attention";
+        return kit.statusFrame(el("li", { class: "reports-row" }, [
+          el("span", { class: "reports-row-main", text: t("reports.blocker." + (KINDS.indexOf(b.kind) < 0 ? "other" : b.kind)) }),
+          el("span", { class: "kit-count", text: kit.number(b.count) }),
+          kit.status({ level: level, compact: true }).node
+        ]), level);
+      })),
+      kit.button({ label: t("reports.release.open_problems"), kind: "link", onClick: function () { goTo(ctx, "problems"); } })
+    ]);
+  }
+
+  /** Release readiness: skeleton, failure with the last good answer, or the result. */
+  function release(r, ctx) {
+    if (r.state === "loading") {
+      return kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node;
+    }
+    if (r.state === "failed") {
+      const good = r.lastGood
+        ? { at: r.lastGood.checkedAt, node: el("div", null, [readinessHeadline(r.lastGood), blockers(r.lastGood, ctx)]) } : null;
+      return kit.failure({ line: r.error || t("reports.release.failed"), fix: t("reports.release.failed_fix"), lastGood: good,
+        onOpenLog: r.logRef ? function () { ctx.openRef(r.logRef); } : null });
+    }
+    return [readinessHeadline(r), blockers(r, ctx)];
+  }
+
+  /** The format pick list, Export Report, Open Report in Browser and the developer report. */
+  function exportRow(x, asking, ctx) {
+    const select = el("select", { class: "reports-select", "aria-label": t("reports.export.format") }, FORMATS.map(function (f) {
+      return el("option", { value: f, selected: f === x.format, text: t("reports.export.format." + f) });
+    }));
+    select.value = x.format;
+    select.addEventListener("change", function () { ctx.op("format", { format: select.value }); });
+    // While a confirmation is open its action is the one primary button.
+    const main = kit.button({ label: t("reports.export.button"), icon: "export", kind: asking ? "secondary" : "primary",
+      disabled: !x.ready, onClick: function () { ctx.op("export", { format: select.value }); } });
+    const words = function (n) {
+      return { saved: t("reports.export.saved", { folder: n.folder || "" }), failed: t("reports.export.failed"),
+        opened: t("reports.export.opened"), open_failed: t("reports.export.open_failed", { folder: n.folder || "" }),
+        gone: t("reports.export.gone") };
+    };
+    return [
+      el("div", { class: "kit-actions" }, [
+        select, main,
+        x.canBrowse ? kit.button({ label: t("reports.export.browse"), icon: "link-external",
+          onClick: function () { ctx.op("browse", { id: "report.html" }); } }) : null,
+        x.dev ? kit.button({ label: t("reports.dev.all"), kind: "link", busyOnClick: true,
+          onClick: function () { ctx.op("exportAll", { format: select.value }); } }) : null
+      ]),
+      x.ready ? null : el("p", { class: "kit-muted", text: t("reports.export.after_check") }),
+      x.note ? note(x.note, words(x.note)) : null,
+      x.dev && x.allNote ? [note(x.allNote, words(x.allNote)),
+        x.allNote.browse && x.allNote.code === "saved" ? kit.button({ label: t("reports.export.browse"), kind: "link",
+          onClick: function () { ctx.op("browse", { id: "all" }); } }) : null] : null
+    ];
+  }
+
+  /** One past report or log: what it is, when, how it ended and one way to open it. */
+  function fileRow(f, ctx) {
+    const title = f.outcome === "check_failed" ? t("reports.files.check_failed") : f.label || t("reports.files.type." + f.type);
+    const level = f.outcome ? OUTCOME_LEVELS[f.outcome] : null;
+    const web = f.type === "web";
+    const open = kit.button({ label: t(web ? "reports.files.open_browser" : "reports.files.open"), kind: "link",
+      ariaLabel: t("reports.files.open_name", { name: f.name }), busyOnClick: web,
+      onClick: function () { if (web) { ctx.op("browse", { id: f.id }); } else { ctx.openRef(f.ref); } } });
+    const row = el("li", { class: "reports-row" }, [
+      el("span", { class: "reports-row-main" }, [el("span", { text: title }), el("span", { class: "reports-name", text: f.name })]),
+      kit.relTime(f.at),
+      level ? kit.status({ level: level, word: t("reports.files.outcome." + f.outcome) }).node : null,
+      open
+    ]);
+    return kit.statusFrame(row, level);
+  }
+
+  /** The past reports and logs; a failed listing keeps the last good list below its line. */
+  function files(f, ctx) {
+    if (f.state === "loading") { return card(t("reports.files.title"), null, kit.skeleton("list", 3)); }
+    const list = f.rows.length
+      ? [el("ul", { class: "reports-list" }, f.rows.map(function (row) { return fileRow(row, ctx); })),
+        f.total > f.rows.length ? el("p", { class: "kit-muted",
+          text: t("reports.files.more", { shown: kit.number(f.rows.length), total: kit.number(f.total) }) }) : null,
+        f.folder ? el("p", { class: "kit-log" }, el("code", { class: "kit-path", text: f.folder })) : null]
+      : kit.empty(t("reports.files.empty"));
+    const failure = f.state === "failed" ? kit.failure({ line: f.error || t("reports.files.failed"),
+      onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }) : null;
+    return card(t("reports.files.title"), null, [failure, f.state === "failed" && !f.rows.length ? null : list]);
+  }
+
+  /** The inline confirmation bar, only inside the card whose change it asks about. */
+  function confirmFor(state, kinds, ctx) {
+    const c = state.confirm;
+    if (!c || kinds.indexOf(state.pending) < 0) { return null; }
+    return ctx.confirmBar({ id: c.id, text: c.text, label: c.action });
+  }
+
+  /** The commit check card. */
+  function guard(state, ctx) {
+    const g = state.guard;
+    const title = t("reports.guard.title");
+    if (g.state === "loading") { return card(title, kit.status({ level: "checking" }).node, kit.skeleton("list", 1)); }
+    const level = g.state === "installed" ? "ok" : "attention";
+    const word = t("reports.guard." + (g.state === "installed" ? "on" : g.state === "absent" ? "off" : "unknown"));
+    const asking = Boolean(state.confirm) && (state.pending === "guard_install" || state.pending === "guard_remove");
+    const preview = g.preview;
+    const action = g.state === "installed" ? "guardRemove" : "guardInstall";
+    const change = g.state === "unknown" || asking ? null : kit.button({
+      label: t(g.state === "installed" ? "reports.guard.remove" : "reports.guard.install"),
+      // Nothing to click when the tool would refuse or has nothing to change; the reasons are listed.
+      disabled: Boolean(g.refused.length) || !preview, busyOnClick: false,
+      onClick: function () { ctx.op(action); }
+    });
+    const lines = asking && preview ? [
+      el("p", { text: t(preview.action === "install" ? "reports.guard.adds" : "reports.guard.removes", { file: preview.file }) }),
+      el("pre", { class: "reports-preview", tabindex: "0", text: preview.lines.join("\n") }),
+      preview.chains_existing ? el("p", { class: "kit-muted", text: t("reports.guard.keeps") }) : null
+    ] : null;
+    return kit.statusFrame(card(title, kit.status({ level: level, word: word }).node, [
+      el("p", { text: t(g.state === "unknown" ? "reports.guard.unknown_body" : "reports.guard.body") }),
+      refusals(g.refused),
+      lines,
+      confirmFor(state, ["guard_install", "guard_remove"], ctx),
+      change ? el("div", { class: "kit-actions" }, change) : null,
+      note(g.note, { installed: t("reports.guard.installed"), removed: t("reports.guard.removed"), failed: t("reports.write.failed") })
+    ]), level);
+  }
+
+  /** The README progress table card. */
+  function readme(state, ctx) {
+    const r = state.readme;
+    const title = t("reports.readme.title");
+    if (r.state === "loading") { return card(title, kit.status({ level: "checking" }).node, kit.skeleton("list", 1)); }
+    const level = r.state === "current" ? "ok" : "attention";
+    const word = t("reports.readme." + (r.state === "refused" ? "blocked" : r.state));
+    const asking = Boolean(state.confirm) && state.pending === "readme";
+    const change = r.state === "outdated" && !asking ? kit.button({ label: t("reports.readme.button"), busyOnClick: false,
+      onClick: function () { ctx.op("readme"); } }) : null;
+    return kit.statusFrame(card(title, kit.status({ level: level, word: word }).node, [
+      el("p", { text: t(r.state === "unknown" ? "reports.readme.unknown_body" : "reports.readme.body") }),
+      refusals(r.refused),
+      asking && r.after ? [el("p", { text: t("reports.readme.new_table", { file: r.file || "" }) }),
+        el("pre", { class: "reports-preview", tabindex: "0", text: r.after })] : null,
+      confirmFor(state, ["readme"], ctx),
+      change ? el("div", { class: "kit-actions" }, change) : null,
+      note(r.note, { written: t("reports.readme.written"), failed: t("reports.write.failed") })
+    ]), level);
+  }
+
+  /** The card shown instead of everything when a prerequisite is missing. */
+  function unavailable(state, ctx) {
+    const folder = state.prereq === "no_folder";
+    return kit.unavailable({ title: t("reports.unavailable.title"),
+      why: t(folder ? "reports.unavailable.no_folder" : "reports.unavailable.other"),
+      action: folder
+        ? { label: t("reports.unavailable.open_folder"), onClick: function () { ctx.command("vscode.openFolder"); } }
+        : { label: t("reports.unavailable.overview"), onClick: function () { goTo(ctx, "overview"); } } });
+  }
+
+  let holder = null;
+  let slots = null;
+  let first = null;
+
+  root.SaropaScreen.register("reports", {
+    /** Called once: skeleton rows until the first state arrives. */
+    mount: function (node, ctx) {
+      holder = el("div", { class: "kit-tab reports-tab" });
+      node.appendChild(holder);
+      first = kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking);
+      holder.appendChild(first.node);
+      slots = null;
+    },
+    /** A new view model: redraw only the parts that changed. */
+    update: function (state, ctx) {
+      first = null;
+      if (!slots) {
+        slots = { blocked: slot("reports-slot"), release: slot("reports-slot"), export: slot("reports-slot"),
+          files: slot("reports-slot"), guard: slot("reports-slot"), readme: slot("reports-slot") };
+        slots.head = el("section", { class: "reports-card", "aria-label": t("reports.release.title") },
+          [el("h3", { class: "reports-title", text: t("reports.release.title") }), slots.release.node, slots.export.node]);
+        holder.replaceChildren(slots.blocked.node, slots.head, slots.files.node, slots.guard.node, slots.readme.node);
+      }
+      const off = state.status === "unavailable";
+      slots.blocked.draw(off ? state.prereq : null, function () { return off ? unavailable(state, ctx) : null; });
+      // The other parts are hidden, not destroyed, so they return as they were.
+      [slots.blocked.node, slots.head, slots.files.node, slots.guard.node, slots.readme.node].forEach(function (n, i) {
+        n.hidden = i === 0 ? !off : off;
+      });
+      if (off) { return; }
+      const asking = Boolean(state.confirm);
+      slots.release.draw(state.release, function () { return release(state.release, ctx); });
+      slots.export.draw([state.export, asking], function () { return exportRow(state.export, asking, ctx); });
+      slots.files.draw(state.files, function () { return files(state.files, ctx); });
+      const bar = function (kinds) { return asking && kinds.indexOf(state.pending) >= 0 ? state.confirm.id : null; };
+      slots.guard.draw([state.guard, bar(["guard_install", "guard_remove"])], function () { return guard(state, ctx); });
+      slots.readme.draw([state.readme, bar(["readme"])], function () { return readme(state, ctx); });
+    },
+    /** Only the first-check words follow the frame; results are redrawn by update(). */
+    frame: function (frameState) {
+      if (first) { first.update(frameState && frameState.rechecking); }
+    },
+    destroy: function () {
+      if (holder) { holder.remove(); }
+      holder = null;
+      slots = null;
+      first = null;
+    }
+  });
 })(typeof window !== "undefined" ? window : globalThis);

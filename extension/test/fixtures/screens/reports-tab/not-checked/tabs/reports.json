@@ -1,0 +1,47 @@
+{
+  "status": "ready",
+  "prereq": null,
+  "release": {
+    "state": "loading",
+    "checkedAt": null,
+    "languages": 0,
+    "warnings": 0,
+    "unusedPending": false,
+    "blockers": [],
+    "error": null,
+    "logRef": null,
+    "lastGood": null
+  },
+  "export": {
+    "format": "html",
+    "ready": false,
+    "canBrowse": false,
+    "dev": false,
+    "note": null,
+    "allNote": null
+  },
+  "files": {
+    "state": "loading",
+    "rows": [],
+    "total": 0,
+    "folder": null,
+    "error": null,
+    "logRef": null
+  },
+  "guard": {
+    "refused": [],
+    "preview": null,
+    "note": null,
+    "state": "loading"
+  },
+  "readme": {
+    "file": null,
+    "before": null,
+    "after": null,
+    "refused": [],
+    "note": null,
+    "state": "loading"
+  },
+  "pending": null,
+  "confirm": null
+}

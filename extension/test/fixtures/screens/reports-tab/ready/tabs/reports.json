@@ -1,0 +1,75 @@
+{
+  "status": "ready",
+  "prereq": null,
+  "release": {
+    "state": "ready",
+    "checkedAt": "2026-11-29T14:03:11.000Z",
+    "languages": 8,
+    "warnings": 0,
+    "unusedPending": false,
+    "blockers": [],
+    "error": null,
+    "logRef": null,
+    "lastGood": null
+  },
+  "export": {
+    "format": "html",
+    "ready": true,
+    "canBrowse": true,
+    "dev": false,
+    "note": null,
+    "allNote": null
+  },
+  "files": {
+    "state": "ready",
+    "rows": [
+      {
+        "id": "report.html",
+        "name": "report.html",
+        "type": "web",
+        "at": "2026-11-29T14:03:11.000Z",
+        "outcome": null,
+        "label": null,
+        "ref": null
+      },
+      {
+        "id": "20261129_140311_saropa_translate.log",
+        "name": "20261129_140311_saropa_translate.log",
+        "type": "log",
+        "at": "2026-11-29T14:03:11.000Z",
+        "outcome": "done",
+        "label": "Writing the report",
+        "ref": "fixture-20261129_140311_saropa_translate.log"
+      },
+      {
+        "id": "20261128_091240_saropa_translate.log",
+        "name": "20261128_091240_saropa_translate.log",
+        "type": "log",
+        "at": "2026-11-29T14:03:11.000Z",
+        "outcome": "check_failed",
+        "label": null,
+        "ref": "fixture-20261128_091240_saropa_translate.log"
+      }
+    ],
+    "total": 3,
+    "folder": "D:\\src\\my_app\\reports",
+    "error": null,
+    "logRef": null
+  },
+  "guard": {
+    "state": "installed",
+    "refused": [],
+    "preview": null,
+    "note": null
+  },
+  "readme": {
+    "state": "current",
+    "file": "README.md",
+    "before": null,
+    "after": "| Language | Complete |\n|---|---|\n| German | 96.0% |",
+    "refused": [],
+    "note": null
+  },
+  "pending": null,
+  "confirm": null
+}

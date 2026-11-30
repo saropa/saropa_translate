@@ -214,12 +214,70 @@ export interface ProjectConfig {
   approved: boolean;
 }
 
-/** guard.v1 (`translate.py guard <folder> status --json`). */
+/** One reason a write is refused: a stable id and the sentence the tool wrote for it. */
+export interface Refusal {
+  reason_key: string;
+  reason: string;
+}
+
+/** guard.v1 (`translate.py guard <folder> status|install|remove [--preview] --json`). */
 export interface GuardStatus {
+  schema: "guard.v1";
+  /** The check is in the hook after the call (unchanged for status and previews). */
   installed: boolean;
-  hook: string;
-  preview: string;
-  refused: string[];
+  /** Project-relative hook file; null when there is no repository. */
+  hook: string | null;
+  /** Only for a preview: what would be added or removed; null otherwise or when there is nothing to do. */
+  preview: { action: "install" | "remove"; file: string; lines: string[]; chains_existing: boolean } | null;
+  refused: Refusal[];
+}
+
+/** coverage-readme.v1 (`translate.py coverage_report --readme --project PATH [--preview] --json`). */
+export interface CoverageReadme {
+  schema: "coverage-readme.v1";
+  project: string;
+  /** Project-relative README; null when there is none. */
+  file: string | null;
+  /** The table differs from what the file holds. */
+  changed: boolean;
+  /** The table block now (null with no table yet) and after (null when refused for lack of a README). */
+  before: string | null;
+  after: string | null;
+  written: boolean;
+  refused: Refusal[];
+}
+
+/** One exported report or log in the project's reports folder (check kind "reports"). */
+export interface ReportFile {
+  /** The file name; also the id the screen names it by (never a path). */
+  name: string;
+  /** The full path; stays in the extension. */
+  path: string;
+  type: "web" | "table" | "doc" | "data" | "log";
+  /** ISO time the file was last written. */
+  at: string;
+  /** How a run's log ended; null for a report or a log that does not say. */
+  outcome: "done" | "failed" | "stopped" | "check_failed" | null;
+  /** The run's own label from the first line of its log, else null. */
+  label: string | null;
+}
+
+/** The data of check kind "reports": the past files, the commit check and the README table. */
+export interface ReportsData {
+  /** Where the project's reports and logs are (the tool's folder for a protected project). */
+  folder: string;
+  /** The tool's own reports folder (the all-projects report goes there), or null without the tool. */
+  toolReports: string | null;
+  /** Newest first, at most the screen's limit. */
+  files: ReportFile[];
+  /** How many report and log files there are in all. */
+  total: number;
+  /** The commit check; null when it could not be read. */
+  guard: GuardStatus | null;
+  /** The preview of the one change the commit check button would make (install or remove). */
+  guardChange: GuardStatus | null;
+  /** The preview of the README progress table; null when it could not be read. */
+  readme: CoverageReadme | null;
 }
 
 /** `keys list --json`: per engine, whether a key is stored (never the key). */
