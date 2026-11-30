@@ -347,6 +347,8 @@ describe("overview actions", () => {
     assert.equal(second.rec.runs.length, 2);
     const card = overviewState(fakeCtx(checks, { memory: memory2 }).ctx).cards.find((c) => c.id === "repairs")!;
     assert.equal(card.result?.level, "problem");
+    // One written fix reads in the singular (it used to say "1 safe fixes written").
+    assert.equal(card.result?.line, "1 safe fix written, 1 refused: The text changed since the preview.");
   });
 
   it("cleanup removes the bad saved translations of the whole project, after the confirm", async () => {

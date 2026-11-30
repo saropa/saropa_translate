@@ -611,5 +611,6 @@
   "{text} (and {count} more translation updates)": "{text} (and {count} more translation updates)",
   "{tool} in {project}": "{tool} in {project}",
   "{word} is now kept in English. Save it to the project on Overview.": "{word} is now kept in English. Save it to the project on Overview.",
+  "{written} safe fix written, {refused} refused: {reason}": "{written} safe fix written, {refused} refused: {reason}",
   "{written} safe fixes written, {refused} refused: {reason}": "{written} safe fixes written, {refused} refused: {reason}"
 }

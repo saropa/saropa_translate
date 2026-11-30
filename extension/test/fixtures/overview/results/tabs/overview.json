@@ -113,7 +113,7 @@
       "busy": false,
       "result": {
         "level": "problem",
-        "line": "1 safe fixes written, 2 refused: The text changed since the preview.",
+        "line": "1 safe fix written, 2 refused: The text changed since the preview.",
         "ref": "ref-log2"
       }
     },

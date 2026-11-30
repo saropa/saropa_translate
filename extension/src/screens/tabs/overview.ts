@@ -937,9 +937,15 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           setResult(ctx, pending.target, outcomeLine(ctx, outcome, ""));
           return;
         }
+        // Fix: one written fix read "1 safe fixes written". The singular is its own whole sentence so
+        // each stays translatable; both are direct t() calls so npm run l10n puts them in the bundle.
+        // refused[0] exists only when something was refused, so the reason is read behind that check.
+        const refusedArgs = { written, refused,
+          reason: refused ? (applied!.refused[0] as unknown as { reason?: string }).reason || "" : "" };
         const line = refused
-          ? ctx.t("{written} safe fixes written, {refused} refused: {reason}", { written, refused,
-            reason: (applied!.refused[0] as unknown as { reason?: string }).reason || "" })
+          ? (written === 1
+            ? ctx.t("{written} safe fix written, {refused} refused: {reason}", refusedArgs)
+            : ctx.t("{written} safe fixes written, {refused} refused: {reason}", refusedArgs))
           : plural(ctx, written, "{count} safe fix written. A backup is kept.", "{count} safe fixes written. A backup is kept.");
         setResult(ctx, pending.target, { level: refused ? "problem" : "ok", line, ref: outcome.log ? ctx.ref(outcome.log) : undefined });
         // The retranslation runs only when every fix went in, so a refusal is never buried under a model run.

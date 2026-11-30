@@ -5,6 +5,9 @@
 - Ready for the VS Code Marketplace and Open VSX: a README for users (features, requirements,
   getting started, settings), a current description, categories and keywords, and links to the
   source and issue tracker. Developer notes moved to `DEVELOPMENT.md`, which is not packaged.
+- Added four screenshots to the README (Audit overview, Problems, Translate running, Setup), taken
+  from test data.
+- Fixed Audit > Overview saying "1 safe fixes written" when one fix went in and others were refused.
 - Fixed Audit > Overview and Run > Translate offering buttons that were then refused for a project
   whose changes are not approved yet. Both now show Allow Changes in the headline (it asks inline
   first) and leave out the buttons that would write the project until it is allowed. Previews, links,
