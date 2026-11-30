@@ -95,10 +95,10 @@ describe("review model: chips and rows", () => {
 
 describe("review model: engines and models", () => {
   it("names models with their version and size", () => {
-    assert.equal(m.modelLabel("qwen3.5:9b"), "Qwen 3.5, 9B");
-    assert.equal(m.modelLabel("qwen3:8b"), "Qwen 3, 8B");
-    assert.equal(m.modelLabel("gemma2:27b"), "Gemma 2, 27B");
-    assert.equal(m.modelLabel("llama3.1:8b-instruct-q4_K_M"), "Llama 3.1, 8B");
+    assert.equal(m.modelLabel("qwen3.5:9b"), "Qwen 3.5 9B");
+    assert.equal(m.modelLabel("qwen3:8b"), "Qwen 3 8B");
+    assert.equal(m.modelLabel("gemma2:27b"), "Gemma 2 27B");
+    assert.equal(m.modelLabel("llama3.1:8b-instruct-q4_K_M"), "Llama 3.1 8B");
     assert.equal(m.modelLabel("qwen"), "Qwen");
     assert.equal(m.modelLabel("123"), "123");
   });

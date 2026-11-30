@@ -76,8 +76,9 @@
     if (r.warnings > 0) { extra.push(tp("reports.release.warnings", r.warnings)); }
     if (r.unusedPending) { extra.push(t("reports.release.unused_pending")); }
     if (r.state === "ready") {
+      // A report to share is the next step of a ready release (style guide 3.2).
       return kit.headline({ tone: "ok", title: tp("reports.release.ready", r.languages), checkedAt: r.checkedAt,
-        detail: extra.join(" ") || null });
+        detail: [t("reports.release.ready_detail")].concat(extra).join(" ") });
     }
     if (r.state === "blocked") {
       // Damaged text is red; only missing or unused texts is yellow.
@@ -94,66 +95,96 @@
     ctx.send({ type: "switchTab", tab: tab });
   }
 
-  /** What blocks a release, with the one link to where it is fixed. */
-  function blockers(r, ctx) {
-    if (r.state === "no_files" || r.state === "only_english") {
-      return el("div", { class: "kit-actions" }, kit.button({ label: t("reports.release.go_overview"), kind: "link",
-        onClick: function () { goTo(ctx, "overview"); } }));
-    }
+  /** What blocks a release, each row with its count and its status word. */
+  function blockers(r) {
     if (r.state !== "blocked" || !r.blockers.length) { return null; }
-    return el("div", { class: "reports-blockers" }, [
-      el("ul", { class: "reports-list" }, r.blockers.map(function (b) {
-        const level = SOFT_KINDS.indexOf(b.kind) < 0 ? "problem" : "attention";
-        return kit.statusFrame(el("li", { class: "reports-row" }, [
-          el("span", { class: "reports-row-main", text: t("reports.blocker." + (KINDS.indexOf(b.kind) < 0 ? "other" : b.kind)) }),
-          el("span", { class: "kit-count", text: kit.number(b.count) }),
-          kit.status({ level: level, compact: true }).node
-        ]), level);
-      })),
-      kit.button({ label: t("reports.release.open_problems"), kind: "link", onClick: function () { goTo(ctx, "problems"); } })
-    ]);
+    return el("ul", { class: "reports-list" }, r.blockers.map(function (b) {
+      const level = SOFT_KINDS.indexOf(b.kind) < 0 ? "problem" : "attention";
+      return kit.statusFrame(el("li", { class: "reports-row" }, [
+        el("span", { class: "reports-row-main", text: t("reports.blocker." + (KINDS.indexOf(b.kind) < 0 ? "other" : b.kind)) }),
+        el("span", { class: "kit-count", text: kit.number(b.count) }),
+        // The word is shown, not only read out: a color and an icon alone were not enough.
+        kit.status({ level: level }).node
+      ]), level);
+    }));
   }
 
-  /** Release readiness: skeleton, failure with the last good answer, or the result. */
+  /** Release readiness: skeleton, failure with the last good answer, or the headline. */
   function release(r, ctx) {
     if (r.state === "loading") {
       return kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node;
     }
     if (r.state === "failed") {
-      const good = r.lastGood
-        ? { at: r.lastGood.checkedAt, node: el("div", null, [readinessHeadline(r.lastGood), blockers(r.lastGood, ctx)]) } : null;
+      // Only the last good headline sits here; its rows go below the actions (see update).
+      const good = r.lastGood ? { at: r.lastGood.checkedAt, node: readinessHeadline(r.lastGood) } : null;
       return kit.failure({ line: r.error || t("reports.release.failed"), fix: t("reports.release.failed_fix"), lastGood: good,
         onOpenLog: r.logRef ? function () { ctx.openRef(r.logRef); } : null });
     }
-    return [readinessHeadline(r), blockers(r, ctx)];
+    return readinessHeadline(r);
   }
 
-  /** The format pick list, Export Report, Open Report in Browser and the developer report. */
-  function exportRow(x, asking, ctx) {
+  /** The count of blockers whose kind passes the test. */
+  function sum(list, test) {
+    return list.reduce(function (n, b) { return test(b.kind) ? n + b.count : n; }, 0);
+  }
+
+  /**
+   * The tab's one primary button while the release is not ready: it names the fix, so Export Report
+   * never reads as the next step of a blocked or failed check. Null when ready (Export is primary).
+   */
+  function nextStep(r, ctx) {
+    const make = function (label, onClick, busy) {
+      return kit.button({ label: label, kind: "primary", busyOnClick: Boolean(busy), onClick: onClick });
+    };
+    if (r.state === "failed") {
+      return make(t("reports.next.recheck"), function () { ctx.op("recheck"); }, true);
+    }
+    if (r.state === "no_files" || r.state === "only_english") {
+      return make(t("reports.release.go_overview"), function () { goTo(ctx, "overview"); });
+    }
+    if (r.state !== "blocked" || !r.blockers.length) { return null; }
+    const open = function () { ctx.op("fix"); };
+    const broken = sum(r.blockers, function (k) { return SOFT_KINDS.indexOf(k) < 0; });
+    if (broken) { return make(tp("reports.next.fix", broken), open); }
+    const missing = sum(r.blockers, function (k) { return k === "missing"; });
+    if (missing) { return make(tp("reports.next.translate", missing), open); }
+    return make(tp("reports.next.unused", sum(r.blockers, function () { return true; })), open);
+  }
+
+  /** The words for where reports are kept; the full path is never shown. */
+  function folderWords(where) {
+    return t(where === "tool" ? "reports.folder.tool" : "reports.folder.project");
+  }
+
+  /** The next step, the format pick list, Export Report, Open Report in Browser and the developer report. */
+  function exportRow(x, r, where, asking, ctx) {
     const select = el("select", { class: "reports-select", "aria-label": t("reports.export.format") }, FORMATS.map(function (f) {
       return el("option", { value: f, selected: f === x.format, text: t("reports.export.format." + f) });
     }));
     select.value = x.format;
     select.addEventListener("change", function () { ctx.op("format", { format: select.value }); });
     // While a confirmation is open its action is the one primary button.
-    const main = kit.button({ label: t("reports.export.button"), icon: "export", kind: asking ? "secondary" : "primary",
+    const step = asking ? null : nextStep(r, ctx);
+    const primary = !asking && !step && r.state === "ready";
+    const main = kit.button({ label: t("reports.export.button"), icon: "export", kind: primary ? "primary" : "secondary",
       disabled: !x.ready, onClick: function () { ctx.op("export", { format: select.value }); } });
-    const words = function (n) {
-      return { saved: t("reports.export.saved", { folder: n.folder || "" }), failed: t("reports.export.failed"),
-        opened: t("reports.export.opened"), open_failed: t("reports.export.open_failed", { folder: n.folder || "" }),
+    const words = function (n, place) {
+      return { saved: t("reports.export.saved", { folder: folderWords(place) }), failed: t("reports.export.failed"),
+        opened: t("reports.export.opened"), open_failed: t("reports.export.open_failed", { folder: folderWords(place) }),
         gone: t("reports.export.gone") };
     };
     return [
       el("div", { class: "kit-actions" }, [
-        select, main,
+        step, select, main,
         x.canBrowse ? kit.button({ label: t("reports.export.browse"), icon: "link-external",
           onClick: function () { ctx.op("browse", { id: "report.html" }); } }) : null,
         x.dev ? kit.button({ label: t("reports.dev.all"), kind: "link", busyOnClick: true,
           onClick: function () { ctx.op("exportAll", { format: select.value }); } }) : null
       ]),
       x.ready ? null : el("p", { class: "kit-muted", text: t("reports.export.after_check") }),
-      x.note ? note(x.note, words(x.note)) : null,
-      x.dev && x.allNote ? [note(x.allNote, words(x.allNote)),
+      x.note ? note(x.note, words(x.note, where)) : null,
+      // The all-projects report always goes to the tool's own folder.
+      x.dev && x.allNote ? [note(x.allNote, words(x.allNote, "tool")),
         x.allNote.browse && x.allNote.code === "saved" ? kit.button({ label: t("reports.export.browse"), kind: "link",
           onClick: function () { ctx.op("browse", { id: "all" }); } }) : null] : null
     ];
@@ -168,7 +199,7 @@
       ariaLabel: t("reports.files.open_name", { name: f.name }), busyOnClick: web,
       onClick: function () { if (web) { ctx.op("browse", { id: f.id }); } else { ctx.openRef(f.ref); } } });
     const row = el("li", { class: "reports-row" }, [
-      el("span", { class: "reports-row-main" }, [el("span", { text: title }), el("span", { class: "reports-name", text: f.name })]),
+      el("span", { class: "reports-row-main", title: f.name, text: title }),
       kit.relTime(f.at),
       level ? kit.status({ level: level, word: t("reports.files.outcome." + f.outcome) }).node : null,
       open
@@ -183,7 +214,7 @@
       ? [el("ul", { class: "reports-list" }, f.rows.map(function (row) { return fileRow(row, ctx); })),
         f.total > f.rows.length ? el("p", { class: "kit-muted",
           text: t("reports.files.more", { shown: kit.number(f.rows.length), total: kit.number(f.total) }) }) : null,
-        f.folder ? el("p", { class: "kit-log" }, el("code", { class: "kit-path", text: f.folder })) : null]
+        f.folder ? el("p", { class: "kit-muted", text: t("reports.files.where", { folder: folderWords(f.where) }) }) : null]
       : kit.empty(t("reports.files.empty"));
     const failure = f.state === "failed" ? kit.failure({ line: f.error || t("reports.files.failed"),
       onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }) : null;
@@ -197,48 +228,59 @@
     return ctx.confirmBar({ id: c.id, text: c.text, label: c.action });
   }
 
-  /** The commit check card. */
+  /** One part of the shared card: its own title, status border and badge. */
+  function part(title, badge, children) {
+    return el("div", { class: "reports-part", role: "group", "aria-label": title }, [
+      el("div", { class: "reports-card-head" }, [el("h4", { class: "reports-subtitle", text: title }), badge]),
+      children
+    ]);
+  }
+
+  /** The commit check part. */
   function guard(state, ctx) {
     const g = state.guard;
     const title = t("reports.guard.title");
-    if (g.state === "loading") { return card(title, kit.status({ level: "checking" }).node, kit.skeleton("list", 1)); }
+    if (g.state === "loading") { return part(title, kit.status({ level: "checking" }).node, kit.skeleton("list", 1)); }
     const level = g.state === "installed" ? "ok" : "attention";
     const word = t("reports.guard." + (g.state === "installed" ? "on" : g.state === "absent" ? "off" : "unknown"));
     const asking = Boolean(state.confirm) && (state.pending === "guard_install" || state.pending === "guard_remove");
     const preview = g.preview;
     const action = g.state === "installed" ? "guardRemove" : "guardInstall";
-    const change = g.state === "unknown" || asking ? null : kit.button({
-      label: t(g.state === "installed" ? "reports.guard.remove" : "reports.guard.install"),
-      // Nothing to click when the tool would refuse or has nothing to change; the reasons are listed.
-      disabled: Boolean(g.refused.length) || !preview, busyOnClick: false,
+    // A button that cannot work is left out, never shown disabled without a reason.
+    const blocked = Boolean(g.refused.length) || !preview;
+    const change = g.state === "unknown" || asking || blocked ? null : kit.button({
+      label: t(g.state === "installed" ? "reports.guard.remove" : "reports.guard.install"), busyOnClick: false,
       onClick: function () { ctx.op(action); }
     });
+    // Refusals explain themselves; a missing preview needs its own line.
+    const why = g.state !== "unknown" && !asking && !preview && !g.refused.length
+      ? el("p", { class: "kit-muted", text: t("reports.guard.no_change") }) : null;
     const lines = asking && preview ? [
       el("p", { text: t(preview.action === "install" ? "reports.guard.adds" : "reports.guard.removes", { file: preview.file }) }),
       el("pre", { class: "reports-preview", tabindex: "0", text: preview.lines.join("\n") }),
       preview.chains_existing ? el("p", { class: "kit-muted", text: t("reports.guard.keeps") }) : null
     ] : null;
-    return kit.statusFrame(card(title, kit.status({ level: level, word: word }).node, [
+    return kit.statusFrame(part(title, kit.status({ level: level, word: word }).node, [
       el("p", { text: t(g.state === "unknown" ? "reports.guard.unknown_body" : "reports.guard.body") }),
       refusals(g.refused),
       lines,
       confirmFor(state, ["guard_install", "guard_remove"], ctx),
-      change ? el("div", { class: "kit-actions" }, change) : null,
+      change ? el("div", { class: "kit-actions" }, change) : why,
       note(g.note, { installed: t("reports.guard.installed"), removed: t("reports.guard.removed"), failed: t("reports.write.failed") })
     ]), level);
   }
 
-  /** The README progress table card. */
+  /** The README progress table part. */
   function readme(state, ctx) {
     const r = state.readme;
     const title = t("reports.readme.title");
-    if (r.state === "loading") { return card(title, kit.status({ level: "checking" }).node, kit.skeleton("list", 1)); }
+    if (r.state === "loading") { return part(title, kit.status({ level: "checking" }).node, kit.skeleton("list", 1)); }
     const level = r.state === "current" ? "ok" : "attention";
     const word = t("reports.readme." + (r.state === "refused" ? "blocked" : r.state));
     const asking = Boolean(state.confirm) && state.pending === "readme";
     const change = r.state === "outdated" && !asking ? kit.button({ label: t("reports.readme.button"), busyOnClick: false,
       onClick: function () { ctx.op("readme"); } }) : null;
-    return kit.statusFrame(card(title, kit.status({ level: level, word: word }).node, [
+    return kit.statusFrame(part(title, kit.status({ level: level, word: word }).node, [
       el("p", { text: t(r.state === "unknown" ? "reports.readme.unknown_body" : "reports.readme.body") }),
       refusals(r.refused),
       asking && r.after ? [el("p", { text: t("reports.readme.new_table", { file: r.file || "" }) }),
@@ -277,21 +319,31 @@
       first = null;
       if (!slots) {
         slots = { blocked: slot("reports-slot"), release: slot("reports-slot"), export: slot("reports-slot"),
-          files: slot("reports-slot"), guard: slot("reports-slot"), readme: slot("reports-slot") };
+          list: slot("reports-slot"), files: slot("reports-slot"), guard: slot("reports-slot"), readme: slot("reports-slot") };
         slots.head = el("section", { class: "reports-card", "aria-label": t("reports.release.title") },
-          [el("h3", { class: "reports-title", text: t("reports.release.title") }), slots.release.node, slots.export.node]);
-        holder.replaceChildren(slots.blocked.node, slots.head, slots.files.node, slots.guard.node, slots.readme.node);
+          [el("h3", { class: "reports-title", text: t("reports.release.title") }), slots.release.node, slots.export.node,
+            slots.list.node]);
+        slots.keep = el("section", { class: "reports-card", "aria-label": t("reports.keep.title") },
+          [el("h3", { class: "reports-title", text: t("reports.keep.title") }), slots.guard.node, slots.readme.node]);
+        holder.replaceChildren(slots.blocked.node, slots.head, slots.files.node, slots.keep);
       }
       const off = state.status === "unavailable";
       slots.blocked.draw(off ? state.prereq : null, function () { return off ? unavailable(state, ctx) : null; });
       // The other parts are hidden, not destroyed, so they return as they were.
-      [slots.blocked.node, slots.head, slots.files.node, slots.guard.node, slots.readme.node].forEach(function (n, i) {
+      [slots.blocked.node, slots.head, slots.files.node, slots.keep].forEach(function (n, i) {
         n.hidden = i === 0 ? !off : off;
       });
       if (off) { return; }
       const asking = Boolean(state.confirm);
       slots.release.draw(state.release, function () { return release(state.release, ctx); });
-      slots.export.draw([state.export, asking], function () { return exportRow(state.export, asking, ctx); });
+      slots.export.draw([state.export, state.release, state.files.where, asking], function () {
+        return exportRow(state.export, state.release, state.files.where, asking, ctx);
+      });
+      // After a failed check the rows are the last good ones, under their "Last good check" headline.
+      slots.list.draw(state.release, function () {
+        const r = state.release.state === "failed" ? state.release.lastGood : state.release;
+        return r ? blockers(r) : null;
+      });
       slots.files.draw(state.files, function () { return files(state.files, ctx); });
       const bar = function (kinds) { return asking && kinds.indexOf(state.pending) >= 0 ? state.confirm.id : null; };
       slots.guard.draw([state.guard, bar(["guard_install", "guard_remove"])], function () { return guard(state, ctx); });

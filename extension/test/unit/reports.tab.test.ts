@@ -273,15 +273,28 @@ describe("reports: screen", () => {
     }
   });
 
-  it("sends the ops of its buttons and switches to Problems for blockers", () => {
+  it("makes the fix the primary button while blocked, and Export Report when ready", () => {
     const s = screen({ ...rig().view(), confirm: null });
-    assert.equal(s.primaries()[0].textContent, "Export Report");
+    assert.deepEqual(s.primaries().map((x) => x.textContent), [s.primaries()[0].textContent]);
+    assert.match(s.primaries()[0].textContent, /^Fix \d+ Broken Texts?$/);
     s.primaries()[0].click();
-    s.button("Open Problems")!.click();
+    s.button("Export Report")!.click();
     s.button("Check Before Every Commit")!.click();
     s.button("Update README Progress Table")!.click();
-    const sent = s.posted.filter((m) => m.type === "op" || m.type === "switchTab").map((m) => m.op || m.tab);
-    assert.deepEqual(sent, ["export", "problems", "guardInstall", "readme"]);
+    const sent = s.posted.filter((m) => m.type === "op").map((m) => m.op);
+    assert.deepEqual(sent, ["fix", "export", "guardInstall", "readme"]);
+    const clean = screen({ ...rig({ project: ok("project", projectCheck("clean")) }).view(), confirm: null });
+    assert.deepEqual(clean.primaries().map((x) => x.textContent), ["Export Report"]);
+  });
+
+  it("opens Problems for broken texts and checks again after a failure", async () => {
+    const r = rig();
+    const went: unknown[] = [];
+    (r.ctx as { open?: (tab: string, focus?: unknown) => void }).open = (tab, focus) => { went.push([tab, focus]); };
+    await r.op("fix");
+    assert.deepEqual(went, [["problems", { severity: "broken" }]]);
+    await r.op("recheck");
+    assert.deepEqual(r.rechecks, ["project"]);
   });
 
   it("moves the primary button to the confirm bar while a question is open", () => {

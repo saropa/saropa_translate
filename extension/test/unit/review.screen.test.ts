@@ -112,7 +112,7 @@ describe("review screen", () => {
     const select = byClass(s.screen, "review-model-select")[0];
     assert.ok(shown(select));
     const options = select.findAll((el) => el.tagName === "option");
-    assert.deepEqual(options.map((o) => o.textContent), ["Qwen 3.5, 9B (qwen3.5:9b, 6.6 GB), current default", "Qwen 3, 8B (qwen3:8b, 5.2 GB)"]);
+    assert.deepEqual(options.map((o) => o.textContent), ["Qwen 3.5 9B, 6.6 GB (current default)", "Qwen 3 8B, 5.2 GB"]);
     assert.equal(select.value, "qwen3.5:9b");
     select.value = "qwen3:8b";
     select.dispatch("change");
@@ -182,7 +182,7 @@ describe("review screen", () => {
     s.tab(viewOf(notApproved, { notice: { tone: "ok", text: "Saved 3 texts.", ref: "tok1", refLabel: "Open File" } }),
       { id: "c9", text: "Redo 3 texts in German with Qwen 3, 8B?", action: "Redo 3 Texts" });
     assert.ok(shown(byClass(s.screen, "review-approval")[0]));
-    buttons(s.screen, "Approve Writes to This Project")[0].click();
+    buttons(s.screen, "Allow Changes")[0].click();
     assert.equal(s.ops().pop()!.op, "approveProject");
     buttons(s.screen, "Open File")[0].click();
     assert.deepEqual(s.posted.pop(), { type: "openRef", ref: "tok1" });
@@ -208,8 +208,9 @@ describe("review screen", () => {
     const empty = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck), attention: m.parseAttention(fixture("redo-attention.empty.json"))! }) };
     s.tab(viewOf(empty));
     assert.ok(s.screen.textContent.includes("Nothing waiting"));
-    // The Approved chip is shown so earlier decisions can be looked at and undone.
-    assert.equal(primaries(s.screen)[0].textContent, "Lock 2 Texts");
+    // The Approved chip is shown so earlier decisions can be looked at and undone, but nothing is a to-do.
+    assert.equal(primaries(s.screen).length, 0);
+    assert.equal(buttons(s.screen, "Lock 2 Texts").length, 1);
   });
 });
 

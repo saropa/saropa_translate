@@ -26,7 +26,8 @@
     "total": 0,
     "folder": null,
     "error": null,
-    "logRef": null
+    "logRef": null,
+    "where": "project"
   },
   "guard": {
     "refused": [],

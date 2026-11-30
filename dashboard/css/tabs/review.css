@@ -10,7 +10,18 @@
   gap: 12px;
 }
 
-/* The approval line and the notice: one framed line with its own button (never a pop-up). */
+/* The failure card, "Last good check" and the headline need air between them. */
+.review-top {
+  display: grid;
+  gap: 8px;
+}
+
+/* The approval line sits inside the headline card; only its own padding is dropped. */
+.review-top .review-approval {
+  padding: 8px 0 0;
+}
+
+/* The approval line and the notice: one line with its own button (never a pop-up). */
 .review-approval,
 .review-notice {
   display: flex;
@@ -95,11 +106,10 @@
   gap: 4px 8px;
 }
 
-.review-lang {
-  font-weight: 600;
+.review-chip-hint {
+  margin: 0;
 }
 
-.review-code,
 .review-id,
 .review-made {
   color: var(--screen-muted);

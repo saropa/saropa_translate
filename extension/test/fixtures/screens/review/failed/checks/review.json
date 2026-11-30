@@ -172,7 +172,7 @@
     }
   },
   "error": {
-    "line": "The list of texts to review could not be read: the redo journal is damaged.",
+    "line": "The list of texts to review could not be read: the record of earlier redos is damaged.",
     "log": "D:\\src\\my_app\\reports\\20261130_090500_saropa_translate.log"
   }
 }
