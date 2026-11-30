@@ -5,6 +5,7 @@ Usage:
     py -3 scripts/translate.py keys list                     # each stored engine: present
     py -3 scripts/translate.py keys list --json              # engines with a key or needing one
     py -3 scripts/translate.py keys set deepl                # type the key at a hidden prompt, twice
+    py -3 scripts/translate.py keys set deepl --stdin        # the extension's confirm button only
     py -3 scripts/translate.py keys delete deepl
     py -3 scripts/translate.py keys list --file D:\\path\\keys.dpapi   # another store file
 
@@ -15,7 +16,10 @@ flags, messages and exit codes are the same as the old entry script.
 
 A key is never accepted on the command line: the shell history and the
 process list would keep it (proposal P2). Any extra argument is refused
-with a message that does not repeat it. The store is the per-machine file
+with a message that does not repeat it. ``set --stdin`` reads the key from
+stdin instead of the prompt, and only when the run carries the extension's
+confirm-click signal (owner ruling O1), so a pipe or an agent cannot use it.
+The store is the per-machine file
 of ``hub.keystore`` (Windows DPAPI); nothing here prints a key.
 """
 from __future__ import annotations
@@ -33,6 +37,7 @@ from typing import Callable, TextIO
 _SHARED = Path(__file__).resolve().parents[1]
 if str(_SHARED) not in sys.path:
     sys.path.insert(0, str(_SHARED))
+from hub.cli import _common  # noqa: E402
 from hub.keystore import shapes  # noqa: E402
 from hub.keystore.redaction import install_excepthook, redact  # noqa: E402
 from hub.keystore.store import PRESENT, KeyStore, KeyStoreError, check_engine_id, default_path  # noqa: E402
@@ -42,17 +47,19 @@ from hub.models import model_registry  # noqa: E402
 # Exit codes: success, a store failure, a refused or malformed command line.
 OK, FAILED, USAGE = 0, 1, 2
 COMMANDS = ("list", "set", "delete")
+# More than the store accepts (4096): an oversized input is read enough to be refused, never whole.
+STDIN_LIMIT = 8192
 
 
-def _split(argv: list[str]) -> tuple[list[str], str | None, bool, bool, bool]:
-    """Split *argv* into positionals, the ``--file`` path, help, unknown-option and ``--json`` flags.
+def _split(argv: list[str]) -> tuple[list[str], str | None, bool, bool, bool, bool]:
+    """Split *argv* into positionals, the ``--file`` path, help, unknown-option, ``--json`` and ``--stdin`` flags.
 
     Hand-parsed rather than argparse: argparse repeats an unrecognized
     argument in its error message, and that argument may be a key.
     """
     positionals: list[str] = []
     file_path: str | None = None
-    help_flag = unknown = json_flag = False
+    help_flag = unknown = json_flag = stdin_flag = False
     i = 0
     while i < len(argv):
         arg = argv[i]
@@ -61,6 +68,9 @@ def _split(argv: list[str]) -> tuple[list[str], str | None, bool, bool, bool]:
         # Matched exactly: "--json=..." stays unknown, so no value can ride along with it.
         elif arg == "--json":
             json_flag = True
+        # Matched exactly too: "--stdin=<key>" must stay refused.
+        elif arg == "--stdin":
+            stdin_flag = True
         elif arg == "--file" and i + 1 < len(argv):
             file_path = argv[i + 1]
             i += 1
@@ -72,7 +82,7 @@ def _split(argv: list[str]) -> tuple[list[str], str | None, bool, bool, bool]:
         else:
             positionals.append(arg)
         i += 1
-    return positionals, file_path, help_flag, unknown, json_flag
+    return positionals, file_path, help_flag, unknown, json_flag, stdin_flag
 
 
 def _read_key(engine: str, prompt: Callable[[str], str]) -> str | None:
@@ -89,12 +99,23 @@ def _read_key(engine: str, prompt: Callable[[str], str]) -> str | None:
     return first
 
 
+def _read_stdin_key(stream: TextIO) -> str | None:
+    """The key sent on stdin by the confirm click; None (and a message) when nothing came."""
+    # Only the line end a sender may add is cut; anything else is left for the store to refuse.
+    value = stream.read(STDIN_LIMIT).rstrip("\r\n")
+    if not value:
+        print(t("keys.empty"), file=sys.stderr)
+        return None
+    return value
+
+
 def main(argv: list[str] | None = None, *, store: KeyStore | None = None,
-         prompt: Callable[[str], str] = getpass.getpass, out: TextIO | None = None) -> int:
-    """Run one command; *store*, *prompt* and *out* are injectable for tests."""
+         prompt: Callable[[str], str] = getpass.getpass, out: TextIO | None = None,
+         stdin: TextIO | None = None) -> int:
+    """Run one command; *store*, *prompt*, *out* and *stdin* are injectable for tests."""
     out = out or sys.stdout
     argv = list(sys.argv[1:] if argv is None else argv)
-    positionals, file_path, help_flag, unknown, json_flag = _split(argv)
+    positionals, file_path, help_flag, unknown, json_flag, stdin_flag = _split(argv)
     if help_flag:
         print(t("keys.usage"), file=out)
         return OK
@@ -105,7 +126,8 @@ def main(argv: list[str] | None = None, *, store: KeyStore | None = None,
     command, rest = positionals[0], positionals[1:]
     # An unknown option, or anything after the engine name, may be a key: refuse, do not echo.
     # --json belongs to list only; with set or delete it is refused before any prompt.
-    if unknown or (json_flag and command != "list") or (command == "list" and rest) or (command in ("set", "delete") and len(rest) > 1):
+    # --stdin likewise belongs to set only.
+    if unknown or (json_flag and command != "list") or (stdin_flag and command != "set") or (command == "list" and rest) or (command in ("set", "delete") and len(rest) > 1):
         print(t("keys.refused_argument"), file=sys.stderr)
         return USAGE
     # The command word itself is not echoed either: a key may have been typed in its place.
@@ -127,7 +149,13 @@ def main(argv: list[str] | None = None, *, store: KeyStore | None = None,
             return USAGE
         check_engine_id(engine)
         if command == "set":
-            return _set(store, engine, prompt, out)
+            if not stdin_flag:
+                return _set(store, engine, lambda: _read_key(engine, prompt), out)
+            # Without the click, stdin is just a pipe: refused before a single byte is read.
+            if not _common.click_confirmed():
+                print(t("keys.stdin_needs_click"), file=sys.stderr)
+                return FAILED
+            return _set(store, engine, lambda: _read_stdin_key(stdin or sys.stdin), out)
         return _delete(store, engine, out)
     except KeyStoreError as exc:
         # Store errors never hold a value; redact anyway as the last line of defense.
@@ -161,10 +189,10 @@ def _list_json(store: KeyStore, out: TextIO) -> int:
     return OK
 
 
-def _set(store: KeyStore, engine: str, prompt: Callable[[str], str], out: TextIO) -> int:
-    """Read the key at the hidden prompt and store it."""
+def _set(store: KeyStore, engine: str, read: Callable[[], str | None], out: TextIO) -> int:
+    """Get the key from *read* (hidden prompt or stdin) and store it."""
     existed = store.status(engine) == PRESENT
-    value = _read_key(engine, prompt)
+    value = read()
     if value is None:
         return FAILED
     store.set(engine, value)

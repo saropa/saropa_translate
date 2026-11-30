@@ -294,7 +294,8 @@ export class RunService {
       const python = this.deps.python();
       const script = path.join(repo, "scripts", request.script === "build" ? "build.py" : "translate.py");
       const env = {
-        ...childEnvFor(this.deps.env(), !!request.ownerGo, !!request.click),
+        // The args decide whether this click also stands for a typed "yes" (translate.py only).
+        ...childEnvFor(this.deps.env(), !!request.ownerGo, !!request.click, request.script === "translate" ? request.args : []),
         [PROGRESS_ENV]: PROGRESS_VALUE, PYTHONUNBUFFERED: "1", NO_COLOR: "1",
       };
       try {
