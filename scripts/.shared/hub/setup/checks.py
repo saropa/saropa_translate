@@ -24,7 +24,14 @@ from pathlib import Path
 
 from hub.l10n import get_localizer
 from hub.pc_profile import model_store
-from hub.pc_profile.gaps import find_gaps, inside_git_repo
+from hub.pc_profile.gaps import (
+    configured_stores,
+    env_models,
+    find_gaps,
+    inside_git_repo,
+    server_store,
+    store_in_use,
+)
 
 from . import instructions as ins
 from . import tools as prereq
@@ -65,7 +72,21 @@ def _ok(section) -> bool:
 def _same_folder(a: str | None, b: str | None) -> bool:
     """True when two folder values name the same folder (case and trailing slash ignored)."""
     # Windows paths ignore case; a trailing separator names the same folder.
-    return bool(a) and bool(b) and str(a).rstrip("\\/").lower() == str(b).rstrip("\\/").lower()
+    # One rule for every reader: model_store owns the folder comparison.
+    return model_store.same_folder(a, b)
+
+
+def _merge_restart(ctx: SetupContext, plat: str, lines: list[str]) -> list[str]:
+    """*lines* from several instruction blocks as one list: repeats dropped, one restart at the end.
+
+    Why: each block (remove a variable, move a store) ends with "restart
+    Ollama"; joined as they come, the owner was told to restart between
+    steps, and a shared line (keep the project folder) was printed twice.
+    """
+    restart = ins.restart_ollama(ctx, plat)
+    # dict keeps first-seen order while dropping repeats.
+    merged = [line for line in dict.fromkeys(lines) if line != restart]
+    return [*merged, restart]
 
 
 def gb_text(n: int) -> str:
@@ -239,9 +260,10 @@ def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
     # Without the environment probe nothing can be said.
     if not _ok(env):
         return []
-    values = {scope: (env.get(scope) or {}).get("OLLAMA_MODELS")
-              for scope in ("process", "user", "machine")}
-    distinct = {v for v in values.values() if v}
+    # The same expanded per-scope values the profile gaps judge, so the two screens agree.
+    values = env_models(profile)
+    # One folder spelled differently in two scopes (case, trailing slash) is not a conflict.
+    distinct = model_store.distinct_folders(values.values())
     active, _installed, _stores = _active_store(profile)
     target = active or values["process"] or values["user"]
     in_project = [scope for scope, v in values.items() if v and inside_git_repo(Path(v))]
@@ -250,32 +272,44 @@ def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
         return []
     item_id = "env.ollama_models"
     if in_project:
-        # The value a newly started Ollama sees: the process value, else user
-        # (which overrides Machine on Windows), else Machine.
-        effective = values["process"] or values["user"] or values["machine"]
         # Fix: this branch used to tell the owner to move the first in-project
         # value's folder. On the owner's PC that was a stale Machine value
         # naming a source project (User and process named the real store).
-        # An overridden value, or one whose folder holds no store, is fixed by
-        # removing the variable; the folder is never touched.
-        stale = [s for s in in_project
-                 if not (_same_folder(values[s], effective) and model_store.holds_store(values[s]))]
+        # A value naming no store in use (overridden and not in the server
+        # log or the app setting, or a folder with no store) is fixed by
+        # removing the variable; the folder is never touched. The same rule
+        # as the profile gap, so the two screens never disagree.
+        stale = [s for s in in_project if not store_in_use(values[s], profile)]
+        in_use = [s for s in in_project if s not in stale]
+        # The store in use really sits inside a project: move only its store
+        # subfolders, never the project folder itself (the user's job).
+        move_lines: list[str] = []
+        if in_use:
+            moving = values[in_use[0]] or ""
+            parts = [str(p) for p in model_store.parts_to_name(moving)]
+            move_lines = ins.move_store_out_of_project(ctx, plat, moving, parts)
         if stale:
+            # The screen sentence names the first stale scope; the
+            # instructions cover every stale scope (the old item named only
+            # the first, so a second stale variable surfaced one run later)
+            # and, when a store in use also sits in a project, its move.
             scope = stale[0]
             current = values[scope] or ""
             return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_in_project_unused",
                               {"path": current, "scope": scope},
-                              needs_admin=scope == "machine" and plat == "windows",
-                              instructions=ins.remove_project_variable(ctx, plat, scope, current))]
-        # The store in use really sits inside a project: move only its store
-        # subfolders, never the project folder itself (the user's job).
-        current = values[in_project[0]] or ""
-        parts = [str(p) for p in model_store.store_parts(current)]
+                              needs_admin=plat == "windows" and "machine" in stale,
+                              instructions=_merge_restart(
+                                  ctx, plat,
+                                  [line for s in stale
+                                   for line in ins.remove_project_variable(ctx, plat, s,
+                                                                           values[s] or "")]
+                                  + move_lines))]
+        current = values[in_use[0]] or ""
         return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_in_project",
-                          {"path": current},
-                          instructions=ins.move_store_out_of_project(ctx, plat, current, parts))]
+                          {"path": current}, instructions=move_lines)]
     # A Machine value that differs: administrator rights, instructions only.
-    if values["machine"] and target and values["machine"] != target:
+    # Compared as folders, so a case or trailing-slash difference is not "differs".
+    if values["machine"] and target and not _same_folder(values["machine"], target):
         return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_differ",
                           {"values": ", ".join(sorted(distinct))}, needs_admin=True,
                           instructions=ins.machine_env_set(ctx, plat, "OLLAMA_MODELS", target))]
@@ -352,7 +386,12 @@ def _storage_items(ctx: SetupContext, plat: str, profile: dict,
     machine_scope = bool((env.get("machine") or {}).get("OLLAMA_MODELS"))
     # Engines: the model store should sit in the recommended folder.
     if engines and active:
-        if Path(engines) == Path(active):
+        # Every store a move must not land in: the stores found, the active
+        # one, the server's and every folder an Ollama setting names.
+        known = [s.get("path") for s in (profile.get("model_store") or {}).get("stores") or []]
+        known += [active, server_store(profile), *configured_stores(profile)]
+        # Compared as folders (case, trailing slash, links), like every other store test.
+        if _same_folder(engines, active):
             out.append(SetupItem("storage.engines", OK, "setup.storage.engines_applied",
                                  {"path": active}))
         elif inside_git_repo(Path(engines)):
@@ -363,11 +402,22 @@ def _storage_items(ctx: SetupContext, plat: str, profile: dict,
                                  {"path": active, "recommended": engines},
                                  instructions=[ctx.t("setup.instr.move_store.target_in_project",
                                                      target=engines)]))
+        elif model_store.move_target_conflict(engines, known):
+            # Fix: the move advice never looked at the target. A target that
+            # already holds a store (or is, or sits in, a known store) would
+            # merge two stores' blobs and manifests, or move a store into
+            # itself; refuse and ask for another folder.
+            out.append(SetupItem("storage.engines", INSTRUCTIONS,
+                                 "setup.storage.engines_differ",
+                                 {"path": active, "recommended": engines},
+                                 instructions=[ctx.t("setup.instr.move_store.target_holds_store",
+                                                     target=engines)]))
         else:
             # Only the store subfolders move: the active folder can be the
             # Ollama install folder (ollama.exe next to its store) or hold
             # another store, so moving the folder whole could take the program.
-            parts = [str(p) for p in model_store.store_parts(active)]
+            # parts_to_name: an unreadable store still gets every STORE_PARTS name.
+            parts = [str(p) for p in model_store.parts_to_name(active)]
             out.append(SetupItem("storage.engines", INSTRUCTIONS,
                                  "setup.storage.engines_differ",
                                  {"path": active, "recommended": engines},

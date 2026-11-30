@@ -54,34 +54,111 @@ def inside_git_repo(path: Path) -> bool:
 
 def _same(a, b) -> bool:
     """True when two folder values name the same folder (case and trailing slash ignored)."""
-    return bool(a) and bool(b) and str(a).rstrip("\\/").lower() == str(b).rstrip("\\/").lower()
+    # One rule for every reader: model_store owns the folder comparison.
+    return model_store.same_folder(a, b)
+
+
+def env_models(profile: dict) -> dict[str, str | None]:
+    """OLLAMA_MODELS per scope (process, user, machine), expanded; None where a scope does not set it.
+
+    Why expanded: registry values keep %VAR% raw; the folder test (inside a
+    project, holds a store) and every comparison must see the folder Ollama
+    reads. The setup check reads the scopes through this too, so both
+    screens judge the same values.
+    """
+    env = profile.get("environment") or {}
+    return {scope: model_store.expand_folder((env.get(scope) or {}).get("OLLAMA_MODELS"))
+            for scope in ("process", "user", "machine")}
+
+
+def server_store(profile: dict) -> str | None:
+    """The store the Ollama server last started with, from its log; None when the log has no record.
+
+    Why only the log: the app setting and the variables say what Ollama
+    should use next time; the log says what the server really used. A guess
+    here (the old code fell back to the hub's active store) let the check
+    claim a store was unused when it could not know.
+    """
+    server = (profile.get("ollama_settings") or {}).get("server") or {}
+    return model_store.expand_folder(server.get("OLLAMA_MODELS"))
+
+
+def configured_stores(profile: dict) -> list[str]:
+    """Every folder some Ollama setting names as its store: each OLLAMA_MODELS scope and the app.
+
+    Why: on Windows the three scopes can differ, and which one Ollama reads
+    depends on how it is started (tray app, service, a shell). Any folder
+    named here can be the store of the next server start, so no advice may
+    free it.
+    """
+    oset = profile.get("ollama_settings") or {}
+    app = oset.get("app") or {}
+    named = [*env_models(profile).values(), app.get("models"), oset.get("legacy_model_location")]
+    return model_store.distinct_folders(model_store.expand_folder(v) for v in named)
+
+
+def store_in_use(value: str | None, profile: dict) -> bool:
+    """True when *value* holds a store that Ollama uses or may use next start.
+
+    In use: the folder holds blobs or manifests and is the effective
+    variable (process, else user, which overrides Machine on Windows, else
+    Machine), the store in the server log, or the app's model location.
+    Why: a project folder holding the store the server started with was
+    called "not the model folder in use" when only the variables were read.
+    """
+    # Raw registry text (%VAR%) is judged as the folder it expands to.
+    value = model_store.expand_folder(value)
+    # A folder with no store in it is never a store in use.
+    if not value or not model_store.holds_store(value):
+        return False
+    scopes = env_models(profile)
+    effective = scopes["process"] or scopes["user"] or scopes["machine"]
+    app = ((profile.get("ollama_settings") or {}).get("app") or {}).get("models")
+    return any(_same(value, used) for used in (effective, server_store(profile), app))
 
 
 def _parts_text(folder: str) -> str:
-    """The store subfolders of *folder* to name in advice: those on disk, else blobs and manifests."""
-    parts = model_store.store_parts(folder)
-    # A folder not on this disk (or not readable) still gets the two core names.
-    if not parts:
-        parts = [Path(folder) / "blobs", Path(folder) / "manifests"]
-    return ", ".join(str(p) for p in parts)
+    """The store subfolders of *folder* to name in advice, as plain text (model_store.parts_to_name)."""
+    # One list of store subfolders: a folder not on this disk gets every STORE_PARTS name.
+    return ", ".join(str(p) for p in model_store.parts_to_name(folder))
 
 
-def _store_cleanup_fix(say: Callable[..., str], inactive: list, server_store: str | None,
-                       all_stores: list) -> str:
+def _store_cleanup_fix(say: Callable[..., str], inactive: list, server: str | None,
+                       named: list, protected: list, all_stores: list) -> str:
     """What to do about inactive stores, never deleting or moving a folder whole.
 
     Why: on the owner's PC the "inactive" store was the Ollama install
     folder (ollama.exe, the uninstaller, and the active store in its
     models subfolder), and the server log said the server used it.
     "Delete the folder" would have removed the program and both stores.
+
+    *server* is the store from the server log (None: unknown), *named* the
+    folders an Ollama setting names, *protected* every store that must keep
+    all of its parts (server, active, named).
     """
     lines = [say("profile.gap.store_multiple.fix_never")]
+    # Server store unknown: any store may be the one in use, so nothing is freed.
+    if not server:
+        lines.append(say("profile.gap.store_multiple.fix_server_unknown"))
+        return " ".join(lines)
     for path in inactive:
         # The store the server started with is in use, whatever the variables say.
-        if _same(path, server_store):
+        if _same(path, server):
             lines.append(say("profile.gap.store_multiple.fix_in_use", path=path))
             continue
-        lines.append(say("profile.gap.store_multiple.fix_free", path=path, parts=_parts_text(path)))
+        # A store a variable scope or the app names can be the next start's store.
+        if any(_same(path, n) for n in named):
+            lines.append(say("profile.gap.store_multiple.fix_configured", path=path))
+            continue
+        parts = model_store.parts_to_name(path)
+        # A part that is, holds or sits in another store's parts would delete that store too.
+        if any(model_store.overlaps_store(part, other) for part in parts for other in protected
+               if not _same(other, path)):
+            lines.append(say("profile.gap.store_multiple.fix_overlap", path=path))
+            continue
+        # The parts just checked for overlap are the ones named, so the two cannot drift.
+        lines.append(say("profile.gap.store_multiple.fix_free", path=path,
+                         parts=", ".join(str(p) for p in parts)))
         # Say why the folder itself stays, so the advice cannot be read as "delete it".
         reasons = [say(f"profile.gap.store_multiple.risk_{risk}")
                    for risk in model_store.whole_folder_risks(path, all_stores)]
@@ -130,49 +207,73 @@ def find_gaps(profile: dict, expected_models: list | None = None,
         add("ollama.not_installed", "error", "ollama.installed", "not_installed", _fix_key(plat))
 
     # Machine and user scopes disagreeing means services and shells see different stores.
-    process_m = (env.get("process") or {}).get("OLLAMA_MODELS")
-    user_m = (env.get("user") or {}).get("OLLAMA_MODELS")
-    machine_m = (env.get("machine") or {}).get("OLLAMA_MODELS")
-    values = {v for v in (process_m, user_m, machine_m) if v}
+    scopes = env_models(profile)
+    process_m, user_m, machine_m = scopes["process"], scopes["user"], scopes["machine"]
+    # Same folder spelled differently (case, trailing slash) is not a conflict.
+    values = model_store.distinct_folders((process_m, user_m, machine_m))
     if len(values) > 1:
+        # Joined as plain text: a Python list printed brackets, quotes and doubled backslashes.
         add("env.ollama_models_machine_project", "warning", "environment.*.OLLAMA_MODELS",
-            "models_scopes", _fix_key(plat), values=sorted(values))
-    # The value a newly started Ollama sees: the process value, else user
-    # (which overrides Machine on Windows), else Machine.
-    effective_m = process_m or user_m or machine_m
+            "models_scopes", _fix_key(plat), values=", ".join(sorted(values)))
     # A store inside a source project mixes gigabytes of weights with code.
+    # Every scope is reported (the old loop stopped at the first, so a second
+    # stale variable only showed up after the first was fixed); a folder in
+    # use that two scopes name gets its move advice once.
+    moved: list[str] = []
     for scope, value in (("machine", machine_m), ("user", user_m), ("process", process_m)):
-        if value and inside_git_repo(Path(value)):
-            # Fix for the owner's PC: a stale Machine value named a source
-            # project while User and process named the real store. The old
-            # advice ("move the store there") pointed at the project folder.
-            # A value that is overridden, or a folder with no store in it, is
-            # fixed by removing the variable; the folder is never touched.
-            if _same(value, effective_m) and model_store.holds_store(value):
-                fix = say("profile.gap.models_in_project.fix_move", path=value, parts=_parts_text(value))
-            else:
-                # Only the Machine entry needs administrator rights.
-                key = "fix_remove_admin" if scope == "machine" else "fix_remove"
-                fix = say(f"profile.gap.models_in_project.{key}", path=value, scope=scope)
-            gaps.append(_gap("env.ollama_models_machine_project", "warning",
-                             f"environment.{scope}.OLLAMA_MODELS",
-                             say("profile.gap.models_in_project.detail", scope=scope), fix))
-            break
+        # Only values naming a folder inside a project.
+        if not value or not inside_git_repo(Path(value)):
+            continue
+        # Fix for the owner's PC: a stale Machine value named a source
+        # project while User and process named the real store. The old
+        # advice ("move the store there") pointed at the project folder.
+        # A value that names no store in use (not effective, not in the
+        # server log, not the app's location, or no store in the folder)
+        # is fixed by removing the variable; the folder is never touched.
+        if store_in_use(value, profile):
+            # The same folder named by another scope was already reported.
+            if any(_same(value, seen) for seen in moved):
+                continue
+            moved.append(value)
+            fix = say("profile.gap.models_in_project.fix_move", path=value, parts=_parts_text(value))
+        else:
+            # Only the Machine entry needs administrator rights.
+            key = "fix_remove_admin" if scope == "machine" else "fix_remove"
+            fix = say(f"profile.gap.models_in_project.{key}", path=value, scope=scope)
+        gaps.append(_gap("env.ollama_models_machine_project", "warning",
+                         f"environment.{scope}.OLLAMA_MODELS",
+                         say("profile.gap.models_in_project.detail", scope=scope), fix))
 
     stores = store.get("stores") or []
     with_models = [s for s in stores if s.get("models")]
-    # Inactive stores holding models waste disk and confuse tools.
+    # More than one store holding models wastes disk and confuses tools.
     if len(with_models) > 1:
+        # The cleanup advice looks at every store the hub itself does not use.
         inactive = [s["path"] for s in with_models if not s.get("active")]
-        # Which store the server really uses: its log first (what it started
-        # with), then the app's model location, then the hub's active store.
-        server_store = (server.get("OLLAMA_MODELS") or app.get("models")
-                        or store.get("active_path"))
-        all_paths = [s.get("path") for s in stores] + [store.get("active_path")]
-        gaps.append(_gap("store.multiple", "warning", "model_store.stores",
-                         say("profile.gap.store_multiple.detail", count=len(with_models),
-                             inactive=inactive, server=server_store),
-                         _store_cleanup_fix(say, inactive, server_store, all_paths)))
+        # Which store the server really uses: only its log says. Unknown is
+        # said as unknown, never guessed (the old fallback to the hub's
+        # active store let a store in use be called inactive and freeable).
+        used = server_store(profile)
+        named = configured_stores(profile)
+        protected = model_store.distinct_folders([used, store.get("active_path"), *named])
+        all_paths = [s.get("path") for s in stores] + protected
+        # Fix: the detail listed every store the hub does not use as
+        # "inactive", which named the server's own folder inactive in the same
+        # message that said the server uses it. No folder is labeled inactive
+        # now: "not the hub's store" says nothing about what Ollama uses.
+        paths = [s["path"] for s in with_models]
+        # Paths joined as plain text: a Python list printed doubled backslashes.
+        if used:
+            # The server's folder (any spelling or link) is named once, never among the others.
+            others = ", ".join(p for p in paths if not _same(p, used))
+            detail = say("profile.gap.store_multiple.detail", count=len(paths),
+                         server=used, others=others)
+        else:
+            # No log record: any folder can be the one in use, so all are listed alike.
+            detail = say("profile.gap.store_multiple.detail_unknown", count=len(paths),
+                         folders=", ".join(paths))
+        gaps.append(_gap("store.multiple", "warning", "model_store.stores", detail,
+                         _store_cleanup_fix(say, inactive, used, named, protected, all_paths)))
     for s in stores:
         # A configured store folder that does not exist means Ollama re-downloads.
         if s.get("active") and not s.get("exists"):
@@ -202,9 +303,15 @@ def find_gaps(profile: dict, expected_models: list | None = None,
     # The app's model folder differing from the active store means two stores in use.
     app_models = app.get("models")
     active = store.get("active_path")
-    if app_models and active and Path(app_models) != Path(active):
+    # Compared as folder values: case and a trailing slash name the same folder on Windows.
+    if app_models and active and not _same(app_models, active):
+        used = server_store(profile)
+        # The fix names the server's store when the log has it, so the owner
+        # knows which folder already holds the models in use; either way it
+        # changes settings only and says to move or delete no folder.
+        fix = "fix_server" if used else "fix"
         add("ollama.app_store_mismatch", "warning", "ollama_settings.app.models", "app_store_mismatch",
-            app=app_models, active=active)
+            fix, app=app_models, active=active, server=used or "")
 
     installed = {m.get("name") for s in stores if s.get("active") for m in s.get("models") or []}
     for tag in expected_models or []:
@@ -237,8 +344,10 @@ def find_gaps(profile: dict, expected_models: list | None = None,
         free = vol.get("free_bytes")
         # The model store drive needs room for downloads.
         if vol.get("role") == "model_store" and isinstance(free, int) and free < MIN_STORE_FREE_BYTES:
+            # The subfolders to move come from STORE_PARTS, so newer store
+            # folders (manifests-v2, metadata) are never left behind.
             add("disk.store_low", "warning", "disk.volumes[model_store].free_bytes", "store_low",
-                free=f"{free / 1024 ** 3:.1f}")
+                free=f"{free / 1024 ** 3:.1f}", parts=", ".join(model_store.STORE_PARTS))
 
     py = profile.get("python") or {}
     version = str(py.get("version") or "")
