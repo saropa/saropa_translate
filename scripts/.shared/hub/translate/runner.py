@@ -4,8 +4,8 @@ Two phases, so nothing runs before the owner has seen what will:
 
 1. ``plan_run``: read the project (adapters C4, levels C12), pick the strings
    at the asked levels and locales, and build one C7 request per string with
-   its context (description, register, glossary terms present in the
-   string) and the model's adapter and modes from the engine settings. No
+   its context (description, register, the project's language name for
+   the locale, glossary terms present in the string) and the model's adapter and modes from the engine settings. No
    model, no socket; the dry run prints this and stops.
 2. ``execute``: send each request through an ``Engine`` (the ladder; with
    ``batch_size`` above 1, consecutive strings of one locale and model go
@@ -236,7 +236,9 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
     except SpanParseError as exc:
         raise RunRefused(f"{row.resource} {row.key}: the English does not parse ({exc})") from exc
     context = {"where": (entry.meta.get("description") if entry else "") or "",
-               "register": project.config.register or "",
+               # Register and language name are per string and locale: the project may scope them.
+               "register": project.config.register_for(row.resource_name, row.key, row.locale) or "",
+               "language": project.config.language_name(row.locale) or "",
                "glossary": glossary_for(row.english, row.locale, glossary)}
     sid = StringId(row.resource, row.key, row.locale)
     vctx = ValidateContext(locale=row.locale, profile=profile, dnt_terms=project.config.dnt_terms,

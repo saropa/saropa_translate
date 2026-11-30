@@ -18,7 +18,9 @@ Fields (``schema`` and ``resources`` are required)::
                             "approved_on": "2026-11-01", "reason": "..."}],
      "identical_allowed": [{"key": "brand_name", "locales": ["de"]}],
      "dnt_terms": ["Saropa"],
-     "register": "informal",
+     "english_only": [{"key": "demo.*"}],      # stays English; the missing-key gate skips it
+     "register": "informal",                 # or a list of rules, below
+     "language_names": {"pt": "Brazilian Portuguese"},      # optional
      "english_variants": {"keep_us_keys": ["brand_*"],      # optional (WS24)
                           "protected_phrases": ["Labor Day"],
                           "enabled": true}}
@@ -28,9 +30,20 @@ Why the rules:
 * ``parity_exceptions`` need an ``approved_on`` date: allowed span
   differences come from config the owner approved, never from heuristics
   (hub plan 3.8), and the date says when.
+* ``english_only`` lists keys that are meant to stay English, so
+  ``catalog_check --fail-on-missing`` does not ask for them. It is separate
+  from ``identical_allowed``, which is about a value that is present.
 * Unknown top-level keys are refused, because a typo (``parity_exception``)
   would silently turn an approved exception off. Keys the hub plan names for
   later phases are accepted unchecked (``RESERVED_KEYS``).
+* ``register`` is one text for every string, or a list of
+  ``{"value": ..., "locales": [...], "key": "child_*", "resource": ...}``
+  entries (all but ``value`` optional; ``key`` as in ``fnmatch``). The last
+  matching entry wins, so general entries go first; a string no entry
+  matches gets no register line.
+* ``language_names`` is the English language name the prompt uses for a
+  locale tag (exact tag, any case), where the default does not say which
+  variant the project means.
 * ``english_variants`` (WS24) tunes the rule-made English locales
   (en-GB, en-AU, en-NZ, en-IE, en-CA): listing one of them in ``locales``
   is enough to get it from rules. ``keep_us_keys`` are key patterns that
@@ -57,7 +70,8 @@ CONFIG_DIR = ".saropa-translate"
 CONFIG_NAMES = ("config.yaml", "config.json")
 # Top-level keys this version validates.
 KNOWN_KEYS = ("schema", "name", "locales", "resources", "parity_exceptions", "identical_allowed",
-              "dnt_terms", "register", "english_variants")
+              "dnt_terms", "register", "language_names", "english_variants",
+              "english_only")
 # Keys of the ``english_variants`` object (WS24); others are refused as typos.
 ENGLISH_VARIANT_KEYS = ("keep_us_keys", "protected_phrases", "enabled")
 # Keys the hub plan names for later phases (sections 8.3 and 11): accepted
@@ -65,6 +79,8 @@ ENGLISH_VARIANT_KEYS = ("keep_us_keys", "protected_phrases", "enabled")
 # phase still loads now.
 RESERVED_KEYS = ("corruption", "engines", "placeholder_modes", "plural_rules", "stability",
                  "coverage", "glossary", "context")
+# Keys of one entry of the list form of ``register``; others are refused as typos.
+REGISTER_RULE_KEYS = ("value", "locales", "key", "resource")
 # Resource keys WS07 reads itself; the rest belong to the adapter.
 RESOURCE_KEYS = ("name", "adapter", "locales", "profile")
 # A locale tag as the hub writes it: language, then optional subtags.
@@ -146,6 +162,31 @@ class IdenticalAllowed:
         return fnmatch.fnmatchcase(key, self.key)
 
 
+def _fold(tag: str) -> str:
+    """A locale tag for comparison: case and ``-``/``_`` do not matter."""
+    return tag.replace("_", "-").lower()
+
+
+@dataclass(frozen=True)
+class RegisterRule:
+    """One entry of the list form of ``register``; an absent scope matches everything."""
+
+    value: str
+    key: str | None = None
+    resource: str | None = None
+    locales: tuple[str, ...] = ()
+
+    def matches(self, resource: str, key: str, locale: str) -> bool:
+        """True when every scope the entry names covers this string."""
+        # A resource-scoped entry says nothing about other resources.
+        if self.resource is not None and self.resource != resource:
+            return False
+        # A locale-scoped entry says nothing about other locales.
+        if self.locales and _fold(locale) not in (_fold(t) for t in self.locales):
+            return False
+        return self.key is None or fnmatch.fnmatchcase(key, self.key)
+
+
 @dataclass(frozen=True)
 class EnglishVariants:
     """Settings of the rule-made English locales (WS24).
@@ -178,6 +219,28 @@ class ProjectConfig:
     register: str | None = None
     extra: Mapping = field(default_factory=dict)
     english_variants: EnglishVariants = field(default_factory=EnglishVariants)
+    # List form of ``register``; ``register`` is None when these are used.
+    register_rules: tuple[RegisterRule, ...] = ()
+    language_names: Mapping[str, str] = field(default_factory=dict)
+    # Same entry shape and scoping as identical_allowed (key pattern, resource, locales).
+    english_only: tuple[IdenticalAllowed, ...] = ()
+
+    def english_only_ok(self, resource: str, key: str, locale: str) -> bool:
+        """True when this key may be absent from the locale file (it stays English on purpose)."""
+        return any(i.matches(resource, key, locale) for i in self.english_only)
+
+    def register_for(self, resource: str, key: str, locale: str) -> str | None:
+        """The register of one string: the last matching rule, else the plain ``register``."""
+        # Reversed: later entries are the more specific overrides.
+        for rule in reversed(self.register_rules):
+            if rule.matches(resource, key, locale):
+                return rule.value
+        return self.register
+
+    def language_name(self, locale: str) -> str | None:
+        """The project's own name for *locale*, or None to use the hub's table."""
+        # Exact tag only: a name for "pt" must not rename "pt-PT".
+        return next((n for tag, n in self.language_names.items() if _fold(tag) == _fold(locale)), None)
 
     def parity_exception(self, resource: str, key: str, locale: str) -> bool:
         """True when an approved exception covers this key (sets ``ValidateContext.parity_exception``)."""
@@ -236,18 +299,27 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
     resource_names = {r.name for r in resources}
     parity = _parity(data.get("parity_exceptions", []), resource_names, problems)
     identical = _identical(data.get("identical_allowed", []), resource_names, problems)
+    # Keys the missing-key gate must not ask for; parsed like identical_allowed.
+    english_only = _identical(data.get("english_only", []), resource_names, problems, "english_only")
     dnt = _text_list(data.get("dnt_terms", []), "dnt_terms", problems)
     register = data.get("register")
+    rules: list[RegisterRule] = []
     # Register is free text for now (formal, informal, ...); the prompt workstream defines values.
-    if register is not None and (not isinstance(register, str) or not register.strip()):
-        problems.append("register: must be non-empty text")
+    if isinstance(register, list):
+        rules = _register_rules(register, resource_names, problems)
+        register = None
+    elif register is not None and (not isinstance(register, str) or not register.strip()):
+        problems.append("register: must be non-empty text or a list of rules")
+    names = _language_names(data.get("language_names", {}), problems)
     variants = _english_variants(data.get("english_variants", {}), problems)
     if problems:
         raise ConfigError(problems, label)
     extra = {k: v for k, v in data.items() if k in RESERVED_KEYS}
     return ProjectConfig(name=name, locales=tuple(locales), resources=tuple(resources),
                          parity_exceptions=tuple(parity), identical_allowed=tuple(identical),
-                         dnt_terms=tuple(dnt), register=register, extra=extra, english_variants=variants)
+                         dnt_terms=tuple(dnt), register=register, extra=extra, english_variants=variants,
+                         register_rules=tuple(rules), language_names=names,
+                         english_only=tuple(english_only))
 
 
 def _locales(raw: object, where: str, problems: list[str]) -> list[str]:
@@ -367,14 +439,16 @@ def _parity(raw: object, resources: set[str], problems: list[str]) -> list[Parit
     return out
 
 
-def _identical(raw: object, resources: set[str], problems: list[str]) -> list[IdenticalAllowed]:
-    """Keys whose value may equal English."""
+def _identical(raw: object, resources: set[str], problems: list[str],
+               name: str = "identical_allowed") -> list[IdenticalAllowed]:
+    """Scoped key patterns of the list *name* (``identical_allowed`` or ``english_only``)."""
     if not isinstance(raw, list):
-        problems.append("identical_allowed: must be a list")
+        problems.append(f"{name}: must be a list")
         return []
     out: list[IdenticalAllowed] = []
     for i, item in enumerate(raw):
-        where = f"identical_allowed[{i}]"
+        # Problems name the list being read, so the owner edits the right one.
+        where = f"{name}[{i}]"
         if not isinstance(item, dict):
             problems.append(f"{where}: must be an object")
             continue
@@ -408,6 +482,57 @@ def _text_list(raw: object, where: str, problems: list[str]) -> list[str]:
         problems.append(f"{where}: must be a list of non-empty text")
         return []
     return list(raw)
+
+
+def _register_rules(raw: list, resources: set[str], problems: list[str]) -> list[RegisterRule]:
+    """The entries of the list form of ``register``; problems are appended, never raised."""
+    # An empty list would read as "no register" while looking configured.
+    if not raw:
+        problems.append("register: the list of rules is empty")
+    out: list[RegisterRule] = []
+    for i, item in enumerate(raw):
+        where = f"register[{i}]"
+        if not isinstance(item, dict):
+            problems.append(f"{where}: must be an object")
+            continue
+        for name in item:
+            # A typo (keys, locale) would drop the scope and apply the entry to every string.
+            if name not in REGISTER_RULE_KEYS:
+                problems.append(f"{where}.{name}: unknown key; one of {', '.join(REGISTER_RULE_KEYS)}")
+        value = item.get("value")
+        if not isinstance(value, str) or not value.strip():
+            problems.append(f"{where}.value: must be non-empty text")
+            continue
+        key = _key_pattern(item, where, problems) if "key" in item else None
+        resource, locales = _scope(item, where, resources, problems)
+        # A written but empty scope would silently mean "every locale".
+        if item.get("locales") == []:
+            problems.append(f"{where}.locales: must name at least one locale")
+        out.append(RegisterRule(value, key, resource, locales))
+    return out
+
+
+def _language_names(raw: object, problems: list[str]) -> dict[str, str]:
+    """The optional ``language_names`` object: locale tag -> English language name."""
+    where = "language_names"
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: must be an object of locale tag to language name")
+        return {}
+    out: dict[str, str] = {}
+    seen: set[str] = set()
+    for tag, name in raw.items():
+        if not LOCALE_TAG.match(tag.replace("_", "-")):
+            problems.append(f"{where}: {tag!r} is not a locale tag such as 'de' or 'pt-BR'")
+        elif _fold(tag) in seen:
+            # Two spellings of one tag: which name applies would depend on order.
+            problems.append(f"{where}: {tag!r} is listed twice")
+        # One line only: the name goes inside the prompt's first sentence.
+        elif not isinstance(name, str) or not name.strip() or "\n" in name or "\r" in name:
+            problems.append(f"{where}.{tag}: must be a language name on one line")
+        else:
+            seen.add(_fold(tag))
+            out[tag] = name.strip()
+    return out
 
 
 def _english_variants(raw: object, problems: list[str]) -> EnglishVariants:

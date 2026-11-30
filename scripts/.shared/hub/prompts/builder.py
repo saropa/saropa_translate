@@ -154,7 +154,8 @@ class DefaultAdapter(Adapter):
 
     def messages(self, p: PromptInput) -> list[dict]:
         """Plan 3.6 prompt contract for one unit."""
-        lang = languages.name(p.locale)
+        # "language" is the project's own name for the locale; it is not one of the printed context lines.
+        lang = languages.name(p.locale, override=p.context.get("language"))
         ctx = context_for_model(p.context, p.encoded)
         product = p.context.get("product") or DEFAULT_PRODUCT
         lines = [f"Translate the English UI text below into {lang} ({p.locale}), for {product}."]
@@ -203,7 +204,7 @@ class IndexTranslateAdapter(Adapter):
 
     def messages(self, p: PromptInput) -> list[dict]:
         """One user message in the card's plain or constrained format."""
-        lang = languages.name(p.locale, languages.CHINESE_NAMES)
+        lang = languages.name(p.locale, languages.CHINESE_NAMES, p.context.get("language"))
         ctx = context_for_model(p.context, p.encoded)
         hard: list[str] = []
         soft: list[str] = []
@@ -251,7 +252,8 @@ def batch_messages(inputs: Sequence[PromptInput]) -> list[dict]:
     locale = inputs[0].locale
     if any(p.locale != locale for p in inputs):
         raise ValueError("a batch holds one locale")
-    lang = languages.name(locale)
+    # One locale per batch, so the first string's project name for it holds for all.
+    lang = languages.name(locale, override=inputs[0].context.get("language"))
     product = inputs[0].context.get("product") or DEFAULT_PRODUCT
     lines = [(f"Translate each English UI string below into {lang} ({locale}), for {product}. "
               "Translate each string on its own."),

@@ -136,7 +136,7 @@ class LadderEngine:
         self._model = req.model
         tally = _Tally()
         ctx = req.validate_context()
-        level = units.plan(req.parsed, req.locale)
+        level = units.plan(req.parsed, req.locale, req.context.get("language"))
         modes = md.ModeConfig(req.mode, req.kind_modes)
         answers: dict[tuple[str, ...], str] = {}
         last: _Outcome | None = None
@@ -176,7 +176,7 @@ class LadderEngine:
         """True when *req* can share a request: one unit, short, an adapter with batch wording."""
         if req.adapter not in builder.BATCH_ADAPTERS:
             return False
-        level = units.plan(req.parsed, req.locale)
+        level = units.plan(req.parsed, req.locale, req.context.get("language"))
         unit_list = level.units()
         return len(unit_list) == 1 and unit_list[0].needs_model and len(unit_list[0].text) <= self.split_chars
 
@@ -221,7 +221,7 @@ class LadderEngine:
         output = builder.STRUCTURED
         prepared = []
         for req in reqs:
-            level = units.plan(req.parsed, req.locale)
+            level = units.plan(req.parsed, req.locale, req.context.get("language"))
             unit = level.units()[0]
             encoded = enc.encode(unit.items, modes)
             prepared.append((req, level, unit, encoded))
@@ -285,7 +285,7 @@ class LadderEngine:
             return first
         tally.step = max(tally.step, 2)
         defects = builder.defect_lines(first.encoded, first.raw, first.findings, first.problems,
-                                       _lang(req.locale))
+                                       _lang(req.locale, req.context.get("language")))
         second = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, defects, retry=True)
         if second.passed:
             return second
@@ -424,13 +424,13 @@ def _english_copy(english: str, value: str) -> bool:
     return bool(value.strip()) and value.strip() == english.strip()
 
 
-def _lang(locale: str) -> str:
-    """Language name for retry lines; the tag when the name table lacks it."""
+def _lang(locale: str, override: str | None = None) -> str:
+    """Language name for retry lines: the project's own, else the table's; the tag when it lacks it."""
     from hub.prompts import (
         languages,  # noqa: PLC0415 - small table, keeps the import list short
     )
     try:
-        return languages.name(locale)
+        return languages.name(locale, override=override)
     except languages.UnknownLanguage:
         return locale
 

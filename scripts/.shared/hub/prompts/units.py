@@ -121,20 +121,21 @@ def strip_edges(items: Sequence[Run | Span]) -> tuple[str, tuple[Run | Span, ...
     return lead, tuple(items), trail
 
 
-def plan(parsed: Parsed, locale: str) -> Level:
-    """The unit tree of *parsed* for target *locale*."""
-    return _level(parsed.items, (), "", locale)
+def plan(parsed: Parsed, locale: str, language: str | None = None) -> Level:
+    """The unit tree of *parsed* for target *locale*; *language* is the project's name for it, used in hints."""
+    return _level(parsed.items, (), "", locale, language)
 
 
-def _level(items: Sequence[Run | Span], path: tuple[str, ...], hint: str, locale: str) -> Level:
+def _level(items: Sequence[Run | Span], path: tuple[str, ...], hint: str, locale: str,
+           language: str | None) -> Level:
     """One level: its unit (edges cut) and a plan for each ICU block in it."""
     lead, inner, trail = strip_edges(items)
     unit = Unit(path, inner, lead, trail, hint)
-    blocks = tuple(_block(i, path, locale) for i in inner if isinstance(i, IcuBlock))
+    blocks = tuple(_block(i, path, locale, language) for i in inner if isinstance(i, IcuBlock))
     return Level(unit, blocks)
 
 
-def _block(block: IcuBlock, path: tuple[str, ...], locale: str) -> Block:
+def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | None) -> Block:
     """The branches *block* gets in *locale*, with their frame segments."""
     rel = block.start
     text = block.text
@@ -163,11 +164,11 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str) -> Block:
             idx = block.branches.index(english[selector])
             body = english[selector].body
             hint = _hint(block, selector, others, added=False)
-            out.append(Branch(selector, segments[idx], _level(body.items, sub, hint, locale)))
+            out.append(Branch(selector, segments[idx], _level(body.items, sub, hint, locale, language)))
         else:
             # A category English lacks: translated from English "other" (plan 3.7 item 4).
-            hint = _hint(block, selector, others, added=True, locale=locale)
-            out.append(Branch(selector, f" {selector}{{", _level(source_other.body.items, sub, hint, locale), True))
+            hint = _hint(block, selector, others, added=True, locale=locale, language=language)
+            out.append(Branch(selector, f" {selector}{{", _level(source_other.body.items, sub, hint, locale, language), True))
     return Block(block, head, tuple(out), tail)
 
 
@@ -194,7 +195,8 @@ def _selectors(block: IcuBlock, locale: str) -> list[str]:
     return kept + added
 
 
-def _hint(block: IcuBlock, selector: str, others: str, *, added: bool, locale: str = "") -> str:
+def _hint(block: IcuBlock, selector: str, others: str, *, added: bool, locale: str = "",
+          language: str | None = None) -> str:
     """English context for a branch unit: which form it is, which counts use it, and which forms exist."""
     kind = {"plural": "plural", "selectordinal": "ordinal", "select": "choice"}[block.icu_type]
     if added:
@@ -203,7 +205,7 @@ def _hint(block: IcuBlock, selector: str, others: str, *, added: bool, locale: s
         # Plan 3.7 item 3: say which counts use the form, when CLDR's integer samples are known.
         sample = cldr_plurals.examples(locale, selector, block.icu_type == "selectordinal") if locale else None
         if sample:
-            text += f" In {_language(locale)} this form is used for numbers such as {sample}."
+            text += f" In {language or _language(locale)} this form is used for numbers such as {sample}."
         return f"{text} The English forms are: {others}."
     return f"This is the \"{selector}\" {kind} form for {block.argument}. The English forms are: {others}."
 
