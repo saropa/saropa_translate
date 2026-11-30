@@ -1,0 +1,814 @@
+/*
+ * The editor screens (screens.html): frame, kit components and the seven states (style guide 4 to 6).
+ *
+ * Rules:
+ * - Colors only through the tokens in css/tokens.css (a test fails on any color value or --vscode-*
+ *   color variable here). The only --vscode-* names used directly are the font family and size.
+ * - Metrics follow VS Code: 26 px buttons with 4 px 14 px padding and 2 px radius, 1 px focus border,
+ *   16 px codicons, panel-tab look for the tabs, the badge for counts.
+ * - Spacing on the 4 px grid: 4, 8, 12, 16, 24, 32.
+ * - Motion: 150 ms for hover and press, 200 to 300 ms for content and numbers, at most 800 ms for a
+ *   chart drawing in; ease-out entering, ease-in leaving. All of it stops under reduce motion.
+ */
+
+/* ------------------------------------------------------------------ page */
+
+html, body {
+  margin: 0;
+  padding: 0;
+  color: var(--screen-fg);
+  background: var(--screen-bg);
+}
+body {
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+  line-height: 1.4;
+}
+/* The content column (style guide 5.3): at most 960 px, 20 px sides, 16 px under 600 px. */
+.screen, .screen-booting {
+  box-sizing: border-box;
+  max-width: 960px;
+  padding: 0 20px 32px;
+}
+@media (max-width: 600px) {
+  .screen, .screen-booting { padding: 0 16px 24px; }
+}
+.screen-booting { padding-top: 24px; }
+h1, h2, h3, p { margin: 0; }
+code, .kit-path {
+  font-family: var(--vscode-editor-font-family, ui-monospace, Consolas, monospace);
+}
+/* Text only a screen reader reads (announcements). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+[hidden] { display: none !important; }
+a { color: var(--screen-link); }
+a:hover { color: var(--screen-link-active); }
+
+/* Focus: VS Code's one pixel focus border, always visible, never removed (style guide 5.2). */
+:focus-visible {
+  outline: 1px solid var(--screen-focus);
+  outline-offset: -1px;
+}
+:is(button, input[type="checkbox"]):focus-visible { outline-offset: 2px; }
+.screen-panel:focus-visible { outline-offset: 4px; }
+
+/* ------------------------------------------------------------------ header and tabs */
+
+/* The header stays in view on a long list, so the freshness line and the tabs are always there. */
+.screen-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--screen-bg);
+  padding-top: 16px;
+}
+.screen-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.screen-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 1.15em;
+  font-weight: 600;
+}
+.screen-section { font-weight: 400; }
+.screen-sep { color: var(--screen-muted); }
+.screen-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--screen-muted);
+  min-width: 0;
+}
+.screen-project {
+  color: var(--screen-fg);
+  overflow-wrap: anywhere;
+}
+.screen-muted, .kit-muted { color: var(--screen-muted); }
+.screen-fresh {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.screen-checking {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--screen-fg);
+  animation: kit-fade-in 200ms ease-out;
+}
+.screen-checking .codicon { color: var(--state-info); }
+
+/* Tabs: VS Code's panel tabs. A narrow window scrolls the row inside its own box, never the page. */
+.screen-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--screen-border);
+  scrollbar-width: thin;
+}
+.screen-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 4px 8px 3px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--tab-fg);
+  font: inherit;
+  font-size: 11px;
+  line-height: 20px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: color 150ms ease-out, border-color 150ms ease-out;
+}
+.screen-tab:hover { color: var(--tab-active-fg); }
+.screen-tab.is-active {
+  color: var(--tab-active-fg);
+  border-bottom-color: var(--tab-active-border);
+}
+.screen-tab-badge {
+  display: inline-block;
+  min-width: 18px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.screen-body { padding-top: 16px; }
+.screen-panel { animation: kit-fade-in 200ms ease-out; }
+
+/* ------------------------------------------------------------------ run bar (plan 7) */
+
+.run-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--screen-border);
+  border-left: 2px solid var(--state-info);
+  border-radius: 2px;
+  background: var(--screen-card);
+  animation: kit-enter 250ms ease-out;
+}
+.run-bar.phase-done { border-left-color: var(--state-ok); }
+.run-bar.phase-failed { border-left-color: var(--state-bad); }
+.run-bar.phase-stopped { border-left-color: var(--state-missing); }
+.run-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.run-icon { display: inline-flex; }
+.run-icon .codicon { color: var(--state-info); }
+.run-icon .codicon.tone-ok { color: var(--state-ok); }
+.run-icon .codicon.tone-bad { color: var(--state-bad); }
+.run-icon .codicon.tone-missing { color: var(--state-missing); }
+.run-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.run-label { font-weight: 600; overflow-wrap: anywhere; }
+.run-item {
+  color: var(--screen-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  flex: 1 1 240px;
+}
+.run-elapsed, .kit-bar-count, .kit-bar-pct, .kit-count { font-variant-numeric: tabular-nums; }
+.run-elapsed { color: var(--screen-muted); }
+.run-log {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1 1 100%;
+  color: var(--screen-muted);
+  min-width: 0;
+}
+.run-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* The progress bar: done of total and percent beside it; no total means indeterminate. */
+.kit-bar-box {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  flex: 1 1 200px;
+}
+.kit-bar {
+  position: relative;
+  display: block;
+  flex: 1 1 120px;
+  min-width: 80px;
+  max-width: 320px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--screen-border);
+}
+.kit-bar-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--state-info);
+  transition: width 300ms ease-out;
+}
+.kit-bar.is-indeterminate .kit-bar-fill {
+  width: 30%;
+  animation: kit-slide 1.4s ease-in-out infinite;
+}
+.kit-bar-pct { font-weight: 600; }
+
+/* ------------------------------------------------------------------ buttons */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 26px;
+  padding: 4px 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: 2px;
+  background: var(--button2-bg);
+  color: var(--button2-fg);
+  font: inherit;
+  line-height: 16px;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+.btn:hover:enabled { background: var(--button2-hover); }
+.btn-primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.btn-primary:hover:enabled { background: var(--accent-hover); }
+/* A tertiary action: a text link that is still a real button for the keyboard. */
+.btn-link {
+  min-height: 0;
+  padding: 0 2px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--screen-link);
+}
+.btn-link:hover:enabled { background: transparent; color: var(--screen-link-active); text-decoration: underline; }
+.btn:disabled { opacity: 0.4; cursor: default; }
+/* A busy button keeps full strength (it is working, not off) and shows its spinner. */
+.btn.is-busy { opacity: 1; cursor: progress; }
+.btn .codicon { flex: none; }
+/* A press shows at once (style guide 7.9), before the extension answers. */
+.btn:active:enabled { transform: translateY(1px); }
+
+/* A quiet toolbar icon button, as in VS Code's view titles. */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--screen-fg);
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+.icon-btn:hover { background: var(--screen-hover); }
+.icon-btn.is-busy .codicon { animation: kit-spin 1s linear infinite; }
+
+.kit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* Checkboxes drawn as VS Code's: a bordered box with a tick, and a dash when mixed. */
+input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1px solid var(--checkbox-border);
+  border-radius: 3px;
+  background: var(--checkbox-bg);
+  color: var(--checkbox-fg);
+  cursor: pointer;
+}
+input[type="checkbox"]:checked::after {
+  content: "";
+  width: 4px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+input[type="checkbox"]:indeterminate::after {
+  content: "";
+  width: 8px;
+  height: 2px;
+  background: currentColor;
+}
+
+/* ------------------------------------------------------------------ icons */
+
+.codicon {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  line-height: 16px;
+  vertical-align: text-bottom;
+}
+.codicon.tone-ok { color: var(--state-ok); }
+.codicon.tone-warn { color: var(--state-warn); }
+.codicon.tone-bad { color: var(--state-bad); }
+.codicon.tone-missing { color: var(--state-missing); }
+.codicon.tone-info { color: var(--state-info); }
+.codicon-modifier-spin { animation: kit-spin 1s linear infinite; }
+
+/*
+ * Stand-in shapes while the codicon font is not loaded (it is not bundled yet): plain geometry in
+ * the icon's own color, so a state always has its mark. host.js adds "codicons-ready" to <html> when
+ * the font loads, and these rules stop applying.
+ */
+html:not(.codicons-ready) .codicon::before,
+html:not(.codicons-ready) .codicon::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+}
+html:not(.codicons-ready) :is(.codicon-pass, .codicon-circle-outline, .codicon-circle-slash, .codicon-info, .codicon-history)::before {
+  inset: 2px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+html:not(.codicons-ready) .codicon-pass::after {
+  left: 6px;
+  top: 4px;
+  width: 4px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+html:not(.codicons-ready) .codicon-error::before {
+  inset: 2px;
+  border-radius: 50%;
+  background: currentColor;
+}
+html:not(.codicons-ready) .codicon-error::after {
+  left: 7px;
+  top: 4px;
+  width: 2px;
+  height: 8px;
+  background: var(--screen-bg);
+  transform: rotate(45deg);
+}
+html:not(.codicons-ready) .codicon-warning::before {
+  inset: 1px;
+  background: currentColor;
+  clip-path: polygon(50% 4%, 97% 94%, 3% 94%);
+}
+html:not(.codicons-ready) .codicon-warning::after {
+  left: 7px;
+  top: 6px;
+  width: 2px;
+  height: 5px;
+  background: var(--screen-bg);
+}
+html:not(.codicons-ready) .codicon-circle-slash::after {
+  left: 7px;
+  top: 2px;
+  width: 1.5px;
+  height: 12px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+html:not(.codicons-ready) .codicon-info::after {
+  left: 7px;
+  top: 6px;
+  width: 2px;
+  height: 5px;
+  background: currentColor;
+}
+html:not(.codicons-ready) .codicon-history::after {
+  left: 7px;
+  top: 4px;
+  width: 4px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px;
+}
+html:not(.codicons-ready) :is(.codicon-loading, .codicon-sync, .codicon-refresh)::before {
+  inset: 2px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+html:not(.codicons-ready) :is(.codicon-close)::before,
+html:not(.codicons-ready) :is(.codicon-close)::after {
+  left: 7px;
+  top: 2px;
+  width: 1.5px;
+  height: 12px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+html:not(.codicons-ready) .codicon-close::after { transform: rotate(-45deg); }
+html:not(.codicons-ready) :is(.codicon-chevron-down, .codicon-chevron-right)::before {
+  left: 5px;
+  top: 3px;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+html:not(.codicons-ready) .codicon-chevron-right::before { left: 3px; top: 5px; transform: rotate(-45deg); }
+html:not(.codicons-ready) .codicon-debug-stop::before {
+  inset: 4px;
+  border-radius: 1px;
+  background: currentColor;
+}
+html:not(.codicons-ready) .codicon-go-to-file::before {
+  left: 3px;
+  top: 2px;
+  width: 10px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-radius: 1px;
+}
+
+/* ------------------------------------------------------------------ the seven states */
+
+/* Not checked yet: skeleton rows in the result's shape, gray and gently pulsing. */
+.kit-first-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.kit-first-line .codicon { color: var(--state-info); }
+.kit-skeleton { display: grid; gap: 12px; }
+.kit-skeleton-rings { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 24px 16px; }
+.kit-skeleton-cards .kit-skel-item {
+  padding: 16px;
+  border: 1px solid var(--skeleton-edge);
+  border-radius: 2px;
+}
+.kit-skel-item { display: grid; gap: 8px; justify-items: start; }
+.kit-skeleton-rings .kit-skel-item { justify-items: center; }
+.kit-skel {
+  display: block;
+  border-radius: 2px;
+  background: var(--skeleton);
+  animation: kit-pulse 1.6s ease-in-out infinite alternate;
+}
+.kit-skel-line { width: 100%; height: 12px; }
+.kit-skel-short { width: 40%; }
+.kit-skel-ring { width: 88px; height: 88px; border-radius: 50%; }
+
+/* Success, needs attention, failed: the headline carries the state's icon and color. */
+.kit-headline { display: grid; gap: 4px; animation: kit-enter 250ms ease-out; }
+.kit-headline-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.kit-headline-title .codicon { width: 20px; height: 20px; font-size: 20px; line-height: 20px; }
+html:not(.codicons-ready) .kit-headline-title .codicon { transform: scale(1.25); }
+.kit-headline.tone-warn .kit-headline-title { color: var(--state-warn); }
+.kit-headline.tone-bad .kit-headline-title { color: var(--state-bad); }
+.kit-headline-detail { color: var(--screen-fg); }
+.kit-headline-time { color: var(--screen-muted); }
+
+.kit-card {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 16px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  background: var(--screen-card);
+  animation: kit-enter 250ms ease-out;
+}
+.kit-card > .kit-headline-title { font-size: 14px; }
+.kit-card > .kit-headline-title .codicon { width: 16px; height: 16px; font-size: 16px; line-height: 16px; }
+html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: none; }
+.kit-failure { border-left: 2px solid var(--state-bad); }
+.kit-failure .kit-headline-title { color: var(--state-bad); }
+.kit-failed { display: grid; gap: 16px; }
+.kit-last-good { display: grid; gap: 8px; }
+.kit-last-good-label { color: var(--screen-muted); font-weight: 600; }
+.kit-log {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--screen-muted);
+}
+.kit-path {
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--screen-code-bg);
+  color: var(--screen-fg);
+  overflow-wrap: anywhere;
+}
+.kit-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 16px 0;
+  color: var(--screen-muted);
+}
+
+/* ------------------------------------------------------------------ confirmation bar */
+
+.kit-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--confirm-border);
+  border-radius: 2px;
+  background: var(--confirm-bg);
+  animation: kit-enter 250ms ease-out;
+}
+.kit-confirm .kit-actions { margin-top: 0; }
+.kit-confirm-text { display: grid; gap: 4px; min-width: 0; flex: 1 1 260px; }
+.kit-confirm-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.kit-confirm-detail, .kit-confirm-backup { color: var(--screen-muted); overflow-wrap: anywhere; }
+.kit-confirm-backup { display: flex; align-items: center; gap: 6px; }
+
+/* ------------------------------------------------------------------ chips */
+
+.kit-chips, .kit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 1px solid var(--screen-border);
+  border-radius: 13px;
+  background: transparent;
+  color: var(--screen-fg);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+}
+.kit-chip:hover { background: var(--screen-hover); }
+.kit-chip.is-on {
+  border-color: var(--screen-focus);
+  background: var(--screen-selected);
+  font-weight: 600;
+}
+.kit-chip .kit-count { color: var(--screen-muted); }
+.kit-chip.is-on .kit-count { color: var(--screen-fg); }
+.kit-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 2px 1px 8px;
+  border-radius: 2px;
+  background: var(--screen-selected);
+  transition: opacity 200ms ease-in;
+}
+.kit-filter.is-leaving { opacity: 0; }
+.kit-filter-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--screen-fg);
+  cursor: pointer;
+}
+.kit-filter-remove:hover { background: var(--screen-hover); }
+
+/* ------------------------------------------------------------------ grouped list */
+
+.kit-list { display: grid; gap: 12px; }
+.kit-group { transition: opacity 240ms ease-in; }
+.kit-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 0;
+}
+.kit-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--screen-fg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.kit-chevron { transition: transform 150ms ease-out; }
+.kit-group.is-collapsed .kit-chevron { transform: rotate(-90deg); }
+.kit-group-head .kit-count {
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  font-size: 11px;
+  line-height: 18px;
+}
+.kit-group.tone-bad .kit-group-title { color: var(--state-bad); }
+.kit-group.tone-warn .kit-group-title { color: var(--state-warn); }
+.kit-group-detail { color: var(--screen-muted); flex: 1 1 240px; min-width: 0; }
+.kit-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--screen-border);
+}
+.kit-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  border-bottom: 1px solid var(--screen-border);
+  transition: background-color 150ms ease-out, opacity 240ms ease-in, transform 240ms ease-in;
+}
+.kit-row:hover { background: var(--screen-hover); }
+.kit-row.is-selected { background: var(--screen-selected); }
+.kit-row > input[type="checkbox"] { margin-top: 1px; }
+.kit-row-main { display: grid; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.kit-row-content { min-width: 0; overflow-wrap: anywhere; }
+/* A fix in progress: the row dims a little and shows a spinner at its end. */
+.kit-row.is-busy .kit-row-content { opacity: 0.7; }
+.kit-row.is-busy::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  right: 8px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid var(--state-info);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: kit-spin 1s linear infinite;
+}
+/* A write refused: the row turns red with the reason; the rest of the list carries on. */
+.kit-row.is-error {
+  border-left: 2px solid var(--error-border);
+  background: var(--error-bg);
+}
+.kit-row-status { display: flex; align-items: center; gap: 6px; color: var(--state-bad); }
+/* A row that left after a fix slides and fades (ease-in, leaving); a new row fades in. */
+.kit-row.is-leaving, .kit-group.is-leaving {
+  opacity: 0;
+  transform: translateX(16px);
+  pointer-events: none;
+}
+.kit-row.is-entering { opacity: 0; transform: translateY(-4px); }
+
+/* ------------------------------------------------------------------ the ring */
+
+.kit-ring {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--screen-fg);
+  font: inherit;
+}
+.kit-ring.is-button { cursor: pointer; }
+.kit-ring.is-button:hover { background: var(--screen-hover); }
+.kit-ring-graphic { position: relative; display: block; width: 96px; height: 96px; }
+.kit-ring-svg { display: block; width: 100%; height: 100%; }
+.kit-ring-track, .kit-ring-arc { fill: none; stroke-width: 10; }
+.kit-ring-track { stroke: var(--screen-border); }
+.kit-ring-arc {
+  transition: stroke-dasharray 700ms ease-out, stroke-dashoffset 700ms ease-out;
+}
+.kit-ring-arc.tone-ok { stroke: var(--state-ok); }
+.kit-ring-arc.tone-warn { stroke: var(--state-warn); }
+.kit-ring-arc.tone-bad { stroke: var(--state-bad); }
+.kit-ring-arc.tone-missing { stroke: var(--state-missing); }
+.kit-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+}
+.kit-ring-pct { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kit-ring-sub { color: var(--screen-muted); font-size: 11px; }
+.kit-ring-label { font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+
+/* ------------------------------------------------------------------ motion */
+
+@keyframes kit-spin { to { transform: rotate(360deg); } }
+@keyframes kit-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes kit-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes kit-pulse { from { opacity: 0.55; } to { opacity: 1; } }
+@keyframes kit-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+
+/*
+ * Reduce motion (the system setting, or VS Code's own class on <body>): nothing moves; values change
+ * at once; a spinner stands still as a "working" mark; skeleton rows are static.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+body.vscode-reduce-motion *,
+body.vscode-reduce-motion *::before,
+body.vscode-reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* ------------------------------------------------------------------ high contrast */
+
+/* Every control keeps an edge, and hover shows VS Code's dashed outline. */
+body.vscode-high-contrast :is(.btn, .kit-chip, .icon-btn, .kit-ring.is-button) { border-color: var(--screen-contrast); }
+body.vscode-high-contrast :is(.btn, .kit-chip, .icon-btn, .screen-tab, .kit-ring.is-button):hover {
+  outline: 1px dashed var(--screen-contrast-active);
+  outline-offset: -1px;
+}
+body.vscode-high-contrast .screen-tab.is-active { border-bottom-width: 2px; }

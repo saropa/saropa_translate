@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!--
+  Saropa Translate editor screens (plan 7): one template for the three webview panels Setup, Audit
+  and Run. js/screens/host.js builds the frame from the extension's "init" message and mounts each
+  tab from js/screens/tabs/<tab>.js. The extension (webviewHtml.ts) adds the content security policy,
+  rewrites every css/ and js/ path to a webview URI and gives each script the load's nonce.
+
+  Rules this file keeps:
+  - No visible text here: every string comes from strings/<area>.en.json, sent with "init".
+  - No inline script, no inline style, no style attribute: the policy allows none.
+  - No transport script: host.js is the only holder of the VS Code API handle (it can be taken once).
+  - css/tokens.css first: it is the one file with color values; every other sheet uses its tokens.
+  - The VS Code icon font (codicons) is not bundled yet. When it is, its stylesheet goes right after
+    tokens.css; host.js notices the font and css/screens.css drops its stand-in icon shapes.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Saropa Translate</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/screens.css">
+<link rel="stylesheet" href="css/pluralPreview.css">
+<link rel="stylesheet" href="css/tabs/project.css">
+<link rel="stylesheet" href="css/tabs/engines.css">
+<link rel="stylesheet" href="css/tabs/settings.css">
+<link rel="stylesheet" href="css/tabs/overview.css">
+<link rel="stylesheet" href="css/tabs/problems.css">
+<link rel="stylesheet" href="css/tabs/reports.css">
+<link rel="stylesheet" href="css/tabs/translate.css">
+<link rel="stylesheet" href="css/tabs/review.css">
+<link rel="stylesheet" href="css/tabs/benchmark.css">
+</head>
+<body>
+<div id="screen" class="screen-root"></div>
+<script src="js/i18n.js"></script>
+<script src="js/screens/kit.js"></script>
+<script src="js/screens/frame.js"></script>
+<script src="js/screens/host.js"></script>
+<script src="js/screens/pluralPreview.js"></script>
+<script src="js/screens/tabs/project.js"></script>
+<script src="js/screens/tabs/engines.js"></script>
+<script src="js/screens/tabs/settings.js"></script>
+<script src="js/screens/tabs/overview.js"></script>
+<script src="js/screens/tabs/problems.js"></script>
+<script src="js/screens/tabs/reports.js"></script>
+<script src="js/screens/tabs/translate.js"></script>
+<script src="js/screens/tabs/review.js"></script>
+<script src="js/screens/tabs/benchmark.js"></script>
+</body>
+</html>

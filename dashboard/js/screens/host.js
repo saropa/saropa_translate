@@ -1,0 +1,347 @@
+/*
+ * The screen side of contract C-B (extension/src/screens/protocol.ts is the extension side; the two
+ * must name the same messages). It owns the one VS Code API handle of the webview, builds the frame
+ * from "init", hands each tab its state, and is the only way a tab talks to the extension.
+ *
+ *   SaropaScreen.register(tabId, {mount(node, ctx), update(state, ctx), destroy(), frame?(frame, ctx)})
+ *   SaropaScreen.send(msg)
+ *
+ * Extension to screen: init {section, tabs:[{id,label,count}], active, frame, dev, features,
+ *   strings?}, frame {frame}, tab {tab, state, version}, serviceReply {id, ok, result?, error?},
+ *   activate {tab}.
+ * Screen to extension: ready, switchTab {tab}, refresh, stop {runId}, openLog {runId},
+ *   openRef {ref}, op {tab, op, args}, confirm {tab, confirmId}, cancelConfirm {tab, confirmId},
+ *   service {id, name, request}, command {command}.
+ *
+ * A tab is mounted the first time it is shown, then only updated: update() gets the tab's whole view
+ * model each time, and the tab moves what changed (kit components have update()). The screen never
+ * sends a file path: Open Log names a run, openRef names a token the extension issued.
+ *
+ * The ctx a tab gets: {tab, section, dev, features, kit, t, tp, frame(), run(), send(msg),
+ *   op(op, args), confirm(id), cancelConfirm(id), confirmBar(spec), openRef(ref), command(name),
+ *   service(name, request) -> Promise, ui: {get(), set(value)}}.
+ */
+(function (root) {
+  "use strict";
+
+  const i18n = root.SaropaI18n;
+  const kit = root.SaropaKit;
+  // The ids contract C-B allows; anything else is a defect in a tab and is dropped with a warning.
+  const TAB_IDS = ["project", "engines", "settings", "overview", "problems", "reports", "translate", "review", "benchmark"];
+  const SECTION_IDS = ["setup", "audit", "run"];
+  const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command"];
+  // Messages that name a tab must name an allowed one.
+  const TABBED = ["switchTab", "op", "confirm", "cancelConfirm"];
+
+  const impls = {};
+  const mounted = {};
+  const states = {};
+  const versions = {};
+  const pending = new Map();
+  let vscode = null;
+  let frame = null;
+  let info = null;
+  let nextServiceId = 1;
+
+  /** The VS Code API handle; acquireVsCodeApi may be called once per page, so it is kept. */
+  function api() {
+    if (vscode === null && typeof root.acquireVsCodeApi === "function") {
+      vscode = root.acquireVsCodeApi();
+    }
+    return vscode;
+  }
+
+  /** Warn in the webview console (a developer sees it in the webview developer tools). */
+  function warn(text) {
+    if (root.console && root.console.warn) {
+      root.console.warn("saropa-screen: " + text);
+    }
+  }
+
+  /**
+   * Send one message to the extension, after checking its shape against contract C-B. A wrong
+   * message is dropped: the extension would refuse it anyway, and a silent wrong action is worse.
+   */
+  function send(msg) {
+    if (!msg || OUT_TYPES.indexOf(msg.type) < 0) {
+      warn("refused message " + JSON.stringify(msg && msg.type));
+      return false;
+    }
+    if (TABBED.indexOf(msg.type) >= 0 && TAB_IDS.indexOf(msg.tab) < 0) {
+      warn("refused message for tab " + JSON.stringify(msg.tab));
+      return false;
+    }
+    const channel = api();
+    if (!channel) {
+      warn("no VS Code channel");
+      return false;
+    }
+    channel.postMessage(msg);
+    return true;
+  }
+
+  /** Small per-tab view memory (a collapsed group) that survives the panel being hidden and shown. */
+  function uiMemory(tab) {
+    return {
+      get: function () {
+        const channel = api();
+        const all = channel && channel.getState ? channel.getState() || {} : {};
+        return all[tab] === undefined ? null : all[tab];
+      },
+      set: function (value) {
+        const channel = api();
+        if (!channel || !channel.setState) { return; }
+        const all = Object.assign({}, (channel.getState && channel.getState()) || {});
+        all[tab] = value;
+        channel.setState(all);
+      }
+    };
+  }
+
+  /** The context handed to one tab; see the note at the top. */
+  function context(tab) {
+    const ctx = {
+      tab: tab,
+      section: info ? info.section : null,
+      dev: Boolean(info && info.dev),
+      features: (info && info.features) || {},
+      kit: kit,
+      t: i18n.t,
+      tp: kit.tp,
+      frame: function () { return frame ? frame.frame() : null; },
+      /** The run of this tab, or null (the run bar belongs to the frame; the tab picks its next action from it). */
+      run: function () {
+        const f = frame ? frame.frame() : null;
+        return f && f.run && f.run.tab === tab ? f.run : null;
+      },
+      send: send,
+      op: function (op, args) { return send({ type: "op", tab: tab, op: op, args: args === undefined ? null : args }); },
+      confirm: function (confirmId) { return send({ type: "confirm", tab: tab, confirmId: confirmId }); },
+      cancelConfirm: function (confirmId) { return send({ type: "cancelConfirm", tab: tab, confirmId: confirmId }); },
+      /** The inline confirmation bar wired to confirm and cancelConfirm for spec.id. */
+      confirmBar: function (spec) {
+        return kit.confirmBar(spec, {
+          onConfirm: function () { ctx.confirm(spec.id); },
+          onCancel: function () { ctx.cancelConfirm(spec.id); }
+        });
+      },
+      openRef: function (ref) { return send({ type: "openRef", ref: ref }); },
+      command: function (command) { return send({ type: "command", command: command }); },
+      /** Ask a long-lived service (render, lookup); the promise settles on its serviceReply. */
+      service: function (name, request) {
+        const id = "s" + (nextServiceId++);
+        return new Promise(function (resolve, reject) {
+          pending.set(id, { resolve: resolve, reject: reject });
+          if (!send({ type: "service", id: id, name: name, request: request })) {
+            pending.delete(id);
+            reject(new Error("not sent"));
+          }
+        });
+      },
+      ui: uiMemory(tab)
+    };
+    return ctx;
+  }
+
+  /** True when node is shown inside panel (no hidden element between them). */
+  function shown(node, panel) {
+    let at = node;
+    while (at && at !== panel) {
+      if (at.hidden) { return false; }
+      at = at.parentNode;
+    }
+    return true;
+  }
+
+  /** Style guide 2 and plan 7: exactly one primary button per tab. Two is a defect worth a warning. */
+  function checkPrimary(tab) {
+    const panel = frame && frame.panel(tab);
+    if (!panel) { return; }
+    const visible = Array.prototype.slice.call(panel.querySelectorAll("button.btn-primary"))
+      .filter(function (b) { return shown(b, panel); });
+    if (visible.length > 1) {
+      warn("tab " + tab + " shows " + visible.length + " primary buttons; the rule is one");
+    }
+  }
+
+  /** Hand a tab its latest state; the busy look of its buttons ends because the answer arrived. */
+  function deliver(tab) {
+    const impl = impls[tab];
+    const ctx = mounted[tab];
+    if (!impl || !ctx || states[tab] === undefined) { return; }
+    try {
+      impl.update(states[tab], ctx);
+    } catch (err) {
+      // One broken tab must not take the frame down; the console names it for the tab's builder.
+      warn("tab " + tab + " update failed: " + (err && err.message));
+    }
+    kit.clearBusy(frame.panel(tab));
+    checkPrimary(tab);
+  }
+
+  /** Mount a tab into its panel the first time it is shown (or when it registers after init). */
+  function mount(tab) {
+    if (mounted[tab] || !frame || !frame.panel(tab)) { return; }
+    const impl = impls[tab] || (impls[tab] = kit.stubTab("list"));
+    const ctx = context(tab);
+    mounted[tab] = ctx;
+    try {
+      impl.mount(frame.panel(tab), ctx);
+    } catch (err) {
+      warn("tab " + tab + " mount failed: " + (err && err.message));
+    }
+    deliver(tab);
+  }
+
+  /** Destroy every mounted tab and the frame (a new init rebuilds both). */
+  function teardown() {
+    Object.keys(mounted).forEach(function (tab) {
+      const impl = impls[tab];
+      try {
+        if (impl && impl.destroy) { impl.destroy(); }
+      } catch (err) {
+        warn("tab " + tab + " destroy failed: " + (err && err.message));
+      }
+      delete mounted[tab];
+    });
+    if (frame) {
+      frame.destroy();
+      frame = null;
+    }
+  }
+
+  /** init: build the frame for this section and mount the active tab. */
+  function onInit(msg) {
+    if (SECTION_IDS.indexOf(msg.section) < 0) {
+      warn("init for unknown section " + JSON.stringify(msg.section));
+      return;
+    }
+    teardown();
+    // The extension sends the merged string fragments (strings/<area>.en.json) with init.
+    if (msg.strings && typeof msg.strings === "object") {
+      i18n.setStrings(msg.strings);
+    }
+    info = { section: msg.section, dev: Boolean(msg.dev), features: msg.features || {} };
+    Object.keys(states).forEach(function (k) { delete states[k]; delete versions[k]; });
+    const tabs = (msg.tabs || []).filter(function (tab) { return TAB_IDS.indexOf(tab.id) >= 0; });
+    const container = root.document.getElementById("screen");
+    frame = root.SaropaFrame.create(container, {
+      section: msg.section,
+      tabs: tabs,
+      active: msg.active,
+      frame: msg.frame,
+      onActivate: function (tab, byUser) {
+        mount(tab);
+        if (byUser) { send({ type: "switchTab", tab: tab }); }
+      },
+      onRefresh: function () { send({ type: "refresh" }); },
+      onStop: function (runId) { send({ type: "stop", runId: runId }); },
+      onOpenLog: function (runId) { send({ type: "openLog", runId: runId }); }
+    });
+    // create() shows the first tab before `frame` is assigned, so that tab is mounted here.
+    mount(frame.active());
+  }
+
+  /** frame: header, counts and run bar; tabs that asked for it hear about it too. */
+  function onFrame(msg) {
+    if (!frame) { return; }
+    frame.setFrame(msg.frame);
+    Object.keys(mounted).forEach(function (tab) {
+      const impl = impls[tab];
+      if (impl && typeof impl.frame === "function") {
+        try {
+          impl.frame(msg.frame, mounted[tab]);
+        } catch (err) {
+          warn("tab " + tab + " frame failed: " + (err && err.message));
+        }
+      }
+    });
+  }
+
+  /** tab: a tab's whole view model; an older version than the one shown is ignored. */
+  function onTab(msg) {
+    if (TAB_IDS.indexOf(msg.tab) < 0) { return; }
+    const version = typeof msg.version === "number" ? msg.version : null;
+    if (version !== null && versions[msg.tab] !== undefined && version < versions[msg.tab]) {
+      return;
+    }
+    if (version !== null) { versions[msg.tab] = version; }
+    states[msg.tab] = msg.state;
+    deliver(msg.tab);
+  }
+
+  /** serviceReply: settle the waiting service() promise. */
+  function onServiceReply(msg) {
+    const waiter = pending.get(msg.id);
+    if (!waiter) { return; }
+    pending.delete(msg.id);
+    if (msg.ok) {
+      waiter.resolve(msg.result);
+    } else {
+      const err = new Error(msg.error && msg.error.message ? String(msg.error.message) : "failed");
+      err.detail = msg.error;
+      waiter.reject(err);
+    }
+  }
+
+  /** Route one message from the extension. Anything not shaped like contract C-B is ignored. */
+  function onMessage(event) {
+    const msg = event && event.data;
+    if (!msg || typeof msg !== "object") { return; }
+    if (msg.type === "init") { onInit(msg); }
+    else if (msg.type === "frame") { onFrame(msg); }
+    else if (msg.type === "tab") { onTab(msg); }
+    else if (msg.type === "serviceReply") { onServiceReply(msg); }
+    else if (msg.type === "activate" && frame) { frame.activate(msg.tab, false); }
+  }
+
+  /**
+   * Register a tab's implementation (each js/screens/tabs/<tab>.js calls this once). A tab that
+   * registers after init and is already showing is mounted at once.
+   */
+  function register(tab, impl) {
+    if (TAB_IDS.indexOf(tab) < 0 || !impl || typeof impl.mount !== "function" || typeof impl.update !== "function") {
+      warn("refused registration for " + JSON.stringify(tab));
+      return;
+    }
+    impls[tab] = impl;
+    if (frame && frame.active() === tab && !mounted[tab]) {
+      mount(tab);
+    }
+  }
+
+  /**
+   * Mark <html> "codicons-ready" once VS Code's icon font is loaded, so css/screens.css stops drawing
+   * its stand-in shapes. Without the font (it is not bundled yet) the stand-ins stay.
+   */
+  function watchIconFont() {
+    const fonts = root.document.fonts;
+    if (!fonts || typeof fonts.load !== "function") { return; }
+    fonts.load("16px codicon").then(function (faces) {
+      if (faces && faces.length) {
+        root.document.documentElement.classList.add("codicons-ready");
+      }
+    }, function () { /* No font: the stand-in shapes stay. */ });
+  }
+
+  /** Start: listen, then say ready once every tab script has registered. */
+  function boot() {
+    // Until init arrives the page shows skeleton rows, never a blank page (style guide 1.2, item 4).
+    const container = root.document.getElementById("screen");
+    if (container && !frame) {
+      container.replaceChildren(kit.el("div", { class: "screen-booting" }, kit.skeleton("cards")));
+    }
+    root.addEventListener("message", onMessage);
+    watchIconFont();
+    send({ type: "ready" });
+  }
+
+  root.SaropaScreen = { register: register, send: send, TAB_IDS: TAB_IDS.slice(), SECTION_IDS: SECTION_IDS.slice() };
+
+  // The tab scripts load after this one; ready waits until all of them have run.
+  if (root.document.readyState === "loading") {
+    root.document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    root.setTimeout(boot, 0);
+  }
+})(typeof window !== "undefined" ? window : globalThis);

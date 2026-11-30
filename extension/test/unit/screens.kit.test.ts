@@ -1,0 +1,706 @@
+/*
+ * The editor screens' frame and UI kit (dashboard/screens.html, js/screens/{kit,frame,host}.js): the
+ * header, tabs, run bar, the seven states, the kit components, contract C-B on the screen side, and
+ * file guards (no raw colors, no inline styles or markup injection, every string in the catalog).
+ *
+ * The scripts run in the fake DOM in screens.html order, with fake timers and a fixed clock, so no
+ * test waits on real time and no timer outlives its test.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD } from "./helpers";
+
+// The fixed "now" every test reads: Dec 1 2026, 2:05 PM in the test machine's zone.
+const NOW = new Date(2026, 11, 1, 14, 5, 0).getTime();
+const MIN = 60 * 1000;
+
+/** The kit's English catalog. */
+function kitStrings(): Record<string, string> {
+  return JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "kit.en.json"), "utf8"));
+}
+
+/** The script files screens.html loads, in its order (so the template itself is what is tested). */
+function screenScripts(): string[] {
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  return Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1]));
+}
+
+/** Everything a test needs from one loaded screen. */
+interface Loaded {
+  win: FakeWindow;
+  posted: Record<string, unknown>[];
+  screen: FakeElement;
+  kit: Kit;
+  /** Deliver one message from the extension. */
+  send(msg: Record<string, unknown>): void;
+}
+
+/** The kit's API, loosely typed: the tests call into plain JavaScript. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Kit = Record<string, any>;
+
+/** Load screens.html's scripts into a fake window; boot runs on the first advance. */
+function load(options: { reduceMotion?: boolean; frames?: boolean } = {}): Loaded {
+  const win = new FakeWindow();
+  win.reduceMotion = Boolean(options.reduceMotion);
+  win.useFakeTimers();
+  // With frames, animation steps run on fake 16 ms timers; without, the kit applies values at once.
+  if (options.frames) {
+    win.requestAnimationFrame = (fn: () => void) => (win.setTimeout as (f: () => void, ms: number) => number)(fn, 16);
+  }
+  const doc = win.document;
+  doc.documentElement.setAttribute("lang", "en");
+  const screen = doc.createElement("div");
+  screen.setAttribute("id", "screen");
+  doc.body.appendChild(screen);
+  const posted: Record<string, unknown>[] = [];
+  let state: unknown = undefined;
+  win.acquireVsCodeApi = () => ({
+    postMessage: (msg: unknown) => { posted.push(JSON.parse(JSON.stringify(msg))); },
+    getState: () => state,
+    setState: (s: unknown) => { state = s; },
+  });
+  runScripts(win, screenScripts());
+  const kit = win.SaropaKit as Kit;
+  kit.setNow(() => NOW);
+  (win.SaropaI18n as { setStrings(s: Record<string, string>): void }).setStrings(kitStrings());
+  win.advance(0);
+  return { win, posted, screen, kit, send: (msg) => win.emit("message", JSON.parse(JSON.stringify(msg))) };
+}
+
+const TABS = [{ id: "overview", label: "Overview", count: null }, { id: "problems", label: "Problems", count: 162 },
+  { id: "reports", label: "Reports", count: 0 }];
+const FRAME = { project: { name: "my_app", folder: "D:\\src\\my_app" }, checkedAt: new Date(NOW - 2 * MIN).toISOString(),
+  rechecking: null, run: null, tabs: [{ id: "problems", count: 162 }] };
+
+/** A loaded screen after init for the Audit section. */
+function audit(options: { reduceMotion?: boolean; frames?: boolean; frame?: object } = {}): Loaded {
+  const l = load(options);
+  l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: options.frame || FRAME,
+    dev: false, features: {}, strings: kitStrings() });
+  return l;
+}
+
+const byClass = (root: FakeElement, name: string) => root.findAll((el) => el.classList.contains(name));
+const one = (root: FakeElement, name: string) => {
+  const found = byClass(root, name);
+  assert.ok(found.length > 0, "no element with class " + name);
+  return found[0];
+};
+const buttonsNamed = (root: FakeElement, label: string) =>
+  root.findAll((el) => el.tagName === "button" && el.textContent === label);
+const visible = (el: FakeElement) => {
+  let at: FakeElement | null = el;
+  while (at) {
+    if (at.hidden) { return false; }
+    at = at.parentNode;
+  }
+  return true;
+};
+const types = (l: Loaded) => l.posted.map((m) => m.type);
+
+describe("screen boot and contract C-B", () => {
+  it("shows skeleton rows before init, then says ready once", () => {
+    const l = load();
+    assert.deepEqual(types(l), ["ready"]);
+    assert.ok(byClass(l.screen, "kit-skel").length > 0, "a blank page before init");
+  });
+
+  it("refuses messages outside the contract", () => {
+    const l = audit();
+    const screen = l.win.SaropaScreen as { send(m: object): boolean };
+    assert.equal(screen.send({ type: "op", tab: "nowhere", op: "x", args: null }), false);
+    assert.equal(screen.send({ type: "deleteEverything" }), false);
+    assert.equal(screen.send({ type: "refresh" }), true);
+    assert.ok(l.win.warnings.some((w) => w.includes("refused message")));
+  });
+
+  it("ignores init for an unknown section", () => {
+    const l = load();
+    l.send({ type: "init", section: "elsewhere", tabs: TABS, active: "overview", frame: FRAME });
+    assert.ok(l.win.warnings.some((w) => w.includes("unknown section")));
+  });
+});
+
+describe("header", () => {
+  it("says Saropa Translate, the section, the project and how fresh the data is", () => {
+    const l = audit();
+    const head = one(l.screen, "screen-head");
+    assert.ok(head.textContent.startsWith("Saropa Translate·Audit"), head.textContent);
+    assert.equal(one(head, "screen-project").textContent, "my_app");
+    assert.equal(one(head, "screen-project").getAttribute("title"), "D:\\src\\my_app");
+    assert.equal(one(head, "screen-fresh").textContent, "Checked 2 min ago");
+  });
+
+  it("shows the step and counts while rechecking, and keeps the last check time", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, rechecking: { label: "Reading German", done: 3, total: 8 } } });
+    const fresh = one(l.screen, "screen-fresh").textContent;
+    assert.equal(fresh, "Checking again: Reading German (3 of 8)Checked 2 min ago");
+  });
+
+  it("says first time when nothing was checked yet", () => {
+    const l = audit({ frame: { ...FRAME, checkedAt: null, rechecking: { label: "Reading files" } } });
+    assert.equal(one(l.screen, "screen-fresh").textContent, "Checking for the first time: Reading files");
+    l.send({ type: "frame", frame: { ...FRAME, checkedAt: null } });
+    assert.equal(one(l.screen, "screen-fresh").textContent, "Not checked yet");
+  });
+
+  it("says No folder open without a project, and never offers to choose one", () => {
+    const l = audit({ frame: { ...FRAME, project: null } });
+    assert.equal(one(l.screen, "screen-project").textContent, "No folder open");
+    assert.equal(l.screen.findAll((el) => el.tagName === "select" || el.tagName === "input").length, 0);
+  });
+
+  it("moves relative times on by itself", () => {
+    const l = audit();
+    l.kit.setNow(() => NOW + 60 * MIN);
+    l.win.advance(30 * 1000);
+    assert.equal(one(l.screen, "screen-fresh").textContent, "Checked 1 hour ago");
+  });
+
+  it("Refresh asks for a check and turns at once until the check starts", () => {
+    const l = audit();
+    const refresh = one(l.screen, "screen-refresh");
+    refresh.click();
+    assert.equal(l.posted.at(-1)?.type, "refresh");
+    assert.ok(refresh.classList.contains("is-busy"));
+    l.send({ type: "frame", frame: { ...FRAME, rechecking: { label: "Reading" } } });
+    assert.ok(!refresh.classList.contains("is-busy"));
+  });
+});
+
+describe("tabs", () => {
+  it("draws VS Code tabs with a badge only for counts above zero", () => {
+    const l = audit();
+    const tabs = l.screen.findAll((el) => el.getAttribute("role") === "tab");
+    assert.deepEqual(tabs.map((t) => t.getAttribute("data-tab")), ["overview", "problems", "reports"]);
+    const badge = (i: number) => one(tabs[i], "screen-tab-badge");
+    assert.equal(badge(1).textContent, "162");
+    assert.ok(visible(badge(1)));
+    assert.ok(!visible(badge(0)) && !visible(badge(2)), "no badge for none or zero");
+    assert.equal(tabs[1].getAttribute("aria-label"), "Problems, 162 need attention");
+    assert.equal(tabs[0].getAttribute("aria-selected"), "true");
+    assert.equal(tabs[0].getAttribute("tabindex"), "0");
+    assert.equal(tabs[1].getAttribute("tabindex"), "-1");
+  });
+
+  it("a click switches the panel at once and tells the extension", () => {
+    const l = audit();
+    const tab = l.screen.findAll((el) => el.getAttribute("data-tab") === "problems" && el.tagName === "button")[0];
+    tab.click();
+    assert.deepEqual(l.posted.at(-1), { type: "switchTab", tab: "problems" });
+    const panels = l.screen.findAll((el) => el.getAttribute("role") === "tabpanel");
+    assert.deepEqual(panels.map((p) => p.hidden), [true, false, true]);
+  });
+
+  it("arrow keys move between tabs; activate from the extension does not echo back", () => {
+    const l = audit();
+    const tabs = l.screen.findAll((el) => el.getAttribute("role") === "tab");
+    const event = tabs[0].fire("keydown", { key: "ArrowRight" });
+    assert.ok(event.defaultPrevented);
+    assert.equal(l.win.document.activeElement, tabs[1]);
+    assert.deepEqual(l.posted.at(-1), { type: "switchTab", tab: "problems" });
+    const before = l.posted.length;
+    l.send({ type: "activate", tab: "reports" });
+    assert.equal(tabs[2].getAttribute("aria-selected"), "true");
+    assert.equal(l.posted.length, before);
+  });
+
+  it("counts follow frame messages", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, tabs: [{ id: "problems", count: 0 }, { id: "reports", count: 3 }] } });
+    const tabs = l.screen.findAll((el) => el.getAttribute("role") === "tab");
+    assert.ok(!visible(one(tabs[1], "screen-tab-badge")));
+    assert.equal(one(tabs[2], "screen-tab-badge").textContent, "3");
+  });
+});
+
+describe("run bar", () => {
+  const RUN = { id: "r1", tab: "overview", label: "Checking the project", phase: "running", step: "Checking German",
+    item: "German: appTitleCount", done: 3, total: 8, percent: 38, startedAt: new Date(NOW - 41 * 1000).toISOString() };
+
+  it("is hidden without a run", () => {
+    const l = audit();
+    assert.ok(one(l.screen, "run-bar").hidden);
+  });
+
+  it("shows the step, done of total, percent, elapsed and Stop; never a time estimate", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
+    const bar = one(l.screen, "run-bar");
+    assert.ok(!bar.hidden);
+    assert.equal(one(bar, "run-label").textContent, "Checking German");
+    assert.equal(one(bar, "run-item").textContent, "German: appTitleCount");
+    assert.equal(one(bar, "kit-bar-count").textContent, "3 of 8");
+    assert.equal(one(bar, "kit-bar-pct").textContent, "38%");
+    assert.equal(one(bar, "kit-bar-fill").styles.get("width"), "38%");
+    assert.equal(one(bar, "run-elapsed").textContent, "Elapsed 0:41");
+    assert.ok(visible(buttonsNamed(bar, "Stop")[0]));
+    assert.ok(!/remaining|left|about|estimate|eta/i.test(bar.textContent), bar.textContent);
+    assert.ok(one(bar, "kit-spinner"));
+  });
+
+  it("the elapsed time moves each second", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
+    l.kit.setNow(() => NOW + 2000);
+    l.win.advance(1000);
+    assert.equal(one(l.screen, "run-elapsed").textContent, "Elapsed 0:43");
+  });
+
+  it("an unknown total is an indeterminate bar with no percent", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, total: undefined, percent: undefined, done: 12 } } });
+    const bar = one(l.screen, "run-bar");
+    assert.ok(one(bar, "kit-bar").classList.contains("is-indeterminate"));
+    assert.equal(one(bar, "kit-bar-pct").textContent, "");
+    assert.equal(one(bar, "kit-bar-count").textContent, "12 done");
+  });
+
+  it("Stop names the run and shows Stopping at once", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
+    const stop = buttonsNamed(one(l.screen, "run-bar"), "Stop")[0];
+    stop.click();
+    assert.deepEqual(l.posted.at(-1), { type: "stop", runId: "r1" });
+    assert.equal(stop.textContent, "Stopping...");
+    assert.ok(stop.disabled);
+  });
+
+  it("a finished run turns into its summary with the log path and Open Log", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: RUN } });
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "done", summary: "Check finished: 162 broken, 51 missing",
+      log: "reports\\20261201_140500_saropa_translate.log", endedAt: new Date(NOW).toISOString() } } });
+    const bar = one(l.screen, "run-bar");
+    assert.ok(bar.classList.contains("phase-done"));
+    assert.equal(one(bar, "run-label").textContent, "Check finished: 162 broken, 51 missing");
+    assert.equal(one(bar, "run-log").textContent, "Log:reports\\20261201_140500_saropa_translate.log");
+    assert.ok(!visible(buttonsNamed(bar, "Stop")[0]));
+    buttonsNamed(bar, "Open Log")[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "openLog", runId: "r1" });
+    assert.ok(!l.posted.some((m) => JSON.stringify(m).includes("saropa_translate.log")), "the screen never sends a path");
+    assert.equal(one(l.screen, "sr-only").textContent, "Check finished: 162 broken, 51 missing");
+  });
+
+  it("a failed run is marked; Close hides its summary until the next run", () => {
+    const l = audit();
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "failed", log: "reports\\x.log" } } });
+    const bar = one(l.screen, "run-bar");
+    assert.ok(bar.classList.contains("phase-failed"));
+    assert.equal(one(bar, "run-label").textContent, "Failed: Checking the project");
+    one(bar, "run-dismiss").click();
+    assert.ok(bar.hidden);
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, phase: "failed", log: "reports\\x.log" } } });
+    assert.ok(bar.hidden, "the same run stays dismissed");
+    l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, id: "r2" } } });
+    assert.ok(!bar.hidden, "a new run shows again");
+  });
+});
+
+describe("tab states (stub tabs)", () => {
+  const panel = (l: Loaded, tab: string) => l.screen.findAll((el) => el.getAttribute("role") === "tabpanel" && el.getAttribute("data-tab") === tab)[0];
+
+  it("not checked yet: skeleton rows in the tab's shape and what is being read", () => {
+    const l = audit({ frame: { ...FRAME, checkedAt: null, rechecking: { label: "Reading German", done: 1, total: 8 } } });
+    const p = panel(l, "overview");
+    assert.ok(one(p, "kit-skeleton").classList.contains("kit-skeleton-rings"));
+    assert.equal(one(p, "kit-first-text").textContent, "Checking for the first time: Reading German (1 of 8)");
+    l.send({ type: "frame", frame: { ...FRAME, checkedAt: null, rechecking: { label: "Reading French", done: 2, total: 8 } } });
+    assert.equal(one(p, "kit-first-text").textContent, "Checking for the first time: Reading French (2 of 8)");
+  });
+
+  it("success and attention: headline with icon, one primary button, op sent with the tab", () => {
+    const l = audit();
+    l.send({ type: "tab", tab: "overview", version: 1, state: { status: "attention", headline: "162 broken texts",
+      detail: "In 8 languages", checkedAt: new Date(NOW - 2 * MIN).toISOString(), primary: { label: "Fix 162 Broken Texts", op: "fixBroken", args: { all: true } } } });
+    const p = panel(l, "overview");
+    assert.ok(one(p, "kit-headline").classList.contains("tone-warn"));
+    assert.ok(one(p, "codicon-warning"));
+    const primaries = p.findAll((el) => el.classList.contains("btn-primary"));
+    assert.equal(primaries.length, 1);
+    primaries[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "overview", op: "fixBroken", args: { all: true } });
+    assert.equal(primaries[0].getAttribute("aria-busy"), "true", "the click shows at once");
+    primaries[0].click();
+    assert.equal(l.posted.filter((m) => m.type === "op").length, 1, "a busy button does not send twice");
+  });
+
+  it("success with nothing to do says so; an older version is ignored", () => {
+    const l = audit();
+    l.send({ type: "tab", tab: "overview", version: 5, state: { status: "success", headline: "All 8 languages are complete and clean" } });
+    const p = panel(l, "overview");
+    assert.ok(p.textContent.includes("Nothing to do."));
+    l.send({ type: "tab", tab: "overview", version: 4, state: { status: "attention", headline: "old" } });
+    assert.ok(p.textContent.includes("All 8 languages are complete and clean"));
+  });
+
+  it("failed: one plain line, the log path, Open Log by token, and the last good check below", () => {
+    const l = audit();
+    l.send({ type: "tab", tab: "overview", version: 1, state: { status: "failed",
+      error: { line: "The check could not read app_de.arb.", fix: "Save the file as UTF-8, then check again.", log: "reports\\x.log", logRef: "ref-7" },
+      lastGood: { at: new Date(NOW - 120 * MIN).toISOString(), headline: "162 broken texts" } } });
+    const p = panel(l, "overview");
+    assert.equal(one(p, "kit-failure").getAttribute("role"), "alert");
+    assert.ok(p.textContent.includes("Save the file as UTF-8"));
+    assert.equal(one(p, "kit-last-good-label").textContent, "Last good check: 2 hours ago");
+    buttonsNamed(p, "Open Log")[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "openRef", ref: "ref-7" });
+  });
+
+  it("not available: a card with why and one button to fix it", () => {
+    const l = audit();
+    l.send({ type: "tab", tab: "overview", version: 1, state: { status: "unavailable", unavailable: {
+      title: "Python is not installed", why: "The checks need Python 3.11 or newer.", action: { label: "Get Python", op: "getPython" } } } });
+    const p = panel(l, "overview");
+    assert.ok(one(p, "kit-unavailable"));
+    buttonsNamed(p, "Get Python")[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "op", tab: "overview", op: "getPython", args: null });
+  });
+
+  it("a hidden tab gets its state when it is first shown", () => {
+    const l = audit();
+    l.send({ type: "tab", tab: "problems", version: 1, state: { status: "success", headline: "Nothing broken" } });
+    assert.equal(panel(l, "problems").children.length, 0, "not mounted while hidden");
+    l.send({ type: "activate", tab: "problems" });
+    assert.ok(panel(l, "problems").textContent.includes("Nothing broken"));
+  });
+});
+
+describe("tab API: register, ctx, services, confirmations", () => {
+  /** Register a tab that keeps its ctx and draws what the test asks for. */
+  function custom(l: Loaded, draw?: (node: FakeElement, state: unknown, ctx: Kit) => void) {
+    const seen: { ctx: Kit | null; states: unknown[]; frames: unknown[] } = { ctx: null, states: [], frames: [] };
+    let host: FakeElement | null = null;
+    (l.win.SaropaScreen as { register(id: string, impl: object): void }).register("overview", {
+      mount: (node: FakeElement, ctx: Kit) => { host = node; seen.ctx = ctx; },
+      update: (state: unknown, ctx: Kit) => { seen.states.push(state); if (draw && host) { draw(host, state, ctx); } },
+      frame: (f: unknown) => { seen.frames.push(f); },
+      destroy: () => undefined,
+    });
+    return seen;
+  }
+
+  it("mounts a registered tab once and gives it the frame and its run", () => {
+    const l = load();
+    const seen = custom(l);
+    l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: FRAME, dev: true, features: { translation: false } });
+    assert.ok(seen.ctx);
+    assert.equal(seen.ctx?.dev, true);
+    assert.deepEqual(seen.ctx?.features, { translation: false });
+    l.send({ type: "frame", frame: { ...FRAME, run: { id: "r1", tab: "overview", label: "x", phase: "running", startedAt: new Date(NOW).toISOString() } } });
+    assert.equal(seen.frames.length, 1);
+    assert.equal(seen.ctx?.run().id, "r1");
+  });
+
+  it("service() settles on serviceReply, both ways", async () => {
+    const l = load();
+    const seen = custom(l);
+    l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: FRAME });
+    const asked = seen.ctx?.service("render", { op: "forms", locale: "de" }) as Promise<unknown>;
+    const msg = l.posted.at(-1) as { type: string; id: string; name: string };
+    assert.equal(msg.type, "service");
+    assert.equal(msg.name, "render");
+    l.send({ type: "serviceReply", id: msg.id, ok: true, result: { forms: [] } });
+    assert.deepEqual(await asked, { forms: [] });
+    const failing = seen.ctx?.service("lookup", { op: "key", key: "a" }) as Promise<unknown>;
+    l.send({ type: "serviceReply", id: (l.posted.at(-1) as { id: string }).id, ok: false, error: { message: "no project" } });
+    await assert.rejects(failing, /no project/);
+  });
+
+  it("the inline confirmation sends confirm or cancelConfirm with its id, and locks after one choice", () => {
+    const l = load();
+    custom(l, (node, _state, ctx) => {
+      node.replaceChildren(ctx.confirmBar({ id: "c1", text: "Write 12 fixes to 3 files", label: "Write 12 Fixes", backup: "reports\\backup_20261201" }));
+    });
+    l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: FRAME });
+    l.send({ type: "tab", tab: "overview", version: 1, state: {} });
+    const bar = one(l.screen, "kit-confirm");
+    assert.ok(bar.textContent.includes("A backup is kept: reports\\backup_20261201"));
+    const write = buttonsNamed(bar, "Write 12 Fixes")[0];
+    assert.equal(l.win.document.activeElement, write, "focus lands on the choice");
+    write.click();
+    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "overview", confirmId: "c1" });
+    assert.ok(buttonsNamed(bar, "Cancel")[0].disabled);
+    l.send({ type: "tab", tab: "overview", version: 2, state: {} });
+    one(l.screen, "kit-confirm").fire("keydown", { key: "Escape" });
+    assert.deepEqual(l.posted.at(-1), { type: "cancelConfirm", tab: "overview", confirmId: "c1" });
+  });
+
+  it("warns when a tab shows two primary buttons", () => {
+    const l = load();
+    custom(l, (node, _state, ctx) => {
+      node.replaceChildren(ctx.kit.primary("Fix All", () => undefined), ctx.kit.primary("Translate 12 Texts", () => undefined));
+    });
+    l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: FRAME });
+    l.send({ type: "tab", tab: "overview", version: 1, state: {} });
+    assert.ok(l.win.warnings.some((w) => w.includes("2 primary buttons")));
+  });
+
+  it("a new init tears down the old frame and its timers", () => {
+    const l = audit();
+    const before = l.win.pendingTimers();
+    l.send({ type: "init", section: "run", tabs: [{ id: "translate", label: "Translate", count: 408 }], active: "translate", frame: FRAME });
+    assert.equal(l.win.pendingTimers(), before);
+    assert.ok(one(l.screen, "screen-head").textContent.includes("Run"));
+    assert.equal(l.screen.findAll((el) => el.getAttribute("role") === "tab").length, 1);
+  });
+});
+
+describe("kit: words, numbers and times", () => {
+  it("relative times and the 12-hour clock", () => {
+    const { kit } = load();
+    const ago = (ms: number) => kit.relativeTime(new Date(NOW - ms).toISOString(), NOW);
+    assert.equal(ago(10 * 1000), "just now");
+    assert.equal(ago(-60 * 1000), "just now", "a time ahead of the clock is not negative");
+    assert.equal(ago(MIN), "1 min ago");
+    assert.equal(ago(2 * MIN), "2 min ago");
+    assert.equal(ago(60 * MIN), "1 hour ago");
+    assert.equal(ago(5 * 60 * MIN), "5 hours ago");
+    assert.equal(kit.relativeTime(new Date(2026, 10, 30, 9, 0).toISOString(), NOW), "yesterday");
+    assert.equal(kit.relativeTime(new Date(2026, 10, 20, 9, 0).toISOString(), NOW), "Nov 20");
+    assert.equal(kit.relativeTime(new Date(2025, 10, 20, 9, 0).toISOString(), NOW), "Nov 20, 2025");
+    assert.equal(kit.relativeTime(null, NOW), "unknown");
+    assert.match(kit.clock(new Date(2026, 11, 1, 14, 3).toISOString()), /^2:03\sPM$/);
+  });
+
+  it("percents follow the style guide and never claim 100% while something is missing", () => {
+    const { kit } = load();
+    assert.equal(kit.pct("95.6"), "95%");
+    assert.equal(kit.pct(99.64), "99.6%");
+    assert.equal(kit.pct(100, false), "99.9%");
+    assert.equal(kit.pct(100, true), "100%");
+    assert.equal(kit.pct(null), "not tested");
+  });
+
+  it("numbers have separators; unknown is a word, never 0; plurals use the language's rules", () => {
+    const { kit } = load();
+    assert.equal(kit.number(1380), "1,380");
+    assert.equal(kit.number(null), "unknown");
+    assert.equal(kit.tp("kit.time.hour", 1), "1 hour ago");
+    assert.equal(kit.tp("kit.time.hour", 3), "3 hours ago");
+    assert.equal(kit.elapsed(new Date(NOW - 3725 * 1000).toISOString()), "1:02:05");
+  });
+});
+
+describe("kit: components", () => {
+  it("a count rolls to its new value, and jumps under reduce motion", () => {
+    const l = load({ frames: true });
+    const c = l.kit.count(10);
+    assert.equal(c.node.textContent, "10");
+    let t = NOW;
+    l.kit.setNow(() => t);
+    c.set(110);
+    t += 130;
+    l.win.advance(16);
+    const middle = Number(c.node.textContent);
+    assert.ok(middle > 10 && middle < 110, "rolling: " + middle);
+    t += 400;
+    l.win.advance(64);
+    assert.equal(c.node.textContent, "110");
+    const still = load({ frames: true, reduceMotion: true }).kit.count(10);
+    still.set(110);
+    assert.equal(still.node.textContent, "110");
+  });
+
+  it("the ring has four segments in fixed order, a clean percent and a spoken summary", () => {
+    const { kit } = load();
+    const r = kit.ring({ label: "German", clean: 90, warnings: 5, broken: 3, missing: 2, cleanPct: "90.0" });
+    const arcs = (r.node as FakeElement).findAll((el) => el.classList.contains("kit-ring-arc"));
+    assert.deepEqual(arcs.map((a) => a.getAttribute("class")), ["kit-ring-arc tone-ok", "kit-ring-arc tone-warn", "kit-ring-arc tone-bad", "kit-ring-arc tone-missing"]);
+    assert.equal(arcs[0].styles.get("stroke-dasharray"), "89 11");
+    assert.equal(arcs[1].styles.get("stroke-dashoffset"), "-90");
+    assert.equal(one(r.node, "kit-ring-pct").textContent, "90%");
+    assert.equal(r.node.getAttribute("aria-label"), "German: 90% clean, 5 warnings, 3 broken, 2 missing");
+    r.update({ clean: 100, warnings: 0, broken: 0, missing: 0, cleanPct: "100" });
+    assert.equal(one(r.node, "kit-ring-pct").textContent, "100%");
+    assert.equal(arcs[0].styles.get("stroke-dasharray"), "100 0");
+    assert.equal(arcs[2].styles.get("stroke-dasharray"), "0 100");
+  });
+
+  it("chips toggle with aria-pressed and move with the arrow keys", () => {
+    const { kit, win } = load();
+    const picked: string[] = [];
+    const bar = kit.chips({ label: "Show", items: [{ id: "broken", label: "Broken", count: 162, tone: "bad" }, { id: "missing", label: "Missing", count: 408 }],
+      selected: "broken", onSelect: (id: string) => picked.push(id) });
+    win.document.body.appendChild(bar.node);
+    const chips = (bar.node as FakeElement).findAll((el) => el.tagName === "button");
+    assert.equal(chips[0].getAttribute("aria-pressed"), "true");
+    assert.equal(chips[0].textContent, "Broken162");
+    chips[1].click();
+    assert.deepEqual(picked, ["missing"]);
+    chips[0].fire("keydown", { key: "ArrowRight" });
+    assert.equal(win.document.activeElement, chips[1]);
+    bar.update([{ id: "broken", label: "Broken", count: 150, tone: "bad" }, { id: "missing", label: "Missing", count: 408 }], "missing");
+    assert.equal(chips[1].getAttribute("aria-pressed"), "true");
+    assert.equal(chips[0].textContent, "Broken150");
+  });
+
+  it("filter chips remove themselves with one click", () => {
+    const { kit } = load();
+    const removed: string[] = [];
+    const f = kit.filterChips({ items: [{ id: "de", label: "German" }], onRemove: (id: string) => removed.push(id) });
+    one(f.node, "kit-filter-remove").click();
+    assert.deepEqual(removed, ["de"]);
+    assert.equal(one(f.node, "kit-filter-remove").getAttribute("aria-label"), "Remove the filter German");
+    f.update([]);
+    assert.ok(f.node.hidden);
+  });
+});
+
+describe("kit: grouped list", () => {
+  const groups = () => [
+    { id: "placeholder", title: "Placeholder changed", detail: "The translation lost or renamed a {name}.", tone: "bad",
+      rows: [{ id: "p1", label: "appTitleCount" }, { id: "p2", label: "itemsLeft" }] },
+    { id: "english", title: "English left untranslated", rows: [{ id: "e1", label: "weatherFahrenheit" }] },
+  ];
+
+  /** A selectable list attached to the page, with the selections it reported. */
+  function list(options: { reduceMotion?: boolean } = {}) {
+    const l = load(options);
+    const reports: string[][] = [];
+    const g = l.kit.groupedList({ label: "Problems", selectable: true, groups: groups(), onSelect: (ids: string[]) => reports.push(ids) });
+    l.win.document.body.appendChild(g.node);
+    return { l, g, reports, node: g.node as FakeElement };
+  }
+
+  it("draws groups with counts, meaning and rows; a group box selects only its rows", () => {
+    const { g, reports, node } = list();
+    const heads = byClass(node, "kit-group-head");
+    assert.equal(heads.length, 2);
+    assert.ok(heads[0].textContent.includes("Placeholder changed2The translation lost"));
+    const groupBox = one(node, "kit-group-box");
+    groupBox.checked = true;
+    groupBox.dispatch("change");
+    assert.deepEqual(Array.from(g.selected()), ["p1", "p2"]);
+    assert.deepEqual(Array.from(reports.at(-1) || []), ["p1", "p2"]);
+    const rowBoxes = byClass(node, "kit-row-box");
+    rowBoxes[1].checked = false;
+    rowBoxes[1].dispatch("change");
+    assert.equal(groupBox.indeterminate, true, "a group with some rows picked is mixed");
+  });
+
+  it("an update keeps a row that stays, slides out one that left and drops it from the selection", () => {
+    const { l, g, node } = list();
+    g.select(["p1", "e1"]);
+    const keep = node.findAll((el) => el.getAttribute("data-id") === "e1" && el.tagName === "li")[0];
+    const next = groups();
+    next[0].rows = [{ id: "p2", label: "itemsLeft" }];
+    g.update(next);
+    const leaving = node.findAll((el) => el.getAttribute("data-id") === "p1" && el.tagName === "li")[0];
+    assert.ok(leaving.classList.contains("is-leaving"));
+    assert.deepEqual(Array.from(g.selected()), ["e1"]);
+    assert.equal(node.findAll((el) => el.getAttribute("data-id") === "e1" && el.tagName === "li")[0], keep, "same node, not redrawn");
+    l.win.advance(240);
+    assert.equal(node.findAll((el) => el.getAttribute("data-id") === "p1" && el.tagName === "li").length, 0);
+  });
+
+  it("under reduce motion a row leaves at once", () => {
+    const { g, node } = list({ reduceMotion: true });
+    g.update([groups()[1]]);
+    assert.equal(byClass(node, "kit-group").length, 1);
+  });
+
+  it("collapses a group, shows a refused write in red, moves with the arrow keys and says why it is empty", () => {
+    const { l, g, node } = list();
+    const toggle = one(node, "kit-group-toggle");
+    toggle.click();
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    assert.ok(one(node, "kit-rows").hidden);
+    toggle.click();
+    g.setRowError("p2", "The file is read-only.");
+    const row = node.findAll((el) => el.getAttribute("data-id") === "p2" && el.tagName === "li")[0];
+    assert.ok(row.classList.contains("is-error"));
+    assert.ok(row.textContent.includes("The file is read-only."));
+    const boxes = byClass(node, "kit-row-box");
+    boxes[0].fire("keydown", { key: "ArrowDown" });
+    assert.equal(l.win.document.activeElement, boxes[1]);
+    const empty = l.kit.empty("No problems match.", { label: "Clear Filters", onClick: () => undefined });
+    const g2 = l.kit.groupedList({ groups: [], empty });
+    assert.ok((g2.node as FakeElement).textContent.includes("No problems match.Clear Filters"));
+  });
+});
+
+describe("files: strings and guards", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(DASHBOARD, rel), "utf8");
+  const screenJs = () => {
+    const dir = path.join(DASHBOARD, "js", "screens");
+    const files = ["kit.js", "frame.js", "host.js", "pluralPreview.js"].map((f) => path.join(dir, f))
+      .concat(fs.readdirSync(path.join(dir, "tabs")).map((f) => path.join(dir, "tabs", f)));
+    return files.map((f) => ({ file: path.basename(f), text: fs.readFileSync(f, "utf8") }));
+  };
+  const screenCss = () => ["css/screens.css", "css/pluralPreview.css"].concat(
+    fs.readdirSync(path.join(DASHBOARD, "css", "tabs")).map((f) => "css/tabs/" + f)).map((rel) => ({ file: rel, text: read(rel) }));
+
+  it("every kit string the scripts use is in the catalog", () => {
+    const keys = Object.keys(kitStrings());
+    for (const { file, text } of screenJs()) {
+      for (const m of text.matchAll(/"(kit\.[A-Za-z0-9_.]+)"/g)) {
+        const key = m[1];
+        // A key ending in a dot is a prefix completed at run time (a section or a run phase).
+        const ok = key.endsWith(".") ? keys.some((k) => k.startsWith(key)) : keys.includes(key) || keys.includes(key + ".other");
+        assert.ok(ok, file + " uses " + key + ", which is not in strings/kit.en.json");
+      }
+    }
+    for (const id of ["setup", "audit", "run"]) { assert.ok(keys.includes("kit.section." + id)); }
+    for (const phase of ["done", "failed", "stopped"]) { assert.ok(keys.includes("kit.run.phase." + phase)); }
+  });
+
+  it("the catalog has no time estimates, no first person and no banned words", () => {
+    // "Audit" is the owner's own name for that section, so only that one entry may hold the word.
+    const words = Object.entries(kitStrings()).filter(([key]) => key !== "kit.section.audit").map(([, v]) => v).join("\n");
+    assert.ok(!/\b(remaining|eta|estimate[sd]?|about \d|left to go)\b/i.test(words));
+    assert.ok(!/\b(I|we|our|my)\b/.test(words));
+    assert.ok(!/\b(audit|scan|doctor|hub|registry|register(ed)?|locale|catalog|resource|finding|severity|baseline|provenance|endpoint|daemon|dry run|purge)\b/i.test(words),
+      "banned word in kit strings");
+  });
+
+  it("no color value and no --vscode-* color outside tokens.css", () => {
+    for (const { file, text } of screenCss()) {
+      const code = text.replace(/\/\*[\s\S]*?\*\//g, "");
+      assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(code), file + " has a hex color");
+      assert.ok(!/\b(rgb|rgba|hsl|hsla|hwb|lab|lch|oklch|color-mix)\(/.test(code), file + " has a color function");
+      for (const m of code.matchAll(/--vscode-([A-Za-z0-9-]+)/g)) {
+        assert.ok(/^(font-family|font-size|editor-font-family|editor-font-size)$/.test(m[1]), file + " uses --vscode-" + m[1] + " directly; use a token");
+      }
+      assert.ok(!/:\s*(white|black|red|green|blue|gray|grey|yellow|orange)\b/i.test(code), file + " has a named color");
+    }
+  });
+
+  it("the state tokens of style guide 5.1 are in tokens.css", () => {
+    const tokens = read("css/tokens.css");
+    const map: Record<string, string> = { "--state-ok": "testing-iconPassed", "--state-warn": "editorWarning-foreground",
+      "--state-bad": "editorError-foreground", "--state-missing": "disabledForeground", "--state-info": "progressBar-background",
+      "--accent": "button-background" };
+    for (const [token, variable] of Object.entries(map)) {
+      assert.ok(new RegExp(token + ":\\s*var\\(--vscode-" + variable + "\\b").test(tokens), token);
+    }
+  });
+
+  it("no inline style, no markup injection, no eval in the screen scripts", () => {
+    for (const { file, text } of screenJs()) {
+      assert.ok(!/\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write/.test(text), file + " injects markup");
+      assert.ok(!/setAttribute\(\s*["']style["']|\.style\s*=|cssText/.test(text), file + " sets a style attribute");
+      assert.ok(!/\beval\(|new Function\(/.test(text), file + " evaluates code");
+    }
+  });
+
+  it("screens.html has no inline script, style or handler, and loads every screen file that exists", () => {
+    const html = read("screens.html");
+    assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), "inline script");
+    assert.ok(!/<style\b|\sstyle=|\son[a-z]+=/i.test(html), "inline style or handler");
+    const refs = Array.from(html.matchAll(/(?:href|src)="([^"]+)"/g)).map((m) => m[1]);
+    for (const ref of refs) { assert.ok(fs.existsSync(path.join(DASHBOARD, ref)), ref + " does not exist"); }
+    for (const tab of ["project", "engines", "settings", "overview", "problems", "reports", "translate", "review", "benchmark"]) {
+      assert.ok(refs.includes("js/screens/tabs/" + tab + ".js") && refs.includes("css/tabs/" + tab + ".css"), tab);
+    }
+    assert.equal(refs[refs.indexOf("css/tokens.css")], "css/tokens.css");
+    assert.ok(refs.indexOf("css/tokens.css") < refs.indexOf("css/screens.css"), "tokens first");
+    assert.ok(!refs.some((r) => /webviewTransport/.test(r)), "host.js is the only VS Code API holder");
+  });
+});
