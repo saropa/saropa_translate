@@ -1,0 +1,25 @@
+{
+  "schema": "project-check.v1",
+  "state": "ok",
+  "totals": {
+    "languages": 2,
+    "texts": 1380,
+    "broken": 0,
+    "warnings": 0,
+    "missing": 0,
+    "unused": 0,
+    "unused_pending": false
+  },
+  "languages": [
+    {
+      "locale": "de",
+      "name": "German",
+      "broken": 0
+    },
+    {
+      "locale": "fr",
+      "name": "French",
+      "broken": 0
+    }
+  ]
+}

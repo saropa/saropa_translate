@@ -1,0 +1,11 @@
+{
+  "run": {
+    "id": "sample",
+    "tab": "translate",
+    "label": "Translating German",
+    "phase": "running",
+    "done": 120,
+    "total": 408,
+    "startedAt": "2026-11-30T14:00:00Z"
+  }
+}

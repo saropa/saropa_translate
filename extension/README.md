@@ -11,7 +11,7 @@ through the read-only command `scripts/translate.py report`. Audits are made out
 ## Set up
 
 The project is always the folder open in the VS Code window; it is never asked for. With several
-folders open it follows the active editor (the Setup menu can switch it).
+folders open it is the folder of the active editor, else the first one with translation files.
 
 1. An installed copy needs to know where the tool itself is (its saropa_translate download, not your
    project): command **Saropa Translate: Set the translation tool location**. A copy found among the

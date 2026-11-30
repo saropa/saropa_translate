@@ -1,0 +1,12 @@
+{
+  "schema": "engines-status.v1",
+  "ollama": {
+    "installed": true,
+    "running": true,
+    "version": "0.40.16"
+  },
+  "default": {
+    "model": "qwen3:8b",
+    "state": "current"
+  }
+}

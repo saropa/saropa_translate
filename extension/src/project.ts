@@ -1,13 +1,18 @@
 /*
- * The project the sidebar works on (owner rule R37): always the folder open in this VS Code window,
- * and never asked for. With several folders open it is the one holding the active editor, else the
- * first; an optional switch in the Setup overflow menu overrides that. With no folder open, the
- * pages say so. There is no separate "add project" step: the first audit
- * adds the project to the hub's list (projects add) and audits it.
+ * The project the extension works on (owner rule R37): always a folder open in this VS Code window,
+ * never asked for and never switched by hand. With several folders open it is the folder of the
+ * active editor, else the first folder that has translation files, else the first folder. With no
+ * folder open, the screens say so. There is no "add project" step: the first check records it.
+ *
+ * Also the small pure file rules of the sidebar and its menus: the tool record the commit check reads
+ * (<data>/tool.json) and which log is the newest.
  *
  * Pure functions with injected file reads, so the unit tests need no real hub folder.
  */
 import * as path from "path";
+
+import { TRANSLATION_FILES } from "./checks/kinds/project";
+import { IGNORED_FOLDERS, matchesAny } from "./checks/watch";
 
 /** The hub's registry file names, in the order hub/settings/paths.py REGISTRY_FILES reads them. */
 export const REGISTRY_FILES = ["registry.yaml", "registry.json"];
@@ -16,13 +21,60 @@ export const CONFIG_DIR = ".saropa-translate";
 
 /**
  * The project folder, or null when no folder is open. Never a question (owner bug: the extension
- * asked which project to use although the window already says so). Order: the folder set with the
- * quiet switch, the folder of the active editor, the first folder.
+ * asked which project to use although the window already says so). Order: the folder of the active
+ * editor, the first folder with translation files, the first folder.
  */
-export function currentFolder(folders: readonly string[], active?: string, switched?: string): string | null {
-  // A remembered folder counts only while it is still open in this window.
-  const open = (want?: string) => (want ? folders.find((f) => samePath(f, want)) : undefined);
-  return open(switched) || open(active) || folders[0] || null;
+export function currentFolder(folders: readonly string[], active?: string, hasFiles?: (folder: string) => boolean): string | null {
+  // A remembered editor folder counts only while it is still open in this window.
+  const open = active ? folders.find((f) => samePath(f, active)) : undefined;
+  if (open) {
+    return open;
+  }
+  // With one folder there is nothing to choose, so no disk is read.
+  const translated = folders.length > 1 && hasFiles ? folders.find((f) => hasFiles(f)) : undefined;
+  return translated || folders[0] || null;
+}
+
+/** One directory entry, as the translation-file search needs it. */
+export interface DirEntry {
+  name: string;
+  dir: boolean;
+}
+
+/** How deep and how wide the translation-file search goes: it runs while the window waits. */
+const SEARCH_DEPTH = 4;
+const SEARCH_BUDGET = 3000;
+
+/**
+ * True when a folder holds translation files (the same patterns that rerun the project check). The
+ * tool's own settings folder counts. The search is shallow and bounded, and skips the folders the
+ * checks never read, so a huge folder cannot freeze the window.
+ */
+export function hasTranslationFiles(folder: string, list: (dir: string) => DirEntry[] | null): boolean {
+  let budget = SEARCH_BUDGET;
+  // Breadth first: translation files sit near the top of a project.
+  const queue: { dir: string; rel: string; depth: number }[] = [{ dir: folder, rel: "", depth: 0 }];
+  while (queue.length && budget > 0) {
+    const at = queue.shift()!;
+    for (const entry of list(at.dir) || []) {
+      budget -= 1;
+      const rel = at.rel ? `${at.rel}/${entry.name}` : entry.name;
+      if (!entry.dir) {
+        if (matchesAny(rel, TRANSLATION_FILES)) {
+          return true;
+        }
+        continue;
+      }
+      if (entry.name === CONFIG_DIR) {
+        return true;
+      }
+      // Hidden and generated folders hold no translation files of the project.
+      if (at.depth < SEARCH_DEPTH && !entry.name.startsWith(".") && !IGNORED_FOLDERS.includes(entry.name.toLowerCase())) {
+        queue.push({ dir: path.join(at.dir, entry.name), rel, depth: at.depth + 1 });
+      }
+    }
+  }
+  return false;
 }
 
 /** Same folder, ignoring case and separators on Windows (the hub compares resolved paths the same way). */
@@ -34,7 +86,7 @@ export function samePath(a: string, b: string): boolean {
 /**
  * The registered name of a folder, read from the hub registry (registry.v1: {"projects": {name:
  * {"path": ...}}}). Null when the folder is not registered or there is no registry. A damaged file
- * reads as not registered here; the audit then reports the damage through the CLI.
+ * reads as not registered here; the check then reports the damage through the CLI.
  */
 export function registeredName(dataRoot: string, folder: string, read: (file: string) => string | null): string | null {
   for (const name of REGISTRY_FILES) {
@@ -52,4 +104,31 @@ export function registeredName(dataRoot: string, folder: string, read: (file: st
     }
   }
   return null;
+}
+
+/** The tool record's file name in the data folder (hub/guard/tool_file.py FILE_NAME). */
+export const TOOL_RECORD = "tool.json";
+
+/**
+ * The text of <data>/tool.json (tool.v1): where the tool's entry script and its Python are. The
+ * installed commit check reads it, so it is rewritten on every start; an updated or moved tool would
+ * otherwise break the hook. One value per line with forward slashes, because the hook reads it with
+ * sed and tests that both paths are files (so `python` is the interpreter itself, not "py -3").
+ */
+export function toolRecord(toolFolder: string, python: string): string {
+  const forward = (p: string) => p.replace(/\\/g, "/");
+  const record = { schema: "tool.v1", tool: forward(path.join(toolFolder, "scripts", "translate.py")), python: forward(python) };
+  return JSON.stringify(record, null, 2) + "\n";
+}
+
+/** A log of one run (date, time, a number for a second run in that second), or the daily engines log. */
+const LOG_NAME = /^(\d{8}(?:_\d{6}(?:_\d+)?)?)_saropa_translate\.log$/;
+
+/** The newest of some log files (full paths), by the date and time in the name; null when none is a log. */
+export function newestLog(files: readonly string[]): string | null {
+  const stamped = files.map((file) => ({ file, stamp: LOG_NAME.exec(path.basename(file))?.[1] }))
+    .filter((x): x is { file: string; stamp: string } => !!x.stamp);
+  // Numeric order, so the tenth run of a second comes after the second one.
+  stamped.sort((a, b) => a.stamp.localeCompare(b.stamp, "en", { numeric: true }));
+  return stamped.pop()?.file || null;
 }
