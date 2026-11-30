@@ -96,6 +96,8 @@ class TranslateTableTests(unittest.TestCase):
                 "import_overrides", "manifest",
                 # WS11: the background daemon.
                 "daemon",
+                # Find and redo translations made by older engines.
+                "redo",
                 }
 
     def test_commands_present_once(self):

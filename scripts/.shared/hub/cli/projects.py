@@ -1,4 +1,4 @@
-"""``projects add|list``: register projects with the hub.
+"""``projects add|list|approve|revoke``: register projects with the hub and record the owner's approval.
 
 ``add PATH [PATH ...] [--name NAME]`` registers each folder in the
 per-machine registry and, when the project has no
@@ -6,9 +6,19 @@ per-machine registry and, when the project has no
 (``hub.project_config.detect``). Registered projects start with
 ``migration_approved: false``, so nothing can write their catalogs until the
 owner approves (ruling D30). ``list`` prints the registry.
+
+``approve NAME [--yes]`` records the owner's approval; it replaces the hand
+edit of ``migration_approved`` in the registry. It refuses in an agent
+session and for protected folders (saropa_lints), and asks for a typed
+``yes`` unless ``--yes`` is given (the VS Code page passes it only after the
+owner clicked its modal). ``revoke NAME`` sets the approval back to false.
 """
 from __future__ import annotations
 
+import os
+import sys
+
+from hub.engines.gate import _target_paths, agent_variables
 from hub.l10n import t
 from hub.settings import register, registry
 
@@ -19,13 +29,60 @@ HELP = "projects.help"
 
 
 def configure(parser) -> None:
-    """The two actions."""
+    """The four actions: add, list, approve, revoke."""
     actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
     add = actions.add_parser("add", help=t("projects.add.help"))
     add.add_argument("folders", nargs="+", metavar="PATH", help=t("projects.opt.path"))
     add.add_argument("--name", default=None, help=t("projects.opt.name"))
     add.add_argument("--hub-config", action="store_true", help=t("projects.opt.hub_config"))
     actions.add_parser("list", help=t("projects.list.help"))
+    # D30: the owner's explicit approval of writes into one project. Never set
+    # by anything else; the page sends --yes only after its own modal click.
+    approve = actions.add_parser("approve", help=t("projects.approve.help"))
+    approve.add_argument("name", metavar="NAME", help=t("projects.opt.registered"))
+    approve.add_argument("--yes", action="store_true", help=t("projects.opt.yes"))
+    revoke = actions.add_parser("revoke", help=t("projects.revoke.help"))
+    revoke.add_argument("name", metavar="NAME", help=t("projects.opt.registered"))
+
+
+def _confirmed(args, name: str) -> bool:
+    """True when the owner confirmed the approval: --yes (after the page's modal) or a typed yes."""
+    if args.yes:
+        return True
+    # Without --yes only a person at a console can confirm; a pipe never approves.
+    if not sys.stdin.isatty():
+        _common.err(t("projects.approve.needs_yes"))
+        return False
+    try:
+        answer = input(t("projects.approve.prompt", name=name))
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    return answer.strip().lower() == "yes"
+
+
+def _approval(root, args, approved: bool) -> int:
+    """``approve`` / ``revoke``: change one project's migration approval (D30)."""
+    entry = registry.find(registry.load(root), args.name)
+    if entry is None:
+        _common.err(t("projects.approve.unknown", name=args.name))
+        return _common.USAGE
+    if approved:
+        # An agent session never approves a project, whatever flags it passes:
+        # the approval is the owner's own act (contributor rule 1, ruling D30).
+        found = agent_variables(os.environ)
+        if found:
+            _common.err(t("projects.approve.agent", names=", ".join(found)))
+            return _common.USAGE
+        # saropa_lints and other protected folders are never write targets.
+        if _target_paths().is_protected(entry.path):
+            _common.err(t("projects.approve.protected", name=entry.name))
+            return _common.USAGE
+        if not _confirmed(args, entry.name):
+            print(t("projects.approve.canceled"))
+            return _common.FAILED
+    register.set_approval(root, entry.name, approved)
+    print(t("projects.approve.done" if approved else "projects.revoke.done", name=entry.name))
+    return _common.OK
 
 
 def _list(root) -> int:
@@ -61,6 +118,9 @@ def run(args) -> int:
     try:
         if args.action == "list":
             return _list(root)
+        # The owner's approval switch (D30); see _approval for its gates.
+        if args.action in ("approve", "revoke"):
+            return _approval(root, args, args.action == "approve")
         if args.name and len(args.folders) > 1:
             _common.err(t("projects.add.name_one"))
             return _common.USAGE

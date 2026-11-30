@@ -5,8 +5,9 @@ Two writes, both atomic JSON (``project_config._io``):
 1. the per-machine registry (``registry.yaml``, JSON content until a YAML
    reader is approved): an entry ``{"path", "active": true,
    "migration_approved": false}``. Other entries and top-level fields are
-   kept as they are. ``migration_approved`` is never set here: the owner
-   approves each project's migration (ruling D30).
+   kept as they are. ``add`` never sets ``migration_approved``: the owner
+   approves each project's migration (ruling D30) with ``projects approve``,
+   which calls ``set_approval``.
 2. ``<project>/.saropa-translate/config.yaml``, built from the catalogs
    ``project_config.detect`` finds, only when the project has no config
    yet. An existing config is never overwritten; it is validated and its
@@ -78,6 +79,33 @@ def _config(folder: Path, name: str, hub_file: Path | None = None) -> tuple[str,
     write_json_atomic(hub_file or folder / CONFIG_DIR / CONFIG_FILE, data)
     return CONFIG_HUB if hub_file else CONFIG_WRITTEN, [{"name": r["name"], "adapter": r["adapter"], "locales": r.get("locales", data["locales"])}
                             for r in data["resources"]], []
+
+
+def set_approval(root: Path, name: str, approved: bool) -> registry.RegisteredProject:
+    """Record the owner's migration approval of project *name* (ruling D30) and return the new entry.
+
+    The one function that changes ``migration_approved``. It is called only
+    from the owner's explicit ``projects approve`` / ``projects revoke``
+    command (which refuses in an agent session); nothing in the hub calls it
+    on its own. Every other field and entry of the registry is kept as is.
+    Raises LookupError when *name* is not registered and
+    registry.RegistryError when the registry is damaged.
+    """
+    projects = registry.load(root)
+    # Only a registered project has an approval to change.
+    if registry.find(projects, name) is None:
+        raise LookupError(name)
+    target = paths.registry_file(root)
+    assert target is not None  # load() found entries, so the file exists
+    try:
+        data = read_object(target, label=target.name) or {}
+    except JsonFileError as exc:
+        raise registry.RegistryError(str(exc)) from exc
+    data["projects"][name]["migration_approved"] = bool(approved)
+    write_json_atomic(target, data)
+    entry = registry.find(registry.load(root), name)
+    assert entry is not None  # written just above
+    return entry
 
 
 def add(root: Path, folder: Path, name: str | None = None, *, hub_config: bool = False) -> AddResult:

@@ -1,0 +1,548 @@
+"""``redo``: find translations made by older engines, redo them in place, review old against new.
+
+Command (``scripts/translate.py redo ...``)::
+
+    redo find    <project> [filters] [--old-cache DIR ...] [--format md|csv|json]
+    redo check   <project> [--old-cache DIR ...] [--format md|json]
+    redo preview <project> --engine E [...] [filters] [--model TAG] [--limit N] [--old-cache DIR ...]
+    redo run     <project> --engine E [...] [filters] [--model TAG] [--limit N] [--backup-root DIR]
+    redo review  <project> [--run ID | --all] [--decision D] [--format md|csv|json]
+    redo keep    <project> [--number N ...] [--run ID] [--reason TEXT]
+    redo restore <project> [--number N ...] [--run ID] [--preview] [--reason TEXT] [--backup-root DIR]
+
+Filters: ``--engine`` (qwen, nllb, google, english, hub, unknown, ...),
+``--source`` (hub, old_cache, none), ``--old-model GLOB`` (the hub's
+recorded model), ``--locale``, ``--key`` (glob), ``--resource``.
+
+* ``find`` (read only) lists each shipped value with the engine behind it
+  (``hub.redo.find``). Old caches are found in the project
+  (``i18n/.cache``) unless ``--old-cache`` names them; they are read, never
+  written. An old Qwen entry cannot tell qwen2.5 from qwen3, and the list
+  says so.
+* ``check`` (read only) reports whether the project's old generator would
+  put its cached values back over the hub's (``hub.redo.generator``).
+* ``preview`` (no model, nothing written) shows what ``run`` would redo: the
+  count, the model per language, each string with its old engine and value,
+  and a warning on each string the old generator would put back.
+* ``run`` re-translates the selected strings through the hub's normal run
+  (``hub.translate.runner``): each new value goes through ``commit_value``
+  and replaces the old one only when it passes validation, so the old value
+  stays until then; nothing is cleared first. It needs a registered project
+  whose migration the owner approved (``projects approve``) and the owner's
+  go-ahead for this run (``SAROPA_TRANSLATE_OWNER_GO``). Every changed string
+  is written to the redo journal in the hub folder.
+* ``review`` (read only) shows old and new side by side from the journal.
+* ``keep`` records that the new values stay (journal only).
+* ``restore`` writes the old values back through ``commit_value`` (as
+  imported values, never as the owner's own), after ``--preview``.
+
+Exit codes: 0 done; 1 the command ran and found or reported a problem (a
+refused restore, a run that stopped early); 2 usage, an unknown project, a
+missing approval or go-ahead.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from hub.audit import levels as audit_levels
+from hub.audit.run import AuditError
+from hub.engines import EngineNotAllowed, require_allowed
+from hub.engines import settings as engine_settings
+from hub.engines.gate import GoAhead, NoGoAhead, _target_paths
+from hub.l10n import t
+from hub.memory.provenance import Provenance
+from hub.project_config import ConfigError
+from hub.project_config._io import JsonFileError
+from hub.redo import find as redo_find
+from hub.redo import generator, journal, oldcache
+from hub.settings import registry
+from hub.translate import runner
+from hub.validate import VALIDATOR_VERSION
+from hub.write.backup import BackupError
+from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
+
+from . import _common
+from . import run as run_cli
+
+NAME = "redo"
+HELP = "redo.help"
+FORMATS = ("md", "csv", "json")
+# The levels a redo may replace: values the machine may overwrite. Approved
+# levels are left out by plan_run (and refused again by commit_value).
+REDO_LEVELS: tuple[str, ...] = ("translated", "outdated", "failed")
+# The prefix of the one machine-readable line the VS Code page reads after a
+# preview (count, models, project) to name them in its confirmation.
+PAGE_FACTS = "page-facts: "
+
+
+def configure(parser) -> None:
+    """The seven actions and their options."""
+    actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
+    for name in ("find", "check", "preview", "run", "review", "keep", "restore"):
+        sub = actions.add_parser(name, help=t(f"redo.{name}.help"))
+        sub.add_argument("project", help=t("redo.opt.project"))
+        # The old cache folders: read only, found in the project unless given.
+        if name in ("find", "check", "preview", "run"):
+            sub.add_argument("--old-cache", dest="old_cache", action="append", default=[], metavar="DIR",
+                             type=Path, help=t("redo.opt.old_cache"))
+        if name in ("find", "preview", "run"):
+            _filters(sub, required_engine=name != "find")
+        if name in ("find", "check", "review"):
+            choices = FORMATS if name != "check" else ("md", "json")
+            sub.add_argument("--format", choices=choices, default="md", help=t("redo.opt.format"))
+        if name in ("preview", "run"):
+            sub.add_argument("--model", default=None, metavar="TAG", help=t("redo.opt.model"))
+            sub.add_argument("--limit", type=int, default=None, metavar="N", help=t("redo.opt.limit"))
+        if name == "preview":
+            sub.add_argument("--page-facts", dest="page_facts", action="store_true", help=t("redo.opt.page_facts"))
+        if name in ("run", "restore"):
+            sub.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
+                             help=t("redo.opt.backup_root"))
+        if name in ("review", "keep", "restore"):
+            sub.add_argument("--run", dest="run_id", default=None, metavar="ID", help=t("redo.opt.run"))
+        if name == "review":
+            sub.add_argument("--all", dest="all_runs", action="store_true", help=t("redo.opt.all"))
+            sub.add_argument("--decision", choices=(journal.PENDING, *journal.DECISIONS), default=None,
+                             help=t("redo.opt.decision"))
+        if name in ("keep", "restore"):
+            sub.add_argument("--number", action="append", type=int, default=[], metavar="N",
+                             help=t("redo.opt.number"))
+            sub.add_argument("--reason", default=None, help=t("redo.opt.reason"))
+        if name == "restore":
+            sub.add_argument("--preview", action="store_true", help=t("redo.opt.preview"))
+
+
+def _filters(sub, *, required_engine: bool) -> None:
+    """The selection options shared by find, preview and run."""
+    # preview and run must name the engines to redo, so nothing is redone by accident.
+    sub.add_argument("--engine", action="append", default=[], required=required_engine,
+                     choices=redo_find.ENGINES if not required_engine else redo_find.REDOABLE,
+                     help=t("redo.opt.engine"))
+    sub.add_argument("--source", action="append", default=[], choices=redo_find.SOURCES, help=t("redo.opt.source"))
+    sub.add_argument("--old-model", dest="old_model", action="append", default=[], metavar="GLOB",
+                     help=t("redo.opt.old_model"))
+    sub.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("redo.opt.locale"))
+    sub.add_argument("--key", action="append", default=[], metavar="PATTERN", help=t("redo.opt.key"))
+    sub.add_argument("--resource", action="append", default=[], metavar="NAME", help=t("redo.opt.resource"))
+
+
+def _say(text: str) -> None:
+    """One output line."""
+    sys.stdout.write(text + "\n")
+
+
+# ---- loading ---------------------------------------------------------------------------
+
+
+class _Stop(Exception):
+    """A refusal with its message and exit code (raised while loading, printed by ``run``)."""
+
+    def __init__(self, message: str, code: int) -> None:
+        """Keep the message and the exit code."""
+        super().__init__(message)
+        self.code = code
+
+
+def _project(args, root: Path) -> tuple[_common.Target, ProjectRef]:
+    """The target and its config; _Stop when unknown or the config is broken."""
+    try:
+        target = _common.resolve_project(args.project, root)
+    except (LookupError, registry.RegistryError) as exc:
+        raise _Stop(str(exc), _common.USAGE) from exc
+    try:
+        project = ProjectRef.load(target.root, target.name, getattr(args, "backup_root", None))
+    except ConfigError as exc:
+        raise _Stop(t("audit.error.config", project=args.project, detail="; ".join(exc.problems)),
+                    _common.FAILED) from exc
+    return target, project
+
+
+def _caches(args, project: ProjectRef) -> list[oldcache.OldCache]:
+    """The old caches: the folders given, else the ones found in the project (read only)."""
+    folders = list(args.old_cache) or oldcache.discover(project.root)
+    try:
+        return oldcache.load_all(folders)
+    except oldcache.OldCacheError as exc:
+        raise _Stop(t("redo.error.old_cache", detail=str(exc)), _common.FAILED) from exc
+
+
+def _found(args, project: ProjectRef, caches) -> list[redo_find.Found]:
+    """Every shipped value with its engine, filtered by the command's options."""
+    try:
+        rows = audit_levels.collect(project.root, project.config)
+    except AuditError as exc:
+        raise _Stop(str(exc), _common.FAILED) from exc
+    try:
+        sel = redo_find.Selection(engines=frozenset(args.engine), sources=frozenset(args.source),
+                                  models=tuple(args.old_model), locales=frozenset(args.locale),
+                                  keys=tuple(args.key), resources=frozenset(args.resource))
+    except ValueError as exc:
+        raise _Stop(str(exc), _common.USAGE) from exc
+    return redo_find.select(redo_find.classify(rows, project.root, caches), sel)
+
+
+def _write_refusal(target: _common.Target, root: Path) -> str | None:
+    """Why this command may not write into the project, or None (D30, protected folders)."""
+    # A folder given by path has no recorded approval, so it is never written.
+    if not target.registered:
+        return t("redo.error.not_registered", project=target.name)
+    if _target_paths().is_protected(target.root):
+        return t("redo.error.protected", project=target.name)
+    entry = registry.find(registry.load(root), target.name)
+    if entry is None or not entry.migration_approved:
+        return t("redo.error.not_approved", project=target.name)
+    return None
+
+
+# ---- find and check --------------------------------------------------------------------
+
+
+def _note_words(notes) -> str:
+    """The plain words of a row's notes."""
+    return "; ".join(t(f"redo.note.{n}") for n in notes)
+
+
+def _find(args, root: Path) -> int:
+    """``find``: list the shipped values with their engines."""
+    _target, project = _project(args, root)
+    caches = _caches(args, project)
+    found = _found(args, project, caches)
+    summary = redo_find.summary(found)
+    if args.format == "json":
+        _common.print_json({"schema": "redo-find.v1", "project": project.name, "summary": summary,
+                            "old_caches": [str(c.folder) for c in caches],
+                            "qwen_version_note": t("redo.note.qwen_version_unknown"),
+                            "rows": [f.as_dict() for f in found]})
+        return _common.OK
+    if args.format == "csv":
+        out = io.StringIO()
+        writer = csv.writer(out, lineterminator="\n")
+        writer.writerow(["resource", "key", "locale", "level", "source", "engine", "model", "notes", "english",
+                         "value"])
+        for f in found:
+            writer.writerow([f.row.resource, f.row.key, f.row.locale, f.row.level, f.source, f.engine, f.model,
+                             ";".join(f.notes), f.row.english, f.row.value])
+        sys.stdout.write(out.getvalue())
+        return _common.OK
+    _say(t("redo.find.title", project=project.name, total=summary["total"]))
+    _say(t("redo.find.caches", count=len(caches)) if caches else t("redo.find.no_caches"))
+    for engine, count in summary["by_engine"].items():
+        # Zero rows are left out of the text view; JSON lists every engine.
+        if count:
+            _say(t("redo.find.engine_row", engine=t(f"redo.engine.{engine}"), count=count))
+    # The owner asked for this to be said plainly whenever old Qwen values are listed.
+    if summary["by_engine"].get("qwen") and any(f.source == redo_find.SOURCE_OLD_CACHE for f in found):
+        _say(t("redo.note.qwen_version_unknown"))
+    for f in found:
+        _say(t("redo.find.row", resource=f.row.resource, string=f.row.key, locale=f.row.locale,
+               engine=t(f"redo.engine.{f.engine}"), model=f.model or "-", source=t(f"redo.source.{f.source}"),
+               value=f.row.value))
+        if f.notes:
+            _say("    " + _note_words(f.notes))
+    return _common.OK
+
+
+def _check(args, root: Path) -> int:
+    """``check``: would the project's old generator overwrite the hub's values?"""
+    _target, project = _project(args, root)
+    report = generator.scan(project.root)
+    caches = [Path(p) for p in args.old_cache] or report.caches
+    if args.format == "json":
+        _common.print_json({"schema": "redo-check.v1", "project": project.name,
+                            "would_overwrite": report.would_overwrite, "generator_files": report.files,
+                            "old_caches": [str(c) for c in caches], "method": "code_text_scan"})
+        return _common.OK
+    _say(t("redo.check.title", project=project.name))
+    if report.would_overwrite:
+        _say(t("redo.check.found", count=len(report.files)))
+        for path in report.files:
+            _say("  " + path)
+    else:
+        _say(t("redo.check.none"))
+    _say(t("redo.find.caches", count=len(caches)) if caches else t("redo.find.no_caches"))
+    for folder in caches:
+        _say("  " + str(folder))
+    _say(t("redo.check.method"))
+    return _common.OK
+
+
+# ---- preview and run -------------------------------------------------------------------
+
+
+def _plan(args, root: Path, project: ProjectRef, found: list[redo_find.Found]) -> tuple[
+        engine_settings.EngineSettings, runner.RunPlan]:
+    """The run plan for the selected strings (no model, no socket), as ``translate.py run`` builds it."""
+    settings = engine_settings.load(root)
+    # --model is for this redo only; the saved engine settings are not changed.
+    if args.model:
+        settings = engine_settings.resolve({**settings.data, "model": args.model})
+    own = runner.project_settings(root, project.name)
+    try:
+        require_allowed(runner.ENGINE_NAME, project.name, project.config.extra, own)
+    except EngineNotAllowed as exc:
+        raise _Stop(str(exc), _common.USAGE) from exc
+    models_dir = Path(root) / "models"
+    try:
+        plan = runner.plan_run(
+            project, locales=sorted({f.row.locale for f in found}), settings=settings,
+            model_for=lambda loc: engine_settings.model_for(settings, loc, models_dir),
+            levels=REDO_LEVELS, rows=[f.row for f in found],
+            glossary=runner.merged_glossary(run_cli._shared(root).get("glossary") or [], own.get("glossary") or []),
+            skip_locales=run_cli._rule_locales(project), limit=args.limit)
+    except runner.RunRefused as exc:
+        raise _Stop(t("engine.run.error", error=str(exc)), _common.USAGE) from exc
+    return settings, plan
+
+
+def _by_id(found: list[redo_find.Found]) -> dict[tuple[str, str, str], redo_find.Found]:
+    """Found rows by (resource, key, locale)."""
+    return {(f.row.resource, f.row.key, f.row.locale): f for f in found}
+
+
+def _preview(args, root: Path) -> int:
+    """``preview``: what ``run`` would redo; no model, nothing written."""
+    target, project = _project(args, root)
+    caches = _caches(args, project)
+    found = _found(args, project, caches)
+    _settings, plan = _plan(args, root, project, found)
+    report = generator.scan(project.root)
+    index = _by_id(found)
+    models = sorted(set(plan.models[i.locale] for i in plan.items))
+    _say(t("redo.preview.title", project=project.name, count=len(plan.items)))
+    for locale, row in plan.estimate()["locales"].items():
+        _say(t("redo.preview.locale", locale=locale, count=row["strings"], model=row["model"]))
+    for reason, count in sorted(plan.skipped.items()):
+        _say(t("engine.run.skipped", reason=reason, count=count))
+    at_risk = 0
+    for item in plan.items:
+        f = index[(item.ref.path, item.key, item.locale)]
+        _say(t("redo.preview.row", resource=item.ref.path, string=item.key, locale=item.locale,
+               engine=t(f"redo.engine.{f.engine}"), model=item.request.model, value=f.row.value))
+        # The new value is not known before the run; any cached value would come back.
+        if report.would_overwrite and oldcache.any_hit(caches, item.locale, f.row.english) is not None:
+            at_risk += 1
+            _say("    " + t("redo.preview.would_put_back"))
+    if report.would_overwrite:
+        _say(t("redo.preview.generator_warning", count=len(report.files), at_risk=at_risk))
+    if any(f.engine == "qwen" and f.source == redo_find.SOURCE_OLD_CACHE for f in found):
+        _say(t("redo.note.qwen_version_unknown"))
+    refusal = _write_refusal(target, root)
+    if refusal:
+        _say(t("redo.preview.cannot_write", reason=refusal))
+    _say(t("redo.preview.done"))
+    if args.page_facts:
+        facts = {"project": project.name, "count": len(plan.items), "models": models,
+                 "approved": refusal is None, "at_risk": at_risk}
+        _say(PAGE_FACTS + json.dumps(facts, ensure_ascii=False))  # l10n-ignore: machine line the VS Code page reads
+    return _common.OK
+
+
+def _go_ahead() -> GoAhead:
+    """The owner's go-ahead for this run (``hub.engines.gate``); NoGoAhead when it is not given."""
+    return GoAhead.owner_run()
+
+
+def _backend(go: GoAhead, settings: engine_settings.EngineSettings):
+    """The Ollama backend of a real run, built as ``translate.py run`` builds it (tests replace this)."""
+    from hub.engines.ollama import OllamaBackend, OllamaClient  # noqa: PLC0415 - real runs only
+    from hub.pc_profile.live import SystemResources  # noqa: PLC0415 - WS18 live readers
+    client = OllamaClient(go, port=settings.port, timeout=float(settings.timeout_seconds))
+    return OllamaBackend(client, resources=SystemResources(), think_off=settings.think_off,
+                         offload_ok=tuple(settings.offload_models), stream=settings.stream,
+                         stall_seconds=float(settings.stall_seconds))
+
+
+def new_run_id() -> str:
+    """A redo run id: time plus a short random part (a safe folder name for the backups)."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"redo-{stamp}-{uuid.uuid4().hex[:8]}"
+
+
+def _run(args, root: Path) -> int:
+    """``run``: re-translate the selected strings in place and journal every change."""
+    target, project = _project(args, root)
+    refusal = _write_refusal(target, root)
+    if refusal:
+        _common.err(refusal)
+        return _common.USAGE
+    caches = _caches(args, project)
+    found = _found(args, project, caches)
+    settings, plan = _plan(args, root, project, found)
+    if not plan.items:
+        _say(t("engine.run.nothing"))
+        return _common.OK
+    try:
+        go = _go_ahead()
+    except NoGoAhead as exc:
+        _common.err(t("engine.run.no_go", error=str(exc)))
+        return _common.USAGE
+    index = _by_id(found)
+    run_id = new_run_id()
+    try:
+        code = run_cli.run_models(plan, settings, _backend(go, settings), run_id)
+    except BackupError as exc:
+        _common.err(t("engine.run.backup_error", error=str(exc)))
+        return _common.USAGE
+    # Read the files again: only values that really changed (and survived the
+    # run-end check) go into the journal.
+    now = {(r.resource, r.key, r.locale): r.value for r in audit_levels.collect(project.root, project.config)}
+    changed = 0
+    for item in plan.items:
+        ident = (item.ref.path, item.key, item.locale)
+        old = index[ident]
+        if now.get(ident) != old.row.value:
+            journal.add_redo(root, project.name, run_id=run_id, resource=item.ref.path, key=item.key,
+                             locale=item.locale, english=old.row.english, old_value=old.row.value,
+                             old_engine=old.engine, old_source=old.source, new_value=now.get(ident),
+                             model=plan.models[item.locale])
+            changed += 1
+    _say(t("redo.run.journal", count=changed, run=run_id))
+    return code
+
+
+# ---- review, keep, restore -------------------------------------------------------------
+
+
+def _entries(args, root: Path, project: str) -> list[journal.Entry]:
+    """Journal entries picked by --number and --run (default: the newest run)."""
+    try:
+        all_entries = journal.entries(root, project)
+    except JsonFileError as exc:
+        raise _Stop(t("redo.error.journal", detail=str(exc)), _common.FAILED) from exc
+    run_id = args.run_id
+    # No run named and no numbers: the newest run is what the owner just did.
+    if run_id is None and not getattr(args, "number", None) and not getattr(args, "all_runs", False):
+        run_id = journal.newest_run(all_entries)
+    return journal.pick(all_entries, numbers=getattr(args, "number", []) or [], run_id=run_id,
+                        decision=getattr(args, "decision", None))
+
+
+def _review(args, root: Path) -> int:
+    """``review``: old and new value of each redone string, side by side."""
+    _target, project = _project(args, root)
+    picked = _entries(args, root, project.name)
+    if args.format == "json":
+        _common.print_json({"schema": "redo-review.v1", "project": project.name,
+                            "entries": [{"number": e.number, "decision": e.decision, **e.record} for e in picked]})
+        return _common.OK
+    if args.format == "csv":
+        out = io.StringIO()
+        writer = csv.writer(out, lineterminator="\n")
+        writer.writerow(["number", "decision", "run_id", "resource", "key", "locale", "english", "old_engine",
+                         "old_value", "model", "new_value"])
+        for e in picked:
+            r = e.record
+            writer.writerow([e.number, e.decision, r["run_id"], r["resource"], r["key"], r["locale"], r["english"],
+                             r["old_engine"], r["old_value"], r["model"], r["new_value"]])
+        sys.stdout.write(out.getvalue())
+        return _common.OK
+    if not picked:
+        _say(t("redo.review.empty", project=project.name))
+        return _common.OK
+    _say(t("redo.review.title", project=project.name, count=len(picked)))
+    for e in picked:
+        r = e.record
+        _say("")
+        _say(t("redo.review.entry", number=e.number, resource=r["resource"], string=r["key"], locale=r["locale"],
+               decision=t(f"redo.decision.{e.decision}")))
+        _say("  " + t("redo.review.english", value=r["english"]))
+        _say("  " + t("redo.review.old", engine=t(f"redo.engine.{r['old_engine']}"), value=r["old_value"]))
+        _say("  " + t("redo.review.new", model=r["model"], value=r["new_value"]))
+    return _common.OK
+
+
+def _keep(args, root: Path) -> int:
+    """``keep``: record that the new values stay (the journal only; no project file changes)."""
+    _target, project = _project(args, root)
+    picked = [e for e in _entries(args, root, project.name) if e.decision != journal.KEPT]
+    for e in picked:
+        journal.add_decision(root, project.name, e.id, journal.KEPT, args.reason)
+    _say(t("redo.keep.done", count=len(picked)))
+    return _common.OK
+
+
+def _restore_provenance(old_engine: str) -> Provenance:
+    """Provenance of a restored old value: an imported value with its old engine word, never the owner's own.
+
+    Written as ``import`` / ``legacy`` so the value is not protected as a
+    manual value and a later redo can still find it by its old engine.
+    """
+    return Provenance(tier="legacy", engine=old_engine if old_engine != "unknown" else None, model=None,
+                      model_digest=None, prompt_version=None, validator_version=VALIDATOR_VERSION, actor="import")
+
+
+def _restore(args, root: Path) -> int:
+    """``restore``: write the old values back through commit_value (after --preview)."""
+    target, project = _project(args, root)
+    picked = [e for e in _entries(args, root, project.name) if e.decision != journal.RESTORED]
+    now = {(r.resource, r.key, r.locale): r.value for r in audit_levels.collect(project.root, project.config)}
+    refs = runner._refs(project)
+    if args.preview:
+        _say(t("redo.restore.preview_title", count=len(picked)))
+        for e in picked:
+            r = e.record
+            _say(t("redo.restore.preview_row", number=e.number, resource=r["resource"], string=r["key"],
+                   locale=r["locale"], new=r["new_value"], old=r["old_value"]))
+        refusal = _write_refusal(target, root)
+        if refusal:
+            _say(t("redo.preview.cannot_write", reason=refusal))
+        _say(t("redo.preview.done"))
+        return _common.OK
+    refusal = _write_refusal(target, root)
+    if refusal:
+        _common.err(refusal)
+        return _common.USAGE
+    run_id = new_run_id()
+    restored, problems = 0, 0
+    for e in picked:
+        r = e.record
+        ident = (r["resource"], r["key"], r["locale"])
+        # Changed again since the redo (by hand or another run): never overwritten blindly.
+        if now.get(ident) != r["new_value"]:
+            _common.err(t("redo.restore.changed", number=e.number, string=r["key"], locale=r["locale"]))
+            problems += 1
+            continue
+        ref = refs.get((r["resource"], r["locale"]))
+        try:
+            if ref is None:
+                raise RefusedWrite(f"{r['resource']} [{r['locale']}] is not a configured resource")
+            commit_value(project, ref, r["key"], r["locale"], r["old_value"], _restore_provenance(r["old_engine"]),
+                         run_id=run_id, reason=args.reason or "redo restore")
+        except RefusedWrite as exc:
+            _common.err(t("redo.restore.refused", number=e.number, string=r["key"], locale=r["locale"],
+                          reason=", ".join(exc.reasons) or str(exc)))
+            problems += 1
+            continue
+        except BackupError as exc:
+            _common.err(t("engine.run.backup_error", error=str(exc)))
+            return _common.USAGE
+        journal.add_decision(root, project.name, e.id, journal.RESTORED, args.reason)
+        restored += 1
+    report = end_run(run_id)
+    for line in report.restored:
+        _say(t("engine.run.restored", line=line))
+    _say(t("redo.restore.done", count=restored))
+    return _common.FAILED if problems or report.restored else _common.OK
+
+
+ACTIONS = {"find": _find, "check": _check, "preview": _preview, "run": _run, "review": _review, "keep": _keep,
+           "restore": _restore}
+
+
+def run(args) -> int:
+    """Run one ``redo`` action; returns its exit code."""
+    root = _common.hub_root(args)
+    try:
+        return ACTIONS[args.action](args, root)
+    except _Stop as stop:
+        _common.err(str(stop))
+        return stop.code
+    except registry.RegistryError as exc:
+        _common.err(t("projects.damaged", detail=str(exc)))
+        return _common.FAILED

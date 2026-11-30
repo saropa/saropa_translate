@@ -373,12 +373,44 @@ def stop_requested() -> bool:
 # instead of threading a mode flag through every fetch.
 # ---------------------------------------------------------------------------
 
+# Every keyspace a cached value can sit in, in the order ``cache_lookup_any``
+# probes them. Upgrade pruning and its audit walk the same tuple, so a value
+# the gap-fill would promote is always one the prune can see.
+_ALL_KEYSPACES: tuple[str, ...] = ("qwen", "nllb", "google")
+
+
+def _low_quality_keys(cache: dict[str, str], locale: str, text: str) -> list[str] | None:
+    """Cache keys of *text* in *locale* that upgrade mode must drop, or None to keep the string.
+
+    None when the Qwen keyspace already holds a value whose provenance is not
+    low quality (a real Qwen value or a manual override): that value is what
+    the run serves, so nothing is re-translated. Otherwise every keyspace
+    entry whose provenance ranks below Qwen is listed. A legacy entry with a
+    ``manual`` (or Qwen) provenance in another keyspace is never listed, so a
+    manual value set while Google was primary stays protected.
+    """
+    qwen_key = _cache_key(locale, text, "qwen")
+    # A good Qwen-keyspace value is served first; leave the string alone.
+    if qwen_key in cache and _provenance.get(qwen_key, "") not in _LOW_QUALITY_PROVENANCE:
+        return None
+    return [key for key in (_cache_key(locale, text, engine) for engine in _ALL_KEYSPACES)
+            if key in cache and _provenance.get(key, "") in _LOW_QUALITY_PROVENANCE]
+
+
 def prune_low_quality(
     cache: dict[str, str], locale: str, texts: list[str], dict_table: dict[str, str],
 ) -> int:
     """'upgrade' mode: drop cached entries for *locale* whose provenance ranks
     below Qwen, so the next run re-translates them via Qwen. No-op unless Qwen is
-    the locale's primary engine. Returns the number removed.
+    the locale's primary engine. Returns the number of strings removed.
+
+    Fix (hub bug: upgrade mode reused NLLB and Google values): only the
+    ``qwen:`` key was dropped. The gap-fill (``_translate_one``) and the
+    pending count (``_iter_pending_texts``) then found the same value again
+    under its ``nllb:`` or bare Google key through ``cache_lookup_any`` and
+    promoted it back as a cache hit, so an upgrade run re-translated nothing.
+    Every keyspace's low-quality entry of the string is dropped now, so the
+    string is a real gap and Qwen translates it.
     """
     if _primary_engine(locale) != "qwen":
         return 0
@@ -386,11 +418,14 @@ def prune_low_quality(
     for text in texts:
         if not text or text in dict_table:
             continue
-        key = _cache_key(locale, text, "qwen")
-        if key in cache and _provenance.get(key, "") in _LOW_QUALITY_PROVENANCE:
+        keys = _low_quality_keys(cache, locale, text)
+        # None: a good value is served already; []: nothing low quality is cached.
+        if not keys:
+            continue
+        for key in keys:
             cache.pop(key, None)
             _provenance.pop(key, None)
-            removed += 1
+        removed += 1
     return removed
 
 
@@ -411,16 +446,14 @@ def low_quality_entries(
         if _primary_engine(locale) != "qwen":
             return []
     found: list[str] = []
-    # Audit mode checks all engine keyspaces; live mode checks Qwen only.
-    engines = ("qwen", "nllb", "google") if audit_only else ("qwen",)
     for text in texts:
         if not text or text in dict_table:
             continue
-        for engine in engines:
-            key = _cache_key(locale, text, engine)
-            if key in cache and _provenance.get(key, "") in _LOW_QUALITY_PROVENANCE:
-                found.append(text)
-                break
+        # Same rule as prune_low_quality in both modes (fix: live mode looked
+        # at the qwen: key only, so it missed NLLB and Google values that had
+        # not been promoted yet, and the list disagreed with the prune).
+        if _low_quality_keys(cache, locale, text):
+            found.append(text)
     return found
 
 

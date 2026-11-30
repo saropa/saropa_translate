@@ -108,6 +108,51 @@ class TestPruneModes(_Base):
         for text in self.TEXTS:
             self.assertIsNotNone(mt.cache_lookup(cache, "de", text)[0])
 
+    def test_upgrade_retranslates_promoted_nllb_value(self) -> None:
+        """Regression (hub bug: upgrade reused NLLB values): an NLLB value promoted to
+        the qwen: key must be re-translated after the prune, not promoted again.
+
+        Before the fix only the qwen: key was dropped; the nllb: key stayed, and
+        the next gap-fill served it again through cache_lookup_any.
+        """
+        nllb_key = mt._cache_key("de", "Old", "nllb")
+        cache = {nllb_key: "Alt-NLLB"}
+        mt._provenance[nllb_key] = "nllb"
+        # A gaps run first promotes the NLLB value to the Qwen keyspace.
+        with mock.patch.object(mt, "_qwen_fetch") as nf, mock.patch.object(mt, "_google_fetch"):
+            self.assertEqual(mt._translate_one("de", "Old", cache=cache, primary="qwen"), "Alt-NLLB")
+            nf.assert_not_called()
+        self.assertEqual(mt.provenance_of("de", "Old"), "nllb")
+        # The upgrade prune drops every low-quality keyspace entry of the string.
+        self.assertEqual(mt.prune_low_quality(cache, "de", ["Old"], {}), 1)
+        self.assertNotIn(nllb_key, cache)
+        self.assertEqual(mt.cache_lookup_any(cache, "de", "Old"), (None, None))
+        # The string is a real gap again: counted as pending and sent to Qwen.
+        self.assertEqual(mt.count_pending_translations("de", ["Old"], cache=cache, dict_table={}), 1)
+        with mock.patch.object(mt, "_qwen_fetch", return_value="Neu-Qwen") as nf, \
+                mock.patch.object(mt, "_google_fetch"):
+            self.assertEqual(mt._translate_one("de", "Old", cache=cache, primary="qwen"), "Neu-Qwen")
+            nf.assert_called_once()
+        self.assertEqual(mt.provenance_of("de", "Old"), "qwen")
+
+    def test_upgrade_drops_unpromoted_google_value(self) -> None:
+        """A bare Google-keyspace value never promoted is dropped too, and listed by the audit."""
+        g_key = mt._cache_key("de", "Plain", "google")
+        cache = {g_key: "G-Wert"}
+        mt._provenance[g_key] = "google"
+        self.assertEqual(mt.low_quality_entries(cache, "de", ["Plain"], {}), ["Plain"])
+        self.assertEqual(mt.prune_low_quality(cache, "de", ["Plain"], {}), 1)
+        self.assertEqual(cache, {})
+
+    def test_upgrade_keeps_good_qwen_value_and_manual_legacy_value(self) -> None:
+        """A real Qwen value wins over a leftover NLLB entry; a manual Google-keyspace value is kept."""
+        q_key, n_key = mt._cache_key("de", "Both", "qwen"), mt._cache_key("de", "Both", "nllb")
+        m_key = mt._cache_key("de", "Hand", "google")
+        cache = {q_key: "Q", n_key: "N", m_key: "Hand-DE"}
+        mt._provenance.update({q_key: "qwen", n_key: "nllb", m_key: "manual"})
+        self.assertEqual(mt.prune_low_quality(cache, "de", ["Both", "Hand"], {}), 0)
+        self.assertEqual(set(cache), {q_key, n_key, m_key})
+
     def test_low_quality_entries_empty_when_google_primary(self) -> None:
         cache = {mt._cache_key("de", "Beta", "qwen"): "G"}
         mt._provenance[mt._cache_key("de", "Beta", "qwen")] = "google"

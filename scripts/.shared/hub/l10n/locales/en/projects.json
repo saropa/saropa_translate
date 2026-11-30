@@ -19,5 +19,17 @@
   "projects.list.row": "{name}: {path} ({approved})",
   "projects.list.approved": "migration approved",
   "projects.list.not_approved": "migration not approved",
-  "projects.damaged": "The project registry cannot be used: {detail}"
+  "projects.damaged": "The project registry cannot be used: {detail}",
+  "projects.approve.help": "Allow the hub to change one registered project's translation files (the owner's approval).",
+  "projects.revoke.help": "Take back the approval: the hub no longer changes the project's translation files.",
+  "projects.opt.registered": "Registered project name (see: translate.py projects list).",
+  "projects.opt.yes": "Confirm without the typed yes (the VS Code page passes this after its own confirmation).",
+  "projects.approve.unknown": "Not a registered project: {name}. See: translate.py projects list",
+  "projects.approve.agent": "Refused: an approval is the owner's own act and is never given from an agent session ({names}).",
+  "projects.approve.protected": "Refused: {name} is a protected project; the hub never changes its files.",
+  "projects.approve.needs_yes": "Type yes at a console, or pass --yes after confirming elsewhere.",
+  "projects.approve.prompt": "Allow the hub to change the translation files of {name}? Type yes to approve: ",
+  "projects.approve.canceled": "Not approved; nothing changed.",
+  "projects.approve.done": "Approved: the hub may now change the translation files of {name}.",
+  "projects.revoke.done": "Approval taken back: the hub no longer changes the translation files of {name}."
 }

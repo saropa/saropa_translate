@@ -104,7 +104,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | Command | Does | Gate |
 |---|---|---|
 | `status` | Hub status: registered projects and the last audit | none (read only) |
-| `projects` | Register projects: `add PATH...` writes the registry and a first hub config; `list` | `add` writes the registry and a new `.saropa-translate/config.yaml` only |
+| `projects` | Register projects: `add PATH...` writes the registry and a first hub config; `list`; `approve NAME` records the owner's approval to change the project's files (typed `yes`, or `--yes` after the page's confirmation; refused in an agent session and for protected projects); `revoke NAME` takes it back | `add` writes the registry and a new `.saropa-translate/config.yaml` only; `approve`/`revoke` write the registry only |
 | `audit` | Read-only audit of a project; writes the C5 audit JSON | none; no model, no daemon |
 | `scan` | On-demand scan of a project's values | none; no model, no daemon |
 | `findings` | List findings from the last audit (`--format` md, csv or json) | none (read only) |
@@ -117,6 +117,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | Command | Does | Gate |
 |---|---|---|
 | `run` (alias `translate`) | Translate a project's strings through the local model (WS10): estimate first, `--dry-run` contacts nothing; replaces the retired legacy `run` port; a `--locale` the config does not list is refused | real run: owner go-ahead, no agent env vars; writes through `commit_value` with a backup |
+| `redo` | Old translations (hub records first, then the old `i18n/.cache` files, read only): `find` lists each shipped value with its engine (`--engine`, `--source`, `--old-model`; old records cannot tell qwen2.5 from qwen3), `check` reports an old generator that would put its saved values back, `preview` (no model), `run` re-translates in place (each old value stays until the new one passes), `review` old and new side by side, `keep`, `restore` (after `--preview`) | `run`: owner go-ahead and an approved project; `restore`: approved project; the rest read only (`keep` writes the hub journal) |
 | `set` | Write one value by hand through `commit_value`; damaged values are refused (WS09); `--remove` (with `--reason`) shows English | writes one catalog value, with a backup |
 | `import_overrides` (alias `import`) | Import a manual override file as `manual` values; `--dry-run` writes nothing; orphan keys are reported; locale or file tags in any case; an error part-way reports what was done | writes catalog values through `commit_value`, with a backup |
 | `manifest` | Rebuild a project's ARB translation manifest locally; `--check` reports a stale one; never uploads | writes `manifest.json` only |

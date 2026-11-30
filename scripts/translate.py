@@ -155,9 +155,10 @@ COMMANDS: tuple[Command, ...] = (
     # hub.cli subcommand module, placed in the group that fits what it does;
     # the dispatch test fails when a workstream adds a module to hub/cli/
     # without a row here. Hub rows are read only except
-    # settings set (hub settings files), set and run (catalog values through
-    # commit_value), keyscan remove (after a typed yes, WS23), levels --apply,
-    # variants, projects add (the registry) and setup fix (changes the PC only
+    # settings set (hub settings files), set, run and redo run/restore (catalog
+    # values through commit_value), keyscan remove (after a typed yes, WS23),
+    # levels --apply, variants, projects add/approve/revoke (the registry) and
+    # setup fix (changes the PC only
     # after a typed "yes" on a console, WS22).
     Command("status", "hub", "status",
             "Hub status: registered projects and the last audit; progress: the history; changes nothing",
@@ -166,8 +167,9 @@ COMMANDS: tuple[Command, ...] = (
     # Registers a project: writes the hub registry and, when missing, the
     # project's .saropa-translate/config.yaml. Catalogs are never touched.
     Command("projects", "hub", "projects",
-            "Register projects: add PATH... writes the registry and a first hub config; list",
-            "add writes the registry and a new .saropa-translate/config.yaml only", "projects"),
+            "Register projects: add PATH... writes the registry and a first hub config; list; approve, revoke",
+            "add writes the registry and a new .saropa-translate/config.yaml only; approve is the owner's (typed yes)",
+            "projects"),
     Command("audit", "hub", "audit",
             "Read-only audit of a project; writes the C5 audit JSON", "none; no model, no daemon", "projects"),
     Command("scan", "hub", "scan",
@@ -195,6 +197,13 @@ COMMANDS: tuple[Command, ...] = (
             "Translate a project's strings: estimate first, then the model; --dry-run contacts nothing",
             "real run: owner go-ahead, no agent env vars; writes through commit_value with a backup",
             "writes", ("translate",)),
+    # Find translations made by older engines (hub records and the old caches,
+    # read only), redo them in place through the run above, review old against
+    # new. find, check, preview and review only read.
+    Command("redo", "hub", "redo",
+            "Old translations: find by engine, check the old generator, preview, redo, review, keep, restore",
+            "run: owner go-ahead + approved project; restore and keep after a preview; the rest read only",
+            "writes"),
     # WS09: the manual write, through hub.write.
     Command("set", "hub", "set",
             "Write one value by hand through commit_value; damaged values are refused",
