@@ -26,6 +26,10 @@ export const ACTIONS: Record<string, readonly string[]> = {
   "jobs.cancel": ["job_id"],
   "jobs.priority": ["job_id", "priority"],
   "jobs.reorder": ["job_id", "position"],
+  // WS25: agent proposals (access level "ask"), decided by a click.
+  "proposals.list": [],
+  "proposals.approve": ["request_id"],
+  "proposals.reject": ["request_id"],
 };
 
 /** The header that carries the session token (api.py TOKEN_HEADER); never a URL parameter. */

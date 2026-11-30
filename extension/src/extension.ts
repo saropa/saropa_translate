@@ -26,6 +26,8 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
+import { MCP_PROVIDER_ID, OPEN_FINDING_TOOL, Proposal, SHOW_PAGE_TOOL, decisionText, keyLine, openFindingTarget,
+  proposalItem, serverSpec, showPageTarget } from "./agents";
 import { Bridge } from "./bridge";
 import { loadDataLayer } from "./dashboardScripts";
 import { DaemonClient, readSession } from "./daemonClient";
@@ -965,6 +967,7 @@ class Extension {
     // A tool inside the extension is never "located" by hand, so its menu entries hide.
     void vscode.commands.executeCommand("setContext", BUNDLED_CONTEXT, this.toolBundled());
     this.startChecks();
+    this.registerAgents();
     // The palette hides the translation commands until this key is true (package.json menus).
     void vscode.commands.executeCommand("setContext", TRANSLATION_CONTEXT, TRANSLATION_FEATURES);
     if (TRANSLATION_FEATURES) {
@@ -1041,6 +1044,122 @@ class Extension {
     register("saropaTranslate.snoozeToasts", () => this.snooze());
     register("saropaTranslate.checkSetup", () => this.checkSetup(true));
     register("saropaTranslate.fixSetupItem", () => this.fixSetupItem());
+    // WS25: agent proposals (access level "ask") wait for this Approve or Reject.
+    register("saropaTranslate.reviewProposals", () => this.reviewProposals());
+  }
+
+  // ---- agents (WS25, ruling D36) ---------------------------------------------
+
+  /** Fired when the hub folder, data folder or Python changes, so VS Code restarts the MCP server. */
+  private readonly mcpChanged = new vscode.EventEmitter<void>();
+
+  /**
+   * Hand the hub's MCP server to VS Code and register the two editor tools. VS Code hosts older than
+   * the MCP API (1.101) lack vscode.lm.registerMcpServerDefinitionProvider: then nothing is added.
+   */
+  private registerAgents(): void {
+    const lm = vscode.lm as Partial<typeof vscode.lm> | undefined;
+    if (typeof lm?.registerMcpServerDefinitionProvider === "function") {
+      this.context.subscriptions.push(this.mcpChanged, lm.registerMcpServerDefinitionProvider(MCP_PROVIDER_ID, {
+        onDidChangeMcpServerDefinitions: this.mcpChanged.event,
+        provideMcpServerDefinitions: () => {
+          const spec = serverSpec({ repo: this.repo(), python: this.python(),
+            dataOverride: this.config().get<string>("dataPath", "") });
+          return spec ? [new vscode.McpStdioServerDefinition(spec.label, spec.command, spec.args, spec.env, spec.version)] : [];
+        },
+      }));
+    }
+    if (typeof lm?.registerTool === "function") {
+      this.context.subscriptions.push(
+        lm.registerTool<{ file?: unknown; key?: unknown }>(OPEN_FINDING_TOOL, {
+          invoke: async (options) => this.toolResult(await this.openFinding(options.input)),
+          prepareInvocation: () => ({ invocationMessage: t("Opening the translation file") }),
+        }),
+        lm.registerTool<{ page?: unknown }>(SHOW_PAGE_TOOL, {
+          invoke: async (options) => this.toolResult(await this.showPage(options.input)),
+          prepareInvocation: () => ({ invocationMessage: t("Opening the Saropa Translate page") }),
+        }));
+    }
+  }
+
+  /** A language model tool answer with one text part. */
+  private toolResult(text: string): vscode.LanguageModelToolResult {
+    return new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
+  }
+
+  /** saropa_openFinding: open a catalog file and put the cursor on the key's line. */
+  private async openFinding(input: { file?: unknown; key?: unknown }): Promise<string> {
+    const target = openFindingTarget(input, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null, t);
+    if ("error" in target) {
+      return target.error;
+    }
+    try {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(target.file));
+      const line = keyLine(doc.getText(), target.key);
+      const editor = await vscode.window.showTextDocument(doc, { preview: true });
+      if (line >= 0) {
+        const at = new vscode.Position(line, 0);
+        editor.selection = new vscode.Selection(at, at);
+        editor.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenter);
+        return t("Opened {file} at {key} (line {line}).", { file: target.file, key: target.key, line: String(line + 1) });
+      }
+      return t("Opened {file}; {key} is not in it.", { file: target.file, key: target.key });
+    } catch (err) {
+      return t("Could not open {file}: {error}", { file: target.file, error: String((err as Error)?.message || err) });
+    }
+  }
+
+  /** saropa_showPage: open one of the sidebar's pages. */
+  private async showPage(input: { page?: unknown }): Promise<string> {
+    const page = showPageTarget(input, PAGE_IDS, t);
+    if (typeof page !== "string") {
+      return page.error;
+    }
+    await vscode.commands.executeCommand("saropaTranslate.openPage", page);
+    return t("Opened the {page} page.", { page });
+  }
+
+  /** Approve or reject the agent proposals the daemon holds, one pick at a time. */
+  private async reviewProposals(): Promise<void> {
+    let proposals: Proposal[];
+    try {
+      const answer = await this.client.act({ kind: "proposals.list" }) as { proposals?: Proposal[] };
+      proposals = answer?.proposals || [];
+    } catch (err) {
+      void vscode.window.showErrorMessage(this.failText(err));
+      return;
+    }
+    if (!proposals.length) {
+      void vscode.window.showInformationMessage(t("No agent proposal is waiting."));
+      return;
+    }
+    const pick = await vscode.window.showQuickPick(proposals.map((p) => proposalItem(p, t)),
+      { placeHolder: t("Choose a proposal to approve or reject"), matchOnDetail: true });
+    if (!pick) {
+      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      return;
+    }
+    const approve = t("Approve");
+    const reject = t("Reject");
+    // A second pick, not a modal (UI rule): the proposal's text stays on screen as the title.
+    const choice = (await vscode.window.showQuickPick([approve, reject], { title: pick.label, placeHolder: pick.detail }));
+    if (choice !== approve && choice !== reject) {
+      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      return;
+    }
+    try {
+      const result = await this.client.act({ kind: choice === approve ? "proposals.approve" : "proposals.reject",
+        request_id: pick.id }) as { state?: string; job_id?: string; problems?: string[] };
+      const text = decisionText(result || {}, t);
+      if (result?.state === "refused") {
+        void vscode.window.showErrorMessage(text);
+      } else {
+        void vscode.window.showInformationMessage(text);
+      }
+      void this.refresh(false);
+    } catch (err) {
+      void vscode.window.showErrorMessage(this.failText(err));
+    }
   }
 
   /** React to a settings edit: new folders drop the cached report; limits and poll apply at once. */
@@ -1052,6 +1171,8 @@ class Extension {
     this.exportDataFolder();
     // A panel keeps the resource roots it was created with, so a new folder needs a new panel.
     if (["repoPath", "dataPath", "pythonPath"].some((key) => e.affectsConfiguration(`${SECTION}.${key}`))) {
+      // The MCP server definition names the same folders and Python (WS25).
+      this.mcpChanged.fire();
       this.fileBridge = null;
       this.panel.dispose();
     }

@@ -207,6 +207,7 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "daemon.open", page: "settings", unwired: "needs the background helper; no button yet" },
   { id: "daemon.status", page: "settings" },
   { id: "daemon.signals", page: "settings" },
+  { id: "mcp", page: "settings", unwired: "VS Code starts the agent server itself (WS25); no button needed" },
   { id: "build.full", page: "tool" },
   { id: "build.check", page: "tool" },
   { id: "build.test", page: "tool" },

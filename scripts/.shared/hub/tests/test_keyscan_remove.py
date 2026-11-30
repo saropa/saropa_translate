@@ -179,7 +179,8 @@ class ApplyTests(unittest.TestCase):
 
     def test_confirmation_required(self):
         """No confirmation, or an unknown one, refuses before any routing."""
-        for confirmed in (None, "agent", ""):
+        # "agent" became a confirmation in WS25 (D36); an unknown word still refuses.
+        for confirmed in (None, "agent-unknown", ""):
             with self.subTest(confirmed=confirmed), self.assertRaises(RemovalRefused):
                 apply_removal(self.preview, project="x", target=TARGET_OTHER, confirmed_by=confirmed,
                               writer=FakeWriter())

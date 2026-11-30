@@ -1,0 +1,16 @@
+{
+  "name": "saropa-translate",
+  "owner": {
+    "name": "Saropa"
+  },
+  "metadata": {
+    "description": "Saropa Translate for Claude Code: the hub's MCP server, skills, slash commands and a guard against hand-edited translation files."
+  },
+  "plugins": [
+    {
+      "name": "saropa-translate",
+      "source": "./integrations/claude",
+      "description": "Let Claude read, check and fix your projects' translations through the Saropa Translate hub, as far as your agent access setting allows."
+    }
+  ]
+}

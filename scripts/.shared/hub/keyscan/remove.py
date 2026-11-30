@@ -47,7 +47,10 @@ TARGETS = (TARGET_THIS_REPO, TARGET_APPROVED, TARGET_OTHER)
 # Confirmations that count as the user's explicit action (same words as WS22 setup fixes).
 CONFIRM_CLICK = "click"
 CONFIRM_CLI = "cli"
-CONFIRMATIONS = (CONFIRM_CLICK, CONFIRM_CLI)
+# WS25 (ruling D36): an agent the user directed through the MCP server; the
+# agent client's own approval prompt before the tool call is the confirmation.
+CONFIRM_AGENT = "agent"
+CONFIRMATIONS = (CONFIRM_CLICK, CONFIRM_CLI, CONFIRM_AGENT)
 # Refusal reasons, in one place (also catalog key suffixes for the CLI).
 REASON_NOT_UNUSED = "not_unused"
 REASON_NOT_IN_CATALOG = "not_in_catalog"
@@ -162,13 +165,15 @@ def owner_provenance() -> Provenance:
                       validator_version=VALIDATOR_VERSION, actor="owner")
 
 
-def c6_writer(project: ProjectRef, run_id: str, reason: str) -> Writer:
+def c6_writer(project: ProjectRef, run_id: str, reason: str, provenance=None) -> Writer:
     """A writer that removes one locale value through ``commit_value`` (C6).
 
     The caller opens and ends the run (``hub.write.end_run(run_id)``), so
-    the run-end re-verify covers every value of the removal.
+    the run-end re-verify covers every value of the removal. *provenance*
+    defaults to the owner's; an agent removal (WS25) passes the agent's, so
+    ``commit_value`` treats it as a machine write.
     """
-    provenance = owner_provenance()
+    provenance = provenance or owner_provenance()
 
     def write(ref: base.ResourceRef, key: str, locale: str) -> object:
         """Remove *key* from the *locale* file *ref*; RefusedWrite propagates."""
@@ -244,7 +249,7 @@ def apply_removal(preview: RemovalPreview, *, project: str, target: str, confirm
                   writer: Writer | None = None) -> AppliedRemoval | ChangeSet:
     """Carry out a confirmed *preview*: through C6 where allowed, else as a change set.
 
-    Refuses without a ``click`` or ``cli`` confirmation, and refuses a
+    Refuses without a ``click``, ``cli`` or ``agent`` confirmation, and refuses a
     preview whose files changed since it was made (the user confirmed
     what they saw, not what is on disk now).
     """

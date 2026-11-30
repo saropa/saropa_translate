@@ -60,6 +60,8 @@ class GoAhead:
     kind: str
     owner: Mapping | None = None
     environ: Mapping[str, str] | None = field(default=None, compare=False)
+    # The agents.access level in force for an agent job (D36, WS25); None for an owner job.
+    agent_level: str | None = None
 
     @classmethod
     def owner_run(cls, environ: Mapping[str, str] | None = None) -> GoAhead:
@@ -69,9 +71,14 @@ class GoAhead:
         return go
 
     @classmethod
-    def owner_job(cls, job: Mapping, environ: Mapping[str, str] | None = None) -> GoAhead:
-        """The go-ahead of an owner-queued daemon job (D1); raises ``NoGoAhead`` otherwise."""
-        go = cls(OWNER_JOB, dict(job.get("owner") or {}), environ)
+    def owner_job(cls, job: Mapping, environ: Mapping[str, str] | None = None, *,
+                  agent_level: str | None = None) -> GoAhead:
+        """The go-ahead of an owner-queued daemon job (D1); raises ``NoGoAhead`` otherwise.
+
+        An agent job (D36) passes only with *agent_level*, the access level in
+        force for its project, at a level that allows it.
+        """
+        go = cls(OWNER_JOB, dict(job.get("owner") or {}), environ, agent_level)
         go.check()
         return go
 
@@ -104,7 +111,7 @@ class GoAhead:
             from daemon import (
                 schema,  # noqa: PLC0415 - the daemon's D1 owner rules, loaded on use
             )
-            problems = schema.check_owner(self.owner)
+            problems = schema.check_owner(self.owner, agent_level=self.agent_level)
             if problems:
                 raise NoGoAhead("the job's owner record is not valid: " + "; ".join(problems))
             return

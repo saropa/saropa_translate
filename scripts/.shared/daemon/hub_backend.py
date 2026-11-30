@@ -12,6 +12,7 @@ so the dashboard does nothing the CLI could not:
 | ``levels.apply`` | ``hub.audit.levels.plan`` and ``apply`` (WS09), registered and approved projects only (D30); ``queue`` also queues a daemon job (task 10, ``levels_jobs``) |
 | ``keyscan.preview_remove``, ``keyscan.remove`` | ``hub.keyscan`` preview and removal through C6 (WS23) |
 | ``jobs.*`` | the daemon queue (``queue.py``) |
+| ``proposals.*`` | agent proposals (WS25 ``hub.mcp.requests``): list, approve (a job proposal becomes an owner job with this click's record; other acts run through ``hub.mcp.tools``), reject |
 
 A request from the page is a click by the person at this PC (the token
 proves the page came from the daemon). That is the C16 and R31 "click"
@@ -232,8 +233,13 @@ class HubBackend:
                        context=default_context(settings))
         return {"applied": result.applied, "text": t(result.reason, **dict(result.params or {}))}
 
-    def _keyscan(self, action: Mapping, remove: bool) -> dict:
-        """Preview or carry out the removal of unused keys of one project (WS23)."""
+    def _keyscan(self, action: Mapping, remove: bool, *, confirmed_by: str | None = None, provenance=None,
+                 label: str = "dashboard removal of unused keys") -> dict:
+        """Preview or carry out the removal of unused keys of one project (WS23).
+
+        The defaults are the dashboard click; the MCP server (WS25) passes the
+        agent confirmation, the agent's provenance and its own history label.
+        """
         from hub import keyscan as ks  # noqa: PLC0415
         from hub import project_config  # noqa: PLC0415
         from hub.l10n import t  # noqa: PLC0415
@@ -264,7 +270,7 @@ class HubBackend:
             if not remove:
                 lines += [line for change in preview.changes for line in change.diff().splitlines()]
                 continue
-            outcome = self._remove(entry, preview, ks)
+            outcome = self._remove(entry, preview, ks, confirmed_by=confirmed_by, provenance=provenance, label=label)
             writes += outcome.writes
             refused += [f"{r.path} {r.key} [{r.locale}]: {r.reason}" for r in outcome.refused]
             sources += [f for f in outcome.source_edits if f not in sources]
@@ -274,7 +280,8 @@ class HubBackend:
         return {"removed": writes, "refused": refused, "source_edits": sources,
                 "text": t("keyscan.remove.done", count=writes)}
 
-    def _remove(self, entry, preview, ks):
+    def _remove(self, entry, preview, ks, *, confirmed_by=None, provenance=None,
+                label: str = "dashboard removal of unused keys"):
         """Carry out one previewed removal through C6 in one run (WS23 ``_write``); the ``AppliedRemoval``."""
         from hub.cli.keyscan import new_run_id, target_of  # noqa: PLC0415
         from hub.cli._common import Target  # noqa: PLC0415
@@ -288,8 +295,9 @@ class HubBackend:
         project = ProjectRef.load(entry.path, entry.name, self.root / "backups")
         run_id = new_run_id()
         try:
-            outcome = ks.apply_removal(preview, project=entry.name, target=where, confirmed_by=CONFIRM_CLICK,
-                                       writer=ks.c6_writer(project, run_id, "dashboard removal of unused keys"))
+            outcome = ks.apply_removal(preview, project=entry.name, target=where,
+                                       confirmed_by=confirmed_by or CONFIRM_CLICK,
+                                       writer=ks.c6_writer(project, run_id, label, provenance))
         finally:
             # Always close the run so its writes are re-verified (WS09).
             end_run(run_id)
@@ -319,6 +327,8 @@ class HubBackend:
                 return self._levels_apply(action)
             if kind in ("keyscan.preview_remove", "keyscan.remove"):
                 return self._keyscan(action, kind == "keyscan.remove")
+            if kind.startswith("proposals."):
+                return self._proposals(kind, action)
         except q.QueueError as exc:
             raise ActionError(exc.code if exc.code in api.ERRORS else api.ERR_REFUSED, [str(exc)]) from exc
         except schema.JobRefused as exc:
@@ -327,6 +337,31 @@ class HubBackend:
             # Key store and settings refusals are ValueErrors whose text never holds the key (C13).
             raise ActionError(api.ERR_REFUSED, [str(exc)]) from exc
         raise ActionError(api.ERR_INVALID, [f"unhandled action {kind}"])
+
+    def _proposals(self, kind: str, action: Mapping) -> dict:
+        """Agent proposals (WS25, D36 level ``ask``): the click is the user's approval."""
+        from hub.mcp import requests, tools  # noqa: PLC0415 - loaded only for these actions
+        if kind == "proposals.list":
+            return {"proposals": requests.pending(self.root)}
+
+        def carry_out(record: dict) -> dict:
+            # A job: the click makes it an owner job (D1), queued like jobs.queue.
+            if record.get("tool") == requests.JOB_TOOL:
+                args = dict(record.get("arguments") or {})
+                fields = {"project": record.get("project"), "locales": args.get("locales") or [],
+                          "levels": args.get("levels") or ["missing"], "window": args.get("window") or "now"}
+                if args.get("keys"):
+                    fields["keys"] = args["keys"]
+                if args.get("max_strings"):
+                    fields["limits"] = {"max_strings": args["max_strings"]}
+                job = api.job_from_queue_action(fields, self._owner(), self.clock.now())
+                return {"job_id": self.queue.add(job).job_id}
+            return tools.carry_out_proposal(self.root, record)
+
+        try:
+            return requests.decide(self.root, action["request_id"], kind == "proposals.approve", carry_out)
+        except requests.RequestError as exc:
+            raise ActionError(api.ERR_NOT_FOUND, [str(exc)]) from exc
 
     def _jobs(self, kind: str, action: Mapping) -> dict:
         """The plan 6.9 controls."""

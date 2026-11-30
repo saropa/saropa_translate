@@ -25,6 +25,23 @@ no agent environment variables, or a click on the dashboard or extension
 with the per-session token checked (D27). There is no default owner record
 and no "hub" actor: a job the hub would queue by itself (debounce, retry)
 is refused until the owner decides whether D1 covers it.
+
+Agent record (ruling D36, WS25). An agent job queued through the MCP server
+(``translate.py mcp``) carries its own record, never an owner one::
+
+    {"actor": "agent", "surface": "mcp", "confirmed_by": "client_prompt" | "setting",
+     "client": "<name the MCP client sent>", "access": "<level when queued>",
+     "created_at": "<stamp>", "agent_env": [...]}
+
+``client_prompt``: the user directed it (level ``user_directed``; the agent
+client asked the user before the tool call). ``setting``: an unattended
+agent (level ``unattended``, inside the project's caps). The record is
+accepted only when the access level in force *now* allows it
+(``check_owner(..., agent_level=...)``), so lowering ``agents.access``
+stops queued agent jobs at the next admission. ``agent_env`` is expected to
+be non-empty here (the MCP server runs inside the agent); the daemon that
+runs the job still refuses to run in an agent session. The client name is
+shown as given and trusted for nothing.
 """
 from __future__ import annotations
 
@@ -56,6 +73,13 @@ QUEUEABLE_LEVELS = ("missing", "failed", "outdated")
 # Stop after this many consecutive validation failures on one string (plan 8.2 ``max_attempts``).
 DEFAULT_MAX_ATTEMPTS = 3
 LIMIT_FIELDS = ("max_strings", "max_gpu_hours", "max_attempts")
+# Agent jobs (D36, WS25): the one surface and the confirmation per access level.
+AGENT = "agent"
+AGENT_SURFACE = "mcp"
+AGENT_CONFIRMED = {"client_prompt": frozenset({"user_directed", "unattended"}),
+                   "setting": frozenset({"unattended"})}
+# A client name is display text only; long or control characters are refused.
+_CLIENT = re.compile(r"^[^\x00-\x1f\x7f]{1,100}$")
 # Registry names and locale tags: plain identifiers, so a record can never carry a path.
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
 _LOCALE = re.compile(r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$")
@@ -100,7 +124,7 @@ def owner_record(surface: str, now: datetime, *, agent_env: Iterable[str] = (),
 def new_job(owner: Mapping, project: str, locales: Iterable[str], now: datetime, *,
             levels: Iterable[str] = ("missing",), keys: Iterable[str] = (), priority: int = 0,
             window: str = WINDOW_IDLE, limits: Mapping | None = None,
-            expires_at: datetime | None = None) -> dict:
+            expires_at: datetime | None = None, agent_level: str | None = None) -> dict:
     """Build and check a job record; raises ``JobRefused`` with every problem."""
     merged = {"max_strings": None, "max_gpu_hours": None, "max_attempts": DEFAULT_MAX_ATTEMPTS}
     merged.update(dict(limits or {}))
@@ -110,18 +134,65 @@ def new_job(owner: Mapping, project: str, locales: Iterable[str], now: datetime,
                      "keys": list(keys)},
            "priority": priority, "window": window, "limits": merged,
            "expires_at": clock.stamp(expires_at) if expires_at else None}
-    problems = check_job(job)
+    problems = check_job(job, agent_level=agent_level)
     if problems:
         raise JobRefused(problems)
     return job
 
 
-def check_owner(owner: object) -> list[str]:
-    """Every reason *owner* is not a valid owner record (empty when it is)."""
+def agent_record(confirmed_by: str, client: str, access: str, now: datetime, *,
+                 agent_env: Iterable[str] = ()) -> dict:
+    """The record of a job an agent queued through the MCP server (D36)."""
+    if confirmed_by not in AGENT_CONFIRMED:
+        raise ValueError(f"unknown agent confirmation {confirmed_by!r}")
+    return {"actor": AGENT, "surface": AGENT_SURFACE, "confirmed_by": confirmed_by, "client": client,
+            "access": access, "created_at": clock.stamp(now), "agent_env": sorted(agent_env)}
+
+
+def is_agent(owner: object) -> bool:
+    """True for an agent record (D36), whatever its validity."""
+    return isinstance(owner, Mapping) and owner.get("actor") == AGENT
+
+
+def _check_agent(owner: Mapping, agent_level: str | None) -> list[str]:
+    """Every reason an agent record is not valid now (D36)."""
+    problems = []
+    if owner.get("surface") != AGENT_SURFACE:
+        problems.append(f"owner.surface: an agent job comes only from {AGENT_SURFACE!r}")
+    confirmed = owner.get("confirmed_by")
+    if confirmed not in AGENT_CONFIRMED:
+        problems.append(f"owner.confirmed_by: must be one of {', '.join(AGENT_CONFIRMED)}")
+    client = owner.get("client")
+    if not isinstance(client, str) or not _CLIENT.match(client):
+        problems.append("owner.client: must be the client's name (1 to 100 printable characters)")
+    if not isinstance(owner.get("access"), str):
+        problems.append("owner.access: must name the access level the job was queued under")
+    if not clock.is_stamp(owner.get("created_at")):
+        problems.append("owner.created_at: must be an ISO 8601 time with a zone")
+    if not isinstance(owner.get("agent_env"), list):
+        problems.append("owner.agent_env: must list the agent variables found")
+    # The level in force now decides, not the one recorded: lowering it stops queued jobs.
+    if agent_level is None:
+        problems.append("owner: agent job, but the agent access level is not known (D36)")
+    elif confirmed in AGENT_CONFIRMED and agent_level not in AGENT_CONFIRMED[confirmed]:
+        problems.append(f"owner: agents.access is {agent_level}; this agent job needs "
+                        f"{' or '.join(sorted(AGENT_CONFIRMED[confirmed]))} (D36)")
+    return problems
+
+
+def check_owner(owner: object, *, agent_level: str | None = None) -> list[str]:
+    """Every reason *owner* is not a valid owner record (empty when it is).
+
+    *agent_level* is the ``agents.access`` level in force now for the job's
+    project; it matters only for an agent record (D36), which is refused
+    without it.
+    """
     if not isinstance(owner, Mapping):
         return ["owner: missing; a job runs only with an owner record (D1)"]
+    if is_agent(owner):
+        return _check_agent(owner, agent_level)
     problems = []
-    # Only a person is an owner; there is no hub, agent or schedule actor.
+    # Only a person is an owner; there is no hub or schedule actor (agents have their own record).
     if owner.get("actor") != OWNER:
         problems.append("owner.actor: must be 'owner'")
     surface = owner.get("surface")
@@ -202,8 +273,8 @@ def _scope_problems(scope: object) -> list[str]:
     return problems
 
 
-def check_job(job: object) -> list[str]:
-    """Every problem of a ``job.v1`` record (empty when valid)."""
+def check_job(job: object, *, agent_level: str | None = None) -> list[str]:
+    """Every problem of a ``job.v1`` record (empty when valid); *agent_level* as in ``check_owner``."""
     if not isinstance(job, Mapping):
         return ["top: must be an object"]
     problems = []
@@ -213,7 +284,7 @@ def check_job(job: object) -> list[str]:
         problems.append("job_id: must be 'j-' and 32 hex digits")
     if not clock.is_stamp(job.get("created_at")):
         problems.append("created_at: must be an ISO 8601 time with a zone")
-    problems.extend(check_owner(job.get("owner")))
+    problems.extend(check_owner(job.get("owner"), agent_level=agent_level))
     problems.extend(_scope_problems(job.get("scope")))
     priority = job.get("priority")
     if not (whole(priority) and priority >= 0):

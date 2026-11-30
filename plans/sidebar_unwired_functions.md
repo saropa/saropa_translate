@@ -23,6 +23,7 @@ button. The inventory lives in `extension/src/pageSpecs.ts` (`FUNCTIONS`); the u
 | `run.real` | translate | Runs a model; no button on the old pages | A model-run button on the new Translate screen |
 | `daemon.serve` | settings | Starts the background helper that runs jobs | The daemon start design (D1, D27) |
 | `daemon.open` | settings | Needs the running background helper | A button (the open-in-browser command exists) |
+| `mcp` | settings | VS Code starts it for its agents through the extension's server definition (WS25); no button needed | None |
 | `redo.attention` | review | The new Review page (a list with filter chips, inline Edit, Keep, Redo, bulk select, inline confirmations, summary and log path) is built in `extension/src/reviewModel.ts`, `reviewRender.ts` and `reviewPanel.ts` but not connected to the sidebar or compiled and tested yet | Connect `ReviewPanel` in `pagePanel.ts` (page id `review`) on top of the shared runner and log file, add its strings to the bundle, unit tests for the model and markup |
 | `redo.find` | review | Same: the Review list's More menu runs it (Save Engine List) | The Review list connected |
 | `redo.check` | review | Same: the Review list's More menu runs it (Check Old Generator) | The Review list connected |

@@ -59,14 +59,17 @@ NOT_PLANNED = "not_planned"
 _log = logging.getLogger(__name__)
 
 
-def ollama_backend(job: Mapping, settings: engine_settings.EngineSettings):
-    """The real backend for a daemon job: the owner record is the go-ahead (D1)."""
+def ollama_backend(job: Mapping, settings: engine_settings.EngineSettings, *, agent_level: str | None = None):
+    """The real backend for a daemon job: the owner record is the go-ahead (D1).
+
+    *agent_level* is the agents.access level for an agent job (D36, WS25).
+    """
     from hub.engines.ollama import (  # noqa: PLC0415 - owner's PC only
         OllamaBackend,
         OllamaClient,
     )
     from hub.pc_profile.live import SystemResources  # noqa: PLC0415 - WS18 live readers
-    client = OllamaClient(GoAhead.owner_job(job), port=settings.port, timeout=float(settings.timeout_seconds))
+    client = OllamaClient(GoAhead.owner_job(job, agent_level=agent_level), port=settings.port, timeout=float(settings.timeout_seconds))
     return OllamaBackend(client, resources=SystemResources(), think_off=settings.think_off,
                          offload_ok=tuple(settings.offload_models), stream=settings.stream,
                          stall_seconds=float(settings.stall_seconds))
@@ -99,6 +102,17 @@ class JobRunner:
         self._jobs: dict[str, _JobState] = {}
         self._order: dict[str, list[tuple[str, str]]] = {}
 
+    def _gate_options(self, job: Mapping) -> dict:
+        """Extra go-ahead options for the backend factory: the access level of an agent job (D36).
+
+        Empty for an owner job, so factories that take only (job, settings) keep working.
+        """
+        from daemon import schema  # noqa: PLC0415 - the daemon's record rules, loaded on use
+        if not schema.is_agent(job.get("owner")):
+            return {}
+        from hub.mcp import access  # noqa: PLC0415
+        return {"agent_level": access.for_project(self.hub_root, job["scope"]["project"]).effective}
+
     def _project(self, job: Mapping) -> ProjectRef:
         """The job's project from the registry (C5 name)."""
         name = job["scope"]["project"]
@@ -126,7 +140,7 @@ class JobRunner:
                                levels=scope["levels"], keys=list(scope.get("keys") or []),
                                glossary=runner.merged_glossary(_glossary(self.hub_root), own.get("glossary") or []),
                                skip_locales=variant_locales(project))
-        backend = self.backend_factory(job, settings)
+        backend = self.backend_factory(job, settings, **self._gate_options(job))
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)
         state = _JobState(project, settings, {(i.locale, i.key): i for i in plan.items}, backend, engine)

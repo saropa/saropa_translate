@@ -34,25 +34,30 @@ class Alerter:
         self._steps: dict[str, int] = {}
         self._progress_toasts: list[datetime] = []
 
-    def _make(self, code: str, now: datetime, toast: bool, **params: object) -> dict:
-        """One alert record."""
+    def _make(self, code: str, now: datetime, toast: bool, job: Mapping | None = None, **params: object) -> dict:
+        """One alert record; an agent job's text names the agent (WS25, D36)."""
+        text = t(f"daemon.alert.{code}", **params)
+        agent = _agent(job)
+        if agent is not None:
+            params["agent"] = agent
+            text = t("daemon.alert.by_agent", text=text, agent=agent)
         return {"time": _clock.stamp(now), "severity": SEVERITY[code], "code": code, "params": dict(params),
-                "text": t(f"daemon.alert.{code}", **params), "toast": toast}
+                "text": text, "toast": toast}
 
     def started(self, job: Mapping, now: datetime) -> dict:
         """A job started."""
-        return self._make(STARTED, now, self.settings.start, project=job["scope"]["project"],
+        return self._make(STARTED, now, self.settings.start, job, project=job["scope"]["project"],
                           locales=", ".join(job["scope"]["locales"]))
 
     def ended(self, job: Mapping, state: str, reason: str | None, done: int, total: int, now: datetime) -> dict | None:
         """A job ended: finished, failed or stopped (a yield back to the queue is not an end)."""
         params = {"project": job["scope"]["project"], "done": done, "total": total, "reason": reason or ""}
         if state == "done":
-            return self._make(FINISHED, now, self.settings.finish, **params)
+            return self._make(FINISHED, now, self.settings.finish, job, **params)
         if state == "failed":
-            return self._make(FAILED, now, self.settings.failure, **params)
+            return self._make(FAILED, now, self.settings.failure, job, **params)
         if state == "stopped":
-            return self._make(STOPPED, now, self.settings.finish, **params)
+            return self._make(STOPPED, now, self.settings.finish, job, **params)
         return None
 
     def progress(self, job: Mapping, done: int, total: int, now: datetime) -> dict | None:
@@ -72,5 +77,11 @@ class Alerter:
         toast = len(self._progress_toasts) < self.settings.max_per_hour
         if toast:
             self._progress_toasts.append(now)
-        return self._make(PROGRESS, now, toast, project=job["scope"]["project"], pct=reached * step,
+        return self._make(PROGRESS, now, toast, job, project=job["scope"]["project"], pct=reached * step,
                           done=done, total=total)
+
+
+def _agent(job: Mapping | None) -> str | None:
+    """The client name of an agent job (WS25), or None."""
+    from .queue import agent_label  # noqa: PLC0415 - queue imports this module's siblings; avoid a cycle
+    return agent_label(job) if isinstance(job, Mapping) else None
