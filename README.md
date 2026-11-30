@@ -46,7 +46,7 @@ run has happened. The model tag must also be verified first.
 | `research/` | Research notes, inventories, benchmark script and results, cache backups (git-ignored, this machine only) |
 | `scripts/` | Two entry points and a README: `translate.py` (translation tools: validators, engine status, models, bench, `run` translates through the hub engine; numbered menu or `translate.py <command>`) and `build.py` (checks, then tests; `package` builds the VS Code install file) |
 | `scripts/.shared/` | Library modules; `commands/` holds the command files, `hooks/` the git hook helpers, `i18n/` the pipeline ported from saropa_lints |
-| `API.md` | Developer API: command line, daemon loopback API, and the planned agent (MCP) API with the agent access setting |
+| `API.md` | Developer API: command line, daemon loopback API, the planned agent (MCP) API and the planned Saropa Suite API for the other Saropa extensions |
 | `docs/README.md` | Docs index: hazards, findings, damage counts, owner requirements, open items |
 | `docs/PROVENANCE.md` | Source path, commit and hash of every copied file; unadapted entry points |
 | `docs/INTEGRATION_saropa_lints.md` | How saropa_lints would consume the hub; no lints change needed now |
