@@ -81,7 +81,11 @@ export interface RunServiceDeps {
   writeLog?: (root: string, text: string, now: Date, env: Record<string, string | undefined>) => string;
   /** True in fixture mode: every start is refused, because screenshots must never run anything. */
   disabled?: () => boolean;
-  /** Longest a run may take before it is stopped. */
+  /**
+   * Longest a run may take before it is stopped. Absent (the default) means no limit: a run ends
+   * when its child ends or the user clicks Stop. A fixed limit stopped model runs (translate, redo,
+   * benchmark, pull) that legitimately take hours, so only a caller that wants one passes it.
+   */
   timeoutMs?: number;
   /** A fresh run id. */
   newId(): string;
@@ -91,8 +95,6 @@ export interface RunServiceDeps {
 const PROGRESS_EVERY_MS = 100;
 /** Output kept per stream; the newest part wins when a run prints more. */
 const MAX_KEEP = 20_000_000;
-/** A run longer than this is stopped (the full build is the longest). */
-const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
 
 /** One run in memory. */
 interface Live {
@@ -327,7 +329,13 @@ export class RunService {
         child.stdin.on("error", () => undefined);
         child.stdin.end(request.stdin);
       }
-      timer = setTimeout(() => halt("timeout"), this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      // Integrator fix (BLOCKER from W2-5/W2-10): there used to be a fixed one-hour default here,
+      // which killed long model runs. Stop on the run bar is the only default way to end a run;
+      // a time limit applies only when the deps ask for one.
+      const limit = this.deps.timeoutMs;
+      if (limit !== undefined && limit > 0) {
+        timer = setTimeout(() => halt("timeout"), limit);
+      }
     });
   }
 

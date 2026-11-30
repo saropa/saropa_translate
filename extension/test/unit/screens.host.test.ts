@@ -394,6 +394,35 @@ describe("run service (contract C-C)", () => {
     assert.equal(changes.pop(), "stopped");
   });
 
+  // Integrator BLOCKER fix: a fixed one-hour default killed model runs (translate, redo,
+  // benchmark, pull) that take hours. With no limit passed, no timer may be set at all.
+  it("no time limit by default: only Stop or the child's own end finishes a run", async () => {
+    const { s, spawn } = service();
+    const delays: number[] = [];
+    const real = globalThis.setTimeout;
+    // Record every timer the start sets; none is expected.
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => { delays.push(ms ?? 0); return real(fn, ms); }) as typeof setTimeout;
+    let run: Promise<RunOutcome>;
+    try {
+      run = s.start({ tab: "translate", label: "T", script: "translate", args: ["run"], ownerGo: true, log: "always" });
+    } finally {
+      globalThis.setTimeout = real;
+    }
+    assert.deepEqual(delays, []);
+    spawn.last.child.close(0);
+    assert.equal((await run).reason, "exit");
+  });
+
+  it("a limit passed by the extension still stops the run", async () => {
+    const { s, spawn } = service({ timeoutMs: 1 });
+    const run = s.start({ tab: "translate", label: "T", script: "translate", args: [], log: "always" });
+    await new Promise((done) => setTimeout(done, 10));
+    // The fake child reports its end after the kill, as a real one would.
+    spawn.calls[0].child.close(1);
+    const out = await run;
+    assert.equal(out.reason, "timeout");
+  });
+
   it("fixture mode refuses every run; a missing tool is said", async () => {
     assert.equal((await service({ disabled: () => true }).s.start({ tab: "review", label: "x", script: "translate", args: [], log: "always" })).reason, "disabled");
     assert.equal((await service({ repo: () => null }).s.start({ tab: "review", label: "x", script: "translate", args: [], log: "always" })).reason, "no_tool");
