@@ -22,6 +22,7 @@ english, value}], findings_truncated}``. Exit 0 clean, 1 findings, 2 cannot chec
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import re
 import sys
@@ -183,13 +184,22 @@ def _forbidden_scripts(locale: str) -> list[tuple[str, tuple[tuple[int, int], ..
     return forbidden
 
 
+@functools.lru_cache(maxsize=None)
+def _range_re(ranges: tuple[tuple[int, int], ...]) -> re.Pattern:
+    """One character class for a script's ranges (a regex scan is far faster than testing each character)."""
+    return re.compile("[%s]" % "".join(f"{re.escape(chr(lo))}-{re.escape(chr(hi))}" for lo, hi in ranges))
+
+
 def _script_reasons(locale: str, value: str, english: str) -> list[str]:
     """Reasons for characters in a script *locale* must not contain."""
+    # Every listed script lies outside ASCII, so a plain ASCII value cannot hold one.
+    if value.isascii():
+        return []
     reasons: list[str] = []
     seen: set[str] = set()
     for name, ranges in _forbidden_scripts(locale):
         # Characters already in the English source are the source's own content.
-        stray = [ch for ch in value if _in_ranges(ch, ranges) and ch not in english]
+        stray = [ch for ch in _range_re(ranges).findall(value) if ch not in english]
         if stray and name not in seen:
             seen.add(name)
             reasons.append(f"script mismatch for {locale}: {name} {''.join(sorted(set(stray)))[:10]!r}")

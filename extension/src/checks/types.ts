@@ -161,7 +161,11 @@ export interface ProjectCheck {
     english_fallback: number; clean_pct: string }[];
   groups: { kind: ProblemKind; severity: ProblemSeverity; count: number; checks: string[] }[];
   problems: { id: string; kind: ProblemKind; severity: ProblemSeverity; resource: string; key: string; locale: string; english: string;
-    value: string; detail: string; known: boolean; where: { file: string; line: number }[] }[];
+    value: string; detail: string; known: boolean; where: { file: string; line: number }[];
+    /** Set only on warnings that just the old checks (verify_locales, garbage scan) found. */
+    found_by?: string[];
+    /** Whether `repair` has a safe repair for this row, and its id. */
+    fix?: { available: boolean; id: string | null } }[];
   problems_truncated: boolean;
   unused: { key: string; resource: string; dynamic: boolean }[];
   settings_notes: { rule_id: string; severity: string; detail: string; evidence: string }[];
@@ -169,6 +173,10 @@ export interface ProjectCheck {
   since_last: { at: string; changes: { locale: string; kind: string; delta: number }[] } | null;
   incremental: { reread: number; reused: number };
   audit_file: string;
+  /** Keys a language file holds that no English file has (`count` exact, `items` capped). */
+  extra_keys?: { count: number; items: { resource: string; locale: string; key: string }[] };
+  /** The old tool's saved translations of these texts, and how many are bad; null when unreadable. */
+  saved_translations?: { checked: number; found: number } | null;
 }
 
 /** repair.v1 (`translate.py repair <project> --preview --json`). */

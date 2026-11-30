@@ -21,7 +21,8 @@ from hub.adapters import base
 from hub.project_config import ProjectConfig, Resource
 from hub.validate import ValidateContext, validate
 
-from . import store
+from . import kinds as K
+from . import oldchecks, store
 
 # Cache entry kinds (the first part of a cache key).
 _SOURCE = "src"
@@ -51,6 +52,7 @@ class PairResult:
     path: str           # the language file, project-relative
     locale: str
     result: dict        # see evaluate()
+    ref: object = None  # the language file's ResourceRef (``fixes`` hands it to the repair engine)
 
 
 @dataclass
@@ -85,14 +87,17 @@ def discover(root: Path, config: ProjectConfig) -> list[_Resource]:
 
 
 def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
-             entries: list[base.Entry], *, file_missing: bool = False, memo: dict | None = None) -> dict:
+             entries: list[base.Entry], *, file_missing: bool = False, memo: dict | None = None,
+             old: oldchecks.OldChecks | None = None) -> dict:
     """Counts and findings of one language file, as plain JSON (it is cached as is).
 
     Fields: ``texts`` (English texts), ``missing`` (``[key, english]`` of each
     text without a value), ``english_only`` (absent on purpose),
     ``fallback`` (keys recorded as English left in place), ``identical``
     (equal to English and allowed), ``findings`` (validator results) and
-    ``file_missing``.
+    ``file_missing``, plus ``old_findings`` (what ``verify_locales`` and the
+    garbage scan add to the validators, judged by *old*) and ``extra`` (keys
+    the file holds that this English file does not).
 
     *memo* (one dict per check) keeps each verdict by its inputs. Projects
     often hold the same catalog more than once (a build copy beside the
@@ -100,7 +105,8 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
     """
     memo = {} if memo is None else memo
     out: dict = {"texts": len(entries), "missing": [], "english_only": 0, "fallback": [], "identical": 0,
-                 "findings": [], "file_missing": file_missing}
+                 "findings": [], "file_missing": file_missing,
+                 "old_findings": [], "extra": []}
     for entry in entries:
         value = None if file_missing else entry.value
         if value is None:
@@ -113,6 +119,9 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
         # Equal to English where the project allows it: a finished translation.
         if value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale):
             out["identical"] += 1
+            # The garbage scan reads the value itself, so allowed English is still scanned.
+            if old is not None:
+                _old(out, old, ref.locale, entry, value, identical_ok=True, reported=set())
             continue
         fallback = bool(entry.meta.get(base.ENGLISH_FALLBACK))
         if fallback:
@@ -127,11 +136,26 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
         verdict_key = (entry.english, value, ctx)
         if verdict_key not in memo:
             memo[verdict_key] = validate(entry.english, value, ctx)
+        reported = set()
         for item in memo[verdict_key]:
+            reported.add(K.kind_of(item.check_id, item.span_kind))
             out["findings"].append({"key": entry.key, "check_id": item.check_id, "severity": item.severity,
                                     "english": entry.english, "value": value, "detail": item.detail,
-                                    "span_kind": item.span_kind})
+                                    "span_kind": item.span_kind, "profile": entry.profile})
+        # English recorded as left in place is counted as such, not listed again by the old checks.
+        if old is not None and not fallback:
+            _old(out, old, ref.locale, entry, value,
+                 identical_ok=config.identical_ok(resource.name, entry.key, ref.locale), reported=reported)
     return out
+
+
+def _old(out: dict, old: oldchecks.OldChecks, locale: str, entry: base.Entry, value: str, *,
+         identical_ok: bool, reported: set) -> None:
+    """Add what the old checks say about one text, only for kinds the validators did not report."""
+    for kind, found_by, detail in old.judge(locale, entry.english, value, identical_ok=identical_ok):
+        if kind not in reported:
+            out["old_findings"].append({"key": entry.key, "kind": kind, "found_by": found_by,
+                                        "english": entry.english, "value": value, "detail": detail})
 
 
 def _read_entries(adapter, root: Path, ref: base.ResourceRef, source: base.ResourceRef,
@@ -196,6 +220,9 @@ def read(root: Path, config: ProjectConfig, *, previous: dict, incremental: bool
     locales = list(dict.fromkeys(ref.locale for _res, _src, ref in pairs))
     # Verdicts shared by every file of this check (see evaluate).
     memo: dict = {}
+    old = oldchecks.OldChecks(config.dnt_terms)
+    # Keys each language file holds, read once however many English files it is paired with.
+    held: dict[str, list[str]] = {}
     for index, (res, source, ref) in enumerate(pairs):
         key = _key(_PAIR, res.resource.name, source.path, ref.locale, ref.path)
         sig = [signature(source.path), signature(ref.path)]
@@ -207,11 +234,11 @@ def read(root: Path, config: ProjectConfig, *, previous: dict, incremental: bool
             if sig[1] is not None:
                 out.reused.add(ref.path)
         else:
-            result = _judge(res, source, ref, root, config, english_of, memo)
+            result = _judge(res, source, ref, root, config, english_of, memo, old, held)
             if sig[1] is not None:
                 out.reread.add(ref.path)
         out.cache[key] = {"sig": sig, "result": result}
-        out.pairs.append(PairResult(res.resource.name, ref.path, ref.locale, result))
+        out.pairs.append(PairResult(res.resource.name, ref.path, ref.locale, result, ref))
         # Pairs are grouped by language, so the language ends where the next pair's differs:
         # one progress line per language, sent when its last file is done.
         last_of_locale = index + 1 == len(pairs) or pairs[index + 1][2].locale != ref.locale
@@ -223,7 +250,8 @@ def read(root: Path, config: ProjectConfig, *, previous: dict, incremental: bool
 
 
 def _judge(res: _Resource, source: base.ResourceRef, ref: base.ResourceRef, root: Path,
-           config: ProjectConfig, english_of, memo: dict) -> dict:
+           config: ProjectConfig, english_of, memo: dict,
+           old: oldchecks.OldChecks, held: dict[str, list[str]]) -> dict:
     """Read one language file and judge it; a missing file makes every text missing."""
     try:
         entries = res.adapter.read(root, ref, source)
@@ -232,4 +260,27 @@ def _judge(res: _Resource, source: base.ResourceRef, ref: base.ResourceRef, root
         return evaluate(config, res.resource, ref, english_of(res, source), file_missing=True, memo=memo)
     except base.AdapterError as exc:
         raise ReadError(f"{res.resource.name}: {exc}") from exc
-    return evaluate(config, res.resource, ref, entries, memo=memo)
+    result = evaluate(config, res.resource, ref, entries, memo=memo, old=old)
+    if ref.path not in held:
+        try:
+            held[ref.path] = list(res.adapter.ADAPTER.locale_keys(root, ref))
+        except base.AdapterError as exc:
+            raise ReadError(f"{res.resource.name}: {exc}") from exc
+    expected = {base.file_key(e) for e in entries}
+    result["extra"] = [k for k in held[ref.path] if k not in expected]
+    return result
+
+
+def extra_keys(judged: Catalogs) -> list[dict]:
+    """``{resource, locale, key}`` of each key no English file has (``verify_locales`` extra).
+
+    A language file may serve several English files of a resource, so a key is
+    extra only when every pair of that file calls it extra.
+    """
+    found: dict[tuple[str, str, str], set[str]] = {}
+    for pair in judged.pairs:
+        marker = (pair.resource, pair.path, pair.locale)
+        mine = set(pair.result["extra"])
+        found[marker] = mine if marker not in found else found[marker] & mine
+    return [{"resource": path, "locale": locale, "key": key}
+            for (_resource, path, locale), keys in found.items() for key in sorted(keys)]
