@@ -1,6 +1,6 @@
 # Saropa Translate extension changes
 
-## Unreleased
+## 0.2.2
 
 - Fixed 0.2.1 not starting ("Cannot find module './siblings/capture'"): the compiled `siblings`
   folder was left out of the install file. Packaging now also checks that every module the code

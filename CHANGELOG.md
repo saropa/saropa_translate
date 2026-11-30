@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.2.2] - 2026-11-30
 
 - Fixed the 0.2.1 extension package missing `out/src/siblings` (it did not activate); details in
   `extension/CHANGELOG.md`.
