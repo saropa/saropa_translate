@@ -24,6 +24,7 @@ from unittest import mock  # noqa: E402
 
 from hub import cli, lookup  # noqa: E402
 from hub.lookup import kinds  # noqa: E402
+from hub.health import kinds as health_kinds  # noqa: E402
 from hub.validate import CHECKS  # noqa: E402
 
 ENGLISH = """{
@@ -268,7 +269,8 @@ class KindTests(unittest.TestCase):
             with self.subTest(check=check):
                 self.assertIn(kinds.kind_of(check, None), kinds.KINDS)
                 if check != "parity.count":
-                    self.assertIn(check, kinds._BY_CHECK)  # noqa: SLF001 - the table itself is under test
+                    # The owner module (hub/health/kinds) maps it on purpose, not by the fallback.
+                    self.assertIn(check, health_kinds.mapped_checks())
 
     def test_parity_count_splits_by_span(self):
         """Placeholders, markup and project terms are different kinds."""

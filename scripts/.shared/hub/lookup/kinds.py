@@ -1,58 +1,19 @@
 """Validator findings of one value as the problem rows of ``project-check.v1``.
 
-The check-id to kind table and the id recipe are written in
-``docs/contracts/project-check.v1.md``; a hover problem must carry the same
-id as the Problems row, or its link points nowhere.
+The check-id to kind table and the id recipe are owned by ``hub/health/kinds``
+(the project check): a hover problem must carry the same id as the Problems
+row, or its link points nowhere. Integrator fix: this module used to keep its
+own copy of the table and recipe; it now imports them.
 """
 from __future__ import annotations
 
-import hashlib
+from hub.health import kinds as health_kinds
+# Re-exported so callers of this module keep working; the table lives in one place.
+from hub.health.kinds import kind_of, problem_id  # noqa: F401
 
-# Fixed kind order of the contract (rows are listed worst first, then in this order).
-KINDS = ("placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage", "brand_changed",
-         "script_wrong", "missing")
+# The kinds a lookup can report, in the contract's order (unused never applies to one value).
+KINDS = tuple(k for k in health_kinds.KIND_ORDER if k != health_kinds.UNUSED)
 SEVERITIES = ("broken", "warning", "missing")
-# Separator of the id recipe (U+001F), so no resource or key text can imitate a field break.
-_SEP = "\x1f"
-
-# parity.count is split by what was miscounted: these span kinds are markup, not placeholders.
-_MARKUP_SPANS = frozenset({"code", "codicon", "command_uri", "url", "email", "domain"})
-_MARKUP_PREFIXES = ("markup_", "html_", "md_")
-# Every other check id with its kind (contract "Kinds" table).
-_BY_CHECK = {
-    "brace.imbalance": "placeholder_changed",
-    "icu.parse": "plural_broken", "icu.skeleton": "plural_broken", "icu.categories": "plural_broken",
-    "icu.hash_count": "plural_broken", "icu.keyword_translated": "plural_broken",
-    "icu.categories_extra": "plural_broken",
-    "parity.pair_order": "markup_broken", "parity.whitespace_edge": "markup_broken",
-    "parity.newline_count": "markup_broken",
-    "english.leftover": "english_left",
-    "empty": "garbage", "residue.mask": "garbage", "residue.qmark": "garbage", "leak.prompt": "garbage",
-    "leak.think_token": "garbage", "invented.phrase": "garbage", "known_bad": "garbage",
-    "loop.repeat": "garbage", "length.ratio": "garbage", "label.infinitive": "garbage",
-    "dnt.count": "brand_changed",
-    "script.variant": "script_wrong", "script.foreign_letters": "script_wrong", "script.wrong": "script_wrong",
-}
-
-
-def kind_of(check_id: str, span_kind: str | None) -> str:
-    """The problem kind of one finding."""
-    if check_id == "parity.count":
-        span = span_kind or ""
-        # A project term (do-not-translate) that was miscounted is a changed name.
-        if span == "dnt":
-            return "brand_changed"
-        if span in _MARKUP_SPANS or span.startswith(_MARKUP_PREFIXES):
-            return "markup_broken"
-        return "placeholder_changed"
-    # A check added later without a row here still shows, as damaged text.
-    return _BY_CHECK.get(check_id, "garbage")
-
-
-def problem_id(resource: str, key: str, locale: str, kind: str) -> str:
-    """``p-`` plus 16 hex characters of SHA-256 over resource, key, locale and kind."""
-    digest = hashlib.sha256(_SEP.join((resource, key, locale, kind)).encode("utf-8", "surrogatepass"))
-    return "p-" + digest.hexdigest()[:16]
 
 
 def problems(findings, resource: str, key: str, locale: str) -> list[dict]:
