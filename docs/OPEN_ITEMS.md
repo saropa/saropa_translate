@@ -44,6 +44,7 @@ every unverified fact in one list. A taken decision shows it in the Status colum
 | D33 (new) | File the section 0 work as bugs in saropa_lints and saropa_workspace (loud-fail loads, workspace test isolation, provenance cause) | Phase 0 | done: filed as hub reports in `bugs\` (commit `7c4f38c`) with stubs in each project's `bugs\` |
 | D34 (new) | Run the ported test suite here (`scripts\test.py`, cache-isolated) | verifying the port | done: tests reviewed and run (commit `4ab17f7`). Tooling 22/22 passed. i18n: 256 ran, 247 passed, 1 failed (`test_progress` order assertion), 3 errors (`TestFallbackLog`), 5 skipped. The order assertion was changed after that run (commit `132787f`) |
 | D35 (new) | Filing mechanism for translation and language bugs tracked here, with reports in other projects referring back (plan 8.7) | bug filing, report action | decided: master and stub. Full report in the hub's `bugs\qa_queue\`; short stub in the project's `bugs\` with the hub ID and path; status only in the hub; standing permission to write those bug files, and nothing else, into other projects |
+| D36 (new) | Whether an agent (Claude, Copilot) may start a translation run or write catalog values, and how | WS25 request tools, extension proposal cards | open; recommended: agent requests, owner approves by click in the extension or dashboard (D1 unchanged); see `plans/workstreams/ws25_llm_access.md` |
 
 ## Design details left open by D1 and D35
 

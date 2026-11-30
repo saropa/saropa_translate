@@ -51,6 +51,7 @@ A finished workstream plan moves to `history/` under the same rule.
 | WS22 | [ws22_setup_check.md](workstreams/ws22_setup_check.md) | Configuration screens check the setup and fix on click after a preview; admin items as instructions | CLOUD; fixes LOCAL-VERIFY | tasks 1-4 built; LOCAL checks and tasks 5, 6 open |
 | WS23 | [ws23_key_scan.md](workstreams/ws23_key_scan.md) | Two-way key scan per project: used but missing, present but unused, undetermined dynamic keys | CLOUD; real projects LOCAL | tasks 1-4 built; task 5 (LOCAL) open |
 | WS24 | [ws24_english_variants.md](workstreams/ws24_english_variants.md) | Rule-made US-to-regional English variants | CLOUD; first run LOCAL | tasks 1-4, 6, 7 built; task 5 (LOCAL) open |
+| WS25 | [ws25_llm_access.md](workstreams/ws25_llm_access.md) | Let LLM agents drive the hub: MCP server, Claude Code plugin and skills, VS Code tools | CLOUD; real clients LOCAL | proposal; D36 open |
 | C12 | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Shared contract: quality level per string and language, transitions, actors, history, controls | owner's session edits it | ruling R25 plus two decisions; of 11 points 5 settled, 6 open |
 | BUGS | `bugs/` | Hub defect reports; project translation reports in `bugs/qa_queue/` (master here, stubs in projects, D35) | LOCAL | 108 filed, all open; see below |
 
