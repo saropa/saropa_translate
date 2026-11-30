@@ -44,6 +44,7 @@ button. The inventory lives in `extension/src/pageSpecs.ts` (`FUNCTIONS`); the u
 | `findings.qa_close` | problems | Waits for the new Problems screen | The Reported Bugs chip on Audit > Problems |
 | `build.screens` | tool | Opens its own VS Code window to capture the screens; no button yet | A developer button on Setup > Settings |
 | `restore` | review | The command is built (put values back from a run's backup); no button on a screen yet | A Restore From Backup control on Run > Review: preview first, then an inline confirm |
+| `levels.preview` | review | The command is built (list stored translations a stricter check fails, one project or `--all-projects`); no button on a screen yet | A control on Run > Review, read only, with a switch for every project |
 
 ## Awaiting placement: progress charts
 

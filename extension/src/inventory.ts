@@ -122,6 +122,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   without("levels.reject", "review", "blocked", "waits on the quality-level ruling"),
   control("levels.block", "review"),
   control("levels.unblock", "review"),
+  // The preview of stricter checks (also with --all-projects) is built; no screen offers it yet.
+  without("levels.preview", "review", "none", "no button yet: list stored translations a stricter check fails"),
   auto("redo.find", "review"),
   auto("redo.attention", "review"),
   control("redo.check", "review", { dev: true }),

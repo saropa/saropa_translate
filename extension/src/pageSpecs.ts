@@ -226,6 +226,8 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "findings.qa_close", page: "problems", unwired: "waits for the new Problems screen" },
   // translate.py restore (p-write): built, but no screen offers it yet; R34 needs a control.
   { id: "restore", page: "review", unwired: "the command is built; no button on a screen yet" },
+  // translate.py levels preview (p-levels), also with --all-projects: built, no screen offers it yet.
+  { id: "levels.preview", page: "review", unwired: "the command is built; no button on a screen yet" },
 ];
 
 // ---- value helpers ---------------------------------------------------------
@@ -796,6 +798,7 @@ export function functionName(t: Translate, id: string): string {
     "daemon.serve": t("Start background helper"), "daemon.open": t("Open live status page"),
     "build.screens": t("Capture the screens"),
     restore: t("Put back values from a backup"),
+    "levels.preview": t("Preview a stricter check"),
   };
   return names[id] || id;
 }
