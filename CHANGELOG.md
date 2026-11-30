@@ -30,16 +30,32 @@ Saropa Translate is the translation hub for Saropa projects: the `translate.py` 
 
 ## Unreleased
 
-Engine actions now say why they were refused, and the extension's Allow Changes works in one click. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-3)
+Screens are calmer, with sections that fold and amber for fixable setup steps; only one model upgrade is suggested, model clicks are no longer wrongly refused, and Allow Changes is one click. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-3)
+
+### Added
+
+- Added collapsible sections to every screen of the extension. A closed section's header warns of
+  problems inside it, and what you open or close is remembered across rechecks and restarts.
 
 ### Fixed
 
+- Fixed fixable or not-yet-set-up states showing red on the Setup screens: they are now amber
+  warnings on the steps, headline, tab badges and sidebar, and red is only for real failures.
+- Fixed the Ollama problem being shown twice: it is now on its step card, with the command,
+  Copy and Start Ollama, and the separate "Next step" panel is gone.
+- Fixed model trial and update clicks (such as Try on 20 Texts) being refused as an AI agent session:
+  the Claude Code extension's `CLAUDE_AGENT_SDK_VERSION` variable leaked into them. Clicked runs now
+  drop that one variable, and a refused or failed model action says why and what to do.
+- Fixed an upgrade being flagged on three cards: only one upgrade is suggested, and each card states
+  its status once.
 - Fixed the extension's Allow Changes needing two clicks and being refused as an agent session when
   the owner clicked it; it is now one click, with a one-click Disallow Changes once allowed (details
   in `extension/CHANGELOG.md`). The Python approval guard is unchanged.
 
 ### Updated
 
+- Changed the model list to hide models too big for the graphics card, and others of no use on this
+  PC (not downloaded, with no known fit or test result), in closed sections that show their counts.
 - Changed `engines pull`, `trial`, `remove` and `ollama` to give a `summary` in `--format json` and
   `jsonl` output when refused or failed, naming agent variables or a stopped Ollama and the fix.
 

@@ -47,6 +47,7 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   variable to VS Code: the status read no longer needs a go-ahead.
 - Fixed a setup problem being shown twice: the step's command and buttons are now in the step itself,
   and the separate "Next step" panel is gone.
+  A stopped Ollama shows on its step card, with the command, Copy and Start Ollama.
 - Fixed the model list flagging an upgrade on several rows: only the suggested model is marked, the
   model in use just says "in use", and each row states its status once.
 - Fixed Try on 20 Texts, Start Ollama and other confirmed actions being refused as an AI agent
