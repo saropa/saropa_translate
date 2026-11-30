@@ -52,8 +52,19 @@ R3: `translate.py` with no command opens this menu; the read-only status is `tra
 | `bad_translations` | Mechanically wrong translations; `--check`, `--purge` | target |
 | `coverage_report` | Per-locale coverage; `--readme` writes the target's README | target |
 | `semantic_check` | Embedding-based meaning drift (Ollama bge-m3) | owner go-ahead + target |
-| `catalog_check` | Catalog gate (WS09): hard findings not in the baseline; `--staged` for pre-commit | none; no model, no daemon |
+| `catalog_check` | Catalog gate (WS09): hard findings not in the baseline; a key two TypeScript registry files of one bundle define always fails; `--fail-on-missing` also fails on absent keys (config `english_only` keys excepted); `--staged` for pre-commit | none; no model, no daemon |
 | `doctor` | Config check of a project (WS06 rules); exits 1 on any finding | none (read only) |
+
+`audit` and its reports count values the project records as English fallback (saropa.com provenance)
+apart from present ones, and list repeated registry keys (`audit.duplicate_key`) and keys a locale file
+holds that no English source has (`audit.orphan_key`). `doctor` includes `manifest.literal_string`:
+literal user-facing text under `contributes` in a VS Code extension's `package.json`.
+
+Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/hub/project_config/schema.py`):
+
+- `english_only`: key patterns that stay English; `catalog_check --fail-on-missing` skips them.
+- `register`: one text, or a list of `{value, locales, key, resource}` rules; the last match wins.
+- `language_names`: the English language name the prompt uses for a locale tag.
 
 ### Engines and models
 
@@ -98,8 +109,10 @@ R3: `translate.py` with no command opens this menu; the read-only status is `tra
 
 | Command | Does | Gate |
 |---|---|---|
-| `run` (alias `translate`) | Translate a project's strings through the local model (WS10): estimate first, `--dry-run` contacts nothing; replaces the retired legacy `run` port | real run: owner go-ahead, no agent env vars; writes through `commit_value` with a backup |
+| `run` (alias `translate`) | Translate a project's strings through the local model (WS10): estimate first, `--dry-run` contacts nothing; replaces the retired legacy `run` port; a `--locale` the config does not list is refused | real run: owner go-ahead, no agent env vars; writes through `commit_value` with a backup |
 | `set` | Write one value by hand through `commit_value`; damaged values are refused (WS09) | writes one catalog value, with a backup |
+| `import_overrides` (alias `import`) | Import a manual override file as `manual` values; `--dry-run` writes nothing; orphan keys are reported | writes catalog values through `commit_value`, with a backup |
+| `manifest` | Rebuild a project's ARB translation manifest locally; `--check` reports a stale one; never uploads | writes `manifest.json` only |
 | `variants` | English variant locales (en-GB, en-AU, en-NZ, en-IE, en-CA) from US English by spelling rules (WS24); `--dry-run` reports only | writes variant values through `commit_value`, with a backup; no model |
 
 ### Hub settings and daemon
@@ -130,7 +143,7 @@ hub-root option (setup's `--root`) declares it as `HUB_ROOT_DEST`, and the dispa
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `projects`, `variants`, `run`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `projects`, `variants`, `run`, `import_overrides`, `manifest`); a new module there also needs a row in `translate.py`.
 - `.shared/hub/pc_profile/`: the probes and gap rules behind `pc_profile`.
 - `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 

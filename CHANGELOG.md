@@ -176,3 +176,14 @@
 - Fixed the pre-commit secret scan blocking `package-lock.json`: it read every npm `"integrity"` hash line as a key, so the extension lock file could not be committed. Only a whole line of that shape in a file named `package-lock.json` is skipped, and `extension/package-lock.json` is now tracked so installs are reproducible.
 - Fixed `bad_translations.py --purge` copying `mt_strings.json` over `mt_strings.json.bak` before loading the cache, so a damaged cache replaced the only good backup. The copy is removed; the saves already back up both the cache and the provenance file first.
 - Closed the cache-load report and moved it to `plans/history/2026.11/2026.11.29/`; refusing a save that shrinks a file sharply (its optional suggestion) is not built.
+- Changed prompts (prompt version 3): locale tags are matched in any case or separator and by script and region (Traditional Chinese, Brazilian and European Portuguese); a project config may name a language (`language_names`) and scope `register` by locale, key and resource.
+- Added hard validator checks `script.variant` (Simplified characters in Traditional Chinese), `script.foreign_letters` (Sindhi or Arabic letters in Urdu) and `invented.phrase` (known invented sentences). `VALIDATOR_VERSION` is now 3: the version change rescans stored verdicts and can move values now marked translated to failed.
+- Added `catalog_check --fail-on-missing` (opt-in) and the config key `english_only` for keys that stay English.
+- Changed `catalog_check` to fail on a key that two TypeScript registry files of one bundle define; the baseline does not cover it. With `--staged`, an untracked registry file does not block an unrelated commit.
+- Changed `audit`, the reports and the dashboard to count recorded English fallbacks apart from present values, and to report duplicate registry keys and orphan keys.
+- Fixed `translate.py run` silently doing nothing for a `--locale` the project does not list; it is refused with the configured locales.
+- Added `Marketplace` and `Logcat` to the default do-not-translate terms.
+- Added the config check rule `manifest.literal_string` for literal user-facing text in a VS Code `package.json`.
+- Added `translate.py import_overrides` (alias `import`): manual override files become protected `manual` values; `--dry-run` writes nothing; orphan keys, drift and conflicts are reported; a drifted `reviewed` value is not overwritten, and an error part-way still re-verifies what was written.
+- Added `translate.py manifest`: rebuilds a project's ARB translation manifest locally; `--check` reports a stale one; nothing is uploaded.
+- Fixed reading large JSON catalogs taking quadratic time (33 s for a 26,000-key ARB): object members are now indexed.
