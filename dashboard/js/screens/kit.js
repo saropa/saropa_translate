@@ -5,7 +5,7 @@
  *   window.SaropaKit = { el, icon, spinner, button, primary, iconButton, clearBusy, chips, filterChips,
  *     groupedList, skeleton, firstCheck, headline, failure, unavailable, approvalLine, empty, stateView, confirmBar,
  *     count, ring, bar, number, pct, relTime, relativeTime, clock, elapsed, refreshTimes, tp,
- *     reducedMotion, setNow, now, stubTab }
+ *     reducedMotion, setNow, now, stubTab, settleMarkers }
  *
  * Rules every helper keeps:
  *   - Text goes in with textContent only. Values come from translation files and can hold markup.
@@ -18,6 +18,8 @@
  *   - Every click changes something visible at once: buttons show a pressed, busy look until the
  *     extension answers (host.js clears it with clearBusy when the tab's next state arrives).
  *   - Under reduce motion (the system setting or VS Code's own) values change at once.
+ *   - One marker per status: a warning or error is marked once, by the outermost box that carries
+ *     it; host.js runs settleMarkers over each tab after every redraw to quiet the repeats.
  */
 (function (root) {
   "use strict";
@@ -942,12 +944,121 @@
       Object.keys(STATUS_ICONS).forEach(function (name) { node.classList.remove("level-" + name); });
       node.classList.add("level-" + value);
       node.classList.toggle("is-compact", Boolean(s.compact));
+      // A badge with its own word ("Not installed", "Unknown") says more than the level. When an outer
+      // box already marks the same status (settleMarkers), such a badge keeps its word as plain text;
+      // a badge with only the default level word repeats the box and is hidden instead.
+      node.classList.toggle("is-custom", Boolean(s.word));
       node.setAttribute("title", word);
       node.appendChild(value === "checking" ? spinner() : icon(STATUS_ICONS[value]));
       node.appendChild(el("span", { class: s.compact ? "sr-only" : "kit-status-word", text: word }));
     }
     update(spec);
     return { node: node, update: update };
+  }
+
+  // ---------------------------------------------------------------- one marker per status
+
+  /*
+   * Owner ruling: in any visual hierarchy a warning or error is marked ONCE (border plus icon or
+   * badge), by the outermost element that carries that status. Before this, a yellow card held a row
+   * with its own "Needs attention" badge, which held a yellow confirmation bar with its own warning
+   * icon: three markers for one fact. settleMarkers() runs over a whole tab after every redraw
+   * (host.js), so every screen, new ones included, follows the rule without each tab repeating it.
+   *
+   * Only warnings count ("attention" 1, "problem" 2). Green "ok" and neutral "checking" are not
+   * warnings and are never quieted; a nested marker of HIGHER severity (an error inside a yellow box)
+   * still marks itself, because the outer box does not say it.
+   */
+  const WARN_SEVERITY = { attention: 1, problem: 2 };
+  // Icon tones that are warning marks (kit.icon(name, {tone})); "missing" is something to do, so yellow.
+  const ICON_SEVERITY = { "tone-warn": 1, "tone-missing": 1, "tone-bad": 2 };
+
+  /** The warning severity a level-* class gives node (0 for none, ok or checking). */
+  function levelSeverity(node) {
+    if (node.classList.contains("level-problem")) { return WARN_SEVERITY.problem; }
+    return node.classList.contains("level-attention") ? WARN_SEVERITY.attention : 0;
+  }
+
+  // Only these shapes are status marks; a red "worse" arrow or a toned chip icon is data, not a marker.
+  const MARK_ICONS = ["codicon-warning", "codicon-error", "codicon-circle-slash"];
+
+  /** The severity of a colored warning icon (a warning, error or blocked codicon with a tone); 0 otherwise. */
+  function iconSeverity(node) {
+    if (!node.classList.contains("codicon")) { return 0; }
+    if (!MARK_ICONS.some(function (name) { return node.classList.contains(name); })) { return 0; }
+    return Object.keys(ICON_SEVERITY).reduce(function (found, tone) {
+      return found || (node.classList.contains(tone) ? ICON_SEVERITY[tone] : 0);
+    }, 0);
+  }
+
+  /**
+   * Keep or quiet one badge or icon. The box that marks a status keeps the FIRST badge and the FIRST
+   * icon of its own severity in its own content (its header); any other mark of the same or a lower
+   * severity under a marked box repeats it and is quieted. A mark not under any marked box stays.
+   */
+  function settleMark(node, severity, ctx, slot) {
+    let keep;
+    if (ctx.owner && !ctx.owner[slot] && severity === ctx.owner.severity) {
+      // The marking box's own badge or icon: the one marker it is allowed.
+      ctx.owner[slot] = true;
+      keep = true;
+    } else {
+      keep = severity > ctx.max;
+    }
+    node.classList.toggle("kit-quiet", !keep);
+  }
+
+  /**
+   * Walk node's element children with ctx {max: highest warning severity already marked by an
+   * ancestor, owner: the nearest marking box and which of its own marks are used}. Only
+   * classList.toggle(name, force) is used: it writes nothing when the class is already right, so the
+   * MutationObserver in host.js settles after one extra pass instead of looping.
+   */
+  function walkMarkers(node, ctx) {
+    const children = node.children || [];
+    for (let i = 0; i < children.length; i += 1) {
+      const child = children[i];
+      // The fake DOM of the unit tests keeps text nodes in children; browsers do not.
+      if (!child || child.nodeType !== 1 || !child.classList) { continue; }
+      // A control (a filter chip, a button) colors itself by what it filters or does; that is not a
+      // second marker of the box around it, so controls are left as they are.
+      if (String(child.tagName).toLowerCase() === "button") { continue; }
+      if (child.classList.contains("kit-status")) {
+        const severity = levelSeverity(child);
+        // A hidden badge marks nothing, and must not take the box's one badge slot.
+        if (severity && !child.hidden) { settleMark(child, severity, ctx, "badge"); }
+        else { child.classList.toggle("kit-quiet", false); }
+        continue;
+      }
+      const iconLevel = iconSeverity(child);
+      if (iconLevel) {
+        settleMark(child, iconLevel, ctx, "icon");
+        continue;
+      }
+      let next = ctx;
+      const frameLevel = child.classList.contains("kit-framed") ? levelSeverity(child) : 0;
+      if (frameLevel) {
+        // A box (card, row, confirmation bar) whose status an ancestor already marks is drawn plain.
+        const covered = frameLevel <= ctx.max;
+        child.classList.toggle("kit-quiet", covered);
+        // A plain box owns no marks, and the outer box's own marks live in its own content only: a
+        // confirmation bar's warning icon inside a yellow card must not stand in as the card's icon.
+        next = covered ? { max: ctx.max, owner: null }
+          : { max: frameLevel, owner: { severity: frameLevel, badge: false, icon: false } };
+      } else {
+        // A box that stopped being a warning (statusFrame(node, null) or "ok") loses an old quiet look.
+        child.classList.toggle("kit-quiet", false);
+      }
+      walkMarkers(child, next);
+    }
+  }
+
+  /** Apply the one-marker rule to everything under scope (a tab's panel). Returns scope. */
+  function settleMarkers(scope) {
+    if (scope && scope.children) {
+      walkMarkers(scope, { max: 0, owner: null });
+    }
+    return scope;
   }
 
   // ---------------------------------------------------------------- language flags
@@ -1174,9 +1285,22 @@
    * "needed" carries Allow Changes, the tab's one primary action until writes are allowed (pass
    * primary: false while a confirm bar is open); "read_only" has no button, since nothing can be
    * allowed. Any other state returns null: no line.
+   * spec.switch ({allowed, token}, extension/src/screens/approval.ts approvalSwitch) with
+   * spec.onSwitch(token): the one-click button. Allowed shows a green line with Disallow Changes;
+   * not allowed shows Allow Changes. Either click is the act itself (owner ruling: one click each).
    */
   function approvalLine(spec) {
     const s = spec || {};
+    const sw = s.switch || null;
+    // Fix (owner report): once allowed there was no way back on the screen. An allowed project now
+    // shows that it is, with the one-click Disallow Changes beside it.
+    if (sw && sw.allowed) {
+      return el("div", { class: "kit-approval" }, [
+        el("p", { class: "kit-approval-text" }, [status({ level: "ok" }).node, el("span", { text: t("kit.approval.allowed") })]),
+        button({ label: t("kit.approval.disallow"), kind: "secondary", disabled: s.disabled,
+          onClick: function (event) { switchClick(event, sw, s); } })
+      ]);
+    }
     const needed = s.state === "needed";
     if (!needed && s.state !== "read_only") {
       return null;
@@ -1184,9 +1308,26 @@
     return el("div", { class: "kit-approval" }, [
       el("p", { class: "kit-approval-text" }, [status({ level: "attention" }).node,
         el("span", { text: needed ? s.text || t("kit.approval.text") : t("kit.approval.read_only") })]),
+      // With a switch token the click allows at once; without one (an older host) the tab's own op runs.
       needed ? button({ label: t("kit.approval.button"), kind: s.primary === false ? "secondary" : "primary",
-        disabled: s.disabled, onClick: s.onAllow }) : null
+        disabled: s.disabled, onClick: sw ? function (event) { switchClick(event, sw, s); } : s.onAllow }) : null
     ]);
+  }
+
+  /**
+   * Send the approval switch's token, only for a real click. A click a script makes (element.click(),
+   * dispatchEvent) has event.isTrusted false and sends nothing, so no message but a person's click
+   * can change the approval; the extension also accepts the token only once, for this tab.
+   */
+  function switchClick(event, sw, spec) {
+    if (event && event.isTrusted === false) {
+      // The busy look the click put on is taken off again: nothing was sent, so nothing will answer.
+      if (event.currentTarget) { setBusy(event.currentTarget, false); }
+      return;
+    }
+    if (typeof spec.onSwitch === "function") {
+      spec.onSwitch(sw.token);
+    }
   }
 
   /**
@@ -1521,7 +1662,7 @@
     groupedList: groupedList, fold: fold, setFolds: setFolds,
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
     unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
-    confirmBar: confirmBar, count: count, ring: ring, bar: bar,
+    confirmBar: confirmBar, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers,
     number: number, pct: pct, tp: tp, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, toneIcon: toneIcon,
     reducedMotion: reducedMotion, nextFrame: nextFrame, later: later, setNow: setNow, now: now

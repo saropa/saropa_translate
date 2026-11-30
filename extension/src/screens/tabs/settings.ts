@@ -17,6 +17,7 @@ import { EnginesData } from "../../checks/kinds/engines";
 import { PcData, SetupItemData } from "../../checks/kinds/pc";
 import { HistoryRecord, SettingsData } from "../../checks/kinds/settings";
 import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
+import { changeApproval } from "../approval";
 import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -343,7 +344,13 @@ function developer(ctx: TabContext) {
     helper: pc?.helper ? { running: pc.helper.running, state: pc.helper.status?.daemon?.state || null,
       jobs: (pc.helper.status?.jobs || []).length } : null,
     signals: pc?.signals ? Object.entries(pc.signals).map(([name, v]) => ({ name, value: JSON.stringify(v) })) : null,
-    projects: projects ? projects.map((p) => ({ name: p.name, path: p.path, approved: p.migration_approved })) : null,
+    // Each row's button is one click (owner ruling): it carries a one-click token for the other state.
+    // Without a token (a host that issues none) the screen falls back to the row's op, which only redraws.
+    projects: projects ? projects.map((p) => {
+      const data: Pending = { op: p.migration_approved ? "revoke" : "approve", name: p.name };
+      return { name: p.name, path: p.path, approved: p.migration_approved,
+        token: ctx.oneClick ? ctx.oneClick(`approval:${p.name}`, data) : null };
+    }) : null,
   };
 }
 
@@ -560,19 +567,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         { op: "fix", id: item.item_id });
       return;
     }
-  } else if ((op === "approve" || op === "revoke") && ctx.dev) {
-    const project = shown(ctx.check<SettingsData>("settings"))?.projects?.find((p) => p.name === a.name);
-    if (project) {
-      if (op === "approve") {
-        ask(ctx, "dev", ctx.t("Allow Saropa Translate to write into {name} ({folder})?", { name: project.name, folder: project.path }),
-          // One wording for project approval everywhere: Review's button also says "Allow Changes".
-          ctx.t("Allow Changes"), { op, name: project.name });
-      } else {
-        ask(ctx, "dev", ctx.t("Stop allowing changes to {name}?", { name: project.name }), ctx.t("Stop Allowing Changes"),
-          { op, name: project.name });
-      }
-      return;
-    }
+  } else if (op === "approve" || op === "revoke") {
+    // An op is not a click (ctx.clicked is false), so it never changes an approval: only the row
+    // button's one-click token does. A screen from before that change falls through to the redraw.
   } else if (op === "build" && ctx.dev && BUILD_MODES.includes(a.mode as string)) {
     // The install file is written into the tool folder, so it asks first.
     if (a.mode === "package") {
@@ -613,11 +610,14 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
     await build(ctx, pending.op);
     return;
   } else if (ctx.dev && (pending.op === "approve" || pending.op === "revoke")) {
-    // --yes carries the owner's click (ruling O1); the command still refuses agent sessions and protected folders.
-    const args = pending.op === "approve" ? ["projects", "approve", pending.name, "--yes"] : ["projects", "revoke", pending.name];
-    const outcome = await ctx.run({ label: ctx.t("Changing write approval for {name}", { name: pending.name }), script: "translate",
-      args, log: "always" });
-    noteRefusal(ctx, outcome);
+    // --yes carries the owner's click (ruling O1); the command still refuses protected folders.
+    const memory = memoryOf(ctx);
+    memory.notice = null;
+    const result = await changeApproval(ctx, pending.name, pending.op === "approve");
+    // A refusal says the tool's own reason; a success shows as the row's new state after the recheck.
+    if (!result.ok) {
+      memory.notice = result.line;
+    }
     ctx.requestCheck("settings", "approval changed");
   }
   ctx.refresh();

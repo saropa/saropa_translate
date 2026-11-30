@@ -377,8 +377,13 @@
           el("span", { class: "pr-notice-text", text: n.text }),
           n.undo ? kit.button({ label: t("problems.notice.undo"), kind: "link", onClick: function () { ctx.op("undo"); } }) : null,
           // Changes to the project are not allowed yet: the same Allow Changes control as Review's approval line,
-          // so the notice is never a dead end (the extension asks the inline confirmation before anything runs).
-          n.approve ? kit.button({ label: t("problems.notice.approve"), kind: "link", onClick: function () { ctx.op("approveProject"); } }) : null,
+          // so the notice is never a dead end. One click allows (owner ruling): the click sends the button's
+          // one-click token, and only a real click (event.isTrusted) sends it. The busy look shows at once.
+          n.approve && n.approveToken ? kit.button({ label: t("problems.notice.approve"), kind: "link", busyOnClick: true,
+            onClick: function (event) {
+              if (event && event.isTrusted === false) { kit.clearBusy(parts.notice); return; }
+              ctx.confirm(n.approveToken);
+            } }) : null,
           kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss"); })
         ]), n.tone));
       }
@@ -890,8 +895,15 @@
       const qa = state.qa;
       if (!qa) { return; }
       const reopen = qa.rows.filter(function (r) { return r.qa === "closed" && r.tool === "detected"; }).length;
+      // One marker for the group (owner ruling): the section carries the worst report's status in its
+      // title and border, and settleMarkers draws the rows beneath it plain instead of each repeating
+      // the same yellow border and badge. A red report inside a yellow section still marks itself.
+      const levels = qa.rows.map(function (r) { return REPORT_LEVELS[r.tool] || "attention"; });
+      const worst = levels.indexOf("problem") >= 0 ? "problem" : levels.indexOf("attention") >= 0 ? "attention" : null;
+      kit.statusFrame(parts.reports, worst);
       const head = el("div", { class: "pr-reports-head" }, [
-        el("h3", { class: "pr-card-title", text: qa.scope === "all" ? t("problems.reports.title_all") : t("problems.reports.title") }),
+        el("h3", { class: "pr-card-title" }, [el("span", { text: qa.scope === "all" ? t("problems.reports.title_all") : t("problems.reports.title") }),
+          worst ? kit.status({ level: worst, compact: true }).node : null]),
         el("p", { class: "kit-muted", text: t("problems.reports.meaning") })]);
       const actions = el("div", { class: "kit-actions" });
       if (qa.closable) {

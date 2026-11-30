@@ -20,7 +20,7 @@
 import { Scheduler } from "../checks/scheduler";
 import { CheckKind, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
-import { ConfirmStore, RefStore } from "./confirm";
+import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
 import { Frame, FromScreen, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
@@ -108,11 +108,14 @@ export class ScreenHost {
   private readonly focuses = new Map<TabId, { seq: number; value: unknown }>();
   private focusSeq = 0;
   readonly confirms: ConfirmStore;
+  /** Standing tokens of one-click actions (Allow Changes and its undo); redeemed like a confirm. */
+  readonly oneClicks: OneClickStore;
   readonly refs: RefStore;
   private readonly subscriptions: { dispose(): void }[] = [];
 
   constructor(private readonly deps: ScreenHostDeps) {
     this.confirms = new ConfirmStore(deps.newId);
+    this.oneClicks = new OneClickStore(deps.newId);
     this.refs = new RefStore(deps.newId);
     // A finished check changes counts and the header everywhere, and the tabs that show it.
     this.subscriptions.push(deps.scheduler.onResult((result) => this.checkChanged(result.kind)));
@@ -194,6 +197,8 @@ export class ScreenHost {
   /** Another folder is the project: drop questions, tokens and memory of the old one, redraw. */
   projectChanged(): void {
     this.confirms.clear();
+    // A one-click token names the old project's approval; it must not act on the new one.
+    this.oneClicks.clear();
     this.refs.clear();
     this.memory.clear();
     // A filter handed over for the old project's languages means nothing in the new one.
@@ -290,9 +295,11 @@ export class ScreenHost {
         await this.controller(m.tab).handle(m.op, m.args, this.ctx(m.tab, false, null));
         return;
       case "confirm": {
-        const request = this.confirms.take(m.tab, m.confirmId);
+        // The open confirm bar's id first; else a one-click button's standing token. Both were issued
+        // by this host for this tab and are used once, so either is the person's click.
+        const request = this.confirms.take(m.tab, m.confirmId) ?? this.oneClicks.take(m.tab, m.confirmId);
         const controller = this.controller(m.tab);
-        // Only the open id of this tab counts; anything else just redraws the tab (the bar goes away).
+        // Only an id this host issued for this tab counts; anything else just redraws the tab.
         if (!request || !controller.confirm) {
           this.sendTab(m.tab);
           return;
@@ -455,6 +462,8 @@ export class ScreenHost {
         return id;
       },
       confirmData: () => (clicked ? confirmData : null),
+      // No redraw here: the token is asked for while the tab's state is built, and goes out with it.
+      oneClick: (key, data) => this.oneClicks.standing(tab, key, data),
       clicked,
       ref: (file, line) => this.refs.issue(file, line),
       refresh: () => this.sendTab(tab),

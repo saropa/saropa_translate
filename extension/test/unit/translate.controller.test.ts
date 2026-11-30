@@ -84,7 +84,9 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   });
   let host: ScreenHost;
   const runs = new RunService({
-    t, repo: () => "T", python: () => ["py"], logRoot: () => FOLDER, env: () => ({ [OWNER_GO_ENV]: "leaked" }),
+    // Agent markers as an extension host can inherit them: only a clicked approval change drops them.
+    t, repo: () => "T", python: () => ["py"], logRoot: () => FOLDER,
+    env: () => ({ [OWNER_GO_ENV]: "leaked", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_TMPDIR: "D:\\t" }),
     now: () => new Date(), suspendWatch: () => scheduler.suspendWatch(), requestCheck: (k, r) => scheduler.request(k, r),
     onChange: (section) => host.runChanged(section), spawn: spawn.spawn, newId: () => `r${++n}`,
     writeLog: (root) => path.join(root, "reports", "x.log"),
@@ -123,16 +125,34 @@ describe("translate and the project's write approval", () => {
       await r.op(op);
       assert.ok(!r.state().confirm, op);
     }
+    // The op alone (not a click) opens no question and runs nothing.
     await r.op("approveProject");
-    assert.equal(r.state().confirm!.action, "Allow Changes");
-    assert.match(r.state().confirm!.text, /my_app/);
-    assert.equal(r.spawn.calls.length, 0, "nothing runs before the click");
+    assert.ok(!r.state().confirm);
+    assert.equal(r.spawn.calls.length, 0, "nothing runs from an op");
+    // A made-up token is refused by the host: still nothing runs.
+    await r.message({ type: "confirm", tab: "translate", confirmId: "forged" });
+    assert.equal(r.spawn.calls.length, 0, "a token the host did not issue runs nothing");
+    // One click: the button's own token is the act, no confirm bar first.
+    const token = r.state().approvalSwitch!.token;
+    assert.equal(r.state().approvalSwitch!.allowed, false);
     r.current.review = () => reviewOf(true);
-    await r.confirm();
+    await r.message({ type: "confirm", tab: "translate", confirmId: token });
     assert.deepEqual(r.spawn.calls[0].args.slice(-4), ["projects", "approve", "my_app", "--yes"]);
+    // The owner's click: the inherited agent markers are gone for this child; user config stays.
+    const env = r.spawn.calls[0].options.env!;
+    assert.equal(env.CLAUDECODE, undefined);
+    assert.equal(env.CLAUDE_CODE_ENTRYPOINT, undefined);
+    assert.equal(env.CLAUDE_CODE_TMPDIR, "D:\\t");
+    assert.equal(env[OWNER_GO_ENV], undefined);
     r.spawn.calls[0].child.close(0);
     await flush(30);
     assert.equal(r.state().approval, "ok_or_unknown");
+    // Once allowed, the same line offers Disallow Changes, also one click.
+    assert.equal(r.state().approvalSwitch!.allowed, true);
+    assert.match(r.state().approvalDone, /allowed/);
+    // The used token does not act twice.
+    await r.message({ type: "confirm", tab: "translate", confirmId: token });
+    assert.equal(r.spawn.calls.length, 1);
   });
 
   it("an approval lost while the question was open stops the write with a visible line", async () => {

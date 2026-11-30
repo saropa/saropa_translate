@@ -63,8 +63,15 @@ export interface TabContext {
    * clears it. Only one confirmation per tab is open at a time; a new one replaces the old.
    */
   askConfirm(request: ConfirmRequest): string;
-  /** The data passed to askConfirm for this id, inside confirm(); null elsewhere. */
+  /** The data passed to askConfirm (or oneClick) for this id, inside confirm(); null elsewhere. */
   confirmData(): unknown;
+  /**
+   * The standing token of a one-click button (screens/confirm.ts OneClickStore): the screen sends it
+   * back as a confirm from a real click, and the controller's confirm() runs with ctx.clicked true and
+   * `data` as confirmData(). For an action the owner ruled one click (Allow Changes and its undo).
+   * Optional so test contexts and older hosts may leave it out; without it the button is not offered.
+   */
+  oneClick?(key: string, data: unknown): string;
   /** True only inside confirm(): this call came from the user's click on the confirm button. */
   readonly clicked: boolean;
   /** A token for a file the screen may ask to open (openRef); the screen never sees the path. */

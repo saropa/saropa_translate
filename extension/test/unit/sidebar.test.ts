@@ -11,7 +11,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { OWNER_GO_ENV, childEnvFor } from "../../src/pageGate";
+import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, OWNER_GO_ENV, changesApproval, childEnvFor, isAgentMarker } from "../../src/pageGate";
 import { devCheckout, repoRoot } from "../../src/paths";
 import { loadFixtures } from "../../src/screens/fixtures";
 import { DirEntry, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "../../src/project";
@@ -125,6 +125,36 @@ describe("the owner go-ahead", () => {
     assert.equal(clicked.CLAUDE_CODE_ENTRYPOINT, "sdk-ts");
     // Without a click nothing is changed.
     assert.equal(childEnvFor(inherited, true, false).CLAUDE_AGENT_SDK_VERSION, "0.3.332");
+  });
+
+  it("only a clicked approval change drops every agent marker; user config and other commands keep theirs", () => {
+    const inherited = { CLAUDE_AGENT_SDK_VERSION: "0.3.332", ClaudeCode: "1", CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
+      CURSOR_AGENT: "1", CLAUDE_CODE_TMPDIR: "D:\\t", PATH: "p" };
+    for (const args of [["projects", "approve", "my_app", "--yes"], ["projects", "revoke", "my_app"]]) {
+      const env = childEnvFor(inherited, false, true, args);
+      // Every marker the Python guard reads is gone, compared without case as on Windows.
+      assert.deepEqual(Object.keys(env).filter(isAgentMarker), [], args.join(" "));
+      assert.equal(env.CLAUDE_CODE_TMPDIR, "D:\\t");
+      assert.equal(env.PATH, "p");
+      // The owner go-ahead is never added for an approval.
+      assert.equal(env[OWNER_GO_ENV], undefined);
+    }
+    // Not clicked (an op, a check, an automatic run): the markers stay, so Python still refuses.
+    assert.equal(childEnvFor(inherited, false, false, ["projects", "approve", "my_app", "--yes"]).ClaudeCode, "1");
+    // Clicked but another command: only the one leaked variable goes, as before.
+    const other = childEnvFor(inherited, false, true, ["setup", "fix", "x"]);
+    assert.equal(other.ClaudeCode, "1");
+    assert.equal(other.CURSOR_AGENT, "1");
+    assert.equal(changesApproval(["projects", "list"]), false);
+  });
+
+  it("the marker list matches AGENT_ENV_NAMES and AGENT_ENV_PREFIXES in target_paths.py", () => {
+    // Kept by hand in two languages, so this test fails when one side changes without the other.
+    const py = fs.readFileSync(path.join(EXTENSION, "..", "scripts", ".shared", "i18n", "target_paths.py"), "utf8");
+    const names = /AGENT_ENV_NAMES = frozenset\(\{([\s\S]*?)\}\)/.exec(py)![1].match(/"([A-Z_]+)"/g)!.map((s) => s.slice(1, -1));
+    const prefixes = /AGENT_ENV_PREFIXES = \(([^)]*)\)/.exec(py)![1].match(/"([A-Z_]+)"/g)!.map((s) => s.slice(1, -1));
+    assert.deepEqual([...AGENT_MARKER_NAMES].sort(), names.sort());
+    assert.deepEqual([...AGENT_MARKER_PREFIXES].sort(), prefixes.sort());
   });
 });
 

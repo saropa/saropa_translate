@@ -216,7 +216,9 @@
 
     /** Draw the run bar from frame.run; hidden when there is no run or its summary was dismissed. */
     function paintRun(run) {
-      if (!run || dismissed === run.id) {
+      // A run whose tab shows the result itself (run.inTab) keeps the bar only while it runs: the
+      // spinner is the click's visible outcome, and the tab's line is the one place its result is said.
+      if (!run || dismissed === run.id || (run.inTab && run.phase !== "running")) {
         runBox.hidden = true;
         stopRunTimer();
         return;

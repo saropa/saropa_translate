@@ -51,6 +51,11 @@ export interface RunState {
   phase: "running" | "done" | "failed" | "stopped";
   /** The screen started the run by itself (RunRequest.auto); absent for a run a click started. */
   auto?: boolean;
+  /**
+   * The tab shows this run's result itself (RunRequest.resultInTab): the run bar is shown only while
+   * the run is under way, so an ended run's sentence is not shown twice.
+   */
+  inTab?: boolean;
   step?: string;
   done?: number;
   total?: number;

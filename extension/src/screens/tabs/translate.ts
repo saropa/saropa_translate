@@ -18,7 +18,7 @@
  */
 import { CheckResult, EnginesStatus, ProjectCheck } from "../../checks/types";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
-import { ApprovalState, approvalName, approvalQuestion, approvalRefusal, approvalState, approveProject } from "../approval";
+import { ApprovalState, ApprovalSwitch, approvalRefusal, approvalState, approvalSwitch, changeApproval } from "../approval";
 import { TabContext, TabController } from "../tab";
 import { StatusLevel } from "../status";
 
@@ -88,6 +88,10 @@ export interface TranslateState {
   approval: ApprovalState;
   /** Why the last Allow Changes did not work (the tool's own sentence); "" otherwise. */
   approvalError: string;
+  /** What the last approval click changed ("Changes to my_app are allowed."); "" otherwise. */
+  approvalDone: string;
+  /** The one-click Allow Changes / Disallow Changes button, or null when there is none to show. */
+  approvalSwitch: ApprovalSwitch | null;
   engine: { level: StatusLevel; models: ModelView[]; items: ChecklistItem[]; better: ModelView | null };
   languages: LanguageRow[];
   /** Texts waiting in all languages, and in the ticked ones. */
@@ -124,7 +128,8 @@ type ConfirmData =
   | { kind: "translate"; locales: string[]; total: number }
   | { kind: "regional" }
   | { kind: "manifest" }
-  | { kind: "approve"; name: string };
+  /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
+  | { kind: "approve"; name: string; allow: boolean };
 
 /** The data of a check: this run's, else the last good one kept beside a failure. */
 function dataOf<T>(result: CheckResult<T> | null): T | null {
@@ -342,6 +347,8 @@ export function translateState(ctx: TabContext): TranslateState {
     translation: ctx.translation,
     approval: approvalState(ctx),
     approvalError: (ctx.memory.approvalError as string | undefined) || "",
+    approvalDone: (ctx.memory.approvalDone as string | undefined) || "",
+    approvalSwitch: approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow })),
     engine: engineReadiness(ctx, rows),
     languages: rows,
     total: rows.reduce((n, r) => n + r.total, 0),
@@ -421,31 +428,20 @@ function askManifest(ctx: TabContext): void {
   });
 }
 
-/** The headline's Allow Changes: ask inline before the approval is recorded. */
-function askApprove(ctx: TabContext): void {
-  // An old failure line must not read as the answer to this click.
+/**
+ * Allow or disallow changes behind the approval button's one click; the line under it says what
+ * changed, or the tool's reason when it refused.
+ */
+async function approve(ctx: TabContext, name: string, allow: boolean): Promise<void> {
+  // An old line must not read as the answer to this click.
   delete ctx.memory.approvalError;
-  // Only "needed" has anything to allow; a stale click just redraws what applies now.
-  if (approvalState(ctx) !== "needed") {
-    ctx.refresh();
-    return;
-  }
-  const name = approvalName(ctx);
-  // Only a registered project has an approval to record.
-  if (!name) {
-    ctx.memory.approvalError = ctx.t("This folder is not known to the tool yet. Open Overview once, then try again.");
-    ctx.refresh();
-    return;
-  }
-  const data: ConfirmData = { kind: "approve", name };
-  ctx.askConfirm({ ...approvalQuestion(ctx, name), data });
-}
-
-/** Record the approval behind a clicked confirm bar; a failure says why under the approval line. */
-async function approve(ctx: TabContext, name: string): Promise<void> {
-  const outcome = await approveProject(ctx, name);
-  if (!outcome.ok) {
-    ctx.memory.approvalError = outcome.summary;
+  delete ctx.memory.approvalDone;
+  ctx.refresh();
+  const result = await changeApproval(ctx, name, allow);
+  if (result.ok) {
+    ctx.memory.approvalDone = result.line;
+  } else {
+    ctx.memory.approvalError = result.line;
   }
   ctx.refresh();
 }
@@ -559,7 +555,9 @@ export const controller: TabController = {
     } else if (op === "manifest") {
       askManifest(ctx);
     } else if (op === "approveProject") {
-      askApprove(ctx);
+      // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
+      // button's one-click token does. A screen from before that change just gets its state again.
+      ctx.refresh();
     } else {
       ctx.refresh();
     }
@@ -572,7 +570,7 @@ export const controller: TabController = {
       return;
     }
     if (data.kind === "approve") {
-      await approve(ctx, data.name);
+      await approve(ctx, data.name, data.allow);
       return;
     }
     // Checked again at the click: the confirm bar may have been open while the approval changed.

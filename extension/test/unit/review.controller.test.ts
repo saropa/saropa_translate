@@ -60,17 +60,22 @@ function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translati
     },
     askConfirm: (request) => { confirms.push(request); return `c${confirms.length}`; },
     confirmData: () => (clicked ? data : null),
+    // One-click tokens: the newest data per key is kept, so clickOneClick can redeem it like the host.
+    oneClick: (key, value) => { oneClicks[key] = value; return `tok:${key}`; },
     clicked,
     ref: (file) => `ref:${file}`,
     refresh: () => { refreshes += 1; },
     memory,
   });
+  const oneClicks: Record<string, unknown> = {};
   return {
     runs, confirms, requested, checks, ctx: make(false, null),
     refreshes: () => refreshes,
     view: () => controller.state(make(false, null)) as ReviewView,
     /** The click on the newest confirmation bar. */
     click: async () => controller.confirm!("c", make(true, confirms[confirms.length - 1].data)),
+    /** The click on a one-click button: its token's data comes back as a clicked confirm. */
+    clickOneClick: async (key: string) => controller.confirm!(`tok:${key}`, make(true, oneClicks[key])),
   };
 }
 
@@ -348,9 +353,10 @@ describe("review tab: other actions", () => {
     await controller.handle("import", null, r.ctx);
     assert.equal(r.runs.length, 0);
     assert.match(r.view().notice!.text, /not approved yet/);
-    // The approval line's control is what is offered instead.
+    // The approval line's one-click Allow Changes is what is offered instead; the op alone does nothing.
+    assert.deepEqual(r.view().approvalSwitch, { allowed: false, token: "tok:approval" });
     await controller.handle("approveProject", null, r.ctx);
-    assert.equal(r.confirms[0].action, "Allow Changes");
+    assert.equal(r.confirms.length + r.runs.length, 0);
     // A folder the tool does not know has no name: the same "open Overview" notice as the other writes.
     const unknown = rig({ checks: { review: ok("review", { ...reviewData(null), approval: { approved: null, name: null } }) } });
     await controller.handle("edit", { id: idOf("greetingName", "fr"), value: "x" }, unknown.ctx);
@@ -413,11 +419,19 @@ describe("review tab: other actions", () => {
     const r = rig();
     await controller.handle("markChanged", null, r.ctx);
     assert.deepEqual(r.runs[0].args, ["levels", "detect", "my_app", "--apply"]);
-    await controller.handle("approveProject", null, r.ctx);
-    assert.match(r.confirms[0].text, /change the translation files of my_app/);
-    await r.click();
-    assert.deepEqual(r.runs[1].args, ["projects", "approve", "my_app", "--yes"]);
+    // Allowed (the default fixture): the line offers Disallow Changes, one click.
+    assert.deepEqual(r.view().approvalSwitch, { allowed: true, token: "tok:approval" });
+    await r.clickOneClick("approval");
+    assert.deepEqual(r.runs[1].args, ["projects", "revoke", "my_app"]);
     assert.equal(r.runs[1].click, true);
+    assert.match(r.view().notice!.text, /no longer allowed/);
+    // Not allowed: one click allows, with no confirm bar first.
+    const off = rig({ checks: { review: ok("review", reviewData(false)) } });
+    off.view();
+    await off.clickOneClick("approval");
+    assert.equal(off.confirms.length, 0);
+    assert.deepEqual(off.runs[0].args, ["projects", "approve", "my_app", "--yes"]);
+    assert.equal(off.runs[0].click, true);
   });
 
   // Fix: these sent the open folder's path, and the tool never writes to a project named by path (D30),

@@ -186,14 +186,21 @@
   /** The Allow Changes line (or the read-only sentence) and why the last try failed; null when neither. */
   function approvalBox() {
     view.approvalButton = null;
+    // The switch's click sends its one-click token as a confirm: one click allows or disallows.
     const line = kit.approvalLine({ state: state.approval, primary: !state.confirm, disabled: busy(),
+      switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
       onAllow: function () { ctx.op("approveProject"); } });
-    if (line) {
+    // Only Allow Changes is the tab's chosen button; Disallow Changes never takes the focus first.
+    if (line && !(state.approvalSwitch && state.approvalSwitch.allowed)) {
       view.approvalButton = line.querySelectorAll("button")[0] || null;
     }
+    // One line for the last click: the tool's reason when it refused, else what changed.
     const error = state.approvalError
       ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "problem", compact: true }).node,
-        el("span", { class: "translate-grow", text: state.approvalError })]) : null;
+        el("span", { class: "translate-grow", text: state.approvalError })])
+      : state.approvalDone
+        ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "ok", compact: true }).node,
+          el("span", { class: "translate-grow", text: state.approvalDone })]) : null;
     return line || error ? el("div", { class: "translate-approval" }, [line, error]) : null;
   }
 

@@ -362,12 +362,17 @@ describe("Problems actions", () => {
       assert.equal(r.state().notice!.approve, true, op);
       assert.match(r.state().notice!.text, /not approved yet\. Use Allow Changes first/);
     }
-    // The notice's button asks the same question as Review's approval line, then records the approval.
+    // The op alone (no click) records nothing; the notice's button carries a one-click token instead.
     await controller.handle("approveProject", null, r.ctx);
-    assert.equal(r.confirms[0].action, "Allow Changes");
-    await r.click();
+    assert.equal(r.runs.length + r.confirms.length, 0);
+    assert.equal(r.state().notice!.approveToken, "tok:approval");
+    // One click records the approval: no confirm bar first.
+    await r.clickOneClick("approval");
+    assert.equal(r.confirms.length, 0);
     assert.deepEqual(r.runs[0].args, ["projects", "approve", "my_app", "--yes"]);
+    assert.equal(r.runs[0].clicked, true);
     assert.ok(r.requested.includes("review"));
+    assert.equal(r.state().notice!.tone, "ok");
     // A read-only project can never be allowed: its exports go to the tool's folder, and It's Fine runs (tool's store).
     const lints = rig({ checks: { review: review(false, path.resolve("tool_reports")) } });
     await controller.handle("fine", { ids: ["p-395ab343889d3764"], reason: "name" }, lints.ctx);

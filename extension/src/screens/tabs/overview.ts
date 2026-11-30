@@ -30,7 +30,7 @@ import * as path from "path";
 
 import { BadTranslations, CheckResult, OverviewHistory, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChange,
   ProjectConfigSave, RepairApply, RepairPreview } from "../../checks/types";
-import { ApprovalState, approvalName, approvalQuestion, approvalRefusal, approvalState, approveProject } from "../approval";
+import { ApprovalState, ApprovalSwitch, approvalRefusal, approvalState, approvalSwitch, changeApproval } from "../approval";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -157,6 +157,8 @@ export interface OverviewState {
   approval: ApprovalState;
   /** The result of Allow Changes, shown under the approval line. */
   approvalResult: ResultLine | null;
+  /** The one-click Allow Changes / Disallow Changes button, or null when there is none to show. */
+  approvalSwitch: ApprovalSwitch | null;
   translation: boolean;
   dev: boolean;
   /** True while this tab's run is under way (buttons that start runs wait). */
@@ -181,7 +183,8 @@ type Pending =
   | { kind: "repair"; target: string; ids: string[]; locales: string[]; then?: { args: string[] } | null }
   | { kind: "remove"; target: string; locale: string }
   | { kind: "save"; target: string }
-  | { kind: "approveProject"; target: string; name: string };
+  /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
+  | { kind: "approval"; target: string; name: string; allow: boolean };
 
 /** Files the controller writes outside the project: only the repair selection, in the system temp folder. */
 export interface OverviewIo {
@@ -468,6 +471,7 @@ export function overviewState(ctx: TabContext): OverviewState {
     primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null,
     config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
     saveResult: m.results?.save || null, approval: approvalState(ctx), approvalResult: m.results?.approval || null,
+    approvalSwitch: approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approval", target: "approval", name, allow })),
     translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
   };
   const prereq = pre?.ok ? pre.data : null;
@@ -827,26 +831,6 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       ctx.t("Save to Project"));
   }
 
-  /** The headline's Allow Changes: ask inline before the approval is recorded. */
-  function askApprove(ctx: TabContext): void {
-    // Only "needed" has anything to allow; a stale click just redraws what applies now.
-    if (approvalState(ctx) !== "needed") {
-      ctx.refresh();
-      return;
-    }
-    const name = approvalName(ctx);
-    // Only a registered project has an approval to record.
-    if (!name) {
-      setResult(ctx, "approval", { level: "attention",
-        line: ctx.t("This folder is not known to the tool yet. Open Overview once, then try again.") });
-      return;
-    }
-    // An older result line under the button would read as the answer to this new question.
-    delete mem(ctx).results?.approval;
-    const question = approvalQuestion(ctx, name);
-    ask(ctx, { kind: "approveProject", target: "approval", name }, question.text, question.action);
-  }
-
   /** "Choose Translation File": VS Code's picker, only on that click; the choice becomes the English file. */
   async function pickSource(ctx: TabContext): Promise<void> {
     const folder = ctx.project?.folder;
@@ -903,11 +887,14 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     const m = mem(ctx);
     m.confirmFor = null;
     const check = checkOf(ctx);
-    if (pending.kind === "approveProject") {
-      const outcome = await approveProject(ctx, pending.name, (request) => runFor(ctx, pending.target, request));
-      setResult(ctx, pending.target, outcomeLine(ctx, outcome, ctx.t("Changes to {name} are allowed.", { name: pending.name })));
+    if (pending.kind === "approval") {
+      // An older result line under the button would read as the answer to this click.
+      delete m.results?.approval;
+      const result = await changeApproval(ctx, pending.name, pending.allow, (request) => runFor(ctx, pending.target, request));
+      setResult(ctx, pending.target, { level: result.ok ? "ok" : "problem", line: result.line,
+        ref: result.log ? ctx.ref(result.log) : undefined });
       // The settings view carries the approval too (the save bar's refused line).
-      ctx.requestCheck("projconf", "changes allowed");
+      ctx.requestCheck("projconf", pending.allow ? "changes allowed" : "changes disallowed");
       return;
     }
     // Checked again at the click: the confirm bar may have been open while the approval changed.
@@ -1056,7 +1043,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           askSave(ctx);
           return;
         case "approveProject":
-          askApprove(ctx);
+          // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
+          // button's one-click token does. A screen from before that change just gets its state again.
+          ctx.refresh();
           return;
         case "checkAll":
           await checkAll(ctx);

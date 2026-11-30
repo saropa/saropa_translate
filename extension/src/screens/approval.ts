@@ -13,7 +13,7 @@ import * as path from "path";
 import { CheckResult, ProjectCheck } from "../checks/types";
 import { RunOutcome } from "./runService";
 import { TabContext } from "./tab";
-import { ReviewCheck, approveProjectArgs } from "./tabs/reviewModel";
+import { ReviewCheck, approveProjectArgs, revokeProjectArgs } from "./tabs/reviewModel";
 
 /**
  * "needed": not allowed yet, and Allow Changes fixes it. "read_only": the tool never writes this
@@ -75,23 +75,73 @@ export function approvalRefusal(ctx: TabContext, state: Exclude<ApprovalState, "
     : ctx.t("Changes to this project are not approved yet. Use Allow Changes first.");
 }
 
-/** The inline question behind every Allow Changes button, and its confirm label. */
-export function approvalQuestion(ctx: TabContext, name: string): { text: string; action: string } {
-  return {
-    text: ctx.t("Allow Saropa Translate to change the translation files of {name}? Every change keeps a backup.", { name }),
-    action: ctx.t("Allow Changes"),
-  };
+/**
+ * The one-click Allow Changes / Disallow Changes button of a tab: `allowed` says which of the two the
+ * screen shows, `token` is what its click sends back (TabContext.oneClick).
+ */
+export interface ApprovalSwitch {
+  allowed: boolean;
+  token: string;
 }
 
 /**
- * Record the approval (call only from the confirm click: that click is the owner's yes, O1), then
- * read the approval again. `run` lets a tab wrap the run in its own busy marks.
+ * The approval button the tab shows now, or null when there is none: the approval is not known, the
+ * project is read-only (nothing can be allowed), the folder is not registered, or the host cannot
+ * issue one-click tokens. `data` builds what the tab's confirm() gets back for each direction, in the
+ * tab's own shape, so each tab keeps one confirm handler.
+ *
+ * Fix (owner report): Allow Changes took two clicks, because its first click only opened an inline
+ * confirm bar whose button carried the same label. The owner ruled both directions one click each,
+ * so the button itself carries a host-issued token and its first click is the act.
  */
-export async function approveProject(ctx: TabContext, name: string,
-                                     run: TabContext["run"] = (request) => ctx.run(request)): Promise<RunOutcome> {
-  const outcome = await run({ label: ctx.t("Approving changes to {name}", { name }), script: "translate",
-    args: approveProjectArgs(name), log: "onFailure" });
+export function approvalSwitch(ctx: TabContext, data: (allow: boolean, name: string) => unknown): ApprovalSwitch | null {
+  const approved = reviewData(ctx)?.approval?.approved;
+  // Unknown (no Review result yet, or it could not tell): no button rather than a wrong one.
+  if (approved !== true && approved !== false) {
+    return null;
+  }
+  // Not allowed and read-only: nothing can be allowed; the read-only sentence shows instead.
+  if (approved === false && approvalState(ctx) !== "needed") {
+    return null;
+  }
+  const name = approvalName(ctx);
+  // Only a registered project has an approval to record or take back.
+  if (!name || !ctx.oneClick) {
+    return null;
+  }
+  // The click asks for the other state than the one shown.
+  const allow = !approved;
+  return { allowed: approved, token: ctx.oneClick("approval", data(allow, name)) };
+}
+
+/** The visible outcome of an approval change: green with the new state, or red with the tool's reason. */
+export interface ApprovalResult {
+  ok: boolean;
+  line: string;
+  /** The log file of a failure, for the result line's Open Log. */
+  log: string | null;
+}
+
+/**
+ * Record the approval, or take it back (call only from the click: confirm() with ctx.clicked, which
+ * is the owner's yes, O1), then read the approval again. `run` lets a tab wrap the run in its own busy
+ * marks. The run bar shows the spinner while it runs and steps aside after it (resultInTab): the
+ * tab's line is the one place the result is said, with the tool's own reason on a refusal.
+ */
+export async function changeApproval(ctx: TabContext, name: string, allow: boolean,
+                                     run: TabContext["run"] = (request) => ctx.run(request)): Promise<ApprovalResult> {
+  const outcome: RunOutcome = await run({
+    label: allow ? ctx.t("Allowing changes to {name}", { name }) : ctx.t("Disallowing changes to {name}", { name }),
+    script: "translate", args: allow ? approveProjectArgs(name) : revokeProjectArgs(name), log: "onFailure",
+    resultInTab: true,
+  });
   // Asked for after a failure too: the tab must show what the tool says now.
-  ctx.requestCheck("review", "changes allowed");
-  return outcome;
+  ctx.requestCheck("review", allow ? "changes allowed" : "changes disallowed");
+  if (outcome.ok) {
+    return { ok: true, log: null,
+      line: allow ? ctx.t("Changes to {name} are allowed.", { name }) : ctx.t("Changes to {name} are no longer allowed.", { name }) };
+  }
+  // Fix: a refusal showed only "The run did not finish", twice. The tool's own reason line (such as
+  // the agent-session refusal naming its variable) says why; the generic summary is the fallback.
+  return { ok: false, line: outcome.message || outcome.summary, log: outcome.log };
 }

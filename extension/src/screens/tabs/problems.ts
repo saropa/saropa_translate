@@ -38,7 +38,7 @@ import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
-import { approvalName, approvalQuestion, approvalRefusal, approvalState, approveProject } from "../approval";
+import { approvalRefusal, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, dismissLabelArgs, dismissedItems, restoreLabelArgs, buildBad, buildGroups, buildQa, buildRows, forgetBadArgs, hideKnownArgs,
   meaningArgs, parseFocus, projconfArgs, qaCloseArgs, qaCloseChanges, removeArgs, removeUnusedArgs, repairApplyArgs,
@@ -127,7 +127,8 @@ type Pending =
   | { kind: "meaning"; locales: string[] }
   | { kind: "qaClose"; count: number }
   | { kind: "dismissLabels" }
-  | { kind: "approveProject"; name: string };
+  /** The notice button's one click: allow (true) or take back (false) changes to the named project. */
+  | { kind: "approveProject"; name: string; allow: boolean };
 
 /** The tab's memory, made on first use. */
 function memoryOf(ctx: TabContext): Memory {
@@ -201,6 +202,20 @@ function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: Proje
   return null;
 }
 
+/**
+ * The notice as the screen gets it. A notice with Allow Changes carries the button's one-click token,
+ * so its first click allows (owner ruling: one click). Without a token (changes are allowed by now,
+ * or the host issues none) the button is left out rather than offered without a way to act.
+ */
+function noticeView(ctx: TabContext, notice: ProblemsState["notice"]): ProblemsState["notice"] {
+  if (!notice?.approve) {
+    return notice;
+  }
+  const sw = approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approveProject", name, allow }));
+  // Only the "allow" direction belongs on this notice: it explains why a write was refused.
+  return sw && !sw.allowed ? { ...notice, approveToken: sw.token } : { ...notice, approve: false };
+}
+
 /** The view model; see ProblemsState. */
 export function problemsState(ctx: TabContext): ProblemsState {
   const mem = memoryOf(ctx);
@@ -214,7 +229,7 @@ export function problemsState(ctx: TabContext): ProblemsState {
     status: "not_checked", checkedAt: null, stale: false,
     totals: { broken: 0, warnings: 0, missing: 0, unused: null, languages: 0 }, unusedPending: false, truncated: false,
     languages: [], groups: [], rows: [], known: 0, canHideKnown: false, busy: mem.busy.slice(), errors: { ...mem.errors },
-    notice: mem.notice, bad: buildBad(repairs?.bad || null),
+    notice: noticeView(ctx, mem.notice), bad: buildBad(repairs?.bad || null),
     qa: buildQa(repairs?.qa || null, (file) => refFor(ctx, mem, path.join(repairs!.qa!.root, file))),
     qaPreview: mem.qaPreview, focus: mem.focus ? { ...mem.focus, seq: mem.focusSeq } : null,
     dev: ctx.dev, translation: ctx.translation,
@@ -395,18 +410,6 @@ function writeBlocked(ctx: TabContext): boolean {
   }
   setNotice(ctx, "warn", approvalRefusal(ctx, state), null, true);
   return true;
-}
-
-/** Allow Changes from the notice: the same question and command as Review's approval line. */
-function askApprove(ctx: TabContext): void {
-  const name = approvalName(ctx);
-  // Only a registered project has an approval to record; the project check registers the open folder.
-  if (!name) {
-    setNotice(ctx, "warn", ctx.t("This folder is not known to the tool yet. Open Overview once, then try again."));
-    return;
-  }
-  const question = approvalQuestion(ctx, name);
-  ask(ctx, question.text, question.action, { kind: "approveProject", name });
 }
 
 /** Write the selected fixes through repair --apply, then show what was written and what was refused. */
@@ -714,15 +717,10 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       return;
     }
     case "approveProject": {
-      // The confirm click is the owner's yes (O1); the Review check reads the new approval again.
-      const outcome = await approveProject(ctx, data.name);
-      // Allowed: the notice has done its job. Refused: the tool's line says why.
-      if (outcome.ok) {
-        mem.notice = null;
-        ctx.refresh();
-      } else {
-        setNotice(ctx, "bad", outcome.summary);
-      }
+      // The one click is the owner's yes (O1); the Review check reads the new approval again.
+      const result = await changeApproval(ctx, data.name, data.allow);
+      // Allowed: the notice says so in green. Refused: the tool's own reason line says why.
+      setNotice(ctx, result.ok ? "ok" : "bad", result.line);
       return;
     }
     case "qaClose": {
@@ -882,7 +880,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await previewQaClose(ctx);
       return;
     case "approveProject":
-      askApprove(ctx);
+      // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
+      // notice button's one-click token does. A screen from before that change gets its state again.
+      ctx.refresh();
       return;
     case "undo":
       await doUndo(ctx);

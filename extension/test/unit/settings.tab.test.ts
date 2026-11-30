@@ -50,6 +50,7 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   const asked: ConfirmRequest[] = [];
   const requested: CheckKind[] = [];
   let data: unknown = null;
+  const oneClicks: Record<string, unknown> = {};
   const ctx = {
     t, tab: "settings", project: null, dev: !!options.dev, translation: true, option: () => false,
     check: (kind: CheckKind) => results[kind] || null,
@@ -60,7 +61,15 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
     },
     askConfirm: (r: ConfirmRequest) => { asked.push(r); return `c${asked.length}`; },
     confirmData: () => data, clicked: false, ref: () => "ref1", refresh: () => undefined, memory: {} as Record<string, unknown>,
+    // One-click tokens: the newest data per key is kept, so clickOneClick can redeem it like the host.
+    oneClick: (key: string, value: unknown) => { oneClicks[key] = value; return `tok:${key}`; },
   } as unknown as TabContext;
+  /** The user's click on a one-click button: its data comes back as the confirm's data. */
+  const clickOneClick = async (key: string) => {
+    data = oneClicks[key];
+    await controller.confirm!(`tok:${key}`, ctx);
+    data = null;
+  };
   /** The user's click on the newest confirmation. */
   const click = async () => {
     data = asked.at(-1)!.data;
@@ -68,7 +77,7 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
     data = null;
   };
   const state = () => controller.state(ctx) as Any;
-  return { ctx, runs, asked, requested, click, state, op: (op: string, args?: unknown) => controller.handle(op, args, ctx) };
+  return { ctx, runs, asked, requested, click, clickOneClick, state, op: (op: string, args?: unknown) => controller.handle(op, args, ctx) };
 }
 
 describe("settings checks", () => {
@@ -207,15 +216,17 @@ describe("settings controller", () => {
     assert.equal(r.asked.length + r.runs.length, 0);
   });
 
-  it("approve and revoke ask first; approve passes the click as --yes", async () => {
+  it("approve and revoke are one click each; approve passes the click as --yes; an op alone does nothing", async () => {
     const r = rig({ dev: true });
     await r.op("approve", { name: "old_site" });
-    assert.equal(r.runs.length, 0);
-    await r.click();
+    assert.equal(r.runs.length + r.asked.length, 0);
+    // Each project row carries the token for the other state.
+    r.state();
+    await r.clickOneClick("approval:old_site");
     assert.deepEqual(r.runs[0].args, ["projects", "approve", "old_site", "--yes"]);
-    await r.op("revoke", { name: "my_app" });
-    await r.click();
+    await r.clickOneClick("approval:my_app");
     assert.deepEqual(r.runs[1].args, ["projects", "revoke", "my_app"]);
+    assert.equal(r.asked.length, 0);
   });
 
   it("build steps run build.py; the install file asks first", async () => {

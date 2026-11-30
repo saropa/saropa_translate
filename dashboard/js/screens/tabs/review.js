@@ -303,8 +303,14 @@
       if (!r) {
         return;
       }
-      // The header says when the preview failed or the project refuses the write.
-      p.restoreFold.update({ count: r.runs.length, level: r.error ? "problem" : r.refused ? "attention" : null });
+      // The header says when the preview failed or the project refuses the write. Otherwise it carries
+      // the worst listed text's status: one marker for the group (owner ruling), so the rows below it
+      // are drawn plain instead of each repeating the same yellow border and badge.
+      const listed = (r.items || []).map(function (item) {
+        return restorable(item) ? "attention" : item.status === "same" ? "ok" : "problem";
+      });
+      const worst = listed.indexOf("problem") >= 0 ? "problem" : listed.indexOf("attention") >= 0 ? "attention" : null;
+      p.restoreFold.update({ count: r.runs.length, level: r.error ? "problem" : r.refused ? "attention" : worst });
       readPreview();
       p.restoreRun.replaceChildren();
       r.runs.forEach(function (run) {
@@ -417,16 +423,23 @@
       p.top.appendChild(p.headline);
     }
 
-    /** The approval line: writes to this project are not approved yet (plan 7.8). */
+    /**
+     * The approval line (plan 7.8): Allow Changes while writes to this project are not approved, and
+     * once they are, the green line with Disallow Changes. Each is one click (owner ruling).
+     */
     function drawApproval() {
+      const sw = state.approvalSwitch || null;
+      const allowed = Boolean(sw && sw.allowed);
       // Over every project the command itself leaves unapproved projects alone and says so.
-      const show = state.status === "ready" && state.approved === false && !every();
+      const show = state.status === "ready" && (state.approved === false || allowed) && !every();
       p.approval.hidden = !show;
       if (!show) {
         return;
       }
       // Until writes are allowed every change is refused, so its button is the tab's one primary action.
-      p.approval.replaceChildren(kit.approvalLine({ state: "needed", text: t("review.approval.text"), primary: !state.confirm,
+      // The switch's click sends its one-click token as a confirm.
+      p.approval.replaceChildren(kit.approvalLine({ state: allowed ? "ok" : "needed", text: t("review.approval.text"),
+        primary: !state.confirm, switch: sw, onSwitch: function (token) { ctx.confirm(token); },
         onAllow: function () { ctx.op("approveProject", null); } }));
       // Inside the headline card, so the approval does not add a fourth card above the fold.
       p.headline.appendChild(p.approval);

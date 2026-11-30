@@ -30,12 +30,12 @@ import * as path from "path";
 
 import { CheckResult } from "../../checks/types";
 import { stamp } from "../../logFile";
-import { approvalQuestion } from "../approval";
+import { ApprovalSwitch, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController, stubState } from "../tab";
 import {
   ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, RestorePreview, ReviewCheck, Row, allRows,
-  approveProjectArgs, chipCounts, defaultChip, detectAllArgs, detectArgs, dismissArgs, editArgs, everyLevelArgs, everyRows,
+  chipCounts, defaultChip, detectAllArgs, detectArgs, dismissArgs, editArgs, everyLevelArgs, everyRows,
   exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, madeBy, modelLabel, modelPicker, overridesFromFile,
   parseRestorePreview, pick, previewFacts, queueArgs, redoPreviewArgs, redoRunArgs, restorable, restoreArgs, restoreCalls,
   restorePreviewArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
@@ -110,6 +110,8 @@ export interface ReviewView {
   project: string;
   /** false: writes are not approved for this project yet (the approval line shows). */
   approved: boolean | null;
+  /** The one-click Allow Changes / Disallow Changes button, or null when there is none to show. */
+  approvalSwitch: ApprovalSwitch | null;
   translation: boolean;
   chips: { id: ChipId; count: number }[];
   defaultChip: ChipId | null;
@@ -310,7 +312,9 @@ function state(ctx: TabContext): ReviewView {
   return {
     status, prereq: base.prereq, checkedAt: result ? (result.ok ? result.at : result.lastGood?.at || null) : null,
     failure: failed, lastGood, project: data?.attention.project || ctx.project?.name || "",
-    approved: data ? data.approval.approved : null, translation: ctx.translation,
+    approved: data ? data.approval.approved : null,
+    approvalSwitch: approvalSwitch(ctx, (allow, name): Action => ({ op: "approveProject", name, allow })),
+    translation: ctx.translation,
     chips: chips.map((id) => ({ id, count: counts[id] })), defaultChip: defaultChip(counts),
     total: waiting(rows), rows: shown.map(rowView), hidden,
     models: modelPicker(enginesData(ctx)), markChanged: unmarkedEnglishChanged((every ? all?.levels : data?.levels) ?? null),
@@ -450,7 +454,8 @@ type Action =
   | { op: "redo"; ids: string[]; model: string | null; count: number }
   | { op: "queue"; ids: string[] }
   | { op: "import"; file: string; count: number }
-  | { op: "approveProject"; name: string }
+  /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
+  | { op: "approveProject"; name: string; allow: boolean }
   | { op: "every"; what: EveryWhat; chip: ChipId; ids: string[] }
   | { op: "everyDetect" }
   | { op: "restoreBackup"; calls: string[][]; count: number };
@@ -534,9 +539,17 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
         importArgs(name!, a.file, false),
         { writesProject: true, temp: a.file });
       return;
-    case "approveProject":
-      await runFor(ctx, [], t("Approving changes to {name}", { name: a.name }), approveProjectArgs(a.name));
+    case "approveProject": {
+      // Fix: a refused approval said nothing on this tab (no row to mark), only the run bar's
+      // "did not finish". The notice now says what changed, or the tool's own reason.
+      const m = mem(ctx);
+      m.notice = null;
+      ctx.refresh();
+      const result = await changeApproval(ctx, a.name, a.allow);
+      notify(ctx, { tone: result.ok ? "ok" : "problem", text: result.line,
+        ...(result.log ? { ref: ctx.ref(result.log) } : {}) });
       return;
+    }
     case "every":
       await performEvery(ctx, a);
       return;
@@ -1019,17 +1032,11 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "export":
       exportForTranslator(ctx, args);
       return;
-    case "approveProject": {
-      const { data } = rowsNow(ctx);
-      const name = data?.approval.name;
-      if (!name) {
-        notify(ctx, { tone: "attention", text: t("This folder is not known to the tool yet. Open Overview once, then try again.") });
-        return;
-      }
-      // The same question as every other Allow Changes button.
-      ctx.askConfirm({ ...approvalQuestion(ctx, name), data: { op: "approveProject", name } });
+    case "approveProject":
+      // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
+      // button's one-click token does. A screen from before that change just gets its state again.
+      ctx.refresh();
       return;
-    }
     case "dismissNotice":
       notify(ctx, null);
       return;

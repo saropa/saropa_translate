@@ -710,3 +710,32 @@ describe("files: strings and guards", () => {
     assert.ok(!refs.some((r) => /webviewTransport/.test(r)), "host.js is the only VS Code API holder");
   });
 });
+
+describe("approval line (one click each way)", () => {
+  /** The first button under a node of the fake DOM. */
+  function buttonOf(node: FakeElement): FakeElement {
+    return node.querySelectorAll("button")[0] as FakeElement;
+  }
+
+  it("Allow Changes sends its token on a real click; a scripted click (isTrusted false) sends nothing", () => {
+    const { kit } = load();
+    const sent: string[] = [];
+    const line = kit.approvalLine({ state: "needed", switch: { allowed: false, token: "t1" }, onSwitch: (tk: string) => sent.push(tk) });
+    buttonOf(line).fire("click", { isTrusted: false } as never);
+    assert.deepEqual(sent, []);
+    buttonOf(line).fire("click");
+    assert.deepEqual(sent, ["t1"]);
+  });
+
+  it("allowed shows a green line with Disallow Changes, which sends its token", () => {
+    const { kit } = load();
+    const sent: string[] = [];
+    const line = kit.approvalLine({ state: "ok_or_unknown", switch: { allowed: true, token: "t2" }, onSwitch: (tk: string) => sent.push(tk) });
+    assert.match(line.textContent, /are allowed/);
+    assert.equal(buttonOf(line).textContent, "Disallow Changes");
+    buttonOf(line).fire("click");
+    assert.deepEqual(sent, ["t2"]);
+    // Allowed without a switch (not known, or no token) shows nothing, as before.
+    assert.equal(kit.approvalLine({ state: "ok_or_unknown" }), null);
+  });
+});

@@ -68,6 +68,62 @@ export class ConfirmStore {
 }
 
 /**
+ * One-click actions: a button that acts on its first click, without an inline confirm bar, yet still
+ * counts as the person's click the way a confirm button does (owner ruling: Allow Changes and its undo
+ * are one click each).
+ *
+ * Why a token and not a plain op: an op is any message a screen sends, and the host treats it as no
+ * click (ctx.clicked false). A one-click action is redeemed like a confirm: the extension issued the
+ * token for this tab and action, the screen sends it back only from a real click, and it is used once.
+ * The token stays the same while the action is the same, so a redraw just before the click does not
+ * make the click stale and swallow it.
+ */
+export class OneClickStore {
+  /** Tab -> action key -> the standing token and the data it carries back. */
+  private readonly open = new Map<TabId, Map<string, { id: string; data: unknown; same: string }>>();
+
+  constructor(private readonly newId: () => string) {}
+
+  /**
+   * The token for one action of a tab. The same key and data keep the token the screen already has;
+   * changed data (another project, the other direction) gets a new one, so an old token cannot act on
+   * what the screen no longer shows.
+   */
+  standing(tab: TabId, key: string, data: unknown): string {
+    const forTab = this.open.get(tab) ?? new Map();
+    this.open.set(tab, forTab);
+    const same = JSON.stringify(data ?? null);
+    const held = forTab.get(key);
+    if (held && held.same === same) {
+      return held.id;
+    }
+    const id = this.newId();
+    forTab.set(key, { id, data, same });
+    return id;
+  }
+
+  /** Redeem a click: the action's data when the id is a standing token of this tab, else null. Used once. */
+  take(tab: TabId, id: string): { data: unknown } | null {
+    const forTab = this.open.get(tab);
+    if (!forTab) {
+      return null;
+    }
+    for (const [key, held] of forTab) {
+      if (held.id === id) {
+        forTab.delete(key);
+        return { data: held.data };
+      }
+    }
+    return null;
+  }
+
+  /** Drop every token (another folder is the project: an action on the old one must not run). */
+  clear(): void {
+    this.open.clear();
+  }
+}
+
+/**
  * Opaque tokens for files a screen may open (openRef). The screen never sends a path; it can only
  * name a token the extension issued, so a page script cannot open an arbitrary file.
  */

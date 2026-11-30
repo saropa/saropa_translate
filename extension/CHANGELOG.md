@@ -24,6 +24,23 @@
   that one variable on; all other agent variables are still passed on and refused.
 - Fixed a stopped model action showing only "The run did not finish": the screen now says why
   and what to do, including when Ollama is not running.
+- Fixed Allow Changes needing two clicks: its first click only opened an inline question with a
+  second Allow Changes button. Allow Changes is now one click on Overview, Translate, Review, the
+  Problems notice and the developer project list, and an allowed project shows that it is with a
+  one-click Disallow Changes. A spinner shows while the change runs, then the result.
+- Fixed Allow Changes being refused as an agent session ("never given from an agent session") when
+  the owner clicked it, because VS Code's process had inherited agent variables. For a clicked
+  approval or disallow only, the variables the tool's guard reads are left out of that one run.
+  Terminals, other commands and anything not started by a click keep them, and are still refused.
+- Fixed a refused Allow Changes showing "The run did not finish" twice (top bar and card) with no
+  reason. The result is shown once, beside the button, with the tool's own reason and Open Log.
+- Fixed warnings stacked inside warnings on every screen. A warning or error is now marked once, by
+  the outermost card or section that has it; rows, lines and confirmation bars inside it are drawn
+  plain, and a badge with its own word ("Not installed") keeps the word as text. An error inside a
+  yellow card still shows red. The Setup check, the Problems report list, the Setup step chart and
+  the Review backups list now carry one marker for the group instead of one per row.
+- Fixed Overview offering Save to Project and a suggestion card's button twice while their own
+  confirmation was open.
 
 ## 0.2.2
 

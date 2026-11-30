@@ -6,7 +6,9 @@
  *     process's environment (the confirm bar is screens/confirm.ts);
  *   - nothing else ever carries the owner go-ahead (it is removed from every child environment);
  *   - a click on an inline confirm button counts as the typed "yes" (owner ruling O1): only the
- *     commands that ask for one get the click signal, and only on a run from that click.
+ *     commands that ask for one get the click signal, and only on a run from that click;
+ *   - a clicked approval change (`projects approve|revoke`) runs without the agent-session markers the
+ *     extension host inherited; no other command and no terminal ever has them removed.
  */
 
 /** The owner go-ahead variable and value (scripts/.shared/i18n/target_paths.py). */
@@ -25,6 +27,45 @@ const DROPPED = [OWNER_GO_ENV, CLICK_ENV, "SAROPA_TRANSLATE_TARGET", "SAROPA_I18
  * CLAUDECODE or CLAUDE_CODE_* variables, which are passed on and still refused.
  */
 const LEAKED_BY_ANOTHER_EXTENSION = "CLAUDE_AGENT_SDK_VERSION";
+
+/**
+ * The agent-session markers `projects approve` refuses on: the same names and prefix as
+ * AGENT_ENV_NAMES and AGENT_ENV_PREFIXES in scripts/.shared/i18n/target_paths.py. Kept in step by
+ * hand; a test compares the two lists.
+ */
+export const AGENT_MARKER_NAMES: readonly string[] = [
+  "CLAUDECODE", "AI_AGENT", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_AGENT_SDK_VERSION",
+  "CURSOR_AGENT", "CURSOR_TRACE_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
+  "GEMINI_CLI", "AIDER_MODEL",
+];
+export const AGENT_MARKER_PREFIXES: readonly string[] = ["CLAUDE_CODE_"];
+/** Under the prefix but user configuration, not a marker (USER_CONFIG_ENV_NAMES in Python): kept. */
+const USER_CONFIG_NAMES: readonly string[] = ["CLAUDE_CODE_TMPDIR"];
+
+/**
+ * True for an environment variable name Python counts as an agent-session marker. Compared in upper
+ * case: Windows variable names are case-insensitive and Python's os.environ upper-cases them there,
+ * so "ClaudeCode" in VS Code's environment is still CLAUDECODE to the guard.
+ */
+export function isAgentMarker(name: string): boolean {
+  const upper = name.toUpperCase();
+  // User configuration is checked first, since the prefix would otherwise catch it.
+  if (USER_CONFIG_NAMES.includes(upper)) {
+    return false;
+  }
+  return AGENT_MARKER_NAMES.includes(upper) || AGENT_MARKER_PREFIXES.some((p) => upper.startsWith(p));
+}
+
+/**
+ * True for the two translate.py commands that change a project's write approval: `projects approve`
+ * and `projects revoke`. Only these, started from the owner's click on the screen, run without the
+ * agent markers VS Code's process inherited: the owner clicked, so the run is the owner's own act.
+ * Terminals and every other command keep the markers, so the Python guard still refuses a real agent.
+ */
+export function changesApproval(args: readonly string[]): boolean {
+  const [command, action] = args;
+  return command === "projects" && (action === "approve" || action === "revoke");
+}
 
 /**
  * True for the translate.py commands that need a typed "yes" (for `keys set --stdin`, a person): a
@@ -63,6 +104,16 @@ export function childEnvFor(base: Record<string, string | undefined>, ownerGo: b
   // Only for a run a person clicked; automatic runs keep the environment as inherited.
   if (clicked) {
     delete out[LEAKED_BY_ANOTHER_EXTENSION];
+  }
+  // Fix: the owner's own click on Allow Changes was refused as an agent session, because the
+  // extension host inherited agent markers from the environment VS Code started in. For an approval
+  // change the owner clicked, and only for that, every marker the Python guard reads is removed.
+  if (clicked && changesApproval(args)) {
+    for (const k of Object.keys(out)) {
+      if (isAgentMarker(k)) {
+        delete out[k];
+      }
+    }
   }
   // Both conditions: the action runs a model AND the person clicked its confirm button.
   if (ownerGo && clicked) {

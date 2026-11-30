@@ -23,7 +23,7 @@ import * as path from "path";
 import { CheckKind, Disposable } from "../checks/types";
 import { writeLog } from "../logFile";
 import { childEnvFor } from "../pageGate";
-import { PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, percentOf } from "../progressLine";
+import { PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, percentOf, reasonLine } from "../progressLine";
 import { Translate } from "../types";
 import { RunState, SectionId, TabId, sectionOf } from "./protocol";
 
@@ -49,6 +49,12 @@ export interface RunRequest {
   writesProject?: boolean;
   log: "always" | "onFailure";
   /**
+   * The tab shows this run's result in its own line, so the run bar shows the run only while it is
+   * under way (the spinner) and steps aside once it ends. Without it a failure showed the same
+   * sentence twice: in the run bar and in the tab's result line.
+   */
+  resultInTab?: boolean;
+  /**
    * The words for a progress line's item, when the tool names it by a code ("de" reads "German").
    * Absent: the item shows as the tool sent it.
    */
@@ -69,6 +75,12 @@ export interface RunOutcome {
   log: string | null;
   /** One plain line for the run bar. */
   summary: string;
+  /**
+   * On a failure, the tool's own last plain message line (progressLine.reasonLine), such as a refusal
+   * that names its cause; empty when the run succeeded or printed none. A tab that shows its own
+   * result uses it, so the person reads why and not only that the run did not finish.
+   */
+  message?: string;
 }
 
 /** What the run service needs from the extension. */
@@ -240,6 +252,10 @@ export class RunService {
     if (request.auto) {
       state.auto = true;
     }
+    // Carried on the state for the same reason: the screen's run bar reads only the state.
+    if (request.resultInTab) {
+      state.inTab = true;
+    }
     let stopReason: "cancel" | "timeout" | null = null;
     let child: ChildProcess | null = null;
     const live: Live = { state, section, log: null, cancel: () => undefined };
@@ -306,7 +322,9 @@ export class RunService {
           this.deps.requestCheck("project", "run ended");
         }
         this.deps.onChange(section, { ...state });
-        resolve({ ok, code, reason, json, log, summary: state.summary });
+        // Only a failure carries a message: a success's stderr lines are notes, not reasons.
+        const message = ok ? "" : reasonLine(progress.otherLines());
+        resolve({ ok, code, reason, json, log, summary: state.summary, ...(message ? { message } : {}) });
       };
       const python = this.deps.python();
       const script = path.join(repo, "scripts", request.script === "build" ? "build.py" : "translate.py");

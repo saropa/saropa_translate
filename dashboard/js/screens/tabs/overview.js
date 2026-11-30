@@ -72,7 +72,9 @@
    * question and its result. All null when writes are allowed or not known and nothing was answered.
    */
   function approvalParts(state, ctx) {
+    // The switch's click sends its one-click token as a confirm: one click allows or disallows.
     return [kit.approvalLine({ state: state.approval, primary: !state.confirm, disabled: Boolean(state.busy),
+      switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
       onAllow: function () { ctx.op("approveProject", null); } }),
       confirmFor(state, "approval", ctx), resultLine(state.approvalResult, "approval", ctx)];
   }
@@ -304,6 +306,9 @@
           c.actions.replaceChildren(button);
         }
       }
+      // Fix (owner report): the card's own button stayed beside its open confirmation bar, so the same
+      // action showed twice. While this card's question is open, the bar's button is the only one.
+      c.actions.hidden = Boolean(state.confirm) && state.confirmFor === "card:" + id;
       c.slot.replaceChildren();
       kit.append(c.slot, [confirmFor(state, "card:" + id, ctx), resultLine(data.result, "card:" + id, ctx)]);
     };
@@ -400,10 +405,13 @@
     }
     // While the project may not be written the bar keeps saying what is unsaved, without its button.
     const blocked = state.approval === "needed" || state.approval === "read_only";
+    // Fix (owner report): Save to Project stayed beside its own open confirmation bar, offering the
+    // same action twice; while the save question is open only the bar's button is shown.
+    const asking = Boolean(state.confirm) && state.confirmFor === "save";
     return kit.statusFrame(el("div", { class: "ov-save", role: "region", "aria-label": t("overview.save.button") }, [
       el("p", { class: "ov-save-text" }, [kit.icon("save"), el("span", { text: tp("overview.save.text", save.changes) })]),
       save.refused && save.refused.length ? el("p", { class: "kit-muted", text: t("overview.save.refused", { reason: save.refused[0] }) }) : null,
-      blocked ? null
+      blocked || asking ? null
         : el("div", { class: "kit-actions" }, kit.button({ label: t("overview.save.button"), icon: "save", onClick: function () { ctx.op("save"); } })),
       confirmFor(state, "save", ctx),
       // With no button, the reason a stale Save click did not start shows here.

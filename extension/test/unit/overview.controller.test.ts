@@ -58,6 +58,8 @@ interface Rec {
   requested: CheckKind[];
   refreshes: number;
   temps: { name: string; text: string }[];
+  /** The data behind each one-click token handed out, by key. */
+  oneClicks?: Record<string, unknown>;
 }
 
 /** A fake tab context over check results; runs answer from `outcomes` in order, else succeed. */
@@ -80,6 +82,8 @@ function fakeCtx(checks: Partial<Record<CheckKind, CheckResult>>, opts: {
     },
     askConfirm: (request) => { rec.confirms.push(request); return "c" + rec.confirms.length; },
     confirmData: () => (opts.clicked ? opts.confirmData : null),
+    // One-click tokens: the newest data per key is kept, so a test can "click" it with clickOneClick.
+    oneClick: (key, data) => { rec.oneClicks = { ...(rec.oneClicks || {}), [key]: data }; return "tok:" + key; },
     clicked: !!opts.clicked,
     ref: (file) => "ref:" + file,
     refresh: () => { rec.refreshes += 1; },
@@ -498,17 +502,49 @@ describe("overview and the project's write approval", () => {
     assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /Use Allow Changes first/);
   });
 
-  it("Allow Changes asks inline, then records the approval and checks again", async () => {
+  it("Allow Changes is one click: no confirm bar, the approval is recorded and checked again", async () => {
     const checks = notApproved();
     const memory: Record<string, unknown> = {};
     const { ctx, rec } = fakeCtx(checks, { memory });
+    const s = overviewState(ctx);
+    assert.deepEqual(s.approvalSwitch, { allowed: false, token: "tok:approval" });
+    // The op alone (no click) never records anything and opens no bar.
     await controllerWith(rec).handle("approveProject", null, ctx);
-    assert.equal(rec.confirms[0].action, "Allow Changes");
-    assert.equal(rec.runs.length, 0);
-    await clickConfirm(checks, rec, memory);
+    assert.equal(rec.confirms.length + rec.runs.length, 0);
+    // The button's token, sent back from the click, is the act.
+    const clicked = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!.approval }).ctx;
+    await controllerWith(rec).confirm!("tok:approval", clicked);
+    assert.equal(rec.confirms.length, 0);
     assert.deepEqual(rec.runs[0].args, ["projects", "approve", "my_app", "--yes"]);
+    assert.equal(rec.runs[0].resultInTab, true);
     assert.ok(rec.requested.includes("review") && rec.requested.includes("projconf"));
     assert.equal(overviewState(fakeCtx(checks, { memory }).ctx).approvalResult!.level, "ok");
+  });
+
+  it("allowed shows Disallow Changes, and its one click takes the approval back", async () => {
+    const checks = { ...results(), review: passed("review", { approval: { approved: true, name: "my_app" }, exportFolder: path.join(FOLDER, "reports") }) };
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    assert.deepEqual(overviewState(ctx).approvalSwitch, { allowed: true, token: "tok:approval" });
+    const clicked = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!.approval }).ctx;
+    await controllerWith(rec).confirm!("tok:approval", clicked);
+    assert.deepEqual(rec.runs[0].args, ["projects", "revoke", "my_app"]);
+    assert.match(overviewState(fakeCtx(checks, { memory }).ctx).approvalResult!.line, /no longer allowed/);
+  });
+
+  it("a refused approval shows the tool's reason once, on the approval line", async () => {
+    const checks = notApproved();
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(checks, { memory });
+    overviewState(ctx);
+    const reason = "Refused: an approval is the owner's own act and is never given from an agent session (CLAUDECODE).";
+    const clicked = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!.approval,
+      outcomes: [{ ok: false, code: 2, summary: "The run did not finish. Open the log for details.", message: reason }] }).ctx;
+    await controllerWith(rec).confirm!("tok:approval", clicked);
+    const result = overviewState(fakeCtx(checks, { memory }).ctx).approvalResult!;
+    assert.equal(result.level, "problem");
+    assert.equal(result.line, reason);
+    assert.equal(result.ref, "ref:L.log");
   });
 
   it("a write confirmed after the approval was lost does not run", async () => {

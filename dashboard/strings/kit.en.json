@@ -2,6 +2,8 @@
   "kit.brand": "Saropa Translate",
   "kit.approval.text": "Changes to this project's translation files are not approved yet. Allow them to translate, repair and save.",
   "kit.approval.button": "Allow Changes",
+  "kit.approval.allowed": "Changes to this project's translation files are allowed. Every change keeps a backup.",
+  "kit.approval.disallow": "Disallow Changes",
   "kit.approval.read_only": "Saropa Translate never changes this project.",
   "kit.status.ok": "OK",
   "kit.status.attention": "Needs attention",

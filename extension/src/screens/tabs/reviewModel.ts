@@ -684,6 +684,11 @@ export function approveProjectArgs(name: string): string[] {
   return ["projects", "approve", name, "--yes"];
 }
 
+/** Take the approval back: the tool no longer writes this project (Disallow Changes, one click). */
+export function revokeProjectArgs(name: string): string[] {
+  return ["projects", "revoke", name];
+}
+
 /** The facts line a redo preview ends with (hub/cli/redo.py PAGE_FACTS), or null. */
 export function previewFacts(output: string): { count: number; models: string[]; project: string; approved: boolean;
   atRisk: number } | null {

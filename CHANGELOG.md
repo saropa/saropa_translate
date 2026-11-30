@@ -4,6 +4,9 @@
 
 - Changed `engines pull`, `trial`, `remove` and `ollama` to give a `summary` in `--format json` and
   `jsonl` output when refused or failed, naming agent variables or a stopped Ollama and the fix.
+- Fixed the extension's Allow Changes needing two clicks and being refused as an agent session when
+  the owner clicked it; it is now one click, with a one-click Disallow Changes once allowed (details
+  in `extension/CHANGELOG.md`). The Python approval guard is unchanged.
 
 ## [0.2.2] - 2026-11-30
 
