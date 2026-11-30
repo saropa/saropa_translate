@@ -11,6 +11,6 @@ hub subpackages.
 """
 from __future__ import annotations
 
-from hub.configcheck.runner import ConfigFinding, Rule, all_rules, run
+from hub.configcheck.runner import ConfigFinding, Rule, all_rules, checked_rules, run
 
-__all__ = ["ConfigFinding", "Rule", "all_rules", "run"]
+__all__ = ["ConfigFinding", "Rule", "all_rules", "checked_rules", "run"]

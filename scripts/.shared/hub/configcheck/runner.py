@@ -25,7 +25,7 @@ Severity = Literal["critical", "high", "medium", "low"]
 
 # Rule modules, by theme, in report order. A new theme is one more name here.
 RULE_MODULES = ("rules_engine", "rules_locales", "rules_publish", "rules_packaging", "rules_hooks",
-                "rules_interactive", "rules_manifest")
+                "rules_interactive", "rules_manifest", "rules_catalogs", "rules_code")
 
 
 @dataclass(frozen=True)
@@ -91,6 +91,22 @@ def all_rules() -> list[Rule]:
             raise ValueError(f"rule {rule.rule_id!r} has unknown severity {rule.severity!r}")
         seen.add(rule.rule_id)
     return rules
+
+
+def checked_rules(project_root: Path, rules: Sequence[Rule] | None = None) -> list[str]:
+    """Ids of the *rules* (default: all registered) that apply to *project_root*, in registry order.
+
+    ``run`` skips a rule whose ``applies`` is false, so its silence is not a
+    pass. The QA engine closes a report only when every linked rule ran and
+    found nothing; the audit stores this list beside the findings
+    (``config_checks``) so that "ran and clean" can be told from "never ran".
+    """
+    root = Path(project_root)
+    # Same missing-root rule as run: no list must never mean "could not look".
+    if not root.is_dir():
+        raise FileNotFoundError(f"project root is not a folder: {root}")
+    chosen = all_rules() if rules is None else list(rules)
+    return [rule.rule_id for rule in chosen if rule.applies(root)]
 
 
 def run(project_root: Path, project: str, rules: Sequence[Rule] | None = None) -> list[ConfigFinding]:

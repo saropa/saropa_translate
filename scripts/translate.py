@@ -183,7 +183,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("scan", "hub", "scan",
             "On-demand scan of a project's values", "none; no model, no daemon", "projects"),
     Command("findings", "hub", "findings",
-            "List findings from the last audit (md, csv or json)", "none (read only)", "projects"),
+            "List audit findings and the QA queue; qa-close closes reports whose checks pass",
+            "qa-close writes bugs/qa_queue/qa_status.json only; never a report or a project", "projects"),
     # WS08: reports from an audit file; writes report files into --out only.
     Command("report", "hub", "report",
             "Report from an audit file: html, md, csv or json", "none; writes into --out only", "projects"),

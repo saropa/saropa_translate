@@ -122,6 +122,9 @@ LITERAL_STRING = Rule(
     rule_id="manifest.literal_string", severity="medium",
     summary="VS Code package.json holds literal user-facing text instead of %key%",
     applies=lambda root: bool(_extension_manifests(root)), check=_check_literals,
-    audit_refs={"saropa_lints": "saropa_lints #10"})
+    # The same literal-manifest finding was filed for saropa-log-capture (#8)
+    # and claude-chat-explorer (E2); the rule detects exactly that problem there.
+    audit_refs={"saropa_lints": "saropa_lints #10", "saropa-log-capture": "saropa-log-capture #8",
+                "claude-chat-explorer": "claude-chat-explorer E2"})
 
 RULES = [LITERAL_STRING]

@@ -27,7 +27,7 @@ import shutil  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 
-from hub import audit, cli, project_config  # noqa: E402
+from hub import audit, cli, configcheck, project_config  # noqa: E402
 
 FIXTURES = _hub_env.fixture_dir("audit")
 SEEDED = FIXTURES / "seeded"
@@ -176,6 +176,23 @@ class CliAuditTests(unittest.TestCase):
         self.assertEqual(code, 0)
         doc = audit.c5.read(target)
         self.assertGreaterEqual(len(doc["projects"][0]["config_findings"]), 1)
+        # The rules that ran are listed, so the QA engine can tell "ran clean" from "never ran".
+        checks = doc["projects"][0]["config_checks"]
+        self.assertIn("ci.l10n_check_unwired", checks)
+        self.assertTrue(set(checks) <= {r.rule_id for r in configcheck.all_rules()})
+
+    def test_no_doctor_lists_no_rules(self):
+        """Without --doctor no WS06 rule ran, so no config_checks list is written."""
+        code, out, _ = run_cli("--settings-dir", str(self.root), "audit", "seeded_app", "--stdout")
+        self.assertEqual(code, 0)
+        self.assertNotIn("config_checks", json.loads(out)["projects"][0])
+
+    def test_c5_rejects_bad_rule_list(self):
+        """config_checks is evidence the QA engine closes on: a malformed one fails the contract."""
+        doc = audit.build([{"name": "p", "locales": [], "findings": [], "config_findings": [],
+                            "config_checks": ["a.b"]}])
+        doc["projects"][0]["config_checks"] = "a.b"
+        self.assertIn("projects[0].config_checks: must be a list of rule ids", audit.c5.check(doc))
 
     def test_audit_carries_the_key_scan(self):
         """C17 joins C5 under key_scan (WS23), so the key scan page and its removal action have data."""

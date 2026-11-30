@@ -25,6 +25,11 @@ SKIP_DIRS = frozenset({
     ".git", "node_modules", ".venv", "venv", "env", "__pycache__", ".dart_tool", ".gradle",
     ".idea", ".vs", "build", "dist", "out", "Pods", ".pytest_cache", ".mypy_cache",
     ".ruff_cache", ".tox", "bin", "obj",
+    # A downloaded VS Code test install (hundreds of built-in extension
+    # manifests) and agent worktrees (whole copies of the project) are not the
+    # project's configuration; walking them flooded manifest.literal_string
+    # with findings from other code and from duplicate checkouts.
+    ".vscode-test", ".claude",
 })
 
 # File names that are never opened (ruling: credential and .env files are not
