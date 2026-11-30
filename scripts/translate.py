@@ -108,6 +108,12 @@ COMMANDS: tuple[Command, ...] = (
             "checks"),
     Command("doctor", "hub", "doctor",
             "Config check of a project (WS06 rules); exits 1 on any finding", "none (read only)", "checks"),
+    # The screens' one project check and their preview helper (contracts in docs/contracts/).
+    Command("health", "hub", "health",
+            "One check of a project: broken, missing and unused text as one result",
+            "none; no model; writes only the tool's data folder", "checks"),
+    Command("render", "hub", "render",
+            "A translation with sample values for every plural form", "none (read only)", "checks"),
     # --- engines: engine status, the model table and where engines are stored.
     Command("qwen_status", "i18n", "qwen_engine",
             "Read-only Qwen/Ollama status and orphan report; starts and pulls nothing", "none", "engines"),
@@ -188,6 +194,11 @@ COMMANDS: tuple[Command, ...] = (
     Command("levels", "hub", "levels",
             "Quality level per string: list, queue, clear, approve, reject, block, unblock, detect",
             "dry run unless --apply; --apply needs an approved project", "projects"),
+    Command("projconf", "hub", "projconf",
+            "Translation settings of a project: show, change, save",
+            "change writes the tool's data folder; save --apply needs an approved project", "projects"),
+    Command("lookup", "hub", "lookup",
+            "One text in every language of a project, for hover in code", "none (read only)", "projects"),
     # --- writes: commands that write translated values.
     # WS10: translate through the model (the plan's "run"); the disabled legacy
     # port that held the name is retired. "translate" stays as an alias. --dry-run
@@ -221,6 +232,12 @@ COMMANDS: tuple[Command, ...] = (
     Command("variants", "hub", "variants",
             "Make the English variant locales from US English by spelling rules; --dry-run reports only",
             "writes variant values through commit_value, with a backup; no model", "writes"),
+    Command("repair", "hub", "repair",
+            "Safe repairs of broken translations: --preview, then --apply",
+            "--apply writes through commit_value, with a backup, into an approved project; no model", "writes"),
+    Command("guard", "hub", "guard",
+            "The check before every commit of a project: status, install, remove",
+            "install and remove write a git hook in an approved project", "writes"),
     # --- hub: hub-wide settings and the background daemon.
     Command("settings", "hub", "settings",
             "Hub settings: show, set, history (C15)", "set writes hub settings files only", "hub"),

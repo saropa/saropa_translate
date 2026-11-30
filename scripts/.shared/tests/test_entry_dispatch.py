@@ -98,16 +98,18 @@ class TranslateTableTests(unittest.TestCase):
                 "daemon",
                 # Find and redo translations made by older engines.
                 "redo",
+                # The screen rebuild's commands (docs/contracts/).
+                "health", "repair", "render", "lookup", "projconf", "guard",
                 }
 
     def test_commands_present_once(self):
-        """The 31 commands are subcommands, each named once.
+        """The commands of EXPECTED are subcommands, each named once.
 
         keys is the former scripts/keys.py and pc_profile the former
         scripts/pc_profile.py; status, audit, scan, findings, doctor and
         settings are the former scripts/saropa_translate.py; setup is WS22's;
         keyscan is WS23's; catalog_check and set are WS09's; report is WS08's;
-        levels and projects are WS07's; variants is WS24's; daemon is WS11's; run is WS10's (the retired legacy port held the name, and translate is its alias). check and test are build steps, not translate.py
+        levels and projects are WS07's; variants is WS24's; daemon is WS11's; health, repair, render, lookup, projconf and guard serve the screens; run is WS10's (the retired legacy port held the name, and translate is its alias). check and test are build steps, not translate.py
         commands.
         """
         names = [cmd.name for cmd in TRANSLATE_MODULE.COMMANDS]

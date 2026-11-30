@@ -60,6 +60,8 @@ R3: `translate.py` with no command opens this menu; the read-only status is `tra
 | `semantic_check` | Embedding-based meaning drift (Ollama bge-m3) | owner go-ahead + target |
 | `catalog_check` | Catalog gate (WS09): hard findings not in the baseline; a key two TypeScript registry files of one bundle define always fails; `--fail-on-missing` also fails on absent keys (config `english_only` keys excepted); `--fail-on-orphans` also fails on locale keys the English lacks; `--staged` for pre-commit; `--init-baseline` writes the baseline and still fails on repeated or asked-for missing or orphan keys; `--shrink-baseline` removes fixed entries; `--fail-on any` fails on every hard finding | none; no model, no daemon |
 | `doctor` | Config check of a project (WS06 rules); exits 1 on any finding | none (read only) |
+| `health` | One check of a project (broken, missing and unused text) as `project-check.v1` JSON; contract in `../docs/contracts/` (stub: exits 2) | none; no model; writes only the tool's data folder |
+| `render` | A translation filled with sample values for every plural form (`--serve` or `--request FILE`) (stub: exits 2) | none (read only) |
 
 `audit` and its reports count values the project records as English fallback (saropa.com provenance)
 apart from present ones, and list repeated registry keys (`audit.duplicate_key`) and keys a locale file
@@ -111,6 +113,8 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `report` | Report from an audit file: `--format` html, md, csv or json into `--out` (WS08) | none; writes into `--out` only |
 | `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | `remove` writes translated values through the C6 write path, approved projects only |
 | `levels` | Quality level per string (C12): `list`, `queue`, `clear`, `approve`, `reject`, `block`, `unblock`, `detect` | dry run unless `--apply`; `--apply` needs an approved project |
+| `projconf` | Translation settings of a project: `show`, `change` (the tool's copy), `save` (`--preview`, `--apply`) (stub: exits 2) | `save --apply` needs an approved project |
+| `lookup` | One text in every language of a project, for hover in code (`--serve`) (stub: exits 2) | none (read only) |
 
 ### Translation and writes
 
@@ -122,6 +126,8 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `import_overrides` (alias `import`) | Import a manual override file as `manual` values; `--dry-run` writes nothing; orphan keys are reported; locale or file tags in any case; an error part-way reports what was done | writes catalog values through `commit_value`, with a backup |
 | `manifest` | Rebuild a project's ARB translation manifest locally; `--check` reports a stale one; never uploads | writes `manifest.json` only |
 | `variants` | English variant locales (en-GB, en-AU, en-NZ, en-IE, en-CA) from US English by spelling rules (WS24); `--dry-run` reports only | writes variant values through `commit_value`, with a backup; no model |
+| `repair` | Safe mechanical repairs of broken translations: `--preview`, then `--apply --select FILE` (stub: exits 2) | `--apply` writes through `commit_value`, with a backup, approved projects only; no model |
+| `guard` | The check before every commit of a project: `status`, `install`, `remove`, `--preview` (stub: exits 2) | `install` and `remove` write a git hook, approved projects only |
 
 ### Hub settings and daemon
 
@@ -151,7 +157,7 @@ hub-root option (setup's `--root`) declares it as `HUB_ROOT_DEST`, and the dispa
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `projects`, `variants`, `run`, `import_overrides`, `manifest`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `health`, `render`, `lookup`, `projconf`, `repair`, `guard`); a new module there also needs a row in `translate.py`.
 - `.shared/hub/pc_profile/`: the probes and gap rules behind `pc_profile`.
 - `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 

@@ -1,0 +1,17 @@
+{
+  "projconf.help": "Show or change the translation settings of a project",
+  "projconf.opt.folder": "project folder",
+  "projconf.opt.json": "print the result as JSON",
+  "projconf.show.help": "show the saved and the found settings",
+  "projconf.change.help": "change the copy held by the tool; the project is not written",
+  "projconf.save.help": "write the settings into the project, after a preview",
+  "projconf.opt.op": "what to change",
+  "projconf.opt.value": "the language, word, text or file",
+  "projconf.opt.preview": "show what would change; write nothing",
+  "projconf.opt.apply": "write into the project",
+  "projconf.refused.not_approved": "Writing into this project is not approved yet.",
+  "projconf.refused.protected": "This folder is protected from changes.",
+  "projconf.refused.invalid_value": "This value cannot be used.",
+  "projconf.refused.unreadable": "The settings file of the project cannot be read.",
+  "projconf.not_built": "This command is not built yet."
+}
