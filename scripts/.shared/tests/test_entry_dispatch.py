@@ -98,6 +98,8 @@ class TranslateTableTests(unittest.TestCase):
                 "import_overrides", "manifest",
                 # WS11: the background daemon.
                 "daemon",
+                # WS25: the MCP server for LLM agents.
+                "mcp",
                 # Find and redo translations made by older engines.
                 "redo",
                 # PLAN_engine_upgrade.md: notice an old default model and upgrade it.

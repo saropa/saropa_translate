@@ -184,11 +184,20 @@ class Service:
         self.history.add(snap)
         return snap
 
+    def agent_level(self, job: Mapping) -> str | None:
+        """The agent access level in force now for *job*'s project (D36); None for an owner job."""
+        if not schema.is_agent(job.get("owner")):
+            return None
+        from hub.mcp import access  # noqa: PLC0415 - loaded only for agent jobs
+        return access.for_project(self.hub_root, job["scope"]["project"]).effective
+
     def _context(self, entry: q.JobEntry, running: bool) -> adm.Context:
         """Admission context for one job now."""
         now = self.clock.now()
         open_, cap_left = self.settings.schedule.job_window_open(entry.job, now, self.queue)
-        return adm.Context(owner_ok=not schema.check_owner(entry.job["owner"]), running=running,
+        # An agent job is checked against the level in force now, so lowering it stops the job (D36).
+        owner_ok = not schema.check_owner(entry.job["owner"], agent_level=self.agent_level(entry.job))
+        return adm.Context(owner_ok=owner_ok, running=running,
                            run_now=entry.run_now, model_loaded=running,
                            model_vram_bytes=self.parts.model_vram_bytes if self.parts else None,
                            gpu_seconds_today=self.queue.gpu_seconds_on(now), in_window=open_,
@@ -200,6 +209,7 @@ class Service:
         with self._lock:
             self._reload()
             self._housekeeping()
+            self._agent_requests()
             snap = self._read()
             entry = self.queue.next_job()
             if entry is None:
@@ -217,6 +227,22 @@ class Service:
                     block = self._run(entry)
         self.write_status()
         return block
+
+    def _agent_requests(self) -> None:
+        """Queue the job requests agents left in the inbox (WS25, D36); a failure never stops the daemon."""
+        from hub.mcp import requests  # noqa: PLC0415 - loaded on use
+
+        def queue_job(job: dict, level: str | None) -> str:
+            return self.queue.add(job, agent_level=level).job_id
+
+        try:
+            results = requests.ingest(self.hub_root, queue_job, self.clock.now())
+        except OSError as exc:
+            self.log.log("warning", "agent_inbox_error", error=type(exc).__name__)
+            return
+        for result in results:
+            self.log.log("info", "agent_request", request_id=result.get("request_id"), state=result.get("state"),
+                         job_id=result.get("job_id"))
 
     def _run(self, entry: q.JobEntry) -> dict:
         """Run one admitted job to its end, a yield or a limit."""

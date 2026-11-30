@@ -10,7 +10,10 @@ Tiers, highest first (plan 11): reviewed > manual > rule > llm_api >
 local_model > legacy. ``rule`` (WS24 addition) is a value made by fixed
 rules with no model, such as an en-GB respelling of the US English source;
 it is a machine tier, so it is never protected and a person may replace it. Actors: ``owner`` (``set``, review import by the owner), ``engine``
-(a translation job), ``import`` (an existing catalog value brought in).
+(a translation job), ``import`` (an existing catalog value brought in),
+``agent`` (a value an LLM agent wrote through the MCP server, WS25 ruling
+D36: a machine value, so it never overwrites approved or protected strings
+and never carries a human tier).
 """
 from __future__ import annotations
 
@@ -24,7 +27,9 @@ from ._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
 
 Tier = Literal["reviewed", "manual", "rule", "llm_api", "local_model", "legacy"]
 TIERS: tuple[str, ...] = ("reviewed", "manual", "rule", "llm_api", "local_model", "legacy")
-ACTORS: tuple[str, ...] = ("owner", "engine", "import")
+ACTORS: tuple[str, ...] = ("owner", "engine", "import", "agent")
+# Actors that are machines: they can never claim a human tier.
+MACHINE_ACTORS: tuple[str, ...] = ("engine", "agent")
 # Tiers a human wrote; values at these tiers go to protected.jsonl.
 HUMAN_TIERS: tuple[str, ...] = ("reviewed", "manual")
 FOLDER = "provenance"
@@ -43,7 +48,7 @@ class Provenance:
     model_digest: str | None
     prompt_version: str | None
     validator_version: str
-    actor: str   # "owner", "engine", "import"
+    actor: str   # "owner", "engine", "import", "agent"
 
     def __post_init__(self) -> None:
         """Refuse an unknown tier or actor, and a machine tier claimed by the owner or vice versa."""
@@ -52,10 +57,10 @@ class Provenance:
             raise ValueError(f"unknown provenance tier {self.tier!r}; one of {TIERS}")
         if self.actor not in ACTORS:
             raise ValueError(f"unknown provenance actor {self.actor!r}; one of {ACTORS}")
-        # An engine cannot make its output "manual" or "reviewed" and so
-        # protect it from the next run.
-        if self.actor == "engine" and self.tier in HUMAN_TIERS:
-            raise ValueError(f"an engine value cannot have tier {self.tier!r}")
+        # An engine or an agent cannot make its output "manual" or "reviewed"
+        # and so protect it from the next run.
+        if self.actor in MACHINE_ACTORS and self.tier in HUMAN_TIERS:
+            raise ValueError(f"an {self.actor} value cannot have tier {self.tier!r}")
         # The validator version is how a later rescan knows which rules passed it.
         if not self.validator_version:
             raise ValueError("provenance needs the validator version")

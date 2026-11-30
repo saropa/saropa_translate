@@ -201,6 +201,23 @@ def history(root=None) -> list[dict]:
         raise SettingsError(str(exc)) from exc
 
 
+def stored_section(root, name: str, *, project: str | None = None) -> object:
+    """One section as stored (or its default), without building the whole view.
+
+    For readers that need one value often, such as the agent access level
+    (WS25), where ``view`` would also read the registry, models and keys.
+    *project* picks that project's hub-side overrides; its own config file
+    is not read (sections read here are hub-only). Raises SettingsError for
+    a damaged file.
+    """
+    base = paths.hub_root(root)
+    if project is None:
+        stored = _shared_doc(base)["shared"]
+        return copy.deepcopy(stored[name]) if name in stored else fields.default(fields.SHARED, name)
+    stored = _project_doc(base, project)["settings"]
+    return copy.deepcopy(stored[name]) if name in stored else fields.default(fields.PROJECT, name)
+
+
 # ----- changing ---------------------------------------------------------
 
 

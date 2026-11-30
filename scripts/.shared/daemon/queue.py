@@ -248,9 +248,13 @@ class JobQueue:
 
     # ---- controls (plan 6.9) ------------------------------------------
 
-    def add(self, job: Mapping) -> JobEntry:
-        """Queue a job record; raises ``schema.JobRefused`` when it is not valid or has expired."""
-        problems = schema.check_job(job)
+    def add(self, job: Mapping, *, agent_level: str | None = None) -> JobEntry:
+        """Queue a job record; raises ``schema.JobRefused`` when it is not valid or has expired.
+
+        *agent_level* is the agent access level in force for the job's
+        project; only an agent job (D36) needs it.
+        """
+        problems = schema.check_job(job, agent_level=agent_level)
         if not problems and schema.is_expired(job, self.clock.now()):
             problems = ["expires_at: the job expired before it was queued"]
         if problems:
@@ -362,8 +366,18 @@ class JobQueue:
                          "done": done, "failed": failed, "parked": entry.count(PARKED),
                          # total is at least what finished, so done + failed never exceeds it.
                          "total": max(entry.total, done + failed),
-                         "started_at": entry.started_at, "updated_at": entry.updated_at, "eta": None})
+                         "started_at": entry.started_at, "updated_at": entry.updated_at, "eta": None,
+                         # WS25 (D36): an agent job is labeled with its client's name, as given.
+                         "agent": agent_label(entry.job)})
         return rows
+
+
+def agent_label(job: Mapping) -> str | None:
+    """The client name of an agent job (shown on the jobs page and in toasts); None for an owner job."""
+    owner = job.get("owner")
+    if not schema.is_agent(owner):
+        return None
+    return str(owner.get("client") or "agent")
 
 
 def _without(rec: Mapping, gone: set[str], oldest: datetime) -> dict | None:

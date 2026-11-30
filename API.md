@@ -7,7 +7,7 @@ editor extension or an LLM agent. As of 2026-11-30.
 |---|---|---|
 | [1. Command line](#1-command-line) `scripts/translate.py` | Built | Scripts and shells; every hub feature |
 | [2. Daemon loopback API](#2-daemon-loopback-api) `http://127.0.0.1:<port>/api/` | Built (WS11) | The live dashboard and the VS Code extension: status, report views, actions, job control |
-| [3. Agent API (MCP)](#3-agent-api-mcp) `translate.py mcp` | **Planned** (WS25), not built | Claude Code, Claude desktop, VS Code agents, Codex, Cursor |
+| [3. Agent API (MCP)](#3-agent-api-mcp) `translate.py mcp` | Built (WS25); real-client checks open | Claude Code, Claude desktop, VS Code agents, Codex, Cursor |
 | [4. Saropa Suite API](#4-saropa-suite-api) `getExtension('saropa.saropa-translate').exports` | **Planned** (WS26), not built | The other Saropa extensions: Capture, Workspace, Lints, Drift, Chats |
 
 Rules that bind every caller are in [section 5](#5-rules-for-every-caller). The design behind each
@@ -124,6 +124,8 @@ after the token check, and refuses a body that carries one.
 | `jobs.run_now`, `jobs.pause`, `jobs.resume`, `jobs.cancel` | `job_id` | |
 | `jobs.priority` | `job_id`, `priority` (whole number, 0 or more) | |
 | `jobs.reorder` | `job_id`, `position` (whole number, 0 or more) | |
+| `proposals.list` | | |
+| `proposals.approve`, `proposals.reject` | `request_id` (an agent proposal, section 3) | |
 
 Answer envelope:
 
@@ -137,59 +139,119 @@ agent API; agents use section 3.
 
 ## 3. Agent API (MCP)
 
-**Planned, not built.** The design is [plans/workstreams/ws25_llm_access.md](plans/workstreams/ws25_llm_access.md);
-names below may change while it is built. This section will be updated as each task lands.
+**Built (WS25, 2026-11-30).** Design and status: [plans/workstreams/ws25_llm_access.md](plans/workstreams/ws25_llm_access.md).
+Code: `scripts/.shared/hub/mcp/`. The checks in real clients on the owner's PC are open:
+[bugs/human/WS25_AGENT_CLIENTS.md](bugs/human/WS25_AGENT_CLIENTS.md).
 
 ### Server
 
-`python scripts/translate.py mcp`: a Model Context Protocol server on stdio, started by the agent's
-client. No port, nothing reachable off the PC. Speaks MCP 2025-11-25 and 2026-07-28. Standard
-library only. Each tool returns structured JSON with an output schema, using the same shapes as
-the CLI (C5, C12, C15, C16, C17, `report-data.v1`, `jobs.v1`).
+`python scripts/translate.py mcp`: a Model Context Protocol server on stdio (JSON-RPC 2.0, one JSON
+object per line), started by the agent's client and stopped when the client closes the pipe. No
+port, nothing reachable off the PC. Standard library only. `translate.py mcp --list-tools` prints
+the tools the agent access setting lists now.
 
-### Tools
+Protocol revisions: `initialize` (the 2025-11-25 handshake, also 2025-06-18, 2025-03-26 and
+2024-11-05) and `server/discover` (2026-07-28, stateless). A request whose `params._meta` names
+a version the server does not speak (`io.modelcontextprotocol/protocolVersion`) gets error
+`-32602` with the supported list. The 2026-07-28 field names are **unverified** against a real
+client. Offered: tools, resources and prompts. Not offered: sampling, roots, logging, elicitation,
+tasks, batches.
+
+Each tool has an input schema and an output schema and returns structured JSON. Read and preview
+tools return the same documents as the matching CLI command with `--json` (C5 audit, C16 setup
+items, C17 key scan, `report-data.v1` views, the run estimate). The server never starts a model and
+never reads the daemon's session token.
+
+### Tools (21)
 
 | Tier | Tools | Writes |
 |---|---|---|
-| Read | `hub_status`, `list_projects`, `get_view`, `list_findings`, `explain_check`, `doctor`, `setup_check`, `key_scan`, `list_levels`, `list_models`, `jobs_status`, `read_catalog_entry` | Nothing |
+| Read | `hub_status` (includes the project list), `get_view` (the daemon views, models among them), `list_findings`, `explain_check`, `doctor`, `setup_check`, `key_scan`, `list_levels`, `jobs_status`, `read_catalog_entry`, `agent_request_status` | Nothing |
 | Preview | `audit_project` (the audit JSON only), `preview_set_value`, `preview_variants`, `estimate_run`, `preview_setup_fix`, `preview_key_removal` | Nothing in any catalog |
-| Act | `start_translation_job`, `set_value`, `make_variants`, `remove_keys`, `apply_setup_fix`, `change_level` | Through C6 or the daemon queue, as the agent access setting allows |
+| Act | `start_translation_job`, `set_value`, `make_variants`, `remove_keys` | Through C6 or the daemon queue, as the agent access setting allows |
 
-Act tools are marked `destructiveHint`, so the client asks the user before each call.
+Read and preview tools carry `readOnlyHint`; act tools carry `destructiveHint`, so the client asks
+the user before each call. Setup fixes are preview only for agents: applying one stays a click or a
+typed yes by the owner (WS22). Approving and blocking quality levels stay the owner's: there is no
+agent tool for them.
+
+What an act does:
+
+- `start_translation_job` writes a request to the agent inbox. The daemon reads the inbox on each
+  poll, checks the access level again for that project, and queues the job under an agent record
+  (below) or refuses it with the reasons. `agent_request_status` answers what became of it.
+- `set_value` and `remove_keys` write through `commit_value` (C6) with provenance actor `agent`
+  (tier `llm_api`, a machine value). Approved, protected and blocked strings are refused, and no
+  finding can be accepted. In the C12 transitions an agent writes and clears values like the engine.
+- `make_variants` writes the rule-made English variants (WS24, no model).
+- Writes go only into registered projects whose migration the owner approved (D30). No tool writes
+  a US English source file.
 
 ### Resources and prompts
 
-Resources: `saropa://project/<name>/audit`, `saropa://project/<name>/report`,
-`saropa://project/<name>/catalog/<locale>` (read only). Prompts: `triage_project`,
-`explain_finding`, `prepare_release_check`.
+Resources (read only): `saropa://project/<name>/audit`, `saropa://project/<name>/report`,
+`saropa://project/<name>/catalog/<locale>`. Prompts: `triage_project`, `explain_finding`,
+`prepare_release_check`.
 
 ### Agent access setting (ruling D36)
 
-Hub setting `agents.access`, with an optional per-project override:
+Hub setting `shared.agents.access`, with an optional per-project override in the project's
+`settings.agents` (`{"access": null | "<level>", "unattended": null | caps}`). Set it with
+`translate.py settings set shared shared.agents.access ask` or on the Configuration page.
 
 | Level | Read and preview | Act tools |
 |---|---|---|
 | `off` | No tools listed | No |
 | `read` | Yes | Not listed |
-| `ask` | Yes | Make a proposal; it runs when the user clicks Approve in the extension or dashboard |
+| `ask` | Yes | Make a proposal; it runs when the user approves it |
 | `user_directed` (default) | Yes | Act when the user asked; the client's approval prompt is the user's direction |
-| `unattended` | Yes | Act without a person, within per-project caps; off until the user picks a project |
+| `unattended` | Yes | Act without a person, within the project's caps; refused for a project without caps |
 
-An agent job runs in the daemon with its own owner record (actor `agent`, surface `mcp`,
-`confirmed_by: "client_prompt"`, the client's name), passes admission and the daily cap, is labeled
-with the client's name, and can be paused or canceled like any other job. If the user picks "always
-allow" for an act tool in their client, `user_directed` behaves like `unattended` for that client.
+Unattended caps per project: `max_strings` (1 or more), `max_gpu_hours` (above 0, at most 24),
+`window` (`idle` or `overnight`). No project has caps until the user sets them. A project's own
+level wins over the shared one; `tools/list` shows the widest level of the hub and its projects,
+and each call is checked against its own project's level. A settings file that cannot be read
+counts as `read`: it never widens access.
+
+An agent job runs in the daemon with its own owner record (`actor: "agent"`, `surface: "mcp"`,
+`confirmed_by: "client_prompt"` or `"setting"` for unattended, the client's name, the level when
+queued), passes admission, the daily cap and the job limits, and can be paused or canceled like any
+other job. The level in force at admission decides, so lowering the setting stops queued agent
+jobs. Job rows on the jobs page and the alerts carry the client's name, shown as given and trusted
+for nothing. If the user picks "always allow" for an act tool in their client, `user_directed`
+behaves like `unattended` for that client.
+
+### Proposals (level `ask`)
+
+Under `ask`, an act tool returns `{"status": "pending", "request_id": ...}` and writes a proposal.
+The owner reviews it with the VS Code command "Saropa Translate: Review agent proposals", or through
+the daemon actions `proposals.list`, `proposals.approve {request_id}` and `proposals.reject
+{request_id}` (section 2). An approved job proposal becomes an ordinary owner job with the click
+record; an approved write is carried out by the hub. A proposal card on the dashboard is not built.
+
+Files under `<hub>/agents/`: `inbox/` (job requests), `proposals/`, `results/`, and `log.jsonl` (one
+line per act or decision). File names are fresh ids (`a-` and 32 hex digits); records carry
+registry names and locale tags, never a path.
 
 ### Clients
 
-- **Claude Code:** a plugin in this repository (`integrations/claude/`, marketplace file at the root):
-  `/plugin marketplace add saropa/saropa_translate`. It starts the server and adds skills, slash
-  commands and a hook that blocks hand edits to registered catalogs.
-- **Other agents:** the same skills in the open `SKILL.md` format (`integrations/skills/`), and the
-  server in the client's MCP config.
-- **VS Code:** the extension hands the server to VS Code (`mcpServerDefinitionProviders`) and adds
-  two editor tools: `saropa_openFinding`, `saropa_showPage`.
-- **Claude desktop:** the server in its MCP config; a one-click `.mcpb` bundle later.
+- **Claude Code:** a plugin in this repository (`integrations/claude/`, marketplace file
+  `.claude-plugin/marketplace.json` at the root). Set the user environment variable
+  `SAROPA_TRANSLATE_HOME` to the checkout, then `/plugin marketplace add saropa/saropa_translate`
+  and `/plugin install saropa-translate@saropa-translate`. It starts the server and adds four
+  skills, the slash commands `/translate-status` and `/translate-audit`, and a PreToolUse hook that
+  refuses Edit and Write on a registered project's translation files (the US English source stays
+  editable) and points at `set_value`.
+- **Other agents:** the skill folders in `integrations/claude/skills/` use the open `SKILL.md`
+  format, so Codex, Cursor and VS Code agents load the same folders; the server goes in the
+  client's MCP config with the command in `integrations/claude/.mcp.json`.
+- **VS Code (1.101 or later):** the extension hands the server to VS Code
+  (`mcpServerDefinitionProviders`, listed as "Saropa Translate") and adds two editor tools
+  (`languageModelTools`): `saropa_openFinding` (opens the catalog at a key) and `saropa_showPage`
+  (opens a screen tab).
+- **Claude desktop:** the server in `claude_desktop_config.json`
+  ([integrations/claude/README.md](integrations/claude/README.md)). A one-click `.mcpb` bundle
+  waits on WS19.
 
 ## 4. Saropa Suite API
 

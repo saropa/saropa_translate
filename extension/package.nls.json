@@ -75,5 +75,11 @@
   "command.openFinding": "Open a Translation Problem",
   "command.openProject": "Open a Translation Project",
   "command.prepareRun": "Prepare a Translation Run",
-  "config.writeEnvelope": "After each project check, write the broken texts to `.saropa/diagnostics/translate.json` in the project, so other Saropa extensions (Capture, Lints, Drift Advisor) can show them. Never written into a protected project."
+  "config.writeEnvelope": "After each project check, write the broken texts to `.saropa/diagnostics/translate.json` in the project, so other Saropa extensions (Capture, Lints, Drift Advisor) can show them. Never written into a protected project.",
+  "command.reviewProposals": "Review agent proposals",
+  "mcp.label": "Saropa Translate",
+  "tool.openFinding.name": "Open a translation",
+  "tool.openFinding.description": "Opens a translation file at one text.",
+  "tool.showPage.name": "Open a Saropa Translate page",
+  "tool.showPage.description": "Opens one Saropa Translate page."
 }

@@ -62,6 +62,12 @@ ACTIONS: dict[str, tuple[str, ...]] = {
     "jobs.cancel": ("job_id",),
     "jobs.priority": ("job_id", "priority"),
     "jobs.reorder": ("job_id", "position"),
+    # Agent proposals (WS25, level "ask" of D36): listed, then approved or
+    # rejected by a click. An approved job proposal is queued with the
+    # click's owner record, like jobs.queue.
+    "proposals.list": (),
+    "proposals.approve": ("request_id",),
+    "proposals.reject": ("request_id",),
 }
 # Optional fields of jobs.queue (the rest of the job.v1 record).
 QUEUE_OPTIONAL = ("keys", "priority", "limits", "expires_at")

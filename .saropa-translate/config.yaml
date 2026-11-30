@@ -90,6 +90,13 @@
       "profile": "generic"
     },
     {
+      "name": "hub_mcp",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/mcp.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/mcp.json",
+      "profile": "generic"
+    },
+    {
       "name": "hub_engine",
       "adapter": "vscode_en_json",
       "source": "scripts/.shared/hub/l10n/locales/en/engine.json",

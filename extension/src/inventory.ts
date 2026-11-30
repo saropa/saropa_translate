@@ -216,6 +216,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("settings.history", "settings"),
   auto("daemon.status", "settings", { dev: true }),
   auto("daemon.signals", "settings", { dev: true }),
+  // WS25: the MCP server is started by VS Code itself through the extension's server definition.
+  without("mcp", null, "none", "VS Code starts it for its agents through the extension's MCP server definition"),
 ];
 
 /** The row for an id, or undefined (a ControlSpec naming no row is a defect). */

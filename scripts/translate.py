@@ -259,6 +259,12 @@ COMMANDS: tuple[Command, ...] = (
     Command("daemon", "file", "cmd_daemon.py",
             "Background daemon: serve (live dashboard on 127.0.0.1), open, status",
             "jobs run only from an owner record (D1); refuses in an agent session", "hub"),
+    # WS25: the MCP server for LLM agents (stdio only, no port). What an agent may
+    # do is the user's agents.access setting (D36); it never starts a model itself.
+    Command("mcp", "hub", "mcp",
+            "MCP server for LLM agents on stdio; --list-tools shows what the access setting allows",
+            "agents.access setting (D36); runs no model, opens no port; act tools write through commit_value",
+            "hub"),
 )
 BY_NAME = {cmd.name: cmd for cmd in COMMANDS}
 # Aliases dispatch to their row; a name is never both a command and an alias.
