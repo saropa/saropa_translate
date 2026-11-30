@@ -212,6 +212,30 @@ def load_mt_cache() -> dict[str, str]:
     return {} if raw is None else raw
 
 
+# Seams for tests: the replace call and the wait between retries.
+_REPLACE: Callable[[str, str], None] = os.replace
+_SLEEP: Callable[[float], None] = time.sleep
+
+
+def _replace_held(tmp: str, target: str) -> None:
+    """``os.replace`` that retries while another program holds *target* open, then names it.
+
+    Fix: on Windows an editor, antivirus or a second tool holding the cache
+    file without share-delete made the save fail at once with a raw
+    ``PermissionError: [WinError 5]`` naming only the temp file. This reuses
+    the hub write path's retry (hub.write.atomic): a few tries with a short
+    wait, then an AtomicWriteError (an OSError) that names the held file and
+    says to close it. The cache and its backup are unchanged either way.
+    """
+    # Imported here: hub.write pulls in the hub write stack, which the i18n
+    # package must not load at import time (and a top-level import could cycle).
+    _shared = str(Path(__file__).resolve().parent.parent)
+    if _shared not in sys.path:
+        sys.path.insert(0, _shared)
+    from hub.write.atomic import REPLACE_TRIES, _replace_with_retry  # noqa: PLC0415
+    _replace_with_retry(tmp, target, _REPLACE, _SLEEP, REPLACE_TRIES)
+
+
 def _backup_before_write(target: Path) -> None:
     """Copy *target* to ``<name>.bak`` atomically; do nothing when it is absent.
 
@@ -229,7 +253,8 @@ def _backup_before_write(target: Path) -> None:
     try:
         with os.fdopen(fd, "wb") as out, open(target, "rb") as src:
             shutil.copyfileobj(src, out)
-        os.replace(tmp, str(backup))
+        # A held backup file gets the same retry and plain message as the cache.
+        _replace_held(tmp, str(backup))
     except BaseException:
         # Remove the partial temp copy; the existing backup is untouched.
         try:
@@ -282,8 +307,9 @@ def _stream_dict_to_json(target: Path, data: dict[str, str]) -> None:
                 fh.write(": ")
                 fh.write(json.dumps(value, ensure_ascii=False))
             fh.write("\n}\n")
-        # Atomic replace — old file is untouched until this succeeds.
-        os.replace(tmp, str(target))
+        # Atomic replace — old file is untouched until this succeeds; retried
+        # while another program holds the cache open (Windows).
+        _replace_held(tmp, str(target))
     except BaseException:
         # Clean up the temp file on any failure (including KeyboardInterrupt).
         try:
