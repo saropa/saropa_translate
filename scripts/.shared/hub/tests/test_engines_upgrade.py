@@ -32,6 +32,7 @@ from hub.cli import engines as engines_cli  # noqa: E402
 from hub.engines import actions, eventlog, online, upgrade  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
 from hub.engines.fake import FakeBackend  # noqa: E402
+from hub.engines import ollama as ollama_module  # noqa: E402
 from hub.engines.gate import GoAhead, NoGoAhead  # noqa: E402
 from hub.engines.ollama import OllamaClient, OllamaError, OllamaUnavailable  # noqa: E402
 from hub.l10n import configure  # noqa: E402
@@ -258,10 +259,39 @@ class ReadOllamaTests(unittest.TestCase):
             raise NoGoAhead("agent")
         self.assertEqual(upgrade.read_ollama(refused, installed=True).state, upgrade.UNCHECKED)
 
-    def test_real_read_client_refuses_in_an_agent_environment(self):
-        """The status client lists agent variables, so the gate stops it before any request."""
-        with self.assertRaises(NoGoAhead):
-            engines_cli._read_client({"CLAUDECODE": "1"})
+    def test_real_read_client_needs_no_go_ahead_and_only_reads(self):
+        """In an agent session with no go-ahead: two local GETs, and nothing else can be sent."""
+        sent = []
+
+        def transport(method, url, body, timeout):
+            """Record the request and answer like Ollama."""
+            sent.append((method, url, body))
+            return 200, b'{"version": "0.40.16", "models": []}'
+
+        with mock.patch.dict("os.environ", {"CLAUDECODE": "1", "SAROPA_TRANSLATE_OWNER_GO": ""}), \
+                mock.patch.object(ollama_module, "urllib_transport", transport), \
+                mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):
+            local = upgrade.read_ollama(engines_cli._read_client, installed=True)
+        self.assertEqual(local.state, upgrade.RUNNING)
+        self.assertEqual(sent, [("GET", "http://127.0.0.1:11434/api/version", None),
+                                ("GET", "http://127.0.0.1:11434/api/tags", None)])
+        reader = engines_cli._read_client()
+        for name in ("pull", "pull_stream", "load", "chat", "chat_stream", "delete", "unload"):
+            self.assertFalse(hasattr(reader, name), name)
+
+    def test_stopped_server_is_reported_not_started(self):
+        """No answer: not running, with no second kind of request and no process."""
+        sent = []
+
+        def transport(method, url, body, timeout):
+            """Refuse the connection, as a stopped server does."""
+            sent.append(method)
+            raise ollama_module.OllamaUnavailable("refused")
+
+        with mock.patch.object(ollama_module, "urllib_transport", transport), \
+                mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):
+            local = upgrade.read_ollama(engines_cli._read_client, installed=True)
+        self.assertEqual((local.state, sent), (upgrade.NOT_RUNNING, ["GET"]))
 
 
 class OnlineTests(unittest.TestCase):
@@ -476,6 +506,12 @@ class CliTests(unittest.TestCase):
     def cli(self, *args):
         """Run ``engines`` with the temp hub; returns (code, stdout, stderr)."""
         return wp.run_cli(engines_cli, ["--settings-dir", str(self.hub), *args])
+
+    def test_status_never_goes_online(self):
+        """The on-open check does not touch the online fetcher."""
+        with mock.patch.object(engines_cli, "_fetch", side_effect=AssertionError("went online")):
+            code, _out, err = self.cli("status", "--format", "json")
+        self.assertEqual(code, 0, err)
 
     def test_status_json(self):
         """The page's on-open call: JSON with the default, its state and the replacement."""

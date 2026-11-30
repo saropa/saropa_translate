@@ -77,19 +77,15 @@ def _store() -> Path:
     return model_local.default_store()
 
 
-def _read_client(environ=None):
-    """An Ollama client for the read-only status, behind a go-ahead for this one check.
+def _read_client():
+    """The status check's reader: no go-ahead, because it can only ask for the version and the models.
 
-    The record names the CLI as the surface and lists the agent variables
-    found now, so an agent session gets ``NoGoAhead`` (status ``unchecked``)
-    and nothing is sent, the same rule as ``setup``'s Ollama probe.
+    Owner ruling: checks run by themselves in the background. Starting Ollama,
+    pulling, loading, running and going online keep their gates.
     """
-    from daemon import schema  # noqa: PLC0415 - the D1 owner record
-    from hub.engines.ollama import OllamaClient  # noqa: PLC0415
+    from hub.engines.ollama import OllamaReader  # noqa: PLC0415
 
-    env = os.environ if environ is None else environ
-    record = schema.owner_record("cli", _now(), agent_env=agent_variables(env))
-    return OllamaClient(GoAhead.owner_action(record, environ), timeout=5.0)
+    return OllamaReader()
 
 
 def _action_client():

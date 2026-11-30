@@ -19,8 +19,8 @@ Errors go to stderr as one plain line.
 | `old-strings [--project NAME ...] [--old-model GLOB ...] --format json` | no | no | nothing |
 
 The go-ahead is `SAROPA_TRANSLATE_OWNER_GO=run-it` in that one process's environment (the extension sets it for
-the clicked action only). The status read of Ollama goes through the same gate as every hub request: in an agent
-session it is refused and the state is `unchecked`.
+the clicked action only). `status` needs none: it only sends `GET /api/version` and `GET /api/tags` to a running
+Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or goes online.
 
 ## `status` (schema `engines-status.v1`)
 

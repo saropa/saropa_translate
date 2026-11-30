@@ -1,7 +1,7 @@
 """Engines status: is the default model old, and what can replace it on this card (PLAN_engine_upgrade.md B3).
 
 Read only and offline: this module reads Ollama on 127.0.0.1 (``/api/version``
-and ``/api/tags``, behind the go-ahead gate like every hub request), the
+and ``/api/tags`` only, with no go-ahead needed), the
 model store on disk, the card's memory, free disk space, the model registry
 and the stored model choice. It downloads, starts, loads and changes
 nothing. The online check (newer builds on ollama.com) is ``online.py``.

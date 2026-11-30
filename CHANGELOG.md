@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `translate.py engines status` now asks a running Ollama for its version and installed models without the owner go-ahead (two read-only GETs to 127.0.0.1); starting Ollama, pulling, loading, running and going online are still gated.
 - Fixed logs being written into a protected (read-only) project: with saropa_lints open, a check wrote into its `reports/`. Logs and `--out` exports aimed there now go to the tool's own `reports/`, decided by `target_paths.is_protected`; engine and PC checks always log in the tool's folder.
 - Added the three editor screens' base: screen host, check scheduler, run service and progress lines in the extension, and the screen frame and UI kit in `dashboard/` (tabs are placeholders).
 - Turned translation features on (`TRANSLATION_FEATURES`): daemon status and job controls, the setup check and the Run Comparison button are offered. A real model run starts only from the user's click.

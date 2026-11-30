@@ -22,7 +22,10 @@ blocks them):
   readers (``hub.pc_profile.live``); an unknown reading refuses the load.
 * **Go-ahead.** The client refuses to exist without a ``GoAhead``
   (``hub.engines.gate``) and checks it again before every request, so an
-  agent session or a run without the owner's go-ahead never reaches Ollama.
+  agent session or a run without the owner's go-ahead never loads, runs,
+  pulls or removes a model.
+* **Status reads** need no go-ahead (owner ruling: checks run by themselves).
+  ``OllamaReader`` can send only ``GET /api/version`` and ``GET /api/tags``.
 * It never starts ``ollama serve``. ``pull`` exists only for the WS22 setup
   fix the owner clicked (ruling R30), and ``pull_stream`` and ``delete`` only
   for the Engines page's Download and Remove clicks (PLAN_engine_upgrade.md
@@ -160,6 +163,40 @@ def _require_options(body: Mapping) -> None:
         raise ValueError("every Ollama request sets options.num_ctx (plan 5.6)")
     if "keep_alive" not in body:
         raise ValueError("every Ollama request sets keep_alive (plan 5.6)")
+
+
+class OllamaReader:
+    """What a status check may ask a running Ollama: its version and what is installed.
+
+    No go-ahead: both are GETs to 127.0.0.1 that start, load, run, pull and
+    change nothing, and this class has no way to send anything else. A server
+    that is not running stays that way (``OllamaUnavailable``).
+    """
+
+    def __init__(self, *, port: int = DEFAULT_PORT, timeout: float = 5.0, transport: Transport | None = None) -> None:
+        """Nothing is sent until a method is called."""
+        self.base = f"http://{HOST}:{int(port)}"
+        self.timeout = float(timeout)
+        # Looked up now, not as a default value, so a test's fake transport is used.
+        self._transport = transport or urllib_transport
+
+    def _get(self, path: str) -> dict:
+        """One GET with no body; HTTP errors and non-JSON answers become OllamaError."""
+        status, raw = self._transport("GET", self.base + path, None, self.timeout)
+        if status >= 400:
+            raise OllamaError(status, f"GET {path}: HTTP {status}")
+        try:
+            return json.loads(raw.decode("utf-8", "replace") or "{}")
+        except ValueError as exc:
+            raise OllamaError(status, f"GET {path}: answer is not JSON") from exc
+
+    def version(self) -> dict:
+        """GET /api/version."""
+        return self._get("/api/version")
+
+    def models(self) -> list[dict]:
+        """Installed models with name, size and digest (GET /api/tags)."""
+        return list(self._get("/api/tags").get("models") or [])
 
 
 class OllamaClient:
