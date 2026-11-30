@@ -99,6 +99,49 @@
         "command": "saropaTranslate.fixSetupItem",
         "title": "%command.fixSetupItem%",
         "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.openPage",
+        "title": "%command.openPage%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.chooseProject",
+        "title": "%command.chooseProject%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.refreshSidebar",
+        "title": "%command.refreshSidebar%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.runAudit",
+        "title": "%command.runAudit%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.showOutput",
+        "title": "%command.showOutput%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.setupOptions",
+        "title": "%command.setupOptions%",
+        "category": "Saropa Translate",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "saropaTranslate.auditOptions",
+        "title": "%command.auditOptions%",
+        "category": "Saropa Translate",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "saropaTranslate.runOptions",
+        "title": "%command.runOptions%",
+        "category": "Saropa Translate",
+        "icon": "$(gear)"
       }
     ],
     "configuration": {
@@ -165,6 +208,36 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "%config.setup.checkUpdates%"
+        },
+        "saropaTranslate.setup.onlyMissing": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.setup.onlyMissing%"
+        },
+        "saropaTranslate.audit.includeSettingsCheck": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.audit.includeSettingsCheck%"
+        },
+        "saropaTranslate.audit.openProblems": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.audit.openProblems%"
+        },
+        "saropaTranslate.audit.problemBadge": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.audit.problemBadge%"
+        },
+        "saropaTranslate.run.confirmWrites": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.run.confirmWrites%"
+        },
+        "saropaTranslate.run.showOutput": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.run.showOutput%"
         }
       }
     },
@@ -209,6 +282,88 @@
         {
           "command": "saropaTranslate.fixSetupItem",
           "when": "saropaTranslate.translationFeatures"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "saropaTranslate.setupOptions",
+          "when": "view == saropaTranslate.setup",
+          "group": "navigation"
+        },
+        {
+          "command": "saropaTranslate.auditOptions",
+          "when": "view == saropaTranslate.audit",
+          "group": "navigation"
+        },
+        {
+          "command": "saropaTranslate.runOptions",
+          "when": "view == saropaTranslate.run",
+          "group": "navigation"
+        },
+        {
+          "command": "saropaTranslate.chooseProject",
+          "when": "view == saropaTranslate.setup",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "saropaTranslate.chooseRepoFolder",
+          "when": "view == saropaTranslate.setup",
+          "group": "1_actions@2"
+        },
+        {
+          "command": "saropaTranslate.refreshSidebar",
+          "when": "view == saropaTranslate.setup",
+          "group": "1_actions@3"
+        },
+        {
+          "command": "saropaTranslate.runAudit",
+          "when": "view == saropaTranslate.audit",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "saropaTranslate.openDashboard",
+          "when": "view == saropaTranslate.audit",
+          "group": "1_actions@2"
+        },
+        {
+          "command": "saropaTranslate.refreshSidebar",
+          "when": "view == saropaTranslate.audit",
+          "group": "1_actions@3"
+        },
+        {
+          "command": "saropaTranslate.showOutput",
+          "when": "view == saropaTranslate.run",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "saropaTranslate.refreshSidebar",
+          "when": "view == saropaTranslate.run",
+          "group": "1_actions@2"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "saropaTranslate",
+          "title": "%sidebar.title%",
+          "icon": "media/saropa-translate-activitybar.svg"
+        }
+      ]
+    },
+    "views": {
+      "saropaTranslate": [
+        {
+          "id": "saropaTranslate.setup",
+          "name": "%view.setup%"
+        },
+        {
+          "id": "saropaTranslate.audit",
+          "name": "%view.audit%"
+        },
+        {
+          "id": "saropaTranslate.run",
+          "name": "%view.run%"
         }
       ]
     }

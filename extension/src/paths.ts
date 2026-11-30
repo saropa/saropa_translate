@@ -43,16 +43,36 @@ export function isRepo(folder: string, exists: (file: string) => boolean): boole
 }
 
 /**
- * The hub repository root: the setting when it is set, else the folder above this extension (a run
- * from source). Null when that folder is not a checkout.
+ * The checkout this extension runs from, when it runs from source (the F5 development host): the
+ * folder above extension/ holds scripts/translate.py and dashboard/. Null for an installed copy,
+ * whose parent is the VS Code extensions folder.
+ */
+export function devCheckout(extensionPath: string, exists: (file: string) => boolean): string | null {
+  const folder = path.dirname(extensionPath);
+  return isRepo(folder, exists) ? folder : null;
+}
+
+/**
+ * The hub repository root.
+ *
+ * Fix (owner report: several "not set up" warnings under F5): the saved setting used to win over the
+ * checkout the extension runs from, so a stale or wrong setting made a development host fail even
+ * though it sat inside a valid checkout. Now a run from source always uses its own checkout; only an
+ * installed copy reads the saved setting (set once with the folder picker). Null when neither is a
+ * checkout.
  *
  * Open workspace folders are never used by themselves: the extension runs Python from this folder,
- * so an installed copy takes only a folder the user chose. A wrong setting is reported, not silently
- * replaced by another folder.
+ * so it must be the extension's own checkout or a folder the user chose.
  */
 export function repoRoot(explicit: string, extensionPath: string, exists: (file: string) => boolean): string | null {
-  const folder = explicit.trim() || path.dirname(extensionPath);
-  return isRepo(folder, exists) ? folder : null;
+  const own = devCheckout(extensionPath, exists);
+  // A development host trusts only the checkout it was started from, never a setting or workspace.
+  if (own) {
+    return own;
+  }
+  const folder = explicit.trim();
+  // An installed copy with no saved folder has nothing to run; the caller shows the picker state.
+  return folder && isRepo(folder, exists) ? folder : null;
 }
 
 /** Where the folder picker opens: the first open workspace folder that is a checkout, else none. */

@@ -26,6 +26,11 @@ import { dashboardFolder, dataRoot, hubCatalog, isRepo, repoRoot, sessionFile, s
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
 import { catalogReasons, statusModel } from "./statusBar";
 import { DashboardPanel } from "./panel";
+import { PagePanels } from "./pagePanel";
+import { PageId } from "./pageSpecs";
+import { Choice, chooseFolder, registeredName } from "./project";
+import { PAGE_IDS, Sidebar } from "./sidebar";
+import { OncePerSession, Section, ctxOptions, sections } from "./sidebarModel";
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
 
 /** vscode.l10n.t with the one signature the shared modules use ({name} placeholders). */
@@ -66,6 +71,11 @@ class Extension {
   private fileBridge: Bridge | null = null;
   private setupItems: SetupItem[] | null = null;
   private timers: NodeJS.Timeout[] = [];
+  /** The activity-bar sections and their pages. */
+  private readonly sidebar: Sidebar;
+  private readonly pages: PagePanels;
+  /** The "folder not set" notification is shown at most once per session (owner F5 report). */
+  private readonly repoNotice = new OncePerSession();
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.client = new DaemonClient(() => readSession(sessionFile(this.data())));
@@ -74,6 +84,127 @@ class Extension {
     this.bar.command = "saropaTranslate.statusMenu";
     this.bar.name = t("Saropa Translate status");
     this.bar.show();
+    this.sidebar = new Sidebar(t, () => this.repo() !== null);
+    this.pages = new PagePanels({
+      t, repo: () => this.repo(), data: () => this.data(), settingsDir: () => this.config().get<string>("dataPath", "").trim(),
+      python: () => this.python(), folder: () => this.projectFolder(), projectName: (folder) => this.projectName(folder),
+      option: (key, def) => this.config().get<boolean>(key, def),
+      ctxOptions: () => ctxOptions((key, def) => this.config().get<boolean>(key, def)),
+      features: TRANSLATION_FEATURES, storage: context.globalStorageUri.fsPath,
+      log: (line) => this.log.appendLine(line), showOutput: () => this.log.show(true), afterAudit: () => this.afterAudit(),
+    });
+  }
+
+  // ---- project of this window ----------------------------------------------------
+
+  /** The workspace-state key of the folder chosen when several are open. */
+  private static readonly PROJECT_KEY = "saropaTranslate.projectFolder";
+
+  /** The project folder of this window (owner rule R37). */
+  private projectFolder(): Choice {
+    const folders = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
+    return chooseFolder(folders, this.context.workspaceState.get<string>(Extension.PROJECT_KEY));
+  }
+
+  /** The registered name of a folder, read from the hub registry; null when it is not registered. */
+  private projectName(folder: string): string | null {
+    return registeredName(this.data(), folder, (file) => {
+      try {
+        return fs.readFileSync(file, "utf8");
+      } catch {
+        // A missing file reads as "no registry here"; the next name is tried.
+        return null;
+      }
+    });
+  }
+
+  /** Choose which open folder is the project (only asked when several are open). */
+  private async chooseProject(): Promise<void> {
+    const folders = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
+    if (!folders.length) {
+      void vscode.window.showInformationMessage(t("No folder is open in this window."));
+      return;
+    }
+    // One folder is always the project; there is nothing to choose.
+    if (folders.length === 1) {
+      void vscode.window.showInformationMessage(t("The project is the open folder: {folder}", { folder: folders[0] }));
+      return;
+    }
+    const pick = await vscode.window.showQuickPick(folders, { placeHolder: t("Choose the project folder") });
+    if (!pick) {
+      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      return;
+    }
+    await this.context.workspaceState.update(Extension.PROJECT_KEY, pick);
+    void vscode.window.showInformationMessage(t("Project folder: {folder}", { folder: pick }));
+    this.projectChanged();
+  }
+
+  /** Something about the project changed: redraw the sections and pages, and recount problems. */
+  private projectChanged(): void {
+    this.sidebar.refresh();
+    this.pages.refreshAll();
+    void this.countProblems();
+  }
+
+  /** After an audit: recount problems and, when that option is on, open the Problems page. */
+  private afterAudit(): void {
+    void this.countProblems();
+    if (this.config().get<boolean>("audit.openProblems", false)) {
+      this.pages.show("problems");
+    }
+  }
+
+  /** The Audit badge: the number of findings for this project in the newest audit (read only). */
+  private async countProblems(): Promise<void> {
+    const enabled = this.config().get<boolean>("audit.problemBadge", true);
+    const repo = this.repo();
+    const choice = this.projectFolder();
+    const name = choice.kind === "folder" ? this.projectName(choice.folder) : null;
+    // No badge without a folder, a registered project, or with the option off.
+    if (!enabled || !repo || !name) {
+      this.sidebar.setProblems(null, enabled);
+      return;
+    }
+    const python = this.python();
+    const dir = this.config().get<string>("dataPath", "").trim();
+    const args = [...python.slice(1), path.join(repo, "scripts", "translate.py"), "findings", "list", "--project", name,
+      "--format", "json", ...(dir ? ["--settings-dir", dir] : [])];
+    let count: number | null = null;
+    try {
+      const result = await runner(python[0], args, childEnv(process.env), 60_000);
+      const rows = result.code === 0 ? JSON.parse(result.stdout) : null;
+      count = Array.isArray(rows) ? rows.length : null;
+    } catch {
+      // No audit yet or no Python: no badge; the Problems page says why when it runs.
+      count = null;
+    }
+    this.sidebar.setProblems(count, enabled);
+  }
+
+  /** A section's gear: its options as checkboxes. */
+  private sectionOptions(id: Section["id"]): Promise<void> {
+    return this.sidebar.options(id, () => this.config());
+  }
+
+  /** Open one page; from the command palette (no id) the person picks the page from a list. */
+  private async openPage(id: unknown): Promise<void> {
+    if (typeof id === "string" && (PAGE_IDS as readonly string[]).includes(id)) {
+      this.pages.show(id as PageId);
+      return;
+    }
+    // Run from the palette: offer every sidebar entry under its section.
+    if (id === undefined) {
+      const items = sections(t).flatMap((s) => s.entries.map((e) => ({ label: e.label, description: s.title, page: e.page })));
+      const pick = await vscode.window.showQuickPick(items, { placeHolder: t("Choose a page") });
+      if (pick) {
+        this.pages.show(pick.page);
+      } else {
+        void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      }
+      return;
+    }
+    void vscode.window.showWarningMessage(t("Unknown page."));
   }
 
   // ---- settings and paths --------------------------------------------------
@@ -92,8 +223,17 @@ class Extension {
     return repoRoot(this.config().get<string>("repoPath", ""), this.context.extensionPath, fs.existsSync);
   }
 
-  /** Say that the folder is unset or wrong and offer the picker. */
+  /**
+   * Say that the folder is unset or wrong and offer the picker, at most once per session.
+   *
+   * Fix (owner F5 report): start-up, the report refresh, the dashboard and the setup check each called
+   * this, so one missing folder stacked several warnings. Later calls now stay silent; the Setup
+   * section and every page show the folder picker for as long as the folder is missing.
+   */
   private promptForRepo(): void {
+    if (!this.repoNotice.take()) {
+      return;
+    }
     const choose = t("Choose folder");
     void vscode.window.showWarningMessage(
       t("The saropa_translate folder is not set or is not valid. Choose it to see reports."), choose).then((choice) => {
@@ -109,9 +249,11 @@ class Extension {
     const folders = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
     // Open the picker at the best known default: the current checkout, else one open in this window.
     const start = this.repo() || suggestedRepo(folders, fs.existsSync);
+    // Hardening (review): the picker may start at an open workspace folder, so its title says plainly
+    // that Python code from the chosen folder will run on this PC.
     const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false,
-      canSelectMany: false, title: t("Choose the saropa_translate folder"), openLabel: t("Use this folder"),
-      defaultUri: start ? vscode.Uri.file(start) : undefined });
+      canSelectMany: false, title: t("Choose the saropa_translate folder. Python code from this folder will run on this PC."),
+      openLabel: t("Use this folder"), defaultUri: start ? vscode.Uri.file(start) : undefined });
     if (!picked || !picked.length) {
       void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
       return;
@@ -127,9 +269,22 @@ class Extension {
       }
       return;
     }
+    // The marker files only show the folder looks like a checkout, not that it is trusted: ask once,
+    // naming the folder whose Python code the pages will run.
+    const trust = t("Use this folder");
+    const answer = await vscode.window.showWarningMessage(
+      t("Python code from {folder} will run on this PC each time a page runs a command. Use this folder?", { folder }),
+      { modal: true }, trust);
+    if (answer !== trust) {
+      void vscode.window.showInformationMessage(t("Cancelled; nothing changed."));
+      return;
+    }
     // The setting is machine scoped, so it is written to the user (global) settings.
     await this.config().update("repoPath", folder, vscode.ConfigurationTarget.Global);
     void vscode.window.showInformationMessage(t("saropa_translate folder set to {folder}.", { folder }));
+    // A later problem with the new folder deserves its own single notice.
+    this.repoNotice.reset();
+    this.projectChanged();
   }
 
   private python(): string[] {
@@ -157,13 +312,29 @@ class Extension {
     register("saropaTranslate.refresh", () => this.refresh(true));
     register("saropaTranslate.statusMenu", () => this.statusMenu());
     register("saropaTranslate.chooseRepoFolder", () => this.chooseRepoFolder());
+    // The sidebar: pages, the project folder, each section's gear and its overflow actions.
+    register("saropaTranslate.openPage", (id?: unknown) => this.openPage(id));
+    register("saropaTranslate.chooseProject", () => this.chooseProject());
+    register("saropaTranslate.refreshSidebar", () => {
+      this.projectChanged();
+      void vscode.window.showInformationMessage(t("Refreshed."));
+    });
+    register("saropaTranslate.runAudit", () => this.pages.runAudit());
+    register("saropaTranslate.showOutput", () => this.log.show(true));
+    register("saropaTranslate.setupOptions", () => this.sectionOptions("setup"));
+    register("saropaTranslate.auditOptions", () => this.sectionOptions("audit"));
+    register("saropaTranslate.runOptions", () => this.sectionOptions("run"));
     // The palette hides the translation commands until this key is true (package.json menus).
     void vscode.commands.executeCommand("setContext", TRANSLATION_CONTEXT, TRANSLATION_FEATURES);
     if (TRANSLATION_FEATURES) {
       this.registerTranslation(register);
     }
-    this.context.subscriptions.push(this.bar, this.log, { dispose: () => this.stop() },
-      vscode.workspace.onDidChangeConfiguration((e) => this.settingsChanged(e)));
+    this.context.subscriptions.push(this.bar, this.log, { dispose: () => this.stop() }, ...this.sidebar.disposables,
+      { dispose: () => this.pages.dispose() },
+      vscode.workspace.onDidChangeConfiguration((e) => this.settingsChanged(e)),
+      // A folder opened or closed can change which folder is the project.
+      vscode.workspace.onDidChangeWorkspaceFolders(() => this.projectChanged()));
+    void this.countProblems();
     // The daemon poll feeds job status and toasts; the report build never contacts the daemon.
     if (TRANSLATION_FEATURES) {
       this.schedule();
@@ -207,6 +378,8 @@ class Extension {
       this.limiter.configure(this.limits());
       this.schedule();
     }
+    // Section options change page command lines and the badge; a new folder changes everything.
+    this.projectChanged();
     void this.refresh(false);
   }
 

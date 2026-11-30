@@ -76,13 +76,13 @@ describe("paths follow hub/settings/paths.py", () => {
     assert.equal(sessionFile("D"), path.join("D", "daemon", "session.json"));
   });
 
-  it("the repository is the setting, else the folder above the extension; never a workspace by itself", () => {
+  it("the repository is the checkout the extension runs from, else the setting; never a workspace by itself", () => {
     const good = path.resolve("W2");
     const has = (f: string) => f === path.join(good, "scripts", "translate.py")
       || f === path.join(good, "dashboard", "index.html");
     assert.equal(repoRoot(good, "x", has), good);
-    // A wrong or relative setting is reported (null), not replaced by the folder above the extension.
-    assert.equal(repoRoot(path.resolve("W1"), path.join(good, "extension"), has), null);
+    // Owner F5 report: a run from source uses its own checkout even when the saved setting is wrong.
+    assert.equal(repoRoot(path.resolve("W1"), path.join(good, "extension"), has), good);
     assert.equal(repoRoot("W2", "x", has), null);
     assert.equal(repoRoot("", path.resolve("installed", "ext"), has), null);
     assert.equal(repoRoot("", path.join(REPO, "extension"), fs.existsSync), REPO);
