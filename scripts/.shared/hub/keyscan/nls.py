@@ -26,7 +26,11 @@ def scan(root: Path, options: _scanner.ScanOptions, adapter: str = "") -> Source
                                   _scanner.DEFAULT_EXCLUDE + options.exclude)
     result = SourceScan(files=len(files))
     for file in files:
-        for tok in _scanner.tokens_of(file, _lex.TS):
+        tokens = _scanner.tokens_of(file, _lex.TS)
+        # Names for the removal safety net: a key named in the manifest other
+        # than as a whole "%key%" value is not proven unused.
+        _scanner.add_references(result, file, tokens)
+        for tok in tokens:
             match = _REF.match(tok.text) if tok.kind == _lex.STR else None
             # Only whole-string references are substituted by VS Code.
             if match:

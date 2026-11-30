@@ -10,6 +10,7 @@ same rule as WS06).
 """
 from __future__ import annotations
 
+import bisect
 import fnmatch
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -18,7 +19,7 @@ from pathlib import Path
 
 from hub.adapters import base
 from hub.keyscan import _lex
-from hub.keyscan.model import MAX_EXPRESSION, DynamicCall, KeyScanError, KeyUse
+from hub.keyscan.model import MAX_EXPRESSION, REFERENCE_FILES_CAP, DynamicCall, KeyScanError, KeyUse, SourceScan
 
 # Config keys of a resource's ``key_scan`` section, in one place.
 CFG_SECTION = "key_scan"
@@ -35,6 +36,11 @@ DEFAULT_EXCLUDE = ("**/node_modules/**", "**/.dart_tool/**", "**/build/**", "**/
 # Tokens that, right before a matched name, mean a declaration, not a call.
 _DECLARATION_WORDS = {"function", "def", "class", "interface", "new"}
 _WS = re.compile(r"\s+")
+# Word-like pieces of a string literal that can be a key: identifiers and
+# dotted, dashed, colon or slash keys ("status.idle", "panel/title").
+_STRING_PIECE = re.compile(r"[\w$.\-:/]+")
+# Edge characters of a piece that cannot end a key ("status.idle." in prose).
+_PIECE_EDGES = ".-:/"
 
 
 @dataclass(frozen=True)
@@ -227,6 +233,85 @@ def argument(tokens: Sequence[_lex.Token], j: int) -> tuple[list[_lex.Token], in
     return args, j
 
 
+def _reference_names(tok: _lex.Token) -> list[str]:
+    """Names a token can refer to a key by: an identifier, or a string's text and its word pieces."""
+    # Numbers lex as identifiers but never name a key.
+    if tok.kind == _lex.IDENT:
+        return [] if tok.text[:1].isdigit() else [tok.text]
+    # Literal text: the whole value (English-text keys) and each key-like piece in it.
+    if tok.kind in (_lex.STR, _lex.TMPL) and tok.text:
+        pieces = [p.strip(_PIECE_EDGES) for p in _STRING_PIECE.findall(tok.text)]
+        # The raw piece is kept too, so a literal "status." still matches a key built from it.
+        return [tok.text] + [p for p in pieces if p] + _STRING_PIECE.findall(tok.text)
+    return []
+
+
+def add_references(result: SourceScan, file: SourceFile, tokens: Sequence[_lex.Token]) -> None:
+    """Record every name *file* still mentions in code (comments left out) in ``result.references``.
+
+    The removal safety net reads this: a key reached by a pattern no scanner
+    knows (a renamed accessor, a member call, a key list) still appears here
+    by name, so it is reported as possibly used instead of unused.
+    """
+    seen: set[str] = set()
+    refs = result.references
+    for tok in tokens:
+        # Comments mention names without using them.
+        if tok.kind == _lex.COMMENT:
+            continue
+        for name in _reference_names(tok):
+            # First place per file only: the net needs which files, not every line.
+            if name in seen:
+                continue
+            seen.add(name)
+            places = refs.setdefault(name, [])
+            # Capped: a common identifier in thousands of files needs only a few.
+            if len(places) < REFERENCE_FILES_CAP:
+                places.append((file.path, tok.line))
+
+
+_RAW_NAME = re.compile(r"[A-Za-z_$][\w$]*")
+
+
+def add_text_references(result: SourceScan, root: Path, globs: Sequence[str], exclude: Sequence[str],
+                        skip: Iterable[str]) -> None:
+    """Record names from files outside the scanned sources (tests) in ``result.references``.
+
+    These files never count as uses; they only keep a key out of removal:
+    a key a test still reads would break the test if removed. Read leniently
+    (bad bytes replaced, no lexer) because a test file the lexer cannot read
+    must not stop the scan, and a comment match only makes removal stricter.
+    """
+    skip = set(skip)
+    refs = result.references
+    found: set[str] = set()
+    for pattern in globs:
+        for path in Path(root).glob(pattern):
+            rel = path.relative_to(root).as_posix()
+            # Only files, not ones already scanned (their tokens are recorded), not excluded ones.
+            if path.is_file() and rel not in skip and not _excluded(rel, exclude):
+                found.add(rel)
+    for rel in sorted(found):
+        try:
+            text = (Path(root) / rel).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            # Unreadable extra file: the scan of the real sources still stands.
+            continue
+        seen: set[str] = set()
+        # Newline offsets once per file, so each line lookup is a binary search.
+        newlines = [i for i, ch in enumerate(text) if ch == "\n"]
+        for match in list(_RAW_NAME.finditer(text)) + list(_STRING_PIECE.finditer(text)):
+            name = match.group(0).strip(_PIECE_EDGES)
+            # First place per file, as add_references does.
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            places = refs.setdefault(name, [])
+            if len(places) < REFERENCE_FILES_CAP:
+                # The line, so the person checking the key can open the place.
+                places.append((rel, bisect.bisect_right(newlines, match.start() - 1) + 1))
+
+
 def without_comments(tokens: Sequence[_lex.Token]) -> list[_lex.Token]:
     """Tokens minus comments (for patterns that look at neighbors)."""
     return [t for t in tokens if t.kind != _lex.COMMENT]
@@ -322,7 +407,11 @@ def object_message(args: Sequence[_lex.Token]) -> tuple[str | None, str]:
 
 def expression_text(file: SourceFile, args: Sequence[_lex.Token]) -> str:
     """Source text of the argument, whitespace collapsed and cut to MAX_EXPRESSION."""
-    text = _WS.sub(" ", file.text[args[0].start:args[-1].end]).strip()
+    # Min and max, not first and last: tokens of a substitution body follow
+    # their literal's token but end inside it ("'voiceLex$index'").
+    start = min(tok.start for tok in args)
+    end = max(tok.end for tok in args)
+    text = _WS.sub(" ", file.text[start:end]).strip()
     # Long expressions (minified code) are cut so a report line stays readable.
     if len(text) > MAX_EXPRESSION:
         return text[:MAX_EXPRESSION - 3] + "..."

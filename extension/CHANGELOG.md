@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Fixed Audit > Problems listing texts the code may still read among the unused texts. They now have
+  their own group, "Maybe still used", after "Unused texts". Each row shows a "Maybe used" badge, says
+  why in plain words (a name the app builds while it runs, the name still in the code, or a check that
+  found too little to trust) and what to do next, and links to the place to check when there is one.
+  These rows never offer Remove, and the unused group's count and the Unused chip leave them out.
+  Results from an older tool version have no reason, so their rows show the built-name reason.
+
+- Fixed Overview showing no project settings notes for a project with no translation files, only
+  English, or a file that does not load. The notes now appear under those cards and under the failure
+  card, with the worst note's color, border and icon and what to do next.
 - Added a store rating request: a notification after the 2nd successful run, with Rate on Marketplace,
   Rate on Open VSX, Not now and Don’t ask again. Not now, or closing it, brings it back 10 successful
   runs later; the other three end it for good. Failed and stopped runs, automatic checks and the backup preview a screen reads by itself do

@@ -57,6 +57,7 @@ from hub.keyscan import (
     resource_cfgs,
     scan_config,
 )
+from hub.keyscan.model import REASON_SCAN_UNTRUSTED
 from hub.l10n import t
 from hub.settings import registry
 from hub.write import ProjectRef, end_run
@@ -74,10 +75,13 @@ CONFIRM_WORD = "yes"
 COLUMNS = {
     MISSING: ("key", "resource", "file", "line"),
     UNUSED: ("key", "resource"),
-    POSSIBLY_USED: ("key", "resource", "pattern", "file", "line"),
+    POSSIBLY_USED: ("key", "resource", "reason", "pattern", "file", "line"),
     UNDETERMINED: ("resource", "file", "line", "expression"),
 }
-CSV_COLUMNS = ("kind", "key", "resource", "file", "line", "pattern", "expression")
+# "reason" last, so existing column positions stay where readers expect them.
+CSV_COLUMNS = ("kind", "key", "resource", "file", "line", "pattern", "expression", "reason")
+# The column whose value is a code that the catalog words for a person.
+_REASON_COLUMN = "reason"
 
 
 def _help(key: str) -> str:
@@ -123,9 +127,17 @@ def render_md(result: KeyScanResult, project: str) -> str:
         lines.append("| " + " | ".join(t(f"keyscan.col.{c}") for c in cols) + " |")
         lines.append("|" + "---|" * len(cols))
         for item in d[kind]:
+            # The reason is a code; the reader gets its words.
+            values = [t(f"keyscan.reason.{item[c]}") if c == _REASON_COLUMN else item[c] for c in cols]
             # Pipes inside a cell would split the row.
-            cells = [str(item[c]).replace("|", "\\|") for c in cols]
+            cells = [str(v).replace("|", "\\|") for v in values]
             lines.append("| " + " | ".join(cells) + " |")
+    # Uncertain keys need a person's look before anything is removed; say what to do.
+    if d[POSSIBLY_USED]:
+        lines += ["", t("keyscan.uncertain.next", count=len(d[POSSIBLY_USED]))]
+    # A scan that was not trusted says so once, with the way out.
+    if any(item["reason"] == REASON_SCAN_UNTRUSTED for item in d[POSSIBLY_USED]):
+        lines.append(t("keyscan.untrusted.next"))
     return "\n".join(lines) + "\n"
 
 

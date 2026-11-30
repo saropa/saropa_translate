@@ -278,6 +278,33 @@ describe("overview screen", () => {
     assert.equal(byClass(l.panel, "ov-row").length, 8, "the last good result stays below");
   });
 
+  it("shows the settings notes with the no-files, only-English and first-failure cards, colored by the worst", () => {
+    const l = load();
+    const red = { rule_id: "settings.check_failed", severity: "high", detail: "A settings check stopped.", evidence: "x.rule" };
+    const low = { rule_id: "resx.default_empty_value", severity: "low", detail: "Empty default values.", evidence: "Site/Pages.resx" };
+    // No translation files (a .resx project): the notes sit under the card, open, yellow, with the next step.
+    l.tab(state({ project: passed("project", { ...fixture<ProjectCheck>("project-check.no-files.json"), settings_notes: [low] }) }));
+    let notes = one(l.panel, "ov-notes");
+    assert.ok(notes.classList.contains("level-attention"));
+    assert.ok(notes.textContent.includes("Empty default values."));
+    assert.ok(notes.textContent.includes("Fix the red notes first"));
+    // Only English with a red note: the part is red.
+    l.tab(state({ project: passed("project", { ...fixture<ProjectCheck>("project-check.only-english.json"), settings_notes: [low, red] }) }));
+    notes = one(l.panel, "ov-notes");
+    assert.ok(notes.classList.contains("level-problem"));
+    // A first failure (no good result before it): the failure card and the failed run's notes together.
+    l.tab(state({ project: { kind: "project", at: "x", ok: false, data: null, lastGood: null,
+      error: { line: "A translation file cannot be read." },
+      partial: { ...fixture<ProjectCheck>("project-check.failed.json"), settings_notes: [low] } } }));
+    assert.equal(one(l.panel, "kit-failure").getAttribute("role"), "alert");
+    assert.ok(one(l.panel, "ov-notes").textContent.includes("Empty default values."));
+    // No notes at all: green, and it says so.
+    l.tab(state({ project: passed("project", fixture<ProjectCheck>("project-check.no-files.json")) }));
+    notes = one(l.panel, "ov-notes");
+    assert.ok(notes.classList.contains("level-ok"));
+    assert.ok(notes.textContent.includes("No notes on the project's settings."));
+  });
+
   it("offers Check Every Project only to developers", () => {
     const user = load();
     user.tab(state());

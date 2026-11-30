@@ -14,7 +14,21 @@ Classification rules, in order (R31: undecidable keys are never "unused"):
 4. A catalog key not used, whose text starts with the literal prefix of a
    remaining dynamic call (``'status.' + name`` against ``status.idle``), is
    **possibly used**, never unused.
-5. Every other catalog key is **unused**; every remaining dynamic call is
+5. Safety net (removal deletes from the unused list, so "unused" must be
+   certain). A key not used is still **possibly used**, with a reason, when:
+
+   * its name still appears in the scanned code as an identifier or in a
+     string, or a literal ends where the key's next segment starts
+     (``'status.'``), outside the catalog's own files (``name_in_source``):
+     some access pattern the scanner does not know reads it;
+   * a remaining dynamic call has no known start, so it can build any key
+     (``dynamic_unknown``);
+   * the scan itself is not trusted (``scan_untrusted``): no source file was
+     scanned, no key at all was found in use, or more than
+     ``MAX_UNUSED_SHARE`` of a catalog of ``MIN_KEYS_FOR_SHARE`` keys or more
+     has no literal use (a scanner that missed the project's accessor, as
+     jupiter-tablet's ``l.sendToFamily`` did).
+6. Every other catalog key is **unused**; every remaining dynamic call is
    **undetermined**.
 
 The scan only reads. Removing a key is a separate, explicit action
@@ -31,6 +45,13 @@ from hub import adapters
 from hub.adapters import base
 from hub.keyscan import _scanner, dart, html_hash, nls, ts_bundle, ts_l10n, web
 from hub.keyscan.model import (
+    MAX_UNUSED_SHARE,
+    MIN_KEYS_FOR_SHARE,
+    REASON_DYNAMIC_PREFIX,
+    REASON_DYNAMIC_UNKNOWN,
+    REASON_NAME_IN_SOURCE,
+    REASON_SCAN_UNTRUSTED,
+    REFERENCE_FILES_CAP,
     SKIP_DISABLED,
     SKIP_NO_SCANNER,
     DynamicCall,
@@ -53,6 +74,8 @@ CFG_NAME = "name"
 CFG_ADAPTER = "adapter"
 # Characters that start a wildcard in a family glob.
 _WILDCARDS = "*?["
+# Characters that separate a key's segments; a literal ending in one can start a built key.
+_SEGMENT_SEPARATORS = "._-:/"
 
 
 @dataclass
@@ -122,6 +145,47 @@ def _explained(call: DynamicCall, families: Iterable[str]) -> bool:
     return any(_stem(f) and call.prefix.startswith(_stem(f)) for f in families)
 
 
+def _name_reference(key: str, found: SourceScan, own_files: set[str]) -> tuple[str, str, int] | None:
+    """``(matched name, file, line)`` where code outside *own_files* still names *key*, or None.
+
+    The key itself counts, and so does each start of it that ends at a
+    segment separator (``status.`` for ``status.idle``): such a literal is how
+    a key is built at run time through a variable the scanner cannot follow.
+    """
+    candidates = [key] + [key[:i + 1] for i, ch in enumerate(key[:-1]) if ch in _SEGMENT_SEPARATORS and i]
+    for name in candidates:
+        places = found.references.get(name, [])
+        for file, line in places:
+            # The catalog's own files (a TS registry) name every key; they prove nothing.
+            if file not in own_files:
+                return name, file, line
+        # Cap reached with only own files seen: more files may name it; doubt the key.
+        if len(places) >= REFERENCE_FILES_CAP:
+            return name, places[0][0], places[0][1]
+    return None
+
+
+def _untrusted(catalog: Catalog, found: SourceScan, used: set[str], families: tuple[str, ...]) -> bool:
+    """True when the scan of this resource found too little to call any key unused.
+
+    No scanned file, no key found in use at all, or most of a sizable catalog
+    without a literal use: each means the scanner missed how the project reads
+    its texts, and removing from that list would delete texts still in use.
+    """
+    total = len(catalog.keys)
+    # An empty catalog has nothing to remove.
+    if not total:
+        return False
+    # Sources glob matched nothing: every key would look unused.
+    if not found.files:
+        return True
+    explained = sum(1 for k in catalog.keys if k in used or _family_of(k, families))
+    # Code exists but no catalog key is read in it: the access pattern is unknown.
+    if not explained:
+        return True
+    return total >= MIN_KEYS_FOR_SHARE and (total - explained) / total > MAX_UNUSED_SHARE
+
+
 def compare(catalog: Catalog, found: SourceScan, families: tuple[str, ...], result: KeyScanResult) -> None:
     """Apply the classification rules to one resource and append to *result*."""
     catalog_keys = set(catalog.keys)
@@ -133,6 +197,10 @@ def compare(catalog: Catalog, found: SourceScan, families: tuple[str, ...], resu
         if key in catalog_keys:
             used.add(key)
             continue
+        # A derived accessor reading a non-key member is another object with the
+        # same name ("l.length"), not a missing key.
+        if use.inferred:
+            continue
         # A literal key absent from the catalog is missing even when it fits a
         # family: families explain dynamic calls, not typos in literals.
         marker = (key, use.file, use.line)
@@ -141,6 +209,10 @@ def compare(catalog: Catalog, found: SourceScan, families: tuple[str, ...], resu
             seen_missing.add(marker)
             result.missing_from_catalog.append(MissingKey(key, use.file, use.line, catalog.resource))
     remaining = [c for c in found.dynamic if not _explained(c, families)]
+    # A dynamic call with no known start could build any key of the catalog.
+    unknown = next((c for c in remaining if not c.prefix), None)
+    untrusted = _untrusted(catalog, found, used, families)
+    own_files = set(catalog.source_paths)
     for key in catalog.keys:
         # Literal use or configured family: used, nothing to report.
         if key in used or _family_of(key, families):
@@ -148,7 +220,20 @@ def compare(catalog: Catalog, found: SourceScan, families: tuple[str, ...], resu
         call = next((c for c in remaining if c.prefix and key.startswith(c.prefix)), None)
         if call is not None:
             result.possibly_used.append(PossiblyUsed(key, call.prefix + "*", call.file, call.line,
-                                                     catalog.resource))
+                                                     catalog.resource, REASON_DYNAMIC_PREFIX))
+            continue
+        ref = _name_reference(key, found, own_files)
+        # The name is still in the code: some pattern the scanner does not know may read it.
+        if ref is not None:
+            result.possibly_used.append(PossiblyUsed(key, ref[0], ref[1], ref[2], catalog.resource,
+                                                     REASON_NAME_IN_SOURCE))
+        # Any key could be the one a run-time call builds.
+        elif unknown is not None:
+            result.possibly_used.append(PossiblyUsed(key, "*", unknown.file, unknown.line, catalog.resource,
+                                                     REASON_DYNAMIC_UNKNOWN))
+        # The scan missed too much to be believed about this key.
+        elif untrusted:
+            result.possibly_used.append(PossiblyUsed(key, "", "", 0, catalog.resource, REASON_SCAN_UNTRUSTED))
         else:
             result.unused_in_source.append(UnusedKey(key, catalog.resource))
     for call in remaining:

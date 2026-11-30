@@ -11,7 +11,7 @@ import { CheckCache, cacheFile, projectHash } from "../../src/checks/cache";
 import { KINDS } from "../../src/checks/kinds";
 import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
 import { Scheduler, SchedulerDeps, runCheckChild } from "../../src/checks/scheduler";
-import { CHECK_KINDS, CheckContext, CheckDefinition, CheckKind, CheckResult, CliResult, NotBuiltError, PrereqData } from "../../src/checks/types";
+import { CHECK_KINDS, CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, NotBuiltError, PrereqData } from "../../src/checks/types";
 import { globToRegExp, isIgnored, relativeTo } from "../../src/checks/watch";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
 
@@ -227,6 +227,28 @@ describe("check scheduler (contract C-C)", () => {
     assert.equal(logs.length, 1);
     assert.equal(history.runs, 1, "a failed check does not start its followers");
     assert.ok(results.some((x) => x.kind === "project" && !x.ok));
+  });
+
+  it("a failure that still produced something keeps it as `partial` beside the error", async () => {
+    const project = new ManualKind("project");
+    const { s } = make([project.def]);
+    s.request("prereq", "t");
+    await flush();
+    s.request("project", "t");
+    await flush();
+    // The project check's failed document: settings notes made although a file did not load.
+    project.reject(new CheckFailed("A translation file cannot be read.", "detail", { settings_notes: [{ rule_id: "x" }] }));
+    await flush();
+    const r = s.get("project")!;
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.partial, { settings_notes: [{ rule_id: "x" }] });
+    assert.equal(r.error?.line, "A translation file cannot be read.");
+    // A plain failure has no partial result at all.
+    s.request("project", "again");
+    await flush();
+    project.reject(new Error("boom"));
+    await flush();
+    assert.equal(s.get("project")!.partial, undefined);
   });
 
   it("a kind not built yet stores nothing and writes no log", async () => {

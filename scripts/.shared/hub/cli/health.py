@@ -45,8 +45,35 @@ def _progress(step: str, done: int | None = None, total: int | None = None, item
     _common.progress(t(_LABELS[step], language=name or item or ""), done=done, total=total, item=item, step=step)
 
 
-def _summary(doc: dict) -> None:
+def _settings_summary(doc: dict) -> None:
+    """The settings notes as plain lines, worst first, then what to do next.
+
+    Printed in every state, because the settings check now runs in every
+    state; a project with no translation files can still have notes.
+    """
+    notes = doc["settings_notes"]
+    # A clean result says so, so "no lines" is never mistaken for "not checked".
+    if not notes:
+        print(t("health.summary.settings_none"))
+        return
+    print(t("health.summary.settings_count", count=len(notes)))
+    for note in notes:
+        # A note without a place (a missing file, a check that stopped) has no evidence to name.
+        key = "health.summary.settings_line" if note["evidence"] else "health.summary.settings_line_bare"
+        print(t(key, severity=note["severity"], detail=note["detail"], evidence=note["evidence"]))
+    print(t("health.summary.settings_next"))
+
+
+def _summary(doc: dict, doctor: bool = False) -> None:
     """A few plain lines for a person at a console (the screens read the JSON)."""
+    _state_summary(doc)
+    # Settings notes exist only when asked for; without --doctor an empty list means "not checked".
+    if doctor:
+        _settings_summary(doc)
+
+
+def _state_summary(doc: dict) -> None:
+    """The lines of the check's state: counts, or why there are none."""
     name, totals = doc["project"]["name"], doc["totals"]
     # Each state has its own sentence; zero counts of a failed check are never shown as clean.
     if doc["state"] == health.NO_FILES:
@@ -55,9 +82,17 @@ def _summary(doc: dict) -> None:
     if doc["state"] == health.ONLY_ENGLISH:
         print(t("health.summary.only_english", name=name, texts=totals["texts"]))
         return
+    # Fix: a failed check printed zero counts here, which read as a clean project; it now names the stop.
+    if doc["state"] == health.FAILED:
+        print(t("health.summary.failed", name=name, line=(doc["error"] or {}).get("line", "")))
+        return
     unused = totals["unused"] if totals["unused"] is not None else t("health.summary.not_counted")
     print(t("health.summary.counts", name=name, languages=totals["languages"], texts=totals["texts"],
             broken=totals["broken"], warnings=totals["warnings"], missing=totals["missing"], unused=unused))
+    uncertain = sum(1 for u in doc.get("unused") or [] if u.get("dynamic"))
+    # Texts code may still read are not in the unused count; say how many and what to do with them.
+    if uncertain:
+        print(t("health.summary.uncertain", count=uncertain))
     for lang in doc["languages"]:
         print(t("health.summary.language", name=lang["name"], locale=lang["locale"], clean=lang["clean"],
                 total=lang["total"], broken=lang["broken"], warnings=lang["warnings"], missing=lang["missing"]))
@@ -91,7 +126,7 @@ def run(args) -> int:
             reconfigure(encoding="utf-8")
         _common.print_json(doc)
     else:
-        _summary(doc)
+        _summary(doc, doctor=args.doctor)
     if doc["state"] == health.FAILED:
         # The why goes to stderr for the log; the screen shows the catalog line only.
         _common.err(t("health.error.detail", line=doc["error"]["line"], detail=outcome.detail))

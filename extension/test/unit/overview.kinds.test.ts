@@ -76,6 +76,15 @@ describe("check kind: project", () => {
     assert.throws(() => parseHealth(answer(null, "", "", "timeout")), /took too long/);
   });
 
+  it("a failed document rides along with the failure, so its settings notes can be shown", () => {
+    // The failed run still made its settings notes; they reach the scheduler as the failure's partial result.
+    assert.throws(() => parseHealth(answer(1, text("project-check.failed.json"))),
+      (e: Error) => e instanceof CheckFailed && (e.partial as { state?: string })?.state === "failed"
+        && Array.isArray((e.partial as { settings_notes?: unknown }).settings_notes));
+    // No document at all: nothing rides along.
+    assert.throws(() => parseHealth(answer(2, "", "error: nope")), (e: Error) => e instanceof CheckFailed && e.partial === undefined);
+  });
+
   it("is declared with its triggers and needs a folder", () => {
     const kind = KINDS.find((k) => k.kind === "project")!;
     assert.equal(kind.needsFolder, true);

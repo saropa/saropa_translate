@@ -95,7 +95,7 @@ class ScanCliTests(CliCase):
         """Summary line with counts, one section per kind, project by name, no absolute path."""
         code, out, _ = self.run_cli("scan", str(FIXTURES / "vscode_en_json"))
         self.assertEqual(code, 0)
-        self.assertIn("Key scan of demo_lints: 1 source files, 1 missing, 1 unused, 2 possibly used, "
+        self.assertIn("Key scan of demo_lints: 1 source files, 1 missing, 0 unused, 3 possibly used, "
                       "2 undetermined.", out)
         self.assertEqual(out.count("\n## "), len(KINDS))
         self.assertIn("| cmd.missing | runtime | src/extension.ts | 7 |", out)
@@ -107,8 +107,11 @@ class ScanCliTests(CliCase):
         self.assertEqual(code, 0)
         rows = list(csv.DictReader(io.StringIO(out)))
         self.assertEqual(sorted(r["kind"] for r in rows),
-                         sorted(["missing_from_catalog", "unused_in_source", "possibly_used",
+                         sorted(["missing_from_catalog", "possibly_used", "possibly_used",
                                  "undetermined_calls", "undetermined_calls"]))
+        # Each uncertain row says why it is not offered for removal.
+        self.assertEqual(sorted(r["reason"] for r in rows if r["kind"] == "possibly_used"),
+                         ["dynamic_prefix", "name_in_source"])
 
     def test_unknown_project(self):
         """Neither registered nor a project folder: exit 2."""

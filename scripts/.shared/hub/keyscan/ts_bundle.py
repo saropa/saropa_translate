@@ -49,6 +49,10 @@ def scan(root: Path, options: _scanner.ScanOptions, adapter: str = "") -> Source
     symbolic_names = (DEFAULT_FUNCTIONS if adapter == REGISTRY_ADAPTER else ()) + options.functions
     for file in files:
         tokens = _scanner.tokens_of(file, _lex.TS)
+        # Names for the removal safety net: a key or English text passed through
+        # an unknown helper is still named in the code. The registry's own
+        # source files are left out at compare time (they name every key).
+        _scanner.add_references(result, file, tokens)
         # One pass over both name lists, so "vscode.l10n.t(" is never also read as "t(".
         calls = _scanner.find_calls(tokens, english_names + symbolic_names)
         english = [c for c in calls if c.name in english_names]

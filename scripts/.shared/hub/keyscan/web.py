@@ -29,6 +29,9 @@ def scan(root: Path, options: _scanner.ScanOptions, adapter: str = "") -> Source
     names = options.functions or DEFAULT_FUNCTIONS
     for file in files:
         tokens = _scanner.tokens_of(file, _lex.TS)
+        # Names for the removal safety net: "i18n.t('key')" is a member call the
+        # plain-name match skips, but the key's name is still in the code.
+        _scanner.add_references(result, file, tokens)
         uses, dynamic = _scanner.classify_calls(file, _scanner.find_calls(tokens, names))
         result.uses.extend(uses)
         result.dynamic.extend(dynamic)

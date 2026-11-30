@@ -241,6 +241,19 @@ function noteLevel(severity: string): StatusLevel {
   return severity === "critical" || severity === "high" ? "problem" : "attention";
 }
 
+/**
+ * The settings notes of one project-check document, or null when the option hides them or the
+ * document has none to give. Shown in every view (no files, only English, failed, result), because
+ * the settings check runs in every state; a project with no translation files can still have notes.
+ */
+export function notesOf(doc: ProjectCheck | null | undefined, ctx: TabContext): OverviewState["notes"] {
+  // The Audit gear option "Include the project settings check" turns the whole part off.
+  if (!ctx.option("audit.includeSettingsCheck") || !doc || !Array.isArray(doc.settings_notes)) {
+    return null;
+  }
+  return doc.settings_notes.map((n) => ({ level: noteLevel(n.severity), detail: n.detail, evidence: n.evidence }));
+}
+
 // ---- building the state --------------------------------------------------------------------------
 
 /** The language rows, from the check, the settings and the side counts. */
@@ -441,10 +454,12 @@ export function overviewState(ctx: TabContext): OverviewState {
   }
   const check = dataOf(projectResult);
   if (!projectResult || !check) {
-    // No result yet: skeleton rows; a failure with nothing good before it is the failed card alone.
+    // No result yet: skeleton rows; a failure with nothing good before it is the failed card, plus the
+    // settings notes the failed run still made (a file that does not load hides no settings note).
     if (projectResult && !projectResult.ok) {
       return { ...base, view: "failed", error: { line: projectResult.error?.line || "", log: projectResult.error?.log,
-        logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined } };
+        logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined },
+        notes: notesOf(projectResult.partial, ctx) };
     }
     return base;
   }
@@ -452,8 +467,10 @@ export function overviewState(ctx: TabContext): OverviewState {
   const checkedAt = failed ? projectResult.lastGood?.at || null : projectResult.at;
   const error = failed ? { line: projectResult.error?.line || "", log: projectResult.error?.log,
     logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined } : null;
+  // A failed run's own notes are newer than the last good result's, so they win when it has them.
+  const notes = notesOf(failed && projectResult.partial ? projectResult.partial : check, ctx);
   const common = { ...base, checkedAt, error, project: { name: check.project.name, kind: check.project.kind },
-    totals: check.totals, config: configView(config, check) };
+    totals: check.totals, config: configView(config, check), notes };
   if (check.state === "no_files") {
     return { ...common, view: failed ? "failed" : "no_files" };
   }
@@ -473,9 +490,6 @@ export function overviewState(ctx: TabContext): OverviewState {
     languages: sortRows(rows, base.sort),
     cards: suggestionCards(rows, bad, ctx),
     history: history?.progress ? { name: history.name, progress: history.progress } : null,
-    // The settings notes follow the Audit gear option "Include the project settings check".
-    notes: ctx.option("audit.includeSettingsCheck")
-      ? check.settings_notes.map((n) => ({ level: noteLevel(n.severity), detail: n.detail, evidence: n.evidence })) : null,
   };
 }
 

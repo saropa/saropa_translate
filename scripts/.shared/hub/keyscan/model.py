@@ -25,8 +25,10 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 
 # Version of the scanner rules; bump when a pattern change can change results,
-# so a stored scan can be told apart from a newer one.
-SCANNER_VERSION = "keyscan.1"
+# so a stored scan can be told apart from a newer one. keyscan.2: Dart
+# accessors derived from declarations, substitution bodies scanned, and the
+# removal safety net (uncertain keys listed as possibly used with a reason).
+SCANNER_VERSION = "keyscan.2"
 # Top-level key under which C17 joins the C5 audit JSON.
 C17_KEY = "key_scan"
 # The four result kinds, in report order (also the CSV "kind" column values).
@@ -41,6 +43,26 @@ MAX_EXPRESSION = 160
 # Reasons a resource was not scanned.
 SKIP_NO_SCANNER = "no_scanner"
 SKIP_DISABLED = "disabled"
+# Why a key is possibly used (uncertain) instead of unused. Every one keeps
+# the key out of removal; only a key no rule doubts is "unused".
+REASON_DYNAMIC_PREFIX = "dynamic_prefix"    # a run-time key starts with the same literal text
+REASON_DYNAMIC_UNKNOWN = "dynamic_unknown"  # a run-time key with no known start could be any key
+REASON_NAME_IN_SOURCE = "name_in_source"    # the key's name still appears in the scanned code
+REASON_SCAN_UNTRUSTED = "scan_untrusted"    # the scan found too little to be believed
+UNCERTAIN_REASONS = (REASON_DYNAMIC_PREFIX, REASON_DYNAMIC_UNKNOWN, REASON_NAME_IN_SOURCE,
+                     REASON_SCAN_UNTRUSTED)
+# A resource whose keys are mostly not found is a scanner that missed the
+# project's access pattern (jupiter-tablet: 1,378 of 1,380 "unused" while
+# the code read every one), not a project that stopped using its texts.
+# Above this share of keys without a literal use the scan is not trusted.
+MAX_UNUSED_SHARE = 0.5
+# Below this many keys a high share is ordinary (2 of 3 keys unused), so the
+# share rule needs at least this many keys.
+MIN_KEYS_FOR_SHARE = 20
+# Distinct files remembered per name reference: enough to tell a use in code
+# from the catalog's own source file (TS registries), small enough that a
+# common identifier does not cost memory per file.
+REFERENCE_FILES_CAP = 8
 
 
 class KeyScanError(RuntimeError):
@@ -62,6 +84,11 @@ class KeyUse:
     file: str      # relative to the project root, forward slashes
     line: int      # 1-based
     english: bool = False  # True when the key is the English text (vscode.l10n.t), resolved by file key
+    # True when the accessor was derived from the code (a variable typed as the
+    # localizations class), not configured: such a read counts as a use of a
+    # catalog key, but a member that is no catalog key is not reported missing
+    # (another variable with the same name, "l.length", is not a typo).
+    inferred: bool = False
 
 
 @dataclass(frozen=True)
@@ -86,6 +113,10 @@ class SourceScan:
     uses: list[KeyUse] = field(default_factory=list)
     dynamic: list[DynamicCall] = field(default_factory=list)
     files: int = 0
+    # Every identifier and string text in the scanned code (comments left
+    # out) -> up to REFERENCE_FILES_CAP (file, line) places, first per file.
+    # The removal safety net: a key whose name is still here is not unused.
+    references: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -108,13 +139,20 @@ class UnusedKey:
 
 @dataclass(frozen=True)
 class PossiblyUsed:
-    """A catalog key matched only by a dynamic call's prefix or a configured family."""
+    """A catalog key the scan cannot call unused; ``reason`` is one of :data:`UNCERTAIN_REASONS`.
+
+    ``pattern``, ``file`` and ``line`` point at the evidence: the dynamic
+    call's prefix, or the key's name and where it still appears. A key doubted
+    because the whole scan is not trusted has an empty file and line 0.
+    """
 
     key: str
     pattern: str
     file: str
     line: int
     resource: str
+    # Defaulted so existing callers keep working; additive in C17.
+    reason: str = REASON_DYNAMIC_PREFIX
 
 
 @dataclass(frozen=True)

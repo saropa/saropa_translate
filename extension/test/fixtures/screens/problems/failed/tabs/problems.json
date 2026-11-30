@@ -6,7 +6,7 @@
     "broken": 9,
     "warnings": 4,
     "missing": 48,
-    "unused": 2,
+    "unused": 1,
     "languages": 8
   },
   "unusedPending": false,
@@ -110,7 +110,13 @@
       "id": "unused:unused",
       "severity": "unused",
       "kind": "unused",
-      "count": 2
+      "count": 1
+    },
+    {
+      "id": "unused:maybe_used",
+      "severity": "unused",
+      "kind": "maybe_used",
+      "count": 1
     }
   ],
   "rows": [
@@ -1601,21 +1607,28 @@
     },
     {
       "id": "u-d5221e4371b7b7f0",
-      "group": "unused:unused",
+      "group": "unused:maybe_used",
       "severity": "unused",
-      "kind": "unused",
+      "kind": "maybe_used",
       "key": "status_archived",
       "locale": "en",
       "resource": "lib/l10n/app_en.arb",
       "english": "",
       "value": null,
-      "detail": "",
+      "detail": "dynamic_prefix",
       "known": false,
-      "where": [],
+      "where": [
+        {
+          "label": "lib/status.dart:12",
+          "ref": "ref3"
+        }
+      ],
       "repair": null,
       "dynamic": true,
       "words": [],
-      "actions": []
+      "actions": [
+        "where"
+      ]
     }
   ],
   "known": 1,
@@ -1652,6 +1665,6 @@
     "line": "The check did not finish: a translation file cannot be read.",
     "fix": "Save the translation file again, or use Refresh, to check again.",
     "log": "D:\\src\\my_app\\reports\\20261130_140500_saropa_translate.log",
-    "logRef": "ref3"
+    "logRef": "ref4"
   }
 }

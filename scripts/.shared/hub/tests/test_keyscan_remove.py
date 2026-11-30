@@ -102,6 +102,10 @@ class PreviewTests(unittest.TestCase):
 
     def test_only_files_holding_the_key(self):
         """customKey is only in English: one file, and its file keys list only present keys."""
+        # The fixture names customKey in code (myLoc.customKey), which keeps it
+        # out of removal; drop that read so the scan calls it unused.
+        home = self.p.root / "lib/src/home.dart"
+        home.write_text(home.read_text(encoding="utf-8").replace("myLoc.customKey", "0"), encoding="utf-8")
         preview = preview_removal(self.p.root, self.p.cfg, ["customKey", "unusedKey"], self.p.scan())
         self.assertEqual([(c.ref.path, c.file_keys) for c in preview.changes],
                          [("lib/l10n/app_en.arb", ("customKey", "unusedKey")),

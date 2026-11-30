@@ -24,7 +24,7 @@
     "broken": 9,
     "warnings": 4,
     "missing": 48,
-    "unused": 2,
+    "unused": 1,
     "unused_pending": false
   },
   "languages": [
@@ -199,7 +199,7 @@
     {
       "kind": "unused",
       "severity": "unused",
-      "count": 2,
+      "count": 1,
       "checks": []
     }
   ],
@@ -1317,7 +1317,9 @@
     {
       "key": "status_archived",
       "resource": "lib/l10n/app_en.arb",
-      "dynamic": true
+      "dynamic": true,
+      "reason": "dynamic_prefix",
+      "where": [{"file": "lib/status.dart", "line": 12}]
     }
   ],
   "settings_notes": [
@@ -1367,7 +1369,7 @@
       },
       {
         "kind": "unused",
-        "count": 2
+        "count": 1
       }
     ]
   },

@@ -125,7 +125,7 @@
   "keys.unavailable": "The key store is not available on this system.",
   "keys.value": "New key for {engine}",
   "keyscan.kind.missing_from_catalog": "Used in code, missing from the catalog ({count})",
-  "keyscan.kind.possibly_used": "Possibly used through a pattern ({count})",
+  "keyscan.kind.possibly_used": "Possibly used, not offered for removal ({count})",
   "keyscan.kind.undetermined_calls": "Calls whose key cannot be determined ({count})",
   "keyscan.kind.unused_in_source": "In the catalog, not used in code ({count})",
   "keyscan.kind_name.missing_from_catalog": "Missing from the catalog",

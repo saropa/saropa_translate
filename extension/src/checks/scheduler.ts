@@ -375,6 +375,11 @@ export class Scheduler {
         const good = previous?.ok ? { at: previous.at, data: previous.data } : previous?.lastGood || null;
         result = { kind, at: this.deps.now().toISOString(), ok: false, data: null, lastGood: good as CheckResult["lastGood"],
           error: log ? { line, log } : { line } };
+        // A failure that still produced something (settings notes beside a load error) keeps it, so a
+        // screen can show it with the error instead of only the older last good result.
+        if (err instanceof CheckFailed && err.partial !== undefined) {
+          result.partial = err.partial;
+        }
         this.deps.log?.(`check ${kind} failed: ${line}`);
       }
     }

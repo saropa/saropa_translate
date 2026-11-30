@@ -41,15 +41,23 @@ class AccessorTests(unittest.TestCase):
     """key_scan.accessors adds the project's own accessor names."""
 
     def test_accessor_moves_key_to_used(self):
-        """myLoc.customKey counts once myLoc is an accessor."""
-        self.assertIn("customKey", keys(scan("arb").unused_in_source))
-        self.assertNotIn("customKey", keys(scan("arb", accessors=["myLoc"]).unused_in_source))
+        """myLoc.customKey counts as used once myLoc is an accessor.
+
+        Without it the key is not used either, but its name is in the code, so
+        the safety net holds it as possibly used instead of unused.
+        """
+        before = scan("arb")
+        self.assertNotIn("customKey", keys(before.unused_in_source))
+        self.assertIn("customKey", keys(before.possibly_used))
+        after = scan("arb", accessors=["myLoc"])
+        self.assertNotIn("customKey", keys(after.unused_in_source) + keys(after.possibly_used))
 
     def test_call_accessor_form(self):
         """An accessor ending in () matches a call with any arguments."""
         r = scan("arb", accessors=["myLoc()"])
-        # "myLoc.customKey" is not a call, so the () form does not match it.
-        self.assertIn("customKey", keys(r.unused_in_source))
+        # "myLoc.customKey" is not a call, so the () form does not match it (only the net holds it).
+        self.assertEqual([(p.key, p.reason) for p in r.possibly_used if p.key == "customKey"],
+                         [("customKey", "name_in_source")])
 
 
 class FamilyTests(unittest.TestCase):
@@ -61,7 +69,8 @@ class FamilyTests(unittest.TestCase):
         self.assertIn("'voiceLex$index'", [u.expression for u in before.undetermined_calls])
         after = scan("arb", dynamic_keys=["voiceLex*"])
         self.assertEqual([u.expression for u in after.undetermined_calls], ["'status' + state"])
-        self.assertEqual(keys(after.possibly_used), ["statusIdle", "statusBusy"])
+        self.assertEqual(keys(p for p in after.possibly_used if p.reason == "dynamic_prefix"),
+                         ["statusIdle", "statusBusy"])
         reported = keys(after.unused_in_source) + keys(after.possibly_used)
         self.assertNotIn("voiceLexOne", reported)
         self.assertNotIn("voiceLexTwo", reported)
@@ -71,7 +80,7 @@ class FamilyTests(unittest.TestCase):
         r = scan("arb", dynamic_keys=["statusIdle"])
         # statusIdle is used by the family; the call 'status' + state can build others.
         self.assertIn("'status' + state", [u.expression for u in r.undetermined_calls])
-        self.assertEqual(keys(r.possibly_used)[:1], ["statusBusy"])
+        self.assertEqual(keys(p for p in r.possibly_used if p.reason == "dynamic_prefix")[:1], ["statusBusy"])
 
     def test_family_does_not_hide_missing_literals(self):
         """A literal key absent from the catalog is missing even if it fits a family."""

@@ -19,9 +19,12 @@ Limits, chosen and documented instead of guessed:
   where an expression can start); a regex in an unusual position may be
   read as division. Strings inside a misread regex can then shift; the scan
   of that file stops with :class:`LexError` rather than reading garbage.
-* Template substitutions are skipped by brace counting, with nested strings
+* Template substitutions are found by brace counting, with nested strings
   and templates handled; the literal text before the first substitution is
-  kept as the token's prefix.
+  kept as the token's prefix. The code inside each ``${...}`` (and a Dart
+  ``$name``) is tokenized too and its tokens follow the literal's token:
+  ``'${l.sendToFamily}'`` reads a catalog key, and skipping substitution
+  bodies hid such reads from every scanner, which then called the key unused.
 
 Python note: written for 3.11 or newer; nothing here needs a newer feature.
 """
@@ -72,6 +75,9 @@ class _Lexer:
         self.lang = lang
         self.n = len(source)
         self._newlines = [i for i, ch in enumerate(source) if ch == "\n"]
+        # Substitution bodies [start, end) of the literal _string read last; run()
+        # tokenizes them so code inside "${...}" is visible to the scanners.
+        self._last_subst: list[tuple[int, int]] = []
 
     def line(self, pos: int) -> int:
         """1-based line of offset *pos*."""
@@ -110,6 +116,8 @@ class _Lexer:
             elif ch in "'\"" or (ch == "`" and self.lang == TS):
                 tok, i = self._string(i, raw=False, token_start=i)
                 out.append(tok)
+                # Code inside the literal's substitutions follows the literal's token.
+                out.extend(self._substitution_tokens(self._last_subst))
             elif ch == "/" and self.lang == TS and self._regex_allowed(out):
                 i = self._skip_regex(i)
             elif ch.isalnum() or ch in _IDENT_EXTRA:
@@ -125,6 +133,20 @@ class _Lexer:
                     continue
                 out.append(Token(PUNCT, ch, self.line(i), i, i + 1))
                 i += 1
+        return out
+
+    def _substitution_tokens(self, spans: list[tuple[int, int]]) -> list[Token]:
+        """Tokens of the code in each substitution body, with offsets and lines of this file.
+
+        Each body is lexed on its own (it is a complete expression), so a
+        nested literal with its own substitutions is handled by the same rule.
+        """
+        out: list[Token] = []
+        for start, end in spans:
+            for tok in _Lexer(self.src[start:end], self.lang).run():
+                # Offsets and lines are relative to the body; shift them back into the file.
+                out.append(Token(tok.kind, tok.text, self.line(tok.start + start),
+                                 tok.start + start, tok.end + start))
         return out
 
     def _ident_char_before(self, i: int) -> bool:
@@ -160,6 +182,8 @@ class _Lexer:
         j = i + len(closer)
         parts: list[str] = []
         has_subst = False
+        # Bodies of this literal's substitutions, kept for run() (see _substitution_tokens).
+        spans: list[tuple[int, int]] = []
         while True:
             # End of file inside a literal: never read half a value.
             if j >= self.n:
@@ -181,26 +205,36 @@ class _Lexer:
             # TS template substitution.
             if quote == "`" and src.startswith("${", j):
                 has_subst = True
-                j = self._skip_braced(j + 2)
+                body = j + 2
+                j = self._skip_braced(body)
+                # The body ends before the closing "}".
+                spans.append((body, j - 1))
                 continue
             # Dart interpolation: ${expr} or $identifier (not in raw strings).
             if self.lang == DART and ch == "$" and not raw:
                 if src.startswith("${", j):
                     has_subst = True
-                    j = self._skip_braced(j + 2)
+                    body = j + 2
+                    j = self._skip_braced(body)
+                    spans.append((body, j - 1))
                     continue
                 nxt = src[j + 1:j + 2]
                 if nxt and (nxt.isalpha() or nxt == "_"):
                     has_subst = True
                     j += 1
+                    body = j
                     while j < self.n and (src[j].isalnum() or src[j] == "_"):
                         j += 1
+                    # "$name" is an identifier read; kept so a name reference is seen.
+                    spans.append((body, j))
                     continue
             # Characters after a substitution are not part of the prefix.
             if not has_subst:
                 parts.append(ch)
             j += 1
         kind = TMPL if has_subst else STR
+        # Set last: nested literals read by _skip_braced overwrite it while this one is read.
+        self._last_subst = spans
         return Token(kind, "".join(parts), self.line(token_start), token_start, j), j
 
     def _escape(self, j: int) -> tuple[str, int]:

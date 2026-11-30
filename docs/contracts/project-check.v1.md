@@ -28,8 +28,8 @@ Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found i
 | `groups` | list | Problem counts by kind and severity |
 | `problems` | list | The rows |
 | `problems_truncated` | boolean | True when rows were left out; counts stay exact |
-| `unused` | list | `{key, resource, dynamic}`: `resource` is the English file; `dynamic` true when a built-up ID may still use it (never offered for removal) |
-| `settings_notes` | list | `{rule_id, severity, detail, evidence}`; severity `critical`, `high`, `medium`, `low`; `[]` without `--doctor` |
+| `unused` | list | `{key, resource, dynamic, reason, where}`: `resource` is the English file; `dynamic` true when code may still use it (uncertain: never offered for removal and not in `totals.unused`); `reason` for an uncertain text is `dynamic_prefix`, `dynamic_unknown`, `name_in_source` or `scan_untrusted`, `""` otherwise; `where` is `[{file, line}]` of the evidence, or `[]` |
+| `settings_notes` | list | `{rule_id, severity, detail, evidence}`; severity `critical`, `high`, `medium`, `low`; `[]` without `--doctor`. With `--doctor` filled in every `state`, also `no_files`, `only_english` and `failed` (beside `error`). A settings check that stopped with an error is a `high` note with `rule_id` `settings.check_failed` and the stopped rule's id as `evidence` (no evidence when the whole settings check could not run); the other settings checks still report |
 | `release` | object | `ready` (boolean), `blockers`: list of `{kind, count}` |
 | `since_last` | object or null | `at` (time of the previous check), `changes`: list of `{locale, kind, delta}` with non-zero signed `delta`; `changes` may be empty. Null on the first check |
 | `incremental` | object | `reread`, `reused` (file counts; `reused` is 0 without `--incremental`) |

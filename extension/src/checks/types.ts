@@ -34,6 +34,11 @@ export interface CheckResult<T = unknown> {
   lastGood: { at: string; data: T } | null;
   /** One plain line and, when one was written, the failure log (choice C6). */
   error?: { line: string; log?: string };
+  /**
+   * What a failed run still produced, when its kind hands it over (the project check's settings
+   * notes beside a load error). Never counts: screens read only the parts the kind documents.
+   */
+  partial?: T | null;
 }
 
 /** What a read-only CLI call gave. */
@@ -130,7 +135,8 @@ export function stubKind<T = unknown>(kind: CheckKind, triggers: CheckTriggers, 
  * line shown on the screen.
  */
 export class CheckFailed extends Error {
-  constructor(line: string, readonly output = "") {
+  /** `partial`: what the failed run still produced (see CheckResult.partial); undefined when nothing. */
+  constructor(line: string, readonly output = "", readonly partial?: unknown) {
     super(line);
     this.name = "CheckFailed";
   }
@@ -174,7 +180,11 @@ export interface ProjectCheck {
     /** Whether `repair` has a safe repair for this row, and its id. */
     fix?: { available: boolean; id: string | null } }[];
   problems_truncated: boolean;
-  unused: { key: string; resource: string; dynamic: boolean }[];
+  /**
+   * `dynamic` true: uncertain (code may still read it), not in `totals.unused`, never removable.
+   * `reason` and `where` (the evidence) come from tools with key scanner keyscan.2; older documents lack them.
+   */
+  unused: { key: string; resource: string; dynamic: boolean; reason?: string; where?: { file: string; line: number }[] }[];
   settings_notes: { rule_id: string; severity: string; detail: string; evidence: string }[];
   release: { ready: boolean; blockers: { kind: string; count: number }[] };
   since_last: { at: string; changes: { locale: string; kind: string; delta: number }[] } | null;

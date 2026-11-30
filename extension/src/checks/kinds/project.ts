@@ -63,7 +63,8 @@ export function parseHealth(result: CliResult): ProjectCheck {
     throw new CheckFailed(firstLine(result.stderr) || "The project check gave no result.", output);
   }
   if (doc.state === "failed") {
-    throw new CheckFailed(doc.error?.line || firstLine(result.stderr) || "The project check did not finish.", output);
+    // The failed document rides along: its settings notes were made even though a file did not load.
+    throw new CheckFailed(doc.error?.line || firstLine(result.stderr) || "The project check did not finish.", output, doc);
   }
   return doc;
 }

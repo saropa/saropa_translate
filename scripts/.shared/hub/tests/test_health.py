@@ -213,7 +213,7 @@ class OkTests(_Base):
     def test_unused_and_release(self):
         """oldBanner is unused and names the English file; release is blocked by kind."""
         self.assertEqual(self.doc["unused"], [{"key": "oldBanner", "resource": "lib/l10n/app_en.arb",
-                                               "dynamic": False}])
+                                               "dynamic": False, "reason": "", "where": []}])
         self.assertEqual(self.doc["totals"]["unused"], 1)
         self.assertEqual(self.doc["release"], {"ready": False, "blockers": [
             {"kind": "placeholder_changed", "count": 1}, {"kind": "missing", "count": 1},
@@ -237,6 +237,33 @@ class OkTests(_Base):
         self.assertIsNone(self.doc["since_last"])
         self.assertEqual(self.doc["settings_notes"], [])
         self.assertEqual(self.doc["incremental"], {"reread": 3, "reused": 0})
+
+
+class UncertainTests(_Base):
+    """A text code may still read is listed apart from unused, with why and where, and not counted."""
+
+    def setUp(self):
+        """The Flutter project plus a file that names oldBanner without reading it through an accessor."""
+        super().setUp()
+        self.flutter()
+        (self.project / "lib" / "keys.dart").write_text("const shown = ['oldBanner'];\n", encoding="utf-8")
+
+    def test_listed_uncertain_not_counted(self):
+        """oldBanner is uncertain (name_in_source at lib/keys.dart:1), unused is 0 and does not block release."""
+        doc = self.check()
+        self.assertEqual(doc["unused"], [{"key": "oldBanner", "resource": "lib/l10n/app_en.arb", "dynamic": True,
+                                          "reason": "name_in_source",
+                                          "where": [{"file": "lib/keys.dart", "line": 1}]}])
+        self.assertEqual(doc["totals"]["unused"], 0)
+        self.assertNotIn("unused", [b["kind"] for b in doc["release"]["blockers"]])
+        self.assertNotIn("unused", [g["kind"] for g in doc["groups"]])
+
+    def test_text_output_says_what_to_do(self):
+        """The text summary names the uncertain count and the next step."""
+        code, out, err = self.cli(str(self.project))
+        self.assertEqual(code, 0, err)
+        self.assertIn("unused 0.", out)
+        self.assertIn("Maybe still used, not counted as unused: 1 texts.", out)
 
 
 class RepeatTests(_Base):
@@ -370,6 +397,169 @@ class ProgressTests(_Base):
         self.assertEqual(code, 0)
         self.assertIn("my_app: 2 languages, 4 texts.", out)
         self.assertIn("Not ready to release.", out)
+
+
+RESX = """<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <data name="Title" xml:space="preserve"><value>Welcome</value></data>
+  <data name="Empty" xml:space="preserve"><value></value></data>
+</root>
+"""
+# Flutter gen-l10n settings without untranslated-messages-file: arb.untranslated_messages_unset.
+L10N_YAML = "arb-dir: lib/l10n\ntemplate-arb-file: app_en.arb\n"
+
+
+def _rule(rule_id: str, check):
+    """A test rule that always applies, with *check* as its body (a finding maker or a crash)."""
+    from hub.configcheck import runner  # noqa: PLC0415 - only these tests build rules
+
+    return runner.Rule(rule_id=rule_id, severity="medium", summary=rule_id, applies=lambda root: True, check=check)
+
+
+class SettingsInEveryStateTests(_Base):
+    """--doctor reports the settings notes even when the check stops before reading translations.
+
+    Why: 8 of 13 projects got no settings notes because the check returned
+    first (only English, unsupported .resx, nothing found, a file that does
+    not load). Each state is proved here, plus that a crashing rule hides
+    no other note and that these states still write nothing.
+    """
+
+    def rule_ids(self, doc: dict) -> set[str]:
+        """The rule ids of the document's settings notes."""
+        return {n["rule_id"] for n in doc["settings_notes"]}
+
+    def assert_nothing_written(self) -> None:
+        """No registry, cache, audit file or history in the tool's data folder; the project unchanged."""
+        self.assertEqual(sorted(p.name for p in self.hub.iterdir()), [])
+
+    def test_only_english(self):
+        """Only English: state only_english, and the Flutter settings notes are there."""
+        write_json(self.project / "lib" / "l10n" / "app_en.arb", ENGLISH)
+        (self.project / "l10n.yaml").write_text(L10N_YAML, encoding="utf-8")
+        before = tree(self.project)
+        doc = self.check("--doctor")
+        self.assertEqual(doc["state"], "only_english")
+        self.assertIn("arb.untranslated_messages_unset", self.rule_ids(doc))
+        self.assertEqual(tree(self.project), before)
+        self.assert_nothing_written()
+
+    def test_unsupported_format(self):
+        """.resx only (no adapter): state no_files, and the .resx settings note is there."""
+        resources = self.project / "Site" / "App_GlobalResources"
+        resources.mkdir(parents=True)
+        (resources / "Pages.resx").write_text(RESX, encoding="utf-8")
+        doc = self.check("--doctor")
+        self.assertEqual(doc["state"], "no_files")
+        self.assertIn("resx.default_empty_value", self.rule_ids(doc))
+        self.assert_nothing_written()
+
+    def test_no_files(self):
+        """Nothing recognized: no_files, and the settings check still ran (a test rule finds something)."""
+        from hub.configcheck.runner import finding  # noqa: PLC0415 - the finding maker of the contract
+        rule = _rule("test.always", lambda root: [finding(rule, "README.md", "seen")])
+        with mock.patch("hub.configcheck.runner.all_rules", return_value=[rule]):
+            doc = self.check("--doctor")
+        self.assertEqual(doc["state"], "no_files")
+        self.assertEqual(doc["settings_notes"], [{"rule_id": "test.always", "severity": "medium",
+                                                  "detail": "seen", "evidence": "README.md"}])
+        self.assert_nothing_written()
+
+    def test_load_failure_keeps_its_error(self):
+        """A duplicate key in the only (English) file: failed with its error, and the notes beside it."""
+        (self.project / "lib" / "l10n").mkdir(parents=True)
+        (self.project / "lib" / "l10n" / "app_en.arb").write_text(
+            '{"@@locale": "en", "conveyor": "Belt", "conveyor": "Belt again"}', encoding="utf-8")
+        (self.project / "l10n.yaml").write_text(L10N_YAML, encoding="utf-8")
+        code, out, err = self.cli(str(self.project), "--json", "--doctor")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["state"], doc["error"]["reason_key"]), (1, "failed", "health.error.unreadable"))
+        self.assertIn("conveyor", err)
+        self.assertIn("arb.untranslated_messages_unset", self.rule_ids(doc))
+        self.assert_nothing_written()
+
+    def test_language_file_failure_keeps_its_error(self):
+        """A language file that does not load in a full project: failed, its error, and the notes."""
+        self.flutter()
+        (self.project / "l10n.yaml").write_text(L10N_YAML, encoding="utf-8")
+        (self.project / "lib" / "l10n" / "app_de.arb").write_text("{broken", encoding="utf-8")
+        code, out, _err = self.cli(str(self.project), "--json", "--doctor")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["state"], doc["error"]["reason_key"]), (1, "failed", "health.error.unreadable"))
+        self.assertIn("arb.untranslated_messages_unset", self.rule_ids(doc))
+
+    def test_unreadable_settings_keep_their_error(self):
+        """Broken tool settings: failed with the settings error, and the notes beside it."""
+        self.flutter()
+        (self.project / "l10n.yaml").write_text(L10N_YAML, encoding="utf-8")
+        (self.project / ".saropa-translate").mkdir()
+        (self.project / ".saropa-translate" / "config.json").write_text("{not json", encoding="utf-8")
+        code, out, _err = self.cli(str(self.project), "--json", "--doctor")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["error"]["reason_key"]), (1, "health.error.config"))
+        self.assertIn("arb.untranslated_messages_unset", self.rule_ids(doc))
+
+    def test_without_doctor_no_notes(self):
+        """Without --doctor the early states stay as before: no settings step, no notes."""
+        write_json(self.project / "lib" / "l10n" / "app_en.arb", ENGLISH)
+        (self.project / "l10n.yaml").write_text(L10N_YAML, encoding="utf-8")
+        self.assertEqual(self.check()["settings_notes"], [])
+
+    def test_crashing_rule_hides_no_other(self):
+        """One rule that raises is one red note; the other rule's finding is still reported."""
+        from hub.configcheck.runner import finding  # noqa: PLC0415
+
+        def crash(root):
+            """A rule body with a bug."""
+            raise ValueError("bad rule")
+
+        good = _rule("test.good", lambda root: [finding(good, "a.txt", "found")])
+        rules = [_rule("test.crash", crash), good]
+        with mock.patch("hub.configcheck.runner.all_rules", return_value=rules):
+            doc = self.check("--doctor")
+        by_id = {n["rule_id"]: n for n in doc["settings_notes"]}
+        self.assertEqual(by_id["test.good"]["detail"], "found")
+        failed = by_id["settings.check_failed"]
+        self.assertEqual((failed["severity"], failed["evidence"]), ("high", "test.crash"))
+        self.assertIn("ValueError: bad rule", failed["detail"])
+
+    def test_crashing_rule_is_not_listed_as_checked(self):
+        """In a full check the crashed rule stays out of config_checks, so it never reads as clean."""
+        from hub.configcheck.runner import finding  # noqa: PLC0415
+
+        def crash(root):
+            """A rule body with a bug."""
+            raise ValueError("bad rule")
+
+        good = _rule("test.good", lambda root: [finding(good, "a.txt", "found")])
+        self.flutter()
+        with mock.patch("hub.configcheck.runner.all_rules", return_value=[_rule("test.crash", crash), good]):
+            doc = self.check("--doctor")
+        self.assertEqual(doc["state"], "ok")
+        audit = json.loads(Path(doc["audit_file"]).read_text(encoding="utf-8"))
+        block = audit["projects"][0]
+        self.assertEqual(block["config_checks"], ["test.good"])
+        self.assertEqual([f["rule_id"] for f in block["config_findings"]], ["test.good"])
+
+    def test_text_summary_shows_notes_and_next_step(self):
+        """Without --json the notes are plain lines, worst first, with what to do next."""
+        write_json(self.project / "lib" / "l10n" / "app_en.arb", ENGLISH)
+        (self.project / "l10n.yaml").write_text(L10N_YAML, encoding="utf-8")
+        code, out, _err = self.cli(str(self.project), "--doctor")
+        self.assertEqual(code, 0)
+        self.assertIn("4 English texts, no other language yet.", out)
+        self.assertIn("Project settings:", out)
+        self.assertIn("Next: fix the critical and high notes first", out)
+
+    def test_text_summary_of_a_failure_names_it(self):
+        """A failed check names the stop instead of printing zero counts that read as clean."""
+        self.flutter()
+        (self.project / "lib" / "l10n" / "app_de.arb").write_text("{broken", encoding="utf-8")
+        code, out, _err = self.cli(str(self.project), "--doctor")
+        self.assertEqual(code, 1)
+        self.assertIn("the check stopped. A translation file cannot be read.", out)
+        self.assertNotIn("Broken 0", out)
+        self.assertIn("Project settings:", out)
 
 
 class SharedWalkTests(_Base):

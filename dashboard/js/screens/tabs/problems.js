@@ -32,6 +32,8 @@
   const SEVERITY_TONES = { broken: "bad", warning: "warn", missing: "missing", unused: "warn" };
   // Which actions show as buttons on a row (the rest are in its menu), in this order.
   const ROW_BUTTONS = ["fix", "edit", "fine", "removeUnused"];
+  // Kind of an uncertain text from the unused scan (problemsModel.ts MAYBE_USED): never offered for removal.
+  const MAYBE_USED = "maybe_used";
   // The reasons "It's Fine" offers (ids the extension maps to the stored reason), the first is the default.
   const FINE_REASONS = ["correct", "name", "same", "unit"];
   // The tool's own words for a report's check state, as a status level and its word.
@@ -474,7 +476,9 @@
       const busy = state.busy || [];
       const toRow = function (row) {
         return { id: row.id, label: rowLabel(row), content: rowContent(row), busy: busy.indexOf(row.id) >= 0, error: errors[row.id] || null,
-          level: kit.level(SEVERITY_TONES[row.severity]), word: t("problems.severity." + row.severity) };
+          level: kit.level(SEVERITY_TONES[row.severity]),
+          // An uncertain text is not "Unused": its badge says it may still be used.
+          word: row.kind === MAYBE_USED ? t("problems.severity.maybe_used") : t("problems.severity." + row.severity) };
       };
       if (view.groupBy === "language") {
         const order = (state.languages || []).map(function (l) { return l.locale; });
@@ -484,9 +488,13 @@
           return { id: "lang:" + locale, title: languageName(locale), tone: worst ? SEVERITY_TONES[worst] : null, count: mine.length,
             rows: mine.map(toRow) };
         });
-        const unused = rows.filter(function (r) { return r.severity === "unused"; });
+        // Fix: uncertain texts were listed and counted with the unused ones; they are their own group now.
+        const unused = rows.filter(function (r) { return r.severity === "unused" && r.kind !== MAYBE_USED; });
         groups.push({ id: "lang:unused", title: t("problems.kind.unused"), detail: t("problems.meaning.unused"), tone: "warn",
           count: unused.length, rows: unused.map(toRow) });
+        const maybe = rows.filter(function (r) { return r.kind === MAYBE_USED; });
+        groups.push({ id: "lang:" + MAYBE_USED, title: t("problems.kind.maybe_used"), detail: t("problems.meaning.maybe_used"),
+          tone: "warn", count: maybe.length, rows: maybe.map(toRow) });
         // Thousands of these would bury every language, so they stay one group here too.
         const labels = rows.filter(function (r) { return r.kind === "short_label"; });
         const whole = (state.groups || []).find(function (g) { return g.id === LABEL_GROUP; });
@@ -664,7 +672,9 @@
             row.repair.needsReview ? el("span", { class: "pr-tag", text: t("problems.row.needs_review") }) : null]));
         }
       } else if (row.dynamic) {
-        lines.push(el("p", { class: "kit-muted", text: t("problems.unused.dynamic") }));
+        // Why the text may still be used (the reason code from the check), then what to do about it.
+        lines.push(el("p", { class: "kit-muted", text: t("problems.unused.reason." + (row.detail || "dynamic_prefix")) }));
+        lines.push(el("p", { class: "kit-muted", text: t("problems.unused.next") }));
       }
       // Each button names its row to a screen reader: many rows carry the same visible words.
       const named = function (action) {

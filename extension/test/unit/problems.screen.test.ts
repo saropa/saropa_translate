@@ -8,7 +8,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { ProblemsState } from "../../src/screens/tabs/problemsModel";
+import { ProblemsState, unusedId } from "../../src/screens/tabs/problemsModel";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD } from "./helpers";
 import { fixture, labelCheck, passed, rig } from "./problemsFixtures";
@@ -114,6 +114,20 @@ describe("Problems screen: the list", () => {
     assert.ok(fix.findAll((el) => el.tagName === "mark").length >= 2);
     // Every row has the status look: border class, icon and word.
     assert.ok(fix.classList.contains("kit-framed") && fix.classList.contains("level-problem"));
+  });
+
+  it("lists uncertain texts apart from unused ones, with the reason and next step and no Remove", () => {
+    const s = screen();
+    s.show(model());
+    const text = s.panel().textContent;
+    assert.ok(text.includes("Unused texts") && text.includes("Maybe still used"));
+    const maybe = row(s.panel(), unusedId("lib/l10n/app_en.arb", "status_archived"));
+    assert.ok(maybe.textContent.includes("Maybe used"));
+    assert.ok(maybe.textContent.includes("Why: the app builds a text name while it runs"));
+    assert.ok(maybe.textContent.includes("Next: check whether the app still shows this text"));
+    const removes = (node: FakeElement) => node.findAll((el) => el.tagName === "button" && el.textContent === "Remove");
+    assert.equal(removes(maybe).length, 0);
+    assert.equal(removes(row(s.panel(), unusedId("lib/l10n/app_en.arb", "oldBanner"))).length, 1);
   });
 
   it("has exactly one primary button, the fix with its count, which asks for the safe fixes", () => {
@@ -309,8 +323,14 @@ describe("Problems screen strings", () => {
     const missing = literal.filter((k) => !(k in catalog) && !(`${k}.one` in catalog && `${k}.other` in catalog));
     assert.deepEqual(missing, []);
     // Keys built from a prefix: every value the state can carry has its entry.
-    for (const kind of ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage", "brand_changed", "script_wrong", "missing", "unused"]) {
+    for (const kind of ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage", "brand_changed", "script_wrong", "missing", "unused",
+      "maybe_used"]) {
       assert.ok(catalog[`problems.kind.${kind}`] && catalog[`problems.meaning.${kind}`], kind);
+    }
+    // An uncertain row's badge word and every reason the unused scan can give.
+    assert.ok(catalog["problems.severity.maybe_used"] && catalog["problems.unused.next"]);
+    for (const reason of ["dynamic_prefix", "dynamic_unknown", "name_in_source", "scan_untrusted"]) {
+      assert.ok(catalog[`problems.unused.reason.${reason}`], reason);
     }
     for (const sev of ["broken", "warning", "missing", "unused"]) {
       assert.ok(catalog[`problems.severity.${sev}`] && catalog[`problems.head.${sev}.other`], sev);

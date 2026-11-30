@@ -44,8 +44,12 @@ class TsTests(unittest.TestCase):
         self.assertEqual(strings(r"x('it\'s\nA\u{1F600}')", TS), [(STR, "it's\nA\U0001F600")])
 
     def test_template_prefix(self):
-        """A template with ${...} keeps the text before the first substitution."""
-        self.assertEqual(strings("`a.${b + `c${d}`}.e`", TS), [(TMPL, "a.")])
+        """A template with ${...} keeps the text before the first substitution.
+
+        The substitution body is tokenized too (its tokens follow the
+        template's), so the nested template appears after the outer one.
+        """
+        self.assertEqual(strings("`a.${b + `c${d}`}.e`", TS), [(TMPL, "a."), (TMPL, "c")])
 
     def test_template_without_substitution_is_constant(self):
         """A template with no ${} is a plain string."""

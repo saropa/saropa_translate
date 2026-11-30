@@ -96,13 +96,17 @@ def all_rules() -> list[Rule]:
     return rules
 
 
-def checked_rules(project_root: Path, rules: Sequence[Rule] | None = None) -> list[str]:
+def checked_rules(project_root: Path, rules: Sequence[Rule] | None = None,
+                  failures: list[tuple[str, str]] | None = None) -> list[str]:
     """Ids of the *rules* (default: all registered) that apply to *project_root*, in registry order.
 
     ``run`` skips a rule whose ``applies`` is false, so its silence is not a
     pass. The QA engine closes a report only when every linked rule ran and
     found nothing; the audit stores this list beside the findings
     (``config_checks``) so that "ran and clean" can be told from "never ran".
+
+    *failures*, when given, works as in ``run``: a rule whose ``applies``
+    raises is recorded there and left out of the list, because it never ran.
     """
     root = Path(project_root)
     # Same missing-root rule as run: no list must never mean "could not look".
@@ -111,16 +115,35 @@ def checked_rules(project_root: Path, rules: Sequence[Rule] | None = None) -> li
     chosen = all_rules() if rules is None else list(rules)
     # Same shared walk as run: applies() predicates list the tree too.
     with files.session():
-        return [rule.rule_id for rule in chosen if rule.applies(root)]
+        # Callers that do not collect failures keep the old behavior: a raising predicate raises.
+        if failures is None:
+            return [rule.rule_id for rule in chosen if rule.applies(root)]
+        out: list[str] = []
+        for rule in chosen:
+            try:
+                applied = rule.applies(root)
+            except Exception as exc:  # noqa: BLE001 - recorded; the rule is not listed as having run
+                failures.append((rule.rule_id, f"{type(exc).__name__}: {exc}"))
+                continue
+            # Only a rule that applies ran; its silence is then a pass.
+            if applied:
+                out.append(rule.rule_id)
+        return out
 
 
-def run(project_root: Path, project: str, rules: Sequence[Rule] | None = None) -> list[ConfigFinding]:
+def run(project_root: Path, project: str, rules: Sequence[Rule] | None = None,
+        failures: list[tuple[str, str]] | None = None) -> list[ConfigFinding]:
     """Findings of *rules* (default: all registered) over *project_root*, sorted by severity.
 
     Read-only: rules read files under *project_root* and never execute,
     import or write anything there. A missing root raises
     ``FileNotFoundError`` rather than returning no findings, because "no
     findings" must mean "checked and clean", never "could not look".
+
+    *failures*, when given, collects ``(rule_id, "Type: message")`` for each
+    rule that raised, and the other rules still run: one broken rule must not
+    hide every other finding. Without it a raising rule raises, as before, so
+    callers that never asked for this keep their behavior.
     """
     root = Path(project_root)
     # A wrong path must not read as a clean project.
@@ -131,7 +154,18 @@ def run(project_root: Path, project: str, rules: Sequence[Rule] | None = None) -
     # One walk and one read per file for all rules (files.session); the rules only read.
     with files.session():
         for rule in chosen:
-            _run_rule(rule, root, project, results)
+            # Only callers that collect failures get the isolation; the others see the crash itself.
+            if failures is None:
+                _run_rule(rule, root, project, results)
+                continue
+            # The rule's own findings are added only when it finished, so a half run never reads as done.
+            own: list[ConfigFinding] = []
+            try:
+                _run_rule(rule, root, project, own)
+            except Exception as exc:  # noqa: BLE001 - any rule bug is recorded, never fatal to the others
+                failures.append((rule.rule_id, f"{type(exc).__name__}: {exc}"))
+                continue
+            results.extend(own)
     return _sorted(results)
 
 

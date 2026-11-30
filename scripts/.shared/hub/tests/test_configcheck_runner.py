@@ -91,6 +91,40 @@ class RunnerContractTests(unittest.TestCase):
             all_rules()
 
 
+def _crashing(rule_id, where="check"):
+    """A stub rule whose check (or applies predicate) raises, as a rule with a bug would."""
+    def boom(_root):
+        """The bug."""
+        raise RuntimeError("rule bug")
+
+    return Rule(rule_id=rule_id, severity="low", summary="stub",
+                applies=boom if where == "applies" else (lambda _r: True),
+                check=boom if where == "check" else (lambda _r: []))
+
+
+class CrashIsolationTests(unittest.TestCase):
+    """With a failures list, one raising rule is recorded and hides no other rule's findings."""
+
+    def test_crash_in_check_is_recorded_and_others_run(self):
+        """The crash is listed by rule id; the rule after it still reports."""
+        failures = []
+        found = run(PROJECT, "proj", rules=[_crashing("a.crash"), _rule("b.ok")], failures=failures)
+        self.assertEqual([f.rule_id for f in found], ["b.ok"])
+        self.assertEqual(failures, [("a.crash", "RuntimeError: rule bug")])
+
+    def test_crash_in_applies_is_recorded_and_left_out_of_checked(self):
+        """A predicate that raises leaves the rule out of the rules that ran."""
+        failures = []
+        rules = [_crashing("a.crash", "applies"), _rule("b.ok")]
+        self.assertEqual(runner.checked_rules(PROJECT, rules, failures=failures), ["b.ok"])
+        self.assertEqual(failures, [("a.crash", "RuntimeError: rule bug")])
+
+    def test_without_failures_a_crash_still_raises(self):
+        """Callers that do not collect failures keep the old behavior."""
+        with self.assertRaises(RuntimeError):
+            run(PROJECT, "proj", rules=[_crashing("a.crash")])
+
+
 class ReadOnlyTests(unittest.TestCase):
     """The rulings: no credential or .env file opened, nothing written."""
 

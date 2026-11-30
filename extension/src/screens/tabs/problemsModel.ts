@@ -30,12 +30,18 @@ export const SEVERITIES: readonly (ProblemSeverity)[] = ["broken", "warning", "m
  * A row's kind: the check's kinds, plus "not_in_catalog" for a text Saropa Lints found written in code
  * instead of a catalog (WS26, read from its lints.json envelope; not a project-check.v1 kind).
  */
-export type RowKind = ProblemKind | "not_in_catalog";
+export type RowKind = ProblemKind | "not_in_catalog" | "maybe_used";
 export const NOT_IN_CATALOG = "not_in_catalog";
+/**
+ * A text the unused scan could not call unused (project-check.v1 `unused` entry with `dynamic` true): code may
+ * still read it. Its own group after "unused", never counted as unused and never offered for removal, so a
+ * user cannot delete a text the app still shows.
+ */
+export const MAYBE_USED = "maybe_used";
 
-/** The kinds in their fixed order (project-check.v1 "Kinds"), then the Lints kind. */
+/** The kinds in their fixed order (project-check.v1 "Kinds"), then the uncertain and Lints kinds. */
 export const KINDS: readonly RowKind[] = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage",
-  "short_label", "brand_changed", "script_wrong", "missing", "unused", NOT_IN_CATALOG];
+  "short_label", "brand_changed", "script_wrong", "missing", "unused", MAYBE_USED, NOT_IN_CATALOG];
 
 /** Kinds whose rows may be a word or text that should stay English (WOW 7). */
 const KEEP_KINDS: readonly ProblemKind[] = ["english_left", "brand_changed"];
@@ -100,7 +106,7 @@ export interface RowView {
   /** Places the app uses this text: a label ("lib/home.dart:42") and a token for openRef. */
   where: { label: string; ref: string }[];
   repair: { id: string; kind: Repair["kind"]; before: string; after: string; highlight: Repair["highlight"]; needsReview: boolean } | null;
-  /** Unused rows only: a built-up ID may still use the text, so it is never offered for removal. */
+  /** Unused-scan rows only: code may still read the text (kind "maybe_used"), so it is never offered for removal. */
   dynamic: boolean;
   /** Words of the English that "Always Keep a Word in English" offers, in order. */
   words: string[];
@@ -303,10 +309,16 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
   });
   // Unused texts are in their own list in the contract; here they are rows of the "unused" group.
   for (const u of check.unused || []) {
+    // Uncertain texts get their own kind and group: shown apart, with the reason code in `detail` (the screen words
+    // it) and the evidence as places to open, and no Remove action.
+    const kind: RowKind = u.dynamic ? MAYBE_USED : "unused";
+    const where = u.dynamic ? (u.where || []).slice(0, MAX_WHERE).map((w) => ({ label: `${w.file}:${w.line}`, ref: ref(w.file, w.line) })) : [];
     rows.push({
-      id: unusedId(u.resource, u.key), group: groupId("unused", "unused"), severity: "unused", kind: "unused", key: u.key,
-      locale: check.source?.locale || "en", resource: u.resource, english: "", value: null, detail: "", known: false, where: [],
-      repair: null, dynamic: !!u.dynamic, words: [], actions: u.dynamic ? [] : ["removeUnused"],
+      id: unusedId(u.resource, u.key), group: groupId("unused", kind), severity: "unused", kind, key: u.key,
+      locale: check.source?.locale || "en", resource: u.resource, english: "", value: null,
+      // A document from an older tool has no reason: "dynamic_prefix" was the only uncertain case then.
+      detail: u.dynamic ? (u.reason || "dynamic_prefix") : "", known: false, where,
+      repair: null, dynamic: !!u.dynamic, words: [], actions: u.dynamic ? (where.length ? ["where"] : []) : ["removeUnused"],
     });
   }
   // Texts Saropa Lints found in code: a warning each, whose one action opens the line.
@@ -330,10 +342,17 @@ export function buildGroups(check: ProjectCheck): GroupView[] {
     // After the check's own warnings, before unused: still a text to fix, but found by another tool.
     groups.push({ id: groupId("warning", NOT_IN_CATALOG), severity: "warning", kind: NOT_IN_CATALOG, count: lints });
   }
-  const unused = (check.unused || []).length;
+  const list = check.unused || [];
+  // Fix: uncertain texts were counted in the unused group; they are not unused, so they have their own group.
+  const unused = list.filter((u) => !u.dynamic).length;
+  const maybe = list.length - unused;
   if (unused) {
-    // The exact count is totals.unused; the list holds every unused text (it is never cut short).
+    // The exact count is totals.unused (it excludes uncertain texts); the list holds every text (never cut short).
     groups.push({ id: groupId("unused", "unused"), severity: "unused", kind: "unused", count: check.totals.unused ?? unused });
+  }
+  if (maybe) {
+    // Last: nothing to fix, only places to check by hand.
+    groups.push({ id: groupId("unused", MAYBE_USED), severity: "unused", kind: MAYBE_USED, count: maybe });
   }
   return groups;
 }

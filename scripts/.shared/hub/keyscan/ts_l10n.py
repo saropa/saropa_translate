@@ -32,6 +32,9 @@ def scan(root: Path, options: _scanner.ScanOptions, adapter: str = "") -> Source
     result = SourceScan(files=len(files))
     for file in files:
         tokens = _scanner.tokens_of(file, _lex.TS)
+        # Names for the removal safety net: a key read through a helper or
+        # member call this scanner does not know ("this.l10n(...)") stays uncertain.
+        _scanner.add_references(result, file, tokens)
         calls = _scanner.find_calls(tokens, DEFAULT_FUNCTIONS + options.functions)
         uses, dynamic = _scanner.classify_calls(file, calls,
                                                 skip_lines=_scanner.marker_lines(tokens, PASSTHROUGH))

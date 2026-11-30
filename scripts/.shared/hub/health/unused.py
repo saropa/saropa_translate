@@ -29,7 +29,7 @@ WHERE_LIMIT = 5
 class Unused:
     """What the scan found: unused texts, where texts are used, and the C17 block for the audit file."""
 
-    unused: list[dict] = field(default_factory=list)            # {key, resource, dynamic}
+    unused: list[dict] = field(default_factory=list)            # {key, resource, dynamic, reason, where}
     where: dict[tuple[str, str], list[dict]] = field(default_factory=dict)  # (resource name, key) -> places
     result: KeyScanResult = field(default_factory=KeyScanResult)
 
@@ -92,10 +92,15 @@ def scan(root: Path, config: ProjectConfig) -> Unused:
             raise KeyScanError(f"cannot read catalog of {adapter_name!r}: {exc}") from exc
         fallback = catalog.source_paths[0] if catalog.source_paths else name
         for item in out.result.unused_in_source[before_unused:]:
-            out.unused.append({"key": item.key, "resource": owner.get(item.key, fallback), "dynamic": False})
-        # Matched only by a built-up ID: shown, marked, never offered for removal.
+            # Certain: no reason to doubt, no place to look.
+            out.unused.append({"key": item.key, "resource": owner.get(item.key, fallback), "dynamic": False,
+                               "reason": "", "where": []})
+        # Uncertain (the key scan's possibly used): shown apart, with why and where to
+        # look, never offered for removal. "dynamic" stays the removal flag readers check.
         for item in out.result.possibly_used[before_possible:]:
-            out.unused.append({"key": item.key, "resource": owner.get(item.key, fallback), "dynamic": True})
+            where = [{"file": item.file, "line": item.line}] if item.file else []
+            out.unused.append({"key": item.key, "resource": owner.get(item.key, fallback), "dynamic": True,
+                               "reason": item.reason, "where": where})
     for places in out.where.values():
         places.sort(key=lambda p: (p["file"], p["line"]))
         del places[WHERE_LIMIT:]

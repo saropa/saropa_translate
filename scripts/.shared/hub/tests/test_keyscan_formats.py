@@ -80,13 +80,19 @@ class ArbTests(unittest.TestCase):
                          [("missingKey", "lib/src/home.dart", 9)])
 
     def test_unused_and_generated_file_excluded(self):
-        """unusedKey appears only in the generated class and is unused; customKey needs task 3's accessor."""
-        self.assertEqual(keys(self.r.unused_in_source), ["customKey", "unusedKey"])
+        """unusedKey appears only in the generated class and is unused.
+
+        customKey is read through myLoc, an accessor nothing declares: its name
+        is still in the code, so the removal safety net keeps it uncertain.
+        """
+        self.assertEqual(keys(self.r.unused_in_source), ["unusedKey"])
+        self.assertIn(("customKey", "name_in_source"), [(p.key, p.reason) for p in self.r.possibly_used])
 
     def test_possibly_used_and_undetermined(self):
         """'status' + state and 'voiceLex$index' make their families possibly used."""
-        self.assertEqual(keys(self.r.possibly_used), ["statusIdle", "statusBusy", "voiceLexOne", "voiceLexTwo"])
-        self.assertEqual({p.pattern for p in self.r.possibly_used}, {"status*", "voiceLex*"})
+        dynamic = [p for p in self.r.possibly_used if p.reason == "dynamic_prefix"]
+        self.assertEqual(keys(dynamic), ["statusIdle", "statusBusy", "voiceLexOne", "voiceLexTwo"])
+        self.assertEqual({p.pattern for p in dynamic}, {"status*", "voiceLex*"})
         self.assertEqual(exprs(self.r), ["'status' + state", "'voiceLex$index'"])
 
     def test_comments_raw_strings_and_non_keys_ignored(self):
@@ -104,10 +110,16 @@ class VscodeEnJsonTests(unittest.TestCase):
         self.r = scan("vscode_en_json")
 
     def test_kinds(self):
-        """One of each kind; cmd.stop is a literal split over two lines with +."""
+        """One of each kind; cmd.stop is a literal split over two lines with +.
+
+        old.gone is no l10n() use (comment, regex, string), but the string
+        still names it, so the safety net lists it as possibly used, not unused.
+        """
         self.assertEqual(keys(self.r.missing_from_catalog), ["cmd.missing"])
-        self.assertEqual(keys(self.r.unused_in_source), ["old.gone"])
-        self.assertEqual(keys(self.r.possibly_used), ["status.idle", "status.busy"])
+        self.assertEqual(keys(self.r.unused_in_source), [])
+        self.assertEqual([(p.key, p.reason) for p in self.r.possibly_used],
+                         [("status.idle", "dynamic_prefix"), ("status.busy", "dynamic_prefix"),
+                          ("old.gone", "name_in_source")])
         self.assertEqual(exprs(self.r), ["`status.${state}`", "other"])
 
     def test_passthrough_comment_regex_and_declaration(self):
@@ -136,10 +148,15 @@ class L10nBundleTests(unittest.TestCase):
         self.r = scan("vscode_l10n_bundle")
 
     def test_kinds(self):
-        """Object form and joined literals are used; the rest one of each kind."""
+        """Object form and joined literals are used; the rest one of each kind.
+
+        vscode.l10n.t(msg) can be any text, so "Never used text" is uncertain
+        (dynamic_unknown), never offered for removal.
+        """
         self.assertEqual(keys(self.r.missing_from_catalog), ["Missing text"])
-        self.assertEqual(keys(self.r.unused_in_source), ["Never used text"])
-        self.assertEqual(keys(self.r.possibly_used), ["Error: disk full"])
+        self.assertEqual(keys(self.r.unused_in_source), [])
+        self.assertEqual([(p.key, p.reason) for p in self.r.possibly_used],
+                         [("Error: disk full", "dynamic_prefix"), ("Never used text", "dynamic_unknown")])
         self.assertEqual(exprs(self.r), ["'Error: ' + code", "msg"])
 
     def test_registry_names_off_for_plain_bundles(self):
@@ -164,11 +181,16 @@ class WebJsonTests(unittest.TestCase):
     """The configured web lookup name replaces the default."""
 
     def test_kinds(self):
-        """tr() is the lookup; t('btn.cancel') is another function, so btn.cancel is unused."""
+        """tr() is the lookup; t('btn.cancel') is not a lookup, but it still names btn.cancel.
+
+        So btn.cancel is possibly used (name_in_source), not unused: t could be
+        an alias of tr, and removal must not guess.
+        """
         r = scan("web_json")
         self.assertEqual(keys(r.missing_from_catalog), ["btn.nope"])
-        self.assertEqual(keys(r.unused_in_source), ["btn.cancel"])
-        self.assertEqual(keys(r.possibly_used), ["tab.a"])
+        self.assertEqual(keys(r.unused_in_source), [])
+        self.assertEqual([(p.key, p.reason) for p in r.possibly_used],
+                         [("btn.cancel", "name_in_source"), ("tab.a", "dynamic_prefix")])
         self.assertEqual(exprs(r), ["'tab.' + id", "key"])
 
 

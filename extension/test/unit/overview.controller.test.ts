@@ -170,6 +170,36 @@ describe("overview state from the checks", () => {
     assert.equal(stateOf(clean).level, "ok");
   });
 
+  it("shows the settings notes with no files, only English and a failure (the settings check runs in every state)", () => {
+    const note = { rule_id: "resx.default_empty_value", severity: "low", detail: "Empty values", evidence: "Site/Pages.resx" };
+    const red = { rule_id: "settings.check_failed", severity: "high", detail: "A check stopped", evidence: "x.rule" };
+    // No translation files (a .resx project): the notes come with the no-files card.
+    const noFiles = { ...fixture<ProjectCheck>("project-check.no-files.json"), settings_notes: [note] };
+    const s1 = stateOf({ ...results(), project: passed("project", noFiles) });
+    assert.equal(s1.view, "no_files");
+    assert.deepEqual(s1.notes, [{ level: "attention", detail: "Empty values", evidence: "Site/Pages.resx" }]);
+    // Only English: the same.
+    const english = { ...fixture<ProjectCheck>("project-check.only-english.json"), settings_notes: [red] };
+    const s2 = stateOf({ ...results(), project: passed("project", english) });
+    assert.equal(s2.view, "only_english");
+    assert.equal(s2.notes?.[0].level, "problem", "a settings check that stopped is red");
+    // A failure with nothing good before it: the failed run's own notes beside its error line.
+    const failedDoc = { ...fixture<ProjectCheck>("project-check.failed.json"), settings_notes: [note] };
+    const alone = stateOf({ prereq: passed("prereq", PRE), project: { kind: "project", at: "x", ok: false, data: null,
+      lastGood: null, error: { line: "A translation file cannot be read." }, partial: failedDoc } });
+    assert.equal(alone.view, "failed");
+    assert.equal(alone.error?.line, "A translation file cannot be read.");
+    assert.equal(alone.notes?.length, 1);
+    // A failure after a good result: the failed run's notes are newer, so they replace the old ones.
+    const good = results().project!;
+    const after = stateOf({ ...results(), project: { kind: "project", at: "y", ok: false, data: null,
+      lastGood: { at: good.at, data: good.data }, error: { line: "boom" }, partial: failedDoc } });
+    assert.deepEqual(after.notes?.map((n) => n.evidence), ["Site/Pages.resx"]);
+    // The gear option still hides them in every view.
+    assert.equal(stateOf({ ...results(), project: passed("project", noFiles) },
+      { options: { "audit.includeSettingsCheck": false } }).notes, null);
+  });
+
   it("chooses the primary action in order: broken, missing, review waiting, then the commit check", () => {
     const check = fixture<ProjectCheck>("project-check.ok.json");
     assert.equal(primaryOf(check, 3)?.kind, "fix_broken");

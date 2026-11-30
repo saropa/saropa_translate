@@ -50,9 +50,10 @@ describe("Problems view model", () => {
     const s = rig().state();
     assert.equal(s.status, "attention");
     assert.equal(s.checkedAt, AT);
-    assert.deepEqual(s.totals, { broken: 9, warnings: 4, missing: 48, unused: 2, languages: 8 });
+    assert.deepEqual(s.totals, { broken: 9, warnings: 4, missing: 48, unused: 1, languages: 8 });
     assert.equal(s.groups[0].id, "broken:placeholder_changed");
-    assert.equal(s.groups[s.groups.length - 1].id, "unused:unused");
+    // Unused, then the uncertain texts in their own group, counted apart from unused.
+    assert.deepEqual(s.groups.slice(-2).map((g) => [g.id, g.count]), [["unused:unused", 1], ["unused:maybe_used", 1]]);
     const row = s.rows.find((x) => x.id === "p-d68b22b2b420118f")!;
     assert.equal(row.repair!.after, "{count} Kontakte");
     assert.deepEqual(row.actions.slice(0, 3), ["fix", "edit", "fine"]);
@@ -60,7 +61,11 @@ describe("Problems view model", () => {
     // The token names the file inside the project; the screen never sees the path.
     assert.ok(r0Refs(row.where[0].ref));
     const unused = s.rows.filter((x) => x.severity === "unused");
-    assert.deepEqual(unused.map((x) => [x.key, x.actions]), [["oldBanner", ["removeUnused"]], ["status_archived", []]]);
+    // The uncertain text has no Remove action: only the place to check, its reason and its own kind and group.
+    assert.deepEqual(unused.map((x) => [x.key, x.kind, x.group, x.actions]), [["oldBanner", "unused", "unused:unused", ["removeUnused"]],
+      ["status_archived", "maybe_used", "unused:maybe_used", ["where"]]]);
+    assert.equal(unused[1].detail, "dynamic_prefix");
+    assert.equal(unused[1].where[0].label, "lib/status.dart:12");
     assert.equal(unused[0].id, unusedId("lib/l10n/app_en.arb", "oldBanner"));
     // The one known problem is counted; Hide Known Problems is then not offered (the tool refuses a second list).
     assert.equal(s.known, 1);
@@ -68,6 +73,16 @@ describe("Problems view model", () => {
     assert.deepEqual(s.bad, { found: 2, checked: 4200 });
     assert.equal(s.qa!.rows[0].tool, "detected");
     assert.equal(s.qa!.closable, 0);
+  });
+
+  it("keeps an uncertain text from an older tool apart from unused, with no Remove action", () => {
+    // Documents from before keyscan.2 have no reason or place; the row still never offers removal.
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    data.unused = data.unused.map((u) => ({ key: u.key, resource: u.resource, dynamic: u.dynamic }));
+    const s = rig({ checks: { project: passed("project", data) } }).state();
+    const maybe = s.rows.find((x) => x.key === "status_archived")!;
+    assert.deepEqual([maybe.kind, maybe.detail, maybe.where, maybe.actions], ["maybe_used", "dynamic_prefix", [], []]);
+    assert.equal(s.totals.unused, 1);
   });
 
   it("offers Keep in English only where a text may stay English, with the words of the English to pick", () => {

@@ -144,6 +144,9 @@
    only the line-only chart shows here, so its one h3 is that repeat. */
 .ov-progress .progress-block h3 { display: none; }
 .ov-notes summary { cursor: pointer; font-weight: 600; }
+/* The summary's status icon sits before its words, and the framed part has room inside its border. */
+.ov-notes summary > .kit-status { margin-right: 6px; vertical-align: middle; }
+.ov-notes.kit-framed { padding: 8px 10px; border-radius: 2px; }
 .ov-notes-list { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 .ov-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 2px; }
 .ov-dev:empty { display: none; }

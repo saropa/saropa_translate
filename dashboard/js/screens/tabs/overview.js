@@ -108,7 +108,9 @@
     return el("div", { class: "ov-stack" }, [
       card("attention", t("overview.no_files.title"), t("overview.no_files.why"),
         [kit.primary(t("overview.no_files.pick"), function () { ctx.op("pickSource"); }, { icon: "folder-opened" })], formats),
-      resultLine(state.result, "general", ctx)
+      resultLine(state.result, "general", ctx),
+      // The settings check runs without translation files too (a .resx project has notes); shown open.
+      notesBlock(state.notes, true)
     ]);
   }
 
@@ -142,7 +144,9 @@
       card("attention", t("overview.only_english.title"), tp("overview.only_english.why", texts), [], addLanguage(state, ctx, true)),
       confirmFor(state, "general", ctx),
       resultLine(state.result, "general", ctx),
-      saveBar(state, ctx)
+      saveBar(state, ctx),
+      // An English-only project's settings notes (an l10n.yaml without a missing-texts file); shown open.
+      notesBlock(state.notes, true)
     ]);
   }
 
@@ -365,21 +369,35 @@
     ]), "attention");
   }
 
-  /** The settings notes: an expandable part that is already filled (no Show button; plan 7.4). */
-  function notesPart(state, holder) {
-    const notes = state.notes;
-    const wasOpen = holder.firstChild && holder.firstChild.open;
-    holder.replaceChildren();
-    if (!notes) { return; }
+  /**
+   * The settings notes: an expandable part that is already filled (no Show button; plan 7.4). Its
+   * summary carries the worst note's color, border and icon (green when there are none) and says what
+   * to do next, so the part reads closed. Returns null when the notes are hidden (the gear option).
+   */
+  function notesBlock(notes, open) {
+    if (!notes) { return null; }
+    // The worst note sets the part's level: one red note makes it red, else yellow, else green.
+    const level = notes.some(function (n) { return n.level === "problem"; }) ? "problem"
+      : notes.length ? "attention" : "ok";
     const details = el("details", { class: "ov-notes" }, [
-      el("summary", { text: tp("overview.notes.title", notes.length) }),
+      el("summary", null, [kit.status({ level: level, compact: true }).node,
+        el("span", { text: tp("overview.notes.title", notes.length) })]),
       notes.length ? el("ul", { class: "ov-notes-list" }, notes.map(function (n) {
         return kit.statusFrame(el("li", { class: "ov-note" }, [kit.status({ level: n.level, compact: true }).node,
           el("span", { text: n.detail }), n.evidence ? el("code", { class: "kit-path", text: n.evidence }) : null]), n.level);
-      })) : el("p", { class: "kit-muted", text: t("overview.notes.none") })]);
+      })) : el("p", { class: "kit-muted", text: t("overview.notes.none") }),
+      // What to do next, only when there is something to do.
+      notes.length ? el("p", { class: "kit-muted", text: t("overview.notes.next") }) : null]);
     // Kept open across updates when the reader opened it.
-    details.open = Boolean(wasOpen);
-    holder.appendChild(details);
+    details.open = Boolean(open);
+    return kit.statusFrame(details, level);
+  }
+
+  /** The settings notes in a holder that is kept between updates (the result view). */
+  function notesPart(state, holder) {
+    const wasOpen = holder.firstChild && holder.firstChild.open;
+    holder.replaceChildren();
+    kit.append(holder, [notesBlock(state.notes, wasOpen)]);
   }
 
   /** The whole result: headline, cards, languages, save bar, chart, notes. Built once, then updated. */
@@ -635,6 +653,11 @@
           updateResult(result, state, ctx);
         } else if (result) {
           result.node.remove();
+        }
+        // A failure with no good result before it: the settings notes the failed run made sit under
+        // the failure card, so a file that does not load hides no settings note.
+        if (state.view === "failed" && !hasData) {
+          kit.append(failedSlot, [notesBlock(state.notes, true)]);
         }
       }
       lastView = state.view;

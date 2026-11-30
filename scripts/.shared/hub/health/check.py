@@ -15,7 +15,10 @@ history point. The project itself is only read.
 
 Steps, each with a progress line (contract C-A): ``detect``,
 ``read_source``, ``read_locale``, ``settings`` (with ``--doctor``),
-``unused`` (the slowest, so last before saving) and ``save``.
+``unused`` (the slowest, so last before saving) and ``save``. With
+``--doctor`` the settings step runs in every state, also when the check
+stops early (no translation files, only English, a load failure); those
+states write nothing at all.
 """
 from __future__ import annotations
 
@@ -30,6 +33,7 @@ from hub import configcheck
 from hub.audit import c5
 from hub.configcheck import files
 from hub.keyscan import KeyScanError
+from hub.l10n import t
 from hub.memory import StoreReadError
 from hub.prompts import languages as _languages
 from hub.settings import paths
@@ -42,6 +46,8 @@ from . import unused as _unused
 # Progress step ids (docs/contracts/saropa-progress.md, health row).
 STEP_DETECT, STEP_SOURCE, STEP_LOCALE = "detect", "read_source", "read_locale"
 STEP_SETTINGS, STEP_UNUSED, STEP_SAVE = "settings", "unused", "save"
+# rule_id of a settings note that says a settings check could not run (not a C8 rule id).
+SETTINGS_CHECK_FAILED = "settings.check_failed"
 
 # progress(step, done, total, item, name): the caller turns it into a localized line;
 # *name* is the item as a person reads it (a language name for a language tag).
@@ -81,17 +87,58 @@ def _project_block(found: project.Found) -> dict:
     return {"name": found.name, "folder": str(found.folder), "kind": found.kind, "registered": found.registered}
 
 
-def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[str]]:
-    """``(settings_notes, C5 config findings, rules that ran)`` of the settings check (``doctor``)."""
-    # One shared tree walk for the findings and the list of rules that ran.
-    with files.session():
-        items = configcheck.run(found.folder, found.config.name)
-        checked = configcheck.checked_rules(found.folder)
+def _failed_note(detail: str, evidence: str = "") -> dict:
+    """A red settings note that says part of the settings check could not run (never a pass)."""
+    return {"rule_id": SETTINGS_CHECK_FAILED, "severity": "high", "detail": detail, "evidence": evidence}
+
+
+def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[str] | None]:
+    """``(settings_notes, C5 config findings, rules that ran)`` of the settings check (``doctor``).
+
+    Runs in every state, so it needs no settings: without them the folder's
+    own name is the project name. A rule that raises becomes one red note
+    and is left out of the rules that ran; the other rules still report.
+    Rules that ran is None when the tree itself could not be walked.
+    """
+    # The settings' name when there are settings, so audit references match; else the folder's name.
+    name = found.config.name if found.config is not None else found.name
+    failures: list[tuple[str, str]] = []
+    try:
+        # One shared tree walk for the findings and the list of rules that ran.
+        with files.session():
+            items = configcheck.run(found.folder, name, failures=failures)
+            checked = configcheck.checked_rules(found.folder, failures=failures)
+    except Exception as exc:  # noqa: BLE001 - a broken walk must not hide the rest of the check
+        # Fix: one crash here used to end the whole check; now it is one note and the rest goes on.
+        return [_failed_note(t("health.settings.all_failed", error=f"{type(exc).__name__}: {exc}"))], [], None
+    # A rule that fails in both the predicate and the run is said once.
+    crashed: dict[str, str] = {}
+    for rule_id, error in failures:
+        crashed.setdefault(rule_id, error)
     notes = [{"rule_id": f.rule_id, "severity": f.severity, "detail": f.detail, "evidence": f.evidence}
              for f in items]
+    notes += [_failed_note(t("health.settings.check_failed", rule=rule_id, error=error), rule_id)
+              for rule_id, error in crashed.items()]
+    # Only real findings go into the audit file; a crash is not a finding of that rule.
     c5_items = [{"rule_id": f.rule_id, "severity": f.severity, "evidence": f.evidence, "detail": f.detail,
                  "audit_ref": f.audit_ref} for f in items]
-    return notes, c5_items, checked
+    # A rule that crashed did not run, so its silence must never close a report as clean.
+    return notes, c5_items, [rule_id for rule_id in checked if rule_id not in crashed]
+
+
+def _add_settings(doc: dict, found: project.Found, doctor: bool, progress: Progress) -> None:
+    """Fill ``settings_notes`` for a check that stops early (no settings, only English, failed).
+
+    The settings check reads only the project tree, so it does not need the
+    translation files to load: a project with none, with an unsupported
+    format, or with a file that fails to load still gets its notes. Nothing
+    is written: these states save no cache, audit file or history.
+    """
+    # The settings check reads the whole project tree; only on request.
+    if not doctor:
+        return
+    progress(STEP_SETTINGS, None, None, None, None)
+    doc["settings_notes"] = _settings_notes(found)[0]
 
 
 @contextlib.contextmanager
@@ -122,6 +169,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
     doc = document.base_document(generated_at=stamp_time, project=_project_block(found), state=document.FAILED)
     if found.error:
         doc["error"] = {"reason_key": found.error}
+        # The load error stays the state; the settings notes are reported beside it.
+        _add_settings(doc, found, doctor, progress)
         return Outcome(doc, found.detail)
     if found.config is None:
         # No second language: only English files, or no translation files at all.
@@ -131,6 +180,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
             doc["totals"]["texts"] = sum(f["texts"] for f in found.english_only)
         else:
             doc["state"] = document.NO_FILES
+        # Fix: these states returned before the settings check, so most projects got no settings notes.
+        _add_settings(doc, found, doctor, progress)
         return Outcome(doc)
     config = found.config
     cache_stamp = f"{VALIDATOR_VERSION}:{found.config_stamp}:{oldchecks.rules_stamp()}"
@@ -147,6 +198,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         labels.drop_dismissed(judged, found.folder, hub)
     except (catalogs.ReadError, _baseline.BaselineError, StoreReadError) as exc:
         doc["error"] = {"reason_key": project.ERROR_UNREADABLE}
+        # A file that does not load (a duplicate key) is its own error; the settings notes still come.
+        _add_settings(doc, found, doctor, progress)
         return Outcome(doc, str(exc))
     doc["state"] = document.OK
     c5_extra: list[dict] = []
