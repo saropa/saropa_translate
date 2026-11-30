@@ -38,6 +38,7 @@
   "col.fix": "What to do",
   "col.gap_id": "Gap",
   "col.hard": "Hard findings",
+  "col.english_fallback": "English fallback",
   "col.identical_allowed": "Same as English (allowed)",
   "col.judge": "Judged by",
   "col.key": "Key",

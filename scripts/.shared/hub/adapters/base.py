@@ -62,6 +62,9 @@ DEFAULT_SOURCE_TAG = "en"
 # from Entry.key (ts_registry: the symbolic key is Entry.key, the locale
 # bundle is keyed by the English text). render() takes file keys.
 FILE_KEY = "file_key"
+# Meta key set (to "1") when the project's own records say this value is the
+# English left in place because translating failed; the audit counts it apart.
+ENGLISH_FALLBACK = "english_fallback"
 # A Windows drive prefix ("C:" or "C:\"); config paths must be relative.
 _DRIVE = re.compile(r"^[A-Za-z]:")
 
@@ -131,6 +134,19 @@ class Adapter(Protocol):
     def render(self, original: bytes, changes: Mapping[str, str | None]) -> bytes:
         """Full new bytes of a locale file; keys not in *changes* stay byte-identical."""
         ...
+
+
+def repeated_keys(defined: Mapping[tuple, Mapping[str, str]]) -> list[tuple[str, list[str], bool]]:
+    """Symbolic keys that two or more source files of one bundle define.
+
+    *defined* maps ``(bundle pattern, key)`` to ``{source path: English}``.
+    Returns ``(key, sorted paths, same text)``. One file listed by two
+    resources is one definition. Used by the audit and the catalog gate, so
+    they cannot disagree.
+    """
+    ordered = sorted(defined.items(), key=lambda item: str(item[0]))
+    return [(key, sorted(by_path), len(set(by_path.values())) == 1)
+            for (_pattern, key), by_path in ordered if len(by_path) > 1]
 
 
 def file_key(entry: Entry) -> str:

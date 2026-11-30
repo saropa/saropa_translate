@@ -20,16 +20,22 @@
   const COUNT_COLUMNS = ["total", "present", "missing", "clean", "clean_pct", "hard", "soft", "identical_allowed"];
 
   /** Column definitions for the completeness tables: first columns, then the counts. */
-  function countColumns(first) {
-    return first.concat(COUNT_COLUMNS).map(function (key) {
-      return { key: key, label: t("col." + key), numeric: COUNT_COLUMNS.indexOf(key) >= 0 };
+  function countColumns(first, rows) {
+    const counts = COUNT_COLUMNS.slice();
+    // Shown only when a row has recorded English fallbacks, as in the Markdown and CSV reports.
+    if (rows.some(function (r) { return r.english_fallback && r.english_fallback !== "0"; })) {
+      counts.splice(counts.indexOf("missing") + 1, 0, "english_fallback");
+    }
+    return first.concat(counts).map(function (key) {
+      return { key: key, label: t("col." + key), numeric: first.indexOf(key) < 0 };
     });
   }
 
   /** The count cells of one row, with the clean share shown by the shared rule. */
   function countCells(row) {
     const out = {};
-    COUNT_COLUMNS.forEach(function (key) {
+    // The optional column's cell is filled too; the table ignores it when not shown.
+    COUNT_COLUMNS.concat("english_fallback").forEach(function (key) {
       out[key] = key === "clean_pct" ? ui.pct(row.clean_pct) : String(row[key]);
     });
     // A clean row is the only one that may read 100%; mark it so the eye finds it.
@@ -127,7 +133,7 @@
       if (state) {
         return el("div", null, page.concat([state]));
       }
-      const columns = countColumns(["project", "locales"]).concat([{ key: "config_findings",
+      const columns = countColumns(["project", "locales"], view.projects).concat([{ key: "config_findings",
         label: t("col.config_findings"), numeric: true }]);
       const rows = view.projects.map(function (p) {
         return Object.assign(countCells(p), { project: ui.link(["project", p.name], p.name),
@@ -167,7 +173,7 @@
       const levelRows = levels ? levels.counts.filter(function (r) { return r.project === view.name; }) : [];
       return el("div", null, [
         header(t("page.project", { name: view.name }), view.generated_at),
-        ui.section(t("section.locales"), ui.table(countColumns(["locale"]), rows, t("section.locales"))),
+        ui.section(t("section.locales"), ui.table(countColumns(["locale"], view.locales), rows, t("section.locales"))),
         ui.section(t("section.by_check"), byCheck(view.by_check)),
         ui.section(t("section.config"), configFindings(view.config_findings)),
         ui.section(t("section.levels"), levelCounts(levels, levelRows, "locale")),
@@ -197,7 +203,7 @@
       const levelRows = levels ? levels.counts.filter(function (r) { return r.locale === view.locale; }) : [];
       return el("div", null, [
         header(t("page.language", { locale: view.locale }), view.generated_at),
-        ui.section(t("section.projects"), ui.table(countColumns(["project"]), rows, t("section.projects"))),
+        ui.section(t("section.projects"), ui.table(countColumns(["project"], view.projects), rows, t("section.projects"))),
         ui.section(t("section.by_check"), byCheck(view.by_check)),
         ui.section(t("section.levels"), levelCounts(levels, levelRows, "project")),
         ui.section(t("section.findings"), view.findings.length ? findingsTable(view.findings, true)

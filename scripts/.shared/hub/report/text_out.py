@@ -31,6 +31,15 @@ FINDING_COLUMNS = ("project", *c5.FINDING_FIELDS)
 _TABLE_COLUMNS = ("total", "present", "missing", "clean", "clean_pct", "hard", "soft", "identical_allowed")
 
 
+def _columns(columns: tuple, doc: Mapping) -> tuple:
+    """*columns*, plus ``english_fallback`` after ``missing`` when the audit counted any."""
+    # Reports of projects without recorded fallbacks keep their layout.
+    if not any(r.get("english_fallback") for p in doc["projects"] for r in p["locales"]):
+        return columns
+    at = columns.index("missing") + 1
+    return (*columns[:at], "english_fallback", *columns[at:])
+
+
 def pct_text(share: str | None) -> str:
     """A floored share as display text, or the "no keys" text when there is no share."""
     # No total means no share; never print 0% or 100% for an empty set.
@@ -52,21 +61,21 @@ def _table(head: list[str], rows: list[list[object]]) -> list[str]:
     return lines
 
 
-def _numbers(row: Mapping) -> list[object]:
-    """The numeric cells of one locale or totals row, in ``_TABLE_COLUMNS`` order."""
-    return [pct_text(row["clean_pct"]) if col == "clean_pct" else row[col] for col in _TABLE_COLUMNS]
+def _numbers(row: Mapping, columns: tuple) -> list[object]:
+    """The numeric cells of one locale or totals row, in *columns* order."""
+    return [pct_text(row["clean_pct"]) if col == "clean_pct" else row[col] for col in columns]
 
 
-def _head(first: list[str]) -> list[str]:
-    """Column titles: *first* catalog ids, then the numeric columns."""
-    return [t(f"report.col.{c}") for c in (*first, *_TABLE_COLUMNS)]
+def _head(first: list[str], columns: tuple) -> list[str]:
+    """Column titles: *first* catalog ids, then the numeric *columns*."""
+    return [t(f"report.col.{c}") for c in (*first, *columns)]
 
 
-def _overview(view: Mapping) -> list[str]:
+def _overview(view: Mapping, columns: tuple) -> list[str]:
     """The Overview section."""
-    rows = [[p["name"], p["locales"], *_numbers(p), p["config_findings"]] for p in view["projects"]]
-    rows.append([t("report.md.all_projects"), len(view["locales"]), *_numbers(view["totals"]), ""])
-    head = _head(["project", "locales"]) + [t("report.col.config_findings")]
+    rows = [[p["name"], p["locales"], *_numbers(p, columns), p["config_findings"]] for p in view["projects"]]
+    rows.append([t("report.md.all_projects"), len(view["locales"]), *_numbers(view["totals"], columns), ""])
+    head = _head(["project", "locales"], columns) + [t("report.col.config_findings")]
     return [f"## {t('report.page.overview')}", "", *_table(head, rows), ""]
 
 
@@ -81,11 +90,11 @@ def _levels_section(doc: Mapping, project: str) -> list[str]:
     return [f"### {t('report.section.levels')}", "", *_table(head, body), ""]
 
 
-def _project(view: Mapping, levels_doc: Mapping | None) -> list[str]:
+def _project(view: Mapping, levels_doc: Mapping | None, columns: tuple) -> list[str]:
     """One project's section."""
     out = [f"## {t('report.page.project', name=view['name'])}", ""]
-    rows = [[r["locale"], *_numbers(r)] for r in view["locales"]]
-    out += [*_table(_head(["locale"]), rows), ""]
+    rows = [[r["locale"], *_numbers(r, columns)] for r in view["locales"]]
+    out += [*_table(_head(["locale"], columns), rows), ""]
     out += [f"### {t('report.section.by_check')}", ""]
     # A project with no findings says so in words, not with an empty table.
     if view["by_check"]:
@@ -129,9 +138,11 @@ def markdown(doc: Mapping | None, *, levels_doc: Mapping | None = None, error: s
     # No projects: the empty state.
     if not doc["projects"]:
         return "\n".join([*out, t("report.state.empty"), ""])
-    out += _overview(c5_views.overview(doc))
+    # One column set for the whole file, so every table lines up.
+    columns = _columns(_TABLE_COLUMNS, doc)
+    out += _overview(c5_views.overview(doc), columns)
     for name in sorted(p["name"] for p in doc["projects"]):
-        out += _project(c5_views.project_view(doc, name), levels_doc)
+        out += _project(c5_views.project_view(doc, name), levels_doc, columns)
     out += _findings(c5_views.all_findings(doc))
     return "\n".join(out).rstrip("\n") + "\n"
 
@@ -156,7 +167,7 @@ def _csv(columns: tuple, rows: list[Mapping]) -> str:
 
 def locales_csv(doc: Mapping) -> str:
     """One row per project and locale."""
-    return _csv(LOCALE_COLUMNS, c5_views.locale_rows(doc))
+    return _csv(_columns(LOCALE_COLUMNS, doc), c5_views.locale_rows(doc))
 
 
 def findings_csv(doc: Mapping) -> str:

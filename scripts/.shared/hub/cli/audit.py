@@ -101,6 +101,9 @@ def summarize(doc: dict) -> None:
         for row in project["locales"]:
             print(t("audit.summary.locale", locale=row["locale"], total=row["total"], present=row["present"],
                     missing=row["missing"], findings=sum(row["findings_by_check"].values())))
+            # Said on its own line, and only when the audit counted any.
+            if row.get("english_fallback"):
+                print(t("audit.summary.fallback", locale=row["locale"], count=row["english_fallback"]))
 
 
 def run(args) -> int:

@@ -17,7 +17,10 @@ here English comes only from the configured catalogs.
 Provenance: when ``<tag>.prov.json`` exists beside a locale TM, each entry's
 engine goes into ``Entry.meta["provenance"]`` (text values as they are,
 structured values as compact JSON). A missing provenance file adds nothing;
-an unreadable one stops the read like any other file. Render edits the TM
+an unreadable one stops the read like any other file. The engine label
+``english`` (alone, in a per-sentence list, or as a record's ``engine``)
+means saropa.com kept English there, so the entry also gets
+``Entry.meta[base.ENGLISH_FALLBACK]``. Render edits the TM
 file only; provenance is written by the write path (WS09).
 
 Config: ``catalogs`` (glob or list of globs of English catalog files),
@@ -38,6 +41,8 @@ from hub.adapters._jsontext import JsonDoc
 # Provenance file suffix beside each TM file, and the meta key it fills.
 PROV_SUFFIX = ".prov.json"
 PROVENANCE = "provenance"
+# The engine label saropa.com records when it keeps the English text.
+ENGLISH_ENGINE = "english"
 _JSON = ".json"
 
 
@@ -47,6 +52,22 @@ def provenance_path(tm_path: str) -> str:
     if not tm_path.endswith(_JSON):
         raise base.AdapterConfigError(f"html_tm: TM path {tm_path!r} does not end in {_JSON}")
     return tm_path[: -len(_JSON)] + PROV_SUFFIX
+
+
+def is_english_fallback(record: object) -> bool:
+    """True when a decoded provenance value says some of the text stayed English.
+
+    saropa.com writes one label, or one label per sentence when engines
+    differ, and treats a key as English when any sentence is (worst label
+    wins). A structured record names it under ``engine``.
+    """
+    # Per-sentence list: one English sentence is enough.
+    if isinstance(record, list):
+        return any(is_english_fallback(item) for item in record)
+    # Structured record: only its engine field is a label.
+    if isinstance(record, dict):
+        return is_english_fallback(record.get("engine"))
+    return record == ENGLISH_ENGINE
 
 
 class _Adapter(JsonCatalog):
@@ -83,7 +104,7 @@ class _Adapter(JsonCatalog):
         # The English catalog has no provenance file.
         if ref.is_source:
             return entries
-        prov = self._provenance(root, ref)
+        prov, fallbacks = self._provenance(root, ref)
         # No provenance file: entries stay as read.
         if not prov:
             return entries
@@ -92,24 +113,31 @@ class _Adapter(JsonCatalog):
             # Provenance is recorded only for keys that have it.
             if entry.key in prov:
                 meta = {**entry.meta, PROVENANCE: prov[entry.key]}
+                # Flag recorded English so counts do not treat it as translated.
+                if entry.key in fallbacks:
+                    meta[base.ENGLISH_FALLBACK] = "1"
                 entry = base.Entry(entry.key, entry.english, entry.value, entry.profile, meta)
             out.append(entry)
         return out
 
-    def _provenance(self, root: Path, ref: base.ResourceRef) -> dict[str, str]:
-        """``hash -> engine text`` from the provenance file, or empty when it does not exist."""
+    def _provenance(self, root: Path, ref: base.ResourceRef) -> tuple[dict[str, str], set[str]]:
+        """``(hash -> engine text, hashes recorded as English)``; both empty without a file."""
         prov_ref = base.ResourceRef(self.name, provenance_path(ref.path), ref.locale, ref.file_tag, False)
         # Absent is allowed (provenance is optional); unreadable is not.
         if not (Path(root) / prov_ref.path).is_file():
-            return {}
+            return {}, set()
         doc = self.load(root, prov_ref)
         out = {}
+        fallbacks = set()
         for member in doc.root.members:
             value = _plain(member.node)
             # Engine names are text; richer records are kept as JSON text.
             out[member.key] = value if isinstance(value, str) else json.dumps(
                 value, ensure_ascii=False, separators=(",", ":"))
-        return out
+            # Judged on the decoded value, before it was flattened to text.
+            if is_english_fallback(value):
+                fallbacks.add(member.key)
+        return out, fallbacks
 
 
 # Module-level contract (C4), so the module itself satisfies the Adapter protocol.

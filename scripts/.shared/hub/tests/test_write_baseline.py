@@ -188,7 +188,8 @@ class CheckCliTests(_Base):
         parser = argparse.ArgumentParser()
         check_cli.configure(parser)
         options = {o for a in parser._actions for o in a.option_strings}
-        self.assertEqual(options, {"-h", "--help", "--staged", "--fail-on", "--shrink-baseline", "--init-baseline"})
+        self.assertEqual(options, {"-h", "--help", "--staged", "--fail-on", "--fail-on-missing",
+                                   "--shrink-baseline", "--init-baseline"})
 
     def test_cannot_judge_is_an_error(self):
         """Unreadable staged file or a broken config exit 2 (blocks the commit)."""

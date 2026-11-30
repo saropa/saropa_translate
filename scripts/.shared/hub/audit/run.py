@@ -11,10 +11,22 @@ project's resources that target it):
 * ``total``: English keys.
 * ``missing``: keys the locale file lacks, plus every key when the locale
   file itself is missing (reported once as a config finding too).
-* ``present``: ``total - missing``.
+* ``english_fallback``: values the project records as English left in place
+  (adapter meta ``base.ENGLISH_FALLBACK``); not counted as present. One that
+  is exactly the English and allowed by ``identical_allowed`` is present.
+  A partly translated one is still validated.
+* ``present``: ``total - missing - english_fallback``.
 * ``identical_allowed``: present values equal to English under a config
   ``identical_allowed`` pattern; they are not validated further.
 * findings: every C2 finding of every other present value.
+
+Key findings (``config_findings``):
+
+* ``audit.duplicate_key``: a symbolic key defined in two source files that
+  merge into one bundle (adapters with ``MERGED_KEYS``); ``high`` when the
+  texts differ, ``medium`` when they are the same.
+* ``audit.orphan_key``: one per locale file that holds keys no English
+  source of the project has.
 
 Unreadable files fail loudly (:class:`AuditError`): a file that cannot be
 read must never count as clean or as missing (hub plan 11.1, invariant 3).
@@ -37,6 +49,10 @@ from . import c5
 # head. Open item for the owner: where the hub version is defined.
 HUB_VERSION = "0.0.0-dev"
 MISSING_FILE_RULE = "audit.locale_file_missing"
+DUPLICATE_KEY_RULE = "audit.duplicate_key"
+ORPHAN_KEY_RULE = "audit.orphan_key"
+# Orphan keys named in one finding; the count beside them stays exact.
+ORPHANS_SHOWN = 20
 
 
 class AuditError(RuntimeError):
@@ -50,7 +66,20 @@ class _LocaleTotals:
     total: int = 0
     missing: int = 0
     identical_allowed: int = 0
+    english_fallback: int = 0
     by_check: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class _KeySets:
+    """Keys seen across all resources, for the two findings one file cannot show."""
+
+    # (bundle pattern, symbolic key) -> {source path: English}.
+    defined: dict = field(default_factory=dict)
+    # Locale file path -> file keys any English source expects there.
+    expected: dict = field(default_factory=dict)
+    # Locale file path -> file keys the file holds, in file order.
+    held: dict = field(default_factory=dict)
 
 
 def utc_stamp(moment: _dt.datetime | None = None) -> str:
@@ -69,23 +98,32 @@ def audit_project(root: Path, config: ProjectConfig, *, locales: Iterable[str] |
     rows: dict[str, _LocaleTotals] = {}
     findings: list[dict] = []
     config_findings: list[dict] = []
+    keys = _KeySets()
     for resource in config.resources:
-        _audit_resource(Path(root), config, resource, wanted, rows, findings, config_findings)
+        _audit_resource(Path(root), config, resource, wanted, rows, findings, config_findings, keys)
+    # Judged after every resource: sources of one bundle can sit in several of them.
+    _duplicate_keys(keys, config_findings)
+    _orphan_keys(keys, config_findings)
     locale_rows = []
     for locale in config.locales:
         # Locales outside the filter, or targeted by no resource, get no row.
         if locale not in rows:
             continue
         r = rows[locale]
-        locale_rows.append({"locale": locale, "total": r.total, "present": r.total - r.missing,
+        locale_rows.append({"locale": locale, "total": r.total,
+                            "present": r.total - r.missing - r.english_fallback,
                             "missing": r.missing, "identical_allowed": r.identical_allowed,
                             "findings_by_check": dict(sorted(r.by_check.items()))})
+        # Optional in C5: written only when there is something to count.
+        if r.english_fallback:
+            locale_rows[-1]["english_fallback"] = r.english_fallback
     return {"name": config.name, "locales": locale_rows, "findings": findings,
             "config_findings": config_findings}
 
 
 def _audit_resource(root: Path, config: ProjectConfig, resource: Resource, wanted: set[str] | None,
-                    rows: dict[str, _LocaleTotals], findings: list[dict], config_findings: list[dict]) -> None:
+                    rows: dict[str, _LocaleTotals], findings: list[dict], config_findings: list[dict],
+                    keys: _KeySets) -> None:
     """Add one resource's counts and findings."""
     adapter = adapters.get(resource.adapter)
     try:
@@ -99,6 +137,11 @@ def _audit_resource(root: Path, config: ProjectConfig, resource: Resource, wante
     targets = [r for r in refs if not r.is_source and (wanted is None or r.locale in wanted)]
     for source in sources:
         english = _read(adapter, root, source, source, config.name, resource.name)
+        # Only formats whose sources share one key space can silently override a key.
+        if getattr(adapter, "MERGED_KEYS", False):
+            for entry in english:
+                bundle = (resource.cfg.get("pattern"), entry.key)
+                keys.defined.setdefault(bundle, {})[source.path] = entry.english
         for ref in targets:
             row = rows.setdefault(ref.locale, _LocaleTotals())
             row.total += len(english)
@@ -114,6 +157,13 @@ def _audit_resource(root: Path, config: ProjectConfig, resource: Resource, wante
             except base.AdapterError as exc:
                 raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
             _count_entries(config, resource, ref, entries, row, findings)
+            # Union over sources: one locale file may serve several English files.
+            keys.expected.setdefault(ref.path, set()).update(base.file_key(e) for e in entries)
+            if ref.path not in keys.held:
+                try:
+                    keys.held[ref.path] = adapter.ADAPTER.locale_keys(root, ref)
+                except base.AdapterError as exc:
+                    raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
 
 
 def _read(adapter, root: Path, ref: base.ResourceRef, source: base.ResourceRef, project: str,
@@ -135,9 +185,35 @@ def _missing_file(config_findings: list[dict], ref: base.ResourceRef, resource: 
                             "detail": f"resource {resource}: configured locale {ref.locale} has no file"})
 
 
+def _duplicate_keys(keys: _KeySets, config_findings: list[dict]) -> None:
+    """One finding per symbolic key that two or more source files define."""
+    for key, paths, same in base.repeated_keys(keys.defined):
+        # Different texts mean one is silently lost today; equal ones will drift.
+        config_findings.append({"rule_id": DUPLICATE_KEY_RULE, "severity": "medium" if same else "high",
+                                "evidence": paths[-1],
+                                "detail": f"key {key} is defined in {', '.join(paths)} with "
+                                          f"{'the same text' if same else 'different texts'}"})
+
+
+def _orphan_keys(keys: _KeySets, config_findings: list[dict]) -> None:
+    """One finding per locale file holding keys that no English source expects."""
+    for path, held in sorted(keys.held.items()):
+        orphans = [k for k in held if k not in keys.expected[path]]
+        # A clean file says nothing.
+        if not orphans:
+            continue
+        shown = ", ".join(orphans[:ORPHANS_SHOWN])
+        rest = len(orphans) - ORPHANS_SHOWN
+        # Cut a long list so one stale file cannot flood the report.
+        if rest > 0:
+            shown += f" and {rest} more"
+        config_findings.append({"rule_id": ORPHAN_KEY_RULE, "severity": "low", "evidence": path,
+                                "detail": f"{len(orphans)} key(s) not in the English source: {shown}"})
+
+
 def _count_entries(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
                    entries: list[base.Entry], row: _LocaleTotals, findings: list[dict]) -> None:
-    """Missing, identical-allowed and finding counts for one locale file."""
+    """Missing, English-fallback, identical-allowed and finding counts for one locale file."""
     for entry in entries:
         # No value: missing, which is a count, not a finding.
         if entry.value is None:
@@ -146,6 +222,12 @@ def _count_entries(config: ProjectConfig, resource: Resource, ref: base.Resource
         if entry.value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale):
             row.identical_allowed += 1
             continue
+        # Recorded English is not a translation. A pure copy has nothing to
+        # validate; a partly translated value can still be damaged.
+        if entry.meta.get(base.ENGLISH_FALLBACK):
+            row.english_fallback += 1
+            if entry.value == entry.english:
+                continue
         ctx = ValidateContext(locale=ref.locale, profile=resource.profile or entry.profile,
                               dnt_terms=config.dnt_terms,
                               parity_exception=config.parity_exception(resource.name, entry.key, ref.locale))

@@ -56,6 +56,10 @@ class JsonCatalog:
                 sets[self.set_path(doc, key)] = value
         return doc.render(sets, removes)
 
+    def locale_keys(self, root: Path, ref: base.ResourceRef) -> list[str]:
+        """Every key the locale file holds, in file order (the audit looks for orphans)."""
+        return list(self.locale_map(self.load(root, ref), ref))
+
     # ----- hooks -------------------------------------------------------
 
     def load(self, root: Path, ref: base.ResourceRef) -> JsonDoc:

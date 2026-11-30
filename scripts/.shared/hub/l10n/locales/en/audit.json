@@ -8,6 +8,7 @@
   "audit.error.unreadable": "{project}: stopped, a file cannot be read: {detail}",
   "audit.summary.project": "{name}: {hard} hard and {soft} soft finding(s), {config} configuration finding(s)",
   "audit.summary.locale": "  {locale}: {present} of {total} present, {missing} missing, {findings} finding(s)",
+  "audit.summary.fallback": "  {locale}: {count} left in English (recorded fallback, not counted as present)",
   "audit.written": "Audit written: {file}",
   "audit.opt.fail_on": "new: exit 1 when a hard finding is not in the project's baseline (.saropa-translate/baseline.json).",
   "audit.new_finding": "new: {resource} {name} [{locale}] {check}: {detail}",

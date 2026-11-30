@@ -28,7 +28,9 @@ where the key is a string literal or an identifier, it follows ``{`` or
 are joined with dots. Anything else (type unions, ternaries, calls) is not a
 registry entry and is skipped. Two different values for one key in one file
 stop the read; identical repeats are kept once (config audit section 3,
-finding 21: duplicates across registries, identical today).
+finding 21: duplicates across registries, identical today). A key repeated
+across files cannot be seen by one read; the audit reports it
+(``MERGED_KEYS``).
 
 Not supported (stops or is skipped, never guessed): regular expression
 literals that contain quote characters, computed keys (``[KEY]: ...``).
@@ -51,6 +53,9 @@ from hub.adapters._catalog import FlatMessages
 _SIMPLE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
 _QUOTES = "'\"`"
 _IDENT_START = "_$"
+# The registry files of one bundle are merged into one key space at run time,
+# so the audit reports a key that two of them define.
+MERGED_KEYS = True
 
 
 @dataclass(frozen=True)

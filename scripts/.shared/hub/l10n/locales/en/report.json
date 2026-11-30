@@ -24,6 +24,7 @@
   "report.col.total": "Total",
   "report.col.present": "Present",
   "report.col.missing": "Missing",
+  "report.col.english_fallback": "English fallback",
   "report.col.clean": "Clean",
   "report.col.clean_pct": "Clean share",
   "report.col.hard": "Hard findings",

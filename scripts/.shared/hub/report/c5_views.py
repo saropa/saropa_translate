@@ -45,6 +45,8 @@ def locale_row(project: Mapping, row: Mapping) -> dict:
         "total": row["total"],
         "present": row["present"],
         "missing": row["missing"],
+        # Optional in C5; zero when the audit counted none.
+        "english_fallback": row.get("english_fallback", 0),
         "identical_allowed": row["identical_allowed"],
         "hard": sum(1 for f in mine if f["severity"] == HARD),
         "soft": sum(1 for f in mine if f["severity"] == SOFT),
@@ -69,7 +71,7 @@ def _sum(rows: list[dict]) -> dict:
     Shares are never averaged: the share of the sums is the only one that
     matches the counts shown beside it.
     """
-    keys = ("total", "present", "missing", "identical_allowed", "hard", "soft", "flagged", "clean")
+    keys = ("total", "present", "missing", "english_fallback", "identical_allowed", "hard", "soft", "flagged", "clean")
     out = {k: sum(r[k] for r in rows) for k in keys}
     out["clean_pct"] = numbers.floor_share(out["clean"], out["total"])
     # Clean only when every row is clean; an empty set is not clean (nothing measured).

@@ -16,6 +16,15 @@ the project joined the hub. It is shrink-only (plan 3.10, Q4-Q6):
 An entry is (resource, key, locale, check id, value hash): a damaged value
 that changes is a new value, so it is checked again.
 
+A symbolic key that two source files of one bundle define (adapters with
+``MERGED_KEYS``) always fails ``catalog_check``, with the same text or
+different ones: one copy is silently overridden by merge order. It has no
+value to baseline.
+
+A key the locale file lacks is not damage (it ships as English) and has no
+value to baseline. It is collected only when the caller asks (``catalog_check
+--fail-on-missing``); the config's ``english_only`` patterns are skipped.
+
 Owner overrides (``protected.jsonl`` accepted findings, plan 3.11) are not
 findings for the gate: the next audit does not re-flag them.
 """
@@ -68,6 +77,33 @@ class Item:
     def line(self) -> str:
         """One report line (no absolute paths, C5 rule)."""
         return f"{self.resource} {self.key} [{self.locale}] {self.finding.check_id}: {self.finding.detail}"
+
+
+@dataclass(frozen=True)
+class Missing:
+    """One key a locale file lacks and the config does not list as English-only."""
+
+    resource: str
+    key: str
+    locale: str
+
+    def line(self) -> str:
+        """One report line, in the same order as :meth:`Item.line`."""
+        return f"{self.resource} {self.key} [{self.locale}] missing"
+
+
+@dataclass(frozen=True)
+class Duplicate:
+    """One symbolic key defined in more than one source file of a bundle."""
+
+    key: str
+    paths: tuple[str, ...]
+    same_text: bool
+
+    def line(self) -> str:
+        """One report line naming every defining file."""
+        texts = "the same text" if self.same_text else "different texts"
+        return f"{self.paths[-1]} {self.key} repeated: defined in {', '.join(self.paths)} with {texts}"
 
 
 def baseline_path(project_root: Path) -> Path:
@@ -152,12 +188,17 @@ Reader = Callable[[str], "bytes | None"]
 
 def scan(project: ProjectRef, *, reader: Reader | None = None,
          only: Callable[[adapter_base.ResourceRef, list[adapter_base.ResourceRef]], bool] | None = None,
-         ) -> list[Item]:
+         missing: list[Missing] | None = None,
+         duplicates: list[Duplicate] | None = None) -> list[Item]:
     """Hard findings over the project's configured catalogs.
 
     *reader* supplies file bytes (default: the working tree); the files are
     copied into a temporary folder so adapters read the exact bytes the
-    commit will hold. *only* selects which locale refs to check. Raises
+    commit will hold. *only* selects which locale refs to check. When
+    *missing* is a list, every absent key not listed as ``english_only`` is
+    appended to it; None (the default) ignores absent keys. When
+    *duplicates* is a list, repeated symbolic keys are appended to it; with
+    *only*, just those of a bundle whose English is selected. Raises
     GateError when no file was checked or a file is unreadable.
     """
     root = Path(project.root)
@@ -179,12 +220,56 @@ def scan(project: ProjectRef, *, reader: Reader | None = None,
                 # Selection (staged files) and the English refs themselves are skipped.
                 if ref.is_source or (only is not None and not only(ref, sources)):
                     continue
-                items += _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_bad)
+                items += _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_bad, missing)
                 checked += 1
+        # Inside the view's lifetime: the sources are read through it too.
+        if duplicates is not None:
+            duplicates += _repeated(project, read, view, only)
     # Plan 3.10 Q1/Q2: an empty file set is a failure, not a pass.
     if checked == 0 and only is None:
         raise GateError(f"{project.name}: no catalog file was checked")
     return items
+
+
+def _repeated(project, read, view, only) -> list[Duplicate]:
+    """Repeated keys over every merged-key resource, read as the gate reads (tree or index)."""
+    root = Path(project.root)
+    defined: dict = {}
+    # Bundles with a selected English file; unselected ones are not this commit's business.
+    touched: set = set()
+    for res in project.config.resources:
+        adapter = get_adapter(res.adapter)
+        # Only formats whose sources share one key space can override a key.
+        if not getattr(adapter, "MERGED_KEYS", False):
+            continue
+        try:
+            sources = [r for r in adapter.discover(root, res.cfg) if r.is_source]
+        except adapter_base.AdapterError as exc:
+            raise GateError(f"resource config: {exc}") from exc
+        bundle = res.cfg.get("pattern")
+        for source in sources:
+            data = read(source.path)
+            if data is None:
+                # Fix: with --staged, the glob sees the working tree but reads come from the
+                # index, so an untracked new registry blocked every unrelated commit. It is
+                # not part of this commit; a selected resource still fails in _scan_ref.
+                if only is not None:
+                    continue
+                # Same rule as for locale files: a configured file must be there.
+                raise GateError(f"{source.path}: configured file is missing")
+            dest = view / source.path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            try:
+                entries = adapter.read(view, source, source)
+            except adapter_base.AdapterError as exc:
+                raise GateError(f"{source.path}: {exc}") from exc
+            for entry in entries:
+                defined.setdefault((bundle, entry.key), {})[source.path] = entry.english
+            if only is None or only(source, sources):
+                touched.add(bundle)
+    selected = {k: v for k, v in defined.items() if k[0] in touched}
+    return [Duplicate(key, tuple(paths), same) for key, paths, same in adapter_base.repeated_keys(selected)]
 
 
 def _disk(root: Path, rel: str) -> bytes | None:
@@ -193,7 +278,8 @@ def _disk(root: Path, rel: str) -> bytes | None:
     return path.read_bytes() if path.is_file() else None
 
 
-def _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_bad) -> list[Item]:
+def _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_bad,
+              missing: list[Missing] | None) -> list[Item]:
     """Hard findings of one locale file, read through the temporary view."""
     for rel in [ref.path] + [s.path for s in sources]:
         data = read(rel)
@@ -211,8 +297,11 @@ def _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_
             # Invariant 3: unreadable stops the gate; never "no findings".
             raise GateError(f"{ref.path}: {exc}") from exc
         for entry in entries:
-            # A key missing from the locale file ships as English: not damage.
+            # A key missing from the locale file ships as English: not damage,
+            # so it is only recorded for a caller that asked to fail on gaps.
             if entry.value is None:
+                if missing is not None and not project.config.english_only_ok(res.name, entry.key, ref.locale):
+                    missing.append(Missing(ref.path, entry.key, ref.locale))
                 continue
             sid = StringId(ref.path, entry.key, ref.locale)
             ctx = validate_context(project, res, entry, ref.locale, known_bad.values_for(sid))

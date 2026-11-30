@@ -5,6 +5,8 @@ Commands (``scripts/translate.py catalog_check ...``; the hub plan calls it ``ch
     catalog_check <project> --staged            pre-commit: staged catalog files only
     catalog_check <project>                     publish: every configured catalog file
     catalog_check <project> --fail-on any       ignore the baseline (every hard finding fails)
+    catalog_check <project> --fail-on-missing   also fail on keys a locale file lacks
+                                                (config ``english_only`` keys excepted)
     catalog_check <project> --shrink-baseline   drop fixed entries from the baseline
     catalog_check <project> --init-baseline     write the first baseline (refused if one exists)
 
@@ -19,7 +21,14 @@ that are staged or whose English file is staged.
 ``audit --fail-on new`` belongs to WS07's ``audit``; it uses
 ``hub.write.baseline`` the same way (WS09 plan, "Open items found").
 
-Exit codes: 0 pass, 1 new hard findings, 2 cannot judge (no files,
+A symbolic key defined in two TypeScript registry files of one bundle
+always fails (``--staged``: when one of that resource's registries is
+staged). The baseline and ``--fail-on`` do not cover it.
+
+``--fail-on-missing`` is off by default: a project opts in once its locales
+are complete. The baseline never covers a missing key.
+
+Exit codes: 0 pass, 1 new hard findings, repeated keys or (when asked) missing keys, 2 cannot judge (no files,
 unreadable file, broken config or baseline, git failure). A commit is
 blocked by 1 and by 2.
 """
@@ -87,6 +96,9 @@ def configure(parser) -> None:
     parser.add_argument("--staged", action="store_true", help=t("write.check.opt.staged"))
     parser.add_argument("--fail-on", dest="fail_on", choices=("new", "any"), default="new",
                         help=t("write.check.opt.fail_on"))
+    # Opt-in: existing hooks and publish steps keep passing with partial locales.
+    parser.add_argument("--fail-on-missing", dest="fail_on_missing", action="store_true",
+                        help=t("write.check.opt.fail_on_missing"))
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--shrink-baseline", dest="shrink", action="store_true", help=t("write.check.opt.shrink"))
     group.add_argument("--init-baseline", dest="init", action="store_true", help=t("write.check.opt.init"))
@@ -111,6 +123,10 @@ def run(args) -> int:
         _common.err(t("write.config.error", error=str(exc)))
         return EXIT_ERROR
     path = bl.baseline_path(project.root)
+    # None means "do not look": the default gate says nothing about absent keys.
+    missing = [] if args.fail_on_missing else None
+    # Always looked for: a repeated key has no opt-in and no baseline.
+    repeated: list = []
     try:
         baseline = bl.load(path)
         if args.staged:
@@ -126,9 +142,9 @@ def run(args) -> int:
             if checked == 0:
                 _say(t("write.check.nothing_staged"))
                 return EXIT_OK
-            items = bl.scan(project, reader=index.read, only=only)
+            items = bl.scan(project, reader=index.read, only=only, missing=missing, duplicates=repeated)
         else:
-            items = bl.scan(project)
+            items = bl.scan(project, missing=missing, duplicates=repeated)
             checked = _count(project, None)
         if args.init:
             _say(t("write.check.initialized", count=bl.init(path, items)))
@@ -143,10 +159,17 @@ def run(args) -> int:
         _common.err(t("write.check.error", error=str(exc)))
         return EXIT_ERROR
     failing = items if args.fail_on == "any" else bl.new_items(items, baseline)
-    if failing:
-        for item in failing:
+    gaps = missing or []
+    # Findings and gaps are listed together and counted apart, so each total stays exact.
+    if failing or gaps or repeated:
+        for item in [*failing, *gaps, *repeated]:
             _say(item.line())
-        _say(t("write.check.failed", count=len(failing)))
+        if failing:
+            _say(t("write.check.failed", count=len(failing)))
+        if gaps:
+            _say(t("write.check.missing", count=len(gaps)))
+        if repeated:
+            _say(t("write.check.repeated", count=len(repeated)))
         return EXIT_FINDINGS
     _say(t("write.check.ok", count=checked))
     return EXIT_OK
