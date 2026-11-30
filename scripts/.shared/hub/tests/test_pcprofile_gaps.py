@@ -17,6 +17,7 @@ sys.path.insert(0, str(_TESTS))
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
 import copy  # noqa: E402
+import os  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 
@@ -87,6 +88,32 @@ class GapTests(unittest.TestCase):
             found = self.mutate(lambda p: p["environment"].update(
                 process={"OLLAMA_MODELS": inside}, machine={"OLLAMA_MODELS": inside}))
         self.assertIn("env.ollama_models_machine_project", found)
+
+    def test_relative_store_path_ignores_current_folder(self):
+        """A relative value is never walked, so a repository at the current folder is not reported."""
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / ".git").mkdir()
+            old = os.getcwd()
+            os.chdir(t)
+            # Restore before the temp folder is removed (Windows cannot delete the current folder).
+            try:
+                self.assertFalse(gaps.inside_git_repo(Path("models")))
+            finally:
+                os.chdir(old)
+
+    def test_texts_come_from_the_catalog(self):
+        """Every gap text is rendered through the translator, with no placeholder left unfilled."""
+        p = clean()
+        p["ollama"]["installed"] = False
+        p["ram"]["visible_total_bytes"] = 8 * GIB
+        keys: list = []
+        gaps.find_gaps(p, ["bge-m3:latest"], lambda key, **params: keys.append(key) or key)
+        self.assertIn("profile.gap.not_installed.fix_windows", keys)
+        self.assertIn("profile.gap.ram_low.detail", keys)
+        for gap in gaps.find_gaps(p, ["bge-m3:latest"]):
+            for text in (gap["detail"], gap["fix"]):
+                self.assertNotIn("profile.gap.", text)
+                self.assertNotRegex(text, r"\{[a-z_]+\}")
 
     def test_multiple_stores(self):
         """A second store with models."""

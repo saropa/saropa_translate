@@ -166,5 +166,6 @@
   "cli.levels.error.no_match": "No locale file matches --locale and --resource.",
   "cli.levels.error.check": "Not a hard check id: {checks}",
   "cli.levels.error.since": "Unknown validator version {version}; known versions: {known}",
-  "cli.settings.opt.json": "Print as JSON (this action always does)."
+  "cli.settings.opt.json": "Print as JSON (this action always does).",
+  "cli.doctor.rule_locales": "{project}: rule-made English locales (spelling rules, no model): {locales}"
 }

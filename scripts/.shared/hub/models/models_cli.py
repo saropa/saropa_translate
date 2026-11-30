@@ -53,6 +53,10 @@ MAX_FETCH_BYTES = model_local.MAX_LICENSE_BYTES
 FETCH_TIMEOUT_S = 30
 # Column width for license names in the narrow table.
 LICENSE_COL = 30
+# Table columns in print order; each title is the catalog key ``models.table.<name>``.
+TABLE_COLUMNS = ("rank", "model", "version", "quant", "size", "license", "commercial", "territory",
+                 "output_limits", "verification", "checked", "tier", "installed", "selected",
+                 "quality", "key")
 
 
 def _today() -> str:
@@ -81,8 +85,8 @@ def _territory_text(value: list | None) -> str:
     """Show territory exclusions: unknown, none, or the region codes."""
     # None means nobody knows; never print it as "none".
     if value is None:
-        return "unknown"
-    return ", ".join(value) if value else "none"
+        return t("models.value.unknown")
+    return ", ".join(value) if value else t("models.value.none")
 
 
 def _short(text: str | None, width: int, wide: bool) -> str:
@@ -184,9 +188,8 @@ def cmd_table(args: argparse.Namespace) -> int:
                           "per_locale": model_settings.load_locale_selections(folder), "models": ranked},
                          indent=2, ensure_ascii=False))
         return 0
-    header = ["Rank", "Model", "Version", "Quant", "Size", "License", "Commercial",
-              "Territory excl.", "Output limits", "Verification", "Checked", "Tier", "Inst", "Sel",
-              t("models.table.quality"), t("models.table.key")]
+    # Column titles come from the catalog (WS21); the order matches the row cells below.
+    header = [t("models.table." + column) for column in TABLE_COLUMNS]
     rows = []
     for model in ranked:
         lic = model["license"]
@@ -197,7 +200,7 @@ def cmd_table(args: argparse.Namespace) -> int:
             rows.append([
                 str(model["rank"]) if model["rank"] is not None else "-",
                 model["id"],
-                _short(version.get("tag") or "(no tag known)", 48, args.wide),
+                _short(version.get("tag") or t("models.table.no_tag"), 48, args.wide),
                 version.get("quant") or "-",
                 _short(version.get("size"), 24, args.wide),
                 _short(lic.get("name"), LICENSE_COL, args.wide),
@@ -207,14 +210,14 @@ def cmd_table(args: argparse.Namespace) -> int:
                 lic.get("verification", "unverified"),
                 lic.get("date_checked") or "-",
                 model["tier"],
-                "yes" if version.get("installed") else "",
+                t("models.value.yes") if version.get("installed") else "",
                 "*" if chosen else "",
                 _short(_quality_cell(quality), 32, args.wide),
                 _key_cell(keys[model["id"]]),
             ])
     widths = [max(len(h), *(len(r[i]) for r in rows)) if rows else len(h) for i, h in enumerate(header)]
-    print(f"Intended use: {args.use}; territory: {args.territory or 'not set'}; "
-          f"settings: {folder}")
+    print(t("models.table.context", use=args.use,
+            territory=args.territory or t("models.value.not_set"), folder=str(folder)))
     # rstrip: the last columns are often empty, and trailing spaces make snapshots brittle.
     print("  ".join(h.ljust(w) for h, w in zip(header, widths)).rstrip())
     print("  ".join("-" * w for w in widths))
@@ -222,14 +225,16 @@ def cmd_table(args: argparse.Namespace) -> int:
         print("  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip())
     print(t("models.quality.legend"))
     print()
-    print("Why each tier:")
+    print(t("models.table.why"))
     for model in ranked:
         print(f"  {model['id']}: {model['tier']} - {'; '.join(model['reasons'])}")
     # Show the stored choice so the user sees it is still valid.
     if selection:
-        print(f"\nSelected: {selection['model']} {selection['version']} (chosen {selection['chosen_on']})")
+        # The blank line is layout, so it stays out of the catalog value.
+        print("\n" + t("models.table.selection", model=selection["model"], version=selection["version"],
+                       date=selection["chosen_on"]))
     else:
-        print("\nSelected: none (use: translate.py models choose <model> --version <tag>)")
+        print("\n" + t("models.table.no_selection"))
     return 0
 
 
@@ -246,7 +251,7 @@ def _print_evidence(model_id: str, evidence: dict) -> None:
     """One line per learned license: what it is and why it is (not) strong."""
     found = evidence["classification"]
     flags = f"; {'; '.join(found['flags'])}" if found["flags"] else ""
-    strength = "strong match" if found["strong"] else "needs a person to read it"
+    strength = t("models.learn.strong") if found["strong"] else t("models.learn.needs_person")
     print(f"  {model_id}: {found['name']} ({strength}{flags}) <- {evidence['source_ref']}")
 
 
@@ -257,18 +262,18 @@ def cmd_learn(args: argparse.Namespace) -> int:
     if args.license_file:
         # A file without a model would have nowhere to attach.
         if not args.model:
-            print("learn --license-file needs --model <id>", file=sys.stderr)
+            print(t("models.learn.needs_model"), file=sys.stderr)
             return 2
         model = model_registry.find_model(view, args.model)
         # Only known ids (registry or a previously learned local model).
         if model is None:
-            print(f"unknown model id {args.model!r}; see translate.py models table", file=sys.stderr)
+            print(t("models.unknown_model", model=repr(args.model)), file=sys.stderr)
             return 2
         path = Path(args.license_file)
         text = model_local.read_license_file(path)
         # Missing or oversized file: say so instead of recording nothing.
         if text is None:
-            print(f"cannot read {path} (missing, or over {model_local.MAX_LICENSE_BYTES} bytes)",
+            print(t("models.learn.cannot_read", path=str(path), limit=model_local.MAX_LICENSE_BYTES),
                   file=sys.stderr)
             return 1
         _print_evidence(model["id"], _record(folder, model["id"], "file", str(path.resolve()), text))
@@ -276,10 +281,10 @@ def cmd_learn(args: argparse.Namespace) -> int:
 
     store = Path(args.models_dir) if args.models_dir else model_local.default_store()
     installed = model_local.list_installed(store)
-    print(f"Ollama store (files only, no server contacted): {store}")
+    print(t("models.learn.store", store=str(store)))
     # An empty or missing store is reported, and the snapshot is cleared.
     if not installed:
-        print("  no installed models found")
+        print("  " + t("models.learn.no_models"))
     snapshot = {}
     for item in installed:
         snapshot[item["tag"]] = {"size": _human_size(item["size_bytes"]), "manifest": item["manifest"]}
@@ -291,14 +296,14 @@ def cmd_learn(args: argparse.Namespace) -> int:
         model_id = model["id"] if model else model_registry.LOCAL_PREFIX + item["tag"]
         # No license layer: nothing to learn; it stays unknown, not permissive.
         if item["license_text"] is None:
-            notes = "; ".join(item.get("warnings", [])) or "no license layer in manifest"
-            print(f"  {model_id} ({item['tag']}): license unknown ({notes})")
+            notes = "; ".join(item.get("warnings", [])) or t("models.learn.no_license_layer")
+            print("  " + t("models.learn.license_unknown", model=model_id, tag=item["tag"], notes=notes))
             continue
         evidence = _record(folder, model_id, "ollama-manifest", item["license_blob"],
                            item["license_text"], tag=item["tag"])
         _print_evidence(f"{model_id} ({item['tag']})", evidence)
     model_settings.save_installed(folder, snapshot, str(store), _today())
-    print(f"Learned evidence stored in {folder / model_settings.LEARNED_FILE}")
+    print(t("models.learn.stored", path=str(folder / model_settings.LEARNED_FILE)))
     return 0
 
 
@@ -311,27 +316,26 @@ def cmd_fetch_license(args: argparse.Namespace) -> int:
     model = model_registry.find_model(view, args.model)
     # Refuse before any network use when the target model is unknown.
     if model is None:
-        print(f"unknown model id {args.model!r}; see translate.py models table", file=sys.stderr)
+        print(t("models.unknown_model", model=repr(args.model)), file=sys.stderr)
         return 2
     parsed = urllib.parse.urlparse(args.url)
     # Plain http could be altered in transit; a license read must be trustworthy.
     if parsed.scheme != "https":
-        print("fetch-license accepts https URLs only", file=sys.stderr)
+        print(t("models.fetch.https_only"), file=sys.stderr)
         return 2
-    print(f"Fetching (explicit request): {args.url}")
+    print(t("models.fetch.fetching", url=args.url))
     request = urllib.request.Request(args.url, headers={"User-Agent": "saropa-translate-models/1"})
     with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S) as response:
         body = response.read(MAX_FETCH_BYTES + 1)
     # Oversized responses are refused: a cut-off license could hide terms.
     if len(body) > MAX_FETCH_BYTES:
-        print(f"response over {MAX_FETCH_BYTES} bytes; refused", file=sys.stderr)
+        print(t("models.fetch.too_large", limit=MAX_FETCH_BYTES), file=sys.stderr)
         return 1
     text = body.decode("utf-8", errors="replace")
     head = text.lstrip()[:200].lower()
     # A web page wraps the license in markup the classifier would misread.
     if head.startswith("<!doctype html") or head.startswith("<html"):
-        print("URL returned an HTML page, not license text. Use the raw file URL "
-              "(Hugging Face: /resolve/main/ or /raw/main/ instead of /blob/main/).", file=sys.stderr)
+        print(t("models.fetch.html"), file=sys.stderr)
         return 1
     _print_evidence(model["id"], _record(folder, model["id"], "url", args.url, text))
     return 0
@@ -357,27 +361,27 @@ def cmd_choose(args: argparse.Namespace) -> int:
     # Unknown id: list the valid ones instead of storing a typo.
     if model is None:
         ids = ", ".join(m["id"] for m in view)
-        print(f"unknown model id {args.model!r}; choose from: {ids}", file=sys.stderr)
+        print(t("models.choose.unknown_model", model=repr(args.model), ids=ids), file=sys.stderr)
         return 2
     version = _pick_version(model, args.version)
     # Ambiguous or wrong version: show what exists.
     if version is None:
-        options = ", ".join(v.get("tag") or f"({v.get('quant')}, no tag known)" for v in model["versions"])
-        print(f"pick a version with --version; {model['id']} has: {options}", file=sys.stderr)
+        options = ", ".join(v.get("tag") or t("models.choose.no_tag_option", quant=v.get("quant"))
+                            for v in model["versions"])
+        print(t("models.choose.pick_version", model=model["id"], options=options), file=sys.stderr)
         return 2
     # A version without a known tag cannot be loaded by any engine.
     if not version.get("tag"):
-        print(f"{model['id']} {version.get('quant')} has no known tag yet; it cannot be chosen",
-              file=sys.stderr)
+        print(t("models.choose.untagged", model=model["id"], quant=version.get("quant")), file=sys.stderr)
         return 2
     tier, reasons = model_rank.assess(model, args.use, args.territory)
     # Forbidden uses are refused outright; there is no override flag.
     if tier == "excluded":
-        print(f"refused: {model['id']} is excluded ({'; '.join(reasons)})", file=sys.stderr)
+        print(t("models.choose.excluded", model=model["id"], reasons="; ".join(reasons)), file=sys.stderr)
         return 2
     # Unclear licenses may be chosen, but the user sees why it is unclear.
     if tier == "unclear":
-        print(f"warning: license unclear for {args.use} use: {'; '.join(reasons)}", file=sys.stderr)
+        print(t("models.choose.unclear", use=args.use, reasons="; ".join(reasons)), file=sys.stderr)
     # --locale routes one language; without it the global model changes.
     if args.locale:
         try:
@@ -391,8 +395,8 @@ def cmd_choose(args: argparse.Namespace) -> int:
         return 0
     stored = model_settings.save_selection(folder, model["id"], version["tag"], version.get("quant"),
                                            _today(), tier)
-    print(f"Selected {stored['model']} {stored['version']} ({tier}); saved to "
-          f"{folder / model_settings.SELECTION_FILE}")
+    print(t("models.choose.saved", model=stored["model"], version=stored["version"], tier=tier,
+            path=str(folder / model_settings.SELECTION_FILE)))
     return 0
 
 
@@ -433,7 +437,7 @@ def cmd_selection(args: argparse.Namespace) -> int:
         return 0
     # No choice yet is a normal state with a clear next step.
     if not selection:
-        print("No model selected. Use: translate.py models choose <model> --version <tag>")
+        print(t("models.selection.none"))
         return 0
     print(json.dumps(selection, indent=2))
     return 0
@@ -491,45 +495,46 @@ def cmd_quality(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Define the command line; shared options sit on every subcommand."""
     shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument("--settings-dir", help="settings root (default: SAROPA_TRANSLATE_SETTINGS_DIR, "
-                                               "else %%LOCALAPPDATA%%\\saropa-translate)")
-    shared.add_argument("--registry", help="registry JSON (default: model_registry.json next to this module)")
+    # The %% survives argparse's own formatting; the path is a token, not text to translate.
+    shared.add_argument("--settings-dir",
+                        help=t("models.help.settings_dir", fallback="%%LOCALAPPDATA%%\\saropa-translate"))
+    shared.add_argument("--registry", help=t("models.help.registry"))
     shared.add_argument("--quality", help=t("models.help.quality"))
     policy = argparse.ArgumentParser(add_help=False)
     policy.add_argument("--use", choices=model_rank.USES, default="commercial",
-                        help="intended use the licenses are judged against (default: commercial)")
-    policy.add_argument("--territory", help="region code the product ships in, for territory clauses (e.g. EU)")
+                        help=t("models.help.use"))
+    policy.add_argument("--territory", help=t("models.help.territory"))
 
     # prog names the command as typed through the translate.py entry point
     # (scripts/translate.py models), not the old scripts/models.py.
-    parser = argparse.ArgumentParser(prog="translate.py models", description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(prog="translate.py models", description=t("models.help.description"))
     sub = parser.add_subparsers(dest="command", required=True)
 
-    table = sub.add_parser("table", parents=[shared, policy], help="ranked license table")
-    table.add_argument("--json", action="store_true", help="print JSON instead of a table")
-    table.add_argument("--wide", action="store_true", help="do not truncate cells")
+    table = sub.add_parser("table", parents=[shared, policy], help=t("models.help.table"))
+    table.add_argument("--json", action="store_true", help=t("models.help.table_json"))
+    table.add_argument("--wide", action="store_true", help=t("models.help.wide"))
     table.add_argument("--keys-file", help=t("models.help.keys_file"))
     table.set_defaults(func=cmd_table)
 
-    learn = sub.add_parser("learn", parents=[shared], help="learn licenses from local files")
-    learn.add_argument("--models-dir", help="Ollama model store (default: OLLAMA_MODELS, else ~/.ollama/models)")
-    learn.add_argument("--license-file", help="classify this local license file instead of scanning the store")
-    learn.add_argument("--model", help="model id the --license-file belongs to")
+    learn = sub.add_parser("learn", parents=[shared], help=t("models.help.learn"))
+    learn.add_argument("--models-dir", help=t("models.help.models_dir"))
+    learn.add_argument("--license-file", help=t("models.help.license_file"))
+    learn.add_argument("--model", help=t("models.help.license_model"))
     learn.set_defaults(func=cmd_learn)
 
     fetch = sub.add_parser("fetch-license", parents=[shared],
-                           help="download one license URL (explicit, network)")
-    fetch.add_argument("--model", required=True, help="model id the license belongs to")
-    fetch.add_argument("--url", required=True, help="https URL of the raw license text")
+                           help=t("models.help.fetch"))
+    fetch.add_argument("--model", required=True, help=t("models.help.fetch_model"))
+    fetch.add_argument("--url", required=True, help=t("models.help.url"))
     fetch.set_defaults(func=cmd_fetch_license)
 
-    choose = sub.add_parser("choose", parents=[shared, policy], help="store the model and version choice")
-    choose.add_argument("model", help="model id from the table")
-    choose.add_argument("--version", help="tag or quantization (required when the model has several)")
+    choose = sub.add_parser("choose", parents=[shared, policy], help=t("models.help.choose"))
+    choose.add_argument("model", help=t("models.help.choose_model"))
+    choose.add_argument("--version", help=t("models.help.choose_version"))
     choose.add_argument("--locale", help=t("models.help.choose_locale"))
     choose.set_defaults(func=cmd_choose)
 
-    selection = sub.add_parser("selection", parents=[shared], help="print the stored choice")
+    selection = sub.add_parser("selection", parents=[shared], help=t("models.help.selection"))
     selection.add_argument("--locale", help=t("models.help.selection_locale"))
     selection.set_defaults(func=cmd_selection)
 

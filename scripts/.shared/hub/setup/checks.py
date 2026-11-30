@@ -24,7 +24,7 @@ from pathlib import Path
 
 from hub.l10n import get_localizer
 from hub.pc_profile import model_store
-from hub.pc_profile.gaps import find_gaps
+from hub.pc_profile.gaps import find_gaps, inside_git_repo
 
 from . import instructions as ins
 from . import tools as prereq
@@ -60,16 +60,6 @@ _UNIT = {"KB": 10 ** 3, "MB": 10 ** 6, "GB": 10 ** 9, "TB": 10 ** 12}
 def _ok(section) -> bool:
     """True when the profile section exists and its probe did not fail."""
     return isinstance(section, dict) and "error" not in section
-
-
-def _inside_git_repo(path: Path) -> bool:
-    """True when *path* sits inside a git working tree (another project or this one).
-
-    The hub never creates its folders, or a model store, inside a source
-    project: weights and logs must not land next to code.
-    """
-    # One rule shared with the profile gaps (relative paths count as outside).
-    return model_store.inside_git_repo(path)
 
 
 def _same_folder(a: str | None, b: str | None) -> bool:
@@ -163,7 +153,7 @@ def _folder_item(ctx: SetupContext, item_id: str, detail_ok: str, path: str) -> 
         return SetupItem(item_id, INSTRUCTIONS, "setup.folder.not_a_folder", {"path": path},
                          instructions=[ctx.t("setup.instr.folder_blocked", path=path)])
     # Never create hub data inside a source project (rule 3.1: no writes into projects).
-    if _inside_git_repo(p):
+    if inside_git_repo(p):
         return SetupItem(item_id, INSTRUCTIONS, "setup.folder.in_project", {"path": path},
                          instructions=[ctx.t("setup.instr.folder_in_project", path=path)])
     return SetupItem(item_id, FIXABLE, "setup.folder.missing", {"path": path},
@@ -254,7 +244,7 @@ def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
     distinct = {v for v in values.values() if v}
     active, _installed, _stores = _active_store(profile)
     target = active or values["process"] or values["user"]
-    in_project = [scope for scope, v in values.items() if v and _inside_git_repo(Path(v))]
+    in_project = [scope for scope, v in values.items() if v and inside_git_repo(Path(v))]
     # One value (or none) and outside projects: nothing to report.
     if len(distinct) <= 1 and not in_project:
         return []
@@ -365,7 +355,7 @@ def _storage_items(ctx: SetupContext, plat: str, profile: dict,
         if Path(engines) == Path(active):
             out.append(SetupItem("storage.engines", OK, "setup.storage.engines_applied",
                                  {"path": active}))
-        elif _inside_git_repo(Path(engines)):
+        elif inside_git_repo(Path(engines)):
             # Never advise moving weights into a source project, even when a
             # stale recommendation names one; choose another folder instead.
             out.append(SetupItem("storage.engines", INSTRUCTIONS,
@@ -417,7 +407,8 @@ def check_all(profile: dict, settings: dict, context: SetupContext | None = None
     ctx = context or SetupContext(localizer=get_localizer())
     plat = ctx.platform_name or profile.get("platform_name") or "windows"
     tag = (settings.get("model") or {}).get("tag")
-    gap_list = find_gaps(profile, [tag] if tag else [])
+    # The gap texts use this context's localizer, like every other line of the screen.
+    gap_list = find_gaps(profile, [tag] if tag else [], ctx.t)
     gap_ids = {g["gap_id"] for g in gap_list}
     items: list[SetupItem] = []
 
