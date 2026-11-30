@@ -138,4 +138,10 @@ export interface TabController {
   handle(op: string, args: unknown, ctx: TabContext): Promise<void>;
   /** The click on this tab's confirm bar, already checked by the host to be the one it issued. */
   confirm?(confirmId: string, ctx: TabContext): Promise<void>;
+  /**
+   * The tab was opened with arguments (openScreen(tab, args): the hover in code, another tab's link),
+   * for example a row to select ({problemId, key, locale}). The arguments are untrusted; the tab checks
+   * them and redraws. Additive to contract C-C (W2-3).
+   */
+  focus?(args: unknown, ctx: TabContext): void;
 }

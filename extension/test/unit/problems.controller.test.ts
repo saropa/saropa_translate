@@ -1,0 +1,343 @@
+/*
+ * Audit > Problems, extension side (W2-3): the view model from the project check and the repairs
+ * kind, every action's command line, the inline confirmations, the owner go-ahead only from a
+ * confirm click, rows leaving or turning red after a write, Undo, the Reported Bugs close step, and
+ * row selection from openScreen arguments.
+ *
+ * Isolation (repo rule 2): no process starts and no file is written; the run service, the checks
+ * and the selection file are fakes. The JSON is the contract fixtures in test/fixtures/screens.
+ */
+import * as assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { CheckResult, ProjectCheck } from "../../src/checks/types";
+import { inventoryEntry } from "../../src/inventory";
+import { FINE_REASONS, controller, problemsFiles, projectArg } from "../../src/screens/tabs/problems";
+import { keepWords, parseFocus, unusedId } from "../../src/screens/tabs/problemsModel";
+import { AT, FOLDER, LATER, PRE, fixture, passed, repairsData, rig } from "./problemsFixtures";
+
+/** Replace the selection file writer for one test; returns what was written. */
+function captureSelect(): { texts: string[]; removed: string[]; restore(): void } {
+  const saved = { ...problemsFiles };
+  const out = { texts: [] as string[], removed: [] as string[], restore: () => Object.assign(problemsFiles, saved) };
+  problemsFiles.writeTemp = (text) => { out.texts.push(text); return "SELECT.json"; };
+  problemsFiles.removeTemp = (file) => { out.removed.push(file); };
+  return out;
+}
+
+describe("Problems view model", () => {
+  it("opens with skeleton rows before the first check", () => {
+    const r = rig({ checks: { project: null, repairs: null } });
+    assert.equal(r.state().status, "not_checked");
+  });
+
+  it("is not available without a folder, with no translation files or only English, each with one way out", () => {
+    const none = rig({ project: null }).state();
+    assert.equal(none.status, "unavailable");
+    assert.equal(none.unavailable!.action!.command, "vscode.openFolder");
+    for (const [file, title] of [["project-check.no-files.json", "No translation files found"], ["project-check.only-english.json", "Only English so far"]]) {
+      const s = rig({ checks: { project: passed("project", fixture<ProjectCheck>(file)) } }).state();
+      assert.equal(s.status, "unavailable", file);
+      assert.equal(s.unavailable!.title, title);
+      assert.equal(s.unavailable!.action!.command, "saropaTranslate.openScreen");
+    }
+    const noPython = rig({ checks: { prereq: passed("prereq", { ...PRE, state: "no_python" }) } }).state();
+    assert.equal(noPython.status, "unavailable");
+  });
+
+  it("lists problems worst first, with the safe fix beside its row and unused texts last", () => {
+    const s = rig().state();
+    assert.equal(s.status, "attention");
+    assert.equal(s.checkedAt, AT);
+    assert.deepEqual(s.totals, { broken: 9, warnings: 4, missing: 48, unused: 2, languages: 8 });
+    assert.equal(s.groups[0].id, "broken:placeholder_changed");
+    assert.equal(s.groups[s.groups.length - 1].id, "unused:unused");
+    const row = s.rows.find((x) => x.id === "p-d68b22b2b420118f")!;
+    assert.equal(row.repair!.after, "{count} Kontakte");
+    assert.deepEqual(row.actions.slice(0, 3), ["fix", "edit", "fine"]);
+    assert.equal(row.where[0].label, "lib/views/home_view.dart:42");
+    // The token names the file inside the project; the screen never sees the path.
+    assert.ok(r0Refs(row.where[0].ref));
+    const unused = s.rows.filter((x) => x.severity === "unused");
+    assert.deepEqual(unused.map((x) => [x.key, x.actions]), [["oldBanner", ["removeUnused"]], ["status_archived", []]]);
+    assert.equal(unused[0].id, unusedId("lib/l10n/app_en.arb", "oldBanner"));
+    // The one known problem is counted; Hide Known Problems is then not offered (the tool refuses a second list).
+    assert.equal(s.known, 1);
+    assert.equal(s.canHideKnown, false);
+    assert.deepEqual(s.bad, { found: 2, checked: 4200 });
+    assert.equal(s.qa!.rows[0].tool, "detected");
+    assert.equal(s.qa!.closable, 0);
+  });
+
+  it("offers Keep in English only where a text may stay English, with the words of the English to pick", () => {
+    const s = rig().state();
+    const left = s.rows.find((x) => x.kind === "english_left")!;
+    assert.ok(left.actions.includes("keepText") && left.actions.includes("keepWord"));
+    assert.deepEqual(left.words, ["Fahrenheit"]);
+    const broken = s.rows.find((x) => x.kind === "placeholder_changed")!;
+    assert.ok(!broken.actions.includes("keepWord"));
+    const missing = s.rows.find((x) => x.severity === "missing")!;
+    assert.deepEqual(missing.actions.filter((a) => a !== "where"), ["edit", "keepText"]);
+  });
+
+  it("offers Check Meaning only with developer functions", () => {
+    assert.ok(!rig().state().rows[0].actions.includes("meaning"));
+    assert.ok(rig({ dev: true }).state().rows[0].actions.includes("meaning"));
+  });
+
+  it("is green when nothing is left", () => {
+    const s = rig({ checks: { project: passed("project", fixture<ProjectCheck>("project-check.clean.json")), repairs: passed("repairs", repairsData({ repairs: [] })) } }).state();
+    assert.equal(s.status, "success");
+    assert.equal(s.rows.length, 0);
+  });
+
+  it("a failed check keeps the last good rows below the failure, marked stale, with the log to open", () => {
+    const good = fixture<ProjectCheck>("project-check.ok.json");
+    const failed: CheckResult<ProjectCheck> = { kind: "project", at: LATER, ok: false, data: null, lastGood: { at: AT, data: good },
+      error: { line: "The check did not finish: a file is locked.", log: "D:\\my_app\\reports\\x.log" } };
+    const r = rig({ checks: { project: failed } });
+    const s = r.state();
+    assert.equal(s.status, "failed");
+    assert.equal(s.error!.line, "The check did not finish: a file is locked.");
+    assert.ok(s.error!.logRef);
+    assert.equal(s.stale, true);
+    assert.equal(s.checkedAt, AT);
+    assert.ok(s.rows.length > 0);
+    // A failed result never counts as zero problems.
+    const doc = rig({ checks: { project: passed("project", fixture<ProjectCheck>("project-check.failed.json")) } }).state();
+    assert.equal(doc.status, "failed");
+    assert.equal(doc.error!.line, "A translation file cannot be read.");
+  });
+
+  it("counts broken texts, and warnings too when the gear option says so, with the matching status", () => {
+    const r = rig();
+    assert.equal(controller.count(r.ctx), 9);
+    assert.equal(controller.level!(r.ctx), "problem");
+    assert.equal(controller.count(rig({ options: { "audit.warningsAsProblems": true } }).ctx), 13);
+    const clean = rig({ checks: { project: passed("project", fixture<ProjectCheck>("project-check.clean.json")) } });
+    assert.equal(controller.level!(clean.ctx), "ok");
+    assert.equal(controller.count(rig({ checks: { project: null } }).ctx), null);
+  });
+
+  it("every control names a row of the function inventory", () => {
+    for (const c of controller.controls) {
+      assert.ok(inventoryEntry(c.fn), c.fn);
+    }
+    assert.ok(controller.controls.some((c) => c.fn === "findings.qa_close"));
+    assert.ok(controller.controls.some((c) => c.fn === "projconf.change"));
+  });
+});
+
+/** True for a token the fake issued. */
+function r0Refs(ref: string): boolean {
+  return /^ref\d+$/.test(ref);
+}
+
+describe("Problems actions", () => {
+  it("Fix asks first, then writes the selected fixes with a selection file and drops the written rows", async () => {
+    const sel = captureSelect();
+    try {
+      const r = rig({ outcome: () => ({ json: fixture("repair-apply.partial.json"), ok: false, code: 1 }) });
+      const fixable = r.state().rows.filter((x) => x.repair).map((x) => x.id);
+      await controller.handle("fix", { ids: fixable }, r.ctx);
+      assert.equal(r.runs.length, 0, "nothing runs before the confirm click");
+      assert.equal(r.confirms[0].text, "Write 2 fixes to German? A backup is kept.");
+      assert.equal(r.confirms[0].action, "Write 2 Fixes");
+      await r.click();
+      assert.deepEqual(JSON.parse(sel.texts[0]), ["r-cf02e30e93e799a2", "r-1eedd2bae29ffd39"]);
+      assert.deepEqual(sel.removed, ["SELECT.json"]);
+      const run = r.runs[0];
+      assert.deepEqual(run.args, ["repair", "--apply", "--select", "SELECT.json", "--json", "--", "my_app"]);
+      assert.equal(run.writesProject, true);
+      assert.equal(run.ownerGo, undefined, "a fix runs no model");
+      const s = r.state();
+      // Written: gone at once. Not written: stays, with its spinner ended. The busy list empties.
+      assert.ok(!s.rows.some((x) => x.id === "p-d68b22b2b420118f"));
+      assert.ok(s.rows.some((x) => x.id === "p-7690cf30b2fb2895"));
+      assert.deepEqual(s.busy, []);
+      const group = s.groups.find((g) => g.id === "broken:placeholder_changed")!;
+      assert.equal(group.count, 2);
+      // The known list is shrunk after a write when the project keeps one.
+      assert.deepEqual(r.runs[1].args.slice(0, 2), ["catalog_check", "--shrink-baseline"]);
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("written rows come back only if a newer check still has them", async () => {
+    const sel = captureSelect();
+    try {
+      const r = rig({ outcome: () => ({ json: fixture("repair-apply.ok.json") }) });
+      await controller.handle("fix", { ids: ["p-d68b22b2b420118f"] }, r.ctx);
+      await r.click();
+      assert.ok(!r.state().rows.some((x) => x.id === "p-d68b22b2b420118f"));
+      r.checks.project = passed("project", fixture<ProjectCheck>("project-check.ok.json"), LATER);
+      assert.ok(r.state().rows.some((x) => x.id === "p-d68b22b2b420118f"), "the newer check is the truth");
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("Fix on rows without a safe fix says so instead of asking", async () => {
+    const r = rig();
+    await controller.handle("fix", { ids: ["p-07a8a3536d3d47fe"] }, r.ctx);
+    assert.equal(r.confirms.length, 0);
+    assert.equal(r.state().notice!.tone, "warn");
+  });
+
+  it("Edit writes the typed text after the confirm, as a value even when it starts with a dash", async () => {
+    const r = rig();
+    await controller.handle("edit", { id: "p-07a8a3536d3d47fe", value: "-Hallo {name}" }, r.ctx);
+    assert.equal(r.confirms[0].text, "Write the new German text for greetingName? A backup is kept.");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["set", "--resource", "lib/l10n/app_de.arb", "--", "my_app", "greetingName", "de", "-Hallo {name}"]);
+    assert.equal(r.runs[0].log, "always");
+    await controller.handle("edit", { id: "p-49665fd5d8e4caa7", value: "   " }, r.ctx);
+    assert.equal(r.confirms.length, 1, "an empty text is refused with a line, not asked");
+  });
+
+  it("It's Fine records the reason at once and offers Undo, which runs the undo command", async () => {
+    const r = rig();
+    await controller.handle("fine", { ids: ["p-395ab343889d3764"], reason: "name" }, r.ctx);
+    assert.deepEqual(r.runs[0].args, ["set", "--resource", "lib/l10n/app_de.arb", "--accept-finding", "english.leftover", "--reason",
+      FINE_REASONS.name, "--", "my_app", "weatherFahrenheit", "de", "Fahrenheit"]);
+    const s = r.state();
+    assert.equal(s.notice!.undo, true);
+    assert.ok(!s.rows.some((x) => x.id === "p-395ab343889d3764"));
+    await controller.handle("undo", null, r.ctx);
+    assert.deepEqual(r.runs[1].args, ["set", "--resource", "lib/l10n/app_de.arb", "--unaccept-finding", "english.leftover", "--", "my_app",
+      "weatherFahrenheit", "de"]);
+    assert.equal(r.state().notice!.text, "Undone.");
+  });
+
+  it("a refused write turns its row red with the reason and the rest carry on", async () => {
+    const r = rig({ outcome: (req) => (req.args.includes("greetingName") ? { ok: false, code: 1, summary: "The value still loses {name}." } : {}) });
+    await controller.handle("remove", { ids: ["p-07a8a3536d3d47fe", "p-49665fd5d8e4caa7"] }, r.ctx);
+    assert.equal(r.confirms[0].action, "Remove 2 Translations");
+    await r.click();
+    // Two writes, then the known list is shrunk (this project keeps one).
+    assert.deepEqual(r.runs.map((x) => x.args[0]), ["set", "set", "catalog_check"]);
+    assert.deepEqual(r.runs[0].args.slice(0, 5), ["set", "--resource", "lib/l10n/app_de.arb", "--remove", "--reason"]);
+    const s = r.state();
+    assert.equal(s.errors["p-07a8a3536d3d47fe"], "The value still loses {name}.");
+    assert.ok(!s.rows.some((x) => x.id === "p-49665fd5d8e4caa7"));
+  });
+
+  it("Keep in English changes the tool's copy of the settings, rechecks, and can be undone", async () => {
+    const r = rig();
+    await controller.handle("keepWord", { id: "p-395ab343889d3764", word: "Fahrenheit" }, r.ctx);
+    assert.deepEqual(r.runs[0].args, ["projconf", FOLDER, "change", "--op", "add-dnt", "--value=Fahrenheit", "--json"]);
+    assert.deepEqual(r.requested, ["projconf", "project"]);
+    assert.equal(r.state().notice!.text, "Fahrenheit is now kept in English. Save it to the project on Overview.");
+    await controller.handle("undo", null, r.ctx);
+    assert.deepEqual(r.runs[1].args, ["projconf", FOLDER, "change", "--op", "remove-dnt", "--value=Fahrenheit", "--json"]);
+    await controller.handle("keepText", { id: "p-ffe803dc4b73baca" }, r.ctx);
+    assert.deepEqual(r.runs[2].args, ["projconf", FOLDER, "change", "--op", "add-english-only", "--value=weatherFahrenheit", "--json"]);
+    // A word that is not in the text is refused without a run.
+    await controller.handle("keepWord", { id: "p-395ab343889d3764", word: "Celsius" }, r.ctx);
+    assert.equal(r.runs.length, 3);
+    assert.equal(r.state().notice!.tone, "bad");
+  });
+
+  it("Remove Unused Text asks, then removes per English file; a name the app may build is never offered", async () => {
+    const r = rig();
+    const ids = r.state().rows.filter((x) => x.severity === "unused").map((x) => x.id);
+    await controller.handle("removeUnused", { ids }, r.ctx);
+    assert.equal(r.confirms[0].action, "Remove 1 Unused Text");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["keyscan", "remove", "--resource", "lib/l10n/app_en.arb", "--", "my_app", "oldBanner"]);
+  });
+
+  it("Hide Known Problems, Forget Bad Saved Translations: confirm first, then one run each", async () => {
+    const r = rig({ checks: { project: passed("project", { ...fixture<ProjectCheck>("project-check.ok.json"),
+      problems: fixture<ProjectCheck>("project-check.ok.json").problems.map((p) => ({ ...p, known: false })) }) } });
+    assert.equal(r.state().canHideKnown, true);
+    await controller.handle("hideKnown", null, r.ctx);
+    assert.equal(r.confirms[0].action, "Hide 9 Known Problems");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["catalog_check", "--init-baseline", "--format", "json", "--", "my_app"]);
+    await controller.handle("forgetBad", null, r.ctx);
+    await r.click();
+    assert.deepEqual(r.runs[1].args, ["bad_translations", "--purge", "--project", "my_app", "--json"]);
+    assert.ok(r.requested.includes("repairs"));
+  });
+
+  it("Check Meaning is developer only, and the owner go-ahead goes only with its confirm click", async () => {
+    const plain = rig();
+    await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, plain.ctx);
+    assert.equal(plain.confirms.length, 0);
+    const r = rig({ dev: true });
+    await controller.handle("meaning", { ids: ["p-07a8a3536d3d47fe"] }, r.ctx);
+    assert.equal(r.runs.length, 0);
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["semantic_check", "--project", "my_app", "--locales", "de", "--json"]);
+    assert.equal(r.runs[0].ownerGo, true);
+    assert.equal(r.runs[0].clicked, true);
+  });
+
+  it("Close Fixed Reports previews with a dry run, lists the changes beside the confirm, then runs for real", async () => {
+    const preview = { schema: "qa-close.v1", audit: "a.json", dry_run: true, counts: {}, orphans: [],
+      changes: [{ id: "my_app_infra_hooks_unset", project: "my_app", from: "open", to: "closed", reason: "resolved" }] };
+    const r = rig({ dev: true, outcome: () => ({ json: preview }) });
+    await controller.handle("qaClose", null, r.ctx);
+    assert.deepEqual(r.runs[0].args, ["findings", "qa-close", "--format", "json", "--dry-run", "--project", "my_app"]);
+    assert.equal(r.confirms[0].text, "Update the tool's own report list? Closing: 1. Reopening: 0.");
+    assert.equal(r.confirms[0].action, "Update 1 Report");
+    assert.deepEqual(r.state().qaPreview, [{ id: "my_app_infra_hooks_unset", title: "Commit checks never run", to: "closed" }]);
+    await r.click();
+    assert.deepEqual(r.runs[1].args, ["findings", "qa-close", "--format", "json", "--project", "my_app"]);
+    assert.equal(r.state().qaPreview, null);
+    assert.ok(r.requested.includes("repairs"));
+    // With the tool's own folder open, every project's reports are closed.
+    const all = rig({ outcome: () => ({ json: { ...preview, changes: [] } }),
+      checks: { repairs: passed("repairs", repairsData({ qa: { scope: "all", project: null, root: "T", queue: fixture("qa-queue.ok.json") } })) } });
+    await controller.handle("qaClose", null, all.ctx);
+    assert.deepEqual(all.runs[0].args, ["findings", "qa-close", "--format", "json", "--dry-run"]);
+    assert.equal(all.confirms.length, 0, "nothing to change: a line, no confirm");
+    assert.ok(all.state().notice);
+  });
+
+  it("every op leaves something visible: a run, a confirm bar or a redraw", async () => {
+    for (const op of ["fix", "edit", "fine", "keepText", "keepWord", "remove", "removeUnused", "hideKnown", "forgetBad", "meaning",
+      "qaClose", "undo", "dismiss", "clearError", "nonsense"]) {
+      const r = rig();
+      await controller.handle(op, { ids: ["nope"], id: "nope" }, r.ctx);
+      assert.ok(r.runs.length + r.confirms.length + r.refreshes() > 0, op);
+    }
+  });
+
+  it("uses the folder for a project the tool does not know by name", () => {
+    const doc = fixture<ProjectCheck>("project-check.ok.json");
+    const r = rig({ checks: { project: passed("project", { ...doc, project: { ...doc.project, registered: false } }) } });
+    assert.equal(projectArg(r.ctx), FOLDER);
+  });
+});
+
+describe("Problems focus (openScreen arguments)", () => {
+  it("keeps only known, short fields", () => {
+    assert.deepEqual(parseFocus({ problemId: "p-1", locale: "de", kind: "nope", severity: "broken", extra: 1 }),
+      { problemId: "p-1", locale: "de", severity: "broken" });
+    assert.equal(parseFocus("p-1"), null);
+    assert.equal(parseFocus({ key: 5 }), null);
+    assert.equal(parseFocus({ key: "x".repeat(201) }), null);
+  });
+
+  it("each request gets a new sequence number, so the screen applies it once", () => {
+    const r = rig();
+    controller.focus({ problemId: "p-07a8a3536d3d47fe", locale: "de" }, r.ctx);
+    assert.deepEqual(r.state().focus, { problemId: "p-07a8a3536d3d47fe", locale: "de", seq: 1 });
+    controller.focus({ problemId: "p-07a8a3536d3d47fe" }, r.ctx);
+    assert.equal(r.state().focus!.seq, 2);
+    controller.focus("junk", r.ctx);
+    assert.equal(r.state().focus!.seq, 2);
+    assert.ok(r.refreshes() >= 3);
+  });
+});
+
+describe("Keep a word in English", () => {
+  it("offers the words of the English, not placeholders, tags or numbers", () => {
+    assert.deepEqual(keepWords("Fahrenheit"), ["Fahrenheit"]);
+    assert.deepEqual(keepWords("{count} items in <b>Saropa</b> Contacts 2"), ["items", "in", "Saropa", "Contacts"]);
+    assert.deepEqual(keepWords("OK ok Ok"), ["OK"]);
+  });
+});

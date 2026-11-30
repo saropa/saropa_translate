@@ -101,11 +101,20 @@ export class ScreenHost {
 
   // ---- outside calls ---------------------------------------------------------------
 
-  /** Open a screen at a tab (a sidebar entry, a command, a link). A screen id opens its current tab. */
-  open(target: SectionId | TabId): void {
+  /**
+   * Open a screen at a tab (a sidebar entry, a command, a link). A screen id opens its current tab.
+   * args, with a tab id only, go to that tab's focus() (a row to select, a filter); the tab keeps them
+   * in its memory, so they also apply when the screen is created now and draws the tab later.
+   */
+  open(target: SectionId | TabId, args?: unknown): void {
     const section = isTabId(target) ? sectionOf(target) : target;
     const screen = this.screens.get(section);
     const tab = isTabId(target) ? target : screen?.active || firstTab(section);
+    const controller = this.controller(tab);
+    // Only a tab named outright takes arguments; a screen id has no single tab they could mean.
+    if (isTabId(target) && args !== undefined && args !== null && controller.focus) {
+      controller.focus(args, this.ctx(tab, false, null));
+    }
     if (screen) {
       screen.handle.reveal();
       if (screen.active !== tab) {

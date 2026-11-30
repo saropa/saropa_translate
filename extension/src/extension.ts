@@ -307,10 +307,14 @@ class Extension {
     }
   }
 
-  /** The openScreen command: a tab id or a screen id; from the palette (no id) the Audit screen. */
-  private openScreen(target: unknown): void {
+  /**
+   * The openScreen command: a tab id or a screen id; from the palette (no id) the Audit screen. A
+   * second argument goes to the tab (Problems selects {problemId, key, locale}; the hover in code and
+   * the Overview's links pass it); the tab checks it, so anything else is ignored there.
+   */
+  private openScreen(target: unknown, args?: unknown): void {
     const id: SectionId | TabId = isTabId(target) || isSectionId(target) ? target : "overview";
-    this.screens.open(id);
+    this.screens.open(id, args);
   }
 
   // ---- project of this window ----------------------------------------------------
@@ -622,7 +626,7 @@ class Extension {
     register("saropaTranslate.auditOptions", () => this.sectionOptions("audit"));
     register("saropaTranslate.runOptions", () => this.sectionOptions("run"));
     // The three screens (W1-A): open at a tab or screen, stop a screen's run, recheck what it shows.
-    register("saropaTranslate.openScreen", (target?: unknown) => this.openScreen(target));
+    register("saropaTranslate.openScreen", (target?: unknown, args?: unknown) => this.openScreen(target, args));
     register("saropaTranslate.stopRun", (section?: unknown) => this.screens.stopRun(isSectionId(section) ? section : undefined));
     register("saropaTranslate.refreshScreen", (section?: unknown) => this.screens.refresh(isSectionId(section) ? section : undefined));
     this.startChecks();

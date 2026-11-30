@@ -1,10 +1,769 @@
 /*
- * Audit > Problems (plan 7.5).
+ * Audit > Problems (plan 5.2, 7.5 and step 5): see and fix what is wrong, row by row or in bulk.
  *
- * Stub (W1-A): the tab is wired into its screen with the checks it shows, so opening it rechecks
- * them; it offers no controls yet. W2-3 builds the real controller in this file.
+ * The extension side of the tab. It reads the project check (`project`) and the safe fixes, saved
+ * bad translations and reported bugs (`repairs`), shapes them into the view model of
+ * problemsModel.ts, and turns each click into a run of the tool:
+ *
+ *   Fix / Fix All          repair --apply --select FILE            (inline confirm, backup)
+ *   Edit                   set <value>                              (inline confirm, backup)
+ *   It's Fine              set --accept-finding (Undo: --unaccept-finding)
+ *   Always Keep in English projconf change --op add-english-only | add-dnt (Undo: the remove op)
+ *   Remove Translation     set --remove                             (inline confirm, backup)
+ *   Remove Unused Text     keyscan remove                           (inline confirm; the click is the "yes", O1)
+ *   Show Where Used        opens the source file at the line (a token; the screen never sees a path)
+ *   Hide Known Problems    catalog_check --init-baseline            (inline confirm)
+ *   Forget Bad Saved ...   bad_translations --purge                 (inline confirm)
+ *   Check Meaning          semantic_check                           (developer only; model run, inline confirm)
+ *   Close Fixed Reports    findings qa-close --dry-run, then for real (Reported Bugs chip; inline confirm)
+ *
+ * Rules kept: nothing is written before an inline confirm except the two undoable choices (It's
+ * Fine and Keep in English, which change no translation); a model run gets the owner go-ahead only
+ * from its confirm click; every op ends in something visible (a run on the run bar, a confirm bar,
+ * a row turning red or leaving, or a notice line); one result never hides another.
  */
-import { TabController, stubTab } from "../tab";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 
-// The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
-export const controller: TabController = stubTab("problems", "audit", ["prereq", "project", "repairs"]);
+import { RepairsData } from "../../checks/kinds/repairs";
+import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
+import { RunOutcome } from "../runService";
+import { StatusLevel } from "../status";
+import { ControlSpec, TabContext, TabController } from "../tab";
+import {
+  FocusArgs, ProblemsState, RowView, acceptArgs, buildBad, buildGroups, buildQa, buildRows, forgetBadArgs, hideKnownArgs,
+  meaningArgs, parseFocus, projconfArgs, qaCloseArgs, qaCloseChanges, removeArgs, removeUnusedArgs, repairApplyArgs,
+  repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs,
+} from "./problemsModel";
+
+/** Every control of the tab, by inventory id (owner rule R34; the inventory test reads these). */
+const CONTROLS: ControlSpec[] = [
+  { fn: "repair.apply", label: "Fix All With a Safe Fix", gate: "write" },
+  { fn: "set.value", label: "Edit", gate: "write" },
+  { fn: "set.accept_finding", label: "It's Fine", gate: "write" },
+  { fn: "set.unaccept_finding", label: "Undo", gate: "write" },
+  { fn: "set.remove", label: "Remove Translation", gate: "delete" },
+  { fn: "keyscan.remove", label: "Remove Unused Text", gate: "delete" },
+  { fn: "projconf.change", label: "Always Keep in English", gate: "write" },
+  { fn: "catalog_check.init_baseline", label: "Hide Known Problems", gate: "write" },
+  { fn: "bad_translations.purge", label: "Forget Bad Saved Translations", gate: "delete" },
+  { fn: "semantic_check", label: "Check Meaning", gate: "model" },
+  { fn: "findings.qa", label: "Reported Bugs", gate: "dev" },
+  { fn: "findings.qa_close", label: "Close Fixed Reports", gate: "dev" },
+];
+
+/** The reason recorded with a removal the user made here (stored in the tool's history, not shown). */
+const REMOVE_REASON = "Removed on the Problems screen";
+
+/** The reasons "It's Fine" offers, by id; the screen shows its own words, the tool stores these. */
+export const FINE_REASONS: Readonly<Record<string, string>> = {
+  correct: "Correct as it is",
+  name: "A name or brand",
+  same: "The same word in this language",
+  unit: "A unit, code or symbol",
+};
+
+/**
+ * Files the tab writes for a run (the repair selection). Replaceable so tests never touch the disk;
+ * the files go to the system's temporary folder, never into the project.
+ */
+export const problemsFiles = {
+  writeTemp(text: string): string {
+    const file = path.join(os.tmpdir(), `saropa-repair-select-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`);
+    fs.writeFileSync(file, text, "utf8");
+    return file;
+  },
+  removeTemp(file: string): void {
+    try {
+      fs.unlinkSync(file);
+    } catch {
+      // A selection file left behind in the temporary folder harms nothing.
+    }
+  },
+};
+
+/** What the tab remembers between calls (ctx.memory, cleared when another folder is opened). */
+interface Memory {
+  busy: string[];
+  errors: Record<string, string>;
+  /** Rows written successfully, hidden until a newer project check replaces the one they came from. */
+  gone: string[];
+  goneAt: string | null;
+  notice: ProblemsState["notice"];
+  undo: Undo | null;
+  qaPreview: ProblemsState["qaPreview"];
+  focus: FocusArgs | null;
+  focusSeq: number;
+  /** Tokens already issued per file and line, so a redraw does not ask the store again. */
+  refs: Map<string, string>;
+}
+
+/** How the last undoable action is undone. */
+type Undo =
+  | { kind: "fine"; rows: { row: RowView; check: string }[] }
+  | { kind: "keep"; op: "remove-english-only" | "remove-dnt"; value: string };
+
+/** The confirm data of each confirmable action (kept in the extension; only text goes to the screen). */
+type Pending =
+  | { kind: "fix"; rows: RowView[] }
+  | { kind: "edit"; row: RowView; value: string }
+  | { kind: "remove"; rows: RowView[] }
+  | { kind: "removeUnused"; rows: RowView[] }
+  | { kind: "hideKnown"; count: number }
+  | { kind: "forgetBad"; count: number }
+  | { kind: "meaning"; locales: string[] }
+  | { kind: "qaClose"; count: number };
+
+/** The tab's memory, made on first use. */
+function memoryOf(ctx: TabContext): Memory {
+  const m = ctx.memory as Partial<Memory>;
+  // Fields are filled one by one, so a memory from an older build of the tab still works.
+  m.busy ??= [];
+  m.errors ??= {};
+  m.gone ??= [];
+  m.goneAt ??= null;
+  m.notice ??= null;
+  m.undo ??= null;
+  m.qaPreview ??= null;
+  m.focus ??= null;
+  m.focusSeq ??= 0;
+  m.refs ??= new Map();
+  return m as Memory;
+}
+
+/** The newest usable project check: this run's data, or the last good one when this run failed. */
+function projectData(result: CheckResult<ProjectCheck> | null): ProjectCheck | null {
+  if (!result) {
+    return null;
+  }
+  return result.ok ? result.data : result.lastGood?.data || null;
+}
+
+/**
+ * The project argument most commands take: the name the tool knows the project by when the check
+ * says it knows it, else the folder (which then holds the project's own settings).
+ */
+export function projectArg(ctx: TabContext): string {
+  const data = projectData(ctx.check<ProjectCheck>("project"));
+  if (data?.project?.registered && data.project.name) {
+    return data.project.name;
+  }
+  return ctx.project?.folder || "";
+}
+
+/** A token for a project-relative file, cached in memory (absolute paths stay in the extension). */
+function refFor(ctx: TabContext, mem: Memory, file: string, line?: number): string {
+  const absolute = path.isAbsolute(file) || !ctx.project ? file : path.join(ctx.project.folder, file);
+  const id = `${absolute}\u001f${line ?? ""}`;
+  let token = mem.refs.get(id);
+  if (!token) {
+    token = ctx.ref(absolute, line);
+    mem.refs.set(id, token);
+  }
+  return token;
+}
+
+/** The unavailable card for a missing prerequisite or folder, or null when everything is there. */
+function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: ProjectCheck | null): ProblemsState["unavailable"] | null {
+  const t = ctx.t;
+  const overview = { label: t("Open Overview"), command: "saropaTranslate.openScreen" };
+  if (!ctx.project || prereq?.state === "no_folder") {
+    return { title: t("No folder is open"), why: t("Open your app's folder to see its translation problems."),
+      action: { label: t("Open Folder"), command: "vscode.openFolder" } };
+  }
+  // Python and the tool files are set up from Overview, which shows the full card with its fix.
+  if (prereq && prereq.state !== "ok") {
+    return { title: t("Not ready to check yet"), why: t("Something the check needs is missing. Overview shows what and how to fix it."), action: overview };
+  }
+  if (check?.state === "no_files") {
+    return { title: t("No translation files found"), why: t("Problems appear here once the folder has translation files."), action: overview };
+  }
+  if (check?.state === "only_english") {
+    return { title: t("Only English so far"), why: t("Add a language on Overview; its problems will show here."), action: overview };
+  }
+  return null;
+}
+
+/** The view model; see ProblemsState. */
+export function problemsState(ctx: TabContext): ProblemsState {
+  const mem = memoryOf(ctx);
+  const pre = ctx.check<PrereqData>("prereq");
+  const prereq = pre?.ok ? pre.data : null;
+  const result = ctx.check<ProjectCheck>("project");
+  const data = projectData(result);
+  const repairsResult = ctx.check<RepairsData>("repairs");
+  const repairs = repairsResult?.ok ? repairsResult.data : repairsResult?.lastGood?.data || null;
+  const base: ProblemsState = {
+    status: "not_checked", checkedAt: null, stale: false,
+    totals: { broken: 0, warnings: 0, missing: 0, unused: null, languages: 0 }, unusedPending: false, truncated: false,
+    languages: [], groups: [], rows: [], known: 0, canHideKnown: false, busy: mem.busy.slice(), errors: { ...mem.errors },
+    notice: mem.notice, bad: buildBad(repairs?.bad || null),
+    qa: buildQa(repairs?.qa || null, (file) => refFor(ctx, mem, path.join(repairs!.qa!.root, file))),
+    qaPreview: mem.qaPreview, focus: mem.focus ? { ...mem.focus, seq: mem.focusSeq } : null,
+    dev: ctx.dev, translation: ctx.translation,
+  };
+  const unavailable = unavailableFor(ctx, prereq, result?.ok ? data : null);
+  if (unavailable) {
+    return { ...base, status: "unavailable", unavailable };
+  }
+  // No result yet (or a failure with nothing good before it): skeleton rows, or the failure alone.
+  if (!result) {
+    return base;
+  }
+  // A newer check replaced the one the written rows came from: they are gone for real now (or back).
+  if (mem.goneAt && result.at !== mem.goneAt) {
+    mem.gone = [];
+    mem.goneAt = null;
+  }
+  const failedLine = !result.ok ? result.error?.line || ctx.t("The check did not finish.")
+    : data?.state === "failed" ? (data as ProjectCheck & { error?: { line?: string } }).error?.line || ctx.t("The check did not finish.") : null;
+  const filled = data && data.state !== "failed" ? fill(ctx, mem, base, data, repairs) : base;
+  if (failedLine) {
+    const log = result.error?.log || null;
+    return {
+      ...filled, status: "failed", stale: filled.rows.length > 0 || filled.groups.length > 0,
+      checkedAt: result.lastGood?.at || null,
+      error: { line: failedLine, fix: ctx.t("Save the translation file again, or use Refresh, to check again."), log,
+        logRef: log ? ctx.ref(log) : null },
+    };
+  }
+  const open = filled.rows.length > 0;
+  return { ...filled, status: open ? "attention" : "success", checkedAt: result.at };
+}
+
+/** Fill the counts, groups and rows of a usable check (the written rows already left out). */
+function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCheck, repairs: RepairsData | null): ProblemsState {
+  const gone = new Set(mem.gone);
+  const all = buildRows(data, repairs, (file, line) => refFor(ctx, mem, file, line), ctx.dev);
+  const rows = all.filter((r) => !gone.has(r.id));
+  // Rows written from each group, so a group's count drops at once and the numbers move with the rows.
+  const left = new Map<string, number>();
+  all.filter((r) => gone.has(r.id)).forEach((r) => left.set(r.group, (left.get(r.group) || 0) + 1));
+  const groups = buildGroups(data).map((g) => ({ ...g, count: Math.max(0, g.count - (left.get(g.id) || 0)) }))
+    // A group emptied by writes goes; a group the check counts but cut short of rows stays.
+    .filter((g) => g.count > 0);
+  const known = rows.filter((r) => r.known).length;
+  return {
+    ...base,
+    totals: { broken: data.totals.broken, warnings: data.totals.warnings, missing: data.totals.missing, unused: data.totals.unused,
+      languages: data.totals.languages },
+    unusedPending: !!data.totals.unused_pending, truncated: !!data.problems_truncated,
+    languages: (data.languages || []).map((l) => ({ locale: l.locale, name: l.name })),
+    groups, rows, known,
+    // Hide Known Problems writes the first known list; once one exists the tool refuses a second.
+    canHideKnown: known === 0 && rows.some((r) => r.severity === "broken"),
+  };
+}
+
+/** The tab's count: broken texts, plus warnings when the gear option says so. */
+function problemCount(ctx: TabContext): number | null {
+  const data = projectData(ctx.check<ProjectCheck>("project"));
+  if (!data || data.state === "failed" || data.state === "no_files") {
+    return null;
+  }
+  return data.totals.broken + (ctx.option("audit.warningsAsProblems") ? data.totals.warnings : 0);
+}
+
+// ---- actions -------------------------------------------------------------------
+
+/** Plain-object args from the screen: a record, or an empty one for anything else. */
+function record(args: unknown): Record<string, unknown> {
+  return args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : {};
+}
+
+/** The rows named by args.ids that are on screen now (ids the screen made up are ignored). */
+function rowsOf(ctx: TabContext, args: unknown): RowView[] {
+  const ids = record(args).ids;
+  const wanted = new Set(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : []);
+  return problemsState(ctx).rows.filter((r) => wanted.has(r.id));
+}
+
+/** The one row named by args.id, or null. */
+function rowOf(ctx: TabContext, args: unknown): RowView | null {
+  const id = record(args).id;
+  return typeof id === "string" ? problemsState(ctx).rows.find((r) => r.id === id) || null : null;
+}
+
+/** Language names for a confirmation ("German and French"; "3 languages" past two). */
+function languageList(ctx: TabContext, rows: RowView[]): string {
+  const names = new Map(problemsState(ctx).languages.map((l) => [l.locale, l.name]));
+  const list = [...new Set(rows.map((r) => names.get(r.locale) || r.locale))];
+  if (list.length === 1) {
+    return list[0];
+  }
+  if (list.length === 2) {
+    return ctx.t("{first} and {second}", { first: list[0], second: list[1] });
+  }
+  return ctx.t("{count} languages", { count: list.length });
+}
+
+/** Mark rows busy (spinner) and clear their old refusal, then redraw. */
+function startRows(ctx: TabContext, mem: Memory, ids: string[]): void {
+  mem.busy = [...new Set([...mem.busy, ...ids])];
+  for (const id of ids) {
+    delete mem.errors[id];
+  }
+  mem.notice = null;
+  ctx.refresh();
+}
+
+/** End rows: written ones leave the list, refused ones turn red with the reason. */
+function endRows(ctx: TabContext, mem: Memory, written: string[], refused: Record<string, string>, all: string[]): void {
+  mem.busy = mem.busy.filter((id) => !all.includes(id));
+  if (written.length) {
+    const at = ctx.check("project")?.at || null;
+    // Rows hidden after an earlier write of the same check stay hidden with these.
+    mem.gone = mem.goneAt === at ? [...new Set([...mem.gone, ...written])] : written.slice();
+    mem.goneAt = at;
+  }
+  Object.assign(mem.errors, refused);
+}
+
+/** The one plain line of a refused run, for a row turning red. */
+function refusal(ctx: TabContext, outcome: RunOutcome): string {
+  return outcome.summary || ctx.t("The write was refused.");
+}
+
+/** After writes: drop fixed problems from the known list too, when the project keeps one. */
+async function shrinkKnown(ctx: TabContext): Promise<void> {
+  if (problemsState(ctx).known > 0) {
+    await ctx.run({ label: ctx.t("Updating the known problems"), script: "translate", args: shrinkKnownArgs(projectArg(ctx)),
+      writesProject: true, log: "onFailure" });
+  }
+}
+
+/** Ask the inline confirmation for a write; the screen shows the bar, the click arrives as confirm(). */
+function ask(ctx: TabContext, text: string, action: string, data: Pending): void {
+  ctx.askConfirm({ text, action, data });
+}
+
+/** Fix: the selected rows that have a safe fix, behind one confirmation. */
+function askFix(ctx: TabContext, rows: RowView[]): void {
+  const fixable = rows.filter((r) => r.repair);
+  if (!fixable.length) {
+    setNotice(ctx, "warn", ctx.t("None of these texts has a safe fix. Edit them or mark them as fine."));
+    return;
+  }
+  const n = fixable.length;
+  ask(ctx, n === 1
+    ? ctx.t("Write 1 fix to {languages}? A backup is kept.", { languages: languageList(ctx, fixable) })
+    : ctx.t("Write {count} fixes to {languages}? A backup is kept.", { count: n, languages: languageList(ctx, fixable) }),
+  n === 1 ? ctx.t("Write 1 Fix") : ctx.t("Write {count} Fixes", { count: n }), { kind: "fix", rows: fixable });
+}
+
+/** Set the notice line and redraw (the visible outcome of an op that ran nothing). */
+function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad", text: string, undo: Undo | null = null): void {
+  const mem = memoryOf(ctx);
+  mem.notice = { tone, text, undo: !!undo };
+  mem.undo = undo;
+  ctx.refresh();
+}
+
+/** Write the selected fixes through repair --apply, then show what was written and what was refused. */
+async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
+  const mem = memoryOf(ctx);
+  const ids = rows.map((r) => r.id);
+  startRows(ctx, mem, ids);
+  const file = problemsFiles.writeTemp(JSON.stringify(rows.map((r) => r.repair!.id)));
+  let outcome: RunOutcome;
+  try {
+    outcome = await ctx.run({ label: rows.length === 1 ? ctx.t("Writing 1 fix") : ctx.t("Writing {count} fixes", { count: rows.length }),
+      script: "translate", args: repairApplyArgs(projectArg(ctx), file), writesProject: true, log: "always" });
+  } finally {
+    problemsFiles.removeTemp(file);
+  }
+  const result = repairApplyResult(outcome.json);
+  const byRepair = new Map(rows.map((r) => [r.repair!.id, r.id]));
+  const written = (result?.written || []).map((id) => byRepair.get(id) || id).filter((id) => ids.includes(id));
+  const refused: Record<string, string> = {};
+  for (const r of result?.refused || []) {
+    const row = byRepair.get(r.id) || r.id;
+    refused[row] = r.reason || ctx.t("The write was refused.");
+  }
+  // No document at all (the run failed before writing): every row says why, none is lost silently.
+  if (!result) {
+    ids.forEach((id) => { refused[id] = refusal(ctx, outcome); });
+  }
+  endRows(ctx, mem, written, refused, ids);
+  if (written.length) {
+    await shrinkKnown(ctx);
+  }
+  ctx.refresh();
+}
+
+/** One `set`-style write per row, in turn; each row leaves or turns red on its own. */
+async function eachRow(ctx: TabContext, rows: RowView[], label: (i: number) => string,
+  args: (row: RowView) => string[], log: "always" | "onFailure"): Promise<string[]> {
+  const mem = memoryOf(ctx);
+  const ids = rows.map((r) => r.id);
+  startRows(ctx, mem, ids);
+  const written: string[] = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
+    const outcome = await ctx.run({ label: label(i), script: "translate", args: args(row), writesProject: true, log });
+    // The rest carry on after a refusal (plan 7.5: "the row turns red with the reason, the rest continue").
+    if (outcome.ok) {
+      written.push(row.id);
+      endRows(ctx, mem, [row.id], {}, [row.id]);
+    } else {
+      endRows(ctx, mem, [], { [row.id]: refusal(ctx, outcome) }, [row.id]);
+    }
+    ctx.refresh();
+    // Another run on this screen took the bar (busy): the remaining rows are not started.
+    if (outcome.reason === "busy" || outcome.reason === "disabled" || outcome.reason === "no_tool") {
+      endRows(ctx, mem, [], Object.fromEntries(rows.slice(i + 1).map((r) => [r.id, outcome.summary])), ids);
+      break;
+    }
+  }
+  return written;
+}
+
+/** It's Fine: accept each row's one check with the chosen reason; Undo is offered afterwards. */
+async function doFine(ctx: TabContext, rows: RowView[], reasonId: string): Promise<void> {
+  const reason = FINE_REASONS[reasonId] || FINE_REASONS.correct;
+  const fine = rows.filter((r) => r.actions.includes("fine"));
+  if (!fine.length) {
+    setNotice(ctx, "warn", ctx.t("These texts cannot be marked as fine here. Edit them instead."));
+    return;
+  }
+  const checks = new Map(fine.map((r) => [r.id, firstCheck(ctx, r)]));
+  const written = await eachRow(ctx, fine,
+    (i) => ctx.t("Marking {done} of {total} as fine", { done: i + 1, total: fine.length }),
+    (row) => acceptArgs(projectArg(ctx), row, row.value ?? "", checks.get(row.id)!, reason), "onFailure");
+  if (written.length) {
+    const undo: Undo = { kind: "fine", rows: fine.filter((r) => written.includes(r.id)).map((row) => ({ row, check: checks.get(row.id)! })) };
+    setNotice(ctx, "ok", written.length === 1 ? ctx.t("1 text marked as fine.") : ctx.t("{count} texts marked as fine.", { count: written.length }), undo);
+  }
+}
+
+/** The one check id of a row (from the project check; rows offer "fine" only with exactly one). */
+function firstCheck(ctx: TabContext, row: RowView): string {
+  const data = projectData(ctx.check<ProjectCheck>("project"));
+  const p = data?.problems.find((x) => x.id === row.id) as { checks?: string[] } | undefined;
+  return p?.checks?.[0] || "";
+}
+
+/** Keep in English: the whole text (english-only list) or one word (kept-word list), in the tool's copy of the settings. */
+async function doKeep(ctx: TabContext, row: RowView, word: string | null): Promise<void> {
+  const folder = ctx.project?.folder || "";
+  const op = word ? "add-dnt" : "add-english-only";
+  const value = word || row.key;
+  // A word that is not in the row's English is not something this row offered.
+  if (word && !row.words.includes(word)) {
+    setNotice(ctx, "bad", ctx.t("That word is not part of this text."));
+    return;
+  }
+  const outcome = await ctx.run({ label: word ? ctx.t("Keeping {word} in English", { word }) : ctx.t("Keeping this text in English"),
+    script: "translate", args: projconfArgs(folder, op, value), log: "onFailure" });
+  const applied = outcome.ok;
+  if (!applied) {
+    setNotice(ctx, "bad", outcome.summary || ctx.t("The setting could not be changed."));
+    return;
+  }
+  // The text itself is the problem row: once it stays English it is no longer a problem.
+  if (!word) {
+    const mem = memoryOf(ctx);
+    endRows(ctx, mem, [row.id], {}, [row.id]);
+  }
+  ctx.requestCheck("projconf", "keep in English");
+  ctx.requestCheck("project", "keep in English");
+  setNotice(ctx, "ok", word
+    ? ctx.t("{word} is now kept in English. Save it to the project on Overview.", { word })
+    : ctx.t("This text now stays English. Save it to the project on Overview."),
+  { kind: "keep", op: word ? "remove-dnt" : "remove-english-only", value });
+}
+
+/** Undo the last It's Fine or Keep in English. */
+async function doUndo(ctx: TabContext): Promise<void> {
+  const mem = memoryOf(ctx);
+  const undo = mem.undo;
+  if (!undo) {
+    setNotice(ctx, "warn", ctx.t("There is nothing to undo."));
+    return;
+  }
+  mem.undo = null;
+  mem.notice = null;
+  if (undo.kind === "keep") {
+    const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate",
+      args: projconfArgs(ctx.project?.folder || "", undo.op, undo.value), log: "onFailure" });
+    ctx.requestCheck("projconf", "undo");
+    ctx.requestCheck("project", "undo");
+    setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.ok ? ctx.t("Undone.") : outcome.summary);
+    return;
+  }
+  let failed = 0;
+  for (const { row, check } of undo.rows) {
+    const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: unacceptArgs(projectArg(ctx), row, check),
+      writesProject: true, log: "onFailure" });
+    failed += outcome.ok ? 0 : 1;
+  }
+  // The undone rows come back with the project check the run service starts after each write.
+  setNotice(ctx, failed ? "bad" : "ok", failed ? ctx.t("Not undone: {count}. The log says why.", { count: failed }) : ctx.t("Undone."));
+}
+
+/** Close Fixed Reports: a dry run lists what would change; the confirm click runs it for real. */
+async function previewQaClose(ctx: TabContext): Promise<void> {
+  const repairs = ctx.check<RepairsData>("repairs");
+  const qa = repairs?.ok ? repairs.data?.qa : null;
+  const outcome = await ctx.run({ label: ctx.t("Looking for fixed reports"), script: "translate",
+    args: qaCloseArgs(qa?.project || null, true), log: "onFailure" });
+  if (!outcome.ok) {
+    setNotice(ctx, "bad", outcome.summary);
+    return;
+  }
+  const changes = qaCloseChanges(outcome.json);
+  const mem = memoryOf(ctx);
+  if (!changes.length) {
+    mem.qaPreview = null;
+    setNotice(ctx, "ok", ctx.t("No report can change: none is newly fixed or broken again."));
+    return;
+  }
+  const titles = new Map((qa?.queue.items || []).map((i) => [i.id, i.title]));
+  mem.qaPreview = changes.map((c) => ({ id: c.id, title: titles.get(c.id) || c.id, to: c.to }));
+  const closing = changes.filter((c) => c.to === "closed").length;
+  const reopening = changes.length - closing;
+  // The question names both moves; the numbers stand alone ("Closing: 3"), so no plural form is needed.
+  ask(ctx, ctx.t("Update the tool's own report list? Closing: {closed}. Reopening: {reopened}.", { closed: closing, reopened: reopening }),
+    changes.length === 1 ? ctx.t("Update 1 Report") : ctx.t("Update {count} Reports", { count: changes.length }), { kind: "qaClose", count: changes.length });
+}
+
+/** The confirmed actions. */
+async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
+  const mem = memoryOf(ctx);
+  switch (data.kind) {
+    case "fix":
+      await doFix(ctx, data.rows);
+      return;
+    case "edit": {
+      const written = await eachRow(ctx, [data.row], () => ctx.t("Writing the new text"),
+        (row) => setValueArgs(projectArg(ctx), row, data.value), "always");
+      if (written.length) {
+        await shrinkKnown(ctx);
+      }
+      return;
+    }
+    case "remove": {
+      const written = await eachRow(ctx, data.rows,
+        (i) => ctx.t("Removing {done} of {total}", { done: i + 1, total: data.rows.length }),
+        (row) => removeArgs(projectArg(ctx), row, REMOVE_REASON), "always");
+      if (written.length) {
+        await shrinkKnown(ctx);
+      }
+      return;
+    }
+    case "removeUnused": {
+      // One run per English file: the tool removes a text from that file and every translation of it.
+      const byFile = new Map<string, RowView[]>();
+      data.rows.forEach((r) => byFile.set(r.resource, [...(byFile.get(r.resource) || []), r]));
+      startRows(ctx, mem, data.rows.map((r) => r.id));
+      for (const [resource, rows] of byFile) {
+        const outcome = await ctx.run({ label: ctx.t("Removing unused texts: {count}", { count: rows.length }), script: "translate",
+          args: removeUnusedArgs(projectArg(ctx), resource, rows.map((r) => r.key)), writesProject: true, log: "always" });
+        const ids = rows.map((r) => r.id);
+        endRows(ctx, mem, outcome.ok ? ids : [], outcome.ok ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)])), ids);
+        ctx.refresh();
+      }
+      return;
+    }
+    case "hideKnown": {
+      const outcome = await ctx.run({ label: ctx.t("Remembering the known problems"), script: "translate",
+        args: hideKnownArgs(projectArg(ctx)), writesProject: true, log: "always" });
+      setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.ok
+        ? ctx.t("Today's problems are now known. Only new ones show here and in the check before each commit.")
+        : outcome.summary);
+      return;
+    }
+    case "forgetBad": {
+      const outcome = await ctx.run({ label: ctx.t("Forgetting bad saved translations"), script: "translate",
+        args: forgetBadArgs(projectArg(ctx)), log: "always" });
+      ctx.requestCheck("repairs", "forget bad translations");
+      setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.ok ? ctx.t("Bad saved translations forgotten.") : outcome.summary);
+      return;
+    }
+    case "meaning": {
+      // The model run: the owner go-ahead reaches this one child because this call is the confirm click.
+      const outcome = await ctx.run({ label: ctx.t("Checking meaning"), script: "translate", args: meaningArgs(projectArg(ctx), data.locales),
+        ownerGo: true, log: "always" });
+      setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.summary);
+      return;
+    }
+    case "qaClose": {
+      const repairs = ctx.check<RepairsData>("repairs");
+      const qa = repairs?.ok ? repairs.data?.qa : null;
+      const outcome = await ctx.run({ label: ctx.t("Updating reported bugs"), script: "translate", args: qaCloseArgs(qa?.project || null, false),
+        log: "always" });
+      mem.qaPreview = null;
+      ctx.requestCheck("repairs", "reports updated");
+      const changes = qaCloseChanges(outcome.json).length;
+      setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.ok ? ctx.t("Reports updated: {count}.", { count: changes }) : outcome.summary);
+      return;
+    }
+  }
+}
+
+/** One op from the screen. */
+async function handle(op: string, args: unknown, ctx: TabContext): Promise<void> {
+  const t = ctx.t;
+  const mem = memoryOf(ctx);
+  switch (op) {
+    case "fix":
+      askFix(ctx, rowsOf(ctx, args));
+      return;
+    case "edit": {
+      const row = rowOf(ctx, args);
+      const value = record(args).value;
+      if (!row || typeof value !== "string") {
+        setNotice(ctx, "warn", t("That text is no longer on the list."));
+        return;
+      }
+      // An empty value is not a translation; Remove Translation is the way to show English.
+      if (!value.trim()) {
+        setNotice(ctx, "warn", t("Type the translation first, or use Remove Translation to show English."));
+        return;
+      }
+      ask(ctx, t("Write the new {language} text for {id}? A backup is kept.", { language: languageList(ctx, [row]), id: row.key }),
+        t("Write Text"), { kind: "edit", row, value });
+      return;
+    }
+    case "fine": {
+      const reason = record(args).reason;
+      await doFine(ctx, rowsOf(ctx, args), typeof reason === "string" ? reason : "correct");
+      return;
+    }
+    case "keepText":
+    case "keepWord": {
+      const row = rowOf(ctx, args);
+      const word = record(args).word;
+      if (!row) {
+        setNotice(ctx, "warn", t("That text is no longer on the list."));
+        return;
+      }
+      await doKeep(ctx, row, op === "keepWord" && typeof word === "string" ? word : null);
+      return;
+    }
+    case "remove": {
+      const rows = rowsOf(ctx, args).filter((r) => r.actions.includes("remove"));
+      if (!rows.length) {
+        setNotice(ctx, "warn", t("None of these has a translation to remove."));
+        return;
+      }
+      ask(ctx, rows.length === 1
+        ? t("Remove the {language} text for {id}? The app shows English for it. A backup is kept.", { language: languageList(ctx, rows), id: rows[0].key })
+        : t("Remove {count} translations? The app shows English for them. A backup is kept.", { count: rows.length }),
+      rows.length === 1 ? t("Remove Translation") : t("Remove {count} Translations", { count: rows.length }), { kind: "remove", rows });
+      return;
+    }
+    case "removeUnused": {
+      const rows = rowsOf(ctx, args).filter((r) => r.actions.includes("removeUnused"));
+      if (!rows.length) {
+        setNotice(ctx, "warn", t("None of these can be removed: the app may still build their names."));
+        return;
+      }
+      // Singular and plural are separate sentences, so each reads right once translated.
+      ask(ctx, rows.length === 1
+        ? t("Remove the unused text {id} from English and every language file? A backup is kept.", { id: rows[0].key })
+        : t("Remove {count} unused texts from English and every language file? A backup is kept.", { count: rows.length }),
+      rows.length === 1 ? t("Remove 1 Unused Text") : t("Remove {count} Unused Texts", { count: rows.length }), { kind: "removeUnused", rows });
+      return;
+    }
+    case "hideKnown": {
+      const state = problemsState(ctx);
+      const count = state.rows.filter((r) => r.severity === "broken").length;
+      ask(ctx, t("Remember today's broken texts as known ({count})? Only new problems will show here and before each commit.", { count }),
+        count === 1 ? t("Hide 1 Known Problem") : t("Hide {count} Known Problems", { count }), { kind: "hideKnown", count });
+      return;
+    }
+    case "forgetBad": {
+      const count = problemsState(ctx).bad?.found || 0;
+      if (!count) {
+        setNotice(ctx, "ok", t("No bad saved translations to forget."));
+        return;
+      }
+      ask(ctx, t("Forget the old tool's bad saved translations ({count})? Your translation files do not change.", { count }),
+        count === 1 ? t("Forget 1 Saved Translation") : t("Forget {count} Saved Translations", { count }), { kind: "forgetBad", count });
+      return;
+    }
+    case "meaning": {
+      // Developer only, and a model run: refused without both, with a line saying why.
+      if (!ctx.dev || !ctx.translation) {
+        setNotice(ctx, "warn", t("Check Meaning is a developer function and needs model runs turned on."));
+        return;
+      }
+      const rows = rowsOf(ctx, args);
+      const locales = [...new Set(rows.map((r) => r.locale))];
+      if (!locales.length) {
+        setNotice(ctx, "warn", t("That text is no longer on the list."));
+        return;
+      }
+      ask(ctx, t("Compare the meaning of {languages} with English? This runs a model on this PC.", { languages: languageList(ctx, rows) }),
+        t("Check Meaning"), { kind: "meaning", locales });
+      return;
+    }
+    case "qaClose":
+      await previewQaClose(ctx);
+      return;
+    case "undo":
+      await doUndo(ctx);
+      return;
+    case "dismiss":
+      mem.notice = null;
+      mem.undo = null;
+      mem.qaPreview = null;
+      ctx.refresh();
+      return;
+    case "clearError": {
+      const id = record(args).id;
+      if (typeof id === "string") {
+        delete mem.errors[id];
+      }
+      ctx.refresh();
+      return;
+    }
+    default:
+      // An unknown op still gets a visible outcome: the tab is sent again.
+      ctx.refresh();
+  }
+}
+
+export const controller: TabController & { focus(args: unknown, ctx: TabContext): void } = {
+  id: "problems",
+  section: "audit",
+  // The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
+  checks: ["prereq", "project", "repairs"],
+  controls: CONTROLS,
+  state: problemsState,
+  count: problemCount,
+  level(ctx): StatusLevel | null {
+    const data = projectData(ctx.check<ProjectCheck>("project"));
+    if (!data || data.state === "failed" || data.state === "no_files") {
+      return null;
+    }
+    // Broken is red; warnings alone ask attention; nothing left is green.
+    return data.totals.broken > 0 ? "problem" : data.totals.warnings > 0 ? "attention" : "ok";
+  },
+  handle,
+  async confirm(_id, ctx) {
+    const data = ctx.confirmData() as Pending | null;
+    // The host only calls this for the open id of this tab, so data is always there; a stale call redraws.
+    if (!data) {
+      ctx.refresh();
+      return;
+    }
+    await confirmed(ctx, data);
+  },
+  /**
+   * Land on a row or a filter (openScreen("problems", {problemId, key, locale, kind, severity}) from
+   * the hover in code or another tab). Each call gets a new sequence number, so the screen applies it
+   * once even when the same row is asked for twice.
+   */
+  focus(args, ctx) {
+    const mem = memoryOf(ctx);
+    const focus = parseFocus(args);
+    if (focus) {
+      mem.focus = focus;
+      mem.focusSeq += 1;
+    }
+    ctx.refresh();
+  },
+};

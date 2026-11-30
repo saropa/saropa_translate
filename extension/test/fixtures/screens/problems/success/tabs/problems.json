@@ -1,0 +1,77 @@
+{
+  "status": "success",
+  "checkedAt": "2026-11-30T14:00:00.000Z",
+  "stale": false,
+  "totals": {
+    "broken": 0,
+    "warnings": 0,
+    "missing": 0,
+    "unused": 0,
+    "languages": 8
+  },
+  "unusedPending": false,
+  "truncated": false,
+  "languages": [
+    {
+      "locale": "de",
+      "name": "German"
+    },
+    {
+      "locale": "es",
+      "name": "Spanish"
+    },
+    {
+      "locale": "fr",
+      "name": "French"
+    },
+    {
+      "locale": "it",
+      "name": "Italian"
+    },
+    {
+      "locale": "ja",
+      "name": "Japanese"
+    },
+    {
+      "locale": "ko",
+      "name": "Korean"
+    },
+    {
+      "locale": "pt-BR",
+      "name": "Portuguese (Brazil)"
+    },
+    {
+      "locale": "zh",
+      "name": "Chinese"
+    }
+  ],
+  "groups": [],
+  "rows": [],
+  "known": 0,
+  "canHideKnown": false,
+  "busy": [],
+  "errors": {},
+  "notice": null,
+  "bad": null,
+  "qa": {
+    "scope": "project",
+    "rows": [
+      {
+        "id": "my_app_infra_hooks_unset",
+        "title": "Commit checks never run",
+        "project": "my_app",
+        "tool": "detected",
+        "qa": "open",
+        "ref": "ref1",
+        "evidence": [
+          "hooks.hookspath_unset: .githooks/pre-commit"
+        ]
+      }
+    ],
+    "closable": 0
+  },
+  "qaPreview": null,
+  "focus": null,
+  "dev": false,
+  "translation": true
+}

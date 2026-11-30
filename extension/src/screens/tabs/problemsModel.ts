@@ -1,0 +1,401 @@
+/*
+ * Audit > Problems: the pure part of the tab (no vscode, no files, no runs), so every rule can be
+ * tested on its own:
+ *   - the view model the screen draws (rows, groups, reported bugs), built from the project check
+ *     (project-check.v1) and the "repairs" check kind (repair.v1 plus bad translations and reports);
+ *   - which actions a row offers, decided here once so the screen never guesses;
+ *   - the command lines of every action, built here so a test can read each one.
+ *
+ * Command lines always put the options first and the positional parts after "--": a translation
+ * that starts with "-" ("-5 items") must reach the tool as a value, never as an option.
+ */
+import * as crypto from "crypto";
+
+import { BadTranslations, QaItem, QaView, RepairsData } from "../../checks/kinds/repairs";
+import { ProblemKind, ProblemSeverity, ProjectCheck } from "../../checks/types";
+
+/** One problem row of project-check.v1 (`checks` is in the contract; checks/types.ts predates it). */
+export type Problem = ProjectCheck["problems"][number] & { checks?: string[] };
+
+/** One repair of repair.v1. */
+export type Repair = RepairsData["repairs"][number];
+
+/** What a row offers; the screen turns each id into its button or menu entry. */
+export type RowAction = "fix" | "edit" | "fine" | "keepText" | "keepWord" | "remove" | "removeUnused" | "where" | "meaning";
+
+/** The severities in their fixed order, worst first (contract: groups and rows follow it). */
+export const SEVERITIES: readonly (ProblemSeverity)[] = ["broken", "warning", "missing", "unused"];
+
+/** The kinds in their fixed order (project-check.v1 "Kinds"). */
+export const KINDS: readonly ProblemKind[] = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage",
+  "brand_changed", "script_wrong", "missing", "unused"];
+
+/** Kinds whose rows may be a word or text that should stay English (WOW 7). */
+const KEEP_KINDS: readonly ProblemKind[] = ["english_left", "brand_changed"];
+
+/** At most this many words of the English are offered for "Always Keep a Word in English". */
+const MAX_WORDS = 8;
+/** At most this many places of use are offered per row ("Show Where Used"). */
+const MAX_WHERE = 3;
+
+/** One row as the screen draws it. */
+export interface RowView {
+  /** The problem id (`p-...`) or, for an unused text, `u-` plus a hash of its file and ID. */
+  id: string;
+  group: string;
+  severity: ProblemSeverity;
+  kind: ProblemKind;
+  key: string;
+  locale: string;
+  resource: string;
+  english: string;
+  value: string | null;
+  /** One line from the checks, for the row's detail line (English from the tool, as the contract says). */
+  detail: string;
+  known: boolean;
+  /** Places the app uses this text: a label ("lib/home.dart:42") and a token for openRef. */
+  where: { label: string; ref: string }[];
+  repair: { id: string; kind: Repair["kind"]; before: string; after: string; highlight: Repair["highlight"]; needsReview: boolean } | null;
+  /** Unused rows only: a built-up ID may still use the text, so it is never offered for removal. */
+  dynamic: boolean;
+  /** Words of the English that "Always Keep a Word in English" offers, in order. */
+  words: string[];
+  actions: RowAction[];
+}
+
+/** One group header: a (severity, kind) pair with its exact count from the check. */
+export interface GroupView {
+  id: string;
+  severity: ProblemSeverity;
+  kind: ProblemKind;
+  /** The exact count (rows may be fewer when the check left some out). */
+  count: number;
+}
+
+/** One reported bug (a report in the tool's QA queue). */
+export interface QaRowView {
+  id: string;
+  title: string;
+  project: string;
+  /** What the tool's checks say now (qa-queue.v1 tool_status). */
+  tool: string;
+  /** The report's own state in the tool's list: open, closed or reopened ("open" when the tool predates it). */
+  qa: string;
+  /** Token that opens the report file. */
+  ref: string;
+  evidence: string[];
+}
+
+/** The reported bugs part of the view, or null when the tool has no reports for this project. */
+export interface QaStateView {
+  scope: "project" | "all";
+  rows: QaRowView[];
+  /** Reports whose checks all pass and that are not closed yet: what "Close Fixed Reports" can close. */
+  closable: number;
+}
+
+/** The whole view model of the tab (sent as plain JSON; the host adds `confirm`). */
+export interface ProblemsState {
+  status: "not_checked" | "unavailable" | "failed" | "success" | "attention";
+  checkedAt: string | null;
+  /** Not available: the card's words and its one way out (a VS Code command from the allow-list). */
+  unavailable?: { title: string; why: string; action: { label: string; command: string } | null };
+  /** Failed: one plain line, the fix when known, the log path and a token to open it. */
+  error?: { line: string; fix: string | null; log: string | null; logRef: string | null };
+  /** True when the rows below a failure are the last good check, not the current one. */
+  stale: boolean;
+  totals: { broken: number; warnings: number; missing: number; unused: number | null; languages: number };
+  unusedPending: boolean;
+  truncated: boolean;
+  languages: { locale: string; name: string }[];
+  groups: GroupView[];
+  rows: RowView[];
+  /** Problems already on the known list (hidden by default). */
+  known: number;
+  /** "Hide Known Problems" can run: nothing is on the known list yet. */
+  canHideKnown: boolean;
+  /** Rows with a write under way (spinner) and rows whose write was refused (red, with the reason). */
+  busy: string[];
+  errors: Record<string, string>;
+  /** The last action's result line, with Undo when it can be undone. */
+  notice: { tone: "ok" | "warn" | "bad"; text: string; undo: boolean } | null;
+  /** Saved bad translations of the old tool, or null when unknown. */
+  bad: { found: number; checked: number } | null;
+  qa: QaStateView | null;
+  /** The reports "Close Fixed Reports" would change, shown beside its confirmation bar. */
+  qaPreview: { id: string; title: string; to: string }[] | null;
+  /** A row to select and a filter to apply, from another screen or the hover in code. */
+  focus: FocusView | null;
+  dev: boolean;
+  /** Model runs are allowed (owner ruling O2); Check Meaning also needs developer functions. */
+  translation: boolean;
+}
+
+/** Where to land when the tab is opened from elsewhere (openScreen("problems", args)). */
+export interface FocusArgs {
+  problemId?: string;
+  key?: string;
+  locale?: string;
+  kind?: string;
+  severity?: string;
+}
+
+/** A focus request with its sequence number, so the screen applies each one once. */
+export interface FocusView extends FocusArgs {
+  seq: number;
+}
+
+/** Parse untrusted focus arguments: only short plain strings for the known fields are kept. */
+export function parseFocus(args: unknown): FocusArgs | null {
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    return null;
+  }
+  const a = args as Record<string, unknown>;
+  const out: FocusArgs = {};
+  // Each field is optional; a wrong type or an overlong value is dropped, never passed on.
+  for (const name of ["problemId", "key", "locale", "kind", "severity"] as const) {
+    const v = a[name];
+    if (typeof v === "string" && v.length > 0 && v.length <= 200) {
+      out[name] = v;
+    }
+  }
+  if (out.kind && !(KINDS as readonly string[]).includes(out.kind)) {
+    delete out.kind;
+  }
+  if (out.severity && !(SEVERITIES as readonly string[]).includes(out.severity)) {
+    delete out.severity;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** The group id of a row: severity and kind, the pair the check counts by. */
+export function groupId(severity: string, kind: string): string {
+  return `${severity}:${kind}`;
+}
+
+/** The row id of an unused text: stable while its file and ID stay. */
+export function unusedId(resource: string, key: string): string {
+  return "u-" + crypto.createHash("sha256").update(`${resource}\u001f${key}`, "utf8").digest("hex").slice(0, 16);
+}
+
+/**
+ * The words of an English text a user may want kept in English: letters and digits only, the
+ * placeholders ({count}) and markup left out, each word once, at most MAX_WORDS. A one-word text
+ * gives that word, so "Fahrenheit" offers exactly "Fahrenheit".
+ */
+export function keepWords(english: string): string[] {
+  // Placeholders and tags are the app's, not words of the text.
+  const text = english.replace(/\{[^{}]*\}/g, " ").replace(/<[^>]*>/g, " ");
+  const seen = new Set<string>();
+  const words: string[] = [];
+  for (const match of text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*[\p{L}\p{N}]|[\p{L}]{2,}/gu)) {
+    const word = match[0];
+    // Pure numbers are not words anyone keeps in English; two letters is the shortest name ("OK").
+    if (/^\p{N}+$/u.test(word) || word.length < 2 || seen.has(word.toLowerCase())) {
+      continue;
+    }
+    seen.add(word.toLowerCase());
+    words.push(word);
+    if (words.length >= MAX_WORDS) {
+      break;
+    }
+  }
+  return words;
+}
+
+/** The actions a problem row offers, worst-fit last; the screen shows the first ones as buttons. */
+export function problemActions(p: Problem, repair: Repair | null, dev: boolean): RowAction[] {
+  const actions: RowAction[] = [];
+  if (repair) {
+    actions.push("fix");
+  }
+  actions.push("edit");
+  // "It's fine" records an accepted check; one call accepts one check, so only one-check rows offer it.
+  if (p.severity !== "missing" && (p.checks || []).length === 1) {
+    actions.push("fine");
+  }
+  if ((KEEP_KINDS as readonly string[]).includes(p.kind) || p.severity === "missing") {
+    actions.push("keepText");
+  }
+  if ((KEEP_KINDS as readonly string[]).includes(p.kind) && keepWords(p.english).length) {
+    actions.push("keepWord");
+  }
+  // A missing text has no translation to remove.
+  if (p.severity !== "missing") {
+    actions.push("remove");
+  }
+  if (p.where.length) {
+    actions.push("where");
+  }
+  // Check Meaning runs a model, so it is a developer function only (plan 7.5).
+  if (dev && p.severity !== "missing") {
+    actions.push("meaning");
+  }
+  return actions;
+}
+
+/** How rows become tokens: the controller passes ctx.ref with the project folder applied. */
+export type RefMaker = (file: string, line?: number) => string;
+
+/** The rows of a project check, with their fixes, in the check's own order (worst first). */
+export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref: RefMaker, dev: boolean): RowView[] {
+  const byProblem = new Map<string, Repair>();
+  for (const r of repairs?.repairs || []) {
+    byProblem.set(r.problem_id, r);
+  }
+  const rows: RowView[] = (check.problems as Problem[]).map((p) => {
+    const repair = byProblem.get(p.id) || null;
+    return {
+      id: p.id, group: groupId(p.severity, p.kind), severity: p.severity, kind: p.kind, key: p.key, locale: p.locale,
+      resource: p.resource, english: p.english, value: p.value, detail: p.detail || "", known: !!p.known,
+      where: (p.where || []).slice(0, MAX_WHERE).map((w) => ({ label: `${w.file}:${w.line}`, ref: ref(w.file, w.line) })),
+      repair: repair ? { id: repair.id, kind: repair.kind, before: repair.before, after: repair.after, highlight: repair.highlight,
+        needsReview: !!repair.needs_review } : null,
+      dynamic: false,
+      words: (KEEP_KINDS as readonly string[]).includes(p.kind) ? keepWords(p.english) : [],
+      actions: problemActions(p, repair, dev),
+    };
+  });
+  // Unused texts are in their own list in the contract; here they are rows of the "unused" group.
+  for (const u of check.unused || []) {
+    rows.push({
+      id: unusedId(u.resource, u.key), group: groupId("unused", "unused"), severity: "unused", kind: "unused", key: u.key,
+      locale: check.source?.locale || "en", resource: u.resource, english: "", value: null, detail: "", known: false, where: [],
+      repair: null, dynamic: !!u.dynamic, words: [], actions: u.dynamic ? [] : ["removeUnused"],
+    });
+  }
+  return rows;
+}
+
+/** The group headers, in the check's order, with the unused group last when it has rows. */
+export function buildGroups(check: ProjectCheck): GroupView[] {
+  const groups: GroupView[] = (check.groups || []).filter((g) => g.severity !== "unused")
+    .map((g) => ({ id: groupId(g.severity, g.kind), severity: g.severity, kind: g.kind, count: g.count }));
+  const unused = (check.unused || []).length;
+  if (unused) {
+    // The exact count is totals.unused; the list holds every unused text (it is never cut short).
+    groups.push({ id: groupId("unused", "unused"), severity: "unused", kind: "unused", count: check.totals.unused ?? unused });
+  }
+  return groups;
+}
+
+/** The reported bugs view: newest state of each report, and how many "Close Fixed Reports" can close. */
+export function buildQa(qa: QaView | null, ref: (file: string) => string): QaStateView | null {
+  if (!qa || !qa.queue.items.length) {
+    return null;
+  }
+  const rows = qa.queue.items.map((item: QaItem): QaRowView => ({
+    id: item.id, title: item.title || item.id, project: item.project, tool: item.tool_status, qa: item.qa_status || "open",
+    ref: ref(item.file), evidence: Array.isArray(item.evidence) ? item.evidence.slice(0, 5) : [],
+  }));
+  // A report closes when the tool's checks say it is fixed and it is still open (or reopened).
+  const closable = rows.filter((r) => r.tool === "resolved" && r.qa !== "closed").length;
+  return { scope: qa.scope, rows, closable };
+}
+
+/** The bad-translations summary, or null when unknown. */
+export function buildBad(bad: BadTranslations | null): ProblemsState["bad"] {
+  return bad ? { found: bad.found, checked: bad.checked } : null;
+}
+
+// ---- command lines -------------------------------------------------------------
+
+/** `repair <project> --apply --select FILE --json` (repair-apply.v1). */
+export function repairApplyArgs(project: string, selectFile: string): string[] {
+  return ["repair", "--apply", "--select", selectFile, "--json", "--", project];
+}
+
+/** `set <project> <key> <locale> <value> --resource R`: write one translation. */
+export function setValueArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">, value: string): string[] {
+  return ["set", "--resource", row.resource, "--", project, row.key, row.locale, value];
+}
+
+/** `set ... --remove --reason R`: remove a translation, so the app shows English. */
+export function removeArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">, reason: string): string[] {
+  return ["set", "--resource", row.resource, "--remove", "--reason", reason, "--", project, row.key, row.locale];
+}
+
+/** `set ... <value> --accept-finding ID --reason R`: "It's fine" for one check of the current value. */
+export function acceptArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">, value: string, check: string,
+  reason: string): string[] {
+  return ["set", "--resource", row.resource, "--accept-finding", check, "--reason", reason, "--", project, row.key, row.locale, value];
+}
+
+/** `set ... --unaccept-finding ID`: the undo of "It's fine" (W2-15). */
+export function unacceptArgs(project: string, row: Pick<RowView, "key" | "locale" | "resource">, check: string): string[] {
+  return ["set", "--resource", row.resource, "--unaccept-finding", check, "--", project, row.key, row.locale];
+}
+
+/** `keyscan remove <project> <keys...> --resource R`: remove unused texts from every language file. */
+export function removeUnusedArgs(project: string, resource: string, keys: string[]): string[] {
+  return ["keyscan", "remove", "--resource", resource, "--", project, ...keys];
+}
+
+/** `projconf <folder> change --op OP --value V --json` (project-config-change.v1); the `=` form keeps a "-" value a value. */
+export function projconfArgs(folder: string, op: "add-dnt" | "remove-dnt" | "add-english-only" | "remove-english-only", value: string): string[] {
+  return ["projconf", folder, "change", "--op", op, `--value=${value}`, "--json"];
+}
+
+/** `catalog_check <project> --init-baseline --format json`: remember today's problems as known. */
+export function hideKnownArgs(project: string): string[] {
+  return ["catalog_check", "--init-baseline", "--format", "json", "--", project];
+}
+
+/** `catalog_check <project> --shrink-baseline --format json`: drop fixed problems from the known list. */
+export function shrinkKnownArgs(project: string): string[] {
+  return ["catalog_check", "--shrink-baseline", "--format", "json", "--", project];
+}
+
+/** `bad_translations --purge --project P --json`: forget the old tool's bad saved translations. */
+export function forgetBadArgs(project: string): string[] {
+  return ["bad_translations", "--purge", "--project", project, "--json"];
+}
+
+/** `semantic_check --project P --locales L --json`: compare meaning with a model (bge-m3). */
+export function meaningArgs(project: string, locales: string[]): string[] {
+  return ["semantic_check", "--project", project, "--locales", locales.join(","), "--json"];
+}
+
+/** `findings qa-close [--dry-run] --format json [--project NAME]` (qa-close.v1). */
+export function qaCloseArgs(project: string | null, dryRun: boolean): string[] {
+  return ["findings", "qa-close", "--format", "json", ...(dryRun ? ["--dry-run"] : []), ...(project ? ["--project", project] : [])];
+}
+
+/** One change of `findings qa-close --format json`. */
+export interface QaCloseChange {
+  id: string;
+  project: string;
+  from: string;
+  to: string;
+  reason: string;
+}
+
+/** The changes of a qa-close answer; [] for anything not shaped like qa-close.v1. */
+export function qaCloseChanges(json: unknown): QaCloseChange[] {
+  const changes = json && typeof json === "object" ? (json as { changes?: unknown }).changes : null;
+  if (!Array.isArray(changes)) {
+    return [];
+  }
+  return changes.filter((c) => c && typeof c === "object" && typeof (c as QaCloseChange).id === "string")
+    .map((c) => {
+      const x = c as Record<string, unknown>;
+      return { id: String(x.id), project: String(x.project ?? ""), from: String(x.from ?? ""), to: String(x.to ?? ""), reason: String(x.reason ?? "") };
+    });
+}
+
+/** The written and refused ids of a repair-apply.v1 answer; null when it is not that shape. */
+export function repairApplyResult(json: unknown): { written: string[]; refused: { id: string; reason: string }[] } | null {
+  if (!json || typeof json !== "object") {
+    return null;
+  }
+  const doc = json as { written?: unknown; refused?: unknown };
+  // The contract has written as a list of ids; checks/types.ts once typed it as a count, so both are read.
+  const written = Array.isArray(doc.written) ? doc.written.map(String) : [];
+  const refused = Array.isArray(doc.refused)
+    ? doc.refused.filter((r) => r && typeof r === "object").map((r) => {
+      const x = r as Record<string, unknown>;
+      return { id: String(x.id ?? ""), reason: String(x.reason ?? x.reason_key ?? "") };
+    })
+    : [];
+  return { written, refused };
+}
