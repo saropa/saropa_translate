@@ -9,5 +9,13 @@
   "guard.refused.protected": "This folder is protected from changes.",
   "guard.refused.foreign_hook": "The existing commit check cannot be extended safely.",
   "guard.refused.no_tool_file": "The location of the tool is not recorded yet.",
-  "guard.not_built": "This command is not built yet."
+  "guard.refused.no_settings": "Save the project settings into the project first.",
+  "guard.would.install": "Would add to {file}:",
+  "guard.would.remove": "Would remove from {file}:",
+  "guard.state.on": "The check runs before every commit ({file}).",
+  "guard.state.off": "No check runs before a commit of this project ({file}).",
+  "guard.error.not_folder": "Not a folder: {folder}",
+  "guard.error.failed": "The commit check could not be read or changed: {detail}",
+  "guard.hook.no_tool": "Saropa Translate: commit stopped. The location of the tool is not recorded on this PC; open the project with the Saropa Translate extension once.",
+  "guard.hook.tool_gone": "Saropa Translate: commit stopped. The recorded tool or Python no longer exists; open the project with the Saropa Translate extension once."
 }

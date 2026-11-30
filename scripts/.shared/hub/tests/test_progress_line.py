@@ -101,9 +101,6 @@ class StubCommandTests(unittest.TestCase):
         ("projconf", "FOLDER", "change", "--op", "add-locale", "--value", "de", "--json"),
         ("projconf", "FOLDER", "save", "--preview", "--json"),
         ("projconf", "FOLDER", "save", "--apply", "--json"),
-        ("guard", "FOLDER", "status", "--json"),
-        ("guard", "FOLDER", "install", "--preview", "--json"),
-        ("guard", "FOLDER", "remove", "--json"),
     )
 
     def setUp(self):
