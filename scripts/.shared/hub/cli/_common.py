@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +29,28 @@ PROGRESS_ENV = "SAROPA_PROGRESS"
 PROGRESS_MODE = "json"
 PROGRESS_PREFIX = "saropa-progress: "
 PROGRESS_VERSION = 1
+
+# The extension's click signal (owner ruling O1): a click on an inline confirm
+# button counts as the typed "yes". The extension sets it only for a child that
+# click started (extension/src/pageGate.ts holds the same name and value).
+CLICK_ENV = "SAROPA_TRANSLATE_CLICK"
+CLICK_VALUE = "confirmed"
+
+
+def click_confirmed(environ: MutableMapping[str, str] | None = None) -> bool:
+    """True when this run was started by a confirm click; the signal is used up by reading it.
+
+    An agent session never counts, whatever it sets: the same rule as the owner
+    go-ahead. The variable is removed so nothing this command starts (an
+    installer, a detached Ollama server) inherits the confirmation.
+    """
+    # Imported on use: only the four confirming commands need the gate module.
+    from hub.engines.gate import agent_variables  # noqa: PLC0415
+
+    env = os.environ if environ is None else environ
+    # Popped first, so the signal is gone even when it is then refused.
+    value = env.pop(CLICK_ENV, "")
+    return value.strip().lower() == CLICK_VALUE and not agent_variables(env)
 
 
 @dataclass(frozen=True)

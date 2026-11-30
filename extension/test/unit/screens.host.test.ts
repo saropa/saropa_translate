@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 
 import { Scheduler } from "../../src/checks/scheduler";
 import { CheckContext, CheckDefinition, CheckKind, PrereqData } from "../../src/checks/types";
-import { OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
+import { CLICK_ENV, CLICK_VALUE, OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
 import { ConfirmStore, RefStore } from "../../src/screens/confirm";
 import { FIXTURE_ENV, loadFixtures } from "../../src/screens/fixtures";
 import { SECTION_TABS, TAB_IDS, TabId, ToScreen, parseFromScreen, sectionOf } from "../../src/screens/protocol";
@@ -416,6 +416,29 @@ describe("run service (contract C-C)", () => {
     assert.equal(out.summary, "The run did not finish: ValueError: no key store");
     assert.equal(logs.length, 1);
     assert.ok(!logs[0].includes("sk-secret-value"));
+  });
+
+  it("hands the click signal only to a typed-yes command started by the confirm click", async () => {
+    // The inherited signal must be removed: only the click may set it.
+    const { s, spawn } = service({ env: () => ({ [CLICK_ENV]: CLICK_VALUE }) });
+    const cases: { args: string[]; click?: boolean; script?: "build"; want: string | undefined }[] = [
+      { args: ["keys", "set", "deepl", "--stdin"], click: true, want: CLICK_VALUE },
+      { args: ["setup", "fix", "folders.backups"], click: true, want: CLICK_VALUE },
+      // After "--" a value that looks like an option is a text id, not a preview.
+      { args: ["keyscan", "remove", "--resource", "app", "--", "p", "--preview"], click: true, want: CLICK_VALUE },
+      { args: ["projects", "approve", "my_app", "--yes"], click: true, want: CLICK_VALUE },
+      { args: ["setup", "fix", "folders.backups"], want: undefined },
+      { args: ["setup", "fix", "folders.backups", "--preview"], click: true, want: undefined },
+      { args: ["keys", "delete", "deepl"], click: true, want: undefined },
+      { args: ["repair", "--apply"], click: true, want: undefined },
+      { args: ["setup", "fix", "x"], click: true, script: "build", want: undefined },
+    ];
+    for (const c of cases) {
+      const run = s.start({ tab: "engines", label: "K", script: c.script || "translate", args: c.args, click: c.click, log: "onFailure" });
+      assert.equal((spawn.last.options.env as Record<string, string>)[CLICK_ENV], c.want, c.args.join(" "));
+      spawn.last.child.close(0);
+      await run;
+    }
   });
 
   it("stop ends the run as stopped", async () => {

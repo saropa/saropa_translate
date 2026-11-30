@@ -8,7 +8,9 @@
  *   - a write without a preview asks inline, naming the change;
  *   - a download or a model run asks inline, naming what will run; only the click on that
  *     confirm button may add the owner go-ahead, and only to that one child process's environment;
- *   - nothing else ever carries the owner go-ahead (it is removed from every child environment).
+ *   - nothing else ever carries the owner go-ahead (it is removed from every child environment);
+ *   - a click on an inline confirm button counts as the typed "yes" (owner ruling O1): only the
+ *     commands that ask for one get the click signal, and only on a run from that click.
  */
 import { Action, Built, Ctx, Values } from "./pageSpecs";
 import { Translate } from "./types";
@@ -16,8 +18,29 @@ import { Translate } from "./types";
 /** The owner go-ahead variable and value (scripts/.shared/i18n/target_paths.py). */
 export const OWNER_GO_ENV = "SAROPA_TRANSLATE_OWNER_GO";
 export const OWNER_GO_VALUE = "run-it";
-/** Variables never passed to a child unasked: the go-ahead and the agent-only target (test isolation). */
-const DROPPED = [OWNER_GO_ENV, "SAROPA_TRANSLATE_TARGET", "SAROPA_I18N_MACHINE_TRANSLATE"];
+/** The confirm-click variable and value (scripts/.shared/hub/cli/_common.py). */
+export const CLICK_ENV = "SAROPA_TRANSLATE_CLICK";
+export const CLICK_VALUE = "confirmed";
+/** Variables never passed to a child unasked: the go-ahead, the click and the agent-only target (test isolation). */
+const DROPPED = [OWNER_GO_ENV, CLICK_ENV, "SAROPA_TRANSLATE_TARGET", "SAROPA_I18N_MACHINE_TRANSLATE"];
+
+/**
+ * True for the translate.py commands that need a typed "yes" (for `keys set --stdin`, a person): a
+ * fixed list, so a click on any other button never hands out a confirmation. Previews never ask.
+ */
+export function asksTypedYes(args: readonly string[]): boolean {
+  // Only options before "--" count: after it, a value such as a text id may look like an option.
+  const end = args.indexOf("--");
+  const options = end < 0 ? args : args.slice(0, end);
+  const [command, action] = args;
+  if (options.includes("--preview")) {
+    return false;
+  }
+  return (command === "keys" && action === "set" && options.includes("--stdin"))
+    || (command === "setup" && action === "fix")
+    || (command === "keyscan" && action === "remove")
+    || (command === "projects" && action === "approve");
+}
 
 /** What the panel must do for one click. */
 export type Decision =
@@ -101,11 +124,14 @@ export function decide(action: Action, card: string, v: Values, ctx: Ctx, previe
 }
 
 /**
- * The environment for one child process. The go-ahead is removed from whatever VS Code inherited and
- * is added back only for a model run whose confirm button was clicked, for that process alone. Python prints
+ * The environment for one child process. The go-ahead and the click signal are removed from whatever
+ * VS Code inherited. The go-ahead is added back only for a model run, the click signal only for a
+ * command of asksTypedYes (`args` of translate.py), both only when the confirm button was clicked, for
+ * that process alone. Python prints
  * UTF-8 so arrows and non-Latin text in the output do not crash a Windows console encoding.
  */
-export function childEnvFor(base: Record<string, string | undefined>, ownerGo: boolean, clicked: boolean): Record<string, string> {
+export function childEnvFor(base: Record<string, string | undefined>, ownerGo: boolean, clicked: boolean,
+                            args: readonly string[] = []): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) {
     if (v !== undefined && !DROPPED.includes(k)) {
@@ -116,6 +142,10 @@ export function childEnvFor(base: Record<string, string | undefined>, ownerGo: b
   // Both conditions: the action runs a model AND the person clicked its confirm button.
   if (ownerGo && clicked) {
     out[OWNER_GO_ENV] = OWNER_GO_VALUE;
+  }
+  // The click is the typed "yes" (O1) only for the commands that ask for one.
+  if (clicked && asksTypedYes(args)) {
+    out[CLICK_ENV] = CLICK_VALUE;
   }
   return out;
 }

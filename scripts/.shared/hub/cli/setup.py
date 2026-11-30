@@ -9,7 +9,8 @@ Commands::
 Why a typed confirmation: ``setup fix`` is the CLI form of the screen's
 button, so it asks for "yes" on an interactive terminal and refuses when
 stdin is not one. A script or agent piping input cannot confirm a fix (R30;
-contributor rule 1). ``check`` and ``--preview`` only read.
+contributor rule 1). A run started by the extension's confirm button counts
+as that "yes" (owner ruling O1, ``_common.click_confirmed``). ``check`` and ``--preview`` only read.
 
 Run as ``translate.py setup check`` (and ``setup fix ...``): the module is a
 ``hub.cli`` subcommand (``NAME``, ``HELP``, ``configure``, ``run``), so the
@@ -40,6 +41,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from hub.cli import _common  # noqa: E402
 from hub.keystore import key_status  # noqa: E402
 from hub.l10n import get_localizer  # noqa: E402
 from hub.settings import SettingsError  # noqa: E402
@@ -102,7 +104,8 @@ def _registry() -> list[dict]:
 
 
 def default_context(settings: dict, *, root: Path | None = None, from_hub: bool = False,
-                    updates: bool = False, interactive: bool | None = None) -> SetupContext:
+                    updates: bool = False, interactive: bool | None = None,
+                    surface: str = "cli") -> SetupContext:
     """The context for a real run: what this install can actually change.
 
     *from_hub*: the settings came from the hub settings library (C15), so a
@@ -112,7 +115,8 @@ def default_context(settings: dict, *, root: Path | None = None, from_hub: bool 
     terminal). Only then does the check ask the Ollama server whether it is
     up, through the WS10 client and its go-ahead; otherwise that line is
     "could not be checked". Model downloads always use the WS10 client,
-    built at the moment of the confirmed pull.
+    built at the moment of the confirmed pull. *surface* is where that person
+    is: ``cli`` (this console) or ``extension`` (a confirm click).
     """
     person = sys.stdin.isatty() if interactive is None else interactive
     logs = ((settings.get("paths") or {}).get("logs")
@@ -125,8 +129,8 @@ def default_context(settings: dict, *, root: Path | None = None, from_hub: bool 
                         settings_writer=c15.settings_writer(root) if from_hub else None,
                         command_runner=live.SubprocessRunner(), which=live.which,
                         upgrade_available=live.winget_upgrade_available if updates else None,
-                        pull_client=live.OllamaPull("cli"),
-                        ollama_up=live.ollama_probe("cli") if person else None,
+                        pull_client=live.OllamaPull(surface),
+                        ollama_up=live.ollama_probe(surface) if person else None,
                         log_path=Path(logs) / LOG_FILE if logs else None,
                         registry=_registry())
 
@@ -208,8 +212,12 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
     if settings is None:
         out.write(loc.t("setup.cli.bad_json", name=str(args.settings)) + "\n")
         return EXIT_FAIL
-    ctx = context or default_context(settings, root=args.root, from_hub=from_hub,
-                                     updates=args.updates)
+    # Only a real fix can use the click: check and --preview never confirm anything.
+    clicked = getattr(args, ACTION_DEST) == "fix" and not args.preview and _common.click_confirmed()
+    # A click is a person too: the server is probed and a download is recorded as clicked.
+    ctx = context or default_context(settings, root=args.root, from_hub=from_hub, updates=args.updates,
+                                     interactive=True if clicked else None,
+                                     surface="extension" if clicked else "cli")
     items = check_all(profile, settings, ctx)
 
     if getattr(args, ACTION_DEST) == "check":
@@ -238,18 +246,20 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
     # Preview only: nothing changes.
     if args.preview:
         return EXIT_OK
-    # A typed "yes" on a real terminal is the CLI's click; piped input never counts.
-    if not (hasattr(stdin, "isatty") and stdin.isatty()):
-        out.write(ctx.t("setup.cli.needs_terminal") + "\n")
-        return EXIT_FAIL
-    out.write(ctx.t("setup.cli.confirm"))
-    out.flush()
-    answer = stdin.readline().strip().lower()
-    # Anything but "yes" leaves the PC unchanged.
-    if answer != "yes":
-        out.write(ctx.t("setup.cli.not_confirmed") + "\n")
-        return EXIT_FAIL
-    result = apply(item.item_id, "cli", profile=profile, settings=settings, context=ctx)
+    # The confirm click already is the "yes"; otherwise it must be typed.
+    if not clicked:
+        # A typed "yes" on a real terminal is the CLI's click; piped input never counts.
+        if not (hasattr(stdin, "isatty") and stdin.isatty()):
+            out.write(ctx.t("setup.cli.needs_terminal") + "\n")
+            return EXIT_FAIL
+        out.write(ctx.t("setup.cli.confirm"))
+        out.flush()
+        answer = stdin.readline().strip().lower()
+        # Anything but "yes" leaves the PC unchanged.
+        if answer != "yes":
+            out.write(ctx.t("setup.cli.not_confirmed") + "\n")
+            return EXIT_FAIL
+    result = apply(item.item_id, "click" if clicked else "cli", profile=profile, settings=settings, context=ctx)
     out.write(ctx.t(result.reason, **result.params) + "\n")
     return EXIT_OK if result.applied else EXIT_FAIL
 

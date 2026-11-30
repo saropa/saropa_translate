@@ -10,8 +10,8 @@ owner approves (ruling D30). ``list`` prints the registry.
 ``approve NAME [--yes]`` records the owner's approval; it replaces the hand
 edit of ``migration_approved`` in the registry. It refuses in an agent
 session and for protected folders (saropa_lints), and asks for a typed
-``yes`` unless ``--yes`` is given (the VS Code page passes it only after the
-owner clicked its modal). ``revoke NAME`` sets the approval back to false.
+``yes`` unless ``--yes`` is given or the run carries the extension's
+confirm-click signal (owner ruling O1). ``revoke NAME`` sets the approval back to false.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def configure(parser) -> None:
     listing = actions.add_parser("list", help=t("projects.list.help"))
     listing.add_argument("--json", action="store_true", help=t("projects.opt.json"))
     # D30: the owner's explicit approval of writes into one project. Never set
-    # by anything else; the page sends --yes only after its own modal click.
+    # by anything else; a screen runs it only from a click on its confirm button.
     approve = actions.add_parser("approve", help=t("projects.approve.help"))
     approve.add_argument("name", metavar="NAME", help=t("projects.opt.registered"))
     approve.add_argument("--yes", action="store_true", help=t("projects.opt.yes"))
@@ -47,8 +47,9 @@ def configure(parser) -> None:
 
 
 def _confirmed(args, name: str) -> bool:
-    """True when the owner confirmed the approval: --yes (after the page's modal) or a typed yes."""
-    if args.yes:
+    """True when the owner confirmed the approval: the confirm click, --yes, or a typed yes."""
+    # The click is read first so the signal is used up even when --yes is also given.
+    if _common.click_confirmed() or args.yes:
         return True
     # Without --yes only a person at a console can confirm; a pipe never approves.
     if not sys.stdin.isatty():
