@@ -132,6 +132,7 @@
   "settings.item.setup.models.unknown": "Whether {tag} is installed could not be checked.",
   "settings.item.setup.env.models_differ": "The model folder variable has different values: {values}.",
   "settings.item.setup.env.models_in_project": "The model folder {path} is inside a source project.",
+  "settings.item.setup.env.models_in_project_unused": "A leftover model folder setting points at the project {path}. Remove the setting; leave the folder alone.",
   "settings.item.setup.gpu.sysmem_fallback": "The graphics driver lets models spill into main memory, which is slow.",
   "settings.item.setup.keys.present": "A service key for {engine} is stored.",
   "settings.item.setup.keys.absent": "No service key for {engine} is stored.",

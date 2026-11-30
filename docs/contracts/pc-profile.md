@@ -26,7 +26,7 @@ data when its probe failed. Fields a screen shows:
 | `ram` | `visible_total_bytes`, `available_bytes`, `installed_total_bytes`, `unified_memory` |
 | `python` | `executable`, `version` |
 | `ollama` | `installed`, `version`, `install_dir`, `executable` |
-| `model_store` | `active_path`, `stores`: `{path, active, exists, blob_count, blob_bytes, models: [{name, size_bytes, ...}]}` |
+| `model_store` | `active_path`, `stores`: `{path, active, exists, blob_count, blob_bytes, holds_program, in_project, models: [{name, size_bytes, ...}]}` (a non-active folder inside a source project that holds no `blobs`/`manifests` is not listed) |
 | `disk` | `volumes`: `{role, path, free_bytes, total_bytes}` |
 
 Other fields exist; readers ignore them.

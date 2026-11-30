@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from hub.pc_profile import model_store
 from hub.pc_profile.nvidia_drs import OLLAMA_PROGRAMS, PREFER_NO_FALLBACK
 
 # Context the hub sends per request (plan 5.6): the default above it wastes VRAM.
@@ -41,11 +42,54 @@ def _ok(section: dict | None) -> bool:
 
 def _inside_git_repo(path: Path) -> bool:
     """True when *path* sits inside a git working tree (a source project)."""
-    for folder in (path, *path.parents):
-        # The first .git found going up marks a project folder.
-        if (folder / ".git").exists():
-            return True
-    return False
+    # One rule for every reader (relative paths count as outside).
+    return model_store.inside_git_repo(path)
+
+
+def _same(a, b) -> bool:
+    """True when two folder values name the same folder (case and trailing slash ignored)."""
+    return bool(a) and bool(b) and str(a).rstrip("\\/").lower() == str(b).rstrip("\\/").lower()
+
+
+# Plain words for each whole_folder_risks reason, shown after "it ...".
+_RISK_TEXT = {"program": "holds the Ollama program (or another program)",
+              "project": "is inside a source project",
+              "holds_store": "holds another model store"}
+
+
+def _parts_text(folder: str) -> str:
+    """The store subfolders of *folder* to name in advice: those on disk, else blobs and manifests."""
+    parts = model_store.store_parts(folder)
+    # A folder not on this disk (or not readable) still gets the two core names.
+    if not parts:
+        parts = [Path(folder) / "blobs", Path(folder) / "manifests"]
+    return ", ".join(str(p) for p in parts)
+
+
+def _store_cleanup_fix(inactive: list, server_store: str | None, all_stores: list) -> str:
+    """What to do about inactive stores, never deleting or moving a folder whole.
+
+    Why: on the owner's PC the "inactive" store D:\\Ollama is the Ollama
+    install folder (ollama.exe, the uninstaller, and the active store
+    D:\\Ollama\\models inside it), and the server log said the server used
+    it. "Delete the folder" would have removed the program and both stores.
+    """
+    lines = ["Never delete or move a model store folder whole."]
+    for path in inactive:
+        # The store the server started with is in use, whatever the variables say.
+        if _same(path, server_store):
+            lines.append(f"{path} is the store the Ollama server last started with; keep it. "
+                         "Make OLLAMA_MODELS and Ollama Settings > Model location name one "
+                         "folder before freeing space anywhere.")
+            continue
+        risks = model_store.whole_folder_risks(path, all_stores)
+        line = (f"To free space from {path}: quit Ollama, check it holds no model you still "
+                f"need, then delete only {_parts_text(path)}.")
+        # Say why the folder itself stays, so the advice cannot be read as "delete it".
+        if risks:
+            line += f" Keep {path} itself: it " + " and ".join(_RISK_TEXT[r] for r in risks) + "."
+        lines.append(line)
+    return " ".join(lines)
 
 
 def find_gaps(profile: dict, expected_models: list | None = None) -> list:
@@ -92,14 +136,30 @@ def find_gaps(profile: dict, expected_models: list | None = None) -> list:
                               "Make `launchctl getenv OLLAMA_MODELS` and the shell value match "
                               "(run `launchctl setenv OLLAMA_MODELS <folder>` and fix the "
                               "export in ~/.zshrc), then quit and reopen Ollama.app.")))
+    # The value a newly started Ollama sees: the process value, else user
+    # (which overrides Machine on Windows), else Machine.
+    effective_m = process_m or user_m or machine_m
     # A store inside a source project mixes gigabytes of weights with code.
     for scope, value in (("machine", machine_m), ("user", user_m), ("process", process_m)):
         if value and _inside_git_repo(Path(value)):
+            # Fix for the owner's PC: a stale Machine value named the contacts
+            # project while User and process named D:\Ollama\models. The old
+            # advice ("move the store there") pointed at the project folder.
+            # A value that is overridden, or a folder with no store in it, is
+            # fixed by removing the variable; the folder is never touched.
+            if _same(value, effective_m) and model_store.holds_store(value):
+                fix = ("Quit Ollama. Make a new folder outside every source project, move only "
+                       f"{_parts_text(value)} into it, then point OLLAMA_MODELS at the new "
+                       f"folder and restart Ollama. Never move or delete {value} itself: it is "
+                       "a source project.")
+            else:
+                admin = " (the System entry needs administrator rights)" if scope == "machine" else ""
+                fix = (f"Remove the {scope} OLLAMA_MODELS variable{admin}; it is not the model "
+                       f"folder in use. Do not move or delete {value}: it is a source project.")
             gaps.append(_gap("env.ollama_models_machine_project", "warning",
                              f"environment.{scope}.OLLAMA_MODELS",
                              f"The {scope} OLLAMA_MODELS folder sits inside a source project.",
-                             "Point OLLAMA_MODELS at a folder outside every project and move "
-                             "the store there with Ollama stopped."))
+                             fix))
             break
 
     stores = store.get("stores") or []
@@ -107,10 +167,15 @@ def find_gaps(profile: dict, expected_models: list | None = None) -> list:
     # Inactive stores holding models waste disk and confuse tools.
     if len(with_models) > 1:
         inactive = [s["path"] for s in with_models if not s.get("active")]
+        # Which store the server really uses: its log first (what it started
+        # with), then the app's model location, then the hub's active store.
+        server_store = (server.get("OLLAMA_MODELS") or app.get("models")
+                        or store.get("active_path"))
+        all_paths = [s.get("path") for s in stores] + [store.get("active_path")]
         gaps.append(_gap("store.multiple", "warning", "model_store.stores",
-                         f"{len(with_models)} model stores hold models; inactive: {inactive}.",
-                         "Keep the active store only. Delete an inactive store's folder after "
-                         "checking it holds no model you still need (Ollama does not use it)."))
+                         f"{len(with_models)} model stores hold models; inactive: {inactive}. "
+                         f"The Ollama server uses {server_store}.",
+                         _store_cleanup_fix(inactive, server_store, all_paths)))
     for s in stores:
         # A configured store folder that does not exist means Ollama re-downloads.
         if s.get("active") and not s.get("exists"):
@@ -215,8 +280,11 @@ def find_gaps(profile: dict, expected_models: list | None = None) -> list:
             gaps.append(_gap("disk.store_low", "warning", "disk.volumes[model_store].free_bytes",
                              f"{free / 1024 ** 3:.1f} GiB free on the model store drive; "
                              "20 GiB or more is recommended.",
-                             "Free space on that drive or move the store to a larger drive "
-                             "(see the storage profile recommendation)."))
+                             # The store folder can be the Ollama install folder, so the
+                             # advice names its subfolders, never the folder itself.
+                             "Free space on that drive, or with Ollama quit move only the "
+                             "store's blobs and manifests subfolders to a larger drive (see "
+                             "the storage profile recommendation)."))
 
     py = profile.get("python") or {}
     version = str(py.get("version") or "")
