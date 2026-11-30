@@ -200,6 +200,17 @@ class Extension {
       flags: () => this.config().get<Record<string, string>>("flags", {}),
       openFile: (file, line) => this.openFile(file, line), executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
       newId, fixtures, log: (line) => this.log.appendLine(line),
+      // Integrator wiring (W2-2/W2-9): without it every "choose a file" control resolved null, so a
+      // project whose translation files were not detected could never be pointed at them.
+      pickFile: async (request) => {
+        const picked = await vscode.window.showOpenDialog({
+          title: request.title, openLabel: request.action, filters: request.filters,
+          canSelectFiles: true, canSelectFolders: false, canSelectMany: false,
+          defaultUri: request.folder ? vscode.Uri.file(request.folder) : undefined,
+        });
+        // Cancel gives undefined; the tab then says nothing was chosen.
+        return picked?.[0]?.fsPath ?? null;
+      },
     });
   }
 
