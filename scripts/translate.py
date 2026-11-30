@@ -201,7 +201,7 @@ COMMANDS: tuple[Command, ...] = (
     # --apply writes level history (and clear removes values through
     # commit_value) in registered projects whose migration is approved.
     Command("levels", "hub", "levels",
-            "Quality level per string: list, queue, clear, approve, reject, block, unblock, detect",
+            "Quality level per string: list, queue, clear, approve, reject, block, unblock, detect, preview",
             "dry run unless --apply; --apply needs an approved project", "projects"),
     Command("projconf", "hub", "projconf",
             "Translation settings of a project: show, change, save",

@@ -5,6 +5,19 @@ Commands::
     levels list   <project> [filters] [--format md|csv|json]
     levels queue|clear|approve|reject|block|unblock <project> [filters] [--reason TEXT] [--apply]
     levels detect <project> [--apply]
+    levels preview <project> [--since VERSION] [--check ID ...] [--locale TAG ...]
+                             [--resource NAME ...] [--format md|csv|json]
+
+Every command takes ``--all-projects`` in place of ``<project>``: all
+active registered projects (C12 point 10; the default stays one project).
+Every project is read before anything is printed or written, so one
+unreadable project stops the whole command. ``--apply`` then writes into
+the approved projects only, under one action id, and reports the others.
+``--select`` is refused with it, because a selection names no project.
+
+``preview`` only reads: it lists the stored values a stricter hard check
+fails (PLAN_stricter_check_preview). It exits 0 when nothing would fail,
+1 when at least one string would, 2 for usage, config or unreadable input.
 
 Filters and scopes (C12): ``--resource`` (path or config name), ``--key``
 (exact or glob), ``--locale``, ``--level``, ``--check``, ``--has-finding``,
@@ -27,6 +40,7 @@ import csv
 import io
 import json
 import sys
+import uuid
 from pathlib import Path
 
 from hub import project_config
@@ -35,6 +49,7 @@ from hub.audit import levels as lvl
 from hub.l10n import t
 from hub.memory import LevelStore, StoreReadError
 from hub.settings import registry
+from hub.validate import VALIDATOR_VERSION
 from hub.validate.levels import LEVELS
 
 from . import _common
@@ -44,11 +59,21 @@ HELP = "cli.levels.help"
 FORMATS = ("md", "csv", "json")
 COLUMNS = ("resource", "key", "locale", "level", "recorded", "findings")
 BACKUPS_FOLDER = "backups"
+PREVIEW_COLUMNS = ("project", "resource", "key", "locale", "level", "recorded", "tier", "findings",
+                   "detail", "effects")
+TOTAL_COLUMNS = ("total", "name", "strings")
+
+
+def _project(parser) -> None:
+    """The project argument, or every registered project (C12 point 10)."""
+    # Optional so --all-projects can stand in; run() requires exactly one of the two.
+    parser.add_argument("project", nargs="?", help=t("audit.opt.project"))
+    parser.add_argument("--all-projects", action="store_true", help=t("cli.levels.opt.all_projects"))
 
 
 def _filters(parser) -> None:
     """The C12 filter options shared by every action."""
-    parser.add_argument("project", help=t("audit.opt.project"))
+    _project(parser)
     parser.add_argument("--resource", action="append", default=[], metavar="PATH", help=t("cli.levels.opt.resource"))
     parser.add_argument("--key", action="append", default=[], metavar="KEY", help=t("cli.levels.opt.key"))
     parser.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("cli.scan.opt.locale"))
@@ -60,14 +85,22 @@ def _filters(parser) -> None:
 
 
 def configure(parser) -> None:
-    """``list``, ``detect`` and one subparser per C12 action."""
+    """``list``, ``detect``, ``preview`` and one subparser per C12 action."""
     actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
     listing = actions.add_parser("list", help=t("cli.levels.list.help"))
     _filters(listing)
     listing.add_argument("--format", choices=FORMATS, default="md", help=t("cli.findings.opt.format"))
     detect = actions.add_parser("detect", help=t("cli.levels.detect.help"))
-    detect.add_argument("project", help=t("audit.opt.project"))
+    _project(detect)
     detect.add_argument("--apply", action="store_true", help=t("cli.levels.opt.apply"))
+    preview = actions.add_parser("preview", help=t("cli.levels.preview.help"))
+    _project(preview)
+    preview.add_argument("--since", metavar="VERSION", help=t("cli.levels.opt.since"))
+    # "extend" takes several values after one flag and also a repeated flag.
+    for flag, metavar, key in (("--check", "ID", "cli.findings.opt.check"), ("--locale", "TAG", "cli.scan.opt.locale"),
+                               ("--resource", "NAME", "cli.levels.opt.resource")):
+        preview.add_argument(flag, action="extend", nargs="+", default=[], metavar=metavar, help=t(key))
+    preview.add_argument("--format", choices=FORMATS, default="md", help=t("cli.findings.opt.format"))
     for name in lvl.ACTION_MAP:
         child = actions.add_parser(name, help=t(f"cli.levels.{name}.help"))
         _filters(child)
@@ -114,35 +147,68 @@ def _cells(row: lvl.Row) -> dict:
             "recorded": "yes" if row.recorded else "no", "findings": " ".join(row.findings)}
 
 
-def _print_list(rows: list[lvl.Row], fmt: str) -> None:
-    """Rows as Markdown (with per-level counts), CSV or JSON."""
+def _print_csv(columns: tuple[str, ...], cells: list[dict]) -> None:
+    """A header line and one CSV line per dict."""
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=columns, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(cells)
+    sys.stdout.write(out.getvalue())
+
+
+def _print_table(columns: tuple[str, ...], cells: list[dict]) -> None:
+    """A Markdown table with localized column heads."""
+    head = [t(f"cli.levels.col.{c}") for c in columns]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    lines += ["| " + " | ".join(_md_cell(row[c]) for c in columns) + " |" for row in cells]
+    sys.stdout.write("\n".join(lines) + "\n")
+
+
+def _print_list(found: list[tuple[str, lvl.Row]], fmt: str, *, with_project: bool) -> None:
+    """``(project, row)`` pairs as Markdown (with per-level counts), CSV or JSON.
+
+    The project column appears only for several projects, so the output of
+    one project (read by the extension) keeps its shape.
+    """
+    rows = [row for _, row in found]
+    extra = [{"project": name} if with_project else {} for name, _ in found]
     if fmt == "json":
-        _common.print_json({"counts": lvl.counts(rows), "strings": [r.as_dict() for r in rows]})
+        _common.print_json({"counts": lvl.counts(rows),
+                            "strings": [{**more, **row.as_dict()} for more, row in zip(extra, rows)]})
         return
+    columns = ("project", *COLUMNS) if with_project else COLUMNS
+    cells = [{**more, **_cells(row)} for more, row in zip(extra, rows)]
     if fmt == "csv":
-        out = io.StringIO()
-        writer = csv.DictWriter(out, fieldnames=COLUMNS, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(_cells(r) for r in rows)
-        sys.stdout.write(out.getvalue())
+        _print_csv(columns, cells)
         return
     # An empty table would look like a rendering bug; say it in words.
     if not rows:
         print(t("cli.levels.none"))
         return
-    head = [t(f"cli.levels.col.{c}") for c in COLUMNS]
-    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
-    lines += ["| " + " | ".join(_md_cell(v) for v in _cells(r).values()) + " |" for r in rows]
-    sys.stdout.write("\n".join(lines) + "\n")
+    _print_table(columns, cells)
     summary = ", ".join(f"{level} {n}" for level, n in lvl.counts(rows).items())
     print(t("cli.levels.counts", count=len(rows), summary=summary))
 
 
-def _load(args):
-    """``(target, config, rows)`` for the project argument; raises for the caller to report."""
-    target = _common.resolve_project(args.project, _common.hub_root(args))
-    config = project_config.load(target.root, target.name, fallback=target.hub_config)
-    return target, config, lvl.collect(target.root, config)
+def _names(args, root: Path) -> list[str]:
+    """The project arguments to work on: the one given, or every active registered project."""
+    if not args.all_projects:
+        return [args.project]
+    # "active" is the registry's switch for taking part in scans and runs.
+    names = [p.name for p in registry.load(root) if p.active]
+    # An empty list would report success over nothing.
+    if not names:
+        raise LookupError(t("cli.levels.error.no_projects"))
+    return names
+
+
+def _load(name: str, root: Path):
+    """``(target, config)`` of one project; raises for the caller to report."""
+    target = _common.resolve_project(name, root)
+    # A registered folder that is gone would otherwise read as a project with no strings.
+    if not target.root.is_dir():
+        raise AuditError(t("cli.levels.error.no_folder", project=target.name))
+    return target, project_config.load(target.root, target.name, fallback=target.hub_config)
 
 
 def _may_write(target: _common.Target, root: Path) -> str | None:
@@ -156,75 +222,212 @@ def _may_write(target: _common.Target, root: Path) -> str | None:
     return None
 
 
+def _usage(args) -> str | None:
+    """Why the project options are wrong, or None."""
+    # Exactly one of the two: neither names nothing, both are ambiguous.
+    if bool(args.project) == bool(args.all_projects):
+        return t("cli.levels.error.project_or_all")
+    # A selection lists strings without a project, so it cannot span projects.
+    if args.all_projects and getattr(args, "select", None):
+        return t("cli.levels.error.select_all")
+    return None
+
+
 def run(args) -> int:
-    """Run one ``levels`` command; 0 done, 1 refused or unreadable, 2 usage."""
+    """Run one ``levels`` command; 0 done, 1 refused or unreadable, 2 usage (``preview``: see the module)."""
     root = _common.hub_root(args)
+    problem = _usage(args)
+    if problem:
+        _common.err(problem)
+        return _common.USAGE
+    if args.action == "preview":
+        return _preview(args, root)
+    name = args.project
     try:
-        target, config, rows = _load(args)
         flt = _filter(args) if args.action != "detect" else lvl.Filter()
+        loaded = []
+        # Everything is read before anything is printed or written.
+        for name in _names(args, root):
+            target, config = _load(name, root)
+            loaded.append((target, config, lvl.collect(target.root, config)))
     except (LookupError, registry.RegistryError) as exc:
         _common.err(str(exc))
         return _common.USAGE
     except ValueError as exc:
         # ConfigError is a ValueError too; both name what to fix.
         if isinstance(exc, project_config.ConfigError):
-            _common.err(t("audit.error.config", project=args.project, detail="; ".join(exc.problems)))
+            _common.err(t("audit.error.config", project=name, detail="; ".join(exc.problems)))
             return _common.FAILED
         _common.err(str(exc))
         return _common.USAGE
     except (AuditError, StoreReadError) as exc:
-        _common.err(t("audit.error.unreadable", project=args.project, detail=str(exc)))
+        _common.err(t("audit.error.unreadable", project=name, detail=str(exc)))
         return _common.FAILED
     if args.action == "list":
-        _print_list(lvl.select(rows, flt), args.format)
+        found = [(target.name, row) for target, _, rows in loaded for row in lvl.select(rows, flt)]
+        _print_list(found, args.format, with_project=args.all_projects)
         return _common.OK
     if args.action == "detect":
-        return _detect(args, target, root, rows)
-    chosen = lvl.select(rows, flt)
-    the_plan = lvl.plan(args.action, chosen, reason=args.reason,
-                        include_translated=getattr(args, "include_translated", False))
+        return _detect(args, root, loaded)
+    return _act(args, root, flt, loaded)
+
+
+def _act(args, root: Path, flt: lvl.Filter, loaded: list) -> int:
+    """One C12 action over the loaded projects: counts first, then writes with --apply."""
+    plans = [(target, config, lvl.plan(args.action, lvl.select(rows, flt), reason=args.reason,
+                                       include_translated=getattr(args, "include_translated", False)))
+             for target, config, rows in loaded]
     # The count comes first, always (C12: every bulk action shows it before applying).
-    print(t("cli.levels.plan", action=args.action, change=len(the_plan.changes), skip=len(the_plan.skipped)))
-    for row, why in the_plan.skipped:
-        print(t("cli.levels.skipped", name=row.key, locale=row.locale, reason=why))
+    print(t("cli.levels.plan", action=args.action, change=sum(len(p.changes) for _, _, p in plans),
+            skip=sum(len(p.skipped) for _, _, p in plans)))
+    for target, _, the_plan in plans:
+        if args.all_projects:
+            print(t("cli.levels.project", project=target.name, change=len(the_plan.changes),
+                    skip=len(the_plan.skipped)))
+        for row, why in the_plan.skipped:
+            print(t("cli.levels.skipped", name=row.key, locale=row.locale, reason=why))
     if not args.apply:
         print(t("cli.levels.dry_run"))
-        return _common.OK
-    blocked = _may_write(target, root)
-    if blocked:
-        _common.err(blocked)
-        return _common.FAILED
-    if not the_plan.changes:
         return _common.OK
     from hub.write.commit import (
         ProjectRef,  # noqa: PLC0415 - the write path loads only for --apply
     )
 
     backup_root = args.backup_root or root / BACKUPS_FOLDER
-    project = ProjectRef(config.name, target.root, config, backup_root)
-    outcome = lvl.apply(the_plan, project, reason=args.reason)
-    print(t("cli.levels.applied", done=len(outcome.done), refused=len(outcome.refused), action_id=outcome.action_id))
-    for row, why in outcome.refused:
-        _common.err(t("cli.levels.skipped", name=row.key, locale=row.locale, reason=why))
-    return _common.FAILED if outcome.refused else _common.OK
+    # One id over every project: one action of the owner (C12 bulk row).
+    action_id = uuid.uuid4().hex
+    code, done, refused, attempted = _common.OK, 0, [], False
+    for target, config, the_plan in plans:
+        # Across projects, one with nothing to change needs no approval and no warning.
+        if args.all_projects and not the_plan.changes:
+            continue
+        blocked = _may_write(target, root)
+        if blocked:
+            _common.err(blocked)
+            code = _common.FAILED
+            continue
+        if not the_plan.changes:
+            continue
+        project = ProjectRef(config.name, target.root, config, backup_root)
+        outcome = lvl.apply(the_plan, project, reason=args.reason, action_id=action_id)
+        attempted = True
+        done += len(outcome.done)
+        refused += outcome.refused
+    # No line when nothing was attempted (no change, or every project refused).
+    if attempted:
+        print(t("cli.levels.applied", done=done, refused=len(refused), action_id=action_id))
+        for row, why in refused:
+            _common.err(t("cli.levels.skipped", name=row.key, locale=row.locale, reason=why))
+    return _common.FAILED if refused else code
 
 
-def _detect(args, target, root: Path, rows: list[lvl.Row]) -> int:
+def _detect(args, root: Path, loaded: list) -> int:
     """Source-change detection: count, then mark outdated with --apply."""
-    changed, unknown = lvl.detect_outdated(rows)
-    print(t("cli.levels.detect.found", changed=len(changed), unknown=unknown))
-    for row in changed:
-        print(t("cli.levels.detect.line", name=row.key, locale=row.locale, level=row.level))
+    results = [(target, *lvl.detect_outdated(rows)) for target, _, rows in loaded]
+    print(t("cli.levels.detect.found", changed=sum(len(changed) for _, changed, _ in results),
+            unknown=sum(unknown for _, _, unknown in results)))
+    for target, changed, _ in results:
+        if args.all_projects and changed:
+            print(t("cli.levels.detect.project", project=target.name, changed=len(changed)))
+        for row in changed:
+            print(t("cli.levels.detect.line", name=row.key, locale=row.locale, level=row.level))
     if not args.apply:
         print(t("cli.levels.dry_run"))
         return _common.OK
-    # Nothing changed: nothing to write, so no approval is needed either.
-    if not changed:
-        return _common.OK
-    blocked = _may_write(target, root)
-    if blocked:
-        _common.err(blocked)
-        return _common.FAILED
-    outcome = lvl.mark_outdated(changed, LevelStore.for_project(target.root))
-    print(t("cli.levels.applied", done=len(outcome.done), refused=len(outcome.refused), action_id=outcome.action_id))
-    return _common.FAILED if outcome.refused else _common.OK
+    action_id = uuid.uuid4().hex
+    code, done, refused, attempted = _common.OK, 0, 0, False
+    for target, changed, _ in results:
+        # Nothing changed: nothing to write, so no approval is needed either.
+        if not changed:
+            continue
+        blocked = _may_write(target, root)
+        if blocked:
+            _common.err(blocked)
+            code = _common.FAILED
+            continue
+        outcome = lvl.mark_outdated(changed, LevelStore.for_project(target.root), action_id=action_id)
+        attempted = True
+        done += len(outcome.done)
+        refused += len(outcome.refused)
+    if attempted:
+        print(t("cli.levels.applied", done=done, refused=refused, action_id=action_id))
+    return _common.FAILED if refused else code
+
+
+def _preview(args, root: Path) -> int:
+    """``levels preview``: read every project, then print totals and rows; writes nothing."""
+    try:
+        checks = lvl.preview_checks(args.since, args.check)
+    except ValueError as exc:
+        _common.err(str(exc))
+        return _common.USAGE
+    name = args.project
+    found: list[tuple[str, lvl.PreviewRow]] = []
+    read = 0
+    try:
+        for name in _names(args, root):
+            target, config = _load(name, root)
+            rows, files = lvl.preview(target.root, config, checks, locales=args.locale, resources=args.resource)
+            # No locale file at all is a broken setup, not a pass (as in the gate).
+            if not files and not (args.locale or args.resource):
+                raise AuditError(t("cli.levels.error.no_files"))
+            read += files
+            found += [(target.name, row) for row in rows]
+    except project_config.ConfigError as exc:
+        _common.err(t("audit.error.config", project=name, detail="; ".join(exc.problems)))
+        return _common.USAGE
+    except (LookupError, registry.RegistryError) as exc:
+        _common.err(str(exc))
+        return _common.USAGE
+    except (AuditError, StoreReadError, OSError, ValueError) as exc:
+        # BaselineError is a ValueError; nothing unreadable may read as "no findings".
+        _common.err(t("audit.error.unreadable", project=name, detail=str(exc)))
+        return _common.USAGE
+    # A mistyped --locale or --resource must not look like a clean result.
+    if not read:
+        _common.err(t("cli.levels.error.no_match"))
+        return _common.USAGE
+    _print_preview(found, checks, args)
+    return _common.FAILED if found else _common.OK
+
+
+def _preview_cells(name: str, row: lvl.PreviewRow) -> dict:
+    """One preview row as text."""
+    return {"project": name, "resource": row.resource, "key": row.key, "locale": row.locale, "level": row.level,
+            "recorded": "yes" if row.recorded else "no", "tier": row.tier, "findings": " ".join(row.checks),
+            "detail": "; ".join(row.details), "effects": " ".join(row.effects)}
+
+
+def _print_preview(found: list, checks: tuple[str, ...], args) -> None:
+    """Totals per check, locale and effect first, then the rows."""
+    totals = lvl.preview_totals([row for _, row in found], checks)
+    # Said out loud (stderr, so csv and json stay clean): an empty check list
+    # would otherwise look like a clean project.
+    if not checks:
+        since = args.since or str(int(VALIDATOR_VERSION) - 1)
+        _common.err(t("cli.levels.preview.no_checks", version=since))
+    if args.format == "json":
+        _common.print_json({
+            "validator_version": VALIDATOR_VERSION, "checks": list(checks), "totals": totals,
+            "rows": [{"project": name, "resource": r.resource, "key": r.key, "locale": r.locale,
+                      "level": r.level, "recorded": r.recorded, "tier": r.tier or None,
+                      "checks": list(r.checks), "details": list(r.details), "effects": list(r.effects)}
+                     for name, r in found]})
+        return
+    total_cells = [{"total": group, "name": item, "strings": count}
+                   for group, counted in totals.items() for item, count in counted.items()]
+    cells = [_preview_cells(name, row) for name, row in found]
+    if args.format == "csv":
+        # Two blocks, each with its own header, separated by one empty line.
+        _print_csv(TOTAL_COLUMNS, total_cells)
+        sys.stdout.write("\n")
+        _print_csv(PREVIEW_COLUMNS, cells)
+        return
+    # An empty table would look like a rendering bug; say it in words.
+    if not found:
+        print(t("cli.levels.preview.none"))
+        return
+    _print_table(TOTAL_COLUMNS, total_cells)
+    sys.stdout.write("\n")
+    _print_table(PREVIEW_COLUMNS, cells)
+    print(t("cli.levels.preview.count", count=len(found)))

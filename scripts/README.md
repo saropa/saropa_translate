@@ -113,7 +113,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `findings` | List audit findings (`list`) and the QA queue (`qa`); `qa-close` closes QA reports whose linked checks all ran and passed, and reopens ones whose check fires again | `qa-close` writes `bugs/qa_queue/qa_status.json` only; never a report or a project |
 | `report` | Report from an audit file: `--format` html, md, csv or json into `--out` (WS08) | none; writes into `--out` only |
 | `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | `remove` writes translated values through the C6 write path, approved projects only |
-| `levels` | Quality level per string (C12): `list`, `queue`, `clear`, `approve`, `reject`, `block`, `unblock`, `detect` | dry run unless `--apply`; `--apply` needs an approved project |
+| `levels` | Quality level per string (C12): `list`, `queue`, `clear`, `approve`, `reject`, `block`, `unblock`, `detect`; `--all-projects` in place of a project covers every active registered one. `levels preview` lists stored translations a stricter hard check fails (`--since VERSION`, `--check ID`; md, csv, json; exit 1 when any would fail) | dry run unless `--apply`; `--apply` needs an approved project; `preview`: none (read only) |
 | `projconf` | Translation settings of a project: `show`, `change` (the tool's copy), `save` (`--preview`, `--apply`) (stub: exits 2) | `save --apply` needs an approved project |
 | `lookup` | One text in every language of a project, for hover in code (`--serve`) (stub: exits 2) | none (read only) |
 
