@@ -121,8 +121,10 @@ class TranslateTableTests(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(set(names), self.EXPECTED)
         # package is a build step too (the VS Code install file); "full" does not run it.
-        self.assertEqual(set(BUILD_MODULE.STEPS), {"check", "test", "package"})
+        self.assertEqual(set(BUILD_MODULE.STEPS), {"check", "test", "package", "screens"})
         self.assertNotIn("package", BUILD_MODULE.MODES["full"])
+        # screens opens a VS Code window, so it also runs only when asked for by name.
+        self.assertNotIn("screens", BUILD_MODULE.MODES["full"])
 
     def test_every_target_exists(self):
         """file rows name a command file, i18n rows an i18n module, the rest a library module."""
