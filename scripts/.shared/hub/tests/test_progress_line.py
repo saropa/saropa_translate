@@ -92,12 +92,9 @@ class StubCommandTests(unittest.TestCase):
     # One accepted command line per form in docs/contracts/.
     LINES = (
         ("health", "FOLDER", "--json", "--incremental", "--doctor"),
-        # render (W2-11) and repair (W2-12) are built; their command lines are
-        # tested in test_render_preview.py and the repair tests, so they are no
-        # longer stubs here.
-        ("lookup", "--serve", "--project", "FOLDER"),
-        # projconf (W2-16) and guard (W2-17) are built and tested in their own
-        # suites, so neither stays in this stub list.
+        # render (W2-11), repair (W2-12), projconf (W2-16), guard (W2-17) and
+        # lookup (W2-19) are built and tested in their own suites, so only the
+        # commands still waiting for their package stay in this stub list.
     )
 
     def setUp(self):

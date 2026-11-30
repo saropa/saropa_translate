@@ -5,5 +5,5 @@
   "lookup.error.bad_request": "The request cannot be read.",
   "lookup.error.unknown_key": "No translation file has this text.",
   "lookup.error.no_files": "No translation files were found.",
-  "lookup.not_built": "This command is not built yet."
+  "lookup.error.no_folder": "Not a folder: {folder}"
 }
