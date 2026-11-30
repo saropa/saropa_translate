@@ -12,7 +12,7 @@ from pathlib import Path
 
 from hub import project_config, settings
 from hub.l10n import t
-from hub.settings import registry
+from hub.settings import paths, registry
 
 # Exit codes, one place: 0 done, 1 the command ran and found a failure
 # (damage, unreadable file), 2 the command was used wrongly.
@@ -28,6 +28,8 @@ class Target:
     name: str
     root: Path
     registered: bool
+    # The hub-side settings copy, read only when the project has no file of its own.
+    hub_config: Path | None = None
 
 
 def hub_root(args) -> Path:
@@ -43,7 +45,7 @@ def resolve_project(arg: str, root: Path) -> Target:
     entry = registry.find(registry.load(root), arg)
     # Registered names win, so a folder that happens to share a name is not picked by accident.
     if entry is not None:
-        return Target(entry.name, entry.path, True)
+        return Target(entry.name, entry.path, True, paths.hub_config_file(root, entry.name))
     folder = Path(arg)
     if (folder / project_config.CONFIG_DIR).is_dir():
         return Target(folder.resolve().name, folder, False)

@@ -141,7 +141,7 @@ def _print_list(rows: list[lvl.Row], fmt: str) -> None:
 def _load(args):
     """``(target, config, rows)`` for the project argument; raises for the caller to report."""
     target = _common.resolve_project(args.project, _common.hub_root(args))
-    config = project_config.load(target.root, target.name)
+    config = project_config.load(target.root, target.name, fallback=target.hub_config)
     return target, config, lvl.collect(target.root, config)
 
 

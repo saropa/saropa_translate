@@ -95,7 +95,9 @@ describe("paths follow hub/settings/paths.py", () => {
 describe("report-only build (features.ts)", () => {
   it("translation features are off, and the palette hides every translation command behind the key", () => {
     assert.equal(TRANSLATION_FEATURES, false);
-    const hidden = JSON.parse(MANIFEST).contributes.menus.commandPalette as { command: string; when: string }[];
+    // Entries that are never in the palette (the overflow-only project switch) are not translation commands.
+    const hidden = (JSON.parse(MANIFEST).contributes.menus.commandPalette as { command: string; when: string }[])
+      .filter((h) => h.when !== "false");
     assert.deepEqual(hidden.map((h) => h.command), TRANSLATION_COMMANDS.map((n) => "saropaTranslate." + n));
     assert.deepEqual([...new Set(hidden.map((h) => h.when))], [TRANSLATION_CONTEXT]);
   });

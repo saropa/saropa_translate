@@ -8,6 +8,8 @@
   "projects.add.added": "Registered {name} ({path}).",
   "projects.add.already": "Already registered as {name} ({path}).",
   "projects.add.refused": "Not registered: {path}: {detail}",
+  "projects.config.hub": "Kept the translation settings in the hub data folder; nothing was written into the project. Catalogs:",
+  "projects.opt.hub_config": "Keep detected settings in the hub data folder instead of writing them into the project.",
   "projects.config.written": "Wrote .saropa-translate/config.yaml with these catalogs:",
   "projects.config.kept": "Kept the existing .saropa-translate config:",
   "projects.config.invalid": "The .saropa-translate config has problems; fix them before an audit:",

@@ -16,6 +16,7 @@ body {
   font-size: var(--vscode-font-size, 13px);
   line-height: 1.4;
 }
+.brand { margin: 16px 0 0; font-weight: 600; color: var(--vscode-descriptionForeground, GrayText); }
 h1 { font-size: 2em; font-weight: 600; margin: 20px 0 8px; }
 h2 { font-size: 1.15em; font-weight: 600; margin: 0 0 12px; }
 section { padding: 20px 0 4px; border-top: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, #8884)); }
@@ -138,6 +139,17 @@ pre {
 @keyframes pop { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: none; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+
+/* A page run: verdict first and large, step marks, spinner and bar. */
+.verdict { margin: 8px 0; font-size: 1.5em; font-weight: 600; }
+.ok { color: var(--vscode-testing-iconPassed, #388a34); }
+.warn { color: var(--vscode-editorWarning-foreground, #bf8803); }
+.bad { color: var(--vscode-testing-iconFailed, #c72e0f); }
+.steps { list-style: none; padding: 0; }
+.confirm { padding: 10px 12px; border: 1px solid var(--vscode-inputValidation-warningBorder, #bf8803); border-radius: 2px; }
+progress { width: 100%; max-width: 420px; accent-color: var(--vscode-progressBar-background, #005fb8); }
+a { color: var(--vscode-textLink-foreground, #005fb8); overflow-wrap: anywhere; }
+.spin { display: inline-block; width: 0.8em; height: 0.8em; border: 2px solid var(--vscode-progressBar-background, #005fb8); border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
 
 /* Motion stops for the system preference and for the VS Code setting. */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }

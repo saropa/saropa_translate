@@ -24,10 +24,10 @@ export type Values = Record<string, Value>;
  * What must happen before an action runs:
  *   read     runs at once (reads, or writes only its own result files);
  *   preview  shows a change without making it; unlocks the action that names it in `needs`;
- *   write    changes files: after its preview when it has one, else after a modal naming the change;
- *   delete   removes something: always a modal confirmation, after its preview when it has one;
- *   download goes online for a file: a modal naming what is downloaded;
- *   model    runs a model: a modal naming what will run; only that click sets the owner go-ahead,
+ *   write    changes files: after its preview when it has one, else after an inline confirm naming the change;
+ *   delete   removes something: always an inline confirm, after its preview when it has one;
+ *   download goes online for a file: an inline confirm naming what is downloaded;
+ *   model    runs a model: an inline confirm naming what will run; only that click sets the owner go-ahead,
  *            for that one child process;
  *   terminal needs a person at a console (a hidden key prompt or a typed yes): the command is put in
  *            a terminal, and the person answers there;
@@ -52,6 +52,8 @@ export interface Field {
 export interface Ctx {
   /** The registered name of the project open in this window; null before the first audit adds it. */
   project: string | null;
+  /** The folder of the window's project; absent when no folder is open. */
+  folder?: string;
   /** The hub data folder override, or "" for the CLI's own default. */
   settingsDir: string;
   /** Section options (sectionOptions.ts) that change command lines. */
@@ -73,7 +75,7 @@ export interface Action {
   build?: (v: Values, c: Ctx, t: Translate) => Built;
   /** For a write or delete: the preview action id that must have run on the same values first. */
   needs?: string;
-  /** The modal text for write, delete, download and model gates. */
+  /** The inline confirm text for write, delete, download and model gates. */
   confirm?: (v: Values, c: Ctx, t: Translate) => string;
   /** For a "command" gate: the VS Code command id the button runs. */
   command?: string;
@@ -97,7 +99,7 @@ export interface Page {
 }
 
 /** The nine sidebar entries, one page each. */
-export type PageId = "project" | "engines" | "settings" | "overview" | "problems" | "reports"
+export type PageId = "projects" | "tool" | "project" | "engines" | "settings" | "overview" | "problems" | "reports"
   | "translate" | "review" | "benchmark";
 
 /** One CLI function: its id (command or command.action), the page that holds it, and why it is not wired yet. */
@@ -158,7 +160,7 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "setup.fix", page: "settings" },
   { id: "status", page: "overview" },
   { id: "projects.add", page: "overview" },
-  { id: "projects.list", page: "project" },
+  { id: "projects.list", page: "projects" },
   { id: "audit", page: "overview" },
   { id: "scan", page: "overview" },
   { id: "findings.list", page: "problems" },
@@ -189,10 +191,10 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "daemon.open", page: "settings", unwired: "needs the background helper; off in this build" },
   { id: "daemon.status", page: "settings" },
   { id: "daemon.signals", page: "settings" },
-  { id: "build.full", page: "project" },
-  { id: "build.check", page: "project" },
-  { id: "build.test", page: "project" },
-  { id: "build.package", page: "project" },
+  { id: "build.full", page: "tool" },
+  { id: "build.check", page: "tool" },
+  { id: "build.test", page: "tool" },
+  { id: "build.package", page: "tool" },
 ];
 
 // ---- value helpers ---------------------------------------------------------
@@ -293,7 +295,7 @@ function withProject(c: Ctx, t: Translate, make: (project: string) => Built): Bu
 
 /** Every page, built in the display language. */
 export function pages(t: Translate): Page[] {
-  return [projectPage(t), enginesPage(t), settingsPage(t), overviewPage(t), problemsPage(t), reportsPage(t),
+  return [projectPage(t), projectsPage(t), toolPage(t), enginesPage(t), settingsPage(t), overviewPage(t), problemsPage(t), reportsPage(t),
     translatePage(t), reviewPage(t), benchmarkPage(t)];
 }
 
@@ -302,15 +304,24 @@ export function page(t: Translate, id: PageId): Page {
   return pages(t).find((p) => p.id === id)!;
 }
 
-/** Setup > Project: the project list and the tool's own build. The project itself is the page header. */
+/** Setup > Project: facts about the current project, all in the page header; nothing to choose. */
 function projectPage(t: Translate): Page {
-  return { id: "project", title: t("Project"), cards: [
+  return { id: "project", title: t("Project"), cards: [] };
+}
+
+/** Setup menu: the hub's project list (read only). */
+function projectsPage(t: Translate): Page {
+  return { id: "projects", title: t("All projects"), cards: [
     { id: "projects", title: t("All projects"), fields: [], actions: [
       { id: "projects.list", label: t("Show Projects"), gate: "read", fn: ["projects.list"],
         build: (_v, c) => tr("projects", "list", ...sd(c)) },
-      { id: "projects.choose", label: t("Choose Project Folder"), gate: "command", fn: [],
-        command: "saropaTranslate.chooseProject" },
     ] },
+  ] };
+}
+
+/** Setup menu, or the Project page when the tool itself is open: the tool's own build. */
+function toolPage(t: Translate): Page {
+  return { id: "tool", title: t("Tool developers"), cards: [
     { id: "build", title: t("Tool developers"), fields: [], actions: [
       { id: "build.full", label: t("Check and Test"), gate: "read", fn: ["build.full"], build: () => ({ script: "build", args: ["full"] }) },
       { id: "build.check", label: t("Check Only"), gate: "read", fn: ["build.check"], build: () => ({ script: "build", args: ["check"] }) },
@@ -391,6 +402,10 @@ function settingsPage(t: Translate): Page {
       S("scope", t("Applies to"), [{ value: "shared", label: t("All projects") }, { value: "project", label: t("This project") }]),
       T("path", t("Setting")), T("value", t("New value"), t("empty resets it")), T("reason", t("Reason"), t("optional"))], actions: [
       { id: "settings.show", label: t("Show Settings"), gate: "read", fn: ["settings.show"], build: (_v, c) => tr("settings", "show", ...sd(c)) },
+      { id: "project.save", label: t("Save Project Settings"), gate: "write", fn: ["projects.add"],
+        // The only step that writes the translation settings file into the project.
+        build: (_v, c, t) => c.folder ? tr("projects", "add", c.folder, ...sd(c)) : missing(t, t("Project")),
+        confirm: (_v, c, t) => t("Write the translation settings file into {folder}?", { folder: c.folder || "" }) },
       { id: "settings.history", label: t("Show Past Changes"), gate: "read", fn: ["settings.history"], build: (_v, c) => tr("settings", "history", ...sd(c)) },
       { id: "settings.set", label: t("Save Setting"), gate: "write", fn: ["settings.set"],
         build: (v, c, t) => {
@@ -681,7 +696,7 @@ function benchmarkPage(t: Translate): Page {
       T("waitGpu", t("Wait for the graphics card, in minutes"), t("standard")), T("showPrompts", t("Sample requests to show"), "0")], actions: [
       { id: "bench.preview", label: t("Preview Requests"), gate: "preview", fn: ["bench_run.dry_run"],
         build: (v) => tr("bench_run", "--dry-run", ...benchArgs(v), ...opt(v, "showPrompts", "--show-prompts")) },
-      // A real run: only a click on the modal sets the owner go-ahead, for that one process.
+      // A real run: only the inline confirm click sets the owner go-ahead, for that one process.
       { id: "bench.run", label: t("Run Comparison"), gate: "model", fn: ["bench_run.real"], needs: "bench.preview", translationOnly: true,
         build: (v) => tr("bench_run", ...benchArgs(v), "--i-said-run-it"),
         confirm: (v, _c, t) => t("Run the contestant models {candidates} on this PC through the local model server? This click is the go-ahead for this one run only.",

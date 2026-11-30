@@ -10,18 +10,34 @@ through the read-only command `scripts/translate.py report`. Audits are made out
 
 ## Set up
 
-1. The extension asks for the saropa_translate folder with a folder picker when it is unset or wrong
-   (command **Saropa Translate: Choose the saropa_translate folder**). It runs Python from that
-   folder, so choose only a checkout you trust.
+The project is always the folder open in the VS Code window; it is never asked for. With several
+folders open it follows the active editor (the Setup menu can switch it).
+
+1. An installed copy needs to know where the tool itself is (its saropa_translate download, not your
+   project): command **Saropa Translate: Set the translation tool location**. A copy found among the
+   open folders is offered. It runs Python from that folder, so use only a checkout you trust.
 2. Python: the `saropaTranslate.pythonPath` setting; empty means `py -3` on Windows, `python3`
    elsewhere.
 3. Hub data (audits, settings): the `saropaTranslate.dataPath` setting; empty means
    `SAROPA_TRANSLATE_SETTINGS_DIR`, then `%LOCALAPPDATA%\saropa-translate`.
 
-Commands: **Open dashboard**, **Show findings**, **Refresh**, **Status menu**, **Choose the
-saropa_translate folder**.
+Commands: **Open dashboard**, **Show findings**, **Refresh**, **Status menu**, **Set the
+translation tool location**.
 
 The notification, poll and setup-check settings apply only to builds with translation features.
+
+## Page runs
+
+A running page action shows its current step, done of total where the output says, the time elapsed
+and a Cancel button. It ends with a summary. The full output, without color codes and secrets, is in
+`reports/<date_time>_saropa_translate.log` under the open folder (the hub data folder when none is
+open). The extension does not edit `.gitignore`; it says when git does not ignore that folder.
+Audit runs show counts by severity, language and problem type.
+
+There are no modal dialogs, terminals or output channels: confirmations are inline on the page, and
+commands that need typing at your own console are shown for copying. Run audit asks nothing; the
+first audit keeps the detected translation settings in the hub data folder, and **Save Project
+Settings** (Settings page) is what writes them into the project.
 
 ## Build, test and package
 
@@ -65,8 +81,9 @@ Follow the [VS Code webview guidelines](https://code.visualstudio.com/api/ux-gui
 
 | File | What |
 |---|---|
-| `src/extension.ts` | Activation, commands, the folder picker, reports, and the translation features |
+| `src/extension.ts` | Activation, commands, the tool location, reports, and the translation features |
 | `src/features.ts` | The flag for translation features and the commands it hides |
+| `src/runner.ts`, `src/runReport.ts`, `src/logFile.ts` | A streamed page run, its progress and summary, and its log file |
 | `src/paths.ts` | Where the checkout and the hub data are |
 | `src/statusBar.ts` | Status bar states and the hub catalog's reason words |
 | `src/daemonClient.ts` | The loopback API client; the token stays in the extension |

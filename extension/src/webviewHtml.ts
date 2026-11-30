@@ -21,6 +21,8 @@ export interface HtmlOptions {
   live: boolean;
   /** The VS Code display language, for <html lang> (the pages ask for that catalog). */
   lang: string;
+  /** The current project's name for the default project filter; empty or absent for none. */
+  project?: string;
 }
 
 /** The anchor the transport goes in front of: the first dashboard script (data.js reads it at boot). */
@@ -63,7 +65,8 @@ export function buildHtml(index: string, o: HtmlOptions): string {
     .replace(/<script src="(js\/[A-Za-z0-9_.-]+\.js)"/g,
       (_m, rel: string) => `<script nonce="${o.nonce}" src="${attr(o.asUri(rel))}"`)
     // The mode is an attribute the transport reads; the language picks the page catalog.
-    .replace(/<html lang="[^"]*">/, `<html lang="${attr(lang)}" data-saropa-bridge="${o.live ? "live" : "static"}">`);
+    .replace(/<html lang="[^"]*">/, `<html lang="${attr(lang)}" data-saropa-bridge="${o.live ? "live" : "static"}"${
+      o.project ? ` data-saropa-project="${attr(o.project)}"` : ""}>`);
   html = html.replace(/<head>/, `<head>\n<meta http-equiv="Content-Security-Policy" content="${csp(o.cspSource, o.nonce)}">`);
   const anchor = `<script nonce="${o.nonce}" src="${attr(o.asUri("js/i18n.js"))}"`;
   return html.replace(anchor, `<script nonce="${o.nonce}" src="${attr(o.transportUri)}"></script>\n${anchor}`);

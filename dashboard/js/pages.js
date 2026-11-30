@@ -237,6 +237,15 @@
     });
   }
 
+  /**
+   * The project a project filter starts on: the one the host names (VS Code: the open window) when
+   * this page has it, else "" (all). A browser or static report has no host and shows all.
+   */
+  function currentProject(names) {
+    const name = root.document.documentElement.getAttribute("data-saropa-project") || "";
+    return names.indexOf(name) >= 0 ? name : "";
+  }
+
   /** Findings page: the full list with filters by project, locale, severity and check. */
   function findings(layer, params, meta) {
     return layer.view("findings").then(function (view) {
@@ -245,7 +254,7 @@
       if (state) {
         return el("div", null, page.concat([state]));
       }
-      const chosen = { project: "", locale: "", severity: "", check_id: "" };
+      const chosen = { project: currentProject(view.filters.project), locale: "", severity: "", check_id: "" };
       const holder = el("div");
       const count = el("p", { class: "muted", role: "status" });
 
@@ -262,7 +271,7 @@
         const options = [{ value: "", label: t("filter.all") }].concat(view.filters[k].map(function (v) {
           return { value: v, label: k === "severity" ? t("severity." + v) : v };
         }));
-        return ui.select(t("col." + k), options, "", function (value) { chosen[k] = value; redraw(); });
+        return ui.select(t("col." + k), options, chosen[k], function (value) { chosen[k] = value; redraw(); });
       }));
       redraw();
       // Tiles count the whole list; the line under the filters counts what is shown.
@@ -327,7 +336,8 @@
 
   /** Live level controls: filters at every C12 scope, a selection, the count preview and the action. */
   function levelActions(layer, view) {
-    const filters = { project: "", resource: "", key: "", locale: "", level: "" };
+    const filters = { project: currentProject(view.strings.map(function (s) { return s.project; })),
+      resource: "", key: "", locale: "", level: "" };
     const selected = new Set();
     const result = el("div", { class: "action-result" });
     const listHolder = el("div");
@@ -410,7 +420,7 @@
       const options = [{ value: "", label: t("filter.all") }].concat(distinct(k).map(function (v) {
         return { value: v, label: k === "level" ? t("level." + v) : v };
       }));
-      return ui.select(t("col." + k), options, "", function (value) { filters[k] = value; selected.clear(); drawList(); });
+      return ui.select(t("col." + k), options, filters[k], function (value) { filters[k] = value; selected.clear(); drawList(); });
     }).concat([el("label", { class: "field" }, [el("span", { text: t("levels.key_pattern") }),
       el("input", { type: "text", class: "input", on: { input: function (event) {
         filters.key = event.target.value.trim(); selected.clear(); drawList();
@@ -865,7 +875,7 @@
       if (state) {
         return el("div", null, page.concat([state]));
       }
-      const chosen = { project: "", kind: "" };
+      const chosen = { project: currentProject(view.projects.map(function (p) { return p.name; })), kind: "" };
       const holder = el("div");
 
       /** Re-render for the current project and kind filters. */
@@ -893,7 +903,7 @@
       const filters = el("div", { class: "filters" }, [
         ui.select(t("col.project"), [{ value: "", label: t("filter.all") }].concat(view.projects.map(function (p) {
           return { value: p.name, label: p.name };
-        })), "", function (v) { chosen.project = v; redraw(); }),
+        })), chosen.project, function (v) { chosen.project = v; redraw(); }),
         ui.select(t("col.kind"), [{ value: "", label: t("filter.all") }].concat(view.kinds.map(function (k) {
           return { value: k, label: t("keyscan.kind_name." + k) };
         })), "", function (v) { chosen.kind = v; redraw(); })

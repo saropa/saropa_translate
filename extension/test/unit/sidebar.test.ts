@@ -15,7 +15,7 @@ import { OWNER_GO_ENV, PreviewState, childEnvFor, decide } from "../../src/pageG
 import { esc, renderPage } from "../../src/pageRender";
 import { Action, Ctx, FUNCTIONS, Values, defaults, page, pages } from "../../src/pageSpecs";
 import { devCheckout, repoRoot } from "../../src/paths";
-import { chooseFolder, firstAuditPlan, registeredName, registryTarget, samePath } from "../../src/project";
+import { currentFolder, registeredName, samePath } from "../../src/project";
 import { OncePerSession, badgeFor, ctxOptions, overflowActions, sectionOptions, sections } from "../../src/sidebarModel";
 import { EXTENSION, REPO, t } from "./helpers";
 
@@ -82,7 +82,8 @@ describe("section gear and overflow menus", () => {
 
   it("each section has a gear in its title bar and its overflow actions", () => {
     for (const s of sections(t)) {
-      const mine = titleMenu.filter((m) => m.when === `view == ${s.view}`);
+      // The project switch adds a condition after the view test.
+      const mine = titleMenu.filter((m) => m.when.split(" && ")[0] === `view == ${s.view}`);
       const gear = mine.filter((m) => m.group === "navigation");
       assert.deepEqual(gear.map((m) => m.command), [`saropaTranslate.${s.id}Options`]);
       const cmd = MANIFEST.contributes.commands.find((x: { command: string }) => x.command === gear[0].command);
@@ -211,9 +212,9 @@ describe("page gate", () => {
     const ok = decide(apply, "variants", { locale: "" }, ctx(), previews, t, false);
     assert.equal(ok.kind, "run");
     // After a preview, a plain write runs without a modal unless the confirm option is on.
-    assert.equal(ok.kind === "run" && ok.modal, null);
+    assert.equal(ok.kind === "run" && ok.confirm, null);
     const strict = decide(apply, "variants", { locale: "" }, ctx(), previews, t, true);
-    assert.ok(strict.kind === "run" && strict.modal);
+    assert.ok(strict.kind === "run" && strict.confirm);
     // Changed values: the preview no longer counts.
     assert.equal(decide(apply, "variants", { locale: "en-GB" }, ctx(), previews, t, false).kind, "refuse");
     previews.clear("variants");
@@ -222,15 +223,15 @@ describe("page gate", () => {
 
   it("deletions and writes without a preview ask in a modal naming the change", () => {
     const del = decide(action("engines", "keys.delete"), "keys", { engine: "deepl" }, ctx(), new PreviewState(), t, false);
-    assert.ok(del.kind === "run" && del.modal?.includes("deepl"));
+    assert.ok(del.kind === "run" && del.confirm?.includes("deepl"));
     const set = decide(action("settings", "settings.set"), "settings", { scope: "shared", path: "shared.languages", value: "x" },
       ctx(), new PreviewState(), t, false);
-    assert.ok(set.kind === "run" && set.modal?.includes("shared.languages"));
+    assert.ok(set.kind === "run" && set.confirm?.includes("shared.languages"));
     const dl = decide(action("engines", "licenses.fetch"), "licenses", { model: "m", url: "https://x" }, ctx(), new PreviewState(), t, false);
-    assert.ok(dl.kind === "run" && dl.modal?.includes("https://x") && !dl.ownerGo);
+    assert.ok(dl.kind === "run" && dl.confirm?.includes("https://x") && !dl.ownerGo);
     // A read runs at once.
     const read = decide(action("reports", "report.create"), "report", cardValues, ctx(), new PreviewState(), t, false);
-    assert.ok(read.kind === "run" && read.modal === null && !read.ownerGo);
+    assert.ok(read.kind === "run" && read.confirm === null && !read.ownerGo);
   });
 
   it("console prompts go to a terminal; the key never passes through the page", () => {
@@ -244,7 +245,7 @@ describe("page gate", () => {
     const run = action("benchmark", "bench.run");
     previews.record("bench", "bench.preview", { candidates: "A" });
     const d = decide(run, "bench", { candidates: "A" }, ctx(), previews, t, false);
-    assert.ok(d.kind === "run" && d.ownerGo && d.modal?.includes("A"));
+    assert.ok(d.kind === "run" && d.ownerGo && d.confirm?.includes("A"));
     const inherited = { PATH: "p", [OWNER_GO_ENV]: "run-it", SAROPA_TRANSLATE_TARGET: "x" };
     assert.equal(childEnvFor(inherited, false, false)[OWNER_GO_ENV], undefined);
     assert.equal(childEnvFor(inherited, false, true)[OWNER_GO_ENV], undefined);
@@ -275,7 +276,8 @@ describe("page markup", () => {
   });
 
   it("each page has exactly one primary button, and a header button takes it", () => {
-    for (const p of pages(t)) {
+    // A page with no actions of its own has no primary button.
+    for (const p of pages(t).filter((x) => x.cards.length)) {
       const cards = Object.fromEntries(p.cards.map((c) => [c.id, { values: defaults(c), previewed: [] }]));
       const plain = renderPage(p, { header: { line: "x", buttons: [] }, translationFeatures: false, cards }, t, "n", "c");
       assert.equal(plain.split('class="primary"').length - 1, 1, p.id);
@@ -302,14 +304,36 @@ describe("page markup", () => {
   });
 });
 
+/** Every VS Code command a page button runs. */
+function allPageCommands(): string[] {
+  return pages(t).flatMap((p) => p.cards.flatMap((c) => c.actions.map((a) => a.command || "")));
+}
+
 describe("project of this window (R37)", () => {
-  it("one folder is the project; several need a remembered choice; none says so", () => {
-    assert.deepEqual(chooseFolder([], undefined), { kind: "none" });
-    assert.deepEqual(chooseFolder(["A"], undefined), { kind: "folder", folder: "A" });
-    assert.deepEqual(chooseFolder(["A", "B"], undefined), { kind: "choose", folders: ["A", "B"] });
-    assert.deepEqual(chooseFolder(["A", "B"], "B"), { kind: "folder", folder: "B" });
-    // A remembered folder that is no longer open does not count.
-    assert.equal(chooseFolder(["A", "B"], "C").kind, "choose");
+  it("the project is derived, never asked: switch, else active editor, else first folder", () => {
+    assert.equal(currentFolder([]), null);
+    assert.equal(currentFolder(["A"]), "A");
+    assert.equal(currentFolder(["A", "B"]), "A");
+    assert.equal(currentFolder(["A", "B"], "B"), "B");
+    assert.equal(currentFolder(["A", "B"], "B", "A"), "A");
+    // A folder that is no longer open does not count.
+    assert.equal(currentFolder(["A", "B"], "C", "D"), "A");
+  });
+
+  it("no button, command or message asks for a project; the switch is overflow only", () => {
+    const sources = ["extension.ts", "pagePanel.ts", "pageSpecs.ts", "sidebar.ts", "sidebarModel.ts"]
+      .map((f) => fs.readFileSync(path.join(EXTENSION, "src", f), "utf8")).join("\n");
+    assert.ok(!/Choose (the )?project|chooseProject|Choose folder/.test(sources + JSON.stringify(MANIFEST)));
+    const palette = MANIFEST.contributes.menus.commandPalette as { command: string; when: string }[];
+    assert.equal(palette.find((m) => m.command === "saropaTranslate.switchProject")?.when, "false");
+    assert.ok(!allPageCommands().includes("saropaTranslate.switchProject"));
+  });
+
+  it("the Project page lists facts about the current project", () => {
+    const spec = page(t, "project");
+    const html = renderPage(spec, { header: { line: "L", details: ["<d>"], buttons: [] }, translationFeatures: false,
+      cards: {} }, t, "n", "c");
+    assert.ok(html.includes("<li>&lt;d&gt;</li>"));
   });
 
   it("the registered name is found by folder; damage and absence read as not registered", () => {
@@ -323,17 +347,6 @@ describe("project of this window (R37)", () => {
     assert.equal(registeredName("NONE", folder, read), null);
     assert.equal(registeredName("HUB", folder, () => "{not json"), null);
     assert.ok(samePath("a/b/", "a/b"));
-  });
-
-  it("the first audit lists every file change before anything is written", () => {
-    const reg = registryTarget("HUB", () => false);
-    assert.equal(reg, path.join("HUB", "registry.yaml"));
-    const plan = firstAuditPlan("P", reg, false, t);
-    assert.equal(plan.length, 3);
-    assert.ok(plan[0].includes(reg) && plan[1].includes(path.join("P", ".saropa-translate", "config.yaml")));
-    assert.equal(firstAuditPlan("P", reg, true, t).length, 2);
-    // No register wording in the plan.
-    assert.ok(!plan.join(" ").toLowerCase().includes("register"));
   });
 });
 
@@ -354,8 +367,8 @@ describe("hub folder (owner F5 report)", () => {
     assert.equal(repoRoot(checkout, installed, has), checkout);
     assert.match(EXTENSION_TS, /update\("repoPath", folder, vscode\.ConfigurationTarget\.Global\)/);
     // The picker and its confirmation say that Python code from the chosen folder will run.
-    assert.ok(EXTENSION_TS.includes('t("Choose the saropa_translate folder. Python code from this folder will run on this PC.")'));
-    assert.ok(EXTENSION_TS.includes('t("Python code from {folder} will run on this PC each time a page runs a command. Use this folder?"'));
+    assert.ok(EXTENSION_TS.includes('t("Locate the Saropa Translate tool (the saropa_translate download), not your project. Python code from it will run on this PC.")'));
+    assert.ok(!/modal: true|createTerminal|createOutputChannel/.test(EXTENSION_TS));
   });
 
   it("the folder notice is shown at most once per session, and again only after a new folder", () => {

@@ -150,6 +150,20 @@ class AddTests(_Folders):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["projects"][0]["name"], "app")
 
+    def test_hub_config_writes_nothing_into_the_project(self):
+        """--hub-config: the audit works, the project is byte for byte unchanged; a later add saves."""
+        before = {p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()}
+        code, _, _ = self.cli("projects", "add", str(self.project), "--hub-config")
+        self.assertEqual(code, 0)
+        self.assertTrue((self.root / "project_configs" / "app.json").is_file())
+        code, out, _ = self.cli("audit", "app", "--stdout")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["projects"][0]["name"], "app")
+        self.assertEqual({p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()}, before)
+        # Saving the settings is the plain add: it writes the project's own file.
+        self.assertEqual(self.cli("projects", "add", str(self.project))[0], 0)
+        self.assertEqual(self.config()["name"], "app")
+
     def test_catalogs_untouched(self):
         """Registering changes no catalog byte."""
         before = {p: p.read_bytes() for p in self.project.rglob("*.*")}

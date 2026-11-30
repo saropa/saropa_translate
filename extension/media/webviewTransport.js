@@ -10,6 +10,7 @@
  *   to the extension     {type: "load" | "act", id, request}
  *   from the extension   {type: "answer", id, ok, result | error: {message, code, problems, status}}
  *                        {type: "navigate", route}   open a page (for example "findings" from a toast)
+ *                        {type: "project", name}     the window's current project (default filter)
  */
 (function (root) {
   "use strict";
@@ -44,6 +45,11 @@
     const msg = event.data;
     // Only the extension posts into this webview; anything not shaped like its messages is ignored.
     if (!msg || typeof msg !== "object") {
+      return;
+    }
+    // The window's current project changed: pages drawn from now on default their filter to it.
+    if (msg.type === "project" && typeof msg.name === "string") {
+      root.document.documentElement.setAttribute("data-saropa-project", msg.name);
       return;
     }
     if (msg.type === "navigate" && typeof msg.route === "string") {

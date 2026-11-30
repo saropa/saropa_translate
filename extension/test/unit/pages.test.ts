@@ -57,6 +57,21 @@ describe("read-only fallback renders every reporting page (task 3)", () => {
   });
 });
 
+describe("project filters default to the window's project", () => {
+  /** The value the Project filter on a route starts with. */
+  async function selected(route: string, project: string): Promise<boolean> {
+    const h = await staticPages();
+    h.win.emit("message", { type: "project", name: project });
+    const main = await h.go(route);
+    return main.findAll((el) => el.tagName === "option" && el.textContent === project)
+      .some((el) => el.getAttribute("selected") !== null);
+  }
+
+  it("selects the current project on the findings page", async () => {
+    assert.ok(await selected("findings", "app_one"));
+  });
+});
+
 describe("live pages through the bridge (tasks 2 and 4)", () => {
   it("renders every page live", async () => {
     const { h } = await livePages();

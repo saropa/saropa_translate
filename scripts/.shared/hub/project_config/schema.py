@@ -261,7 +261,7 @@ def config_path(project_root: Path) -> Path | None:
     return None
 
 
-def load(project_root: Path, default_name: str | None = None) -> ProjectConfig:
+def load(project_root: Path, default_name: str | None = None, *, fallback: Path | None = None) -> ProjectConfig:
     """Read and validate the config of the project at *project_root*.
 
     *default_name* (the registry name) is used when the file has no
@@ -269,10 +269,14 @@ def load(project_root: Path, default_name: str | None = None) -> ProjectConfig:
     """
     path = config_path(project_root)
     label = f"{CONFIG_DIR}/config"
+    # The project's own file wins; without one, the hub-side copy (*fallback*) is read.
+    kept_in_hub = path is None and fallback is not None and Path(fallback).is_file()
+    if kept_in_hub:
+        path = Path(fallback)
     # No config: the project has not been set up for the hub.
     if path is None:
         raise ConfigError([f"no {CONFIG_DIR}/config.yaml or config.json"], label)
-    label = f"{CONFIG_DIR}/{path.name}"
+    label = f"project_configs/{path.name}" if kept_in_hub else f"{CONFIG_DIR}/{path.name}"
     try:
         data = read_object(path, label=label)
     except JsonFileError as exc:

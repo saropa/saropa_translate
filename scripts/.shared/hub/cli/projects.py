@@ -24,6 +24,7 @@ def configure(parser) -> None:
     add = actions.add_parser("add", help=t("projects.add.help"))
     add.add_argument("folders", nargs="+", metavar="PATH", help=t("projects.opt.path"))
     add.add_argument("--name", default=None, help=t("projects.opt.name"))
+    add.add_argument("--hub-config", action="store_true", help=t("projects.opt.hub_config"))
     actions.add_parser("list", help=t("projects.list.help"))
 
 
@@ -51,7 +52,7 @@ def _report(result: register.AddResult) -> bool:
                          locales=", ".join(r["locales"])))
     for problem in result.problems:
         _common.err("    " + problem)
-    return result.config in (register.CONFIG_WRITTEN, register.CONFIG_KEPT)
+    return result.config in (register.CONFIG_WRITTEN, register.CONFIG_KEPT, register.CONFIG_HUB)
 
 
 def run(args) -> int:
@@ -65,7 +66,7 @@ def run(args) -> int:
             return _common.USAGE
         ok = True
         for folder in args.folders:
-            ok = _report(register.add(root, folder, args.name)) and ok
+            ok = _report(register.add(root, folder, args.name, hub_config=args.hub_config)) and ok
     except registry.RegistryError as exc:
         _common.err(t("projects.damaged", detail=str(exc)))
         return _common.FAILED

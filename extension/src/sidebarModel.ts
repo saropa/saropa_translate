@@ -86,10 +86,8 @@ export function sectionOptions(t: Translate): Record<Section["id"], SectionOptio
       { key: "audit.problemBadge", label: t("Show the problem count"), def: true },
     ],
     run: [
-      // Asks in a modal before every change, also after its preview.
+      // Asks on the page before every change, also after its preview.
       { key: "run.confirmWrites", label: t("Ask before every change"), def: false },
-      // Shows the output log after each command.
-      { key: "run.showOutput", label: t("Show the output log after each command"), def: false },
     ],
   };
 }
@@ -107,8 +105,10 @@ export function ctxOptions(get: (key: string, def: boolean) => boolean): Record<
 export function overflowActions(t: Translate): Record<Section["id"], { command: string; label: string }[]> {
   return {
     setup: [
-      { command: "chooseProject", label: t("Choose project folder") },
-      { command: "chooseRepoFolder", label: t("Choose the saropa_translate folder") },
+      { command: "switchProject", label: t("Switch project folder") },
+      { command: "showProjects", label: t("Show all projects") },
+      { command: "showToolActions", label: t("Tool developer actions") },
+      { command: "chooseRepoFolder", label: t("Set the translation tool location") },
       { command: "refreshSidebar", label: t("Refresh") },
     ],
     audit: [
@@ -117,7 +117,6 @@ export function overflowActions(t: Translate): Record<Section["id"], { command: 
       { command: "refreshSidebar", label: t("Refresh") },
     ],
     run: [
-      { command: "showOutput", label: t("Show the output log") },
       { command: "refreshSidebar", label: t("Refresh") },
     ],
   };

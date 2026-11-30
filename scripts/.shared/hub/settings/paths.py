@@ -35,6 +35,8 @@ SHARED_FILE = "shared.json"
 PROJECTS_FOLDER = "projects"
 HISTORY_FILE = "history.jsonl"
 AUDITS_FOLDER = "audits"
+# Settings detected by "projects add --hub-config", kept out of the project.
+CONFIGS_FOLDER = "project_configs"
 # Registry names in lookup order: the plan names registry.yaml; JSON content
 # is read from either name until a YAML reader is approved (WS07 task 1).
 REGISTRY_FILES = ("registry.yaml", "registry.json")
@@ -74,6 +76,11 @@ def project_file(root: Path, name: str) -> Path:
 def history_file(root: Path) -> Path:
     """``<root>/settings/history.jsonl``."""
     return settings_folder(root) / HISTORY_FILE
+
+
+def hub_config_file(root: Path, name: str) -> Path:
+    """``<root>/project_configs/<name>.json``; *name* must already be validated."""
+    return root / CONFIGS_FOLDER / f"{name}.json"
 
 
 def audits_folder(root: Path) -> Path:

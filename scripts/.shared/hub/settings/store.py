@@ -142,7 +142,7 @@ def _parity_as_data(item: project_config.ParityException) -> dict:
     return out
 
 
-def _from_config(entry: registry.RegisteredProject) -> tuple[dict, list[dict], set[str]]:
+def _from_config(root, entry: registry.RegisteredProject) -> tuple[dict, list[dict], set[str]]:
     """``(settings, config_findings, resource names)`` read from the project's own config."""
     settings = {name: fields.default(fields.PROJECT, name) for name in fields.PROJECT}
     # A registered root that is gone is reported, not treated as an empty project.
@@ -150,7 +150,7 @@ def _from_config(entry: registry.RegisteredProject) -> tuple[dict, list[dict], s
         return settings, [{"rule_id": "project.root_missing", "severity": "high",
                            "detail": "the registered project folder does not exist"}], set()
     try:
-        cfg = project_config.load(entry.path, entry.name)
+        cfg = project_config.load(entry.path, entry.name, fallback=paths.hub_config_file(root, entry.name))
     except project_config.ConfigError as exc:
         return settings, [{"rule_id": "config.invalid", "severity": "high", "detail": p}
                           for p in exc.problems], set()
@@ -162,7 +162,7 @@ def _from_config(entry: registry.RegisteredProject) -> tuple[dict, list[dict], s
 
 def _project_view(root, entry: registry.RegisteredProject) -> dict:
     """One ``projects[]`` item of the view."""
-    settings, findings, _ = _from_config(entry)
+    settings, findings, _ = _from_config(root, entry)
     overrides = _project_doc(root, entry.name)["settings"]
     for name, value in overrides.items():
         # Only known sections are shown; a stray key in the file is ignored, not echoed.
@@ -390,7 +390,7 @@ def _apply_project(base, name: str, parts: list[str], value: object, reason: str
         return ChangeResult(INVALID, scope, path, [problem], old, value)
     where = f"{_PROJECT_HEAD}.{section}"
     if section == "parity_exceptions":
-        _, _, resources = _from_config(entry)
+        _, _, resources = _from_config(base, entry)
         problems = fields._parity_exceptions(updated, where, resources)
     else:
         problems = fields.PROJECT[section][1](updated, where)

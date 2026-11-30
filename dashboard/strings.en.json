@@ -18,7 +18,7 @@
   "alert.warning": "warning",
   "app.noscript": "This report needs JavaScript to show its pages. The same numbers are in the Markdown and CSV reports.",
   "app.title": "Saropa Translate",
-  "app.title_page": "{page} - Saropa Translate",
+  "app.title_page": "Saropa: {page}",
   "col.actions": "Actions",
   "col.check_id": "Check",
   "col.clean": "Clean",

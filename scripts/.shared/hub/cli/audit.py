@@ -35,7 +35,7 @@ def configure(parser) -> None:
 
 def project_block(target: _common.Target, *, locales=None, doctor: bool = False) -> dict:
     """The C5 block of one project; raises ConfigError or AuditError."""
-    config = project_config.load(target.root, target.name)
+    config = project_config.load(target.root, target.name, fallback=target.hub_config)
     block = _audit.audit_project(target.root, config, locales=locales)
     # C17 joins C5 under key_scan (WS23 plan): the key scan page, and its
     # "remove unused" action on the live dashboard, read it from the audit.

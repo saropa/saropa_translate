@@ -35,6 +35,8 @@ CONFIG_WRITTEN = "written"
 CONFIG_KEPT = "kept"
 CONFIG_INVALID = "invalid"
 CONFIG_NONE = "none"
+# Detected and kept in the hub data folder; nothing written into the project.
+CONFIG_HUB = "hub"
 CONFIG_FILE = "config.yaml"
 
 
@@ -55,7 +57,7 @@ def _same(a: Path, b: Path) -> bool:
     return str(Path(a).resolve()).casefold() == str(Path(b).resolve()).casefold()
 
 
-def _config(folder: Path, name: str) -> tuple[str, list[dict], list[str]]:
+def _config(folder: Path, name: str, hub_file: Path | None = None) -> tuple[str, list[dict], list[str]]:
     """Validate an existing config, or detect and write a new one."""
     if config_path(folder) is not None:
         try:
@@ -72,12 +74,13 @@ def _config(folder: Path, name: str) -> tuple[str, list[dict], list[str]]:
         parse(data, name, label=f"{CONFIG_DIR}/{CONFIG_FILE}")
     except ConfigError as exc:
         return CONFIG_INVALID, [], list(exc.problems)
-    write_json_atomic(folder / CONFIG_DIR / CONFIG_FILE, data)
-    return CONFIG_WRITTEN, [{"name": r["name"], "adapter": r["adapter"], "locales": r.get("locales", data["locales"])}
+    # *hub_file* keeps the project untouched until the person saves the settings into it.
+    write_json_atomic(hub_file or folder / CONFIG_DIR / CONFIG_FILE, data)
+    return CONFIG_HUB if hub_file else CONFIG_WRITTEN, [{"name": r["name"], "adapter": r["adapter"], "locales": r.get("locales", data["locales"])}
                             for r in data["resources"]], []
 
 
-def add(root: Path, folder: Path, name: str | None = None) -> AddResult:
+def add(root: Path, folder: Path, name: str | None = None, *, hub_config: bool = False) -> AddResult:
     """Register *folder* under *name* (default: the folder name) in the hub at *root*.
 
     Raises registry.RegistryError when the registry file is damaged (it is
@@ -93,11 +96,12 @@ def add(root: Path, folder: Path, name: str | None = None) -> AddResult:
     for project in existing:
         # Same folder again: report it under its registered name and still check the config.
         if _same(project.path, folder):
-            status, resources, problems = _config(folder, project.name)
+            kept = paths.hub_config_file(root, project.name) if hub_config else None
+            status, resources, problems = _config(folder, project.name, kept)
             return AddResult(ALREADY, project.name, folder, status, resources, problems)
     if registry.find(existing, name) is not None:
         return AddResult(REFUSED, name, folder, problems=["name is registered for another folder; pass --name"])
-    status, resources, problems = _config(folder, name)
+    status, resources, problems = _config(folder, name, paths.hub_config_file(root, name) if hub_config else None)
     target = paths.registry_file(root) or (root / paths.REGISTRY_FILES[0])
     try:
         data = read_object(target, label=target.name) or {"schema": registry.SCHEMA, "projects": {}}

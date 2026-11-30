@@ -57,9 +57,10 @@ def main(argv: list[str]) -> int:
                      "SAROPA_I18N_MACHINE_TRANSLATE"):
             env.pop(name, None)
         env["PYTHONUTF8"] = "1"
-        for name in names:
+        for index, name in enumerate(names, start=1):
             start = SUITES[name]
-            print(f"[test] {name}: {start}", flush=True)
+            # "suite N of M" is what the VS Code page reads for its progress.
+            print(f"[test] suite {index} of {len(names)}: {name} ({start})", flush=True)
             for pattern in _patterns(name, start):
                 # -s start dir doubles as top-level dir, so the tests folder (and
                 # its _isolation.py) is on sys.path for every test module.

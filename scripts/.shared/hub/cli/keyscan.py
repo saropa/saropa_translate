@@ -260,7 +260,7 @@ def run(args) -> int:
         _common.err(str(exc))
         return _common.USAGE
     try:
-        config = project_config.load(target.root, target.name)
+        config = project_config.load(target.root, target.name, fallback=target.hub_config)
     except project_config.ConfigError as exc:
         _common.err(t("keyscan.config.invalid", reason="; ".join(exc.problems)))
         return _common.FAILED

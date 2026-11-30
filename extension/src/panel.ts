@@ -15,6 +15,8 @@ import { buildHtml, makeNonce } from "./webviewHtml";
 export class DashboardPanel {
   private panel: vscode.WebviewPanel | null = null;
   private bridge: Bridge | null = null;
+  /** The current project's name, the default of the pages' project filters ("" for none). */
+  private project = "";
 
   constructor(private readonly extensionUri: vscode.Uri, private readonly t: Translate) {}
 
@@ -24,11 +26,12 @@ export class DashboardPanel {
   }
 
   /** Show the panel with this bridge (a new bridge reloads the pages), then open a route. */
-  show(dashboard: string, bridge: Bridge, route?: string): void {
+  show(dashboard: string, bridge: Bridge, route?: string, project = ""): void {
+    this.project = project;
     const dashboardUri = vscode.Uri.file(dashboard);
     const media = vscode.Uri.joinPath(this.extensionUri, "media");
     if (!this.panel) {
-      this.panel = vscode.window.createWebviewPanel("saropaTranslate.dashboard", this.t("Saropa Translate"),
+      this.panel = vscode.window.createWebviewPanel("saropaTranslate.dashboard", this.t("Saropa: {page}", { page: this.t("Dashboard") }),
         vscode.ViewColumn.Active, {
           enableScripts: true,
           // The pages and the transport only; nothing else on disk is reachable from the webview.
@@ -46,9 +49,17 @@ export class DashboardPanel {
       this.bridge = bridge;
       this.panel.webview.html = this.html(dashboard, bridge.live);
     }
+    // A page that was already loaded learns the current project here.
+    this.setProject(project);
     if (route) {
       void this.panel.webview.postMessage({ type: "navigate", route });
     }
+  }
+
+  /** Tell an open dashboard the current project; it applies from the next page it draws. */
+  setProject(name: string): void {
+    this.project = name;
+    void this.panel?.webview.postMessage({ type: "project", name });
   }
 
   /** Close the panel (extension deactivation). */
@@ -81,6 +92,7 @@ export class DashboardPanel {
       nonce: makeNonce(crypto.randomBytes),
       live,
       lang: vscode.env.language,
+      project: this.project,
     });
   }
 }
