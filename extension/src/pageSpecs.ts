@@ -306,16 +306,16 @@ export function page(t: Translate, id: PageId): Page {
 function projectPage(t: Translate): Page {
   return { id: "project", title: t("Project"), cards: [
     { id: "projects", title: t("All projects"), fields: [], actions: [
-      { id: "projects.list", label: t("Show projects"), gate: "read", fn: ["projects.list"],
+      { id: "projects.list", label: t("Show Projects"), gate: "read", fn: ["projects.list"],
         build: (_v, c) => tr("projects", "list", ...sd(c)) },
-      { id: "projects.choose", label: t("Choose project folder"), gate: "command", fn: [],
+      { id: "projects.choose", label: t("Choose Project Folder"), gate: "command", fn: [],
         command: "saropaTranslate.chooseProject" },
     ] },
     { id: "build", title: t("Tool developers"), fields: [], actions: [
-      { id: "build.full", label: t("Check and test"), gate: "read", fn: ["build.full"], build: () => ({ script: "build", args: ["full"] }) },
-      { id: "build.check", label: t("Check only"), gate: "read", fn: ["build.check"], build: () => ({ script: "build", args: ["check"] }) },
-      { id: "build.test", label: t("Test only"), gate: "read", fn: ["build.test"], build: () => ({ script: "build", args: ["test"] }) },
-      { id: "build.package", label: t("Make install file"), gate: "write", fn: ["build.package"],
+      { id: "build.full", label: t("Check and Test"), gate: "read", fn: ["build.full"], build: () => ({ script: "build", args: ["full"] }) },
+      { id: "build.check", label: t("Check Only"), gate: "read", fn: ["build.check"], build: () => ({ script: "build", args: ["check"] }) },
+      { id: "build.test", label: t("Test Only"), gate: "read", fn: ["build.test"], build: () => ({ script: "build", args: ["test"] }) },
+      { id: "build.package", label: t("Make Install File"), gate: "write", fn: ["build.package"],
         build: () => ({ script: "build", args: ["package"] }),
         confirm: (_v, _c, t) => t("Make the private install file in the extension folder? It is not installed.") },
     ] },
@@ -333,51 +333,51 @@ function enginesPage(t: Translate): Page {
     ] },
     { id: "table", title: t("Models"), fields: [use, T("territory", t("Country or region"), t("optional")),
       C("wide", t("Show full text in each cell")), T("keysFile", t("Service keys file"), t("default"))], actions: [
-      { id: "table.show", label: t("Show models"), gate: "read", fn: ["models.table"],
+      { id: "table.show", label: t("Show Models"), gate: "read", fn: ["models.table"],
         build: (v, c) => tr("models", "table", ...opt(v, "use", "--use"), ...opt(v, "territory", "--territory"),
           ...flag(v, "wide", "--wide"), ...opt(v, "keysFile", "--keys-file"), ...sd(c)) },
     ] },
     { id: "choice", title: t("Model choice"), fields: [T("model", t("Model")), T("version", t("Version"), t("optional")),
       T("locale", t("Language"), t("all languages"))], actions: [
-      { id: "choice.show", label: t("Show choice"), gate: "read", fn: ["models.selection"],
+      { id: "choice.show", label: t("Show Choice"), gate: "read", fn: ["models.selection"],
         build: (v, c) => tr("models", "selection", ...opt(v, "locale", "--locale"), ...sd(c)) },
-      { id: "choice.quality", label: t("Expected quality"), gate: "read", fn: ["models.quality"],
+      { id: "choice.quality", label: t("Expected Quality"), gate: "read", fn: ["models.quality"],
         build: (v, c, t) => text(v, "model") ? tr("models", "quality", text(v, "model"), ...opt(v, "version", "--version"),
           ...opt(v, "locale", "--locale"), ...sd(c)) : missing(t, t("Model")) },
-      { id: "choice.use", label: t("Use this model"), gate: "write", fn: ["models.choose"],
+      { id: "choice.use", label: t("Use This Model"), gate: "write", fn: ["models.choose"],
         build: (v, c, t) => text(v, "model") ? tr("models", "choose", text(v, "model"), ...opt(v, "version", "--version"),
           ...opt(v, "locale", "--locale"), ...sd(c)) : missing(t, t("Model")),
         confirm: (v, _c, t) => t("Save {model} as the model for {locale}?", { model: text(v, "model"),
           locale: text(v, "locale") || t("all languages") }) },
-      { id: "choice.clear", label: t("Remove language choice"), gate: "delete", fn: ["models.clear_locale"],
+      { id: "choice.clear", label: t("Remove Language Choice"), gate: "delete", fn: ["models.clear_locale"],
         build: (v, c, t) => text(v, "locale") ? tr("models", "clear-locale", text(v, "locale"), ...sd(c)) : missing(t, t("Language")),
         confirm: (v, _c, t) => t("Remove the model chosen for {locale}? That language then uses the main choice.", { locale: text(v, "locale") }) },
     ] },
     { id: "licenses", title: t("Model licenses"), fields: [T("modelsDir", t("Folder with downloaded models"), t("default")),
       T("licenseFile", t("License file"), t("optional")), T("model", t("Model")), T("url", t("Web address of the license"))], actions: [
-      { id: "licenses.learn", label: t("Read licenses on this PC"), gate: "write", fn: ["models.learn"],
+      { id: "licenses.learn", label: t("Read Licenses on This PC"), gate: "write", fn: ["models.learn"],
         build: (v, c) => tr("models", "learn", ...opt(v, "modelsDir", "--models-dir"), ...opt(v, "licenseFile", "--license-file"),
           ...opt(v, "model", "--model"), ...sd(c)),
         confirm: (_v, _c, t) => t("Read the license files on this PC and save what is learned in the model list?") },
-      { id: "licenses.fetch", label: t("Download license"), gate: "download", fn: ["models.fetch_license"],
+      { id: "licenses.fetch", label: t("Download License"), gate: "download", fn: ["models.fetch_license"],
         build: (v, c, t) => !text(v, "model") ? missing(t, t("Model")) : !text(v, "url") ? missing(t, t("Web address of the license"))
           : tr("models", "fetch-license", "--model", text(v, "model"), "--url", text(v, "url"), ...sd(c)),
         confirm: (v, _c, t) => t("Download the license text of {model} from {url}? Only this one file is downloaded.",
           { model: text(v, "model"), url: text(v, "url") }) },
     ] },
     { id: "quality", title: t("Quality scores"), fields: [T("path", t("Scores file to import"))], actions: [
-      { id: "quality.preview", label: t("Preview import"), gate: "preview", fn: ["models.quality_import"],
+      { id: "quality.preview", label: t("Preview Import"), gate: "preview", fn: ["models.quality_import"],
         build: (v, c, t) => text(v, "path") ? tr("models", "quality-import", text(v, "path"), "--dry-run", ...sd(c)) : missing(t, t("Scores file to import")) },
-      { id: "quality.import", label: t("Import scores"), gate: "write", fn: ["models.quality_import"], needs: "quality.preview",
+      { id: "quality.import", label: t("Import Scores"), gate: "write", fn: ["models.quality_import"], needs: "quality.preview",
         build: (v, c, t) => text(v, "path") ? tr("models", "quality-import", text(v, "path"), ...sd(c)) : missing(t, t("Scores file to import")) },
     ] },
     { id: "keys", title: t("Service keys"), fields: [T("engine", t("Service")), T("file", t("Keys file"), t("default"))], actions: [
-      { id: "keys.list", label: t("Show stored keys"), gate: "read", fn: ["keys.list"],
+      { id: "keys.list", label: t("Show Stored Keys"), gate: "read", fn: ["keys.list"],
         build: (v) => tr("keys", "list", ...opt(v, "file", "--file")) },
       // The key is typed at the CLI's hidden prompt in a terminal: it never passes through the page.
-      { id: "keys.set", label: t("Add or replace key"), gate: "terminal", fn: ["keys.set"],
+      { id: "keys.set", label: t("Add or Replace Key"), gate: "terminal", fn: ["keys.set"],
         build: (v, _c, t) => text(v, "engine") ? tr("keys", "set", text(v, "engine"), ...opt(v, "file", "--file")) : missing(t, t("Service")) },
-      { id: "keys.delete", label: t("Delete key"), gate: "delete", fn: ["keys.delete"],
+      { id: "keys.delete", label: t("Delete Key"), gate: "delete", fn: ["keys.delete"],
         build: (v, _c, t) => text(v, "engine") ? tr("keys", "delete", text(v, "engine"), ...opt(v, "file", "--file")) : missing(t, t("Service")),
         confirm: (v, _c, t) => t("Delete the stored key for {engine}?", { engine: text(v, "engine") }) },
     ] },
@@ -390,9 +390,9 @@ function settingsPage(t: Translate): Page {
     { id: "settings", title: t("Settings"), fields: [
       S("scope", t("Applies to"), [{ value: "shared", label: t("All projects") }, { value: "project", label: t("This project") }]),
       T("path", t("Setting")), T("value", t("New value"), t("empty resets it")), T("reason", t("Reason"), t("optional"))], actions: [
-      { id: "settings.show", label: t("Show settings"), gate: "read", fn: ["settings.show"], build: (_v, c) => tr("settings", "show", ...sd(c)) },
-      { id: "settings.history", label: t("Show past changes"), gate: "read", fn: ["settings.history"], build: (_v, c) => tr("settings", "history", ...sd(c)) },
-      { id: "settings.set", label: t("Save setting"), gate: "write", fn: ["settings.set"],
+      { id: "settings.show", label: t("Show Settings"), gate: "read", fn: ["settings.show"], build: (_v, c) => tr("settings", "show", ...sd(c)) },
+      { id: "settings.history", label: t("Show Past Changes"), gate: "read", fn: ["settings.history"], build: (_v, c) => tr("settings", "history", ...sd(c)) },
+      { id: "settings.set", label: t("Save Setting"), gate: "write", fn: ["settings.set"],
         build: (v, c, t) => {
           // The project scope needs the project's registered name.
           if (v.scope === "project" && !c.project) {
@@ -409,36 +409,36 @@ function settingsPage(t: Translate): Page {
           scope: v.scope === "project" ? (c.project || "") : t("all projects"), value: text(v, "value") || t("its default") }) },
     ] },
     { id: "pc", title: t("This PC"), fields: [T("out", t("PC details file"), t("default"))], actions: [
-      { id: "pc.check", label: t("Check this PC"), gate: "preview", fn: ["pc_profile.check"],
+      { id: "pc.check", label: t("Check This PC"), gate: "preview", fn: ["pc_profile.check"],
         build: (v, c) => tr("pc_profile", ...(c.options.onlyMissing ? ["--gaps"] : []), ...opt(v, "out", "--out")) },
-      { id: "pc.show", label: t("Show saved details"), gate: "read", fn: ["pc_profile.show"],
+      { id: "pc.show", label: t("Show Saved Details"), gate: "read", fn: ["pc_profile.show"],
         build: (v) => tr("pc_profile", "--show", ...opt(v, "out", "--out")) },
-      { id: "pc.write", label: t("Save PC details"), gate: "write", fn: ["pc_profile.write"], needs: "pc.check",
+      { id: "pc.write", label: t("Save PC Details"), gate: "write", fn: ["pc_profile.write"], needs: "pc.check",
         build: (v) => tr("pc_profile", "--write", ...opt(v, "out", "--out")) },
     ] },
     { id: "setup", title: t("Setup check"), fields: [T("item", t("Item to fix"))], actions: [
-      { id: "setup.check", label: t("Check setup"), gate: "read", fn: ["setup.check"],
+      { id: "setup.check", label: t("Check Setup"), gate: "read", fn: ["setup.check"],
         build: (_v, c) => tr("setup", "check", ...(c.options.checkUpdates ? ["--updates"] : []), ...sd(c)) },
-      { id: "setup.preview", label: t("Preview fix"), gate: "preview", fn: ["setup.fix"],
+      { id: "setup.preview", label: t("Preview Fix"), gate: "preview", fn: ["setup.fix"],
         build: (v, c, t) => text(v, "item") ? tr("setup", "fix", text(v, "item"), "--preview",
           ...(c.options.checkUpdates ? ["--updates"] : []), ...sd(c)) : missing(t, t("Item to fix")) },
       // The CLI applies a fix only after a typed yes on a console, so the person answers in a terminal.
-      { id: "setup.fix", label: t("Apply fix"), gate: "terminal", fn: ["setup.fix"], needs: "setup.preview",
+      { id: "setup.fix", label: t("Apply Fix"), gate: "terminal", fn: ["setup.fix"], needs: "setup.preview",
         build: (v, c, t) => text(v, "item") ? tr("setup", "fix", text(v, "item"),
           ...(c.options.checkUpdates ? ["--updates"] : []), ...sd(c)) : missing(t, t("Item to fix")) },
     ] },
     { id: "disk", title: t("Disk speed"), fields: [T("folders", t("Folders to test")), T("size", t("Test file size in MB"), "64"),
       T("maxSeconds", t("Longest test per folder in seconds"), "20"), T("out", t("Results file"), t("default"))], actions: [
-      { id: "disk.list", label: t("List disks"), gate: "read", fn: ["profile_storage.list"], build: () => tr("profile_storage", "--list") },
-      { id: "disk.preview", label: t("Preview test"), gate: "preview", fn: ["profile_storage.dry_run"],
+      { id: "disk.list", label: t("List Disks"), gate: "read", fn: ["profile_storage.list"], build: () => tr("profile_storage", "--list") },
+      { id: "disk.preview", label: t("Preview Test"), gate: "preview", fn: ["profile_storage.dry_run"],
         build: (v, _c, t) => text(v, "folders") ? tr("profile_storage", "--dry-run", ...diskArgs(v)) : missing(t, t("Folders to test")) },
-      { id: "disk.run", label: t("Run test"), gate: "write", fn: ["profile_storage.measure"], needs: "disk.preview",
+      { id: "disk.run", label: t("Run Test"), gate: "write", fn: ["profile_storage.measure"], needs: "disk.preview",
         build: (v, _c, t) => text(v, "folders") ? tr("profile_storage", ...diskArgs(v)) : missing(t, t("Folders to test")) },
     ] },
     { id: "helper", title: t("Background helper"), fields: [], actions: [
-      { id: "helper.status", label: t("Check if running"), gate: "read", fn: ["daemon.status"],
+      { id: "helper.status", label: t("Check If Running"), gate: "read", fn: ["daemon.status"],
         build: (_v, c) => tr("daemon", ...sd(c), "status") },
-      { id: "helper.signals", label: t("Check power and graphics card"), gate: "read", fn: ["daemon.signals"],
+      { id: "helper.signals", label: t("Check Power and Graphics Card"), gate: "read", fn: ["daemon.signals"],
         build: (_v, c) => tr("daemon", ...sd(c), "signals") },
     ] },
   ] };
@@ -455,12 +455,12 @@ function overviewPage(t: Translate): Page {
   return { id: "overview", title: t("Overview"), cards: [
     { id: "audit", title: t("Audit"), fields: [], actions: [
       // The panel runs the first-audit preview (projects add) before this when the project is new.
-      { id: "audit.run", label: t("Run audit"), gate: "read", fn: ["audit", "projects.add"],
+      { id: "audit.run", label: t("Run Audit"), gate: "read", fn: ["audit", "projects.add"],
         build: (_v, c, t) => withProject(c, t, (p) => tr("audit", p, ...(c.options.includeSettingsCheck ? ["--doctor"] : []), ...sd(c))) },
-      { id: "audit.status", label: t("Show status"), gate: "read", fn: ["status"], build: (_v, c) => tr("status", ...sd(c)) },
+      { id: "audit.status", label: t("Show Status"), gate: "read", fn: ["status"], build: (_v, c) => tr("status", ...sd(c)) },
     ] },
     { id: "config", title: t("Settings check"), fields: [], actions: [
-      { id: "config.check", label: t("Check project settings"), gate: "read", fn: ["doctor"],
+      { id: "config.check", label: t("Check Project Settings"), gate: "read", fn: ["doctor"],
         build: (_v, c, t) => withProject(c, t, (p) => tr("doctor", "--config", p, ...sd(c))) },
     ] },
     { id: "scan", title: t("Scan all projects"), fields: [T("locale", t("Languages"), t("all")),
@@ -479,7 +479,7 @@ function problemsPage(t: Translate): Page {
     { id: "findings", title: t("Problems found"), fields: [T("locale", t("Languages"), t("all")),
       S("severity", t("How serious"), [{ value: "", label: t("Any") }, { value: "hard", label: t("Errors") }, { value: "soft", label: t("Warnings") }]),
       T("check", t("Problem type"), t("any")), formatField(t)], actions: [
-      { id: "findings.list", label: t("Show problems"), gate: "read", fn: ["findings.list"],
+      { id: "findings.list", label: t("Show Problems"), gate: "read", fn: ["findings.list"],
         build: (v, c, t) => withProject(c, t, (p) => tr("findings", "list", "--project", p, ...many(v, "locale", "--locale"),
           ...opt(v, "severity", "--severity"), ...many(v, "check", "--check"), "--format", text(v, "format") || "md", ...sd(c))) },
     ] },
@@ -489,10 +489,10 @@ function problemsPage(t: Translate): Page {
       { id: "broken.check", label: t("Check"), gate: "read", fn: ["catalog_check.check"],
         build: (v, c, t) => withProject(c, t, (p) => tr("catalog_check", p, ...flag(v, "staged", "--staged"),
           "--fail-on", text(v, "failOn") || "new", ...flag(v, "missing", "--fail-on-missing"), ...flag(v, "orphans", "--fail-on-orphans"), ...sd(c))) },
-      { id: "broken.init", label: t("Remember current problems as known"), gate: "write", fn: ["catalog_check.init_baseline"],
+      { id: "broken.init", label: t("Remember Current Problems as Known"), gate: "write", fn: ["catalog_check.init_baseline"],
         build: (_v, c, t) => withProject(c, t, (p) => tr("catalog_check", p, "--init-baseline", ...sd(c))),
         confirm: (_v, c, t) => t("Create the known-problems file of {project} from the current problems? Later checks then report only new ones.", { project: c.project || "" }) },
-      { id: "broken.shrink", label: t("Drop fixed problems from the known list"), gate: "delete", fn: ["catalog_check.shrink_baseline"],
+      { id: "broken.shrink", label: t("Drop Fixed Problems From the Known List"), gate: "delete", fn: ["catalog_check.shrink_baseline"],
         build: (_v, c, t) => withProject(c, t, (p) => tr("catalog_check", p, "--shrink-baseline", ...sd(c))),
         confirm: (_v, c, t) => t("Remove the fixed entries from the known-problems file of {project}?", { project: c.project || "" }) },
     ] },
@@ -500,7 +500,7 @@ function problemsPage(t: Translate): Page {
       T("keys", t("Text IDs to remove")), T("reason", t("Reason"), t("optional"))], actions: [
       { id: "unused.scan", label: t("Find"), gate: "read", fn: ["keyscan.scan"],
         build: (v, c, t) => withProject(c, t, (p) => tr("keyscan", "scan", p, "--format", text(v, "format") || "md", ...sd(c))) },
-      { id: "unused.preview", label: t("Preview removal"), gate: "preview", fn: ["keyscan.remove"],
+      { id: "unused.preview", label: t("Preview Removal"), gate: "preview", fn: ["keyscan.remove"],
         build: (v, c, t) => keyscanRemove(v, c, t, true) },
       // The CLI removes only after a typed yes on a console, so the person answers in a terminal.
       { id: "unused.remove", label: t("Remove"), gate: "terminal", fn: ["keyscan.remove"], needs: "unused.preview",
@@ -536,7 +536,7 @@ function reportsPage(t: Translate): Page {
       T("pageLocale", t("Language of the report"), t("this screen's language")), T("audit", t("Audit file"), t("newest")),
       T("levels", t("Quality levels file"), t("none")), T("profile", t("PC details file"), t("none")),
       T("setup", t("Setup check file"), t("none")), T("jobs", t("Job status file"), t("none"))], actions: [
-      { id: "report.create", label: t("Create report"), gate: "read", fn: ["report"],
+      { id: "report.create", label: t("Create Report"), gate: "read", fn: ["report"],
         build: (v, c, t) => {
           if (!text(v, "out")) {
             return missing(t, t("Save in folder"));
@@ -551,7 +551,7 @@ function reportsPage(t: Translate): Page {
             ...opt(v, "levels", "--levels"), ...opt(v, "profile", "--profile"), ...opt(v, "setup", "--setup"),
             ...opt(v, "jobs", "--jobs"), ...sd(c));
         } },
-      { id: "report.view", label: t("Open the report view"), gate: "command", fn: [], command: "saropaTranslate.openDashboard" },
+      { id: "report.view", label: t("Open the Report View"), gate: "command", fn: [], command: "saropaTranslate.openDashboard" },
     ] },
   ] };
 }
@@ -563,16 +563,16 @@ function translatePage(t: Translate): Page {
       T("backup", t("Folder for backup copies"), t("default"))], actions: [
       { id: "variants.preview", label: t("Preview"), gate: "preview", fn: ["variants"],
         build: (v, c, t) => withProject(c, t, (p) => tr("variants", p, ...many(v, "locale", "--locale"), "--dry-run", ...sd(c))) },
-      { id: "variants.write", label: t("Create files"), gate: "write", fn: ["variants"], needs: "variants.preview",
+      { id: "variants.write", label: t("Create Files"), gate: "write", fn: ["variants"], needs: "variants.preview",
         build: (v, c, t) => withProject(c, t, (p) => tr("variants", p, ...many(v, "locale", "--locale"), ...opt(v, "backup", "--backup-root"), ...sd(c))) },
     ] },
     { id: "manifest", title: t("Flutter text list"), fields: [T("arbDir", t("Folder with .arb files"), t("from the project settings")),
       T("template", t("English .arb file"), t("from the project settings"))], actions: [
-      { id: "manifest.check", label: t("Check list"), gate: "read", fn: ["manifest.check"],
+      { id: "manifest.check", label: t("Check List"), gate: "read", fn: ["manifest.check"],
         build: (v, c, t) => withProject(c, t, (p) => tr("manifest", p, "--check", ...manifestArgs(v), ...sd(c))) },
       { id: "manifest.preview", label: t("Preview"), gate: "preview", fn: ["manifest.dry_run"],
         build: (v, c, t) => withProject(c, t, (p) => tr("manifest", p, "--dry-run", ...manifestArgs(v), ...sd(c))) },
-      { id: "manifest.write", label: t("Update list"), gate: "write", fn: ["manifest.write"], needs: "manifest.preview",
+      { id: "manifest.write", label: t("Update List"), gate: "write", fn: ["manifest.write"], needs: "manifest.preview",
         build: (v, c, t) => withProject(c, t, (p) => tr("manifest", p, ...manifestArgs(v), ...sd(c))) },
     ] },
   ] };
@@ -593,16 +593,16 @@ function reviewPage(t: Translate): Page {
       T("value", t("Translation")), T("resource", t("Translation file"), t("found automatically")),
       T("accept", t("Problem number to accept"), t("optional")), T("reason", t("Reason")),
       T("backup", t("Folder for backup copies"), t("default"))], actions: [
-      { id: "edit.save", label: t("Save translation"), gate: "write", fn: ["set.value"],
+      { id: "edit.save", label: t("Save Translation"), gate: "write", fn: ["set.value"],
         build: (v, c, t) => setCommand(v, c, t, false),
         confirm: (v, _c, t) => t("Save {value} as the {locale} text of {key}?", { value: text(v, "value"), locale: text(v, "locale"), key: text(v, "key") }) },
-      { id: "edit.remove", label: t("Delete translation"), gate: "delete", fn: ["set.remove"],
+      { id: "edit.remove", label: t("Delete Translation"), gate: "delete", fn: ["set.remove"],
         build: (v, c, t) => setCommand(v, c, t, true),
         confirm: (v, _c, t) => t("Delete the {locale} text of {key}? The app then shows English.", { locale: text(v, "locale"), key: text(v, "key") }) },
     ] },
     { id: "import", title: t("Import corrections"), fields: [T("file", t("Corrections file")),
       T("backup", t("Folder for backup copies"), t("default"))], actions: [
-      { id: "import.preview", label: t("Preview import"), gate: "preview", fn: ["import_overrides"],
+      { id: "import.preview", label: t("Preview Import"), gate: "preview", fn: ["import_overrides"],
         build: (v, c, t) => withProject(c, t, (p) => text(v, "file") ? tr("import_overrides", p, text(v, "file"), "--dry-run", ...sd(c))
           : missing(t, t("Corrections file"))) },
       { id: "import.apply", label: t("Import"), gate: "write", fn: ["import_overrides"], needs: "import.preview",
@@ -617,9 +617,9 @@ function reviewPage(t: Translate): Page {
       T("backup", t("Folder for backup copies"), t("default"))], actions: [
       { id: "levels.list", label: t("Show"), gate: "read", fn: ["levels.list"],
         build: (v, c, t) => withProject(c, t, (p) => tr("levels", "list", p, ...levelFilters(v), "--format", text(v, "format") || "md", ...sd(c))) },
-      { id: "levels.detect", label: t("Find changed English"), gate: "preview", fn: ["levels.detect"],
+      { id: "levels.detect", label: t("Find Changed English"), gate: "preview", fn: ["levels.detect"],
         build: (_v, c, t) => withProject(c, t, (p) => tr("levels", "detect", p, ...sd(c))) },
-      { id: "levels.detectApply", label: t("Mark changed English as outdated"), gate: "write", fn: ["levels.detect"], needs: "levels.detect",
+      { id: "levels.detectApply", label: t("Mark Changed English as Outdated"), gate: "write", fn: ["levels.detect"], needs: "levels.detect",
         build: (_v, c, t) => withProject(c, t, (p) => tr("levels", "detect", p, "--apply", ...sd(c))) },
       { id: "levels.preview", label: t("Preview"), gate: "preview", fn: ["levels.queue", "levels.approve", "levels.block", "levels.unblock", "levels.clear"],
         build: (v, c, t) => levelsAct(v, c, t, false) },
@@ -679,30 +679,30 @@ function benchmarkPage(t: Translate): Page {
       T("fullCombo", t("Fixed method per contestant"), t("optional")), T("numCtx", t("Model memory window"), t("standard")),
       T("out", t("Save results in folder")), T("port", t("Model server port"), t("standard")),
       T("waitGpu", t("Wait for the graphics card, in minutes"), t("standard")), T("showPrompts", t("Sample requests to show"), "0")], actions: [
-      { id: "bench.preview", label: t("Preview requests"), gate: "preview", fn: ["bench_run.dry_run"],
+      { id: "bench.preview", label: t("Preview Requests"), gate: "preview", fn: ["bench_run.dry_run"],
         build: (v) => tr("bench_run", "--dry-run", ...benchArgs(v), ...opt(v, "showPrompts", "--show-prompts")) },
       // A real run: only a click on the modal sets the owner go-ahead, for that one process.
-      { id: "bench.run", label: t("Run comparison"), gate: "model", fn: ["bench_run.real"], needs: "bench.preview", translationOnly: true,
+      { id: "bench.run", label: t("Run Comparison"), gate: "model", fn: ["bench_run.real"], needs: "bench.preview", translationOnly: true,
         build: (v) => tr("bench_run", ...benchArgs(v), "--i-said-run-it"),
         confirm: (v, _c, t) => t("Run the contestant models {candidates} on this PC through the local model server? This click is the go-ahead for this one run only.",
           { candidates: text(v, "candidates") || t("standard") }) },
     ] },
     { id: "blind", title: t("Judging sheets with model names hidden"), fields: [T("in", t("Results folder")),
       T("out", t("Save sheets in folder")), T("set", t("Test texts file"), t("standard set")), T("seed", t("Shuffle number"), t("random"))], actions: [
-      { id: "blind.make", label: t("Make sheets"), gate: "read", fn: ["bench_blind_export"],
+      { id: "blind.make", label: t("Make Sheets"), gate: "read", fn: ["bench_blind_export"],
         build: (v, _c, t) => !text(v, "in") ? missing(t, t("Results folder")) : !text(v, "out") ? missing(t, t("Save sheets in folder"))
           : tr("bench_blind_export", "--in", text(v, "in"), "--out", text(v, "out"), ...opt(v, "set", "--set"), ...opt(v, "seed", "--seed")) },
     ] },
     { id: "benchReport", title: t("Comparison report"), fields: [T("in", t("Results folder")), T("judgments", t("Filled-in judging file"), t("optional")),
       T("key", t("Answer key file"), t("next to the judging file")), T("out", t("Report file")), T("judge", t("Judged by"), t("optional"))], actions: [
-      { id: "benchReport.write", label: t("Write report"), gate: "read", fn: ["bench_report"],
+      { id: "benchReport.write", label: t("Write Report"), gate: "read", fn: ["bench_report"],
         build: (v, _c, t) => !text(v, "in") ? missing(t, t("Results folder")) : !text(v, "out") ? missing(t, t("Report file"))
           : tr("bench_report", "--in", text(v, "in"), "--out", text(v, "out"), ...opt(v, "judgments", "--judgments"),
             ...opt(v, "key", "--key"), ...opt(v, "judge", "--judge")) },
     ] },
     { id: "rescore", title: t("Score earlier results again"), fields: [T("in", t("Results folder")),
       T("set", t("Test texts file"), t("standard set")), T("out", t("Save new scores in folder"))], actions: [
-      { id: "rescore.run", label: t("Score again"), gate: "read", fn: ["bench_rescore"],
+      { id: "rescore.run", label: t("Score Again"), gate: "read", fn: ["bench_rescore"],
         build: (v, _c, t) => !text(v, "in") ? missing(t, t("Results folder")) : !text(v, "out") ? missing(t, t("Save new scores in folder"))
           : tr("bench_rescore", "--in", text(v, "in"), "--out", text(v, "out"), ...opt(v, "set", "--set")) },
     ] },

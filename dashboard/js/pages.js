@@ -531,7 +531,8 @@
         return;
       }
       sendChange(layer, holder, row.scope, row.path, value, reason.value.trim());
-    }, "primary");
+      // Secondary: this page repeats the editor per setting, and a page has one primary button.
+    });
     return ui.section(title, [area, el("label", { class: "field" }, [el("span", { text: t("settings.reason") }), reason]),
       save, holder]);
   }
@@ -637,7 +638,8 @@
           if (row.showStatus) { row.showStatus((res && res.status) || "present"); }
           holder.replaceChildren(ui.outcome("ok", t("keys.saved", { engine: row.engine })));
         }, function (err) { holder.replaceChildren(failed(err)); });
-      }, "primary"));
+        // Secondary: the Configuration page's one primary is the language Save.
+      }));
     input.focus();
   }
 
@@ -848,7 +850,8 @@
             holder.replaceChildren(ui.outcome(res && res.applied ? "ok" : "bad", res && res.text
               ? res.text : t(res && res.applied ? "setup.done" : "action.failed")));
           }, function (err) { holder.replaceChildren(failed(err)); });
-        }, "primary"),
+          // Secondary: several setup items can be previewed at once, so none claims the primary.
+        }),
         ui.button(t("action.cancel"), function () { holder.replaceChildren(ui.outcome("info", t("action.cancelled"))); }));
     }));
     return holder;

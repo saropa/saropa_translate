@@ -264,12 +264,26 @@ describe("page markup", () => {
     cards: Object.fromEntries(benchmark.cards.map((c) => [c.id, { values: defaults(c), previewed }])),
   });
 
-  it("is plain (no styles), escaped, and has a nonce-only script policy", () => {
+  it("is escaped, has a nonce-only policy and styles only from theme variables", () => {
     const html = renderPage(benchmark, state(false), t, "N0NCE", "vscode-resource:");
-    assert.ok(!/<style|style=|class=/.test(html));
+    // One nonce stylesheet and classes; never a style attribute (the policy would block it).
+    assert.ok(html.includes('<style nonce="N0NCE">') && !/ style=/.test(html));
+    assert.ok(html.includes("style-src 'nonce-N0NCE'") && html.includes("var(--vscode-button-background"));
     assert.ok(html.includes("&lt;Project&gt;"));
     assert.ok(html.includes("script-src 'nonce-N0NCE'"));
     assert.equal(esc(`"&'`), "&quot;&amp;&#39;");
+  });
+
+  it("each page has exactly one primary button, and a header button takes it", () => {
+    for (const p of pages(t)) {
+      const cards = Object.fromEntries(p.cards.map((c) => [c.id, { values: defaults(c), previewed: [] }]));
+      const plain = renderPage(p, { header: { line: "x", buttons: [] }, translationFeatures: false, cards }, t, "n", "c");
+      assert.equal(plain.split('class="primary"').length - 1, 1, p.id);
+      const header = { line: "x", buttons: [{ label: "Open Folder", command: "vscode.openFolder" }] };
+      const withHeader = renderPage(p, { header, translationFeatures: false, cards }, t, "n", "c");
+      assert.equal(withHeader.split('class="primary"').length - 1, 1, p.id);
+      assert.ok(withHeader.includes('class="primary" data-command="vscode.openFolder"'), p.id);
+    }
   });
 
   it("an apply is disabled until its preview; a translation-only button is absent in this build", () => {

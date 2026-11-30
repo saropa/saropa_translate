@@ -1,0 +1,137 @@
+/*
+ * The dashboard inside a VS Code webview: controls, tables, tabs, focus, spacing and fonts follow the
+ * VS Code UX guidelines for webviews. Every rule is scoped to body[data-vscode-theme-kind], which VS
+ * Code sets on <body>, so the browser dashboard and the static report keep their own look. Colors are
+ * VS Code theme variables with a token fallback (no raw colors; a test checks it). Status colors,
+ * motion and progress bars stay in components.css.
+ */
+body[data-vscode-theme-kind] {
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+  line-height: 1.4;
+}
+
+/* Fonts: sizes follow the body (the sheets above use rem, which ignores VS Code's font size). */
+body[data-vscode-theme-kind] :is(table, .meter, .steps, .field, .badge, .job-updated, pre.value, textarea.input, .message .detail) {
+  font-size: 1em;
+}
+body[data-vscode-theme-kind] .page-head h1 { font-size: 2em; font-weight: 600; }
+body[data-vscode-theme-kind] h2 { font-size: 1.15em; font-weight: 600; }
+body[data-vscode-theme-kind] h3 { font-size: 1em; font-weight: 600; }
+body[data-vscode-theme-kind] :is(.log, pre.value, textarea.input, .message .detail) {
+  font-family: var(--vscode-editor-font-family, ui-monospace, Consolas, monospace);
+}
+
+/* Links. */
+body[data-vscode-theme-kind] a { color: var(--vscode-textLink-foreground, var(--color-accent)); text-decoration: none; }
+body[data-vscode-theme-kind] a:hover { color: var(--vscode-textLink-activeForeground, var(--color-accent)); text-decoration: underline; }
+
+/* Focus: VS Code's one pixel focus border. */
+body[data-vscode-theme-kind] :focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, var(--color-focus));
+  outline-offset: -1px;
+}
+body[data-vscode-theme-kind] :is(.btn, input[type="checkbox"], a):focus-visible { outline-offset: 2px; }
+
+/* Tabs (the page navigation), as VS Code draws view tabs. */
+body[data-vscode-theme-kind] .nav a {
+  color: var(--vscode-panelTitle-inactiveForeground, var(--color-muted));
+  border-bottom-width: 1px;
+  padding: 4px 8px;
+  font-weight: 400;
+}
+body[data-vscode-theme-kind] .nav a:hover,
+body[data-vscode-theme-kind] .nav a.active {
+  color: var(--vscode-panelTitle-activeForeground, var(--color-text));
+  text-decoration: none;
+}
+body[data-vscode-theme-kind] .nav a.active { border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--color-accent)); }
+
+/* Buttons: secondary by default; primary only where the page marks one; danger has no VS Code look
+   of its own, so it is a secondary button behind its confirmation. */
+body[data-vscode-theme-kind] .btn,
+body[data-vscode-theme-kind] .btn-danger {
+  min-height: 26px;
+  padding: 3px 14px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 2px;
+  color: var(--vscode-button-secondaryForeground, var(--color-text));
+  background: var(--vscode-button-secondaryBackground, var(--color-muted-bg));
+  line-height: 18px;
+}
+body[data-vscode-theme-kind] .btn:hover:enabled {
+  background: var(--vscode-button-secondaryHoverBackground, var(--color-row-alt));
+  box-shadow: none;
+}
+body[data-vscode-theme-kind] .btn-primary {
+  color: var(--vscode-button-foreground, var(--color-accent-text));
+  background: var(--vscode-button-background, var(--color-accent));
+}
+body[data-vscode-theme-kind] .btn-primary:hover:enabled {
+  background: var(--vscode-button-hoverBackground, var(--color-accent));
+  filter: none;
+}
+body[data-vscode-theme-kind] .btn:active:enabled { transform: none; }
+body[data-vscode-theme-kind] .btn:disabled { opacity: 0.4; cursor: default; }
+/* The theme switch is a minor control: VS Code's toolbar look, not a button that competes. */
+body[data-vscode-theme-kind] .theme-toggle {
+  color: var(--vscode-textLink-foreground, var(--color-accent));
+  background: transparent;
+}
+
+/* Text inputs and selects. */
+body[data-vscode-theme-kind] :is(.input, select) {
+  min-height: 26px;
+  padding: 3px 6px;
+  border-radius: 2px;
+}
+body[data-vscode-theme-kind] .input {
+  color: var(--vscode-input-foreground, var(--color-text));
+  background: var(--vscode-input-background, var(--color-surface));
+  border: 1px solid var(--vscode-input-border, var(--color-border));
+}
+body[data-vscode-theme-kind] .input::placeholder { color: var(--vscode-input-placeholderForeground, var(--color-muted)); }
+body[data-vscode-theme-kind] select {
+  color: var(--vscode-dropdown-foreground, var(--color-text));
+  background: var(--vscode-dropdown-background, var(--color-surface));
+  border: 1px solid var(--vscode-dropdown-border, var(--color-border));
+}
+
+/* Checkboxes: a bordered box with a tick. */
+body[data-vscode-theme-kind] input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  vertical-align: middle;
+  border-radius: 3px;
+  color: var(--vscode-checkbox-foreground, var(--color-text));
+  background: var(--vscode-checkbox-background, var(--color-surface));
+  border: 1px solid var(--vscode-checkbox-border, var(--color-border));
+}
+body[data-vscode-theme-kind] input[type="checkbox"]:checked::after {
+  content: "";
+  width: 4px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+body[data-vscode-theme-kind] input:disabled { opacity: 0.4; }
+
+/* Tables and cards: VS Code's flat surfaces, small radius and list hover. */
+body[data-vscode-theme-kind] :is(.card, .tile, .job, .message, .table-scroll, .log) { border-radius: 2px; }
+body[data-vscode-theme-kind] th { font-weight: 600; }
+body[data-vscode-theme-kind] :is(th, td) { padding: 4px 8px; }
+body[data-vscode-theme-kind] tbody tr:hover { background: var(--vscode-list-hoverBackground, var(--color-row-alt)); }
+
+/* High contrast: every control keeps an edge, and hover shows VS Code's dashed outline. */
+body[data-vscode-theme-kind].vscode-high-contrast .btn { border-color: var(--vscode-contrastBorder, var(--color-border)); }
+body[data-vscode-theme-kind].vscode-high-contrast .btn:hover:enabled,
+body[data-vscode-theme-kind].vscode-high-contrast tbody tr:hover {
+  outline: 1px dashed var(--vscode-contrastActiveBorder, var(--color-focus));
+}

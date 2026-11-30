@@ -48,6 +48,19 @@ the report fixtures: run `extension/test/make_fixtures.py` after a change to the
 `src/features.ts`, `TRANSLATION_FEATURES`: `false` in this build. `true` turns the daemon status
 poll, notifications, job controls, live dashboard, setup check and fixes back on.
 
+## Web view style
+
+Follow the [VS Code webview guidelines](https://code.visualstudio.com/api/ux-guidelines/webviews).
+
+- Colors, fonts: `--vscode-*` theme variables only; check light, dark and both high contrast kinds.
+- Buttons: Title Case labels, secondary by default, at most one primary per page
+  (`PRIMARY_ACTION` in `src/pageRender.ts`); links only for navigation.
+- Headings, field labels and messages: sentence case.
+- Status lines pair color and motion with words or a mark, and stop moving under reduced motion.
+- No style attributes, external files or new dependencies (content security policy).
+- Sidebar pages are styled in `src/pageStyle.ts`; the dashboard inside VS Code in
+  `dashboard/css/vscode.css`.
+
 ## Files
 
 | File | What |
@@ -61,6 +74,7 @@ poll, notifications, job controls, live dashboard, setup check and fixes back on
 | `src/fallback.ts` | Read-only pages from `translate.py report --format json` |
 | `src/notifier.ts` | Notification limits and the events between two status documents |
 | `src/setup.ts` | Setup check items, consent text, fix command lines |
+| `src/pageRender.ts`, `src/pageStyle.ts` | The sidebar pages' markup and styles |
 | `src/webviewHtml.ts`, `src/panel.ts` | The webview page with its content security policy |
 | `src/contract.ts` | Daemon API names (a test checks them against `daemon/api.py`) |
 | `media/webviewTransport.js` | The pages' data transport inside the webview |

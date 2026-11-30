@@ -134,7 +134,8 @@ class TokenTests(unittest.TestCase):
     HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(")
 
     def test_no_raw_color_outside_the_token_block(self):
-        for path in [DASH / "css" / "dashboard.css", DASH / "css" / "components.css", DASH / "index.html", *JS]:
+        for path in [DASH / "css" / "dashboard.css", DASH / "css" / "components.css", DASH / "css" / "vscode.css",
+                     DASH / "index.html", *JS]:
             with self.subTest(file=path.name):
                 text = path.read_text(encoding="utf-8")
                 self.assertEqual(self.HEX.findall(text), [])
@@ -150,7 +151,7 @@ class TokenTests(unittest.TestCase):
     def test_every_token_used_is_defined(self):
         css = (DASH / "css" / "tokens.css").read_text(encoding="utf-8")
         defined = set(re.findall(r"(--[a-z-]+):", css))
-        sheets = "".join((DASH / "css" / n).read_text(encoding="utf-8") for n in ("dashboard.css", "components.css"))
+        sheets = "".join((DASH / "css" / n).read_text(encoding="utf-8") for n in ("dashboard.css", "components.css", "vscode.css"))
         used = set(re.findall(r"var\((--[a-z-]+)\)", sheets))
         # --tone is set by the tone classes of components.css, not by the color tokens.
         self.assertEqual(used - defined - {"--tone"}, set())

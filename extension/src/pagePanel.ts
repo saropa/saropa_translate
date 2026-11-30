@@ -136,15 +136,15 @@ export class PagePanels {
     if (!this.host.repo()) {
       // The unset folder is shown here, not by repeated notifications (owner F5 report).
       return { line: t("The saropa_translate folder is not set."),
-        buttons: [{ label: t("Choose the saropa_translate folder"), command: "saropaTranslate.chooseRepoFolder" }] };
+        buttons: [{ label: t("Choose the saropa_translate Folder"), command: "saropaTranslate.chooseRepoFolder" }] };
     }
     const choice = this.host.folder();
     if (choice.kind === "none") {
-      return { line: t("No folder is open in this window."), buttons: [{ label: t("Open folder"), command: "vscode.openFolder" }] };
+      return { line: t("No folder is open in this window."), buttons: [{ label: t("Open Folder"), command: "vscode.openFolder" }] };
     }
     if (choice.kind === "choose") {
       return { line: t("Several folders are open. Choose the project."),
-        buttons: [{ label: t("Choose project folder"), command: "saropaTranslate.chooseProject" }] };
+        buttons: [{ label: t("Choose Project Folder"), command: "saropaTranslate.chooseProject" }] };
     }
     const name = this.host.projectName(choice.folder);
     return { line: name ? t("Project: {name} ({folder})", { name, folder: choice.folder })
@@ -290,7 +290,7 @@ export class PagePanels {
     }
     const registry = registryTarget(this.host.data(), fs.existsSync);
     const plan = firstAuditPlan(choice.folder, registry, fs.existsSync(path.join(choice.folder, CONFIG_DIR, "config.yaml")), t);
-    const ok = t("Add and audit");
+    const ok = t("Add and Audit");
     const pick = await vscode.window.showWarningMessage(t("The first audit of this project changes these files:"),
       { modal: true, detail: plan.join("\n") }, ok);
     if (pick !== ok) {
