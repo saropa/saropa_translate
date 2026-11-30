@@ -1,7 +1,8 @@
 # WS25: Let LLM agents drive the hub (MCP server, plugin, skills, VS Code)
 
-Status: PROPOSAL (2026-11-30), research only, nothing built. One owner decision (D36, below) shapes
-tasks 3 and 6; the rest can start without it. Mode: CLOUD for the server, plugin and skills; LOCAL
+Status: PROPOSAL (2026-11-30), research only, nothing built. Owner ruling D36 (2026-11-30, below):
+agent access is a user setting with several levels, and by default a run or write the user directs
+an agent to make is allowed. Mode: CLOUD for the server, plugin and skills; LOCAL
 for the checks in real clients. Requested by the owner on 2026-11-30: expose the hub and the VS Code
 extension to LLMs like Claude, with an API plus skills, plugins "and things like that".
 
@@ -9,9 +10,9 @@ extension to LLMs like Claude, with an API plus skills, plugins "and things like
 
 An agent (Claude Code, Claude in VS Code, Claude desktop, GitHub Copilot agent mode, Codex, Cursor)
 can ask the hub everything a person can see on the dashboard, explain any finding, preview any fix,
-and hand the owner a ready-made request for anything that writes a catalog or runs a model. The
-hub stays the only writer (C6) and the owner's go-ahead rules (contributor rules 1, ruling D1) stay
-intact. One server, one set of tools, every client.
+and, when the user tells it to, start a translation run or write a value, as far as the user's
+agent access setting (D36) allows. The hub stays the only writer (C6), and every agent job still
+passes admission, the daily cap and the job limits. One server, one set of tools, every client.
 
 ## What exists today (read 2026-11-30)
 
@@ -93,12 +94,15 @@ server to VS Code. Desktop bundle later.
      audit JSON in hub state, as the CLI does), `preview_set_value` (runs the `commit_value`
      validators without writing), `preview_variants`, `estimate_run` (the `run --dry-run`
      estimate), `preview_setup_fix`, `preview_key_removal`.
-   - *Request* (D36): `request_translation_job`, `request_set_value`, `request_variants`,
-     `request_key_removal`, `request_setup_fix`, `request_level_change`.
-5. **The agent gates stay as they are.** The server runs inside the agent's environment, so
-   `CLAUDECODE` and friends are present and every existing gate keeps refusing model runs. No tool
-   sets `SAROPA_TRANSLATE_OWNER_GO`, and no tool reads the daemon session file to act as the
-   extension (that would forge the D1 owner record).
+   - *Act* (`destructiveHint`, governed by D36): `start_translation_job`, `set_value`,
+     `make_variants`, `remove_keys`, `apply_setup_fix`, `change_level`. Under `ask` they create a
+     proposal instead of acting; under `read` they are not listed.
+5. **Agent jobs run in the daemon, under their own record.** The MCP process never starts a model
+   itself (it runs inside the agent's environment, where the engine gate still refuses). It queues
+   a daemon job whose owner record is new: actor `agent`, surface `mcp`, `confirmed_by:
+   "client_prompt"`, the client's name, and the setting level in force. `daemon.schema.check_owner`
+   accepts that record only when D36's setting allows it. No tool sets `SAROPA_TRANSLATE_OWNER_GO`,
+   and no tool reads the daemon session file to pose as the extension.
 6. **Resources** for large read-only data: `saropa://project/<name>/audit`,
    `saropa://project/<name>/report`, `saropa://project/<name>/catalog/<locale>` (read only). Prompts:
    `triage_project`, `explain_finding`, `prepare_release_check`.
@@ -119,22 +123,31 @@ server to VS Code. Desktop bundle later.
 10. **Spelling of tool output.** Tool descriptions and messages are UI strings: they go in the hub
     catalogs (WS21 rule), US English source.
 
-## Decision for the owner (D36)
+## Agent access setting (owner ruling D36, 2026-11-30)
 
-**May an agent start a translation run or write catalog values, and how?** This changes what the
-product does, and today's rules (contributor rule 1, D1) say agents never start a run.
+The owner's ruling: this is a menu with several options, and if the user directs an agent to launch
+a translation, allow it. It is a hub setting (C15 `agents.access`), shown on the configuration
+screens and in the extension, per hub with an optional per-project override.
 
-| Option | What happens | Recommended |
+| Level | Read and preview tools | Act tools (run, write, fix) |
 |---|---|---|
-| A. Agent requests, owner approves by click | The *request* tools put a proposal in the daemon's queue (new action `proposals.create`, actor `agent`, never an owner record). The extension and dashboard show it ("Claude asks to translate 214 strings of contacts into fr, de: about 40 GPU-minutes. Approve / Reject"). A click makes the owner job through the existing extension surface, so D1 holds unchanged. Read and preview tools need nothing | Yes |
-| B. Standing permission per project | The owner allows agent-queued jobs per project within a cap (strings, GPU hours, window). Fast, unattended; but it reopens D1 and contributor rule 1 for agents | No |
-| C. Read and preview only | No request tools. Agents explain and preview; the owner types every write and run | No |
+| `off` | none: the MCP server lists no tools | none |
+| `read` | yes | not listed |
+| `ask` | yes | make a proposal; the job starts when the user clicks Approve in the extension or dashboard |
+| `user_directed` **(default)** | yes | act when the user asked: the agent client's own approval prompt before the tool call is the user's direction |
+| `unattended` | yes | act without a person, for scheduled or headless agents, within per-project caps (strings, GPU hours, window); off for every project until the user picks one |
 
-Recommendation A: agents do the tedious part (find, explain, preview, size the job) and the owner
-keeps the one click that spends GPU time or changes a catalog. It needs no change to the gates, the
-job record or D1, and it gives an agent a legitimate path, so it has no reason to work around the
-gates. MCP elicitation is not used for approval: the client answers it, so it is not proof that a
-person clicked.
+How "the user directed it" is shown under `user_directed`: act tools carry `destructiveHint`, so
+Claude Code, Claude desktop and VS Code ask the user before each call unless the user chose "always
+allow" for that tool. The hub cannot see that prompt, so the setting screen says plainly that
+"always allow" in the agent turns this level into `unattended` for that client. Every agent job is
+labeled with the client name on the dashboard and in the toasts, can be paused or canceled like any
+other, and counts against the same daily cap.
+
+What this changes: D1 now reads "a job the owner queues or schedules, or one an agent queues at the
+user's direction where the agent access setting allows it, is the user's go-ahead". Contributor rule
+1 for sessions developing this repository is unchanged: it is about contributors, not product users,
+and cloud sessions have no models anyway.
 
 ## Owns
 
@@ -145,7 +158,8 @@ person clicked.
 - `changelog.d/ws25.md`, `bugs/human/WS25_*.md`
 - One-line or small edits in other workstreams' files, listed in the PR: `scripts/translate.py` and
   `test_entry_dispatch.py` (command row), `daemon/api.py` and `daemon/queue.py` (WS11: `proposals.*`
-  actions, option A only), `extension/package.json` and `extension/src/` (WS13: provider, two tools,
+  actions for `ask`; `schema.py` `check_owner` for the agent record), `hub/settings` (WS07, C15
+  `agents.access`), `extension/package.json` and `extension/src/` (WS13: provider, two tools,
   proposal cards), `.saropa-translate/config.yaml` (catalog resource).
 
 ## Tasks
@@ -154,7 +168,7 @@ person clicked.
 |---|---|---|---|
 | 1 | MCP protocol core on stdio: both spec revisions, tool and resource listing, errors | CLOUD | [ ] round trip of `initialize`, `server/discover`, `tools/list`, `tools/call` against canned JSON; unknown method and bad version answered per spec; no socket opened |
 | 2 | Read and preview tools over the hub library, with output schemas | CLOUD | [ ] each tool on the hub fixture projects returns the documented shape; preview tools leave every file byte-identical; agent env vars present in the test, model gate still refuses |
-| 3 | Request tools and the daemon proposal queue (option A) | CLOUD | [ ] a proposal is never a job; approve by extension click makes an owner job with surface `extension`; reject and expiry; a proposal cannot carry a path |
+| 3 | `agents.access` setting, agent owner record and act tools; proposal queue for `ask` | CLOUD | [ ] each level lists and refuses the right tools; `check_owner` accepts the agent record only when the level allows; `unattended` refused for a project without caps; under `ask` a proposal is never a job until a click; records and proposals cannot carry a path |
 | 4 | Skills and the Claude Code plugin with the catalog-edit guard hook | CLOUD | [ ] plugin manifest and marketplace validate; hook blocks an edit to a registered catalog and allows other files; skills pass `claude plugin validate` where available |
 | 5 | VS Code: MCP server provider and the two editor tools | CLOUD (Node) | [ ] unit tests with a fake `vscode.lm`; provider returns one stdio definition pointing at the configured hub |
 | 6 | Extension and dashboard show proposals with Approve and Reject | CLOUD (Node), visuals LOCAL | [ ] card render tests; approve sends the existing `jobs.queue` with a click record |
@@ -163,17 +177,16 @@ person clicked.
 
 ## Dependencies and parallelism
 
-Task 1 first. Tasks 2, 4 and 5 then run in parallel. Task 3 needs D36 and touches WS11; task 6
+Task 1 first. Tasks 2, 4 and 5 then run in parallel. Task 3 touches WS07 and WS11; task 6
 needs task 3 and touches WS13. Task 8 waits on WS19.
 
 ## Open items
 
-1. D36 (above).
-2. The session-file token is readable by any process the owner runs, an agent's shell included, so
-   a determined agent could still post `jobs.queue` as the extension. This is the open D1 detail
-   ("how the code tells the two apart"); option A removes the reason to try, and a later fix could
-   bind the extension's token to its process. Recorded, not solved here.
-3. Which agent names a proposal shows ("Claude", "Copilot"): the MCP client sends its name; shown as
+1. The session-file token is readable by any process the owner runs, an agent's shell included, so
+   an agent could still post `jobs.queue` as the extension. With D36 an agent has a legitimate,
+   labeled path, so it has no reason to; a later fix could bind the extension's token to its
+   process. Recorded, not solved here.
+2. Which agent names a proposal shows ("Claude", "Copilot"): the MCP client sends its name; shown as
    given, never trusted for anything.
 
 ## Sources (read 2026-11-30)
@@ -186,4 +199,6 @@ needs task 3 and touches WS13. Task 8 waits on WS19.
 ## Status log
 
 - 2026-11-30: proposal written after reading `translate.py`, the daemon API and gates, and the
-  extension manifest; D36 put to the owner.
+  extension manifest (PR #49).
+- 2026-11-30: owner ruling D36: agent access is a setting with levels `off`, `read`, `ask`,
+  `user_directed` (default) and `unattended`; a user-directed agent run is allowed.

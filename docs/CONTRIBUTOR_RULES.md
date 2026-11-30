@@ -13,7 +13,9 @@ Where this file and `CONTRIBUTING.md` differ, this file wins for workstream bran
    script, CI or a config file. Only the owner sets it, for one run.
 3. **In the product, a job the owner queues or schedules is the owner's go-ahead**, including pause
    and resume (ruling D1). This covers jobs the owner creates through the hub's own controls. It does
-   not cover anything an agent, hook, CI or publish step creates; agents still need "run it". How the
+   not cover anything a hook, CI or publish step creates. An agent job counts only when the user
+   directed it and the user's agent access setting allows it (ruling D36, WS25); agents developing
+   this repository still need "run it". How the
    code tells the two apart is an open design detail (`docs/OPEN_ITEMS.md`, "Design details left open
    by D1").
 4. No new NLLB runs (D4).
