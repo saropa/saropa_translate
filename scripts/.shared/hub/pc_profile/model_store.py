@@ -15,6 +15,105 @@ from hub.models import model_local
 # Layers holding weights or projectors; their blob must exist for the model to run.
 WEIGHT_MEDIA_TYPES = ("application/vnd.ollama.image.model",
                       "application/vnd.ollama.image.projector")
+# The subfolders that make up an Ollama model store (newer versions add
+# manifests-v2 and metadata next to blobs and manifests). Advice that frees or
+# moves a store names only these, never the folder that holds them: on Windows
+# the Ollama install folder can hold a store of its own next to ollama.exe.
+STORE_PARTS = ("blobs", "manifests", "manifests-v2", "metadata")
+# File types that mark a folder as holding a program (ollama.exe, its DLLs,
+# the uninstaller, a macOS app bundle). Such a folder is never to be deleted
+# or moved whole by any advice the hub gives.
+PROGRAM_SUFFIXES = (".exe", ".dll", ".app")
+# Program names without a suffix (the macOS and Linux ollama binary).
+PROGRAM_NAMES = ("ollama",)
+
+
+def inside_git_repo(path: Path | str) -> bool:
+    """True when *path* sits inside a git working tree (a source project).
+
+    A relative path has no parents to walk; walking it would test the
+    current folder instead, so it counts as outside.
+    """
+    p = Path(path)
+    # Relative or another platform's path: nothing on this disk to test.
+    if not p.is_absolute():
+        return False
+    for folder in (p, *p.parents):
+        # The first .git found going up marks a project folder.
+        if (folder / ".git").exists():
+            return True
+    return False
+
+
+def store_parts(folder: Path | str) -> list[Path]:
+    """The Ollama store subfolders present directly in *folder*, in STORE_PARTS order."""
+    p = Path(folder)
+    # Only real folders count; a file named "blobs" is not a store.
+    return [p / name for name in STORE_PARTS if (p / name).is_dir()]
+
+
+def holds_store(folder: Path | str) -> bool:
+    """True when *folder* itself holds an Ollama store (a blobs or manifests folder)."""
+    p = Path(folder)
+    # blobs or manifests is enough: a store mid-download can lack the other.
+    return (p / "blobs").is_dir() or (p / "manifests").is_dir()
+
+
+def holds_program(folder: Path | str) -> bool:
+    """True when *folder* holds a program directly (ollama.exe, an uninstaller, an app bundle).
+
+    Why: the Windows installer puts ollama.exe, its uninstaller and, when the
+    app's model location is set there, a model store into one folder.
+    Deleting or moving that folder removes the program.
+    """
+    p = Path(folder)
+    # A missing folder holds nothing; an unreadable one is treated as holding a program.
+    if not p.is_dir():
+        return False
+    try:
+        children = list(p.iterdir())
+    except OSError:
+        # Unreadable: the safe answer is "do not touch it".
+        return True
+    for child in children:
+        name = child.name.lower()
+        # Executables, libraries and app bundles mark an install folder.
+        if child.suffix.lower() in PROGRAM_SUFFIXES or name in PROGRAM_NAMES:
+            return True
+    return False
+
+
+def whole_folder_risks(folder: Path | str, other_stores: list) -> list[str]:
+    """Why *folder* must never be deleted or moved whole; empty when none was found.
+
+    Reasons (stable ids, used in tests and texts): ``program`` (it holds a
+    program), ``project`` (it is inside a source project), ``holds_store``
+    (another known store sits inside it). Advice about a store always names
+    its STORE_PARTS subfolders instead, so this list explains why.
+    """
+    p = Path(folder)
+    reasons: list[str] = []
+    # The Ollama install folder (or any program folder).
+    if holds_program(p):
+        reasons.append("program")
+    # Code and history of a project.
+    if inside_git_repo(p):
+        reasons.append("project")
+    key = _key(p)
+    for other in other_stores or []:
+        # Skip unset values and the folder itself.
+        if not other or _key(Path(other)) == key:
+            continue
+        # Another store nested inside this folder would go with it.
+        if _key(Path(other)).startswith(key + "\\") or _key(Path(other)).startswith(key + "/"):
+            reasons.append("holds_store")
+            break
+    return reasons
+
+
+def _key(path: Path) -> str:
+    """A comparable form of *path*: no trailing separator, lower case (Windows paths ignore case)."""
+    return str(path).rstrip("\\/").lower()
 
 
 def candidate_stores(active: Path, extra: list) -> list:
@@ -22,26 +121,39 @@ def candidate_stores(active: Path, extra: list) -> list:
 
     Other locations: the per-user default and folders named by the app
     settings or other environment scopes (the caller passes them as *extra*).
+
+    A non-active folder inside a source project that holds no store is left
+    out. Why: a stale variable (on the owner's PC a Machine-scope
+    OLLAMA_MODELS naming a project folder) is not a model store, and listing
+    it made the Settings screen offer that project as a model folder.
     """
     seen, out = set(), []
-    for raw in [active, *extra]:
+    for index, raw in enumerate([active, *extra]):
         # Empty values come from unset scopes; skip them.
         if not raw:
             continue
         path = Path(raw)
-        key = str(path).rstrip("\\/").lower()
+        key = _key(path)
         # The same folder named twice (case or trailing slash) counts once.
         if key in seen:
             continue
         seen.add(key)
+        # Index 0 is the active store: always listed, so a missing one is reported.
+        if index > 0 and inside_git_repo(path) and not holds_store(path):
+            continue
         out.append(path)
     return out
 
 
 def read_store(store: Path, active: bool) -> dict:
-    """Summarize one store: blob count and bytes, and every manifest's model."""
+    """Summarize one store: blob count and bytes, and every manifest's model.
+
+    ``holds_program`` and ``in_project`` tell readers (setup advice, the
+    Settings screen) that the folder must never be deleted or moved whole.
+    """
     info = {"path": str(store), "active": active, "exists": store.is_dir(),
-            "blob_count": 0, "blob_bytes": 0, "models": []}
+            "blob_count": 0, "blob_bytes": 0, "models": [],
+            "holds_program": holds_program(store), "in_project": inside_git_repo(store)}
     # A configured but missing folder is reported, never created.
     if not info["exists"]:
         return info
