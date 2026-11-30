@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Ready for the VS Code Marketplace and Open VSX: a README for users (features, requirements,
+  getting started, settings), a current description, categories and keywords, and links to the
+  source and issue tracker. Developer notes moved to `DEVELOPMENT.md`, which is not packaged.
+
 - Fixed translate.json and the "Open finding" agent tool opening the wrong line for some texts (an
   ARB text named first in a description, a nested name used twice, a name written with escapes). The
   line now comes from the project check; without one, the file opens at the top and says so, and a

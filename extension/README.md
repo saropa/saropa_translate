@@ -1,87 +1,86 @@
-# Saropa Translate for VS Code
+# Saropa Translate
 
-The VS Code side of the Saropa translation hub: three screens (Setup, Audit, Run) over the project
-open in the window, with checks that run by themselves.
+Check, translate and review the translation files of the project open in VS Code, with a model
+that runs on your own computer.
 
-It holds no translation logic: every number, check and write comes from the Python core, through
-`scripts/translate.py` and `scripts/build.py`, or through the background helper when it runs.
-A model run starts only from a click on its confirm button.
+Saropa Translate protects what must not change in a translated text: placeholders, ICU plural and
+select structure, markup, code spans and brand names. Every translated value is checked before it
+is written, and a damaged value is refused rather than saved.
 
-## Set up
+## Features
 
-The project is always the folder open in the VS Code window; it is never asked for. With several
-folders open it is the folder of the active editor, else the first one with translation files.
+- **Setup** shows whether Python, Ollama and a translation model are installed, with their
+  versions. Anything missing has its own button; nothing is downloaded or installed without a click.
+- **Audit** lists the languages of the open project, how complete each one is, and the problems
+  found: missing texts, damaged placeholders, texts no longer used, and project settings worth a
+  look. The checks run by themselves and change nothing in the project.
+- **Run** translates the missing texts. A run starts only after a click on its confirm button, shows
+  its current step, done of total and the time elapsed, and can be stopped.
+- **Review** lists the translated texts that wait for a decision: approve, edit, or mark for redo.
 
-1. An installed copy needs to know where the tool itself is (its saropa_translate download, not your
-   project): command **Saropa Translate: Set the translation tool location**. A copy found among the
-   open folders is offered. It runs Python from that folder, so use only a checkout you trust.
-2. Python: the `saropaTranslate.pythonPath` setting; empty means `py -3` on Windows, `python3`
-   elsewhere.
-3. Hub data (audits, settings): the `saropaTranslate.dataPath` setting; empty means
-   `SAROPA_TRANSLATE_SETTINGS_DIR`, then `%LOCALAPPDATA%\saropa-translate`.
+Supported files include Flutter ARB files and the `package.nls.*.json` and `l10n` bundle files of
+VS Code extensions.
 
-Commands: the sidebar entries open the screens. **Open dashboard** opens Audit > Overview and
-**Show findings** opens Audit > Problems; **Open report in browser** (Audit menu) shows the report, or
-the live page while the background helper runs.
+## Requirements
 
-## Runs
+- **Python 3** on the computer. The extension uses `py -3` on Windows and `python3` elsewhere, or
+  the interpreter set in `saropaTranslate.pythonPath`. Setup offers to install a newer Python when
+  the one found is too old.
+- **Ollama** and a translation model, for translation runs only. Audit and Review work without them.
+  Setup shows what is missing and installs it after a click.
 
-A run shows its current step, done of total where the output says, the time elapsed and a Stop
-button, then a summary. The full output, without color codes and secrets, is in
-`reports/<date_time>_saropa_translate.log` under the open folder (the tool's own folder for engine and
-PC work and for a read-only project). The extension does not edit `.gitignore`.
+## Getting started
 
-There are no modal dialogs, terminals or output channels: confirmations are inline on the screen.
+1. Open the folder of a project that has translation files.
+2. Open **Saropa Translate** in the activity bar. The project is always the folder open in the
+   window; with several folders it is the folder of the active editor, else the first one with
+   translation files.
+3. Follow **Setup**, then look at **Audit**. The **Get Started** walkthrough has the same steps.
 
-## Build, test and package
+The translation tool ships inside the extension; nothing else needs to be downloaded to audit a
+project.
+
+## Settings
+
+| Setting | What it does |
+|---|---|
+| `saropaTranslate.pythonPath` | Python to run the tool with; empty uses `py -3` (Windows) or `python3` |
+| `saropaTranslate.dataPath` | Where audits, settings and logs are kept; empty uses the default data folder |
+| `saropaTranslate.run.confirmWrites` | Ask before every file change, also after its preview |
+| `saropaTranslate.run.notifyOnEnd` | Show a notification when a run ends while its screen is hidden |
+| `saropaTranslate.notifyNewProblems` | Show a notification when new broken text is found while no Saropa screen is visible |
+| `saropaTranslate.setup.checkUpdates` | Look for newer Ollama and Python versions during the Setup check, so an upgrade can be offered |
+
+The full list is under **Settings > Extensions > Saropa Translate**.
+
+## Your files and data
+
+- Translated files are written into your project and left for you to review and commit; the
+  extension never commits, pushes or edits `.gitignore`.
+- Runs keep a log without color codes or secrets, under `reports/` in the open folder (or in the
+  data folder for a read-only project).
+- Translation runs use the local model through Ollama on your computer.
+- There are no modal dialogs: confirmations appear inline on the screen.
+
+## Feedback and source
+
+Source code, issues and the change history: <https://github.com/saropa/saropa_translate>.
+Report a problem at <https://github.com/saropa/saropa_translate/issues>.
+
+## Build from source
 
 ```bat
 cd extension
-npm install
-npm test                    :: compile, then the unit tests (Node's built-in runner)
-npm run test:integration    :: a real Extension Development Host (downloads VS Code once; local)
+npm ci
+npm test
 cd ..
 py -3 scripts/build.py package
 ```
 
-`build.py package` compiles, tests and writes `extension/saropa-translate-<version>.vsix`, then
-refuses the file if it holds anything outside the allowlist, a drive path or a secret.
+`build.py package` compiles and tests the extension, writes `extension/saropa-translate-<version>.vsix`
+and refuses the file if it holds anything outside its allowlist, a drive path or a secret.
+Maintainers release with `py -3 scripts/publish.py` (a dry run unless `full` is given).
 
-Dev packages: `typescript`, `@types/vscode`, `@types/node`, `@vscode/test-electron`,
-`@vscode/vsce`. The one runtime dependency is `@vscode/codicons` (VS Code's icon font).
+## License
 
-Test bundles in `test/fixtures/` are written by the Python core from the report fixtures: run
-`extension/test/make_fixtures.py` after a change to the report views.
-
-## Translation features flag
-
-`src/features.ts`, `TRANSLATION_FEATURES`: `true`. `false` builds a reports-only copy without the
-daemon status poll, notifications, job controls, live page, setup check and fixes.
-
-## Screen style
-
-`docs/UI_STYLE_GUIDE.md`. The screens are `dashboard/screens.html` with `dashboard/js/screens/` and
-`dashboard/css/`; the extension loads the page once and updates it by messages.
-
-## Files
-
-| File | What |
-|---|---|
-| `src/extension.ts` | Activation, commands, the tool location, and the translation features |
-| `src/features.ts` | The flag for translation features and the commands it hides |
-| `src/screens/` | The screen host, run service, confirmations and one controller per tab |
-| `src/checks/` | The read-only checks that run by themselves |
-| `src/sidebar.ts`, `src/sidebarModel.ts` | The sidebar entries, counts, options and menus |
-| `src/inventory.ts` | Every command-line function and how a screen reaches it |
-| `src/logFile.ts` | The log file of a run |
-| `src/ratePrompt.ts` | The store rating request: when it shows, its wording and links, what each answer stores |
-| `src/paths.ts` | Where the checkout and the hub data are |
-| `src/statusBar.ts` | Status bar states and the hub catalog's reason words |
-| `src/daemonClient.ts` | The loopback API client; the token stays in the extension |
-| `src/bridge.ts` | The gate for actions sent to the background helper |
-| `src/fallback.ts` | The Python command, child environment and screen strings |
-| `src/notifier.ts` | Notification limits and the events between two status documents |
-| `src/setup.ts` | Setup check items, consent text, fix command lines |
-| `src/webviewHtml.ts` | The screen page with its content security policy |
-| `src/contract.ts` | Daemon API names (a test checks them against `daemon/api.py`) |
-| `l10n/bundle.l10n.json`, `package.nls.json` | Every user-facing string |
+MIT. The bundled icon font is VS Code's `@vscode/codicons` (CC BY 4.0).

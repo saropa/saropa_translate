@@ -37,3 +37,12 @@
 !node_modules/@vscode/codicons/dist/codicon.css
 !node_modules/@vscode/codicons/dist/codicon.ttf
 !node_modules/@vscode/codicons/LICENSE
+# Never shipped, even if a line above is widened later: private, local and test folders at any
+# depth (the hub's bug reports and QA queue, plans, tests, research notes, run reports, caches).
+# Last match wins in this file, so these lines override the allowlist above.
+**/bugs/**
+**/plans/**
+**/tests/**
+**/research/**
+**/reports/**
+**/.cache/**

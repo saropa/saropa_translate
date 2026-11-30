@@ -1,6 +1,6 @@
 {
   "extension.displayName": "Saropa Translate",
-  "extension.description": "Audit reports of the Saropa translation hub across projects, read only.",
+  "extension.description": "Check, translate and review the translation files of the open project with a local model, keeping placeholders, plurals and markup intact.",
   "command.openDashboard": "Open dashboard",
   "command.openFindings": "Show findings",
   "command.openInBrowser": "Open the dashboard in the browser",
