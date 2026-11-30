@@ -16,16 +16,19 @@ py -3 scripts/build.py                    # numbered menu on a console; full bui
 py -3 scripts/build.py full [suite ...]   # checks, then tests (default)
 py -3 scripts/build.py check              # static checks only
 py -3 scripts/build.py test [suite ...]   # unit tests only
+py -3 scripts/build.py package            # private VS Code install file (.vsix) from extension/
+py -3 scripts/build.py --help
 ```
 
 | Step | Does | Gate |
 |---|---|---|
 | `check` | Parse all scripts, US spelling scan, changelog section count | none (static) |
 | `test` | Unit tests (suites `tooling`, `i18n`, `bench`, `hub`, `models`, `daemon`; default all; the names come from `.shared/suite_table.py`) with cache isolation | isolation env |
+| `package` | Compile and test the extension, write the `.vsix` and check its content; never part of `full`; needs `npm install` in `extension/` | none |
 
 A full build stops at the first failing step and prints a summary (pass, fail or skipped per step,
 seconds). Exit codes: 0 passed, 1 checks failed, 2 usage error (an unknown suite name included, checked
-before any step runs), 3 tests failed. With no arguments and
+before any step runs), 3 tests failed, 4 packaging failed. With no arguments and
 no interactive console the full build runs without asking. It publishes nothing, commits nothing and
 runs no translation or model.
 
@@ -52,7 +55,7 @@ R3: `translate.py` with no command opens this menu; the read-only status is `tra
 | `bad_translations` | Mechanically wrong translations; `--check`, `--purge` | target |
 | `coverage_report` | Per-locale coverage; `--readme` writes the target's README | target |
 | `semantic_check` | Embedding-based meaning drift (Ollama bge-m3) | owner go-ahead + target |
-| `catalog_check` | Catalog gate (WS09): hard findings not in the baseline; a key two TypeScript registry files of one bundle define always fails; `--fail-on-missing` also fails on absent keys (config `english_only` keys excepted); `--fail-on-orphans` also fails on locale keys the English lacks; `--staged` for pre-commit; `--init-baseline` writes the baseline and still fails on repeated or asked-for missing or orphan keys | none; no model, no daemon |
+| `catalog_check` | Catalog gate (WS09): hard findings not in the baseline; a key two TypeScript registry files of one bundle define always fails; `--fail-on-missing` also fails on absent keys (config `english_only` keys excepted); `--fail-on-orphans` also fails on locale keys the English lacks; `--staged` for pre-commit; `--init-baseline` writes the baseline and still fails on repeated or asked-for missing or orphan keys; `--shrink-baseline` removes fixed entries; `--fail-on any` fails on every hard finding | none; no model, no daemon |
 | `doctor` | Config check of a project (WS06 rules); exits 1 on any finding | none (read only) |
 
 `audit` and its reports count values the project records as English fallback (saropa.com provenance)
@@ -73,7 +76,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 |---|---|---|
 | `qwen_status` | Read-only Qwen/Ollama status and orphan report | none |
 | `nllb_status` | NLLB status; `--setup`/`--probe` | owner go-ahead for setup/probe |
-| `models` | Model license table, `learn` (local files), `fetch-license` (explicit network), `choose`/`selection` | none; runs no model |
+| `models` | Model license table, `learn` (local files), `fetch-license` (explicit network), `choose`/`selection`/`clear-locale`, `quality`/`quality-import` (C11) | none; runs no model |
 | `profile_storage` | Profile candidate folders; recommend where engines and the cache go | none; moves nothing |
 
 ### Benchmarks
@@ -90,7 +93,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | Command | Does | Gate |
 |---|---|---|
 | `keys` | Engine API keys: `list`, `set ENGINE` (hidden prompt, typed twice), `delete ENGINE`, `--file PATH`; a key on the command line is refused unechoed (the former `scripts/keys.py`) | none; never prints a key |
-| `pc_profile` | Read-only PC setup check (C14): hardware, Ollama, model stores and setup gaps; `--json`, `--gaps`, `--show`, `--write` saves `profile.json` in the per-user app data folder; exit 1 on an error gap, 2 with no stored profile for `--show` (the former `scripts/pc_profile.py`) | none; never runs or contacts Ollama |
+| `pc_profile` | Read-only PC setup check (C14): hardware, Ollama, model stores and setup gaps; `--json`, `--gaps`, `--show`, `--live` (free GPU memory and RAM now), `--write` saves `profile.json` in the per-user app data folder; exit 1 on an error gap, 2 with no stored profile for `--show` (the former `scripts/pc_profile.py`) | none; never runs or contacts Ollama |
 | `setup` | Setup check from the stored PC profile (WS22): `check [--json]`, `fix ITEM --preview`, `fix ITEM` | `fix` applies only after a typed `yes` on a console |
 
 ### Projects and audits
@@ -111,7 +114,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | Command | Does | Gate |
 |---|---|---|
 | `run` (alias `translate`) | Translate a project's strings through the local model (WS10): estimate first, `--dry-run` contacts nothing; replaces the retired legacy `run` port; a `--locale` the config does not list is refused | real run: owner go-ahead, no agent env vars; writes through `commit_value` with a backup |
-| `set` | Write one value by hand through `commit_value`; damaged values are refused (WS09) | writes one catalog value, with a backup |
+| `set` | Write one value by hand through `commit_value`; damaged values are refused (WS09); `--remove` (with `--reason`) shows English | writes one catalog value, with a backup |
 | `import_overrides` (alias `import`) | Import a manual override file as `manual` values; `--dry-run` writes nothing; orphan keys are reported; locale or file tags in any case; an error part-way reports what was done | writes catalog values through `commit_value`, with a backup |
 | `manifest` | Rebuild a project's ARB translation manifest locally; `--check` reports a stale one; never uploads | writes `manifest.json` only |
 | `variants` | English variant locales (en-GB, en-AU, en-NZ, en-IE, en-CA) from US English by spelling rules (WS24); `--dry-run` reports only | writes variant values through `commit_value`, with a backup; no model |
@@ -121,7 +124,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | Command | Does | Gate |
 |---|---|---|
 | `settings` | Hub settings: `show`, `set`, `history` (C15) | `set` writes hub settings files only |
-| `daemon` | Background daemon (WS11): `serve` runs the job queue, writes `status.json` and serves the live dashboard on 127.0.0.1 only with a per-session token; `open` gives a new one-time dashboard link; `status` prints the status file | none; runs no model (jobs wait for the WS10 engine) |
+| `daemon` | Background daemon (WS11): `serve` runs the job queue, writes `status.json` and serves the live dashboard on 127.0.0.1 only with a per-session token; `open` gives a new one-time dashboard link; `status` prints the status file; `signals` prints each Windows signal once | jobs run only from an owner record (D1); refuses model requests in an agent session |
 
 The command list, its groups, its order and the help text come from the `GROUPS` and `COMMANDS`
 tables in `translate.py`; `test_entry_dispatch` fails when the tables above differ from them (same

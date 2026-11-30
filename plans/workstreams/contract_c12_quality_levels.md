@@ -1,7 +1,8 @@
 # Contract C12: Quality level per string and language
 
 Status: owner ruling R25 recorded 2026-11-29, with two later owner decisions (`outdated` level;
-`failed` ships as English); the parts marked **open** below are not decided. This is a
+`failed` ships as English); the parts marked **open** below are not decided (checked against the
+code on 2026-11-29, see "Open points"). This is a
 shared contract, not a workstream: only the owner's session changes it. Workstreams that implement
 it: WS03 (validator), WS09 (write path and interim store), WS12 (translation memory), WS11 (job
 queue), WS07 (CLI views), WS08 (dashboard), WS13 (extension).
@@ -36,8 +37,8 @@ level.
 - **String** = (project, resource, key, locale). One level per string.
 - **Selection** = an explicit list of strings.
 - **Key** = every locale of one key in one project.
-- **Language** = every string of one locale in one project, or across projects (**open**: whether a
-  language action may span projects).
+- **Language** = every string of one locale in one project, or across projects (a user choice in the scope
+  picker, default the current project; point 10).
 - **Project** = every string of one project.
 - **Level** = every string currently at a given level, combined with any scope above.
 
@@ -57,21 +58,21 @@ locale, not per string.
 
 | Level | Existing status it covers | Conflict or gap |
 |---|---|---|
-| `missing` | memory `missing`; no translation-memory row | `parked` (ladder exhausted, nothing written, plan 3.9) has no value, so it reads as `missing`, but it carries a failure reason. **Open**: `missing` with a parked reason, or its own level |
+| `missing` | memory `missing`; no translation-memory row | `parked` (ladder exhausted, nothing written, plan 3.9) has no value, so it reads as `missing`, but it carries a failure reason. Settled as built: `missing` with the reason in `parked.jsonl` (point 4) |
 | `failed` | translation-memory `bad` and memory `rejected` when the cause is a hard finding (plan 3.10) | `bad` and `rejected` also cover values a reviewer rejected for meaning, which are not corrupted. **Open**: where a meaning rejection goes (see "reject" below). Decided: the value is removed from the project file (ships as English) and kept in hub history. Plan 8.2-8.3 now match this decision (default `change_files: remove`) |
 | `outdated` | memory `stale` (plan 11, English changed since the translation) | Decided: value stays shipped, approval dropped. Plan 6.3 ordering ("stale keys users see first") carries over |
-| `translated` | `machine`, `validated`, memory `ok`; tiers `llm_api`, `local_model`, `legacy` | `machine` (not yet checked) and `validated` (passed checks) both map here. **Open**: whether an unchecked imported value is `translated` before its first scan |
+| `translated` | `machine`, `validated`, memory `ok`; tiers `llm_api`, `local_model`, `legacy` | `machine` (not yet checked) and `validated` (passed checks) both map here. Settled as built: an unrecorded value is `translated` (point 11) |
 | `blind_approved` | none | Plan 4.1 says the blind judge "never auto-accepts" and serves sampling and ranking. **Open**: whether `blind_approved` changes anything beyond display (for example locale status `auto`), and whether only G counts or A too |
-| `native_approved` | translation-memory and tier `reviewed` (plan 4.3 review import) | Plan 4.3 does not require the reviewer to be a native speaker; D13 names native speakers for de, ar, ja, zh, he, hi. **Open**: whether a non-native review maps to `native_approved` |
+| `native_approved` | translation-memory and tier `reviewed` (plan 4.3 review import) | Plan 4.3 does not require the reviewer to be a native speaker; D13 names native speakers for de, ar, ja, zh, he, hi. Settled as built: only `native_reviewer` and `owner` approve to `native_approved` (point 7) |
 | `blocked` | none | Nearest existing idea is a per-project locale `off` (plan 4.4), which is per locale. New |
 
 Statuses with no level:
 
 - `manual` (owner- or agent-written values, contacts overrides, jupiter Sonnet values) is a provenance
-  tier, not a quality level. **Open**: which level a manual value starts at.
+  tier, not a quality level. Settled as built: it starts at `translated` (point 5).
 - `stale` is now the level `outdated` (decided). `identical_allowed` stays a flag, not a level.
 - Proposal: keep level and provenance tier as two separate fields; the tier order in plan 11 stays as
-  is, which leaves the order between `manual` and `native_approved` **open**.
+  is: `reviewed` ranks above `manual` (point 5).
 
 ## Transitions
 
@@ -115,22 +116,20 @@ next to `protected.jsonl`). Undo writes a new record; it never deletes one.
 
 ## Open points (collected)
 
-1. Removal of a `failed` value is decided; who triggers it and when (automatic on detection, or an
-   owner **clear**) is open, and so is the route into projects whose migration is not approved.
-2. Whether `invalidate` with `change_files: remove` (plan 8.2, now the default) may remove without the
-   owner; D23 is a user setting with the plan 8.3 defaults (R32). Plan 8.2-8.3 were updated to the
-   removal decision.
-3. Where a meaning rejection goes: `missing` after clearing, `failed`, or a separate level.
-4. Whether `parked` is `missing` with a reason or its own level.
-5. Which level a `manual` value starts at, and its order against `native_approved`.
-6. Whether `blind_approved` affects locale status `auto` (plan 4.4) or anything beyond display; A
-   verdicts; W demotion.
-7. Whether a non-native review counts as `native_approved`.
-8. Decided: a source change makes the string `outdated` and drops approval. Open: whether an
-   `outdated` value can be re-approved without retranslation; what a source change does to a
-   `blocked` or `failed` string.
-9. Whether native reviewers may block, and whether their actions are limited to their locales.
-10. (Converted to user choices, owner guidance R32.) A language action applies to the current project by
-    default, with an "all projects" option in the scope picker; queueing `translated` strings for an
-    upgrade is offered as an option, default off.
-11. Whether an unchecked imported value counts as `translated` before its first scan.
+Checked against the code on 2026-11-29. Paths are under `scripts/.shared/` unless they start with
+`dashboard/`. "Settled as built" means the merged code implements one answer; no separate owner ruling
+is recorded for it. Point numbers are unchanged because code and plans cite them.
+
+| # | Point | State | Evidence |
+|---|---|---|---|
+| 1 | Who triggers removal of a `failed` value, and when; the route into projects whose migration is not approved | **Open**. As built only the owner's `levels clear --apply` removes; nothing removes on detection. The `remove_failed` row allows `owner` and `validator`. A project without an approved migration is never written | `hub/memory/levels.py` (`REMOVE_FAILED`), `hub/audit/levels.py` (`apply`), `hub/cli/levels.py` (`_may_write`) |
+| 2 | Whether `invalidate` with `change_files: remove` (plan 8.2) may remove without the owner | **Open**. `invalidate` and `change_files` are not built; D23 makes the actions a user setting with the plan 8.3 defaults, and OPEN_ITEMS still lists the trigger as open | no match for either name in `hub/` or `daemon/` |
+| 3 | Where a meaning rejection goes: `missing` after clearing, `failed`, or a separate level | **Open**. `reject` is refused | `hub/memory/levels.py` (`OPEN_ACTIONS`) |
+| 4 | Whether `parked` is `missing` with a reason or its own level | Settled as built: not a level. A parked string is not written, keeps its level, and its reason is in `.saropa-translate/parked.jsonl` | `hub/validate/levels.py` (`LEVELS`), `hub/translate/parking.py` |
+| 5 | Starting level of a `manual` value, and its order against `native_approved` | Settled as built: starts at `translated`; tiers rank `reviewed` above `manual`; an import never replaces an approved or reviewed value; the owner clears an approved value before writing over it | `hub/memory/levels.py` (`WRITE`), `hub/memory/provenance.py` (`TIERS`), `hub/write/import_overrides.py`, WS09 open item 7 |
+| 6 | Whether `blind_approved` affects locale status `auto` (plan 4.4) or anything beyond display; A verdicts; W demotion | **Open**. As built the machine does not overwrite a `blind_approved` value; no judge writes verdicts and locale status is not built | `hub/write/commit.py` (`is_approved`), `hub/memory/levels.py` (`APPROVE_BLIND`) |
+| 7 | Whether a non-native review counts as `native_approved` | Settled as built: only the actor kinds `native_reviewer` and `owner` can approve to `native_approved`; there is no non-native reviewer kind | `hub/memory/levels.py` (`APPROVE_NATIVE`) |
+| 8 | Whether an `outdated` value can be re-approved without retranslation; what a source change does to a `blocked` or `failed` string (decided: it makes translated and approved strings `outdated`) | **Open** for re-approval, which is refused. As built a source change leaves `blocked` and `failed` as they are | `hub/memory/levels.py` (`RESTORE_APPROVAL`, `OUTDATE`), `hub/audit/levels.py` (`OUTDATE_SOURCES`) |
+| 9 | Whether native reviewers may block, and whether their actions are limited to their locales | **Open** for the locale limit; review import is not built. Blocking by reviewers is a user choice (picker, default off); as built only the owner blocks | `hub/memory/levels.py` (`BLOCK`) |
+| 10 | Scope of a language action; queueing `translated` strings for an upgrade | Settled (owner guidance R32): current project by default with an "all projects" option in the scope picker; upgrade queueing optional, default off. Built: `levels` takes one project and has `--include-translated`. Not built to this: the live dashboard's project filter starts at "all" and has no upgrade control; the CLI has no "all projects" option | `hub/cli/levels.py`, `hub/report/levels.py`, `dashboard/js/pages.js` (`levelActions`) |
+| 11 | Whether an unchecked imported value counts as `translated` before its first scan | Settled as built: a value with no history is `translated` in the write path; the level list validates it and shows `failed` on a hard finding. `hub/validate/levels.py` `outcome` still marks a clean import as open | `hub/write/commit.py` (`initial`), `hub/audit/levels.py` (`_row`) |

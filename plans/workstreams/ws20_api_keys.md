@@ -1,6 +1,6 @@
 # WS20: API keys for engines that need them
 
-Status: CLOUD tasks 1, 3, 4 and 7 done (2026-11-29); task 5 done (secret scan in the pre-commit hook); task 6 keystore half done, registry field and screen open (WS17 task 10, WS08); task 2 LOCAL-VERIFY. Wave 3 (no dependency except WS01; needed before any cloud-API engine in WS10).
+Status: CLOUD tasks 1, 3, 4 and 7 done (2026-11-29); task 5 done (secret scan in the pre-commit hook); task 6 done (registry field `needs_key`, dashboard key controls); task 2 LOCAL-VERIFY. Wave 3 (no dependency except WS01; needed before any cloud-API engine in WS10).
 Mode: CLOUD with a fake protector; DPAPI behavior is LOCAL-VERIFY. Branch: `ws20-api-keys`. Owner
 requirement R26. Hub plan sections: 5.11 (model choice), 6.1 (daemon host), 11 (per-machine state).
 
@@ -31,11 +31,23 @@ reaching the repository, a log, a report, an audit file, an error message or a c
 
 ## Open items (do not decide)
 
-1. Other platforms: DPAPI is Windows only, and the standard library has no cipher.
-2. An environment-variable override for a key.
-3. Backup and moving keys to another PC (DPAPI current-user data does not decrypt elsewhere).
-4. How the daemon running under Task Scheduler (WS11) reads the file.
-5. (Converted to a user setting, owner guidance R32.) Per-project opt-in for cloud-API engines: a per-project toggle `allow_cloud_engines`, default **off**; the screen states that project strings are sent to an outside service before the toggle can be switched on.
+Checked against the code on 2026-11-29. Paths are under `scripts/.shared/` unless they start with
+`dashboard/`.
+
+1. **Open.** Other platforms: DPAPI is Windows only, and the standard library has no cipher. As built,
+   other platforms get no key store (`hub/keystore/protector.py` `default_protector`,
+   `hub/keystore/store.py` `default_path`).
+2. Settled as a user choice (owner guidance R32), not built: a picker "also read a key from an
+   environment variable", default **off** (as built: the store reads only its encrypted file,
+   `hub/keystore/store.py`).
+3. **Open.** Backup and moving keys to another PC (DPAPI current-user data does not decrypt
+   elsewhere). No export or backup of keys is built (`hub/keystore/`).
+4. **Open.** How the daemon running under Task Scheduler (WS11) reads the file. As built the daemon
+   opens the current user's default store (`daemon/hub_backend.py` `_store`); no Task Scheduler code
+   exists (WS11 open items).
+5. Settled (owner guidance R32) and built: per-project toggle `allow_cloud_engines`, default **off**,
+   with the disclosure shown by the toggle (`hub/keystore/optin.py`, `hub/settings/fields.py`,
+   `hub/engines/__init__.py`, `dashboard/js/pages.js`).
 
 ## Owns
 
@@ -113,6 +125,11 @@ DPAPI and `%LOCALAPPDATA%` are Windows-only: LOCAL-VERIFY. Tests always pass an 
 
 ## Status log
 
+- 2026-11-29: task 6 checked against merged code: `needs_key` is in `hub/models/model_registry.json`
+  (false for every tracked engine), the dashboard shows present or absent with replace and delete
+  (`dashboard/js/pages.js`), and `daemon/hub_backend.py` handles `keys.set` and `keys.delete`. This
+  supersedes the task 6 note under "Open items found". DPAPI check still open
+  (`bugs/human/WS20_DPAPI_KEY_STORE.md`).
 - 2026-11-29: Tasks 1, 3, 4, 7 done (cloud); task 5 scan and tests done, the hook line is WS01 task 6
   (now unblocked); task 2 written with the call wiring tested against fake
   Windows libraries (real DPAPI LOCAL-VERIFY); task 6 keystore half done (`status_view`), registry field and

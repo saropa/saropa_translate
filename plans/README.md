@@ -46,12 +46,12 @@ A finished workstream plan moves to `history/` under the same rule.
 | WS17 | [ws17_model_table.md](workstreams/ws17_model_table.md) | Model table and licenses; expected quality per model from measured results | CLOUD follow-ups; license checks LOCAL | table built, tasks 1-3, 7, 8, 10 done; LOCAL tasks open |
 | WS18 | [ws18_storage_profile.md](workstreams/ws18_storage_profile.md) | Full PC setup profile (C14) and setup gaps; drive profiling follow-ups | CLOUD format, loader, gap rules; Windows probes LOCAL | drive profiler and PC profile built; task 10 partly; tasks 3-5 (LOCAL) open |
 | WS19 | [ws19_public_release.md](workstreams/ws19_public_release.md) | Later phase: public repository, saropa_suite, saropa.com page | CLOUD prep; LOCAL per-project | later phase |
-| WS20 | [ws20_api_keys.md](workstreams/ws20_api_keys.md) | API keys for engines that need them: encrypted file outside the repo, never shown or logged | CLOUD with a fake protector; DPAPI LOCAL-VERIFY | tasks 1, 3, 4, 5, 7 done; task 6 half; DPAPI check open |
+| WS20 | [ws20_api_keys.md](workstreams/ws20_api_keys.md) | API keys for engines that need them: encrypted file outside the repo, never shown or logged | CLOUD with a fake protector; DPAPI LOCAL-VERIFY | tasks 1 and 3-7 done; DPAPI check open; 3 open items |
 | WS21 | [ws21_hub_localization.md](workstreams/ws21_hub_localization.md) | This project is the first one translated: every UI string in catalogs, French first, language picker | CLOUD; French run LOCAL | tasks 1-4 done; task 5 (French run) open |
 | WS22 | [ws22_setup_check.md](workstreams/ws22_setup_check.md) | Configuration screens check the setup and fix on click after a preview; admin items as instructions | CLOUD; fixes LOCAL-VERIFY | tasks 1-4 built; LOCAL checks and tasks 5, 6 open |
 | WS23 | [ws23_key_scan.md](workstreams/ws23_key_scan.md) | Two-way key scan per project: used but missing, present but unused, undetermined dynamic keys | CLOUD; real projects LOCAL | tasks 1-4 built; task 5 (LOCAL) open |
 | WS24 | [ws24_english_variants.md](workstreams/ws24_english_variants.md) | Rule-made US-to-regional English variants | CLOUD; first run LOCAL | tasks 1-4, 6, 7 built; task 5 (LOCAL) open |
-| C12 | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Shared contract: quality level per string and language, transitions, actors, history, controls | owner's session edits it | ruling R25 plus two decisions; 11 open points |
+| C12 | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Shared contract: quality level per string and language, transitions, actors, history, controls | owner's session edits it | ruling R25 plus two decisions; of 11 points 5 settled, 6 open |
 | BUGS | `bugs/` | Hub defect reports; project translation reports in `bugs/qa_queue/` (master here, stubs in projects, D35) | LOCAL | 108 filed, all open; see below |
 
 ## State of the code (2026-11-29)
@@ -167,6 +167,8 @@ configuration screens, with a stated default. Converted in the workstream plans:
 | Target languages; UI language | `fr`; OS locale if a catalog exists, else English | WS21 task 3 |
 | Model per language | the global selection | WS17 task 7 |
 | Cloud-API engines per project | off | WS20 open item 5 |
+| Also read an engine key from an environment variable | off | WS20 open item 2 |
+| Native reviewers may block | off | C12 open point 9 |
 | Language action scope; queue `translated` for upgrade | current project; off | C12 open point 10 |
 | Daily cap, overnight window, keep-awake, auto-pause, failure limit, job alerts, logs | 4 GPU-hours; 23:30-06:30 with 6 GPU-hours and no project until picked; only while running; plan 6.4 values; 3; start, finish, failure, every 10 percent; JSON lines, info, 30 days | WS11 task 7 |
 | Translation memory location, export folder, cross-project reuse | per-machine folder or the profiled cache folder; `saropa_translate_data` next to the hub; share exact hits | WS12 task 8 |
@@ -179,5 +181,6 @@ removed and ships as English), D24
 overnight schedule (default above), D25 keep-awake (default above), and the D1 job-control values
 (limits, auto-pause thresholds, alert channels, progress frequency, log location and retention:
 defaults above). Kept open as real design or safety decisions: D1's owner-versus-agent job proof,
-D5, D19, D22 details, D30 approval record, C12 points about meaning rejection, `manual` level and judge
-effects, the WS13 security items, the WS20 platform, backup and daemon-access items.
+D5, D19, D22 details, D30 approval record, C12 points 1 and 2 (removal of failed values), 3 (meaning
+rejection), 6 (judge effects), 8 (re-approving outdated values) and the locale limit in 9, the WS13
+security items, the WS20 platform, backup and daemon-access items.
