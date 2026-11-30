@@ -1,7 +1,7 @@
 """One log line per engine check, download, trial and default change (PLAN_engine_upgrade.md B10).
 
-Where: ``reports/<YYYYMMDD>_saropa_translate.log`` under the repository
-(``reports/`` is git-ignored), one file per day so a page that checks on
+Where: ``<YYYYMMDD>_saropa_translate.log`` in the tool's reports folder
+(``data_paths.reports_dir``), one file per day so a page that checks on
 every open does not leave a file per check. ``SAROPA_TRANSLATE_LOG_DIR``
 moves the folder; the test isolation helper points it at a temporary
 folder so no test writes into the repository.
@@ -22,17 +22,17 @@ import os
 from datetime import datetime
 from pathlib import Path
 
+import data_paths
+
 LOG_DIR_ENV = "SAROPA_TRANSLATE_LOG_DIR"
-# scripts/.shared/hub/engines/eventlog.py -> the repository root is four folders up.
-REPO_ROOT = Path(__file__).resolve().parents[4]
 LOG_SUFFIX = "_saropa_translate.log"
 
 
 def log_dir() -> Path:
-    """The log folder: ``SAROPA_TRANSLATE_LOG_DIR`` when set, else the repository's ``reports``."""
+    """The log folder: ``SAROPA_TRANSLATE_LOG_DIR`` when set, else the tool's ``reports``."""
     env = os.environ.get(LOG_DIR_ENV, "").strip()
     # The override is how tests and other machines redirect the log.
-    folder = Path(env) if env else REPO_ROOT / "reports"
+    folder = Path(env) if env else data_paths.reports_dir()
     # Imported here so loading this module stays cheap. A protected project is never logged into.
     from hub.engines.gate import _target_paths
     return _target_paths().redirect_output(folder)

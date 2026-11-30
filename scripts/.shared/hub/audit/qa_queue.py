@@ -31,17 +31,17 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
+import data_paths
 from hub.configcheck import runner as _rules
 
 # Schema id of the JSON form (``findings qa --format json``), so a UI can
 # check what it reads, like ``audit.v1`` for C5.
 SCHEMA = "qa-queue.v1"
 
-# This file is scripts/.shared/hub/audit/qa_queue.py; parents[4] is the repo
-# root. Computed here rather than imported from i18n/target_paths because the
-# hub package does not put the i18n folder on sys.path.
-REPO_ROOT = Path(__file__).resolve().parents[4]
-DEFAULT_QUEUE = REPO_ROOT / "bugs" / "qa_queue"
+# The folder report paths are shown relative to, and the queue under it. data_paths gives the
+# checkout, or the data folder for a bundled copy (an update would delete reports kept inside it).
+REPO_ROOT = data_paths.writable_root()
+DEFAULT_QUEUE = data_paths.qa_queue_dir()
 
 # Kind tokens used in report file names (``<project>_<kind>_<slug>.md``).
 # They mark where the project part of the name ends; a few early reports
