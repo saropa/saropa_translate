@@ -72,7 +72,7 @@ def run(args) -> int:
     interrupted: overrides.ImportInterrupted | None = None
     try:
         target = _common.resolve_project(args.project, _common.hub_root(args))
-        project = ProjectRef.load(target.root, target.name, args.backup_root)
+        project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
         items = overrides.plan(project, overrides.load(args.file))
         if not args.dry_run:
             items, restored = overrides.apply(project, items, new_run_id())

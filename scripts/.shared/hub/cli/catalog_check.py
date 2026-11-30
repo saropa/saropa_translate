@@ -149,7 +149,7 @@ def run(args) -> int:
         return EXIT_ERROR
     try:
         target = _common.resolve_project(args.project, _common.hub_root(args))
-        project = ProjectRef.load(target.root, target.name)
+        project = ProjectRef.load(target.root, target.name, fallback=target.hub_config)
     except (LookupError, registry.RegistryError, ConfigError) as exc:
         _common.err(t("write.config.error", error=str(exc)))
         return EXIT_ERROR

@@ -51,11 +51,22 @@ def resolve_project(arg: str, root: Path) -> Target:
 
     Raises LookupError with a localized message when neither matches.
     """
-    entry = registry.find(registry.load(root), arg)
+    projects = registry.load(root)
+    entry = registry.find(projects, arg)
     # Registered names win, so a folder that happens to share a name is not picked by accident.
     if entry is not None:
         return Target(entry.name, entry.path, True, paths.hub_config_file(root, entry.name))
     folder = Path(arg)
+    # A folder that is registered (health registers the open folder) reads that project's settings.
+    # Integrator fix: the screens pass the folder, and a registered folder without its own
+    # .saropa-translate/ was refused, although its settings are in the tool's data folder.
+    # registered stays False: a project given by path never carries a recorded write approval
+    # (D30 safety rule; test_cli_levels), so only reads gain from this.
+    if folder.is_dir():
+        wanted = str(folder.resolve()).casefold()
+        for item in projects:
+            if str(Path(item.path).resolve()).casefold() == wanted:
+                return Target(item.name, item.path, False, paths.hub_config_file(root, item.name))
     if (folder / project_config.CONFIG_DIR).is_dir():
         return Target(folder.resolve().name, folder, False)
     raise LookupError(t("cli.error.no_project", project=arg))

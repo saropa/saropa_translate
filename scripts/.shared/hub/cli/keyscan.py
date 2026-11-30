@@ -224,7 +224,7 @@ def new_run_id() -> str:
 
 def _write(args, target: _common.Target, preview, where: str) -> int:
     """Remove the locale values through C6 in one run, then re-verify the run."""
-    project = ProjectRef.load(target.root, target.name, args.backup_root)
+    project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
     run_id = new_run_id()
     reason = args.reason or t("keyscan.remove.default_reason")
     try:

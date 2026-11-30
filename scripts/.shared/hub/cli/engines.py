@@ -512,7 +512,7 @@ def _old_strings(args, root: Path) -> int:
     for name in names:
         try:
             target = _common.resolve_project(name, root)
-            projects.append(count_old(ProjectRef.load(target.root, target.name, None), root, globs))
+            projects.append(count_old(ProjectRef.load(target.root, target.name, None, fallback=target.hub_config), root, globs))
         except Exception as exc:  # noqa: BLE001 - one broken project must not hide the others' counts
             projects.append({"project": name, "hub_old_model": 0, "old_cache_qwen_version_unknown": 0, "total": 0,
                              "by_model": {}, "redo_preview": [], "error": str(exc)})

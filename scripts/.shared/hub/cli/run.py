@@ -105,7 +105,7 @@ def _rule_locales(project: ProjectRef) -> tuple[str, ...]:
 def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSettings, runner.RunPlan]:
     """Resolve the project and settings and plan the run (no model, no socket)."""
     target = _common.resolve_project(args.project, root)
-    project = ProjectRef.load(target.root, target.name, args.backup_root)
+    project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
     settings = engine_settings.load(root)
     # --model overrides D7 for this run only; the settings file is not changed.
     if args.model:

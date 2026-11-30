@@ -79,9 +79,17 @@ class ProjectRef:
     backup_root: Path | None = None
 
     @classmethod
-    def load(cls, root: Path, name: str | None = None, backup_root: Path | None = None) -> ProjectRef:
-        """Read ``<root>/.saropa-translate/config`` through WS07's loader (ConfigError on any problem)."""
-        config = load_config(Path(root), name)
+    def load(cls, root: Path, name: str | None = None, backup_root: Path | None = None,
+             fallback: Path | None = None) -> ProjectRef:
+        """Read ``<root>/.saropa-translate/config`` through WS07's loader (ConfigError on any problem).
+
+        *fallback* is the tool's own copy of the settings (``Target.hub_config``),
+        read when the project has no file of its own. Integrator fix: without it,
+        every command built on this refused a project that ``health`` had found
+        and registered (its settings live only in the tool's data folder), so the
+        Review tab failed on a new user's first project.
+        """
+        config = load_config(Path(root), name, fallback=fallback)
         return cls(config.name, Path(root), config, backup_root)
 
 

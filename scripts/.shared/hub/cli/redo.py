@@ -172,7 +172,7 @@ def _project(args, root: Path) -> tuple[_common.Target, ProjectRef]:
     except (LookupError, registry.RegistryError) as exc:
         raise _Stop(str(exc), _common.USAGE) from exc
     try:
-        project = ProjectRef.load(target.root, target.name, getattr(args, "backup_root", None))
+        project = ProjectRef.load(target.root, target.name, getattr(args, "backup_root", None), fallback=target.hub_config)
     except ConfigError as exc:
         raise _Stop(t("audit.error.config", project=args.project, detail="; ".join(exc.problems)),
                     _common.FAILED) from exc
