@@ -33,6 +33,14 @@ class CheckVsixTests(unittest.TestCase):
             "extension/out/src/extension.js": "const a = '%LOCALAPPDATA%'; // file:///x",
         }), [])
 
+    def test_icon_files_pass_and_icon_source_is_refused(self):
+        """The two icon files ship; the app SVG they are rendered from does not."""
+        self.assertEqual(self._problems({
+            "extension/media/icon.png": "",
+            "extension/media/saropa-translate-activitybar.svg": "",
+        }), [])
+        self.assertEqual(len(self._problems({"extension/media/saropa-translate-app.svg": ""})), 1)
+
     def test_unlisted_file_is_refused(self):
         """Tests, source maps and private notes are not on the allowlist."""
         for name in ("extension/out/test/unit/a.test.js", "extension/out/src/a.js.map", "extension/CLAUDE.md"):

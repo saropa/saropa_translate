@@ -40,6 +40,8 @@ ALLOWED = (
     r"extension/(package\.json|package\.nls\.json|readme\.md|changelog\.md|LICENSE\.txt)",
     r"extension/l10n/bundle\.l10n(\.[A-Za-z-]+)?\.json",
     r"extension/media/(error-bundle\.json|webviewTransport\.js)",
+    # The extension icon and activity-bar glyph; the app SVG source stays out.
+    r"extension/media/(icon\.png|saropa-translate-activitybar\.svg)",
     r"extension/out/src/[A-Za-z0-9_]+\.js",
 )
 
