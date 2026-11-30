@@ -11,6 +11,9 @@
  * or the bulk actions for a selection), the chips (Broken, Warnings, Missing, Unused, Reported Bugs)
  * with search and grouping, the active filters, the list, then the bad-saved-translations card.
  *
+ * The suspicious short labels are one group in either grouping, closed until opened, with a Dismiss All
+ * button in its header (every language; the extension asks first).
+ *
  * Rules kept: text only through textContent (kit.el); colors only through css classes; a row that
  * stays keeps its checkbox, focus and place (kit.groupedList); a row in an edit keeps its text field
  * across redraws; one result never hides another (the notice, the confirm bar and the list are
@@ -33,6 +36,9 @@
   const FINE_REASONS = ["correct", "name", "same", "unit"];
   // The tool's own words for a report's check state, as a status level and its word.
   const REPORT_LEVELS = { resolved: "ok", checks_clear: "ok", detected: "problem", not_audited: "attention", no_check: "attention" };
+
+  // The group id of the short-label warnings (severity and kind, as the check counts them).
+  const LABEL_GROUP = "warning:short_label";
 
   /** A plural string of this tab ("problems.x" + one/other). */
   function tp(base, count, params) {
@@ -172,6 +178,7 @@
       Object.keys(menus).forEach(function (id) { menus[id].destroy(); delete menus[id]; });
       parts.empty = kit.empty(t("problems.empty.filtered"), { label: t("problems.empty.clear"), onClick: clearFilters });
       parts.list = kit.groupedList({ label: t("problems.list.label"), selectable: true, groups: [], empty: parts.empty,
+        collapsed: [LABEL_GROUP],
         onSelect: function (ids) {
           selection = ids;
           drawActions();
@@ -469,7 +476,7 @@
       if (view.groupBy === "language") {
         const order = (state.languages || []).map(function (l) { return l.locale; });
         const groups = order.map(function (locale) {
-          const mine = rows.filter(function (r) { return r.locale === locale && r.severity !== "unused"; });
+          const mine = rows.filter(function (r) { return r.locale === locale && r.severity !== "unused" && r.kind !== "short_label"; });
           const worst = SEVERITIES.find(function (s) { return mine.some(function (r) { return r.severity === s; }); });
           return { id: "lang:" + locale, title: languageName(locale), tone: worst ? SEVERITY_TONES[worst] : null, count: mine.length,
             rows: mine.map(toRow) };
@@ -477,16 +484,32 @@
         const unused = rows.filter(function (r) { return r.severity === "unused"; });
         groups.push({ id: "lang:unused", title: t("problems.kind.unused"), detail: t("problems.meaning.unused"), tone: "warn",
           count: unused.length, rows: unused.map(toRow) });
+        // Thousands of these would bury every language, so they stay one group here too.
+        const labels = rows.filter(function (r) { return r.kind === "short_label"; });
+        const whole = (state.groups || []).find(function (g) { return g.id === LABEL_GROUP; });
+        if (whole) { groups.push(labelGroup(whole, labels, toRow)); }
         return groups.filter(function (g) { return g.rows.length; });
       }
       return (state.groups || []).map(function (g) {
         const mine = rows.filter(function (r) { return r.group === g.id; });
+        if (g.id === LABEL_GROUP) { return labelGroup(g, mine, toRow); }
         // Unfiltered, the check's exact count is shown (rows may have been cut short); filtered, the rows shown.
         const exact = !filtered() && (view.showKnown || !state.known);
         const count = exact ? g.count : mine.length;
         return { id: g.id, title: t("problems.kind." + g.kind), detail: t("problems.meaning." + g.kind), tone: SEVERITY_TONES[g.severity],
           count: count, rows: mine.map(toRow) };
       }).filter(function (g) { return g.rows.length; });
+    }
+
+    /** The one entry for the short labels: its count, its rows and the button for all of them. */
+    function labelGroup(group, mine, toRow) {
+      const wide = !view.locale && !view.search;
+      const count = wide && (view.showKnown || !state.known) ? group.count : mine.length;
+      // The button covers every language, so it is not offered while the list shows a part of them.
+      const action = wide && !state.confirm ? kit.button({ label: tp("problems.labels.dismiss", group.count), icon: "check",
+        onClick: function () { ctx.op("dismissLabels"); } }) : null;
+      return { id: group.id, title: t("problems.kind.short_label"), detail: t("problems.meaning.short_label"), tone: "warn",
+        count: count, action: action, rows: mine.map(toRow) };
     }
 
     /** The row's name for its checkbox ("German: appTitleCount"). */
@@ -512,6 +535,7 @@
       if (pendingSelect) {
         const ids = pendingSelect;
         pendingSelect = null;
+        ids.forEach(function (id) { parts.list.reveal(id); });
         parts.list.select(ids);
         revealSelected();
       }

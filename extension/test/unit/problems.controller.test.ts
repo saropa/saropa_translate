@@ -14,7 +14,7 @@ import { CheckResult, ProjectCheck } from "../../src/checks/types";
 import { inventoryEntry } from "../../src/inventory";
 import { FINE_REASONS, controller, problemsFiles, projectArg } from "../../src/screens/tabs/problems";
 import { keepWords, parseFocus, unusedId } from "../../src/screens/tabs/problemsModel";
-import { AT, FOLDER, LATER, PRE, fixture, passed, repairsData, rig } from "./problemsFixtures";
+import { AT, FOLDER, LATER, PRE, fixture, labelCheck, passed, repairsData, rig } from "./problemsFixtures";
 
 /** Replace the selection file writer for one test; returns what was written. */
 function captureSelect(): { texts: string[]; removed: string[]; restore(): void } {
@@ -339,5 +339,43 @@ describe("Keep a word in English", () => {
     assert.deepEqual(keepWords("Fahrenheit"), ["Fahrenheit"]);
     assert.deepEqual(keepWords("{count} items in <b>Saropa</b> Contacts 2"), ["items", "in", "Saropa", "Contacts"]);
     assert.deepEqual(keepWords("OK ok Ok"), ["OK"]);
+  });
+});
+
+describe("Problems: suspicious short labels", () => {
+  const checks = () => ({ project: passed("project", labelCheck()) });
+  const answer = (keys: string[]) => ({ json: { schema: "dismiss.v1", items: keys.map((key) => ({ resource: "lib/l10n/app_de.arb",
+    key, locale: "de" })) } });
+
+  it("are one group with the check's count, and each row can be marked as fine", () => {
+    const s = rig({ checks: checks() }).state();
+    assert.equal(s.groups.find((g) => g.kind === "short_label")!.count, 3);
+    assert.ok(s.rows.filter((r) => r.kind === "short_label").every((r) => r.actions.includes("fine")));
+  });
+
+  it("one is dismissed with its own command and undone the same way", async () => {
+    const select = captureSelect();
+    try {
+      const r = rig({ checks: checks(), outcome: () => answer(["ok"]) });
+      await controller.handle("fine", { ids: ["p-label-ok"], reason: "correct" }, r.ctx);
+      assert.deepEqual(r.runs[0].args.slice(0, 4), ["findings", "accept", "--select", "SELECT.json"]);
+      assert.deepEqual(JSON.parse(select.texts[0]), [{ resource: "lib/l10n/app_de.arb", key: "ok", locale: "de" }]);
+      assert.ok(!r.state().rows.some((x) => x.id === "p-label-ok"));
+      await controller.handle("undo", {}, r.ctx);
+      assert.deepEqual(r.runs[1].args.slice(0, 2), ["findings", "unaccept"]);
+    } finally {
+      select.restore();
+    }
+  });
+
+  it("the whole group asks first, then runs once with --all", async () => {
+    const r = rig({ checks: checks(), outcome: () => answer(["ok", "go", "more"]) });
+    await controller.handle("dismissLabels", {}, r.ctx);
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.confirms[0].action, "Dismiss 3 Warnings");
+    await r.click();
+    assert.equal(r.runs.length, 1);
+    assert.deepEqual(r.runs[0].args.slice(0, 3), ["findings", "accept", "--all"]);
+    assert.equal(r.state().notice!.undo, true);
   });
 });

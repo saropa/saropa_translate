@@ -153,7 +153,8 @@ def _old(out: dict, old: oldchecks.OldChecks, locale: str, entry: base.Entry, va
          identical_ok: bool, reported: set) -> None:
     """Add what the old checks say about one text, only for kinds the validators did not report."""
     for kind, found_by, detail in old.judge(locale, entry.english, value, identical_ok=identical_ok):
-        if kind not in reported:
+        # A short label is a damaged-text guess: it adds nothing where a validator already said damaged.
+        if (K.GARBAGE if kind == K.SHORT_LABEL else kind) not in reported:
             out["old_findings"].append({"key": entry.key, "kind": kind, "found_by": found_by,
                                         "english": entry.english, "value": value, "detail": detail})
 

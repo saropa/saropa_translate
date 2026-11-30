@@ -146,7 +146,7 @@ export interface PrereqData {
 // ---- C-D result types (one per schema) ------------------------------------------------
 
 /** The fixed problem kinds (C-D). */
-export type ProblemKind = "placeholder_changed" | "plural_broken" | "markup_broken" | "english_left" | "garbage" | "brand_changed"
+export type ProblemKind = "placeholder_changed" | "plural_broken" | "markup_broken" | "english_left" | "garbage" | "short_label" | "brand_changed"
   | "script_wrong" | "missing" | "unused";
 export type ProblemSeverity = "broken" | "warning" | "missing" | "unused";
 

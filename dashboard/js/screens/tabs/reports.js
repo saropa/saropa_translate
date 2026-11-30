@@ -15,7 +15,7 @@
   const tp = kit.tp;
 
   // Blocker kinds with their own words (contract project-check.v1); anything else reads "Other".
-  const KINDS = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage", "brand_changed",
+  const KINDS = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage", "short_label", "brand_changed",
     "script_wrong", "missing", "unused"];
   // Kinds that mean work still to do rather than damaged text: yellow, not red.
   const SOFT_KINDS = ["missing", "unused"];

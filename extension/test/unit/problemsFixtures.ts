@@ -90,3 +90,14 @@ export function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult | nul
   };
 }
 
+
+/** The fixture check with a short-label group of three texts, two of them listed. */
+export function labelCheck(): ProjectCheck {
+  const check = fixture<ProjectCheck>("project-check.ok.json");
+  const row = (key: string) => ({ id: "p-label-" + key, kind: "short_label" as const, severity: "warning" as const,
+    checks: ["label.suspicious"], resource: "lib/l10n/app_de.arb", key, locale: "de", english: "OK", value: "Gut.",
+    detail: "suspicious short label: sentence punctuation", known: false, where: [], found_by: ["verify_locales"] });
+  check.problems.push(row("ok"), row("go"));
+  check.groups.push({ kind: "short_label", severity: "warning", count: 3, checks: ["label.suspicious"] });
+  return check;
+}

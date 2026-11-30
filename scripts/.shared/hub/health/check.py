@@ -30,12 +30,13 @@ from hub import configcheck
 from hub.audit import c5
 from hub.configcheck import files
 from hub.keyscan import KeyScanError
+from hub.memory import StoreReadError
 from hub.prompts import languages as _languages
 from hub.settings import paths
 from hub.validate import VALIDATOR_VERSION
 from hub.write import baseline as _baseline
 
-from . import catalogs, document, fixes, oldchecks, project, saved, store
+from . import catalogs, document, fixes, labels, oldchecks, project, saved, store
 from . import unused as _unused
 
 # Progress step ids (docs/contracts/saropa-progress.md, health row).
@@ -142,7 +143,9 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
                                on_locale=lambda tag, done, total: progress(STEP_LOCALE, done, total, tag,
                                                                            names.get(tag, tag)))
         known = _baseline.load(_baseline.baseline_path(found.folder))
-    except (catalogs.ReadError, _baseline.BaselineError) as exc:
+        # Dismissed warnings leave before anything is counted, so every screen agrees.
+        labels.drop_dismissed(judged, found.folder, hub)
+    except (catalogs.ReadError, _baseline.BaselineError, StoreReadError) as exc:
         doc["error"] = {"reason_key": project.ERROR_UNREADABLE}
         return Outcome(doc, str(exc))
     doc["state"] = document.OK

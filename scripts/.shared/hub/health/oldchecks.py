@@ -14,8 +14,8 @@ add is kept, and none of it is counted twice:
 
 A finding is dropped when the validators already reported the same kind for
 the same text. What is left is a **warning**, never broken: these are
-heuristics with no "It's fine" record, so one false hit must not block a
-release for good.
+heuristics, so one false hit must not block a release. The short-label
+warnings have a kind of their own and can be dismissed (``health.labels``).
 
 The judging itself stays in the old scripts (``scripts/.shared/i18n``); this
 module only calls them and names the kind.
@@ -47,7 +47,9 @@ _RULE_FILES = ("verify_locales.py", "check_locale_garbage.py", "english_allowed.
 
 def rules_stamp() -> str:
     """Size and time of the old rules, part of the cache stamp so a changed rule rereads everything."""
-    return repr([store.file_signature(I18N / name) for name in _RULE_FILES])
+    # This module too: it decides the kind a stored finding carries.
+    return repr([store.file_signature(I18N / name) for name in _RULE_FILES]
+                + [store.file_signature(Path(__file__))])
 
 
 def _garbage_kind(reason: str) -> str:
@@ -96,4 +98,4 @@ class OldChecks:
             yield K.ENGLISH, VERIFY, "identical to English"
         suspect = _verify.suspicious(english, value)
         if suspect:
-            yield K.GARBAGE, VERIFY, "suspicious short label: " + suspect[1]
+            yield K.SHORT_LABEL, VERIFY, "suspicious short label: " + suspect[1]

@@ -142,5 +142,9 @@
   "problems.reports.tool.checks_clear": "Checks pass",
   "problems.reports.tool.detected": "Still found",
   "problems.reports.tool.not_audited": "Not checked yet",
-  "problems.reports.tool.no_check": "No automatic check"
+  "problems.reports.tool.no_check": "No automatic check",
+  "problems.kind.short_label": "Suspicious short labels",
+  "problems.meaning.short_label": "A short English label with a much longer translation, or one written as a sentence. Often fine; open the group to see them.",
+  "problems.labels.dismiss.one": "Dismiss {count} Warning",
+  "problems.labels.dismiss.other": "Dismiss All {count} Warnings"
 }

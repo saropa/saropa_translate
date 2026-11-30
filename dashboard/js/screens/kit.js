@@ -581,6 +581,8 @@
       g.status = status({});
       g.detail = el("span", { class: "kit-group-detail" });
       g.body = el("ul", { class: "kit-rows", role: "list" });
+      // One control that acts on the whole group (a group's `action` node), beside its title.
+      g.action = el("span", { class: "kit-group-action" });
       g.toggle.addEventListener("click", function () {
         const open = g.toggle.getAttribute("aria-expanded") !== "true";
         setOpen(g, open);
@@ -600,7 +602,7 @@
         });
       }
       g.node = el("section", { class: "kit-group", dataset: { id: group.id } }, [
-        el("div", { class: "kit-group-head" }, [g.box || null, g.toggle, g.counter.node, g.detail, g.status.node]),
+        el("div", { class: "kit-group-head" }, [g.box || null, g.toggle, g.counter.node, g.detail, g.action, g.status.node]),
         g.body
       ]);
       return g;
@@ -683,6 +685,8 @@
         g.counter.set(group.count === undefined ? (group.rows || []).length : group.count);
         g.detail.textContent = group.detail || "";
         g.detail.hidden = !group.detail;
+        g.action.replaceChildren();
+        append(g.action, group.action || null);
         g.node.className = names("kit-group", group.tone && "tone-" + group.tone, collapsed.has(group.id) && "is-collapsed");
         statusFrame(g.node, group.tone);
         g.status.update({ level: group.tone });
@@ -767,9 +771,15 @@
       notify();
     }
 
+    /** Open the group that holds a row, so a row asked for by name is seen. */
+    function reveal(rowId) {
+      const r = rows[rowId];
+      if (r && groups[r.group]) { setOpen(groups[r.group], true); }
+    }
+
     update(s.groups);
     return {
-      node: node, update: update, selected: selected, select: select,
+      node: node, update: update, selected: selected, select: select, reveal: reveal,
       clear: function () { select([]); }, setRowBusy: setRowBusy, setRowError: setRowError
     };
   }

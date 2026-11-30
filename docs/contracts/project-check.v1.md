@@ -84,6 +84,7 @@ Fixed ids, in this order. W2-13 maps each validator check to one:
 | `markup_broken` | `parity.count` (span kinds `markup_*`, `html_*`, `md_*`, `code`, `codicon`, `command_uri`, `url`, `email`, `domain`), `parity.pair_order`, `parity.whitespace_edge`, `parity.newline_count` |
 | `english_left` | `english.leftover` (warning) |
 | `garbage` | `empty`, `residue.mask`, `residue.qmark`, `leak.prompt`, `leak.think_token`, `invented.phrase`, `known_bad`; warnings: `loop.repeat`, `length.ratio`, `label.infinitive` |
+| `short_label` | `label.suspicious` (warning): the old short-label rule, dismissable with `findings accept` |
 | `brand_changed` | `dnt.count`, `parity.count` (span kind `dnt`) |
 | `script_wrong` | `script.variant`, `script.foreign_letters`, `script.wrong` (warning) |
 | `missing` | (no check: no translation) |
@@ -116,16 +117,19 @@ while the text keeps that problem, and `repair` uses it.
 
 **Order**: severity (`broken`, `warning`, `missing`), then kind order, `locale`, `resource`, `key`.
 
-**Limit**: at most 500 rows per severity. `problems_truncated` is true when any were left out;
+**Limit**: at most 500 rows per severity, and 500 `short_label` rows on their own. `problems_truncated` is true when any were left out;
 `groups`, `totals` and `languages` stay exact.
 
 ### Old checks
 
 `verify_locales` and the garbage scan run on every translation the check reads. A finding whose kind
 the validators already reported for that text is dropped. The rest are rows with `severity`
-`warning`, `checks: []`, `known: false` and `found_by` set; they count in `languages[].warnings`,
+`warning` and `found_by` set. A suspicious short label is its own kind, `short_label`, with
+`checks: ["label.suspicious"]` and `known` set from the known-problems list; one dismissed with
+`findings accept` is left out of the document altogether. The others have `checks: []` and
+`known: false`. All they count in `languages[].warnings`,
 `totals.warnings` and `groups`, and never block a release. From `verify_locales`: identical to
-English (`english_left`) and suspicious short labels (`garbage`); its extra keys are `extra_keys`;
+English (`english_left`) and suspicious short labels (`short_label`); its extra keys are `extra_keys`;
 its missing, empty and placeholder classes are the check's own. Garbage scan: wrong script
 (`script_wrong`), untranslated Latin sentence (`english_left`), leaked prompt and loops (`garbage`).
 When rows are cut, these give way to validator rows first.

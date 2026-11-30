@@ -86,6 +86,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("set.remove", "problems", { also: ["review"] }),
   control("set.accept_finding", "problems"),
   control("set.unaccept_finding", "problems", { pending: true }),
+  // The short-label warnings: one, or the whole group, and the undo.
+  control("findings.accept", "problems"),
+  control("findings.unaccept", "problems"),
   auto("repair.preview", "problems"),
   control("repair.apply", "problems"),
   // The live preview under an edit field asks this long-running process.
