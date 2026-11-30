@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Built the commands that were stubs: `translate.py health` (one project check: broken, missing and unused text, release blockers, changes since last time), `repair` (safe placeholder and plural fixes with preview and apply), `render` (every plural form with sample values, as a line service), `lookup` (every language of one text, as a line service), `projconf` (show, change and save project settings, kept in the tool's data folder until the project approves writes) and `guard` (install or remove a commit check that runs `catalog_check --staged`).
+- The old check scripts (`verify_locales`, `check_locale_garbage`, `bad_translations`, `coverage_report`, `semantic_check`) now take a project folder instead of the `SAROPA_TRANSLATE_TARGET` variable.
+- Added JSON output to `settings`, `projects list`, `keys list`, `daemon status`, `catalog_check`, `manifest --check`, `profile_storage`, `bench_report`, `variants --dry-run` and `import_overrides --dry-run`; progress lines from `run`, `redo run`, `variants`, `audit`, `report` and the benchmark commands; and `set --unaccept-finding` to undo an accepted finding.
+- Added `build.py screens`, which captures the extension screens from fixture data for the visual check.
+- The install file now carries the Python tool, and the bundled tool keeps its data outside the extension folder.
+- VS Code extension: built the screens of the three sections (Setup: Engines, Settings; Audit: Overview, Problems, Reports; Run: Translate, Review, Benchmark), the sidebar and status bar driven by the background checks, notifications when a run ends or new broken text appears unseen, a hover in Dart and TypeScript code that shows every language of a text, and live plural previews. Dashboard filters start on the current project and every status is marked by color, icon and word.
+- Fixed screen runs being stopped after one hour: model runs (translate, redo, benchmark, pull) now end only when they finish or on Stop.
+- Fixed links between screens and from the hover: the target tab and the item to show (a problem, a language) now reach the tab instead of opening Audit > Overview.
+- Fixed the live plural preview, which always said it was not available, and the screens' text lookup, which guessed the project from the active editor.
+- Fixed the screens' "choose a file" controls, which never opened the file picker.
+- Fixed the repair engine and the hover naming some problems differently from the project check: one table of problem kinds and ids, owned by the project check.
+- Fixed commands such as `redo attention` refusing a project that `health` had found, when its settings are kept only in the tool's data folder.
+- Fixed a duplicated setting in the extension manifest that made the tool's self-audit fail.
 - `translate.py engines online` now also reports Ollama's latest release and is cached for a day; every model in `engines status` states its version plainly, with its installed build and date; the `setup.onlineModelCheck` setting defaults to on.
 - Added the screens' shared status look (green, yellow or red with border, icon and word; a spinner while checking), language flags (`flag-icons`, MIT, with the `saropaTranslate.flags` override) and an accessible context menu to the UI kit.
 - `translate.py engines status` now asks a running Ollama for its version and installed models without the owner go-ahead (two read-only GETs to 127.0.0.1); starting Ollama, pulling, loading, running and going online are still gated.
