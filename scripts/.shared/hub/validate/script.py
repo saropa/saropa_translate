@@ -1,6 +1,12 @@
-"""Script share and leftover English (plan 4.1, WS03 task 7; soft).
+"""Script checks and leftover English (plan 4.1, WS03 task 7).
 
-Both checks read only the translatable text runs of the parsed value, so
+Two hard checks name single characters that can never be right:
+
+* ``script.variant``: a Simplified Chinese character in a Traditional
+  Chinese locale (zh-TW, zh-HK, zh-MO, zh-Hant);
+* ``script.foreign_letters``: a Sindhi or Arabic letter in Urdu.
+
+The two soft checks read only the translatable text runs of the parsed value, so
 brands, URLs, code spans and placeholders, which stay in Latin letters by
 rule, never count as English or as the wrong script.
 
@@ -14,6 +20,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 from hub.spans import IcuBlock, Parsed, Run
 
@@ -53,6 +60,97 @@ def run_text(parsed: Parsed) -> str:
 def _language(locale: str) -> str:
     """Language subtag, lower case (``pt-BR`` -> ``pt``)."""
     return locale.replace("_", "-").split("-")[0].lower()
+
+
+# Regions that write Chinese in Traditional characters when no script subtag says otherwise.
+_TRADITIONAL_REGIONS = frozenset({"tw", "hk", "mo"})
+# GB2312 level 1 (the 3755 common Simplified Chinese characters) ends at lead
+# byte 0xD7. Level 2 is left out: it holds rare characters that both writing
+# systems share and Big5 merely lacks, which would be false positives.
+_GB_LEVEL1_LEAD = range(0xB0, 0xD8)
+# Common characters Big5 (cp950) lacks that Traditional text still uses: Hong
+# Kong standard forms and accepted variants. Precision over recall.
+_SHARED_FORMS = frozenset("着凉减决况冲凑猫温户内脱悦税兑蜕麽踪")
+# Simplified forms Big5 does carry (as archaic characters) but modern
+# Traditional text writes otherwise (U+590D for U+8907, U+5FA9 or U+8986).
+_EXTRA_SIMPLIFIED = frozenset("复")
+
+
+def is_traditional_chinese(locale: str) -> bool:
+    """True for a Chinese locale written in Traditional characters, in any case or separator."""
+    parts = locale.replace("_", "-").lower().split("-")
+    if parts[0] != "zh":
+        return False
+    # An explicit script subtag decides before the region (zh-Hans-HK is Simplified).
+    if "hans" in parts:
+        return False
+    return "hant" in parts or any(p in _TRADITIONAL_REGIONS for p in parts[1:])
+
+
+def _encodes(char: str, codec: str) -> bool:
+    """True when the standard-library *codec* has *char*."""
+    try:
+        char.encode(codec)
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+@lru_cache(maxsize=4096)
+def _is_simplified_only(char: str) -> bool:
+    """True when *char* is a common Simplified character that Traditional text does not use.
+
+    The standard library's codec tables stand in for a character list (no
+    download, no dependency): a common GB2312 character that Big5 cannot
+    encode is a Simplified form. Characters the two systems share, and many
+    Simplified forms that are also old Traditional characters, are in Big5,
+    so they are never reported.
+    """
+    if char in _EXTRA_SIMPLIFIED:
+        return True
+    # Below the CJK ideographs, or a shared form: not evidence.
+    if char < "\u3400" or char in _SHARED_FORMS or not _encodes(char, "gb2312"):
+        return False
+    return char.encode("gb2312")[0] in _GB_LEVEL1_LEAD and not _encodes(char, "cp950")
+
+
+def simplified_in_traditional(english: str, value_text: str, locale: str) -> list[Finding]:
+    """script.variant (hard): Simplified characters in a Traditional Chinese value."""
+    # Only Traditional locales are judged; these characters are correct elsewhere.
+    if not is_traditional_chinese(locale):
+        return []
+    # A character English itself shows (a language picker's autonym) is excused.
+    hits = [c for c in value_text if c not in english and _is_simplified_only(c)]
+    if not hits:
+        return []
+    shown = " ".join(f"{c} U+{ord(c):04X}" for c in list(dict.fromkeys(hits))[:8])
+    return [finding("script.variant", f"Simplified characters in {locale}: {shown}",
+                    expected=0, actual=len(hits))]
+
+
+# Sindhi and Arabic share Urdu's script, so script.wrong passes them. Copied
+# from i18n/bad_translations.py (a test pins the two copies together): letters
+# of Sindhi (some also Saraiki or Pashto) outside the Urdu alphabet, and the
+# Arabic yeh, kaf, teh marbuta and alef maksura that Urdu writes otherwise.
+_SINDHI_ONLY = re.compile(
+    "[\u067a\u067b\u067d\u067f\u0680\u0683\u0684\u0687\u068a\u068c\u068d\u068f\u0699\u06a6\u06aa\u06b1\u06b3\u06bb\u06fd\u06fe]"
+)
+_ARABIC_IN_UR = re.compile("[\u064a\u0643\u0629\u0649]")
+
+
+def urdu_foreign_letters(english: str, value: str, locale: str) -> list[Finding]:
+    """script.foreign_letters (hard): Sindhi or Arabic letters in an Urdu value."""
+    if _language(locale) != "ur":
+        return []
+    out: list[Finding] = []
+    for label, pattern in (("Sindhi", _SINDHI_ONLY), ("Arabic", _ARABIC_IN_UR)):
+        # Every match is examined: a letter English carries must not hide a later one it lacks.
+        hits = [c for c in pattern.findall(value) if c not in english]
+        if hits:
+            shown = " ".join(f"U+{ord(c):04X}" for c in dict.fromkeys(hits))
+            out.append(finding("script.foreign_letters", f"{label} letters in Urdu: {shown}",
+                               expected=0, actual=len(hits)))
+    return out
 
 
 def wrong_script(value_text: str, locale: str) -> list[Finding]:

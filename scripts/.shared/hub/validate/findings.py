@@ -19,7 +19,10 @@ from typing import Literal
 # Bumped on any change that can turn a value's verdict around. Stored with
 # every value (plan 8.1: a validator version change triggers a rescan), so a
 # stored verdict always says which rules produced it.
-VALIDATOR_VERSION: str = "2"  # 2: reordered ICU blocks are accepted
+# 2: reordered ICU blocks are accepted
+# 3: Simplified characters in Traditional Chinese, Sindhi or Arabic letters in
+#    Urdu and known invented phrases are hard findings
+VALIDATOR_VERSION: str = "3"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -34,6 +37,8 @@ HARD_IDS: tuple[str, ...] = (
     "icu.categories", "icu.hash_count", "icu.keyword_translated",
     "residue.mask", "residue.qmark", "leak.prompt", "leak.think_token",
     "dnt.count", "known_bad",
+    # Appended last so the order of the older ids in stored verdicts does not change.
+    "script.variant", "script.foreign_letters", "invented.phrase",
 )
 # Soft check ids (plan 4.1 fluency checks): reported and routed to review,
 # never blocking.

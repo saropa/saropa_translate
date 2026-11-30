@@ -59,7 +59,8 @@ VALIDATOR_VERSION: str                    # bump on any behavior change (stored 
 Check ids (hard): `empty`, `parity.count`, `parity.pair_order`, `parity.whitespace_edge`,
 `parity.newline_count`, `brace.imbalance`, `icu.parse`, `icu.skeleton`, `icu.categories`,
 `icu.hash_count`, `icu.keyword_translated`, `residue.mask`, `residue.qmark`, `leak.prompt`,
-`leak.think_token`, `dnt.count`, `known_bad`. Soft: `length.ratio`, `script.wrong`,
+`leak.think_token`, `dnt.count`, `known_bad`, `script.variant`, `script.foreign_letters`,
+`invented.phrase`. Soft: `length.ratio`, `script.wrong`,
 `english.leftover`, `loop.repeat`, `label.infinitive`.
 
 ## Tasks

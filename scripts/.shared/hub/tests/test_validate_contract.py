@@ -30,6 +30,8 @@ PLAN_HARD = (
     "icu.categories", "icu.hash_count", "icu.keyword_translated",
     "residue.mask", "residue.qmark", "leak.prompt", "leak.think_token",
     "dnt.count", "known_bad",
+    # Added after the plan: locale-specific character and phrase checks.
+    "script.variant", "script.foreign_letters", "invented.phrase",
 )
 PLAN_SOFT = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive")
 

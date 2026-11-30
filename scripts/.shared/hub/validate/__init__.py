@@ -9,7 +9,9 @@ findings; ``is_hard_clean`` says whether the value may be written. One
 module per check family: ``format`` (empty, braces, known-bad, length,
 labels), ``parity`` (span multiset per level), ``icu`` with
 ``cldr_plurals``, ``residue``, ``leaks``, ``brands`` (do-not-translate
-count), ``script`` (script share, leftover English) and ``loops``.
+count), ``script`` (script share, Simplified characters in Traditional
+Chinese, foreign letters in Urdu, leftover English), ``invented`` (known
+invented phrases) and ``loops``.
 ``levels`` maps findings onto the C12 quality levels as data.
 
 Rulings that bind every check here: validators never repair (plan 3.9: no
@@ -25,6 +27,7 @@ from hub.spans import Parsed, SpanParseError, parse
 
 from . import format as _format
 from . import icu as _icu
+from . import invented as _invented
 from . import leaks as _leaks
 from . import loops as _loops
 from . import parity as _parity
@@ -66,7 +69,8 @@ def _parse(text: str, ctx: ValidateContext) -> Parsed:
 def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     """Every finding for *value* as a translation of *english* under *ctx*.
 
-    Pure: no I/O, no repair, no state. Hard findings come first in a fixed
+    Pure: no repair, no state, and no I/O beyond reading the invented-phrase
+    table once. Hard findings come first in a fixed
     order, then soft ones, so stored verdicts compare between runs.
     Raises ValueError only for an unknown profile name (a caller bug).
     """
@@ -97,10 +101,16 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
         hard += _parity.compare_level(en_parsed.items, tr_parsed.items, ctx, (), icu_compare)
     hard += _residue.check(english, value)
     hard += _leaks.check(english, value)
-    soft: list[Finding] = []
-    soft += _format.length_ratio(english, value)
+    # Translatable text only, so protected spans never count as script evidence.
     en_text = _script.run_text(en_parsed) if en_parsed is not None else english
     tr_text = _script.run_text(tr_parsed) if tr_parsed is not None else value
+    # Excused against the whole English, which may carry the character inside a span.
+    hard += _script.simplified_in_traditional(english, tr_text, ctx.locale)
+    hard += _script.urdu_foreign_letters(english, value, ctx.locale)
+    # Whole value on purpose: some invented phrases are broken placeholder text.
+    hard += _invented.check(english, value, ctx.locale)
+    soft: list[Finding] = []
+    soft += _format.length_ratio(english, value)
     soft += _script.wrong_script(tr_text, ctx.locale)
     soft += _script.english_leftover(en_text, tr_text, ctx.locale)
     soft += _loops.check(english, value)
