@@ -30,12 +30,35 @@ _SCHEME_HANDLING = re.compile(
 # Ollama HTTP endpoints that run a model; a file calling one sends requests.
 _CALLS_MODEL = re.compile(r"/api/(?:chat|generate)\b|/v1/chat/completions")
 
-# Starting the daemon or pulling a model: shell text or an argument list.
-_SERVE_OR_PULL = re.compile(r"""ollama["',\s]+(?:serve|pull)\b""", re.IGNORECASE)
+# Starting the daemon or pulling a model as an argument list. The program may be
+# a literal ("ollama", "ollama.exe") or any variable named after it
+# (``[ollama_bin, "serve"]``, ``[OLLAMA_EXE, "pull", tag]``). Fix: the old
+# pattern needed "ollama" right before the comma, so ``ollama_bin`` was missed.
+_SERVE_OR_PULL_ARGS = re.compile(r"""(?<![a-z0-9])ollama[\w.]*["']?\s*,\s*["'](serve|pull)["']""",
+                                 re.IGNORECASE)
 
-# Confirmation or owner gates that make a serve or pull deliberate.
-_GATE = re.compile(r"""\binput\s*\(|confirm|OWNER_GO|OWNER_RUN|Read-Host|--yes\b|\bprompt\s*\(""",
-                   re.IGNORECASE)
+# The same as shell text: ``ollama serve``, ``& ollama.exe pull x``,
+# ``Start-Process ollama -ArgumentList serve``.
+_SERVE_OR_PULL_TEXT = re.compile(
+    r"""(?<![a-z0-9_])ollama(?:\.exe)?["']?\s+(?:-ArgumentList\s+)?["']?(serve|pull)\b""", re.IGNORECASE)
+
+# Confirmation or owner gates that make a serve or pull deliberate: a prompt,
+# a confirm*() call, the owner go-ahead variable, an interactive-terminal check.
+# Fix: "confirm" used to match anywhere in the file (a helper named
+# _parent_confirmed_gone, a docstring), which skipped every call in it.
+_GATE = re.compile(
+    r"""\binput\s*\(|OWNER_GO|OWNER_RUN|Read-Host|--yes\b|\bprompt\s*\(|\breadline\s*\(|\bisatty\s*\(""",
+    re.IGNORECASE)
+
+# A confirm call: confirm(), _confirm_pull(), askConfirm(), confirmation().
+# Case-sensitive so a word such as "confirmed" (_parent_confirmed_gone) is not one.
+_CONFIRM_CALL = re.compile(r"""\b\w*[cC]onfirm(?:ation)?(?:[_A-Z]\w*)?\s*\(""")
+
+# Lines before a call searched for its gate outside Python (no function scan there).
+_GATE_WINDOW = 40
+
+# A Python function header and its indentation.
+_PY_DEF = re.compile(r"^(\s*)(?:async\s+)?def\s")
 
 
 def _always(_root: Path) -> bool:
@@ -88,19 +111,55 @@ def _check_num_ctx(root: Path) -> list[ConfigFinding]:
     return out
 
 
+def _gate_region(code: list[str], index: int, python: bool) -> list[str]:
+    """Code lines that can gate the call on line *index*: its enclosing Python function, or a window.
+
+    Fix: the gate used to be searched in the whole file, so one prompt (or
+    the word "confirm") anywhere excused every serve and pull in it. A gate
+    has to run before the call, in the same function.
+    """
+    if python:
+        line = code[index]
+        indent = len(line) - len(line.lstrip())
+        for start in range(index - 1, -1, -1):
+            header = _PY_DEF.match(code[start])
+            # The nearest def to the left of the call's indentation encloses it.
+            if header and len(header.group(1)) < indent:
+                return code[start:index + 1]
+        # Module-level code: everything above the call.
+        return code[:index + 1]
+    return code[max(0, index - _GATE_WINDOW):index + 1]
+
+
+def _is_gated(region: list[str]) -> bool:
+    """True when *region* (comment-free code) holds a prompt, confirm call or owner gate."""
+    text = "\n".join(region)
+    return bool(_GATE.search(text) or _CONFIRM_CALL.search(text))
+
+
 def _check_serve_pull(root: Path) -> list[ConfigFinding]:
-    """``ollama serve`` or ``ollama pull`` in a file that has no confirmation or owner gate."""
+    """``ollama serve`` or ``ollama pull`` run with no confirmation or owner gate before it.
+
+    Comments and docstrings are blanked first (``files.code_text``), so an
+    instruction such as "run ollama pull bge-m3" in a docstring is not a run.
+    """
     out = []
-    for name, path, text in files.code_files(root):
-        # A file with a gate is judged deliberate; the gate's correctness is WS14's area.
-        if _GATE.search(text):
-            continue
-        for number, line in files.code_lines(path):
-            match = _SERVE_OR_PULL.search(line)
-            if match:
-                verb = "serve" if "serve" in match.group(0).lower() else "pull"
-                out.append(finding(SERVE_PULL, f"{name}:{number}",
-                                   f"Runs 'ollama {verb}' with no confirmation or owner gate"))
+    for name, path, _text in files.code_files(root):
+        code = files.code_text(path).splitlines()
+        python = path.suffix.lower() == ".py"
+        for number, line, bare in files.command_lines(path):
+            # An argument list always runs the program; shell text counts only
+            # where it is executed (files.runs_text), not in a printed hint.
+            match = _SERVE_OR_PULL_ARGS.search(line) or files.runs_text(path, line, bare, _SERVE_OR_PULL_TEXT)
+            if match is None:
+                continue
+            # A gate in the same function (or nearby lines) makes the call deliberate;
+            # the gate's correctness is WS14's area.
+            if _is_gated(_gate_region(code, number - 1, python)):
+                continue
+            verb = match.group(1).lower()
+            out.append(finding(SERVE_PULL, f"{name}:{number}",
+                               f"Runs 'ollama {verb}' with no confirmation or owner gate"))
     return out
 
 

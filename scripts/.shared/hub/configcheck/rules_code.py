@@ -84,11 +84,15 @@ def _check_literal_notify(root: Path) -> list[ConfigFinding]:
         # Compiler output (a .js beside its .ts, or an out-*/ folder) would report every call twice.
         if _compiled(name, path):
             continue
-        for number, line in files.code_lines(path):
-            if _LITERAL_NOTIFY.search(line):
-                out.append(finding(LITERAL_NOTIFY, f"{name}:{number}",
-                                   "notification text is a literal, so it is English in every locale; "
-                                   "pass it through l10n.t"))
+        # The whole comment-free text is searched, because "\s*" then spans the
+        # line break of a call that puts its message on the next line. Fix: a
+        # per-line search missed showWarningMessage(\n  "literal").
+        text = files.code_text(path)
+        for match in _LITERAL_NOTIFY.finditer(text):
+            number = text.count("\n", 0, match.start()) + 1
+            out.append(finding(LITERAL_NOTIFY, f"{name}:{number}",
+                               "notification text is a literal, so it is English in every locale; "
+                               "pass it through l10n.t"))
     return out
 
 

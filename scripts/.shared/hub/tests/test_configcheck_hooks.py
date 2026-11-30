@@ -92,6 +92,29 @@ class UnwiredCheckTests(HookFixture):
         """The pre-commit hook calls it; its test file is not itself a check."""
         self.assertEqual(run(self.materialize("pass"), "fixture", rules=[rules_hooks.UNWIRED]), [])
 
+    def test_indirect_caller_counts(self):
+        """saropa_lints: CI runs catalog_gate.py, which runs the check; the check is wired."""
+        root = self.materialize("pass")
+        shutil.rmtree(root / ".githooks")
+        (root / ".github" / "workflows").mkdir(parents=True)
+        (root / ".github" / "workflows" / "ci.yml").write_text("steps:\n  - run: python scripts/catalog_gate.py\n",
+                                                             encoding="utf-8")
+        (root / "scripts" / "catalog_gate.py").write_text(
+            'import subprocess\nsubprocess.run(["python", "scripts/check_l10n_keys.py"], check=True)\n',
+            encoding="utf-8")
+        self.assertEqual(run(root, "fixture", rules=[rules_hooks.UNWIRED]), [])
+        # Without the workflow nothing calls the gate, so the check is unwired again.
+        (root / ".github" / "workflows" / "ci.yml").unlink()
+        self.assertEqual([f.evidence for f in run(root, "fixture", rules=[rules_hooks.UNWIRED])],
+                         ["scripts/check_l10n_keys.py"])
+
+    def test_inactive_hook_is_not_a_caller(self):
+        """contacts: a check named only in .githooks/ while core.hooksPath is unset runs by hand only."""
+        root = self.materialize("pass")
+        (root / ".git" / "config").write_text("[core]\n\tbare = false\n", encoding="utf-8")
+        self.assertEqual([f.evidence for f in run(root, "fixture", rules=[rules_hooks.UNWIRED])],
+                         ["scripts/check_l10n_keys.py"])
+
 
 if __name__ == "__main__":
     unittest.main()

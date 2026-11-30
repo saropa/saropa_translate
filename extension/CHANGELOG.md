@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed Overview's project settings notes reporting comments, printed hints, country data files, generated
+  and minified files as problems (thousands of false locale-list notes on large apps), and missing some
+  real ones: an Ollama start or model download through a variable, untranslated VS Code message text
+  written on the line after its call, and checks run through another script.
+
 - Fixed Audit > Problems listing texts the code may still read among the unused texts. They now have
   their own group, "Maybe still used", after "Unused texts". Each row shows a "Maybe used" badge, says
   why in plain words (a name the app builds while it runs, the name still in the code, or a check that

@@ -16,6 +16,7 @@ sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
 import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
+import tempfile  # noqa: E402
 import unittest  # noqa: E402
 
 from hub.configcheck import rules_engine, run  # noqa: E402
@@ -59,6 +60,64 @@ class EngineRuleTests(unittest.TestCase):
         named = run(FIXTURES / "fail", "saropa.com", rules=[rule])
         self.assertEqual(named[0].audit_ref, "saropa.com #6")
         self.assertIsNone(run(FIXTURES / "fail", "elsewhere", rules=[rule])[0].audit_ref)
+
+
+def project(test, tree):
+    """Temporary project holding *tree* ({relative path: text}); removed after the test."""
+    tmp = tempfile.TemporaryDirectory(prefix="ws06_engine_")
+    test.addCleanup(tmp.cleanup)
+    root = Path(tmp.name)
+    for rel_path, text in tree.items():
+        (root / rel_path).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel_path).write_text(text, encoding="utf-8")
+    return root
+
+
+def serve_pull(root):
+    """Evidence of the serve/pull rule on *root*."""
+    return [f.evidence for f in run(root, "fixture", rules=[rules_engine.SERVE_PULL])]
+
+
+class ServePullMatcherTests(unittest.TestCase):
+    """Matcher defects of engine.ollama_serve_pull_ungated seen on real projects."""
+
+    def test_docstring_instruction_not_reported(self):
+        """contacts semantic_check.py: a docstring telling the owner to run 'ollama pull' is not a run."""
+        root = project(self, {"tools/semantic_check.py":
+                              '"""Rank pairs.\n\nOwner command (needs `ollama pull bge-m3`):\n  python x.py\n"""\n'
+                              'import json\n'})
+        self.assertEqual(serve_pull(root), [])
+
+    def test_message_text_not_reported(self):
+        """drift and log-capture: an error or hint message naming 'ollama serve' is not a run."""
+        root = project(self, {"engine.py": 'def f(exc):\n    return False, f"`ollama serve` failed: {exc}"\n'})
+        self.assertEqual(serve_pull(root), [])
+
+    def test_variable_program_reported(self):
+        """drift: [ollama_bin, "serve"] starts the daemon and is reported (was missed)."""
+        root = project(self, {"engine.py": 'import subprocess\n\n\ndef start(ollama_bin):\n'
+                              '    subprocess.Popen([ollama_bin, "serve"])\n'})
+        self.assertEqual(serve_pull(root), ["engine.py:5"])
+
+    def test_confirm_word_elsewhere_does_not_excuse(self):
+        """saropa.com: a helper named _parent_confirmed_gone in the file no longer skips an ungated pull."""
+        root = project(self, {"engine.py":
+                              'import subprocess\n\n\ndef _parent_confirmed_gone(pid):\n    return True\n\n\n'
+                              'def update(ollama):\n    subprocess.run([ollama, "pull", "qwen"], check=False)\n'})
+        self.assertEqual(serve_pull(root), ["engine.py:9"])
+
+    def test_gate_in_same_function_passes(self):
+        """A prompt before the call, in the same function, still makes it deliberate."""
+        root = project(self, {"engine.py":
+                              'import subprocess, sys\n\n\ndef update(ollama):\n'
+                              '    if sys.stdin.isatty() and sys.stdin.readline().strip() == "u":\n'
+                              '        subprocess.run([ollama, "pull", "qwen"], check=False)\n'})
+        self.assertEqual(serve_pull(root), [])
+
+    def test_shell_script_still_reported(self):
+        """A bare 'ollama serve' in a shell script runs and is reported; the comment line is not."""
+        root = project(self, {"start.sh": "#!/bin/sh\n# then run ollama serve\nollama serve &\n"})
+        self.assertEqual(serve_pull(root), ["start.sh:3"])
 
 
 if __name__ == "__main__":

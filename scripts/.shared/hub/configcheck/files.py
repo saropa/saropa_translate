@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
+import itertools
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -32,7 +33,7 @@ SKIP_DIRS = frozenset({
     # with findings from other code and from duplicate checkouts.
     ".vscode-test", ".claude",
     # Third-party code copied into a project is not its configuration either.
-    "vendor",
+    "vendor", "third_party", "third-party", "bower_components", "jspm_packages",
 })
 # Folder-name prefix of compiler output beside "out" (out-test, out-ux): copies
 # of the sources whose findings were reported a second and third time.
@@ -194,11 +195,320 @@ def is_comment(line: str) -> bool:
     return line.lstrip().startswith(_COMMENT_PREFIXES)
 
 
+# Comment and string syntax per file suffix, for the language-aware scan below.
+# Fix for findings cited on prose: the old whole-line prefix test missed a
+# trailing comment (`x()  # nested adds (git add -A)`), a Python docstring
+# line (`ollama pull bge-m3` in a module docstring) and a block comment's
+# middle lines, and it took a Python line starting with a quote for a VB
+# comment. A per-language scan blanks comments and docstrings wherever they sit.
+_FAMILY = {
+    ".py": "py",
+    ".ts": "c", ".js": "c", ".mjs": "c", ".cjs": "c", ".cs": "c", ".dart": "dart",
+    ".sh": "sh", ".yaml": "yaml", ".yml": "yaml", ".ps1": "ps",
+    ".bat": "bat", ".cmd": "bat", ".vb": "vb", ".json": "json",
+}
+
+# Characters kept when a span is blanked, so every line keeps its number
+# under both str.split("\n") and str.splitlines().
+_LINE_BREAKS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e\x85  ")
+
+# Per family, the characters at which the scan has something to decide.
+_SPECIAL = {
+    "py": re.compile(r"""[\n#"'()\[\]{}]"""),
+    "c": re.compile(r"""[\n/"'`]"""),
+    "dart": re.compile(r"""[\n/"']"""),
+    "sh": re.compile(r"""[\n#"']"""),
+    "yaml": re.compile(r"""[\n#"']"""),
+    "ps": re.compile(r"""[\n#"'<]"""),
+    "vb": re.compile(r"""[\n'"rR]"""),
+}
+
+# Python string prefixes (r, b, f, u and their pairs) that may precede a quote.
+_PY_PREFIX = frozenset("rRbBfFuU")
+
+
+def _blank(out: list[str], start: int, end: int) -> None:
+    """Replace ``out[start:end]`` with spaces, keeping line breaks."""
+    for k in range(start, end):
+        if out[k] not in _LINE_BREAKS:
+            out[k] = " "
+
+
+def _string_end(text: str, i: int, quote: str, multiline: bool, escape: str | None) -> int:
+    """Index just past the string whose body starts at *i* and closes with *quote*.
+
+    A single-line string that reaches a line end is closed there: an
+    unterminated or misread quote (a JS regex literal, a Dart raw string)
+    then costs one line instead of hiding the rest of the file.
+    """
+    n = len(text)
+    while i < n:
+        # The nearest closing quote, line end (single-line strings) and escape decide.
+        close = text.find(quote, i)
+        close = n if close == -1 else close
+        newline = n
+        if not multiline:
+            newline = text.find("\n", i, close)
+            newline = n if newline == -1 else newline
+        escaped = n
+        if escape is not None:
+            escaped = text.find(escape, i, min(close, newline))
+            escaped = n if escaped == -1 else escaped
+        first = min(close, newline, escaped)
+        # Nothing closes the string: it runs to the end of the text.
+        if first >= n:
+            return n
+        # An escape hides the next character (an escaped quote does not close).
+        if first == escaped:
+            i = escaped + 2
+            continue
+        # A single-line string ends at the line end when no quote closes it first.
+        if first == newline and newline < close:
+            return newline
+        return close + len(quote)
+    return n
+
+
+def _scan_bat(text: str, blank_strings: bool) -> str:
+    """Batch files: ``rem`` and ``::`` lines are comments; strings are not tracked."""
+    del blank_strings  # Batch quoting is not scanned; commands are judged as written.
+    result = []
+    for line in text.split("\n"):
+        head = line.lstrip().lstrip("@").lower()
+        # "rem" must be a whole word: "remove" is a command, not a comment.
+        is_rem = head.startswith("rem") and (len(head) == 3 or head[3] in " \t\r")
+        result.append(" " * len(line) if is_rem or head.startswith("::") else line)
+    return "\n".join(result)
+
+
+def strip_comments(text: str, suffix: str, blank_strings: bool = False) -> str:
+    """*text* with comments (and Python docstrings) blanked; same length and line breaks.
+
+    With *blank_strings* the inside of every string literal is blanked too,
+    which leaves only bare code: a rule can then tell a command run as shell
+    text (``ollama serve`` in a .ps1) from the same words in a message.
+    Unknown suffixes fall back to the whole-line comment test.
+    """
+    family = _FAMILY.get(suffix.lower())
+    # Files with no known syntax keep the old line-prefix behavior.
+    if family is None:
+        return "\n".join(" " * len(line) if is_comment(line) else line for line in text.split("\n"))
+    # JSON has no comments; strings are its content and are left alone.
+    if family == "json":
+        return text
+    if family == "bat":
+        return _scan_bat(text, blank_strings)
+    out = list(text)
+    n = len(text)
+    i = 0
+    depth = 0  # Bracket depth (Python): a docstring is a string statement at depth 0.
+    line_start = 0
+    special = _SPECIAL[family]
+    while i < n:
+        # Jump to the next character that can open a comment or string (or
+        # change the line or bracket depth); scanning every character in
+        # Python made large trees slow.
+        found = special.search(text, i)
+        if found is None:
+            break
+        i = found.start()
+        c = text[i]
+        if c == "\n":
+            line_start = i + 1
+            i += 1
+            continue
+        # PowerShell block comment <# ... #>.
+        if family == "ps" and text.startswith("<#", i):
+            end = text.find("#>", i + 2)
+            end = n if end == -1 else end + 2
+            _blank(out, i, end)
+            i = end
+            continue
+        # '#' comments: anywhere in Python; in shell, YAML and PowerShell only at
+        # a word start, so "$#", "${#x}" and "a#b" stay code.
+        if c == "#" and (family == "py" or (family in ("sh", "ps", "yaml")
+                                            and (i == 0 or text[i - 1] in " \t\n\r;|&("))):
+            end = text.find("\n", i)
+            end = n if end == -1 else end
+            _blank(out, i, end)
+            i = end
+            continue
+        # C-family line and block comments (TS/JS, C#, Dart).
+        if family in ("c", "dart") and text.startswith("//", i):
+            end = text.find("\n", i)
+            end = n if end == -1 else end
+            _blank(out, i, end)
+            i = end
+            continue
+        if family in ("c", "dart") and text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            end = n if end == -1 else end + 2
+            _blank(out, i, end)
+            i = end
+            continue
+        # VB: an apostrophe outside a string, or REM as the first word, starts a comment.
+        if family == "vb" and (c == "'" or (text[line_start:i].strip() == "" and text[i:i + 3].lower() == "rem"
+                                            and (i + 3 >= n or text[i + 3] in " \t\r\n"))):
+            end = text.find("\n", i)
+            end = n if end == -1 else end
+            _blank(out, i, end)
+            i = end
+            continue
+        if c in "\"'`":
+            i = _scan_string(text, out, i, family, depth, line_start, blank_strings)
+            continue
+        # Python bracket depth: a string at depth 0 that starts a line is a statement.
+        if family == "py" and c in "([{":
+            depth += 1
+        elif family == "py" and c in ")]}":
+            depth = max(0, depth - 1)
+        i += 1
+    return "".join(out)
+
+
+def _scan_string(text: str, out: list[str], i: int, family: str, depth: int, line_start: int,
+                 blank_strings: bool) -> int:
+    """Skip the string literal opening at *i*; blank it when it is a docstring. Returns the index after it."""
+    c = text[i]
+    # Backticks are template literals in JS/TS only; elsewhere they are plain characters
+    # (PowerShell's escape, Markdown in a shell string).
+    if c == "`" and family != "c":
+        return i + 1
+    triple = text[i:i + 3] if text[i:i + 3] in ('"""', "'''") else None
+    # Triple quotes exist in Python and Dart; in other languages "" is an empty string.
+    if triple and family not in ("py", "dart"):
+        triple = None
+    # YAML plain scalars hold apostrophes ("don't"), so a quote there opens at
+    # most a one-line string; scalars spanning lines use block styles instead.
+    # A quote opens a string only where a value starts (after a space, a flow
+    # bracket, a comma, a colon or a list dash).
+    if family == "yaml" and i > 0 and text[i - 1] not in " \t\n[{,:-":
+        return i + 1
+    quote = triple or c
+    multiline = bool(triple) or c == "`" or family in ("sh", "ps")
+    # Escapes: backslash in most languages; none in VB, PowerShell single quotes and shell single quotes.
+    escape: str | None = "\\"
+    if family == "vb" or (family in ("sh", "ps") and c == "'"):
+        escape = None
+    elif family == "ps":
+        escape = "`"
+    body = i + len(quote)
+    end = _string_end(text, body, quote, multiline, escape)
+    if family == "py" and triple and depth == 0:
+        # Prefix letters (r, b, f, u) directly before the quote belong to the literal.
+        start = i
+        while start > line_start and text[start - 1] in _PY_PREFIX:
+            start -= 1
+        before = text[line_start:start]
+        line_end = text.find("\n", end)
+        after = text[end:line_end if line_end != -1 else len(text)].strip()
+        # A triple-quoted string alone on its statement is a docstring or a bare
+        # string statement: prose, never executed, so it is blanked like a comment.
+        if before.strip() == "" and (after == "" or after.startswith("#")):
+            _blank(out, start, end)
+            return end
+    # Bare-code view: keep the quotes, blank what is inside them.
+    if blank_strings:
+        _blank(out, body, max(body, end - len(quote)))
+    return end
+
+
+def code_text(path: Path, blank_strings: bool = False) -> str:
+    """Text of *path* with comments and docstrings blanked (see :func:`strip_comments`); "" when unreadable."""
+    text = read_text(path)
+    if text is None:
+        return ""
+    # Inside a session each file is scanned once per view.
+    key = (str(path), blank_strings)
+    if _SESSION is not None:
+        cache = _SESSION.setdefault("code", {})
+        if key not in cache:
+            cache[key] = strip_comments(text, path.suffix, blank_strings)
+        return cache[key]
+    return strip_comments(text, path.suffix, blank_strings)
+
+
 def code_lines(path: Path) -> Iterator[tuple[int, str]]:
-    """(1-based line number, line) for each non-comment line of *path*."""
-    for number, line in enumerate(lines(path), start=1):
-        if not is_comment(line):
+    """(1-based line number, line) for each line of *path* that holds code once comments are blanked.
+
+    The yielded line is the blanked one, so a trailing comment never matches.
+    """
+    for number, line in enumerate(code_text(path).splitlines(), start=1):
+        # A line that was all comment or docstring is blank now and holds no code.
+        if line.strip():
             yield number, line
+
+
+# A call that runs a command given as text: Python subprocess and os.system,
+# Node child_process, .NET Process.Start, PowerShell Start-Process and
+# Invoke-Expression, and run*/exec* helpers. A command named in a message
+# (print, log, an f-string hint) is not run, so it needs one of these on its line.
+EXEC_CALL = re.compile(
+    r"""\b(?:subprocess|Process)\.\w+\s*\(|"""
+    r"""\b(?:Popen|check_output|check_call|system|popen|execSync|execFileSync|execFile|exec|spawnSync|spawn|"""
+    r"""run\w*)\s*\(|shell\s*=\s*True|\bStart-Process\b|\bInvoke-Expression\b""")
+
+# Languages whose bare code is a command line: there, shell text runs as written.
+SHELL_SUFFIXES = frozenset({".sh", ".ps1", ".bat", ".cmd"})
+
+
+def command_lines(path: Path) -> Iterator[tuple[int, str, str]]:
+    """(line number, code line, bare line) for each code line of *path*.
+
+    *bare line* has string contents blanked. A rule looking for a command run
+    as shell text matches the bare line in a shell script, and the code line
+    elsewhere only when :data:`EXEC_CALL` is on it too (see :func:`runs_text`).
+    """
+    code = code_text(path).splitlines()
+    bare = code_text(path, blank_strings=True).splitlines()
+    for index, line in enumerate(code):
+        # Blank lines (all comment or docstring) hold no command.
+        if line.strip():
+            yield index + 1, line, bare[index] if index < len(bare) else line
+
+
+def runs_text(path: Path, code_line: str, bare_line: str, pattern: re.Pattern[str]) -> re.Match[str] | None:
+    """The match of *pattern* when this line runs it as a command, not when it only mentions it.
+
+    Shell scripts run bare text; in other languages the text must be inside a
+    call that runs a command. Fix for findings cited on printed hints such as
+    ``print("Would run: git add -A")``.
+    """
+    match = pattern.search(bare_line)
+    # Outside strings in a shell script: the words are the command itself.
+    if match and path.suffix.lower() in SHELL_SUFFIXES:
+        return match
+    # Elsewhere the text runs only when a command-running call is on the same line.
+    if EXEC_CALL.search(code_line):
+        return pattern.search(code_line)
+    return None
+
+
+# Base-name endings of generated or minified files. They are written by a
+# tool (a designer, a bundler, build_runner), so no rule's finding in them is
+# something the project can fix by hand.
+_GENERATED_NAME = re.compile(
+    r"(?:\.designer\.(?:cs|vb)|\.g\.(?:cs|dart|ts)|\.freezed\.dart|\.gr\.dart|\.min\.(?:js|mjs|cjs)"
+    r"|[.-]bundle\.js|\.pb\.dart)$", re.IGNORECASE)
+
+# Header markers tools write into generated files (.NET, Dart, Go-style, protobuf).
+_GENERATED_HEADER = re.compile(r"<auto-generated|GENERATED CODE - DO NOT MODIFY|@generated\b|DO NOT EDIT",
+                               re.IGNORECASE)
+
+# Minified code: a line this long is not hand-written. Fix for a minified
+# jQuery under Website/Scripts reported as a locale gate.
+_MINIFIED_LINE = 1500
+
+
+def is_generated(name: str, text: str) -> bool:
+    """True for a generated, designer or minified file (by name, header or line length)."""
+    if _GENERATED_NAME.search(name):
+        return True
+    # Tools put their marker in the first lines; deeper mentions are prose.
+    if _GENERATED_HEADER.search("\n".join(text.splitlines()[:8])):
+        return True
+    # Any very long line marks minified or bundled output.
+    return any(len(line) > _MINIFIED_LINE for line in text.splitlines())
 
 
 # Folder names that hold tests. Test code and its fixtures quote the very
@@ -217,14 +527,15 @@ def is_test_path(rel_path: str) -> bool:
 
 
 def code_files(root: Path, suffixes: frozenset[str] = CODE_SUFFIXES) -> Iterator[tuple[str, Path, str]]:
-    """(relative path, path, text) for each readable non-test source file under *root*."""
+    """(relative path, path, text) for each readable non-test, hand-written source file under *root*."""
     for path in walk(root, suffixes):
         # Test code is not configuration (see TEST_PARTS).
         if is_test_path(rel(root, path)):
             continue
         text = read_text(path)
-        # Unreadable, protected or oversized files are skipped (read_text).
-        if text is not None:
+        # Unreadable, protected or oversized files are skipped (read_text);
+        # generated and minified files are tool output, not the project's code.
+        if text is not None and not is_generated(path.name, text):
             yield rel(root, path), path, text
 
 
@@ -301,8 +612,23 @@ def _pattern_matches(pattern: str, path: str) -> bool:
         body = body[3:]
     if not body:
         return False
+    # A middle "**/" also matches zero folders ("l10n/**/*.tmp" covers
+    # "l10n/a.tmp"), while fnmatch's "*/" needs one. Fix for a correct
+    # "l10n/**/*.tmp" reported missing: each middle "**/" is tried both ways.
+    if "/**/" in body:
+        pieces = body.split("/**/")
+        for choice in itertools.product(("/**/", "/"), repeat=len(pieces) - 1):
+            variant = pieces[0] + "".join(sep + piece for sep, piece in zip(choice, pieces[1:]))
+            if _pattern_matches_body(variant, path, any_depth, pattern.startswith("/")):
+                return True
+        return False
+    return _pattern_matches_body(body, path, any_depth, pattern.startswith("/"))
+
+
+def _pattern_matches_body(body: str, path: str, any_depth: bool, anchored_slash: bool) -> bool:
+    """:func:`_pattern_matches` after the pattern's leading and trailing markers are removed."""
     parts = path.split("/")
-    if not any_depth and (pattern.startswith("/") or "/" in body):
+    if not any_depth and (anchored_slash or "/" in body):
         # Anchored: the pattern names the path itself or one of its ancestors.
         candidates = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
     elif "/" in body:

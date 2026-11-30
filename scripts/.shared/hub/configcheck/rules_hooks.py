@@ -70,17 +70,84 @@ def _has_hook_folder(root: Path) -> bool:
     return bool(_hooks_present(root))
 
 
+# Rounds of following callers into the scripts they name (a workflow runs
+# catalog_gate.py, which runs verify_locales.py). Three covers the audited
+# chains; the bound keeps a run linear on large trees.
+_CALLER_DEPTH = 3
+
+# Script languages followed from a caller. App code (Dart, TS, C#, VB) is not:
+# its imports reach the whole app, not a chain of check scripts.
+_FOLLOWED_SUFFIXES = frozenset({".py", ".js", ".mjs", ".cjs", ".sh", ".ps1", ".bat", ".cmd"})
+
+
+def _inactive_hook_dirs(root: Path) -> tuple[str, ...]:
+    """Tracked hook folders whose hooks never run (``core.hooksPath`` not pointing at them).
+
+    Fix: a check named only in such a hook counted as wired (contacts), while
+    the hooksPath rule reports the same folder as never running.
+    """
+    return tuple(_finding_folder(item.detail) for item in _check_hookspath(root))
+
+
+def _finding_folder(detail: str) -> str:
+    """The hook folder a hooksPath finding names (its detail starts with "<folder>/ ")."""
+    return detail.split("/", 1)[0]
+
+
 def _caller_text(root: Path) -> str:
-    """Concatenated text of every automatic caller: workflows, hooks, publish scripts, package.json."""
+    """Text of every automatic caller and of the scripts they call, a few levels deep.
+
+    Callers: workflows, active hooks, publish scripts, package.json. Fix: a
+    check run through an intermediate script (saropa_lints: ci.yml runs
+    catalog_gate.py, which runs verify_locales.py) was reported as unwired.
+    """
+    inactive = _inactive_hook_dirs(root)
     parts = []
+    entry = []
+    code: dict[str, Path] = {}
     for path in files.walk(root):
         name = files.rel(root, path)
+        # Hooks in a folder git never runs are not automatic callers.
+        if any(name.startswith(folder + "/") for folder in inactive):
+            continue
         in_caller_dir = any(name.startswith(prefix + "/") for prefix in _CALLER_DIRS)
-        is_publish = path.suffix.lower() in files.CODE_SUFFIXES and _PUBLISH_NAME.search(path.name)
+        is_code = path.suffix.lower() in files.CODE_SUFFIXES
+        is_publish = is_code and _PUBLISH_NAME.search(path.name)
         # package.json scripts (compile, pretest, vscode:prepublish) run checks too.
         if in_caller_dir or is_publish or path.name == "package.json":
-            parts.append(files.read_text(path) or "")
-    return "\n".join(parts)
+            text = files.read_text(path) or ""
+            parts.append(text)
+            # Only workflows, hooks and package.json are followed: publish/build
+            # names are broad (contact_building.dart) and following their
+            # imports would pull in the whole app.
+            if not is_publish:
+                entry.append(text)
+        # Followed candidates: hand-written scripts only (a web bundle that
+        # mentions a file name is tool output, not a caller).
+        elif (path.suffix.lower() in _FOLLOWED_SUFFIXES and not files.is_test_path(name)
+              and not files.is_generated(path.name, "")):
+            code.setdefault(path.stem, path)
+    text = "\n".join(parts)
+    new = "\n".join(entry)
+    for _round in range(_CALLER_DEPTH):
+        # Scripts named by the callers so far (as a file or an import) run automatically too.
+        called = [stem for stem in _named_scripts(new) if stem in code]
+        if not called:
+            break
+        new = "\n".join(files.read_text(code.pop(stem)) or "" for stem in called)
+        text += "\n" + new
+    return text
+
+
+# A script named by its file name (catalog_gate.py, ./verify.mjs), the way a
+# caller runs it. Imports are not followed: importing a module to use one
+# helper does not run its check, and import graphs reach the whole project.
+_NAMED_FILE = re.compile(r"([\w-]+)\.(?:py|js|mjs|cjs|ps1|sh|bat|cmd)\b")
+
+
+def _named_scripts(text: str) -> set[str]:
+    """File stems that *text* names as script files (whole names only, not substrings)."""
+    return set(_NAMED_FILE.findall(text))
 
 
 def _check_scripts(root: Path) -> list[Path]:

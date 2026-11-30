@@ -195,6 +195,26 @@ class CodeTests(_Project):
         self.write(".vscodeignore", "**/*.tmp\n")
         self.assertEqual(self.found(rules_code.TMP_IGNORED), [])
 
+    def test_tmp_middle_double_star(self):
+        """saropa-log-capture's "l10n/**/*.tmp" in both files covers l10n/*.tmp; a pattern for another folder does not."""
+        self.write("package.json", json.dumps(EXTENSION))
+        self.write("l10n/bundle.l10n.json", "{}")
+        self.write("scripts/save.py", "tmp = path.with_suffix('.tmp')\n")
+        self.write(".gitignore", "l10n/**/*.tmp\n")
+        self.write(".vscodeignore", "l10n/**/*.tmp\n")
+        self.assertEqual(self.found(rules_code.TMP_IGNORED), [])
+        # The real gap still fires: the .vscodeignore pattern names a different folder.
+        self.write(".vscodeignore", "media/**/*.tmp\n")
+        self.assertIn(".vscodeignore", self.found(rules_code.TMP_IGNORED)[0].detail)
+
+    def test_literal_notification_on_next_line(self):
+        """saropa-log-capture: the literal on the line after the call is flagged (was missed); l10n.t is not."""
+        self.write("package.json", json.dumps(EXTENSION))
+        self.write("src/b.ts", "vscode.window.showErrorMessage(\n  'Export failed',\n);\n"
+                   "vscode.window.showWarningMessage(\n  l10n.t('ok'),\n);\n"
+                   "// vscode.window.showWarningMessage('commented out');\n")
+        self.assertEqual([f.evidence for f in self.found(rules_code.LITERAL_NOTIFY)], ["src/b.ts:1"])
+
 
 class RegistryTests(unittest.TestCase):
     """The new rules are registered and link the reports they were written for."""
