@@ -133,8 +133,10 @@ class ShowTests(_Case):
         _write(self.project / SETTINGS, {"schema": "project-config.v1", "locales": ["de", "fr"], "resources": [
             {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
              "pattern": "lib/l10n/app_{file_tag}.arb"}]})
-        _write(self.project / "package.nls.json", {"title": "Run"})
-        _write(self.project / "package.nls.fr.json", {"title": "Lancer"})
+        # A second set of the code's texts. Not the manifest: it is a companion of the code's texts,
+        # never offered as the alternative English file (choosing it would drop the ARB set).
+        _write(self.project / "l10n/bundle.l10n.json", {"Run": "Run"})
+        _write(self.project / "l10n/bundle.l10n.fr.json", {"Run": "Lancer"})
         doc = self.show()
         self.assertEqual(doc["disagreements"], [{"kind": "on_disk_not_listed", "locale": "pt-BR"}])
         self.assertEqual([c["likely"] for c in doc["detected"]["candidates"]

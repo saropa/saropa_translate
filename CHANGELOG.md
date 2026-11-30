@@ -3,6 +3,10 @@
 ## Unreleased
 
 - Fixed many false and missed project settings notes in `doctor`.
+- Fixed VS Code extensions with only `package.nls.json` (a failing build) going unreported: the
+  manifest is kept with every project language, also in an `extension/` subfolder; settings that leave
+  it out get a note and `projconf change --op add-resource`; `run` creates the missing locale files
+  with their first checked translation (`--dry-run` lists them).
 
 ## [0.2.0] - 2026-11-30
 

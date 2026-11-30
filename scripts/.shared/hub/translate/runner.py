@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from hub import adapters
 from hub.adapters import base as adapter_base
@@ -84,6 +85,20 @@ class RunPlan:
             slot["prompt_tokens"] += item.est_prompt_tokens
             slot["output_tokens"] += item.est_output_tokens
         return {"strings": len(self.items), "locales": dict(sorted(per.items())), "skipped": dict(self.skipped)}
+
+    def would_create(self) -> list[dict]:
+        """Locale files the run would create: ``{path, locale}`` of each planned file not on disk yet.
+
+        Read only, so the dry run can list them. A file is created only when
+        its first translation passes every check, so a run that parks every
+        string of a language creates nothing for it.
+        """
+        seen: dict[str, str] = {}
+        for item in self.items:
+            # One row per file, however many strings go into it.
+            if item.ref.path not in seen and not (Path(self.project.root) / item.ref.path).exists():
+                seen[item.ref.path] = item.locale
+        return [{"path": path, "locale": locale} for path, locale in sorted(seen.items())]
 
     def request_list(self) -> list[dict]:
         """One line per request for the dry run (no prompt text, so nothing private is printed twice)."""
@@ -272,8 +287,12 @@ def chunk(items: Sequence[WorkItem], start: int, size: int) -> list[WorkItem]:
 
 def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
             on_item: Callable[[WorkItem, str, str | None], None] | None = None,
-            batch_size: int = 1) -> RunReport:
-    """Translate, commit through C6 and park, in plan order; stops at the first transient failure."""
+            batch_size: int = 1, create_missing: bool = False) -> RunReport:
+    """Translate, commit through C6 and park, in plan order; stops at the first transient failure.
+
+    *create_missing* lets a passing value create its locale file when the
+    file does not exist yet (``commit_value``); the ``run`` command sets it.
+    """
     report = RunReport(run_id)
     parking = ParkingLot.for_project(plan.project.root)
     many = getattr(engine, "translate_many", None)
@@ -289,7 +308,7 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
                     report.outcomes.append((rest, NOT_SENT, report.stopped))
                 report.restored = end_run(run_id).restored
                 return report
-            outcome, detail = _settle(plan.project, item, result, parking, run_id)
+            outcome, detail = _settle(plan.project, item, result, parking, run_id, create_missing)
             report.outcomes.append((item, outcome, detail))
             if on_item is not None:
                 on_item(item, outcome, detail)
@@ -299,7 +318,7 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
 
 
 def _settle(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, parking: ParkingLot,
-            run_id: str) -> tuple[str, str | None]:
+            run_id: str, create_missing: bool = False) -> tuple[str, str | None]:
     """Commit an ok value or park a failed one; returns (outcome, detail)."""
     sid = StringId(item.ref.path, item.key, item.locale)
     if result.status == eb.PARKED:
@@ -311,7 +330,7 @@ def _settle(project: ProjectRef, item: WorkItem, result: eb.TranslateResult, par
         done = commit_value(project, item.ref, item.key, item.locale, result.value,
                             engine_provenance(item.request.model, result.meta.get("model_digest"),
                                               result.meta.get("prompt_version", PROMPT_VERSION)),
-                            run_id=run_id)
+                            run_id=run_id, create_missing=create_missing)
     except RefusedWrite as exc:
         # The write path is the last judge (protected, approved, blocked, a finding the ladder could not see).
         return REFUSED, ", ".join(exc.reasons) or str(exc)

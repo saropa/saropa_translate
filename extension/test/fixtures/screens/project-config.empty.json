@@ -9,7 +9,8 @@
   "detected": {
     "locales": [],
     "resources": [],
-    "candidates": []
+    "candidates": [],
+    "unlisted": []
   },
   "config": {
     "locales": [],

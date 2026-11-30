@@ -46,7 +46,8 @@
         "file": "assets/l10n/app_en.arb",
         "likely": false
       }
-    ]
+    ],
+    "unlisted": []
   },
   "config": {
     "locales": [

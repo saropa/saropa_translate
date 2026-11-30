@@ -17,6 +17,8 @@
   "engine.run.time_unmeasured": "Time per string is not measured yet; the benchmark run (E1b) measures it.",
   "engine.run.request": "  {resource} {string} [{locale}] model {model}, adapter {adapter}, mode {mode}, num_ctx {num_ctx}",
   "engine.run.dry_run_done": "Dry run: nothing was contacted and nothing was written.",
+  "engine.run.would_create": "  new file {path} [{locale}], created with its first checked translation",
+  "engine.run.create_count": "  locale files to create: {count} (each only when its first translation passes the checks)",
   "engine.run.nothing": "Nothing to translate.",
   "engine.run.no_go": "Run refused: {error}",
   "engine.run.load_refused": "Model {model} was not used: {error}",

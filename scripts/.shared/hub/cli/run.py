@@ -140,6 +140,10 @@ def _print_estimate(plan: runner.RunPlan) -> None:
                prompt_tokens=row["prompt_tokens"], output_tokens=row["output_tokens"]))
     for reason, count in sorted(est["skipped"].items()):
         _say(t("engine.run.skipped", reason=reason, count=count))
+    created = plan.would_create()
+    # Said before any go-ahead, so a run that adds files to the project never does it unannounced.
+    if created:
+        _say(t("engine.run.create_count", count=len(created)))
     _say(t("engine.run.time_unmeasured"))
 
 
@@ -154,14 +158,18 @@ def run(args) -> int:
         _common.err(t("engine.run.error", error=str(exc)))
         return EXIT_USAGE
     if args.json and args.dry_run:
+        # would_create: the locale files a real run creates (additive to run-dry.v1).
         _common.print_json({"schema": "run-dry.v1", "project": project.name, "estimate": plan.estimate(),
-                            "requests": plan.request_list()})
+                            "requests": plan.request_list(), "would_create": plan.would_create()})
         return EXIT_OK
     _print_estimate(plan)
     if args.dry_run:
         for line in plan.request_list():
             _say(t("engine.run.request", resource=line["resource"], string=line["key"], locale=line["locale"],
                    model=line["model"], adapter=line["adapter"], mode=line["mode"], num_ctx=line["num_ctx"]))
+        # Each file a real run would create, so the dry run shows every new file before the real one.
+        for row in plan.would_create():
+            _say(t("engine.run.would_create", path=row["path"], locale=row["locale"]))
         _say(t("engine.run.dry_run_done"))
         return EXIT_OK
     if not plan.items:
@@ -254,8 +262,12 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)
         try:
+            # Fix: a locale file that did not exist yet (an extension with only package.nls.json) had
+            # every value refused as missing_file, so the run could never fix a failing build. The
+            # first passing value of such a file now creates it; the approval and go-ahead gates
+            # above were already passed, and protected projects are refused inside commit_value.
             report = runner.execute(sub, engine, run_id=run_id, on_item=reporter,
-                                    batch_size=int(settings.batch_size))
+                                    batch_size=int(settings.batch_size), create_missing=True)
         except BackupError as exc:
             _common.err(t("engine.run.backup_error", error=str(exc)))
             return EXIT_USAGE

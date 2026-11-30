@@ -370,6 +370,25 @@
   }
 
   /**
+   * Manifest files the settings leave out: their missing language files are never reported or created
+   * (an extension build that fails), so each one gets a red row and the button that adds it. Adding
+   * changes the tool's copy only; the save bar then asks before the project is written.
+   */
+  function unlistedBlock(state, ctx) {
+    const files = (state.config && state.config.unlisted) || [];
+    // Nothing left out: no card at all.
+    if (!files.length) { return null; }
+    return kit.statusFrame(el("div", { class: "kit-card ov-source ov-unlisted" }, [
+      el("h3", { class: "kit-headline-title" }, [kit.status({ level: "problem", compact: true }).node, el("span", { text: t("overview.unlisted.title") })]),
+      el("p", { class: "kit-muted", text: t("overview.unlisted.detail") }),
+      el("ul", { class: "ov-source-list" }, files.map(function (file) {
+        return el("li", { class: "ov-source-item" }, [el("code", { class: "kit-path", text: file }),
+          kit.button({ label: t("overview.unlisted.add"), onClick: function () { ctx.op("addResource", { file: file }); } })]);
+      }))
+    ]), "problem");
+  }
+
+  /**
    * The settings notes: an expandable part that is already filled (no Show button; plan 7.4). Its
    * summary carries the worst note's color, border and icon (green when there are none) and says what
    * to do next, so the part reads closed. Returns null when the notes are hidden (the gear option).
@@ -477,7 +496,7 @@
     v.add.replaceChildren(addLanguage(state, ctx, false));
     v.save.replaceChildren(saveBar(state, ctx));
     v.source.replaceChildren();
-    kit.append(v.source, sourceChoice(state, ctx));
+    kit.append(v.source, [unlistedBlock(state, ctx), sourceChoice(state, ctx)]);
     try {
       updateProgress(v, state);
     } catch (err) {

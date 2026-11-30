@@ -231,6 +231,17 @@ describe("overview screen", () => {
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "addLanguage", args: { locale: "ar" } });
   });
 
+  it("lists a manifest left out of the settings in red with Add to Settings", () => {
+    const l = load();
+    l.tab(state());
+    assert.equal(byClass(l.panel, "ov-unlisted").length, 0, "nothing left out: no card");
+    l.tab(state({}, {}, { config: { ...state().config!, unlisted: ["package.nls.json"] } }));
+    const card = one(l.panel, "ov-unlisted");
+    assert.ok(card.textContent.includes("package.nls.json"));
+    card.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Add to Settings")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "addResource", args: { file: "package.nls.json" } });
+  });
+
   it("shows the Save to Project bar only after a change", () => {
     const l = load();
     l.tab(state());

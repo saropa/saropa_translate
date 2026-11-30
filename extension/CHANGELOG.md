@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed extensions that ship only `package.nls.json` showing no missing languages. Overview now lists
+  the manifest when the settings leave it out, with an Add to Settings button, and Translate creates
+  the missing `package.nls.<language>.json` files; its confirm bar says how many new files are made.
+
 - Fixed Overview's project settings notes reporting comments, printed hints, country data files, generated
   and minified files as problems (thousands of false locale-list notes on large apps), and missing some
   real ones: an Ollama start or model download through a variable, untranslated VS Code message text

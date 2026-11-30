@@ -59,6 +59,11 @@ export interface TranslateFacts {
   /** What names the project to translate.py: its saved name, else its folder. */
   project: string;
   languages: LanguagePlan[] | null;
+  /**
+   * Language files a translation run would create (run-dry.v1 `would_create`), so the confirm bar can
+   * say new files are added. Optional: an older tool sends none.
+   */
+  create?: { path: string; locale: string }[];
   planError: string | null;
   regional: RegionalFacts | null;
   regionalError: string | null;
@@ -139,9 +144,15 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
     flutter: ctx.exists(path.join(folder, "pubspec.yaml")), manifest: null, manifestError: null };
 
   const plan = await ctx.cli(["run", project, "--dry-run", "--json"]);
-  const planDoc = documentOf<Parameters<typeof languagePlans>[0]>(plan, "run-dry.v1");
+  const planDoc = documentOf<Parameters<typeof languagePlans>[0] & { would_create?: { path: string; locale: string }[] }>(plan, "run-dry.v1");
   if (planDoc) {
     facts.languages = languagePlans(planDoc);
+    // Kept only when there are files to create, so a project without any reads as before.
+    const create = (planDoc.would_create || []).filter((c) => typeof c?.path === "string" && typeof c?.locale === "string")
+      .map((c) => ({ path: c.path, locale: c.locale }));
+    if (create.length) {
+      facts.create = create;
+    }
   } else {
     facts.planError = failureLine(plan);
     facts.planLog = partLog(ctx, "the texts to translate", plan);

@@ -354,8 +354,18 @@ function askTranslate(ctx: TabContext): void {
     return;
   }
   const model = engine.models.map((m) => `${m.name} (${m.tag})`).join(", ");
-  const args = { count: n(picked.texts), languages: n(picked.locales.length), model };
-  const text = ctx.t("Translate {count} texts in {languages} languages with {model}? The files in this project are changed. A backup is kept.", args);
+  // The run also creates language files that do not exist yet (an extension with only package.nls.json);
+  // the bar says so, so no file appears in the project unannounced.
+  // Only the files of the ticked languages: an unticked language's file is not created by this run.
+  const tickedLocales = new Set(picked.locales);
+  const files = (dataOf(ctx.check<TranslateFacts>("flutter"))?.create || []).filter((c) => tickedLocales.has(c.locale)).length;
+  const args = { count: n(picked.texts), languages: n(picked.locales.length), model, files: n(files) };
+  // One file gets its own sentence, so the bar never reads "1 ... files".
+  const text = files === 1
+    ? ctx.t("Translate {count} texts in {languages} languages with {model}? 1 missing language file is created and the files in this project are changed. A backup is kept.", args)
+    : files
+    ? ctx.t("Translate {count} texts in {languages} languages with {model}? {files} missing language files are created and the files in this project are changed. A backup is kept.", args)
+    : ctx.t("Translate {count} texts in {languages} languages with {model}? The files in this project are changed. A backup is kept.", args);
   const action = picked.texts === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", args);
   const data: ConfirmData = { kind: "translate", locales: picked.locales, total: picked.texts };
   ctx.askConfirm({ text, action, data });

@@ -228,6 +228,19 @@ describe("translate tab runs", () => {
     assert.deepEqual([s.result!.phase, s.result!.written, s.result!.left, s.result!.level], ["finished", 4, 2, "attention"]);
   });
 
+  it("the confirm bar names the language files the run creates, counting only ticked languages", async () => {
+    // A manifest with no German or Japanese file yet: the dry run lists both files.
+    const create = [{ path: "package.nls.de.json", locale: "de" }, { path: "package.nls.ja.json", locale: "ja" }];
+    const r = await rig({ facts: () => facts([["de", "missing", 3], ["ja", "missing", 2]], { create }) });
+    await r.op("translate");
+    assert.match(r.state().confirm!.text, /2 missing language files are created/);
+    // Japanese unticked: its file is not part of this run.
+    await r.op("tick", { locale: "ja", on: false });
+    await r.op("translate");
+    assert.match(r.state().confirm!.text, /1 missing language file is created/);
+    assert.equal(r.spawn.calls.length, 0, "asking starts nothing");
+  });
+
   it("a replayed or invented confirm starts nothing", async () => {
     const r = await rig();
     await r.message({ type: "confirm", tab: "translate", confirmId: "made-up" });

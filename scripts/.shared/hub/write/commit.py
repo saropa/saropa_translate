@@ -21,6 +21,10 @@ atomically, and records provenance, protection and the level history.
 ``end_run`` (task 4) re-reads every value the run changed and restores the
 pre-run value from the backup on a mismatch.
 
+A locale file that does not exist is refused (``missing_file``), except for
+a translation run that passes ``create_missing``: its first value that
+passes every check above creates the file, holding that value.
+
 The hub never commits to git (D6); it writes files only.
 """
 from __future__ import annotations
@@ -187,14 +191,29 @@ def _resolve(project: ProjectRef, resource: adapter_base.ResourceRef):
                        reasons=[UNKNOWN_KEY])
 
 
-def _entry(project: ProjectRef, adapter, resource, sources, key: str):
-    """(entry, source ref) for *key*; RefusedWrite when the file or key is missing."""
+def _absent(project: ProjectRef, resource, source) -> bool:
+    """True when *resource*'s locale file does not exist but its English file does (a file a run may create)."""
+    root = Path(project.root)
+    return not (root / resource.path).exists() and (root / source.path).is_file()
+
+
+def _entry(project: ProjectRef, adapter, resource, sources, key: str, create_missing: bool = False):
+    """(entry, source ref) for *key*; RefusedWrite when the file or key is missing.
+
+    With *create_missing*, a locale file that does not exist yet reads as one
+    with no values (every key missing), so the first real translation can
+    create it; the English file itself must still exist.
+    """
     for source in sources:
         try:
             entries = adapter.read(project.root, resource, source)
         except adapter_base.MissingResourceError as exc:
-            # Creating a locale file is a migration step (WS09 open item), not a value write.
-            raise RefusedWrite(f"{exc}; create the locale file first", reasons=[MISSING_FILE]) from exc
+            # Only a translation run asks for this; any other writer still refuses (a set or an
+            # import into a file that is not there is a migration step, WS09 open item).
+            if not (create_missing and _absent(project, resource, source)):
+                raise RefusedWrite(f"{exc}; create the locale file first", reasons=[MISSING_FILE]) from exc
+            entries = [adapter_base.Entry(e.key, e.english, None, e.profile, e.meta)
+                       for e in adapter.read(project.root, source, source)]
         for entry in entries:
             if entry.key == key:
                 return entry, source
@@ -224,8 +243,15 @@ def _actor_kind(provenance: prov.Provenance) -> str:
 def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: str, locale: str,
                  value: str | None, provenance: prov.Provenance, *, run_id: str,
                  accept_finding: tuple[str, str] | None = None,
-                 reason: str | None = None, action_id: str | None = None) -> CommitResult:
+                 reason: str | None = None, action_id: str | None = None,
+                 create_missing: bool = False) -> CommitResult:
     """Validate and write one catalog value, or raise RefusedWrite (C6).
+
+    *create_missing* (translation runs only) lets the first value that passes
+    every check create a locale file that does not exist yet: the file is
+    born holding that real translation, never empty and never an English
+    copy, and the run backup records it as absent so a run-end restore
+    deletes it again.
 
     ``value=None`` removes the key, so the app shows English (D14).
     ``accept_finding=(finding_id, reason)`` is the owner override of plan
@@ -250,7 +276,7 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
         raise RefusedWrite(f"{resource.path} is not the {locale} file", reasons=[SOURCE_LOCALE])
     run = _run(run_id)
     adapter, sources, res = _resolve(project, resource)
-    entry, source = _entry(project, adapter, resource, sources, key)
+    entry, source = _entry(project, adapter, resource, sources, key, create_missing)
     sid = StringId(resource.path, key, locale)
     protected = ProtectedStore.for_project(project.root)
     known_bad = KnownBadStore.for_project(project.root)
@@ -286,15 +312,22 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     changed = value != previous
     path = Path(project.root) / resource.path
     backup_path = None
+    # Only reached with create_missing: _entry refuses a missing file otherwise.
+    created = changed and not path.exists()
     if changed:
-        original = path.read_bytes()
+        # A new file is rendered from an empty catalog of the format, so the value lands as it
+        # would in an existing file; nothing is on disk until the atomic write below.
+        original = _empty_catalog(project, resource, source) if created else path.read_bytes()
         try:
             new_bytes = adapter.render(original, {adapter_base.file_key(entry): value})
         except adapter_base.AdapterError as exc:
             raise RefusedWrite(f"cannot render {resource.path}: {exc}", reasons=[MISSING_FILE]) from exc
         backup = _backup(run, project)
-        # Invariant 4: the backup exists before the first write of the run.
+        # Invariant 4: the backup exists before the first write of the run (an absent file is
+        # recorded as absent, so a restore removes the file the run created).
         backup_path = backup.ensure(project.root, resource.path)
+        if created:
+            path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_bytes(path, new_bytes)
     try:
         _record(project, sid, provenance, value, previous, run_id, protected, levels, rec,
@@ -302,7 +335,10 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
     except BaseException:
         # History could not be written: put the file back so disk and
         # history agree, then report the failure.
-        if changed:
+        if created:
+            # The file did not exist before: "back" means gone.
+            path.unlink(missing_ok=True)
+        elif changed:
             atomic_write_bytes(path, original)
         raise
     if changed:
@@ -310,6 +346,15 @@ def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: s
                                    _before_run(run, project, resource, key, previous)))
     return CommitResult(changed, resource.path, previous, value, soft, rec["level_from"] if rec else level,
                         rec["level_to"] if rec else level, backup_path)
+
+
+def _empty_catalog(project: ProjectRef, resource: adapter_base.ResourceRef, source: adapter_base.ResourceRef) -> bytes:
+    """The bytes a new locale file starts from, with the English file's line endings (``create.empty_catalog``)."""
+    # Imported late: create.py imports this module, so a top-level import would be circular.
+    from .create import empty_catalog  # noqa: PLC0415
+
+    newline = "\r\n" if b"\r\n" in adapter_base.read_bytes(project.root, source) else "\n"
+    return empty_catalog(resource.adapter, resource, newline)
 
 
 def is_read_only(root: Path) -> bool:

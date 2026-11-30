@@ -271,7 +271,13 @@ export interface ProjectConfig {
   /** Set only when a settings file exists and cannot be read. */
   error: Refusal | null;
   saved: { exists: boolean; file: string | null; in_hub: boolean };
-  detected: { locales: string[]; resources: DetectedResource[]; candidates: { file: string; likely: boolean }[] };
+  detected: { locales: string[]; resources: DetectedResource[]; candidates: { file: string; likely: boolean }[];
+    /**
+     * VS Code manifest files on disk that the settings leave out (their missing language files are
+     * then never reported or created); `next` is the tool's sentence on how to add one. Optional: a
+     * tool older than this field sends none.
+     */
+    unlisted?: { file: string; adapter: string; locales: string[]; next: string }[] };
   config: { locales: string[]; dnt_terms: string[]; english_only: string[] };
   /** Language tag to English name, for every tag in the document. */
   names: Record<string, string>;

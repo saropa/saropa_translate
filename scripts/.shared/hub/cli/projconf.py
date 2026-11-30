@@ -44,7 +44,7 @@ NAME = "projconf"
 HELP = "projconf.help"
 # The changes ``change --op`` accepts (contract C-D).
 CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-english-only",
-              "remove-english-only", "set-source")
+              "remove-english-only", "set-source", "add-resource")
 
 # Document schema ids, one place each.
 VIEW_SCHEMA = "project-config.v1"
@@ -58,9 +58,6 @@ UNREADABLE = "projconf.refused.unreadable"
 # The parts of a settings file these commands change. A save replaces only
 # these, so every other key of the project's file survives.
 MANAGED = ("locales", "resources", "dnt_terms", "english_only")
-# Adapters whose files spell a tag with "_" (Flutter) or in lower case (VS Code).
-UNDERSCORE_ADAPTERS = ("arb",)
-LOWER_CASE_ADAPTERS = ("vscode_nls", "vscode_l10n_bundle")
 
 
 def configure(parser) -> None:
@@ -153,12 +150,13 @@ def _relative(state: _State, path: Path) -> str:
 
 
 def _detected(folder: Path) -> list[detect.Detected]:
-    """The catalog sets on disk: those with translations, else the English-only ones."""
+    """The catalog sets on disk: those with translations and the manifest beside them, else the English-only ones."""
     found = detect.detect(folder)
     for item, name in zip(found, detect._resource_names(found)):
         item.name = name
+    # Fix: the manifest without translations was dropped here too (detect.kept says why).
     # An English-only project still needs its sets listed, so a first language can be added.
-    return [d for d in found if d.locales] or found
+    return detect.kept(found) or found
 
 
 def _resource_entry(item: detect.Detected) -> dict:
@@ -212,6 +210,9 @@ def _sources(data: Mapping) -> list[str]:
 
 def _candidates(data: Mapping, found: list[detect.Detected]) -> list[dict]:
     """The possible English files when there is more than one set; exactly one is ``likely``."""
+    # The manifest is a companion of the code's texts, never an alternative to them: choosing it
+    # as "the English file" would drop the bundle, so it is not offered.
+    found = [d for d in found if not detect.widened(d)]
     # One set (or none) leaves nothing to choose.
     if len(found) < 2:
         return []
@@ -220,6 +221,15 @@ def _candidates(data: Mapping, found: list[detect.Detected]) -> list[dict]:
     # max keeps the first of equals, which is walk order.
     best = max(found, key=lambda d: (d.source in used, len(d.locales)))
     return [{"file": d.source, "likely": d is best} for d in found]
+
+
+def unlisted(data: Mapping, found: list[detect.Detected]) -> list[detect.Detected]:
+    """Manifest sets on disk that the settings do not list (``add-resource`` adds one).
+
+    Shown, never added silently: the project's settings change only by the
+    owner's choice (``detect.unlisted`` says why they can be missing).
+    """
+    return detect.unlisted(found, _sources(data))
 
 
 def _approved(state: _State) -> bool:
@@ -241,7 +251,7 @@ def _view(state: _State) -> dict:
                   "file": _relative(state, state.file) if state.file else None,
                   "in_hub": state.entry is not None
                   and paths.hub_config_file(state.hub, state.entry.name).is_file()},
-        "detected": {"locales": [], "resources": [], "candidates": []},
+        "detected": {"locales": [], "resources": [], "candidates": [], "unlisted": []},
         "config": {"locales": [], "dnt_terms": [], "english_only": []},
         "names": {},
         "available": sorted(({"locale": tag, "name": name} for tag, name in LANGUAGE_NAMES.items()),
@@ -261,6 +271,10 @@ def _view(state: _State) -> dict:
         "resources": [{"name": d.name, "adapter": d.adapter, "source": d.source, "pattern": d.pattern,
                        "locales": list(d.locales)} for d in found],
         "candidates": _candidates(data, found),
+        # Each with the step that adds it, so the CLI reader is told what to do next.
+        "unlisted": [{"file": d.source, "adapter": d.adapter, "locales": list(d.locales),
+                      "next": t("projconf.unlisted.next", folder=str(state.folder), file=d.source)}
+                     for d in unlisted(data, found)],
     }
     doc["config"] = {"locales": listed, "dnt_terms": list(data.get("dnt_terms", [])), "english_only": _keys(data)}
     doc["names"] = {tag: _language(tag) for tag in sorted(set(on_disk) | set(listed))}
@@ -287,13 +301,8 @@ def _file_tag(resource: Mapping, locale: str, found: list[detect.Detected]) -> s
             for tag, spelled in item.locales.items():
                 if fold(tag) == fold(locale):
                     return spelled
-    # Flutter needs app_pt_BR.arb; a hyphen would make a file Flutter does not read.
-    if resource.get("adapter") in UNDERSCORE_ADAPTERS:
-        return locale.replace("-", "_")
-    # VS Code looks up package.nls.pt-br.json in lower case.
-    if resource.get("adapter") in LOWER_CASE_ADAPTERS:
-        return locale.lower()
-    return locale
+    # No file shows it: the format's own convention (one definition, shared with detection).
+    return detect.convention_tag(str(resource.get("adapter") or ""), locale)
 
 
 def _add_locale(data: dict, value: str, found: list[detect.Detected]) -> None:
@@ -355,7 +364,8 @@ def _derive_set(folder: Path, value: str) -> detect.Detected:
         stem = name[:-len("en.arb")]
         adapter, pattern, found = "arb", stem + "{file_tag}.arb", detect._tags(names, stem, ".arb")
         label = stem.rstrip("_")
-    elif name == "package.nls.json" and not prefix_dir:
+    # The manifest of the root, or of a subfolder that is itself an extension (as detection finds it).
+    elif name == detect.MANIFEST_SOURCE and (not prefix_dir or detect._is_vscode_extension(path.parent)):
         adapter, pattern, label = "vscode_nls", "package.nls.{file_tag}.json", "manifest"
         found = detect._tags(names, "package.nls.", ".json")
     elif name == "bundle.l10n.json":
@@ -382,9 +392,41 @@ def _set_source(data: dict, value: str, folder: Path) -> None:
         data["locales"] = list(item.locales)
 
 
+def _add_resource(data: dict, value: str, found: list[detect.Detected]) -> None:
+    """Add a detected manifest set the settings leave out; it takes every language of the settings.
+
+    Only a set ``unlisted`` names can be added, so a typo or a file that is
+    not a manifest is refused rather than written into the settings.
+    """
+    relative = value.strip().replace("\\", "/")
+    # Already listed: nothing to do, so the answer is "already so".
+    if relative in set(_sources(data)):
+        return
+    item = next((d for d in unlisted(data, found) if d.source == relative), None)
+    if item is None:
+        raise _Invalid(value)
+    entry = _resource_entry(item)
+    taken = {r.get("name") for r in data.get("resources", [])}
+    base, number = entry["name"], 2
+    # Two resources may not share a name (the schema refuses it).
+    while entry["name"] in taken:
+        entry["name"], number = f"{base}_{number}", number + 1
+    # Every language of the settings, each spelled as on disk or by VS Code's convention.
+    spelled = {loc: _file_tag(entry, loc, found) for loc in data.get("locales", [])}
+    spelled = {loc: tag for loc, tag in spelled.items() if tag != loc}
+    # Only recorded where the file spelling differs from the hub's tag.
+    if spelled:
+        entry["file_tags"] = spelled
+    else:
+        entry.pop("file_tags", None)
+    data["resources"] = [*data.get("resources", []), entry]
+
+
 def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.Detected]) -> None:
     """Change *data* in place; an already-true change leaves it equal."""
-    if op == "add-locale":
+    if op == "add-resource":
+        _add_resource(data, value, found)
+    elif op == "add-locale":
         _add_locale(data, value.strip(), found)
     elif op == "remove-locale":
         _remove_locale(data, value.strip())

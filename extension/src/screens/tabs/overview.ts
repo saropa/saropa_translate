@@ -130,6 +130,8 @@ export interface OverviewState {
   config: {
     available: { locale: string; name: string }[];
     candidates: { file: string; likely: boolean }[];
+    /** Manifest files the settings leave out; each row offers Add to Settings. */
+    unlisted: string[];
     source: string | null;
     save: { changes: number; fields: string[]; refused: string[] } | null;
     approved: boolean;
@@ -425,6 +427,8 @@ function configView(config: ProjectConfig | null, check: ProjectCheck | null): O
     available: config.available.filter((a) => !listed.has(a.locale)),
     // A choice exists only when detection found more than one set of English files.
     candidates: config.detected.candidates.length > 1 ? config.detected.candidates : [],
+    // A tool without the field sends none, which reads as "nothing left out".
+    unlisted: (config.detected.unlisted || []).map((u) => u.file),
     source: config.detected.resources[0]?.source || check?.source.files[0]?.resource || null,
     save,
     approved: config.approved,
@@ -722,6 +726,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         "add-locale": ctx.t("{language} was added. Save to the project to keep it.", { language: nameOf(ctx, value) }),
         "remove-locale": ctx.t("{language} was removed. Save to the project to keep it.", { language: nameOf(ctx, value) }),
         "set-source": ctx.t("The English file is now {file}. Save to the project to keep it.", { file: value }),
+        "add-resource": ctx.t("{file} was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { file: value }),
       };
       setResult(ctx, target, { level: "ok", line: words[op] || ctx.t("Changed. Save to the project to keep it.") });
     }
@@ -939,6 +944,18 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
             return;
           }
           await change(ctx, "general", "set-source", file);
+          return;
+        }
+        case "addResource": {
+          const file = (args as { file?: unknown } | null)?.file;
+          const config = dataOf(ctx.check<ProjectConfig>("projconf"));
+          // Only a file the tool reported as left out may be added (the screen offers no text box).
+          if (typeof file !== "string" || !(config?.detected.unlisted || []).some((u) => u.file === file)) {
+            ctx.refresh();
+            return;
+          }
+          // Changes only the tool's copy; the save bar then asks before anything is written to the project.
+          await change(ctx, "general", "add-resource", file);
           return;
         }
         case "pickSource":

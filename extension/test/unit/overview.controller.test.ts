@@ -382,6 +382,22 @@ describe("overview actions", () => {
     assert.deepEqual(rec.runs[1].args.slice(3, 7), ["--op", "remove-locale", "--value", "de"]);
   });
 
+  it("a manifest left out of the settings is listed and Add to Settings changes only the tool's copy", async () => {
+    // The settings omit package.nls.json; only that reported file may be added (no text box).
+    const checks = results();
+    const base = (checks.projconf as CheckResult<ProjectConfig>).data!;
+    checks.projconf = passed("projconf", { ...base, detected: { ...base.detected,
+      unlisted: [{ file: "package.nls.json", adapter: "vscode_nls", locales: [], next: "" }] } });
+    const { ctx, rec } = fakeCtx(checks, { outcomes: [{ json: fixture("project-config-change.ok.json") }] });
+    assert.deepEqual(overviewState(ctx).config?.unlisted, ["package.nls.json"]);
+    const c = controllerWith(rec);
+    await c.handle("addResource", { file: "other.json" }, ctx);
+    assert.equal(rec.runs.length, 0, "a file the tool did not report is refused");
+    await c.handle("addResource", { file: "package.nls.json" }, ctx);
+    assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "change", "--op", "add-resource", "--value", "package.nls.json", "--json"]);
+    assert.match(overviewState(ctx).result?.line || "", /^package\.nls\.json was added to the settings\./);
+  });
+
   it("a refused settings change says why in red", async () => {
     const memory = {};
     const { ctx, rec } = fakeCtx(results(), { memory, outcomes: [{ ok: false, code: 1, json: fixture("project-config-change.refused.json") }] });

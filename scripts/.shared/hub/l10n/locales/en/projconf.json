@@ -14,5 +14,6 @@
   "projconf.refused.invalid_value": "This value cannot be used.",
   "projconf.refused.unreadable": "The settings file of the project cannot be read.",
   "projconf.error.not_folder": "Not a folder: {folder}",
-  "projconf.error.write": "The settings could not be written: {detail}"
+  "projconf.error.write": "The settings could not be written: {detail}",
+  "projconf.unlisted.next": "{file} is not in the translation settings, so its missing language files are not reported or created. Next: in Overview click Add to Settings, then Save to Project; or run: translate.py projconf \"{folder}\" change --op add-resource --value {file}, then projconf \"{folder}\" save --apply."
 }

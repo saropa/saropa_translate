@@ -31,5 +31,6 @@
   "health.summary.settings_next": "Next: fix the critical and high notes first, then check again.",
   "health.settings.check_failed": "The settings check {rule} stopped with an error, so its result is unknown. The other settings checks still ran. ({error})",
   "health.settings.all_failed": "The project settings could not be checked: {error}",
+  "health.settings.manifest_not_listed": "The extension's manifest strings are not in the translation settings, so missing package.nls language files are not reported or created. Next: in Overview click Add to Settings, then Save to Project, then translate; or run: translate.py projconf \"{folder}\" change --op add-resource --value {file}",
   "health.note.not_saved": "The result is complete, but part of it was not saved: {detail}"
 }

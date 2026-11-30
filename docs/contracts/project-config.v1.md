@@ -15,7 +15,7 @@ Exit code: `0`; `1` when a settings file exists and cannot be read (document pri
 | `schema` | `"project-config.v1"` | |
 | `error` | object or null | `{reason_key: "projconf.refused.unreadable", reason}` |
 | `saved` | object | `exists` (the project holds a settings file), `file` (project-relative, or null), `in_hub` (the tool's data folder holds a copy, which includes unsaved changes) |
-| `detected` | object | What is on disk: `locales` (tags), `resources`, `candidates` |
+| `detected` | object | What is on disk: `locales` (tags), `resources`, `candidates`, `unlisted` |
 | `config` | object | The settings in force: the tool's copy, else the project file, else the detected ones |
 | `names` | object | Tag to English language name, for every tag in this document |
 | `available` | list | `{locale, name}` of every language that can be added, sorted by name |
@@ -26,7 +26,13 @@ Exit code: `0`; `1` when a settings file exists and cannot be read (document pri
 `adapter` is a hub adapter name such as `arb` or `vscode_nls`).
 
 `detected.candidates[]`: `{file, likely}`: possible English files when detection finds more than one
-set; exactly one is `likely`. `[]` when there is no choice to make.
+set; exactly one is `likely`. `[]` when there is no choice to make. The VS Code manifest
+(`vscode_nls`) is never a candidate: it sits beside the code's texts, not instead of them.
+
+`detected.unlisted[]`: `{file, adapter, locales, next}`: VS Code manifest files on disk that the
+settings in force leave out, so their missing language files are never reported or created. `next`
+is the sentence that says how to add one (`change --op add-resource`). Shown only; the settings are
+never changed by `show`.
 
 `config`: `{locales: [tag], dnt_terms: [string], english_only: [key pattern]}`.
 

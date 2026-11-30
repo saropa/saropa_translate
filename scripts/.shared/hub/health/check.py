@@ -35,6 +35,7 @@ from hub.configcheck import files
 from hub.keyscan import KeyScanError
 from hub.l10n import t
 from hub.memory import StoreReadError
+from hub.project_config import detect
 from hub.prompts import languages as _languages
 from hub.settings import paths
 from hub.validate import VALIDATOR_VERSION
@@ -48,6 +49,8 @@ STEP_DETECT, STEP_SOURCE, STEP_LOCALE = "detect", "read_source", "read_locale"
 STEP_SETTINGS, STEP_UNUSED, STEP_SAVE = "settings", "unused", "save"
 # rule_id of a settings note that says a settings check could not run (not a C8 rule id).
 SETTINGS_CHECK_FAILED = "settings.check_failed"
+# rule_id of a settings note that says the settings leave out the extension's manifest strings.
+MANIFEST_NOT_LISTED = "settings.manifest_not_listed"
 
 # progress(step, done, total, item, name): the caller turns it into a localized line;
 # *name* is the item as a person reads it (a language name for a language tag).
@@ -92,6 +95,23 @@ def _failed_note(detail: str, evidence: str = "") -> dict:
     return {"rule_id": SETTINGS_CHECK_FAILED, "severity": "high", "detail": detail, "evidence": evidence}
 
 
+def _manifest_notes(found: project.Found) -> list[dict]:
+    """A red note per VS Code manifest the settings leave out, saying what to do next.
+
+    Settings saved before the manifest was detected leave it out, and then its
+    missing ``package.nls.<tag>.json`` files (a failing extension build) are
+    reported nowhere. The note names the step that adds it; the settings are
+    never changed here.
+    """
+    # No settings: detection itself lists the manifest, so there is nothing left out.
+    if found.config is None:
+        return []
+    sources = [r.cfg.get("source") for r in found.config.resources]
+    return [{"rule_id": MANIFEST_NOT_LISTED, "severity": "high", "evidence": d.source,
+             "detail": t("health.settings.manifest_not_listed", folder=str(found.folder), file=d.source)}
+            for d in detect.unlisted(detect.detect(found.folder), sources)]
+
+
 def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[str] | None]:
     """``(settings_notes, C5 config findings, rules that ran)`` of the settings check (``doctor``).
 
@@ -119,6 +139,12 @@ def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[
              for f in items]
     notes += [_failed_note(t("health.settings.check_failed", rule=rule_id, error=error), rule_id)
               for rule_id, error in crashed.items()]
+    try:
+        notes += _manifest_notes(found)
+    except OSError as exc:
+        # A folder that cannot be walked must not hide the other notes; it is said instead.
+        notes.append(_failed_note(t("health.settings.check_failed", rule=MANIFEST_NOT_LISTED, error=str(exc)),
+                                  MANIFEST_NOT_LISTED))
     # Only real findings go into the audit file; a crash is not a finding of that rule.
     c5_items = [{"rule_id": f.rule_id, "severity": f.severity, "evidence": f.evidence, "detail": f.detail,
                  "audit_ref": f.audit_ref} for f in items]

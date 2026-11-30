@@ -46,7 +46,8 @@
           ]
         }
       ],
-      "candidates": []
+      "candidates": [],
+      "unlisted": []
     },
     "config": {
       "locales": [

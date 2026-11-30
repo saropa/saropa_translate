@@ -7,7 +7,19 @@ Detected layouts (the ones whose English file and locale files share one
 naming pattern, so the pattern is certain from the names alone):
 
 * ``arb``: ``<dir>/<prefix>_en.arb`` with ``<dir>/<prefix>_<tag>.arb`` beside it.
-* ``vscode_nls``: ``package.nls.json`` with ``package.nls.<tag>.json``.
+* ``vscode_nls``: ``package.nls.json`` with ``package.nls.<tag>.json``, at the
+  project root or in a subfolder whose ``package.json`` names a VS Code engine
+  (an extension kept in ``extension/`` of a larger repository).
+
+The manifest set (``vscode_nls``) is kept even when none or only some of its
+locale files exist, and it targets every language of the project. VS Code
+reads ``package.nls.<tag>.json`` for each language the extension ships, so a
+missing one is a defect to fix (the translation run creates it), not a sign
+that the language is unwanted. The project's languages are the union of the
+other detected sets (``l10n/bundle.l10n.<tag>.json`` and the like); the
+``l10n`` field of ``package.json`` only points at that bundle folder, which
+the walk finds anyway, and nothing else declares languages without running
+or parsing the project's own scripts, so nothing else is read.
 * ``vscode_l10n_bundle``: ``<dir>/bundle.l10n.json`` with ``bundle.l10n.<tag>.json``.
 * ``vscode_en_json`` (a VS Code extension) or ``web_json`` (anything else):
   ``<dir>/en.json`` with at least one ``<dir>/<tag>.json`` beside it.
@@ -40,6 +52,14 @@ FILE_TAG = re.compile(r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$")
 SOURCE_TAG = "en"
 # Deep trees are not walked past this depth; catalogs sit near the top.
 MAX_DEPTH = 8
+# The VS Code manifest strings adapter and its English file name.
+MANIFEST_ADAPTER = "vscode_nls"
+MANIFEST_SOURCE = "package.nls.json"
+# Sets that target every project language even with no (or some) locale files on disk.
+WIDENED_ADAPTERS = (MANIFEST_ADAPTER,)
+# Adapters whose files spell a tag with "_" (Flutter) or in lower case (VS Code).
+UNDERSCORE_ADAPTERS = ("arb",)
+LOWER_CASE_ADAPTERS = ("vscode_nls", "vscode_l10n_bundle")
 
 
 @dataclass
@@ -126,9 +146,11 @@ def detect(root: Path) -> list[Detected]:
                 prefix = name[:-len("en.arb")]
                 found.append(Detected("arb", _join(folder, name), _join(folder, prefix + "{file_tag}.arb"),
                                       _tags(files, prefix, ".arb"), prefix.rstrip("_")))
-        # VS Code manifest strings live at the project root only.
-        if folder == "" and "package.nls.json" in names:
-            found.append(Detected("vscode_nls", "package.nls.json", "package.nls.{file_tag}.json",
+        # VS Code reads manifest strings beside the extension's package.json: the project root, or a
+        # subfolder that is itself an extension (a stray package.nls.json elsewhere is not one).
+        if MANIFEST_SOURCE in names and (folder == "" or _is_vscode_extension(Path(root) / folder)):
+            found.append(Detected(MANIFEST_ADAPTER, _join(folder, MANIFEST_SOURCE),
+                                  _join(folder, "package.nls.{file_tag}.json"),
                                   _tags(files, "package.nls.", ".json"), "manifest"))
         if "bundle.l10n.json" in names:
             found.append(Detected("vscode_l10n_bundle", _join(folder, "bundle.l10n.json"),
@@ -159,9 +181,56 @@ def _resource_names(found: list[Detected]) -> list[str]:
     return out
 
 
+def convention_tag(adapter: str, locale: str) -> str:
+    """How *adapter*'s files spell hub tag *locale* when no file shows it yet.
+
+    One definition for detection and ``projconf``, so a language added later
+    and a file created by a run get the same name.
+    """
+    # Flutter needs app_pt_BR.arb; a hyphen would make a file Flutter does not read.
+    if adapter in UNDERSCORE_ADAPTERS:
+        return locale.replace("-", "_")
+    # VS Code looks up package.nls.pt-br.json and bundle.l10n.pt-br.json in lower case.
+    if adapter in LOWER_CASE_ADAPTERS:
+        return locale.lower()
+    return locale
+
+
+def widened(item: Detected) -> bool:
+    """True for a set that targets every project language, whatever locale files it has (the manifest)."""
+    return item.adapter in WIDENED_ADAPTERS
+
+
+def kept(found: list[Detected]) -> list[Detected]:
+    """The sets a config lists: those with a locale file, plus the manifest beside them.
+
+    Fix: a manifest with no translations was dropped here, so an extension
+    that declares ten languages but ships only ``package.nls.json`` was
+    configured without it and its missing files (a failing build) were never
+    reported. With no set holding a locale file the project is English only,
+    and the result is empty, as before.
+    """
+    # No second language anywhere: nothing tells which languages the manifest needs.
+    if not any(d.locales for d in found):
+        return []
+    return [d for d in found if d.locales or widened(d)]
+
+
+def unlisted(found: list[Detected], sources) -> list[Detected]:
+    """Manifest sets in *found* whose English file is not among *sources* (the settings' files).
+
+    Saved settings made before the manifest was detected (or written by hand)
+    leave it out, and then nothing reports its missing files. Callers show
+    these; they never add them to saved settings on their own.
+    """
+    used = {str(s).replace("\\", "/") for s in sources if s}
+    # No second language anywhere: the manifest has no language to be missing.
+    return [d for d in kept(found) if widened(d) and d.source not in used]
+
+
 def build_config(name: str, found: list[Detected]) -> dict | None:
     """A ``project-config.v1`` dict for *found*, or None when nothing has a locale file."""
-    usable = [d for d in found if d.locales]
+    usable = kept(found)
     if not usable:
         return None
     project_locales = sorted({tag for d in usable for tag in d.locales})
@@ -169,10 +238,17 @@ def build_config(name: str, found: list[Detected]) -> dict | None:
     for resource_name, item in zip(_resource_names(usable), usable):
         entry: dict = {"name": resource_name, "adapter": item.adapter, "source": item.source,
                        "pattern": item.pattern}
-        # Only narrow when the resource lacks some project locale.
-        if list(item.locales) != project_locales:
-            entry["locales"] = list(item.locales)
-        spelled = {hub: tag for hub, tag in item.locales.items() if hub != tag}
+        if widened(item):
+            # The manifest takes every project language: a missing file is reported and created,
+            # and a language with no file is spelled the way VS Code looks it up.
+            spelled = {hub: item.locales.get(hub, convention_tag(item.adapter, hub)) for hub in project_locales}
+        else:
+            # Only narrow when the resource lacks some project locale.
+            if list(item.locales) != project_locales:
+                entry["locales"] = list(item.locales)
+            spelled = dict(item.locales)
+        spelled = {hub: tag for hub, tag in spelled.items() if hub != tag}
+        # Only recorded where the file spelling differs from the hub's tag.
         if spelled:
             entry["file_tags"] = spelled
         resources.append(entry)
