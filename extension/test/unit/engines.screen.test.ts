@@ -1,0 +1,195 @@
+/*
+ * Setup > Engines, screen side (dashboard/js/screens/tabs/engines.js): the view model of each fixture
+ * state drawn in the fake DOM with the real kit, frame and host scripts (screens.html order).
+ *
+ * Checked: the four-step flowchart with waiting steps, exactly one primary button, the command line
+ * with Copy on an out-of-date step, the version stated on every model row, "not tested" in gray, the
+ * confirmation bar, and that a new result moves only its own row (the row element is kept).
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { CheckKind, CheckResult } from "../../src/checks/types";
+import { controller } from "../../src/screens/tabs/engines";
+import { TabContext } from "../../src/screens/tab";
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD, FIXTURES, t } from "./helpers";
+
+const NOW = new Date(2026, 10, 30, 14, 20, 0).getTime();
+const ENGINES = path.join(FIXTURES, "screens", "engines");
+
+/** The merged screen strings: the kit's and this tab's. */
+function strings(): Record<string, string> {
+  const read = (name: string) => JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", name), "utf8"));
+  return { ...read("kit.en.json"), ...read("engines.en.json") };
+}
+
+/** The view model of a fixture state, as the extension sends it. */
+function stateOf(name: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const checks = new Map<CheckKind, CheckResult>();
+  const dir = path.join(ENGINES, name, "checks");
+  for (const file of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    const kind = file.replace(/\.json$/, "") as CheckKind;
+    const doc = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+    checks.set(kind, doc && typeof doc.ok === "boolean" && doc.kind ? doc : { kind, at: new Date(NOW).toISOString(), ok: true, data: doc, lastGood: null });
+  }
+  const ctx = { t, dev: false, memory: {}, check: (kind: CheckKind) => checks.get(kind) || null } as unknown as TabContext;
+  return { ...(controller.state(ctx) as Record<string, unknown>), confirm: null, ...extra };
+}
+
+/** screens.html's scripts in a fake window, initialized for the Setup screen on the Engines tab. */
+function load() {
+  const win = new FakeWindow();
+  win.useFakeTimers();
+  const doc = win.document;
+  doc.documentElement.setAttribute("lang", "en");
+  const screen = doc.createElement("div");
+  screen.setAttribute("id", "screen");
+  doc.body.appendChild(screen);
+  const posted: Record<string, unknown>[] = [];
+  win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => { posted.push(JSON.parse(JSON.stringify(m))); }, getState: () => undefined, setState: () => undefined });
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
+  (win.SaropaKit as { setNow(f: () => number): void }).setNow(() => NOW);
+  win.advance(0);
+  const send = (msg: Record<string, unknown>) => { win.emit("message", JSON.parse(JSON.stringify(msg))); win.advance(20); };
+  send({ type: "init", section: "setup", tabs: [{ id: "engines", label: "Engines", count: null }, { id: "settings", label: "Settings", count: null }],
+    active: "engines", frame: { project: { name: "my_app", folder: "D:\\src\\my_app" }, checkedAt: null, rechecking: null, run: null, tabs: [] },
+    dev: false, features: {}, strings: strings() });
+  return { win, screen, posted, send };
+}
+
+const byClass = (root: FakeElement, name: string) => root.findAll((el) => el.classList.contains(name));
+/** True when no element between el and the page is hidden. */
+const shown = (el: FakeElement) => {
+  for (let at: FakeElement | null = el; at; at = at.parentNode) {
+    if (at.hidden) { return false; }
+  }
+  return true;
+};
+const primaries = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
+
+/** A loaded screen showing one fixture state. */
+function showing(name: string, extra: Record<string, unknown> = {}) {
+  const l = load();
+  l.send({ type: "tab", tab: "engines", state: stateOf(name, extra), version: 1 });
+  // The host swallows a tab's exception into a console warning; none may appear, nor a second primary.
+  assert.deepEqual(l.win.warnings, []);
+  return l;
+}
+
+describe("engines screen: flowchart", () => {
+  it("draws the four steps with their status words and versions", () => {
+    const l = showing("current");
+    const nodes = byClass(l.screen, "engines-node");
+    assert.equal(nodes.length, 4);
+    assert.ok(nodes[0].textContent.includes("Ollama 0.40.16"));
+    assert.ok(nodes[1].textContent.includes("Qwen 3.5, 9B"));
+    assert.ok(nodes[3].textContent.includes("Ready to translate"));
+    // Every step's status is the shared component, with its word.
+    assert.equal(byClass(nodes[0], "kit-status").length, 1);
+    assert.equal(primaries(l.screen).length, 0, "nothing to do: no primary button");
+  });
+
+  it("a broken step makes the later steps wait; Start Ollama is the one primary, with its command", () => {
+    const l = showing("stopped");
+    const nodes = byClass(l.screen, "engines-node");
+    assert.deepEqual(nodes.slice(1).map((n) => n.classList.contains("is-waiting")), [true, true, true]);
+    const primary = primaries(l.screen);
+    assert.equal(primary.length, 1);
+    assert.equal(primary[0].textContent, "Start Ollama");
+    assert.equal(byClass(nodes[0], "engines-command-text").length, 1);
+    primary[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "ollama", args: { step: "start" } });
+  });
+
+  it("out of date: the command with Copy, the run button and Re-check on the step", () => {
+    const l = showing("outdated");
+    const node = byClass(l.screen, "engines-node")[0];
+    const block = byClass(node, "engines-outdated");
+    assert.equal(block.length, 1);
+    assert.match(byClass(block[0], "engines-command-text")[0].textContent, /^winget upgrade --id Ollama\.Ollama/);
+    const labels = block[0].findAll((el) => el.tagName === "button").map((b) => b.textContent);
+    assert.deepEqual(labels, ["Copy", "Update Ollama to 0.41.0", "Re-check"]);
+    assert.equal(primaries(l.screen).length, 1, "exactly one primary button");
+  });
+});
+
+describe("engines screen: models, upgrade and engines", () => {
+  it("every model row states its version and tag; untested numbers say so in gray", () => {
+    const l = showing("outdated");
+    const rows = byClass(l.screen, "engines-model");
+    assert.ok(rows.length >= 3);
+    assert.ok(rows.every((r) => /Qwen \d/.test(r.textContent)));
+    assert.ok(rows.some((r) => r.textContent.includes("qwen3:8b")));
+    assert.ok(byClass(l.screen, "is-untested").some((n) => n.textContent.includes("not tested")));
+  });
+
+  it("the upgrade card shows the suggestion beside the model in use, with Not Now", () => {
+    const l = showing("download");
+    const card = byClass(l.screen, "engines-upgrade")[0];
+    assert.ok(card.textContent.includes("Qwen 3, 8B"));
+    assert.ok(card.textContent.includes("Qwen 3.5, 9B"));
+    const notNow = card.findAll((el) => el.tagName === "button" && el.textContent === "Not Now")[0];
+    notNow.click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "notNow", args: { tag: "qwen3.5:9b" } });
+    // The download is the one primary, on the card.
+    assert.equal(primaries(card).length, 1);
+  });
+
+  it("every engine has its own row, and a new result keeps the other rows' elements", () => {
+    const l = showing("outdated");
+    const rowOf = (id: string) => l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === id)[0];
+    const deepl = rowOf("key:deepl");
+    assert.ok(rowOf("ollama") && deepl && rowOf("key:google"));
+    l.send({ type: "tab", tab: "engines", state: stateOf("current"), version: 2 });
+    assert.equal(rowOf("key:deepl"), deepl, "the service row was not drawn again");
+  });
+
+  it("the service key field is a password field emptied once sent", () => {
+    const l = showing("current");
+    const input = l.screen.findAll((el) => el.tagName === "input" && el.getAttribute("type") === "password")[0];
+    assert.ok(input);
+    input.value = "secret";
+    const store = l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Store Service Key")[0];
+    store.click();
+    assert.equal(input.value, "");
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "keySet", args: { engine: "deepl", key: "secret" } });
+  });
+});
+
+describe("engines screen: states", () => {
+  it("not checked yet: skeleton rows with the first-check words", () => {
+    const l = showing("not-checked");
+    assert.ok(byClass(l.screen, "kit-skel").length > 0);
+  });
+
+  it("not available: the Python card with its download link", () => {
+    const l = showing("not-available");
+    assert.ok(l.screen.textContent.includes("Python is needed"));
+    assert.ok(l.screen.findAll((el) => el.tagName === "a" && el.getAttribute("href") === "https://www.python.org/downloads/").length === 1);
+  });
+
+  it("failed: the failure line on top, the last good result below", () => {
+    const l = showing("failed");
+    assert.ok(byClass(l.screen, "kit-failure").length === 1);
+    assert.equal(byClass(l.screen, "engines-node").length, 4);
+  });
+
+  it("an open confirmation shows its bar with the action's own label", () => {
+    const l = showing("outdated", { confirm: { id: "c9", text: "Download and install the newest Ollama?", action: "Update Ollama" } });
+    const bar = byClass(l.screen, "kit-confirm")[0];
+    assert.ok(bar.textContent.includes("Download and install the newest Ollama?"));
+    bar.findAll((el) => el.tagName === "button" && el.textContent === "Update Ollama")[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "confirm").pop(), { type: "confirm", tab: "engines", confirmId: "c9" });
+  });
+
+  it("online lookup off: says so, with Look Online Now", () => {
+    const l = showing("offline-off");
+    const line = byClass(l.screen, "engines-online")[0];
+    assert.ok(line.textContent.includes("Online lookup is off."));
+    assert.ok(line.textContent.includes("Look Online Now"));
+  });
+});

@@ -1,0 +1,423 @@
+/*
+ * Setup > Engines, extension side (W2-8): the engines and keys check kinds, and the tab controller's
+ * view model and actions, against the fixture folders in test/fixtures/screens/engines/<state>/ (built
+ * from the real Python status builder, so they have the shape the CLI prints).
+ *
+ * Owner rulings checked here: the setup flowchart and its waiting nodes, one primary button, the
+ * version stated for every model, out-of-date items with the command shown = the command run, Re-check,
+ * one engine's result never hiding another's, the online lookup on by default, and the owner go-ahead
+ * only on a confirm click. No process starts: the CLI and the run service are fakes.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { EnginesData, ONLINE_ARGS, REFRESH_ARGS, STATUS_ARGS, legacyView, runEngines } from "../../src/checks/kinds/engines";
+import { KEYS_ARGS, runKeys } from "../../src/checks/kinds/keys";
+import { CheckContext, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
+import { EnginesView, buildView, controller } from "../../src/screens/tabs/engines";
+import { ConfirmRequest, TabContext } from "../../src/screens/tab";
+import { RunOutcome, RunRequest } from "../../src/screens/runService";
+import { FIXTURES, t } from "./helpers";
+
+const ENGINES = path.join(FIXTURES, "screens", "engines");
+const AT = "2026-11-30T19:14:00.000Z";
+
+/** The check results of one fixture state, as the scheduler would hold them. */
+function checksOf(state: string): Map<CheckKind, CheckResult> {
+  const out = new Map<CheckKind, CheckResult>();
+  const dir = path.join(ENGINES, state, "checks");
+  if (!fs.existsSync(dir)) {
+    return out;
+  }
+  for (const file of fs.readdirSync(dir)) {
+    const kind = file.replace(/\.json$/, "") as CheckKind;
+    const doc = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+    // A full result (the failed state) is kept as it is; bare data is a passed check.
+    out.set(kind, doc && typeof doc.ok === "boolean" && doc.kind ? doc : { kind, at: AT, ok: true, data: doc, lastGood: null });
+  }
+  return out;
+}
+
+/** A fake tab context over a fixture state, recording runs, confirmations and check requests. */
+function context(state: string, options: { dev?: boolean; clicked?: boolean; data?: unknown; outcome?: Partial<RunOutcome> } = {}) {
+  const checks = checksOf(state);
+  const runs: Omit<RunRequest, "tab" | "click">[] = [];
+  const asked: ConfirmRequest[] = [];
+  const requested: string[] = [];
+  let refreshed = 0;
+  const ctx: TabContext = {
+    t, tab: "engines", project: { name: "my_app", folder: "D:\\src\\my_app" }, dev: !!options.dev, translation: true,
+    option: () => false,
+    check: <T>(kind: CheckKind) => (checks.get(kind) as CheckResult<T> | undefined) || null,
+    requestCheck: (kind) => { requested.push(kind); },
+    run: async (request) => {
+      runs.push(request);
+      return { ok: true, code: 0, reason: "exit", json: null, log: null, summary: "done", ...options.outcome };
+    },
+    askConfirm: (request) => { asked.push(request); return "c1"; },
+    confirmData: () => (options.clicked ? options.data : null),
+    clicked: !!options.clicked,
+    ref: (file) => `ref:${file}`,
+    refresh: () => { refreshed += 1; },
+    memory: {},
+  };
+  return { ctx, runs, asked, requested, refreshed: () => refreshed, checks };
+}
+
+/** The view of a fixture state. */
+function view(state: string, dev = false): EnginesView {
+  return controller.state(context(state, { dev }).ctx) as EnginesView;
+}
+
+// ---- check kinds ----------------------------------------------------------------------------------
+
+/** A fake check context: answers per argument list, records the calls. */
+function checkCtx(answers: Record<string, Partial<CliResult>>, option?: (key: string) => boolean) {
+  const calls: string[][] = [];
+  const ctx = {
+    project: { name: "my_app", folder: "D:\\src\\my_app" }, repo: "C:\\tool", data: "C:\\data", python: ["py"],
+    cli: async (args: string[]) => {
+      calls.push(args);
+      const a = answers[args.join(" ")] || { code: 2, stderr: "usage" };
+      return { code: 0, stdout: "", stderr: "", json: null, reason: "exit", ...a } as CliResult;
+    },
+    exec: async () => ({ code: 0, stdout: "", stderr: "", json: null, reason: "exit" } as CliResult),
+    exists: () => true, progress: () => undefined, previous: null,
+    ...(option ? { option } : {}),
+  } as CheckContext;
+  return { ctx, calls };
+}
+
+const fixtureData = (state: string) => checksOf(state).get("engines")!.data as EnginesData;
+
+describe("engines check kind", () => {
+  it("reads the status, then the online lookup by default (owner ruling O7: on, once a day by Python's cache)", async () => {
+    const data = fixtureData("outdated");
+    const { ctx, calls } = checkCtx({ [STATUS_ARGS.join(" ")]: { json: data.cli }, [ONLINE_ARGS.join(" ")]: { json: data.onlineResult } });
+    const got = await runEngines(ctx);
+    assert.deepEqual(calls, [STATUS_ARGS, ONLINE_ARGS]);
+    assert.equal(got.onlineOn, true);
+    assert.equal(got.onlineResult?.ollama_release?.latest, "0.41.0");
+    // The legacy fields other readers use are filled from the built shape.
+    assert.equal(got.ollama.running, true);
+    assert.equal(got.default.model, "qwen3:8b");
+    assert.equal(got.default.replaced_by, "qwen3.5:9b");
+  });
+
+  it("never goes online when the gear option is off", async () => {
+    const data = fixtureData("current");
+    const { ctx, calls } = checkCtx({ [STATUS_ARGS.join(" ")]: { json: data.cli } }, () => false);
+    const got = await runEngines(ctx);
+    assert.deepEqual(calls, [STATUS_ARGS]);
+    assert.equal(got.onlineOn, false);
+  });
+
+  it("a failed online lookup leaves the local status standing (one result never hides another)", async () => {
+    const data = fixtureData("current");
+    const { ctx } = checkCtx({ [STATUS_ARGS.join(" ")]: { json: data.cli }, [ONLINE_ARGS.join(" ")]: { code: 1, stderr: "no connection\nmore" } });
+    const got = await runEngines(ctx);
+    assert.equal(got.onlineError, "no connection");
+    assert.equal(got.cli.ollama.state, "running");
+  });
+
+  it("a status that fails is the check's failure, with one plain line", async () => {
+    const { ctx } = checkCtx({ [STATUS_ARGS.join(" ")]: { code: 1, stderr: "A file could not be read: x\nTraceback" } });
+    await assert.rejects(runEngines(ctx), /A file could not be read: x$/);
+  });
+
+  it("counts texts made by an older model only after a default change, for the open project", async () => {
+    const data = fixtureData("changed");
+    const oldArgs = ["engines", "old-strings", "--project", "my_app", "--format", "json"];
+    const { ctx, calls } = checkCtx({ [STATUS_ARGS.join(" ")]: { json: data.cli }, [ONLINE_ARGS.join(" ")]: { json: data.onlineResult },
+      [oldArgs.join(" ")]: { json: { schema: "engines-old-strings.v1", default: "qwen3.5:9b", total: 1234 } } });
+    const got = await runEngines(ctx);
+    assert.deepEqual(calls[2], oldArgs);
+    assert.equal(got.oldStrings?.total, 1234);
+    assert.equal(got.redo_count, 1234);
+  });
+
+  it("legacyView keeps the guessed contract's fields", () => {
+    const v = legacyView(fixtureData("download").cli, null, null);
+    assert.equal(v.schema, "engines-status.v1");
+    assert.ok(v.models.some((m) => m.name === "Qwen 3.5, 9B" && m.installed === false));
+  });
+});
+
+describe("keys check kind", () => {
+  it("reads the key list (never a key)", async () => {
+    const { ctx } = checkCtx({ [KEYS_ARGS.join(" ")]: { json: [{ engine: "deepl", stored: true, needs_key: true }] } });
+    const got = await runKeys(ctx);
+    assert.deepEqual(got, { available: true, keys: [{ engine: "deepl", stored: true, needs_key: true }], line: null });
+  });
+
+  it("exit 1 is 'not available on this system', not a failure", async () => {
+    const { ctx } = checkCtx({ [KEYS_ARGS.join(" ")]: { code: 1, stderr: "Windows only" } });
+    assert.deepEqual(await runKeys(ctx), { available: false, keys: [], line: "Windows only" });
+  });
+
+  it("anything else fails with one line", async () => {
+    const { ctx } = checkCtx({ [KEYS_ARGS.join(" ")]: { code: 2, stderr: "usage: keys" } });
+    await assert.rejects(runKeys(ctx), /usage: keys/);
+  });
+});
+
+// ---- the view model ---------------------------------------------------------------------------------
+
+describe("engines view: the setup flowchart", () => {
+  it("has the four steps in order: Ollama, model, translation files, ready", () => {
+    assert.deepEqual(view("current").flow.map((n) => n.id), ["ollama", "models", "files", "ready"]);
+  });
+
+  it("all green when everything is in place; no primary button (nothing to do)", () => {
+    const v = view("current");
+    assert.deepEqual(v.flow.map((n) => n.level), ["ok", "ok", "ok", "ok"]);
+    assert.equal(v.primary, null);
+    assert.equal(v.status, "ok");
+    assert.equal(v.flow[0].version, "Ollama 0.40.16");
+    assert.equal(v.flow[1].version, "Qwen 3.5, 9B");
+  });
+
+  it("a broken step marks the steps after it as waiting (Ollama not running)", () => {
+    const v = view("stopped");
+    assert.deepEqual(v.flow.map((n) => n.level), ["problem", "waiting", "waiting", "waiting"]);
+    assert.deepEqual(v.primary, { op: "ollama", args: { step: "start" }, label: "engines.action.start" });
+    // The start command is shown beside the button, from the status (one source).
+    assert.equal(v.flow[0].command, fixtureData("stopped").cli.ollama_commands!.start.line);
+  });
+
+  it("no Ollama: Install Ollama runs the shown winget line", () => {
+    const v = view("not-installed");
+    assert.equal(v.flow[0].level, "problem");
+    assert.equal(v.primary?.op, "ollama");
+    assert.deepEqual(v.primary?.args, { step: "install" });
+    assert.match(v.flow[0].command || "", /^winget install --id Ollama\.Ollama/);
+  });
+
+  it("out of date: the command, a run button and Re-check on the node (owner ruling)", () => {
+    const v = view("outdated");
+    const node = v.flow[0];
+    assert.equal(node.level, "attention");
+    assert.ok(node.outdated);
+    assert.equal(node.outdated!.command, fixtureData("outdated").cli.ollama_commands!.update.line);
+    assert.deepEqual(node.outdated!.run?.args, { step: "update" });
+    assert.equal(node.outdated!.recheck.op, "recheck");
+    // Updating Ollama is the first open step, so it is the one primary.
+    assert.equal(v.primary?.op, "ollama");
+  });
+
+  it("the translation files step reads the project check: kind, source language, language count", () => {
+    const n = view("current").flow[2];
+    assert.equal(n.level, "ok");
+    assert.equal(n.params.source, "en");
+    assert.ok(Number(n.params.languages) > 0);
+  });
+
+  it("before any check: not checked yet, engine rows already present with their own spinners", () => {
+    const v = view("not-checked");
+    assert.equal(v.status, "not_checked");
+    assert.deepEqual(v.engines.map((e) => e.level), ["checking", "checking"]);
+  });
+
+  it("no Python: the not-available card, nothing else", () => {
+    const v = view("not-available");
+    assert.equal(v.status, "unavailable");
+    assert.equal(v.unavailable?.reason, "no_python");
+  });
+
+  it("a failed check keeps the last good result and says what failed", () => {
+    const v = view("failed");
+    assert.equal(v.status, "failed");
+    assert.match(v.error?.line || "", /model_registry\.json is damaged/);
+    assert.equal(v.flow.length, 4);
+  });
+});
+
+describe("engines view: models and the upgrade", () => {
+  it("every model states its version plainly, with tag, size and build", () => {
+    for (const m of view("outdated").models) {
+      assert.match(m.version, /^Qwen \d/);
+      assert.ok(m.tag.includes(":"));
+    }
+    const current = view("outdated").models.find((m) => m.inUse)!;
+    assert.equal(current.tag, "qwen3:8b");
+    assert.equal(current.sizeText, "5.2 GB");
+    assert.equal(current.build, "abababababab");
+  });
+
+  it("only the default tag is in use", () => {
+    assert.equal(view("outdated").models.filter((m) => m.inUse).length, 1);
+  });
+
+  it("not tested is null, never 0", () => {
+    const untested = view("outdated").models.find((m) => m.tag === "qwen3.6:27b")!;
+    assert.equal(untested.goodPct, null);
+    assert.equal(untested.brokenPct, null);
+    assert.equal(untested.role, "too_big");
+  });
+
+  it("the upgrade card shows the suggestion beside the current model; Try comes before Make Default", () => {
+    const card = view("outdated").upgrade!;
+    assert.equal(card.current.version, "Qwen 3, 8B");
+    assert.equal(card.suggested.version, "Qwen 3.5, 9B");
+    assert.equal(card.step.op, "trial");
+    assert.equal(view("trial").upgrade!.step.op, "makeDefault");
+    assert.deepEqual(view("trial").upgrade!.trial, { newPassed: 19, oldPassed: 17, total: 20 });
+    const dl = view("download").upgrade!;
+    assert.equal(dl.step.op, "download");
+    assert.equal(dl.command, "ollama pull qwen3.5:9b");
+    // With Ollama fine, the upgrade is the one primary.
+    assert.equal(view("download").primary?.op, "download");
+  });
+
+  it("Not Now hides the card for that suggestion; its row can bring it back", async () => {
+    const c = context("outdated");
+    await controller.handle("notNow", { tag: "qwen3.5:9b" }, c.ctx);
+    const v = controller.state(c.ctx) as EnginesView;
+    assert.equal(v.upgrade, null);
+    assert.ok(v.models.find((m) => m.tag === "qwen3.5:9b")!.actions.some((a) => a.op === "showUpgrade"));
+    await controller.handle("showUpgrade", null, c.ctx);
+    assert.ok((controller.state(c.ctx) as EnginesView).upgrade);
+  });
+
+  it("after a default change: Go Back, Remove the old model (ends Go Back), and the old-text count", () => {
+    const f = view("changed").followUps!;
+    assert.equal(f.goBack?.op, "goBack");
+    assert.equal(f.remove[0].action.args?.tag, "qwen3:8b");
+    assert.equal(f.remove[0].endsGoBack, true);
+    assert.equal(f.oldTexts, 1234);
+  });
+});
+
+describe("engines view: every engine on screen", () => {
+  it("Ollama and each online service have their own row; NLLB only for developers", () => {
+    assert.deepEqual(view("current").engines.map((e) => e.id), ["ollama", "key:deepl", "key:google"]);
+    assert.deepEqual(view("current", true).engines.map((e) => e.id), ["ollama", "key:deepl", "key:google", "nllb"]);
+  });
+
+  it("a failed engine check does not hide the service rows", () => {
+    const c = context("current");
+    c.checks.set("engines", { kind: "engines", at: AT, ok: false, data: null, lastGood: null, error: { line: "x" } });
+    const v = controller.state(c.ctx) as EnginesView;
+    assert.equal(v.engines[0].level, "problem");
+    assert.equal(v.engines[1].id, "key:deepl");
+  });
+
+  it("keys not available on this system: a note, no key rows", () => {
+    const v = view("offline-off");
+    assert.equal(v.keysNote, "engines.keys.unavailable");
+    assert.deepEqual(v.engines.map((e) => e.id), ["ollama"]);
+    assert.equal(v.online.state, "off");
+    assert.equal(v.online.lookNow?.op, "recheck");
+  });
+});
+
+// ---- actions ---------------------------------------------------------------------------------------
+
+describe("engines actions", () => {
+  it("a write or a download asks an inline confirmation first; nothing runs on the first click", async () => {
+    const c = context("outdated");
+    await controller.handle("ollama", { step: "update" }, c.ctx);
+    assert.equal(c.runs.length, 0);
+    assert.equal(c.asked.length, 1);
+    // The confirmation names the exact command that will run.
+    assert.ok(c.asked[0].text.includes(fixtureData("outdated").cli.ollama_commands!.update.line!));
+  });
+
+  it("the confirm click runs that same step with the owner go-ahead, then Re-check runs by itself", async () => {
+    const c = context("outdated", { clicked: true, data: { kind: "ollama", step: "update" } });
+    await controller.confirm!("c1", c.ctx);
+    assert.deepEqual(c.runs.map((r) => r.args), [["engines", "ollama", "update", "--format", "jsonl"], REFRESH_ARGS]);
+    assert.equal(c.runs[0].ownerGo, true);
+    assert.notEqual(c.runs[1].ownerGo, true);
+    assert.deepEqual(c.requested, ["engines"]);
+  });
+
+  it("a step the status does not offer asks nothing (no command on this PC)", async () => {
+    const c = context("outdated");
+    await controller.handle("ollama", { step: "format-disk" }, c.ctx);
+    assert.equal(c.asked.length, 0);
+    assert.equal(c.refreshed(), 1);
+  });
+
+  it("download, trial, make default, go back and remove run their engines actions", async () => {
+    const cases: [string, unknown, string[], boolean][] = [
+      ["download", { kind: "download", tag: "qwen3.5:9b", update: false }, ["engines", "pull", "qwen3.5:9b", "--format", "jsonl"], true],
+      ["outdated", { kind: "trial", tag: "qwen3.5:9b" }, ["engines", "trial", "--new", "qwen3.5:9b", "--size", "20", "--format", "json"], true],
+      ["trial", { kind: "makeDefault", tag: "qwen3.5:9b" }, ["engines", "make-default", "qwen3.5:9b", "--format", "json"], false],
+      ["changed", { kind: "goBack" }, ["engines", "go-back", "--format", "json"], false],
+      ["changed", { kind: "remove", tag: "qwen3:8b" }, ["engines", "remove", "qwen3:8b", "--format", "json"], true],
+    ];
+    for (const [state, data, args, ownerGo] of cases) {
+      const c = context(state, { clicked: true, data });
+      await controller.confirm!("c1", c.ctx);
+      assert.deepEqual(c.runs[0].args, args);
+      assert.equal(!!c.runs[0].ownerGo, ownerGo, args.join(" "));
+      assert.ok(c.requested.includes("engines"));
+    }
+  });
+
+  it("remove never offers the default model", async () => {
+    const c = context("outdated");
+    await controller.handle("remove", { tag: "qwen3:8b" }, c.ctx);
+    assert.equal(c.asked.length, 0);
+  });
+
+  it("use for one language takes a language of this project and the model's id", async () => {
+    const c = context("current");
+    const lang = (c.checks.get("project")!.data as { languages: { locale: string }[] }).languages[0].locale;
+    await controller.handle("useForLanguage", { tag: "qwen3:8b", locale: lang }, c.ctx);
+    assert.equal(c.asked.length, 1);
+    const pending = c.asked[0].data;
+    const d = context("current", { clicked: true, data: pending });
+    await controller.confirm!("c1", d.ctx);
+    assert.deepEqual(d.runs[0].args, ["models", "choose", "qwen3", "--version", "qwen3:8b", "--locale", lang]);
+    // A language the project does not have is refused before any question.
+    const e = context("current");
+    await controller.handle("useForLanguage", { tag: "qwen3:8b", locale: "xx-nowhere" }, e.ctx);
+    assert.equal(e.asked.length, 0);
+  });
+
+  it("a service key goes on stdin only, never on the command line, and the key list is checked again", async () => {
+    const c = context("current");
+    await controller.handle("keySet", { engine: "deepl", key: "  secret-value  " }, c.ctx);
+    assert.ok(!c.asked[0].text.includes("secret"));
+    const d = context("current", { clicked: true, data: c.asked[0].data });
+    await controller.confirm!("c1", d.ctx);
+    assert.deepEqual(d.runs[0].args, ["keys", "set", "deepl", "--stdin"]);
+    assert.equal(d.runs[0].stdin, "secret-value");
+    assert.ok(!d.runs[0].args.join(" ").includes("secret"));
+    assert.deepEqual(d.requested, ["keys"]);
+    // An empty key or an engine name that is not a plain id asks nothing.
+    const e = context("current");
+    await controller.handle("keySet", { engine: "deepl", key: "  " }, e.ctx);
+    await controller.handle("keyDelete", { engine: "deepl; rm -rf" }, e.ctx);
+    assert.equal(e.asked.length, 0);
+  });
+
+  it("Re-check goes online for version numbers without the owner go-ahead", async () => {
+    const c = context("outdated");
+    await controller.handle("recheck", null, c.ctx);
+    assert.deepEqual(c.runs[0].args, REFRESH_ARGS);
+    assert.notEqual(c.runs[0].ownerGo, true);
+  });
+
+  it("every control names an inventory row and a gate", () => {
+    assert.ok(controller.controls.length >= 10);
+    assert.ok(controller.controls.some((c) => c.fn === "engines.ollama"));
+  });
+
+  it("the tab count and level follow the open steps", () => {
+    assert.equal(controller.count(context("current").ctx), null);
+    assert.ok((controller.count(context("outdated").ctx) || 0) >= 2);
+    assert.equal(controller.level!(context("stopped").ctx), "problem");
+  });
+
+  it("buildView is pure: the same inputs give the same view", () => {
+    const c = context("outdated");
+    const input = { prereq: c.ctx.check("prereq"), engines: c.ctx.check("engines"), keys: c.ctx.check("keys"),
+      project: c.ctx.check("project"), dev: false, dismissed: null } as Parameters<typeof buildView>[0];
+    assert.deepEqual(buildView(input), buildView(input));
+  });
+});

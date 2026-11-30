@@ -1,0 +1,1019 @@
+{
+  "schema": "engines-status.v1",
+  "ollama": {
+    "installed": true,
+    "running": true,
+    "version": "0.40.16"
+  },
+  "gpu": {
+    "vram_gb": 8.0
+  },
+  "default": {
+    "model": "qwen3:8b",
+    "state": "old",
+    "replaced_by": "qwen3.5:9b",
+    "evidence": []
+  },
+  "models": [
+    {
+      "tag": "qwen3.5:9b",
+      "name": "Qwen 3.5, 9B",
+      "size_gb": 6.6,
+      "installed": true,
+      "fits": true,
+      "vram_need_gb": 5.5,
+      "need_source": "measured",
+      "license": "Apache 2.0",
+      "quality": {
+        "good_rate": 0.65,
+        "wrong_rate": 0.0563,
+        "broken_rate": null,
+        "sample": 160,
+        "date": "2026-11-29",
+        "label": "Q1",
+        "judge": "Claude Opus 5.5, not blind, not native",
+        "tests": 1
+      },
+      "in_use": false,
+      "state": "current"
+    },
+    {
+      "tag": "qwen3.5:4b",
+      "name": "Qwen 3.5, 4B",
+      "size_gb": 3.3,
+      "installed": false,
+      "fits": true,
+      "vram_need_gb": 3.0,
+      "need_source": "estimate",
+      "license": "Apache 2.0",
+      "quality": {
+        "good_rate": 0.5125,
+        "wrong_rate": 0.1437,
+        "broken_rate": null,
+        "sample": 160,
+        "date": "2026-11-29",
+        "label": "Q1",
+        "judge": "Claude Opus 5.5, not blind, not native",
+        "tests": 1
+      },
+      "in_use": false,
+      "state": "not_installed"
+    },
+    {
+      "tag": "qwen3:8b",
+      "name": "Qwen 3, 8B",
+      "size_gb": 5.2,
+      "installed": true,
+      "fits": true,
+      "vram_need_gb": 6.7,
+      "need_source": "estimate",
+      "license": "Apache 2.0",
+      "quality": {
+        "good_rate": 0.45,
+        "wrong_rate": 0.1625,
+        "broken_rate": null,
+        "sample": 160,
+        "date": "2026-11-29",
+        "label": "Q1",
+        "judge": "Claude Opus 5.5, not blind, not native",
+        "tests": 2
+      },
+      "in_use": true,
+      "state": "old"
+    },
+    {
+      "tag": "qwen3.6:27b",
+      "name": "Qwen 3.6, 27B",
+      "size_gb": 0,
+      "installed": false,
+      "fits": false,
+      "vram_need_gb": 17.0,
+      "need_source": "estimate",
+      "license": "unknown",
+      "quality": null,
+      "in_use": false,
+      "state": "too_big"
+    },
+    {
+      "tag": "qwen3.8:27b",
+      "name": "Qwen 3.8, 27B",
+      "size_gb": 0,
+      "installed": false,
+      "fits": false,
+      "vram_need_gb": 17.0,
+      "need_source": "estimate",
+      "license": "unknown",
+      "quality": null,
+      "in_use": false,
+      "state": "too_big"
+    }
+  ],
+  "list_date": "2026-11-29",
+  "list_age_days": 1,
+  "online": {
+    "schema": "engines-online.v1",
+    "checked_at": "2026-11-30T09:10:00-05:00",
+    "from_cache": true,
+    "digest_check_proven": false,
+    "offline": false,
+    "requests": 3,
+    "failed": 0,
+    "ollama": "running",
+    "builds": [],
+    "ollama_release": {
+      "url": "https://api.github.com/repos/ollama/ollama/releases/latest",
+      "http": 200,
+      "latest": "0.40.16",
+      "installed": "0.40.16",
+      "update_available": false,
+      "error": null
+    },
+    "watch": []
+  },
+  "redo_count": 0,
+  "cli": {
+    "schema": "engines-status.v1",
+    "checked_at": "2026-11-30T14:14:00+00:00",
+    "checked_at_text": "2:14 PM",
+    "ollama": {
+      "state": "running",
+      "version": "0.40.16",
+      "reason": null
+    },
+    "card": {
+      "total_gb": 8.0,
+      "name": "NVIDIA GeForce RTX 4060",
+      "detail": null
+    },
+    "disk": {
+      "store": "C:\\Users\\me\\.ollama\\models",
+      "free_bytes": 41000000000,
+      "free_text": "41.0 GB"
+    },
+    "model_list": {
+      "date": "2026-11-29",
+      "age_days": 1,
+      "warn_after_days": 60,
+      "stale": false
+    },
+    "default": {
+      "tag": "qwen3:8b",
+      "source": "card",
+      "note": "GPU 8.0 GB VRAM → qwen3:8b (needs ~6.7 GB)",
+      "state": "old",
+      "family": "qwen3",
+      "row": {
+        "tag": "qwen3:8b",
+        "model_id": "qwen3",
+        "name": "Qwen3",
+        "family": "qwen3",
+        "relation": "default",
+        "is_default": true,
+        "installed": true,
+        "version": "Qwen 3, 8B",
+        "installed_build": "abababababab",
+        "installed_date": "2026-11-02T09:30:00-05:00",
+        "installed_size_bytes": 5200000000,
+        "digest": "sha256:abababababababababababababababababababababababababababababababab",
+        "download_bytes": 5200000000,
+        "download_text": "5.2 GB",
+        "vram_need_gb": 6.7,
+        "vram_source": "estimate",
+        "fits": true,
+        "spare_mb": 1331,
+        "disk_ok": true,
+        "too_big": false,
+        "offer": "none",
+        "status": "production default by card size (D7 pending)",
+        "commands": {
+          "pull": {
+            "line": "ollama pull qwen3:8b",
+            "run": [
+              "engines",
+              "pull",
+              "qwen3:8b",
+              "--format",
+              "jsonl"
+            ]
+          },
+          "remove": {
+            "line": "ollama rm qwen3:8b",
+            "run": [
+              "engines",
+              "remove",
+              "qwen3:8b",
+              "--format",
+              "json"
+            ]
+          }
+        },
+        "license": {
+          "name": "Apache 2.0",
+          "source_url": null,
+          "verification": "unverified"
+        },
+        "measured": {
+          "good_rate": 0.45,
+          "wrong_rate": 0.1625,
+          "broken_rate": null,
+          "sample": 160,
+          "date": "2026-11-29",
+          "label": "Q1",
+          "judge": "Claude Opus 5.5, not blind, not native",
+          "tests": 2
+        }
+      },
+      "replacement": {
+        "tag": "qwen3.5:9b",
+        "model_id": "qwen3.5",
+        "name": "Qwen3.5",
+        "family": "qwen3.5",
+        "relation": "newer",
+        "is_default": false,
+        "installed": true,
+        "version": "Qwen 3.5, 9B",
+        "installed_build": "abababababab",
+        "installed_date": "2026-11-02T09:30:00-05:00",
+        "installed_size_bytes": 6600000000,
+        "digest": "sha256:abababababababababababababababababababababababababababababababab",
+        "download_bytes": 6600000000,
+        "download_text": "6.6 GB",
+        "vram_need_gb": 5.5,
+        "vram_source": "measured",
+        "fits": true,
+        "spare_mb": 2560,
+        "disk_ok": true,
+        "too_big": false,
+        "offer": "try",
+        "status": "benchmark candidate A; fewest broken strings in B1 (3.7% with presence penalty 0)",
+        "commands": {
+          "pull": {
+            "line": "ollama pull qwen3.5:9b",
+            "run": [
+              "engines",
+              "pull",
+              "qwen3.5:9b",
+              "--format",
+              "jsonl"
+            ]
+          },
+          "remove": {
+            "line": "ollama rm qwen3.5:9b",
+            "run": [
+              "engines",
+              "remove",
+              "qwen3.5:9b",
+              "--format",
+              "json"
+            ]
+          }
+        },
+        "license": {
+          "name": "Apache 2.0",
+          "source_url": null,
+          "verification": "unverified"
+        },
+        "measured": {
+          "good_rate": 0.65,
+          "wrong_rate": 0.0563,
+          "broken_rate": null,
+          "sample": 160,
+          "date": "2026-11-29",
+          "label": "Q1",
+          "judge": "Claude Opus 5.5, not blind, not native",
+          "tests": 1
+        }
+      },
+      "quality": {
+        "model_id": "qwen3",
+        "model_tag": "qwen3:8b",
+        "status": "measured",
+        "headline": {
+          "test_id": "q1-qwen-comparison-2026-11-29",
+          "test_label": "Q1",
+          "test_date": "2026-11-29",
+          "metric": "good_rate",
+          "numerator": 72,
+          "denominator": 160,
+          "value": 0.45,
+          "approximate": false,
+          "other_tests": 1
+        },
+        "measured": [
+          {
+            "test_id": "q1-qwen-comparison-2026-11-29",
+            "test_label": "Q1",
+            "test_date": "2026-11-29",
+            "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+            "judge": "Claude Opus 5.5, not blind, not native",
+            "rubric": "G good, A awkward, W wrong meaning",
+            "source": "measured",
+            "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+            "model_tags": [
+              "qwen3:8b"
+            ],
+            "metrics": {
+              "*": {
+                "awkward_rate": {
+                  "numerator": 62,
+                  "denominator": 160,
+                  "value": 0.3875
+                },
+                "good_rate": {
+                  "numerator": 72,
+                  "denominator": 160,
+                  "value": 0.45
+                },
+                "wrong_rate": {
+                  "numerator": 26,
+                  "denominator": 160,
+                  "value": 0.1625
+                }
+              },
+              "ar": {
+                "awkward_rate": {
+                  "numerator": 21,
+                  "denominator": 40,
+                  "value": 0.525
+                },
+                "good_rate": {
+                  "numerator": 10,
+                  "denominator": 40,
+                  "value": 0.25
+                },
+                "wrong_rate": {
+                  "numerator": 9,
+                  "denominator": 40,
+                  "value": 0.225
+                }
+              },
+              "de": {
+                "awkward_rate": {
+                  "numerator": 17,
+                  "denominator": 40,
+                  "value": 0.425
+                },
+                "good_rate": {
+                  "numerator": 18,
+                  "denominator": 40,
+                  "value": 0.45
+                },
+                "wrong_rate": {
+                  "numerator": 5,
+                  "denominator": 40,
+                  "value": 0.125
+                }
+              },
+              "ja": {
+                "awkward_rate": {
+                  "numerator": 14,
+                  "denominator": 40,
+                  "value": 0.35
+                },
+                "good_rate": {
+                  "numerator": 17,
+                  "denominator": 40,
+                  "value": 0.425
+                },
+                "wrong_rate": {
+                  "numerator": 9,
+                  "denominator": 40,
+                  "value": 0.225
+                }
+              },
+              "zh": {
+                "awkward_rate": {
+                  "numerator": 10,
+                  "denominator": 40,
+                  "value": 0.25
+                },
+                "good_rate": {
+                  "numerator": 27,
+                  "denominator": 40,
+                  "value": 0.675
+                },
+                "wrong_rate": {
+                  "numerator": 3,
+                  "denominator": 40,
+                  "value": 0.075
+                }
+              }
+            }
+          },
+          {
+            "test_id": "q0-wrong-only-2026-11-19",
+            "test_label": "Q0",
+            "test_date": "2026-11-19",
+            "domain": "40 strings per locale (de, ar, ja)",
+            "judge": "not recorded in docs/MEASURED_QUALITY.md",
+            "rubric": "wrong or not wrong only",
+            "source": "measured",
+            "source_ref": "docs/MEASURED_QUALITY.md, test Q0",
+            "model_tags": [
+              "qwen3:8b"
+            ],
+            "metrics": {
+              "*": {
+                "wrong_rate": {
+                  "numerator": 25,
+                  "denominator": 120,
+                  "value": 0.2083
+                }
+              }
+            }
+          }
+        ],
+        "vendor": []
+      },
+      "replacement_quality": {
+        "model_id": "qwen3.5",
+        "model_tag": "qwen3.5:9b",
+        "status": "measured",
+        "headline": {
+          "test_id": "q1-qwen-comparison-2026-11-29",
+          "test_label": "Q1",
+          "test_date": "2026-11-29",
+          "metric": "good_rate",
+          "numerator": 104,
+          "denominator": 160,
+          "value": 0.65,
+          "approximate": false,
+          "other_tests": 0
+        },
+        "measured": [
+          {
+            "test_id": "q1-qwen-comparison-2026-11-29",
+            "test_label": "Q1",
+            "test_date": "2026-11-29",
+            "domain": "Saropa UI strings, 40 per locale (de, ar, ja, zh), one pass",
+            "judge": "Claude Opus 5.5, not blind, not native",
+            "rubric": "G good, A awkward, W wrong meaning",
+            "source": "measured",
+            "source_ref": "docs/MEASURED_QUALITY.md, test Q1",
+            "model_tags": [
+              "qwen3.5:9b"
+            ],
+            "metrics": {
+              "*": {
+                "awkward_rate": {
+                  "numerator": 47,
+                  "denominator": 160,
+                  "value": 0.2938
+                },
+                "good_rate": {
+                  "numerator": 104,
+                  "denominator": 160,
+                  "value": 0.65
+                },
+                "wrong_rate": {
+                  "numerator": 9,
+                  "denominator": 160,
+                  "value": 0.0563
+                }
+              },
+              "ar": {
+                "awkward_rate": {
+                  "numerator": 16,
+                  "denominator": 40,
+                  "value": 0.4
+                },
+                "good_rate": {
+                  "numerator": 23,
+                  "denominator": 40,
+                  "value": 0.575
+                },
+                "wrong_rate": {
+                  "numerator": 1,
+                  "denominator": 40,
+                  "value": 0.025
+                }
+              },
+              "de": {
+                "awkward_rate": {
+                  "numerator": 14,
+                  "denominator": 40,
+                  "value": 0.35
+                },
+                "good_rate": {
+                  "numerator": 24,
+                  "denominator": 40,
+                  "value": 0.6
+                },
+                "wrong_rate": {
+                  "numerator": 2,
+                  "denominator": 40,
+                  "value": 0.05
+                }
+              },
+              "ja": {
+                "awkward_rate": {
+                  "numerator": 10,
+                  "denominator": 40,
+                  "value": 0.25
+                },
+                "good_rate": {
+                  "numerator": 26,
+                  "denominator": 40,
+                  "value": 0.65
+                },
+                "wrong_rate": {
+                  "numerator": 4,
+                  "denominator": 40,
+                  "value": 0.1
+                }
+              },
+              "zh": {
+                "awkward_rate": {
+                  "numerator": 7,
+                  "denominator": 40,
+                  "value": 0.175
+                },
+                "good_rate": {
+                  "numerator": 31,
+                  "denominator": 40,
+                  "value": 0.775
+                },
+                "wrong_rate": {
+                  "numerator": 2,
+                  "denominator": 40,
+                  "value": 0.05
+                }
+              }
+            }
+          }
+        ],
+        "vendor": [
+          {
+            "test_id": "vendor-index-translate-9b-card",
+            "test_label": "vendor",
+            "test_date": "2026-11-29",
+            "domain": "vendor benchmark sets (FLORES, WMT26, instTrans), one setup, not the Saropa domain",
+            "judge": "vendor-reported",
+            "rubric": null,
+            "source": "vendor",
+            "source_ref": "Index-Translate-9B model card, as recorded in plans/PLAN_translation_hub.md section 5.3",
+            "model_tags": [
+              "qwen3.5:9b"
+            ],
+            "metrics": {
+              "*": {
+                "flores_comet22": {
+                  "numerator": null,
+                  "denominator": null,
+                  "value": 0.8316
+                },
+                "flores_comet22_low_resource": {
+                  "numerator": null,
+                  "denominator": null,
+                  "value": 0.6774
+                },
+                "instrans_ifscore": {
+                  "numerator": null,
+                  "denominator": null,
+                  "value": 0.0609
+                },
+                "wmt26_judge": {
+                  "numerator": null,
+                  "denominator": null,
+                  "value": 60.31
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "hub_runner": {
+      "engine_setting": null,
+      "selection": null,
+      "model": null
+    },
+    "models": [
+      {
+        "tag": "qwen3.5:9b",
+        "model_id": "qwen3.5",
+        "name": "Qwen3.5",
+        "family": "qwen3.5",
+        "relation": "newer",
+        "is_default": false,
+        "installed": true,
+        "version": "Qwen 3.5, 9B",
+        "installed_build": "abababababab",
+        "installed_date": "2026-11-02T09:30:00-05:00",
+        "installed_size_bytes": 6600000000,
+        "digest": "sha256:abababababababababababababababababababababababababababababababab",
+        "download_bytes": 6600000000,
+        "download_text": "6.6 GB",
+        "vram_need_gb": 5.5,
+        "vram_source": "measured",
+        "fits": true,
+        "spare_mb": 2560,
+        "disk_ok": true,
+        "too_big": false,
+        "offer": "try",
+        "status": "benchmark candidate A; fewest broken strings in B1 (3.7% with presence penalty 0)",
+        "commands": {
+          "pull": {
+            "line": "ollama pull qwen3.5:9b",
+            "run": [
+              "engines",
+              "pull",
+              "qwen3.5:9b",
+              "--format",
+              "jsonl"
+            ]
+          },
+          "remove": {
+            "line": "ollama rm qwen3.5:9b",
+            "run": [
+              "engines",
+              "remove",
+              "qwen3.5:9b",
+              "--format",
+              "json"
+            ]
+          }
+        },
+        "license": {
+          "name": "Apache 2.0",
+          "source_url": null,
+          "verification": "unverified"
+        },
+        "measured": {
+          "good_rate": 0.65,
+          "wrong_rate": 0.0563,
+          "broken_rate": null,
+          "sample": 160,
+          "date": "2026-11-29",
+          "label": "Q1",
+          "judge": "Claude Opus 5.5, not blind, not native",
+          "tests": 1
+        }
+      },
+      {
+        "tag": "qwen3.5:4b",
+        "model_id": "qwen3.5",
+        "name": "Qwen3.5",
+        "family": "qwen3.5",
+        "relation": "newer",
+        "is_default": false,
+        "installed": false,
+        "version": "Qwen 3.5, 4B",
+        "installed_build": null,
+        "installed_date": null,
+        "installed_size_bytes": null,
+        "digest": null,
+        "download_bytes": 3300000000,
+        "download_text": "3.3 GB",
+        "vram_need_gb": 3.0,
+        "vram_source": "estimate",
+        "fits": true,
+        "spare_mb": 5120,
+        "disk_ok": true,
+        "too_big": false,
+        "offer": "download",
+        "status": "smaller size; not benchmarked",
+        "commands": {
+          "pull": {
+            "line": "ollama pull qwen3.5:4b",
+            "run": [
+              "engines",
+              "pull",
+              "qwen3.5:4b",
+              "--format",
+              "jsonl"
+            ]
+          },
+          "remove": {
+            "line": "ollama rm qwen3.5:4b",
+            "run": [
+              "engines",
+              "remove",
+              "qwen3.5:4b",
+              "--format",
+              "json"
+            ]
+          }
+        },
+        "license": {
+          "name": "Apache 2.0",
+          "source_url": null,
+          "verification": "unverified"
+        },
+        "measured": {
+          "good_rate": 0.5125,
+          "wrong_rate": 0.1437,
+          "broken_rate": null,
+          "sample": 160,
+          "date": "2026-11-29",
+          "label": "Q1",
+          "judge": "Claude Opus 5.5, not blind, not native",
+          "tests": 1
+        }
+      },
+      {
+        "tag": "qwen3:8b",
+        "model_id": "qwen3",
+        "name": "Qwen3",
+        "family": "qwen3",
+        "relation": "default",
+        "is_default": true,
+        "installed": true,
+        "version": "Qwen 3, 8B",
+        "installed_build": "abababababab",
+        "installed_date": "2026-11-02T09:30:00-05:00",
+        "installed_size_bytes": 5200000000,
+        "digest": "sha256:abababababababababababababababababababababababababababababababab",
+        "download_bytes": 5200000000,
+        "download_text": "5.2 GB",
+        "vram_need_gb": 6.7,
+        "vram_source": "estimate",
+        "fits": true,
+        "spare_mb": 1331,
+        "disk_ok": true,
+        "too_big": false,
+        "offer": "none",
+        "status": "production default by card size (D7 pending)",
+        "commands": {
+          "pull": {
+            "line": "ollama pull qwen3:8b",
+            "run": [
+              "engines",
+              "pull",
+              "qwen3:8b",
+              "--format",
+              "jsonl"
+            ]
+          },
+          "remove": {
+            "line": "ollama rm qwen3:8b",
+            "run": [
+              "engines",
+              "remove",
+              "qwen3:8b",
+              "--format",
+              "json"
+            ]
+          }
+        },
+        "license": {
+          "name": "Apache 2.0",
+          "source_url": null,
+          "verification": "unverified"
+        },
+        "measured": {
+          "good_rate": 0.45,
+          "wrong_rate": 0.1625,
+          "broken_rate": null,
+          "sample": 160,
+          "date": "2026-11-29",
+          "label": "Q1",
+          "judge": "Claude Opus 5.5, not blind, not native",
+          "tests": 2
+        }
+      },
+      {
+        "tag": "qwen3.6:27b",
+        "model_id": "qwen3.6",
+        "name": "Qwen3.6",
+        "family": "qwen3.6",
+        "relation": "newer",
+        "is_default": false,
+        "installed": false,
+        "version": "Qwen 3.6, 27B",
+        "installed_build": null,
+        "installed_date": null,
+        "installed_size_bytes": null,
+        "digest": null,
+        "download_bytes": null,
+        "download_text": null,
+        "vram_need_gb": 17.0,
+        "vram_source": "estimate",
+        "fits": false,
+        "spare_mb": null,
+        "disk_ok": null,
+        "too_big": true,
+        "offer": "none",
+        "status": "newer Qwen; smallest size is 27b",
+        "commands": {
+          "pull": {
+            "line": "ollama pull qwen3.6:27b",
+            "run": [
+              "engines",
+              "pull",
+              "qwen3.6:27b",
+              "--format",
+              "jsonl"
+            ]
+          },
+          "remove": {
+            "line": "ollama rm qwen3.6:27b",
+            "run": [
+              "engines",
+              "remove",
+              "qwen3.6:27b",
+              "--format",
+              "json"
+            ]
+          }
+        },
+        "license": {
+          "name": "unknown",
+          "source_url": null,
+          "verification": "unverified"
+        },
+        "measured": null
+      },
+      {
+        "tag": "qwen3.8:27b",
+        "model_id": "qwen3.8",
+        "name": "Qwen3.8",
+        "family": "qwen3.8",
+        "relation": "newer",
+        "is_default": false,
+        "installed": false,
+        "version": "Qwen 3.8, 27B",
+        "installed_build": null,
+        "installed_date": null,
+        "installed_size_bytes": null,
+        "digest": null,
+        "download_bytes": null,
+        "download_text": null,
+        "vram_need_gb": 17.0,
+        "vram_source": "estimate",
+        "fits": false,
+        "spare_mb": null,
+        "disk_ok": null,
+        "too_big": true,
+        "offer": "none",
+        "status": "newest Qwen found 2026-11-29; smallest size is 27b",
+        "commands": {
+          "pull": {
+            "line": "ollama pull qwen3.8:27b",
+            "run": [
+              "engines",
+              "pull",
+              "qwen3.8:27b",
+              "--format",
+              "jsonl"
+            ]
+          },
+          "remove": {
+            "line": "ollama rm qwen3.8:27b",
+            "run": [
+              "engines",
+              "remove",
+              "qwen3.8:27b",
+              "--format",
+              "json"
+            ]
+          }
+        },
+        "license": {
+          "name": "unknown",
+          "source_url": null,
+          "verification": "unverified"
+        },
+        "measured": null
+      }
+    ],
+    "rollback": {
+      "available": false,
+      "previous": null,
+      "previous_installed": null
+    },
+    "removable": [],
+    "trials": {
+      "qwen3.5:9b": {
+        "schema": "engines-trial.v1",
+        "ran_at": "2026-11-30T09:00:00-05:00",
+        "strings": 20,
+        "old": {
+          "tag": "qwen3:8b",
+          "passed": 17,
+          "failed": 3,
+          "not_run": 0,
+          "total": 20,
+          "stopped": null
+        },
+        "new": {
+          "tag": "qwen3.5:9b",
+          "passed": 19,
+          "failed": 1,
+          "not_run": 0,
+          "total": 20,
+          "stopped": null
+        }
+      }
+    },
+    "online_check": {
+      "command": [
+        "engines",
+        "online",
+        "--format",
+        "json"
+      ]
+    },
+    "digest_check": {
+      "proven": false,
+      "note": "The registry manifest endpoint is undocumented; that its SHA-256 equals the /api/tags digest is unverified (PLAN_engine_upgrade.md B4)."
+    },
+    "lines": [
+      "Ollama 0.40.16 running.",
+      "Graphics card: 8 GB.",
+      "Default model: qwen3:8b - OLD. Replaced by qwen3.5:9b (already installed, fits: 2560 MB spare, estimate).",
+      "qwen3.6:27b - newer, but needs about 17 GB; this card has 8 GB. Not offered.",
+      "qwen3.8:27b - newer, but needs about 17 GB; this card has 8 GB. Not offered.",
+      "Model list dated 2026-11-29.",
+      "Installed: qwen3.5:9b 6.6 GB, qwen3:8b 5.2 GB"
+    ],
+    "ollama_commands": {
+      "platform": "windows",
+      "download_url": "https://ollama.com/download",
+      "install": {
+        "line": "winget install --id Ollama.Ollama --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity",
+        "argv": [
+          "winget",
+          "install",
+          "--id",
+          "Ollama.Ollama",
+          "--exact",
+          "--source",
+          "winget",
+          "--accept-package-agreements",
+          "--accept-source-agreements",
+          "--disable-interactivity"
+        ]
+      },
+      "update": {
+        "line": "winget upgrade --id Ollama.Ollama --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity",
+        "argv": [
+          "winget",
+          "upgrade",
+          "--id",
+          "Ollama.Ollama",
+          "--exact",
+          "--source",
+          "winget",
+          "--accept-package-agreements",
+          "--accept-source-agreements",
+          "--disable-interactivity"
+        ]
+      },
+      "start": {
+        "line": "C:\\Users\\me\\AppData\\Local\\Programs\\Ollama\\ollama.exe serve",
+        "argv": [
+          "C:\\Users\\me\\AppData\\Local\\Programs\\Ollama\\ollama.exe",
+          "serve"
+        ]
+      }
+    },
+    "ollama_install": {
+      "executable": "C:\\Users\\me\\AppData\\Local\\Programs\\Ollama\\ollama.exe",
+      "install_dir": "C:\\Users\\me\\AppData\\Local\\Programs\\Ollama"
+    },
+    "engines": [
+      {
+        "id": "ollama",
+        "name": "Ollama",
+        "where": "local",
+        "dev_only": false,
+        "state": "ready",
+        "detail": "running",
+        "version": "0.40.16"
+      },
+      {
+        "id": "nllb",
+        "name": "NLLB",
+        "where": "local",
+        "dev_only": true,
+        "state": "missing",
+        "detail": "not_installed",
+        "version": null
+      }
+    ]
+  },
+  "onlineResult": {
+    "schema": "engines-online.v1",
+    "checked_at": "2026-11-30T09:10:00-05:00",
+    "from_cache": true,
+    "digest_check_proven": false,
+    "offline": false,
+    "requests": 3,
+    "failed": 0,
+    "ollama": "running",
+    "builds": [],
+    "ollama_release": {
+      "url": "https://api.github.com/repos/ollama/ollama/releases/latest",
+      "http": 200,
+      "latest": "0.40.16",
+      "installed": "0.40.16",
+      "update_available": false,
+      "error": null
+    },
+    "watch": []
+  },
+  "onlineError": null,
+  "onlineOn": true,
+  "oldStrings": null
+}

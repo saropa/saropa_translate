@@ -183,6 +183,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("engines.remove", "engines"),
   // Read only: counts the texts made by an older model.
   auto("engines.old_strings", "engines", { also: ["review"] }),
+  // Install, update or start Ollama with the command the status shows (owner ruling: a button runs it).
+  control("engines.ollama", "engines"),
 
   // ---- Setup > Settings ----
   auto("pc_profile.check", "settings"),

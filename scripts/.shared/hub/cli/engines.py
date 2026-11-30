@@ -10,6 +10,7 @@ Command (``scripts/translate.py engines ...``)::
     engines go-back      [--format text|json]
     engines remove TAG   [--format text|json]
     engines old-strings  [--project NAME ...] [--old-model GLOB ...] [--format text|json]
+    engines ollama install|update|start [--format text|jsonl]
 
 * ``status`` (read only, offline): Ollama up or down and its version, the
   card, free disk, the default model and its state (current, old, not
@@ -29,6 +30,9 @@ Command (``scripts/translate.py engines ...``)::
 * ``remove`` deletes one model from this PC; never the default. Owner go-ahead.
 * ``old-strings`` (read only) counts shipped strings made by an older model
   family, per registered project, with the ``redo preview`` commands to open.
+* ``ollama`` installs, updates or starts Ollama with the exact command the
+  status shows for this platform (``hub.engines.commands``: one source for the
+  line shown and the command run). Owner go-ahead for that run.
 
 Every check, download, trial and default change is logged
 (``hub.engines.eventlog``). Exit codes: 0 done; 1 the action ran and failed
@@ -44,7 +48,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
-from hub.engines import actions, eventlog, online, upgrade
+from hub.engines import actions, commands, eventlog, online, upgrade
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
 from hub.l10n import t
@@ -53,8 +57,10 @@ from hub.models import model_local, model_pick, model_registry, model_settings
 from . import _common
 
 NAME = "engines"
+# Download progress goes to the run bar in megabytes (whole numbers); the GB text rides along as the item.
+MB = 1_000_000
 HELP = "engines.help"
-ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings")
+ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings", "ollama")
 
 # ---- seams: tests replace these; the real ones touch this PC --------------------------------
 
@@ -108,9 +114,15 @@ def _backend_for(settings) -> Callable[[str], object]:
     return make
 
 
-# Seams for tests: the program lookup and the online fetcher.
+# Seams for tests: the program lookup, the online fetcher, the platform and the step runners.
 _which = shutil.which
 _fetch = online.urllib_fetch
+_platform = commands.platform_name
+_run_command = commands.subprocess_runner
+_start_detached = commands.detached_starter
+# How long Start waits for the server to answer, and how often it asks.
+START_WAIT_S = 30.0
+START_POLL_S = 1.0
 
 
 # ---- arguments ---------------------------------------------------------------------------
@@ -122,10 +134,13 @@ def configure(parser) -> None:
     for name in ACTIONS:
         p = sub.add_parser(name, help=t(f"engines.{name.replace('-', '_')}.help"))
         p.add_argument("--registry", default=None, metavar="FILE", help=t("engines.opt.registry"))
-        choices = ("text", "jsonl") if name == "pull" else ("text", "json")
+        # pull and ollama stream one JSON line per event; the others print one document.
+        choices = ("text", "jsonl") if name in ("pull", "ollama") else ("text", "json")
         p.add_argument("--format", choices=choices, default="text", help=t("engines.opt.format"))
         if name in ("pull", "make-default", "remove"):
             p.add_argument("tag", help=t("engines.opt.tag"))
+        if name == "ollama":
+            p.add_argument("step", choices=commands.STEPS, help=t("engines.opt.step"))
         if name == "status":
             p.add_argument("--warn-days", type=int, default=upgrade.DEFAULT_WARN_DAYS, choices=(30, 60, 90),
                            help=t("engines.opt.warn_days"))
@@ -185,6 +200,8 @@ def gather_status(args, root: Path) -> dict:
         previous=previous, engine_model=engine_settings.load(root).model, selection=selection,
         trials=upgrade.read_trials(root), now=now, warn_days=getattr(args, "warn_days", upgrade.DEFAULT_WARN_DAYS),
         quality=_quality)
+    # The page's commands, licenses, measured numbers and engine rows (owner rulings; hub.engines.commands).
+    commands.enrich(status, models, quality=_quality, plat=_platform(), which=_which)
     eventlog.write("engines.status", {"ollama": local.state, "default": pick.tag, "state": status["default"]["state"],
                                       "replacement": (status["default"]["replacement"] or {}).get("tag")})
     return status
@@ -261,6 +278,10 @@ def _emit(args) -> Callable[[dict], None]:
 
     def emit(event: dict) -> None:
         """Print one event and flush, so the page's progress line moves at once."""
+        # The run bar's line (contract C-A): done of total in MB, with the GB text as the live item.
+        if event["event"] == "progress" and event.get("total_bytes"):
+            _common.progress(t("engines.progress.pull", tag=event["tag"]), done=int(event.get("done_bytes") or 0) // MB,
+                             total=int(event["total_bytes"]) // MB, item=event.get("text") or None, step="pull")
         if args.format == "jsonl":
             sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\n")  # l10n-ignore: machine output
         elif event["event"] == "start":
@@ -510,8 +531,90 @@ def _old_strings(args, root: Path) -> int:
     return _common.OK
 
 
+# ---- ollama: install, update or start it (owner ruling: a button runs the command the page shows) ----
+
+
+def _line_out(args, event: dict) -> None:
+    """One event of ``ollama``: a JSON line for the page, or a plain line."""
+    import json  # noqa: PLC0415
+
+    if args.format == "jsonl":
+        sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\n")  # l10n-ignore: machine output
+    elif event.get("text"):
+        _say(event["text"])
+    sys.stdout.flush()
+
+
+def _wait_for_server(deadline_s: float, sleep: Callable[[float], None]) -> str | None:
+    """Ask the local server for its version until it answers or the time is up; its version or None."""
+    waited = 0.0
+    while True:
+        local = upgrade.read_ollama(_read_client, installed=True)
+        # Running: the start worked.
+        if local.state == upgrade.RUNNING:
+            return local.version or ""
+        # Out of time: the start did not bring the server up.
+        if waited >= deadline_s:
+            return None
+        sleep(START_POLL_S)
+        waited += START_POLL_S
+
+
+def _ollama(args, root: Path) -> int:
+    """``ollama STEP``: run the install, update or start command the status shows (owner go-ahead)."""
+    import time  # noqa: PLC0415
+
+    plan = commands.ollama_commands(_platform(), _which)
+    step = plan[args.step]
+    # No command on this PC (no winget or Homebrew): the page offers the download page instead.
+    if not step["argv"]:
+        _common.err(t("engines.ollama.no_command", url=plan["download_url"]))
+        return _common.USAGE
+    try:
+        # Checked before any process starts, so a refused click changes nothing.
+        GoAhead.owner_run()
+    except NoGoAhead as exc:
+        _common.err(t("engines.no_go", error=str(exc)))
+        return _common.USAGE
+    label = t(f"engines.progress.{args.step}")
+    eventlog.write(f"engines.ollama.{args.step}", {"command": step["line"]})
+    _line_out(args, {"schema": "engines-ollama.v1", "event": "start", "step": args.step, "command": step["line"],
+                     "started_at": _now().isoformat(timespec="seconds")})
+    _common.progress(label, step=args.step)
+
+    def line(text: str) -> None:
+        """Pass one output line on, so the page shows the program is alive."""
+        # Blank lines carry nothing.
+        if text.strip():
+            _common.progress(label, item=text.strip()[:120], step=args.step)
+            _line_out(args, {"schema": "engines-ollama.v1", "event": "line", "text": text})
+
+    # Start leaves the server running after this process ends; install and update run to their end.
+    runner = _start_detached if args.step == commands.STEP_START else _run_command
+    try:
+        code = runner(step["argv"], line)
+    except OSError as exc:
+        eventlog.write(f"engines.ollama.{args.step}.failed", {"error": str(exc)})
+        _common.err(t("engines.ollama.failed", command=step["line"], error=str(exc)))
+        return _common.FAILED
+    version = None
+    # Start: the server must answer before the step counts as done.
+    if args.step == commands.STEP_START and code == 0:
+        version = _wait_for_server(START_WAIT_S, time.sleep)
+        if version is None:
+            code = 1
+    if code != 0:
+        eventlog.write(f"engines.ollama.{args.step}.failed", {"code": code})
+        _common.err(t("engines.ollama.failed", command=step["line"], error=f"exit {code}"))
+        return _common.FAILED
+    eventlog.write(f"engines.ollama.{args.step}.done", {"version": version})
+    _line_out(args, {"schema": "engines-ollama.v1", "event": "done", "step": args.step, "version": version,
+                     "text": t(f"engines.ollama.{args.step}.done")})
+    return _common.OK
+
+
 HANDLERS = {"status": _status, "online": _online, "pull": _pull, "trial": _trial, "make-default": _make_default,
-            "go-back": _go_back, "remove": _remove, "old-strings": _old_strings}
+            "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama}
 
 
 def run(args) -> int:

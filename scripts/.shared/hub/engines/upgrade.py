@@ -199,7 +199,10 @@ def _row(models: list[dict], model: dict, version: dict, default_tag: str, defau
         offer = OFFER_TRY if is_installed else OFFER_DOWNLOAD if is_installed is False else OFFER_NONE
     return {
         "tag": tag, "model_id": model["id"], "name": model.get("name"), "family": model.get("family"),
-        "relation": rel, "is_default": rel == REL_DEFAULT, "installed": is_installed,
+        # The default is one tag. Other sizes of the default's family also relate as "default", and
+        # deciding by relation flagged every one of them as the default model (qwen3:14b and qwen3:4b
+        # beside qwen3:8b), so the page showed three models "in use".
+        "relation": rel, "is_default": tag.lower() == default_tag.lower(), "installed": is_installed,
         "version": version_text(model.get("name"), tag),
         "installed_build": installed_build((have or {}).get("digest")), "installed_date": (have or {}).get("modified"),
         "installed_size_bytes": (have or {}).get("size"), "digest": (have or {}).get("digest"),

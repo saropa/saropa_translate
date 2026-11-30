@@ -17,6 +17,7 @@ Errors go to stderr as one plain line.
 | `go-back --format json` | no | no | model table choice; log |
 | `remove TAG --format json` | no | yes | deletes the model; log |
 | `old-strings [--project NAME ...] [--old-model GLOB ...] --format json` | no | no | nothing |
+| `ollama install\|update\|start --format jsonl` | install and update download Ollama (winget, Homebrew or Ollama's script) | yes | Ollama itself; log |
 
 The go-ahead is `SAROPA_TRANSLATE_OWNER_GO=run-it` in that one process's environment (the extension sets it for
 the clicked action only). `status` needs none: it only sends `GET /api/version` and `GET /api/tags` to a running
@@ -52,6 +53,12 @@ Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or go
   "trials": {"qwen3.5:9b": { /* last trial summary, see trial */ }},
   "online_check": {"command": ["engines", "online", "--format", "json"]},
   "digest_check": {"proven": false, "note": "..."},
+  "ollama_commands": {"platform": "windows|macos|linux", "download_url": "https://ollama.com/download",
+                      "install": {"line": "winget install --id Ollama.Ollama ...|null", "argv": [...]|null},
+                      "update": {"line": "...|null", "argv": [...]|null}, "start": {"line": "...|null", "argv": [...]|null}},
+  "ollama_install": {"executable": "path|null", "install_dir": "path|null"},
+  "engines": [{"id": "ollama|nllb", "name": "Ollama", "where": "local", "dev_only": false,
+               "state": "ready|attention|missing|unknown", "detail": "running|...", "version": "0.40.16|null"}],
   "lines": ["Ollama 0.40.16 running.", "Graphics card: 8 GB.", "Default model: qwen3:8b - OLD. ...", "..."]
 }
 ```
@@ -75,9 +82,20 @@ Model row:
   "disk_ok": true,                  // null: size or free space unknown
   "too_big": false,                 // newer, but needs more than the card has: show greyed out
   "offer": "try|download|none",     // try: installed newer model; download: not installed
-  "status": "registry prose"
+  "status": "registry prose",
+  "commands": {"pull": {"line": "ollama pull qwen3.5:9b", "run": ["engines", "pull", "qwen3.5:9b", "--format", "jsonl"]},
+               "remove": {"line": "ollama rm qwen3.5:9b", "run": ["engines", "remove", "qwen3.5:9b", "--format", "json"]}},
+  "license": {"name": "Apache 2.0", "source_url": "https...|null", "verification": "unverified"} | null,
+  "measured": {"good_rate": 0.65, "wrong_rate": 0.056, "broken_rate": null, "sample": 160, "date": "2026-11-29",
+               "label": "Q1", "judge": "...", "tests": 1} | null      // null: not tested (say so in gray, never 0)
 }
 ```
+
+Owner ruling: anything out of date shows the exact command line (with Copy), a button that runs that same
+command, and Re-check. `ollama_commands` and each row's `commands` are that one source: the page shows `line`;
+`engines ollama STEP` runs the `argv` behind it (`hub/engines/commands.py`, built with the setup fix's winget
+helpers), and a model's button runs `run`. A step with `line: null` has no command on this PC (no winget or
+Homebrew): the page offers the download page instead.
 
 Page buttons from the status:
 
@@ -136,6 +154,20 @@ resumes. No time estimates are produced.
 ```
 
 The summary without `side_by_side` is appended to `<hub>/engines/trials.jsonl` and shows up in `status.trials`.
+
+## `ollama STEP` (`--format jsonl`, schema `engines-ollama.v1`)
+
+```jsonc
+{"schema": "engines-ollama.v1", "event": "start", "step": "update", "command": "winget upgrade --id Ollama.Ollama ...", "started_at": "..."}
+{"schema": "engines-ollama.v1", "event": "line", "text": "one output line of the command"}
+{"schema": "engines-ollama.v1", "event": "done", "step": "update", "version": "0.41.0|null", "text": "Ollama updated."}
+```
+
+Owner go-ahead for that run (the click). `start` launches the command in the background and is done only once
+Ollama answers on 127.0.0.1 (up to 30 seconds); it loads no model. Exit 2: no go-ahead, or no command on this PC
+(stderr names the download page); exit 1: the command failed or the server never answered. Progress lines
+(contract C-A) carry the step and each output line as the item; `pull` also sends them, done of total in MB with
+the "2.1 of 6.6 GB, 32%" text as the item.
 
 ## `make-default`, `go-back` (schema `engines-default.v1`), `remove` (schema `engines-remove.v1`)
 

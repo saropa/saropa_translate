@@ -1,0 +1,14 @@
+{
+  "run": {
+    "id": "r1",
+    "tab": "engines",
+    "label": "Downloading Qwen 3.5, 9B",
+    "phase": "running",
+    "step": "Downloading qwen3.5:9b",
+    "item": "2.1 of 6.6 GB, 32%",
+    "done": 2112,
+    "total": 6600,
+    "percent": 32,
+    "startedAt": "2026-11-30T19:10:00.000Z"
+  }
+}
