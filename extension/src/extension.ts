@@ -7,10 +7,16 @@
  * features.ts decides which of that this build offers: with TRANSLATION_FEATURES off it is audit
  * reports only (no daemon, no job control, no setup check or fix).
  *
+ * The rebuilt UI (W1-A) lives beside the old pages until Wave 4: three screens (screens/screenPanel.ts)
+ * fed by tab controllers, the check scheduler (checks/scheduler.ts) that runs read-only checks by
+ * itself, and the run service (screens/runService.ts) for user-started runs. Commands openScreen,
+ * stopRun and refreshScreen reach them; the sidebar is rewired to them in W2-1.
+ *
  * Every user-facing string goes through vscode.l10n.t (bundles in l10n/, manifest strings in
  * package.nls.json); no first-person voice; every command gives a visible outcome.
  */
-import { execFile } from "child_process";
+import { execFile, spawn } from "child_process";
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -32,6 +38,28 @@ import { currentFolder, registeredName, samePath } from "./project";
 import { PAGE_IDS, Sidebar } from "./sidebar";
 import { OncePerSession, Section, ctxOptions, sections } from "./sidebarModel";
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
+import { CheckCache } from "./checks/cache";
+import { KINDS } from "./checks/kinds";
+import { Scheduler, runCheckChild } from "./checks/scheduler";
+import { CheckContext, CheckKind, CheckResult, ProjectRef } from "./checks/types";
+import { REAL_TIMERS } from "./checks/watch";
+import { hoverProviders } from "./hover";
+import { writeLog } from "./logFile";
+import { childEnvFor } from "./pageGate";
+import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
+import { loadFixtures } from "./screens/fixtures";
+import { GEAR_OPTIONS, SectionId, TabId, isSectionId, isTabId } from "./screens/protocol";
+import { RunService } from "./screens/runService";
+import { PanelFactory, ScreenHost } from "./screens/screenPanel";
+import { ServiceRouter } from "./screens/services";
+import { LookupService } from "./services/lookup";
+import { RenderService } from "./services/render";
+import { buildScreenHtml, makeNonce } from "./webviewHtml";
+
+/** Longest a read-only check child may run before it is stopped (a hang must not block its kind forever). */
+const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
+/** Wait after activation before the start-up checks, so VS Code start-up settles first (plan 4A.1). */
+const STARTUP_DELAY_MS = 3000;
 
 /** vscode.l10n.t with the one signature the shared modules use ({name} placeholders). */
 const t: Translate = (message, args) => (args ? vscode.l10n.t(message, args) : vscode.l10n.t(message));
@@ -77,6 +105,12 @@ class Extension {
   private readonly pages: PagePanels;
   /** The "folder not set" notification is shown at most once per session (owner F5 report). */
   private readonly repoNotice = new OncePerSession();
+  /** The read-only checks that run by themselves (plan 4A). */
+  private readonly scheduler: Scheduler;
+  /** User-started runs from the screens (contract C-C). */
+  private readonly runs: RunService;
+  /** The three screens (Setup, Audit, Run); the old pages above stay reachable until Wave 4. */
+  private readonly screens: ScreenHost;
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.client = new DaemonClient(() => readSession(sessionFile(this.data())));
@@ -99,6 +133,162 @@ class Extension {
       features: TRANSLATION_FEATURES, storage: context.globalStorageUri.fsPath,
       log: (line) => this.log.appendLine(line), pendingTool: () => this.pendingTool, afterAudit: () => this.afterAudit(),
     });
+    const newId = () => crypto.randomBytes(12).toString("hex");
+    const readOrNull = (file: string): string | null => {
+      try {
+        return fs.readFileSync(file, "utf8");
+      } catch {
+        // A missing file is a normal answer for the cache and the fixtures.
+        return null;
+      }
+    };
+    // Fixture mode (screenshots): files feed the screens and nothing runs.
+    const fixtures = loadFixtures(process.env, readOrNull, new Date());
+    this.scheduler = new Scheduler({
+      definitions: KINDS,
+      context: (kind, progress, previous) => this.checkContext(kind, progress, previous),
+      cache: new CheckCache({ read: readOrNull, write: (file, body) => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, body, "utf8");
+      } }, () => this.data(), () => this.projectFolder()),
+      timers: REAL_TIMERS,
+      now: () => new Date(),
+      folder: () => this.projectFolder(),
+      failureLog: (kind, text) => this.checkFailureLog(kind, text),
+      log: (line) => this.log.appendLine(line),
+      frozen: fixtures ? fixtures.checks : null,
+    });
+    this.runs = new RunService({
+      t, repo: () => this.repo(), python: () => this.python(), logRoot: () => this.projectFolder() || this.data(),
+      env: () => process.env, now: () => new Date(), suspendWatch: () => this.scheduler.suspendWatch(),
+      requestCheck: (kind, reason) => this.scheduler.request(kind, reason),
+      onChange: (section) => this.screens.runChanged(section),
+      disabled: () => fixtures !== null, newId,
+    });
+    this.screens = new ScreenHost({
+      t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
+      services: new ServiceRouter({ render: new RenderService(), lookup: new LookupService() }),
+      project: () => this.projectRef(), dev: () => this.developerFunctions(), translation: TRANSLATION_FEATURES,
+      options: () => this.gearOptions(), strings: () => this.screenStrings(), lang: vscode.env.language,
+      openFile: (file, line) => this.openFile(file, line), executeCommand: (command) => vscode.commands.executeCommand(command),
+      newId, fixtures, log: (line) => this.log.appendLine(line),
+    });
+  }
+
+  // ---- screens and checks (W1-A) ---------------------------------------------------
+
+  /** The open project as the screens name it: the folder name, never a chosen or registered name. */
+  private projectRef(): ProjectRef | null {
+    const folder = this.projectFolder();
+    return folder ? { name: path.basename(folder), folder } : null;
+  }
+
+  /** The C-F gear options from the settings, each with its contract default. */
+  private gearOptions(): Record<string, boolean> {
+    const c = this.config();
+    return Object.fromEntries(Object.entries(GEAR_OPTIONS).map(([key, def]) => [key, c.get<boolean>(key, def)]));
+  }
+
+  /** Developer functions: the Setup gear option, or on by itself when the open folder is the tool (C-F). */
+  private developerFunctions(): boolean {
+    const folder = this.projectFolder();
+    const repo = this.repo();
+    return this.config().get<boolean>("setup.developerFunctions", false) || (!!folder && !!repo && samePath(folder, repo));
+  }
+
+  /** The screen strings for the display language (fallback.pageStrings merges the fragments, W1-C). */
+  private screenStrings(): Record<string, string> {
+    const repo = this.repo();
+    // Without the tool files the screens show the prerequisite card, whose words the screen kit carries.
+    return repo ? pageStrings(dashboardFolder(repo), vscode.env.language, (f) => fs.readFileSync(f, "utf8")) : {};
+  }
+
+  /** Open a file in an editor tab (Open Log, a problem's line); a failure is logged, not thrown at the screen. */
+  private async openFile(file: string, line?: number): Promise<void> {
+    const at = new vscode.Position(Math.max(0, (line || 1) - 1), 0);
+    try {
+      await vscode.window.showTextDocument(vscode.Uri.file(file), { selection: new vscode.Range(at, at), preview: false });
+    } catch (err) {
+      this.log.appendLine(`open ${file}: ${String((err as Error)?.message || err)}`);
+    }
+  }
+
+  /** The context of one check run: read-only children only, never the owner go-ahead. */
+  private checkContext(kind: CheckKind, progress: (event: ProgressEvent) => void, previous: CheckResult | null): CheckContext {
+    const repo = this.repo();
+    const python = this.python();
+    // Both conditions false: a check never hands on the owner go-ahead (contract C-C).
+    const env = { ...childEnvFor(process.env, false, false), [PROGRESS_ENV]: PROGRESS_VALUE, PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
+    const cwd = repo || this.projectFolder() || os.homedir();
+    const child = (args: string[]) => runCheckChild(spawn, python[0], [...python.slice(1), ...args], { cwd, env, timeoutMs: CHECK_TIMEOUT_MS, progress });
+    this.log.appendLine(`check ${kind}: context for ${this.projectFolder() || "no folder"}`);
+    return {
+      project: this.projectRef(), repo, data: this.data(), python, previous, progress, exists: fs.existsSync,
+      exec: (args: string[]) => child(args),
+      // Without the tool files there is no script; the prerequisite check gates every kind that calls this.
+      cli: (args: string[]) => child([path.join(repo || "", "scripts", "translate.py"), ...args]),
+    };
+  }
+
+  /** The log of a failed automatic check (choice C6): only failures write one. */
+  private checkFailureLog(kind: CheckKind, text: string): string | undefined {
+    try {
+      return writeLog(this.projectFolder() || this.data(), `check ${kind}\n${text}`, new Date(), process.env);
+    } catch {
+      // The failure line still reaches the screen; only the log path is missing.
+      return undefined;
+    }
+  }
+
+  /** The real webview panels of the three screens, loading dashboard/screens.html once each. */
+  private panelFactory(): PanelFactory {
+    return {
+      create: (section, title, events) => {
+        const repo = this.repo();
+        const dashboard = repo ? dashboardFolder(repo) : path.join(this.context.extensionPath, "media");
+        const panel = vscode.window.createWebviewPanel(`saropaTranslate.screen.${section}`, title, vscode.ViewColumn.Active, {
+          enableScripts: true,
+          // Kept while hidden so animations and the selection survive a tab switch; only three exist.
+          retainContextWhenHidden: true,
+          localResourceRoots: [vscode.Uri.file(dashboard)],
+          enableCommandUris: false,
+          enableForms: false,
+        });
+        panel.webview.html = this.screenHtml(panel.webview, dashboard, section);
+        panel.webview.onDidReceiveMessage(events.message);
+        panel.onDidDispose(events.disposed);
+        panel.onDidChangeViewState((e) => events.visibility(e.webviewPanel.visible));
+        return {
+          post: (message) => void panel.webview.postMessage(message),
+          reveal: () => panel.reveal(),
+          get visible() { return panel.visible; },
+          dispose: () => panel.dispose(),
+        };
+      },
+    };
+  }
+
+  /** dashboard/screens.html for one screen; a missing or broken template shows the reason (a build defect). */
+  private screenHtml(webview: vscode.Webview, dashboard: string, section: SectionId): string {
+    try {
+      const template = fs.readFileSync(path.join(dashboard, "screens.html"), "utf8");
+      return buildScreenHtml(template, {
+        asUri: (rel) => webview.asWebviewUri(vscode.Uri.file(path.join(dashboard, ...rel.split("/")))).toString(),
+        cspSource: webview.cspSource, nonce: makeNonce(crypto.randomBytes),
+        lang: vscode.env.language, section,
+      });
+    } catch (err) {
+      const reason = String((err as Error)?.message || err).replace(/[&<>"]/g, "");
+      this.log.appendLine(`screen ${section}: ${reason}`);
+      return `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'"></head>`
+        + `<body><h1>Saropa Translate</h1><p>${reason}</p></body></html>`;
+    }
+  }
+
+  /** The openScreen command: a tab id or a screen id; from the palette (no id) the Audit screen. */
+  private openScreen(target: unknown): void {
+    const id: SectionId | TabId = isTabId(target) || isSectionId(target) ? target : "overview";
+    this.screens.open(id);
   }
 
   // ---- project of this window ----------------------------------------------------
@@ -111,6 +301,9 @@ class Extension {
    * with focus leaves no active editor, which must not move the project back to the first folder.
    */
   private activeFolder: string | undefined;
+
+  /** The folder the screens and checks last worked on (undefined before the first look). */
+  private screensFolder: string | null | undefined;
 
   /** The newest problem count of the current project, shown on the Project page. */
   private problemCount: number | null = null;
@@ -176,6 +369,14 @@ class Extension {
 
   /** Something about the project changed: redraw the sections and pages, and recount problems. */
   private projectChanged(): void {
+    // The screens and checks drop their state only when the folder really changed: this method also
+    // runs for a refresh or a settings edit, which must not throw away every check result.
+    const folder = this.projectFolder();
+    if (folder !== this.screensFolder) {
+      this.screensFolder = folder;
+      this.scheduler.projectChanged();
+      this.screens.projectChanged();
+    }
     this.sidebar.refresh();
     // Previews are dropped too: one made for the previous project must not unlock a change here.
     this.pages.projectChanged();
@@ -398,6 +599,11 @@ class Extension {
     register("saropaTranslate.setupOptions", () => this.sectionOptions("setup"));
     register("saropaTranslate.auditOptions", () => this.sectionOptions("audit"));
     register("saropaTranslate.runOptions", () => this.sectionOptions("run"));
+    // The three screens (W1-A): open at a tab or screen, stop a screen's run, recheck what it shows.
+    register("saropaTranslate.openScreen", (target?: unknown) => this.openScreen(target));
+    register("saropaTranslate.stopRun", (section?: unknown) => this.screens.stopRun(isSectionId(section) ? section : undefined));
+    register("saropaTranslate.refreshScreen", (section?: unknown) => this.screens.refresh(isSectionId(section) ? section : undefined));
+    this.startChecks();
     // The palette hides the translation commands until this key is true (package.json menus).
     void vscode.commands.executeCommand("setContext", TRANSLATION_CONTEXT, TRANSLATION_FEATURES);
     if (TRANSLATION_FEATURES) {
@@ -425,6 +631,27 @@ class Extension {
     if (!this.repo()) {
       this.promptForRepo();
     }
+  }
+
+  /**
+   * Wire the checks to VS Code: file changes (debounced in the scheduler's watch), window focus, the
+   * hover stub, and the start-up checks once start-up settled. Nothing here writes into the project.
+   */
+  private startChecks(): void {
+    this.screensFolder = this.projectFolder();
+    // Every file event of the window goes to the watch, which keeps only the project's relevant ones.
+    this.scheduler.watch.attach((onChange) => {
+      const watcher = vscode.workspace.createFileSystemWatcher("**/*");
+      const changed = (uri: vscode.Uri) => onChange(uri.fsPath);
+      return vscode.Disposable.from(watcher, watcher.onDidChange(changed), watcher.onDidCreate(changed), watcher.onDidDelete(changed));
+    });
+    this.context.subscriptions.push(
+      // A Python installed meanwhile is noticed when the window comes back (plan 4.2, no "check again" button).
+      vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.scheduler.focus(); } }),
+      ...hoverProviders(),
+      { dispose: () => { this.screens.dispose(); this.runs.dispose(); this.scheduler.dispose(); } });
+    const timer = setTimeout(() => this.scheduler.start(), STARTUP_DELAY_MS);
+    this.context.subscriptions.push({ dispose: () => clearTimeout(timer) });
   }
 
   /** Commands that start, steer or prepare a translation (features.ts TRANSLATION_COMMANDS). */
@@ -457,6 +684,8 @@ class Extension {
     }
     // Section options change page command lines and the badge; a new folder changes everything.
     this.projectChanged();
+    // The screens read the gear options and the developer flag at init, so they start again.
+    this.screens.optionsChanged();
     void this.refresh(false);
   }
 

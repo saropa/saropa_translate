@@ -131,6 +131,21 @@
         "category": "Saropa Translate"
       },
       {
+        "command": "saropaTranslate.openScreen",
+        "title": "%command.openScreen%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.stopRun",
+        "title": "%command.stopRun%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.refreshScreen",
+        "title": "%command.refreshScreen%",
+        "category": "Saropa Translate"
+      },
+      {
         "command": "saropaTranslate.setupOptions",
         "title": "%command.setupOptions%",
         "category": "Saropa Translate",
@@ -213,6 +228,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "%config.setup.checkUpdates%"
+        },
+        "saropaTranslate.setup.developerFunctions": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.setup.developerFunctions%"
         },
         "saropaTranslate.setup.onlyMissing": {
           "type": "boolean",
@@ -379,6 +399,7 @@
   },
   "scripts": {
     "compile": "tsc -p .",
+    "l10n": "node tools/l10n.js",
     "test": "tsc -p . && node --test \"out/test/unit/*.test.js\"",
     "test:integration": "tsc -p . && node out/test/integration/run.js"
   },

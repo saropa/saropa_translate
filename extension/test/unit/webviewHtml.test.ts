@@ -4,7 +4,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { buildHtml, csp, makeNonce } from "../../src/webviewHtml";
+import { buildHtml, buildScreenHtml, csp, makeNonce } from "../../src/webviewHtml";
 import { DASHBOARD } from "./helpers";
 
 const INDEX = fs.readFileSync(path.join(DASHBOARD, "index.html"), "utf8");
@@ -55,5 +55,43 @@ describe("webview HTML", () => {
 
   it("nonces are letters and digits only", () => {
     assert.match(makeNonce(() => Buffer.from("++//==abcdefghijkl")), /^[A-Za-z0-9]+$/);
+  });
+});
+
+describe("screen HTML (W1-A: the three screens load dashboard/screens.html)", () => {
+  // A stand-in template; the real screens.html is W1-B's and arrives with the Wave 1 merge.
+  const TEMPLATE = [
+    '<!DOCTYPE html><html lang="en"><head>',
+    '<link rel="stylesheet" href="css/tokens.css"><link rel="stylesheet" href="css/tabs/overview.css">',
+    '</head><body><div id="screen"></div>',
+    '<script src="js/progress.js"></script><script src="js/screens/host.js"></script><script src="js/screens/tabs/overview.js"></script>',
+    "</body></html>",
+  ].join("\n");
+  const SOPTS = { asUri: (rel: string) => "vscode-resource://dash/" + rel, cspSource: "vscode-resource:", nonce: "N0nce", lang: "de", section: "audit" };
+  const html = buildScreenHtml(TEMPLATE, SOPTS);
+
+  it("rewrites js/, js/screens/, js/screens/tabs/, css/ and css/tabs/ paths with the nonce", () => {
+    for (const rel of ["js/progress.js", "js/screens/host.js", "js/screens/tabs/overview.js"]) {
+      assert.ok(html.includes(`<script nonce="N0nce" src="vscode-resource://dash/${rel}"`), rel);
+    }
+    assert.ok(html.includes('href="vscode-resource://dash/css/tabs/overview.css"'));
+    assert.ok(!/(src|href)="(css|js)\//.test(html));
+    assert.ok(html.includes(`<meta http-equiv="Content-Security-Policy" content="${csp("vscode-resource:", "N0nce")}">`));
+  });
+
+  it("puts the language and the screen on <html>; a bad screen id falls back", () => {
+    assert.ok(html.includes('<html lang="de" data-saropa-section="audit">'));
+    assert.ok(buildScreenHtml(TEMPLATE, { ...SOPTS, section: "x\"y", lang: "bad lang" }).includes('<html lang="en" data-saropa-section="audit">'));
+  });
+
+  it("refuses an inline script and a script in another folder", () => {
+    assert.throws(() => buildScreenHtml(TEMPLATE.replace("</body>", "<script>alert(1)</script></body>"), SOPTS));
+    assert.throws(() => buildScreenHtml(TEMPLATE.replace("js/progress.js", "js/../../x.js"), SOPTS));
+    assert.throws(() => buildScreenHtml(TEMPLATE.replace("js/progress.js", "lib/x.js"), SOPTS));
+  });
+
+  it("the dashboard keeps working: deeper folders are allowed there too", () => {
+    assert.ok(buildHtml(INDEX.replace("</body>", '<script src="js/screens/host.js"></script></body>'), OPTS)
+      .includes('src="vscode-resource://dash/js/screens/host.js"'));
   });
 });

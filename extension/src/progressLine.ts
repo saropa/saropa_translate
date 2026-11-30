@@ -1,0 +1,190 @@
+/*
+ * Contract C-A: the progress line a Python child writes to stderr when SAROPA_PROGRESS=json.
+ *
+ *     saropa-progress: {"v":1,"step":"read_locale","label":"Reading German","done":3,"total":8,"item":"de"}
+ *
+ * Why a line protocol on stderr: stdout stays free for the one JSON result document (--json), and a
+ * child that predates the protocol simply prints nothing the reader recognizes. A missing total means
+ * the bar is indeterminate; the reader never invents a percent (style guide 6.2).
+ *
+ * No vscode import, so the scheduler, the run service and their tests share one parser.
+ */
+
+/** The variable that turns progress lines on in a child, and its value. */
+export const PROGRESS_ENV = "SAROPA_PROGRESS";
+export const PROGRESS_VALUE = "json";
+/** The marker every progress line starts with. */
+export const PROGRESS_PREFIX = "saropa-progress:";
+/** The only protocol version this reader understands. */
+export const PROGRESS_VERSION = 1;
+/** Longest label or item kept; a runaway line must not flood the screen. */
+const MAX_TEXT = 200;
+
+/** One parsed progress line. */
+export interface ProgressEvent {
+  step: string;
+  label: string;
+  /** Items done so far; absent for a step with no count. */
+  done?: number;
+  /** Items in all; absent means indeterminate. */
+  total?: number;
+  /** The item being worked on (for example a language code), so the user sees it is alive. */
+  item?: string;
+}
+
+/** A finite count of zero or more, else undefined (a bad number must not reach a bar). */
+function count(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
+}
+
+/** A trimmed, bounded text, else undefined. */
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, MAX_TEXT) : undefined;
+}
+
+/**
+ * Parse one line; null when it is not a progress line of version 1. Leading spaces and a trailing
+ * carriage return are tolerated because Windows children end lines with CRLF.
+ */
+export function parseProgressLine(line: string): ProgressEvent | null {
+  const trimmed = line.replace(/\r$/, "").trimStart();
+  // Ordinary output (warnings, tracebacks) is not progress and is left for the log.
+  if (!trimmed.startsWith(PROGRESS_PREFIX)) {
+    return null;
+  }
+  let doc: unknown;
+  try {
+    doc = JSON.parse(trimmed.slice(PROGRESS_PREFIX.length));
+  } catch {
+    // A damaged line is dropped rather than shown half-parsed.
+    return null;
+  }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
+    return null;
+  }
+  const d = doc as Record<string, unknown>;
+  // A newer protocol may mean something else by the same fields, so it is not guessed at.
+  if (d.v !== PROGRESS_VERSION) {
+    return null;
+  }
+  const label = text(d.label);
+  // A bar with no words would tell the user nothing.
+  if (!label) {
+    return null;
+  }
+  const event: ProgressEvent = { step: text(d.step) || "", label };
+  const done = count(d.done);
+  const total = count(d.total);
+  const item = text(d.item);
+  if (done !== undefined) {
+    event.done = done;
+  }
+  // A total of zero cannot give a percent; it is treated as unknown.
+  if (total !== undefined && total > 0) {
+    event.total = total;
+  }
+  if (item !== undefined) {
+    event.item = item;
+  }
+  return event;
+}
+
+/** Whole percent of done over total, capped at 100; undefined when the total is unknown. */
+export function percentOf(event: { done?: number; total?: number }): number | undefined {
+  if (event.total === undefined || event.done === undefined) {
+    return undefined;
+  }
+  return Math.min(100, Math.floor((event.done / event.total) * 100));
+}
+
+/**
+ * Splits a stream of chunks into whole lines. Chunks from a pipe end anywhere, so a progress line can
+ * arrive in two pieces; only complete lines are handed on, and the rest waits for the next chunk.
+ */
+export class LineSplitter {
+  private rest = "";
+
+  constructor(private readonly onLine: (line: string) => void) {}
+
+  /** Take one chunk and hand on every line it completes. */
+  push(chunk: string): void {
+    this.rest += chunk;
+    const parts = this.rest.split("\n");
+    this.rest = parts.pop() ?? "";
+    for (const part of parts) {
+      this.onLine(part);
+    }
+    // A child that never ends a line must not grow this buffer without bound.
+    if (this.rest.length > 1_000_000) {
+      this.onLine(this.rest);
+      this.rest = "";
+    }
+  }
+
+  /** Hand on the last line when the stream ends without a newline. */
+  end(): void {
+    if (this.rest) {
+      this.onLine(this.rest);
+      this.rest = "";
+    }
+  }
+}
+
+/**
+ * Reads a child's stderr: progress lines go to onProgress, every other line is kept (it belongs in
+ * the log and gives the one-line failure reason).
+ */
+export class ProgressStream {
+  private readonly splitter: LineSplitter;
+  private readonly other: string[] = [];
+  /** The newest progress event, for a screen that opens while the run is under way. */
+  latest: ProgressEvent | null = null;
+
+  constructor(private readonly onProgress: (event: ProgressEvent) => void) {
+    this.splitter = new LineSplitter((line) => this.line(line));
+  }
+
+  /** One chunk of stderr. */
+  push(chunk: string): void {
+    this.splitter.push(chunk);
+  }
+
+  /** The stream ended. */
+  end(): void {
+    this.splitter.end();
+  }
+
+  /** Lines that were not progress, in order. */
+  otherLines(): string[] {
+    return this.other.slice();
+  }
+
+  private line(line: string): void {
+    const event = parseProgressLine(line);
+    if (event) {
+      this.latest = event;
+      try {
+        this.onProgress(event);
+      } catch {
+        // A display problem must not stop the stream being read.
+      }
+      return;
+    }
+    // Blank lines carry nothing worth keeping.
+    if (line.trim()) {
+      this.other.push(line.replace(/\r$/, ""));
+    }
+  }
+}
+
+/** The first plain line worth showing as a failure reason: the last non-blank line of a traceback. */
+export function reasonLine(lines: readonly string[]): string {
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i].trim();
+    // Traceback frames ("File ...", "  ^^^") say where, not what; the error line itself says what.
+    if (line && !/^(File "|Traceback|\^+$)/.test(line)) {
+      return line.slice(0, MAX_TEXT);
+    }
+  }
+  return "";
+}

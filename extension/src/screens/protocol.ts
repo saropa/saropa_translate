@@ -1,0 +1,215 @@
+/*
+ * Contract C-B: the messages between the extension and a screen webview. Mirrored by hand in
+ * dashboard/js/screens/host.js (the screen side cannot import TypeScript), so every change here is a
+ * contract change and must be reported.
+ *
+ * Three screens, one webview panel each (Setup, Audit, Run), each with three tabs. The extension holds
+ * one controller per tab; the screen only draws the view model it is sent and sends back what the user
+ * did. The screen never sends a file path or a command line: paths reach it only as opaque tokens
+ * (openRef) and commands only from an allow-list.
+ *
+ * No vscode import: the host logic and its tests use these types without VS Code.
+ */
+
+/** Every tab, in sidebar order. */
+export const TAB_IDS = ["project", "engines", "settings", "overview", "problems", "reports", "translate", "review", "benchmark"] as const;
+export type TabId = typeof TAB_IDS[number];
+
+/** The three screens. */
+export const SECTION_IDS = ["setup", "audit", "run"] as const;
+export type SectionId = typeof SECTION_IDS[number];
+
+/** Which tabs each screen holds, in display order (owner ruling: three screens of three tabs). */
+export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
+  setup: ["project", "engines", "settings"],
+  audit: ["overview", "problems", "reports"],
+  run: ["translate", "review", "benchmark"],
+};
+
+/** The screen a tab belongs to. */
+export function sectionOf(tab: TabId): SectionId {
+  // The table above is complete, so the fallback is only for the type checker.
+  return (SECTION_IDS.find((s) => SECTION_TABS[s].includes(tab)) || "audit") as SectionId;
+}
+
+/** True for a known tab id (messages from the webview are untrusted). */
+export function isTabId(value: unknown): value is TabId {
+  return typeof value === "string" && (TAB_IDS as readonly string[]).includes(value);
+}
+
+/** True for a known screen id. */
+export function isSectionId(value: unknown): value is SectionId {
+  return typeof value === "string" && (SECTION_IDS as readonly string[]).includes(value);
+}
+
+/** The run bar's model (plan 7: the only place progress appears). */
+export interface RunState {
+  id: string;
+  tab: TabId;
+  label: string;
+  phase: "running" | "done" | "failed" | "stopped";
+  step?: string;
+  done?: number;
+  total?: number;
+  percent?: number;
+  /** ISO times. */
+  startedAt: string;
+  endedAt?: string;
+  summary?: string;
+  /** The log path, shown as text only; Open Log goes through the run id, never this path. */
+  log?: string;
+  /** The tab's next action after the run, shown as its primary button. */
+  next?: { label: string; op: string; args?: unknown };
+}
+
+/** The header and run bar of a screen. */
+export interface Frame {
+  project: { name: string; folder: string } | null;
+  /** When the active tab's data was last checked (ISO), or null before the first check. */
+  checkedAt: string | null;
+  /** A recheck under way for this screen: "Checking again: <label> (<done> of <total>)". */
+  rechecking: null | { label: string; done?: number; total?: number };
+  run: RunState | null;
+  tabs: { id: TabId; count: number | null }[];
+}
+
+/**
+ * Options and build flags a screen reads at start. `translation` is features.ts TRANSLATION_FEATURES;
+ * `options` holds the C-F gear options by key.
+ */
+export interface ScreenFeatures {
+  translation: boolean;
+  options: Record<string, boolean>;
+}
+
+/**
+ * The C-F gear options (setting keys under saropaTranslate) and their defaults. The one list the
+ * screens read; W2-1 builds the gear menus from it. setup.developerFunctions is also on by itself
+ * when the open folder is the tool (see ScreenHostDeps.dev).
+ */
+export const GEAR_OPTIONS: Readonly<Record<string, boolean>> = {
+  "setup.developerFunctions": false,
+  "setup.onlineModelCheck": false,
+  "setup.onlyAttention": false,
+  "audit.includeSettingsCheck": true,
+  "audit.problemBadge": true,
+  "audit.warningsAsProblems": false,
+  "run.notifyOnEnd": true,
+  "run.confirmWrites": false,
+  // Disabled with its reason until owner ruling O3.
+  "run.backgroundWhenIdle": false,
+};
+
+/** The inline confirmation bar of a tab (reserved key `confirm` in every tab state; see screenPanel). */
+export interface ConfirmView {
+  id: string;
+  /** The question, naming what changes and the backup kept. */
+  text: string;
+  /** The action's own label ("Write 12 Fixes"); never "OK". */
+  action: string;
+}
+
+// ---- extension to screen ------------------------------------------------------
+
+export type ToScreen =
+  | {
+    type: "init"; section: SectionId; tabs: { id: TabId; label: string; count: number | null }[]; active: TabId;
+    frame: Frame; dev: boolean; features: ScreenFeatures;
+    /** Additive to C-B: the merged screen strings (dashboard/strings/*.en.json plus the display language). */
+    strings?: Record<string, string>;
+    /** Additive to C-B: the VS Code display language, for number and date formats. */
+    lang?: string;
+  }
+  | { type: "frame"; frame: Frame }
+  | { type: "tab"; tab: TabId; state: unknown; version: number }
+  | { type: "serviceReply"; id: string | number; ok: boolean; result?: unknown; error?: string }
+  | { type: "activate"; tab: TabId };
+
+// ---- screen to extension ------------------------------------------------------
+
+/** The two services a screen may call while the user types (plural preview, text lookup). */
+export const SERVICE_NAMES = ["render", "lookup"] as const;
+export type ServiceName = typeof SERVICE_NAMES[number];
+
+export type FromScreen =
+  | { type: "ready" }
+  | { type: "switchTab"; tab: TabId }
+  | { type: "refresh" }
+  | { type: "stop"; runId: string }
+  | { type: "openLog"; runId: string }
+  | { type: "openRef"; ref: string }
+  | { type: "op"; tab: TabId; op: string; args: unknown }
+  | { type: "confirm"; tab: TabId; confirmId: string }
+  | { type: "cancelConfirm"; tab: TabId; confirmId: string }
+  | { type: "service"; id: string | number; name: ServiceName; request: unknown }
+  | { type: "command"; command: string };
+
+/**
+ * VS Code commands a screen may run by name. Only commands that open something or change nothing in
+ * the project; anything else a screen wants goes through an op of its tab, which the controller checks.
+ */
+export const SCREEN_COMMANDS: readonly string[] = [
+  "vscode.openFolder",
+  "workbench.action.openSettings",
+  "saropaTranslate.openScreen",
+  "saropaTranslate.refreshScreen",
+];
+
+/** Longest op name or token accepted; a longer one is not something this extension issued. */
+const MAX_ID = 64;
+
+/** A short identifier string, else null. */
+function id(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_ID ? value : null;
+}
+
+/**
+ * Check one message from a webview and return it typed, or null for anything malformed. The webview
+ * runs page script, so every field is checked here once rather than at each use.
+ */
+export function parseFromScreen(raw: unknown): FromScreen | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const m = raw as Record<string, unknown>;
+  switch (m.type) {
+    case "ready":
+    case "refresh":
+      return { type: m.type };
+    case "switchTab":
+      return isTabId(m.tab) ? { type: "switchTab", tab: m.tab } : null;
+    case "stop":
+    case "openLog": {
+      const runId = id(m.runId);
+      return runId ? { type: m.type, runId } : null;
+    }
+    case "openRef": {
+      const ref = id(m.ref);
+      return ref ? { type: "openRef", ref } : null;
+    }
+    case "op": {
+      const op = id(m.op);
+      // Op names are code identifiers ("fix", "levels.approve"); anything else is refused.
+      return isTabId(m.tab) && op && /^[A-Za-z][A-Za-z0-9_.-]*$/.test(op) ? { type: "op", tab: m.tab, op, args: m.args ?? null } : null;
+    }
+    case "confirm":
+    case "cancelConfirm": {
+      const confirmId = id(m.confirmId);
+      return isTabId(m.tab) && confirmId ? { type: m.type, tab: m.tab, confirmId } : null;
+    }
+    case "service": {
+      const name = m.name;
+      const callId = typeof m.id === "number" && Number.isFinite(m.id) ? m.id : id(m.id);
+      // A reply needs an id to go back to, and only the two named services exist.
+      if (callId === null || typeof name !== "string" || !(SERVICE_NAMES as readonly string[]).includes(name)) {
+        return null;
+      }
+      return { type: "service", id: callId, name: name as ServiceName, request: m.request ?? null };
+    }
+    case "command":
+      // The allow-list is checked here, so no caller can forget it.
+      return typeof m.command === "string" && SCREEN_COMMANDS.includes(m.command) ? { type: "command", command: m.command } : null;
+    default:
+      return null;
+  }
+}

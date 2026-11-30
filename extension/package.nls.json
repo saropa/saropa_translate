@@ -44,5 +44,9 @@
   "config.audit.includeSettingsCheck": "Audits include the project settings check.",
   "config.audit.openProblems": "The Problems page opens when an audit finishes.",
   "config.audit.problemBadge": "The Audit section shows the number of problems of this project.",
-  "config.run.confirmWrites": "Ask before every change, also after its preview."
+  "config.run.confirmWrites": "Ask before every change, also after its preview.",
+  "command.openScreen": "Open screen",
+  "command.stopRun": "Stop the current run",
+  "command.refreshScreen": "Refresh screen",
+  "config.setup.developerFunctions": "Show the tool's own developer functions on the screens. On by itself when the open folder is Saropa Translate itself."
 }
