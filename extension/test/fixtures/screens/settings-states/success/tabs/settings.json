@@ -196,7 +196,8 @@
           "level": "ok",
           "detail": "setup.models.installed",
           "params": {
-            "tag": "qwen3:8b"
+            "tag": "qwen3:8b",
+            "version": "Qwen 3, 8B"
           },
           "preview": [],
           "instructions": [],

@@ -207,10 +207,12 @@
           "level": "problem",
           "detail": "setup.models.missing",
           "params": {
-            "tag": "qwen3.5:9b"
+            "tag": "qwen3.5:9b",
+            "version": "Qwen 3.5, 9B",
+            "size": "6.6 GB"
           },
           "preview": [
-            "Download qwen3.5:9b, 6.6 GB"
+            "Download Qwen 3.5, 9B, 6.6 GB"
           ],
           "instructions": [],
           "fixable": true,
@@ -239,7 +241,8 @@
           "level": "attention",
           "detail": "setup.models.unknown",
           "params": {
-            "tag": "qwen3:8b"
+            "tag": "qwen3:8b",
+            "version": "Qwen 3, 8B"
           },
           "preview": [],
           "instructions": [],

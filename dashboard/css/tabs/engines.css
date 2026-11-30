@@ -49,11 +49,12 @@
   content: "";
   position: absolute;
   top: 50%;
-  right: -16px;
-  width: 8px;
-  height: 8px;
-  border-top: 2px solid var(--screen-muted);
-  border-right: 2px solid var(--screen-muted);
+  right: -17px;
+  width: 10px;
+  height: 10px;
+  /* Full text color, not muted: the arrows carry the "then" of the chain and must read at a glance. */
+  border-top: 2px solid var(--screen-fg);
+  border-right: 2px solid var(--screen-fg);
   transform: translateY(-50%) rotate(45deg);
 }
 
@@ -63,12 +64,15 @@
   color: var(--screen-muted);
 }
 
+/*
+ * Title on one line, the status badge always on its own line under it: with the badge floated right
+ * it wrapped under some titles and not others, so the four nodes did not line up (visual pass 1).
+ */
 .engines-node-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 .engines-node-title {
@@ -77,14 +81,74 @@
   font-weight: 600;
 }
 
+/* First check: the four named steps stand in for the kit's gray rows, which hid in dark themes. */
+.engines-first .kit-skeleton { display: none; }
+.engines-first { display: grid; gap: 12px; }
+.engines-flow-first .engines-node { min-height: 72px; }
+
+/* The chart's headline: overall status word and the check time on one line. */
+.engines-flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+}
+
+.engines-flow-head .engines-section-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.engines-flow-time {
+  margin: 0;
+}
+
+/* The model's tag, size, date and build: small and gray under the version. */
+.engines-node-fact {
+  margin: 0;
+  color: var(--screen-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* "Next step below": ties a colored node to its panel under the chart. */
+.engines-node-pointer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--screen-link);
+  font-size: 12px;
+}
+
+/* A step panel: the full-width home of a node's command and buttons. */
+.engines-step {
+  display: grid;
+  gap: 8px;
+}
+
+.engines-part-steps {
+  display: grid;
+  gap: 12px;
+}
+
+.engines-part-steps[hidden] { display: none; }
+
 /* The step number in front of the title, so the order reads without the arrows. */
 .engines-node-title::before {
   content: counter(engines-step) ". ";
   color: var(--screen-muted);
 }
 
+/* The version is the node's most important fact (owner ruling), so it is the largest text in it. */
 .engines-node-version {
   margin: 0;
+  font-size: 16px;
   font-weight: 600;
 }
 
