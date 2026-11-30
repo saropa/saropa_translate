@@ -26,7 +26,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from hub.spans import IcuBlock, Parsed, Run, Span
-from hub.validate import cldr_plurals
+from hub.validate import cldr_plurals, ordinal_forms
 
 # Split points for ladder step 4: whitespace after sentence-ending punctuation.
 _SENTENCE_GAP = re.compile(r"(?<=[.!?])\s+")
@@ -163,7 +163,8 @@ def _block(block: IcuBlock, path: tuple[str, ...], locale: str, language: str | 
         if selector in english:
             idx = block.branches.index(english[selector])
             body = english[selector].body
-            hint = _hint(block, selector, others, added=False)
+            # The locale goes in too: an ordinal hint names the written form.
+            hint = _hint(block, selector, others, added=False, locale=locale, language=language)
             out.append(Branch(selector, segments[idx], _level(body.items, sub, hint, locale, language)))
         else:
             # A category English lacks: translated from English "other" (plan 3.7 item 4).
@@ -197,7 +198,8 @@ def _selectors(block: IcuBlock, locale: str) -> list[str]:
 
 def _hint(block: IcuBlock, selector: str, others: str, *, added: bool, locale: str = "",
           language: str | None = None) -> str:
-    """English context for a branch unit: which form it is, which counts use it, and which forms exist."""
+    """English context for a branch unit: which form it is, which counts use it, which forms exist, and how
+    an ordinal is written."""
     kind = {"plural": "plural", "selectordinal": "ordinal", "select": "choice"}[block.icu_type]
     if added:
         text = (f"This is the \"{selector}\" {kind} form for {block.argument}, which the English lacks; "
@@ -206,8 +208,30 @@ def _hint(block: IcuBlock, selector: str, others: str, *, added: bool, locale: s
         sample = cldr_plurals.examples(locale, selector, block.icu_type == "selectordinal") if locale else None
         if sample:
             text += f" In {language or _language(locale)} this form is used for numbers such as {sample}."
-        return f"{text} The English forms are: {others}."
-    return f"This is the \"{selector}\" {kind} form for {block.argument}. The English forms are: {others}."
+        return f"{text} The English forms are: {others}.{_written_hint(block, selector, locale, language)}"
+    return (f"This is the \"{selector}\" {kind} form for {block.argument}. The English forms are: {others}."
+            f"{_written_hint(block, selector, locale, language)}")
+
+
+def _written_hint(block: IcuBlock, selector: str, locale: str, language: str | None) -> str:
+    """How the locale writes this ordinal ("1er"), or "" so the hint keeps its older wording.
+
+    Empty for plural and select blocks, for ``=N`` selectors and for a locale
+    ``ordinal_forms`` has no entry for.
+    """
+    if block.icu_type != "selectordinal":
+        return ""
+    entry = ordinal_forms.written(locale, selector)
+    if entry is None:
+        return ""
+    usual, *variants = entry.forms
+    text = (f" In {language or _language(locale)} the ordinal number in this form is written like "
+            f"{ordinal_forms.shown(entry, usual)}")
+    # Gender, plural and case forms are choices the sentence decides, so all are named.
+    if variants:
+        text += " (" + "; ".join(f"{v.variant}: {ordinal_forms.shown(entry, v)}" for v in variants) + ")"
+    # Without this a model can type the sample digits instead of the string's number.
+    return f"{text}. {entry.sample} only stands for the number: keep the string's own number element in its place."
 
 
 def assemble(level: Level, answers: Mapping[tuple[str, ...], str]) -> str:
