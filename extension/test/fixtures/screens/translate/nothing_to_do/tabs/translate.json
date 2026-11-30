@@ -1,0 +1,97 @@
+{
+  "status": "ready",
+  "unavailable": null,
+  "error": null,
+  "checkedAt": "2026-11-29T14:03:11Z",
+  "translation": true,
+  "engine": {
+    "level": "ok",
+    "models": [
+      {
+        "tag": "qwen3:8b",
+        "name": "Qwen 3 8B",
+        "size_gb": 5.2,
+        "installed": true,
+        "build": null,
+        "date": null
+      }
+    ],
+    "items": [],
+    "better": null
+  },
+  "languages": [
+    {
+      "locale": "fr",
+      "name": "French",
+      "missing": 0,
+      "changed": 0,
+      "broken": 0,
+      "total": 0,
+      "ticked": false,
+      "model": null
+    },
+    {
+      "locale": "de",
+      "name": "German",
+      "missing": 0,
+      "changed": 0,
+      "broken": 0,
+      "total": 0,
+      "ticked": false,
+      "model": null
+    },
+    {
+      "locale": "ja",
+      "name": "Japanese",
+      "missing": 0,
+      "changed": 0,
+      "broken": 0,
+      "total": 0,
+      "ticked": false,
+      "model": null
+    },
+    {
+      "locale": "pt-BR",
+      "name": "Portuguese (Brazil)",
+      "missing": 0,
+      "changed": 0,
+      "broken": 0,
+      "total": 0,
+      "ticked": false,
+      "model": null
+    }
+  ],
+  "total": 0,
+  "selected": {
+    "texts": 0,
+    "languages": 0
+  },
+  "preview": {
+    "open": false,
+    "rows": [],
+    "more": 0
+  },
+  "running": null,
+  "result": null,
+  "regional": {
+    "locales": [
+      "en-GB"
+    ],
+    "writes": 0,
+    "create": [],
+    "changes": [],
+    "errors": 0,
+    "names": {
+      "de": "German",
+      "ja": "Japanese",
+      "fr": "French",
+      "pt-BR": "Portuguese (Brazil)"
+    }
+  },
+  "regionalError": null,
+  "manifest": {
+    "stale": false,
+    "differences": []
+  },
+  "manifestError": null
+}

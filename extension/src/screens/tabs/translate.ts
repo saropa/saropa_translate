@@ -1,10 +1,491 @@
 /*
- * Run > Translate (plan 7.7).
+ * Run > Translate (plan 5.3 and 7.7): what is missing per language, whether the engine is ready, and
+ * the one button that translates. Also regional English (spelling rules, no model) and the Flutter
+ * text list.
  *
- * Stub (W1-A): the tab is wired into its screen with the checks it shows, so opening it rechecks
- * them; it offers no controls yet. W2-5 builds the real controller in this file.
+ * Rules:
+ *   - the tab fills itself from read-only checks; there is no Check button and nothing to type;
+ *   - a translation run starts only from the click on its confirm bar, which is the one place the
+ *     owner go-ahead can be handed on, and only to that child (the run service enforces it);
+ *   - the engine checklist, the languages, regional English and the text list are separate parts; one
+ *     failing or finishing never hides another;
+ *   - the screen gets data (numbers, codes, names); its sentences come from translate.en.json. Only
+ *     confirm bars and refusal lines are written here.
+ *
+ * No vscode import.
  */
-import { TabController, stubTab } from "../tab";
+import { CheckResult, EnginesStatus, ProjectCheck } from "../../checks/types";
+import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
+import { TabContext, TabController } from "../tab";
+import { StatusLevel } from "../status";
 
-// The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
-export const controller: TabController = stubTab("translate", "run", ["prereq", "project", "engines", "flutter"]);
+/** Preview rows shown in all. */
+const PREVIEW_SHOWN = 20;
+
+/** A model as the screen states it (owner ruling: version, tag, size, installed build and date). */
+export interface ModelView {
+  tag: string;
+  name: string;
+  size_gb: number | null;
+  installed: boolean;
+  build: string | null;
+  date: string | null;
+}
+
+/** One line of the engine checklist. */
+export interface ChecklistItem {
+  id: "checking" | "unreadable" | "not_installed" | "not_running" | "no_model" | "model_missing" | "model_too_big";
+  level: StatusLevel;
+  /** The model the line is about, when it is about one. */
+  model?: string;
+}
+
+/** One language row. */
+export interface LanguageRow {
+  locale: string;
+  name: string;
+  missing: number;
+  changed: number;
+  broken: number;
+  total: number;
+  ticked: boolean;
+  model: string | null;
+}
+
+/** How a run of this tab ended, as the result card shows it. */
+export interface ResultView {
+  kind: "translate" | "regional" | "manifest";
+  level: StatusLevel;
+  /** "counting" until the check after the run has read the project again. */
+  phase: "counting" | "finished" | "stopped" | "failed" | "unknown";
+  written: number;
+  left: number;
+  /** The run's own line, for a failure. */
+  line: string;
+}
+
+/** The tab's view model. */
+export interface TranslateState {
+  status: "not_checked" | "unavailable" | "failed" | "ready";
+  unavailable: "no_folder" | "no_python" | "old_python" | "no_tool" | "no_files" | "only_english" | null;
+  /** Why the languages could not be counted, with a token for the log. */
+  error: { line: string; logRef: string | null } | null;
+  checkedAt: string | null;
+  /** False in a build without translation runs. */
+  translation: boolean;
+  engine: { level: StatusLevel; models: ModelView[]; items: ChecklistItem[]; better: ModelView | null };
+  languages: LanguageRow[];
+  /** Texts waiting in all languages, and in the ticked ones. */
+  total: number;
+  selected: { texts: number; languages: number };
+  preview: { open: boolean; rows: { language: string; text: string; english: string }[]; more: number };
+  /** Languages of the run under way, so their rows can show it. */
+  running: string[] | null;
+  result: ResultView | null;
+  regional: (RegionalFacts & { names: Record<string, string> }) | null;
+  regionalError: string | null;
+  manifest: { stale: boolean; differences: { id: "list" | "texts" | "format" | "language"; name: string }[] } | null;
+  manifestError: string | null;
+}
+
+/** What a run of this tab leaves in memory until the check after it has been read. */
+interface Ended {
+  kind: ResultView["kind"];
+  /** The time of this tab's check when the run ended: only a different (newer) one counts what was written. */
+  previous: string | null;
+  ok: boolean;
+  stopped: boolean;
+  line: string;
+  /** The languages of the run and how many texts waited in them before it. */
+  locales: string[];
+  before: number;
+  /** Set once, from the first check made after the run. */
+  view?: ResultView;
+}
+
+/** What a confirm bar of this tab carries (kept in the extension, never sent). */
+type ConfirmData =
+  | { kind: "translate"; locales: string[]; total: number }
+  | { kind: "regional" }
+  | { kind: "manifest" };
+
+/** The data of a check: this run's, else the last good one kept beside a failure. */
+function dataOf<T>(result: CheckResult<T> | null): T | null {
+  return result ? (result.ok ? result.data : result.lastGood?.data ?? null) : null;
+}
+
+/** The unticked languages (everything is ticked until the user says otherwise). */
+function unticked(ctx: TabContext): Set<string> {
+  const held = ctx.memory.unticked as Set<string> | undefined;
+  const set = held || new Set<string>();
+  ctx.memory.unticked = set;
+  return set;
+}
+
+/** Language names by tag, from the project check; a tag with no name shows as itself. */
+function languageNames(ctx: TabContext): Map<string, string> {
+  const project = dataOf(ctx.check<ProjectCheck>("project"));
+  return new Map((project?.languages || []).map((l) => [l.locale, l.name]));
+}
+
+/** The language rows: every language of the project, with what a run would translate in it. */
+export function languageRows(ctx: TabContext): LanguageRow[] {
+  const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
+  // Without a plan there are no honest counts, so no rows (the failure card says why).
+  if (!facts?.languages) {
+    return [];
+  }
+  const names = languageNames(ctx);
+  const plans = new Map(facts.languages.map((p) => [p.locale, p]));
+  // Regional English is made by spelling rules, not by a model, so it has its own card.
+  const rules = new Set(facts.regional?.locales || []);
+  const locales = [...new Set([...names.keys(), ...plans.keys()])].filter((l) => !rules.has(l));
+  const off = unticked(ctx);
+  return locales.map((locale) => {
+    const plan: LanguagePlan | undefined = plans.get(locale);
+    const missing = plan?.missing || 0;
+    const changed = plan?.changed || 0;
+    const broken = plan?.broken || 0;
+    const total = missing + changed + broken;
+    return { locale, name: names.get(locale) || locale, missing, changed, broken, total,
+      // A language with nothing to translate cannot be ticked.
+      ticked: total > 0 && !off.has(locale), model: plan?.model || null };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One model of the engine status as the screen states it. */
+function modelView(engines: EnginesStatus | null, tag: string): ModelView {
+  const found = engines?.models.find((m) => m.tag.toLowerCase() === tag.toLowerCase()) as
+    (EnginesStatus["models"][number] & { version?: string; installed_build?: string | null; installed_date?: string | null }) | undefined;
+  return {
+    tag, name: found?.version || found?.name || tag, size_gb: found?.size_gb ?? null, installed: !!found?.installed,
+    // Build and date are shown when the engine status carries them.
+    build: found?.installed_build || null, date: found?.installed_date || null,
+  };
+}
+
+/** Whether the engine can run what is planned, as a checklist of what is missing. */
+export function engineReadiness(ctx: TabContext, rows: LanguageRow[]): TranslateState["engine"] {
+  const result = ctx.check<EnginesStatus>("engines");
+  const engines = dataOf(result);
+  const items: ChecklistItem[] = [];
+  // The models a run of the ticked languages would use; with none ticked, those of every language.
+  const wanted = rows.filter((r) => r.ticked).length ? rows.filter((r) => r.ticked) : rows.filter((r) => r.total > 0);
+  const tags = [...new Set(wanted.map((r) => r.model).filter((m): m is string => !!m))];
+  // With nothing planned the default model is still named, so the reader knows what would be used.
+  if (!tags.length && engines?.default?.model) {
+    tags.push(engines.default.model);
+  }
+  const models = tags.map((tag) => modelView(engines, tag));
+  if (!engines) {
+    items.push(result && !result.ok ? { id: "unreadable", level: "problem" } : { id: "checking", level: "checking" });
+  } else if (!engines.ollama.installed) {
+    items.push({ id: "not_installed", level: "problem" });
+  } else {
+    if (!engines.ollama.running) {
+      items.push({ id: "not_running", level: "problem" });
+    }
+    if (!tags.length) {
+      items.push({ id: "no_model", level: "problem" });
+    }
+    for (const model of models) {
+      const listed = engines.models.find((m) => m.tag.toLowerCase() === model.tag.toLowerCase());
+      if (listed?.fits === false) {
+        items.push({ id: "model_too_big", level: "problem", model: model.name });
+      } else if (!model.installed) {
+        items.push({ id: "model_missing", level: "problem", model: model.name });
+      }
+    }
+  }
+  const replaced = engines?.default.state === "old" ? engines.default.replaced_by : null;
+  const level: StatusLevel = !items.length ? (replaced ? "attention" : "ok")
+    : items.some((i) => i.level === "problem") ? "problem" : "checking";
+  return { level, models, items, better: replaced ? modelView(engines, replaced) : null };
+}
+
+/** The ticked languages and how many texts they hold. */
+function selection(rows: LanguageRow[]): { locales: string[]; texts: number } {
+  const picked = rows.filter((r) => r.ticked);
+  return { locales: picked.map((r) => r.locale).sort(), texts: picked.reduce((n, r) => n + r.total, 0) };
+}
+
+/** The first texts a run would send, with their English where the project check has it. */
+function previewRows(ctx: TabContext, rows: LanguageRow[]): TranslateState["preview"] {
+  const open = !!ctx.memory.preview;
+  const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
+  const picked = new Set(rows.filter((r) => r.ticked).map((r) => r.locale));
+  const names = new Map(rows.map((r) => [r.locale, r.name]));
+  const texts = rows.reduce((n, r) => n + (r.ticked ? r.total : 0), 0);
+  // A closed preview sends no texts to the screen.
+  if (!open || !facts?.languages) {
+    return { open: false, rows: [], more: 0 };
+  }
+  const project = dataOf(ctx.check<ProjectCheck>("project"));
+  const english = new Map((project?.problems || []).map((p) => [`${p.resource}\u001f${p.key}\u001f${p.locale}`, p.english]));
+  const shown: PlannedText[] = facts.languages.filter((p) => picked.has(p.locale))
+    .flatMap((p) => p.preview).slice(0, PREVIEW_SHOWN);
+  return {
+    open: true,
+    rows: shown.map((s) => ({ language: names.get(s.locale) || s.locale, text: s.key,
+      english: english.get(`${s.resource}\u001f${s.key}\u001f${s.locale}`) || "" })),
+    more: Math.max(0, texts - shown.length),
+  };
+}
+
+/** The result card of the last run of this tab; counted from the first check made after it. */
+function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
+  const ended = ctx.memory.ended as Ended | undefined;
+  if (!ended) {
+    return null;
+  }
+  if (ended.view) {
+    return ended.view;
+  }
+  const base = { kind: ended.kind, written: 0, left: 0, line: ended.line };
+  const check = ctx.check<TranslateFacts>("flutter");
+  // The check on hand when the run ended says nothing about what the run wrote.
+  if (!check || check.at === ended.previous) {
+    return { ...base, phase: "counting", level: "checking" };
+  }
+  const phase: ResultView["phase"] = ended.stopped ? "stopped" : ended.ok ? "finished" : "failed";
+  let view: ResultView;
+  if (!check.ok || !check.data?.languages) {
+    view = { ...base, phase: ended.ok ? "unknown" : phase, level: ended.ok ? "attention" : "problem" };
+  } else {
+    const inRun = new Set(ended.locales);
+    const left = ended.kind === "translate" ? rows.filter((r) => inRun.has(r.locale)).reduce((n, r) => n + r.total, 0) : 0;
+    const level: StatusLevel = phase === "failed" ? "problem" : phase === "stopped" || left > 0 ? "attention" : "ok";
+    view = { ...base, phase, left, written: Math.max(0, ended.before - left), level };
+  }
+  // Frozen here: later edits to the project must not change what this run reports.
+  ended.view = view;
+  return view;
+}
+
+/** The text list differences as the screen names them. */
+function differences(ctx: TabContext, raw: string[]): NonNullable<TranslateState["manifest"]>["differences"] {
+  const names = languageNames(ctx);
+  return raw.map((d) => {
+    if (d === "manifest") {
+      return { id: "list" as const, name: "" };
+    }
+    if (d === "templateKeys") {
+      return { id: "texts" as const, name: "" };
+    }
+    if (d === "schemaVersion") {
+      return { id: "format" as const, name: "" };
+    }
+    return { id: "language" as const, name: names.get(d) || d };
+  });
+}
+
+/** Why the tab cannot work at all, or null. */
+function unavailableReason(ctx: TabContext): TranslateState["unavailable"] {
+  const prereq = dataOf(ctx.check<{ state: string }>("prereq"));
+  if (prereq && prereq.state !== "ok") {
+    return prereq.state as TranslateState["unavailable"];
+  }
+  if (!ctx.project) {
+    return "no_folder";
+  }
+  const project = dataOf(ctx.check<ProjectCheck>("project"));
+  return project && (project.state === "no_files" || project.state === "only_english") ? project.state : null;
+}
+
+/** The whole view model. */
+export function translateState(ctx: TabContext): TranslateState {
+  const check = ctx.check<TranslateFacts>("flutter");
+  const facts = dataOf(check);
+  const rows = languageRows(ctx);
+  const picked = selection(rows);
+  const unavailable = unavailableReason(ctx);
+  // The languages could not be counted: the check failed, or the planning command did.
+  const line = check && !check.ok ? check.error?.line || "" : facts?.planError || "";
+  const log = check?.error?.log;
+  const status: TranslateState["status"] = unavailable ? "unavailable" : !check ? "not_checked" : line ? "failed" : "ready";
+  const names = languageNames(ctx);
+  return {
+    status, unavailable,
+    error: line ? { line, logRef: log ? ctx.ref(log) : null } : null,
+    checkedAt: check ? (check.ok ? check.at : check.lastGood?.at || null) : null,
+    translation: ctx.translation,
+    engine: engineReadiness(ctx, rows),
+    languages: rows,
+    total: rows.reduce((n, r) => n + r.total, 0),
+    selected: { texts: picked.texts, languages: picked.locales.length },
+    preview: previewRows(ctx, rows),
+    running: (ctx.memory.running as string[] | undefined) || null,
+    result: resultView(ctx, rows),
+    regional: facts?.regional ? { ...facts.regional, names: Object.fromEntries(names) } : null,
+    regionalError: facts?.regionalError || null,
+    manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
+    manifestError: facts?.manifestError || null,
+  };
+}
+
+/** A count with the language's thousands separators. */
+function n(value: number): string {
+  return value.toLocaleString("en-US");
+}
+
+/** Ask before translating: the click on this bar is the go-ahead for that one run. */
+function askTranslate(ctx: TabContext): void {
+  const rows = languageRows(ctx);
+  const picked = selection(rows);
+  const engine = engineReadiness(ctx, rows);
+  // The screen disables the button in these cases; a stale click still gets a visible redraw.
+  if (!ctx.translation || !picked.texts || engine.items.length) {
+    ctx.refresh();
+    return;
+  }
+  const model = engine.models.map((m) => `${m.name} (${m.tag})`).join(", ");
+  const args = { count: n(picked.texts), languages: n(picked.locales.length), model };
+  const text = ctx.t("Translate {count} texts in {languages} languages with {model}? The files in this project are changed. A backup is kept.", args);
+  const action = picked.texts === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", args);
+  const data: ConfirmData = { kind: "translate", locales: picked.locales, total: picked.texts };
+  ctx.askConfirm({ text, action, data });
+}
+
+/** Ask before writing regional English; the card above the bar shows the before and after. */
+function askRegional(ctx: TabContext): void {
+  const regional = dataOf(ctx.check<TranslateFacts>("flutter"))?.regional;
+  if (!regional || (!regional.writes && !regional.create.length)) {
+    ctx.refresh();
+    return;
+  }
+  const names = languageNames(ctx);
+  const languages = regional.locales.map((l) => names.get(l) || l).join(", ");
+  ctx.askConfirm({
+    text: ctx.t("Write regional English for {languages} by spelling rules? No model runs. A backup is kept.", { languages }),
+    action: ctx.t("Create Regional English"),
+    data: { kind: "regional" } as ConfirmData,
+  });
+}
+
+/** Ask before writing the Flutter text list. */
+function askManifest(ctx: TabContext): void {
+  if (!dataOf(ctx.check<TranslateFacts>("flutter"))?.manifest?.stale) {
+    ctx.refresh();
+    return;
+  }
+  ctx.askConfirm({
+    text: ctx.t("Write the new Flutter text list file in this project?"),
+    action: ctx.t("Update Flutter Text List"),
+    data: { kind: "manifest" } as ConfirmData,
+  });
+}
+
+/** Start the run behind a clicked confirm bar and keep how it ended. */
+async function startRun(ctx: TabContext, data: ConfirmData): Promise<void> {
+  const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
+  if (!facts) {
+    ctx.refresh();
+    return;
+  }
+  let locales: string[] = [];
+  let before = 0;
+  let label: string;
+  let args: string[];
+  if (data.kind === "translate") {
+    const rows = languageRows(ctx);
+    const picked = selection(rows);
+    // The ticks or counts moved while the bar was open: ask again about what would really run.
+    if (picked.texts !== data.total || picked.locales.join() !== data.locales.join()) {
+      askTranslate(ctx);
+      return;
+    }
+    // The engine stopped while the bar was open: the checklist says what to do.
+    if (engineReadiness(ctx, rows).items.length) {
+      ctx.refresh();
+      return;
+    }
+    locales = picked.locales;
+    before = picked.texts;
+    label = ctx.t("Translating {count} texts", { count: n(before) });
+    args = ["run", facts.project, ...locales.flatMap((l) => ["--locale", l])];
+  } else if (data.kind === "regional") {
+    label = ctx.t("Writing regional English");
+    before = facts.regional?.writes || 0;
+    args = ["variants", facts.project];
+  } else {
+    label = ctx.t("Updating the Flutter text list");
+    args = ["manifest", facts.project];
+  }
+  // A new run replaces the last result; its rows show it while it goes.
+  delete ctx.memory.ended;
+  const underWay = ctx.memory.running;
+  if (data.kind === "translate") {
+    ctx.memory.running = locales;
+  }
+  ctx.refresh();
+  const outcome = await ctx.run({ label, script: "translate", args, ownerGo: data.kind === "translate", writesProject: true, log: "always" });
+  if (data.kind === "translate") {
+    // Fix: a refused start (another run is under way) left its languages marked "in this run";
+    // the marks go back to what the run under way had.
+    ctx.memory.running = outcome.reason === "busy" ? underWay : undefined;
+  }
+  const ended: Ended = { kind: data.kind, previous: ctx.check("flutter")?.at ?? null, ok: outcome.ok, stopped: outcome.reason === "cancel",
+    line: outcome.summary, locales, before };
+  // Nothing ran at all: there is nothing to count, only the reason to show.
+  if (outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled") {
+    ended.view = { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: outcome.summary };
+  }
+  ctx.memory.ended = ended;
+  // The run service asks for the project check; this tab's own facts are asked for here.
+  ctx.requestCheck("flutter", "translate tab run ended");
+  ctx.refresh();
+}
+
+export const controller: TabController = {
+  id: "translate",
+  section: "run",
+  // The prerequisite check comes first: without Python nothing else can run (plan 4A.2).
+  checks: ["prereq", "project", "engines", "flutter"],
+  controls: [
+    { fn: "run.dry_run", label: "Preview Texts", gate: "read" },
+    { fn: "run.real", label: "Translate Texts", gate: "model" },
+    { fn: "variants", label: "Create Regional English", gate: "write" },
+    { fn: "manifest.check", label: "Flutter text list status", gate: "auto" },
+    { fn: "manifest.dry_run", label: "Flutter text list differences", gate: "auto" },
+    { fn: "manifest.write", label: "Update Flutter Text List", gate: "write" },
+    { fn: "engines.status", label: "Engine checklist", gate: "auto" },
+  ],
+  state: (ctx) => translateState(ctx),
+  // The number of texts waiting; none when everything is translated or not yet counted.
+  count: (ctx) => languageRows(ctx).reduce((sum, r) => sum + r.total, 0) || null,
+  level: (ctx) => (languageRows(ctx).some((r) => r.total > 0) ? "attention" : null),
+  handle: async (op, args, ctx) => {
+    if (op === "tick") {
+      const { locale, on } = (args || {}) as { locale?: unknown; on?: unknown };
+      if (typeof locale === "string") {
+        // Ticked is the default, so only the unticked ones are remembered.
+        if (on) {
+          unticked(ctx).delete(locale);
+        } else {
+          unticked(ctx).add(locale);
+        }
+      }
+      ctx.refresh();
+    } else if (op === "preview") {
+      ctx.memory.preview = !ctx.memory.preview;
+      ctx.refresh();
+    } else if (op === "translate") {
+      askTranslate(ctx);
+    } else if (op === "regional") {
+      askRegional(ctx);
+    } else if (op === "manifest") {
+      askManifest(ctx);
+    } else {
+      ctx.refresh();
+    }
+  },
+  confirm: async (_confirmId, ctx) => {
+    const data = ctx.confirmData() as ConfirmData | null;
+    // Only a redeemed click carries data; anything else runs nothing.
+    if (!ctx.clicked || !data) {
+      ctx.refresh();
+      return;
+    }
+    await startRun(ctx, data);
+  },
+};

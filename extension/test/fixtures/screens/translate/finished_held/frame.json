@@ -1,0 +1,18 @@
+{
+  "project": {
+    "name": "my_app",
+    "folder": "D:srcmy_app"
+  },
+  "checkedAt": "2026-11-29T14:03:11Z",
+  "rechecking": null,
+  "run": {
+    "id": "fx",
+    "tab": "translate",
+    "label": "Translating 114 texts",
+    "phase": "done",
+    "startedAt": "2026-11-29T14:03:11Z",
+    "endedAt": "2026-11-29T14:09:40Z",
+    "summary": "Finished.",
+    "log": "D:srcmy_app\reports61129_140311_saropa_translate.log"
+  }
+}
