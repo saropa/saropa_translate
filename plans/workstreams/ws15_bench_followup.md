@@ -22,10 +22,11 @@ Done at the time of writing (commits `f6b8e41`, `01319d6`, `29fdb35`, `af43031`,
 
 - Suite `bench` re-run on the owner's PC (`python -B scripts/test.py bench`, Windows, Python 3.14):
   34 ran, all passed. Never run on Linux.
-- No real run, no pull and no E1b step is recorded in the repository; D7 and D8 still wait on E1.
+- (2026-11-30) E1b round 1 is recorded (`docs/MEASURED_QUALITY.md`, test B1: A, A0, B); task 9 is
+  partly done. D7, D8 and the slot count are not decided.
 - Hub plan "EARLY TEST E1", 5.8 and 5.9 name the built harness and its commands (task 8 done).
 - Follow-up tasks 1-7 done in the cloud (2026-11-29, see the status log); task 8 done; task 9 (E1b,
-  LOCAL) not started. PC steps are in `bugs/human/WS15_BENCH_PC_CHECKS.md`.
+  LOCAL) partly done (2026-11-30 entry). PC steps are in `bugs/human/WS15_BENCH_PC_CHECKS.md`.
 
 ## Owns (from now on)
 
@@ -126,3 +127,10 @@ from the registry.
   (7 answers, 1 transient error) equals the hand count in `test_rescore.py`: 5 hard, 2 clean, 1
   verdict flipped (bold dropped, stored before task 5). Hy-MT2 registry tags were added, and the PC
   items were written to `bugs/human/WS15_BENCH_PC_CHECKS.md`. Test counts are in the PR.
+- 2026-11-30: status checked against the code and docs (tests not run, no model run). Tasks 1-7:
+  adapters, `admission.py`, `server_settings.py`, `rescore.py` and their tests present. Task 9 partly
+  done: `docs/MEASURED_QUALITY.md` test B1 (2026-11-29) records round 1 of A, A0 and B, the re-score
+  with the current checker, and a blind AI meaning sample of A0 and B (A not judged, no native
+  speakers). No candidate passed the 0.5% gate. Open: D7, D8 and slot count; no B1 record in
+  `hub/models/model_quality.json` was found; no box in `bugs/human/WS15_BENCH_PC_CHECKS.md` is
+  ticked, so its items 1, 3 and 5 are unverified. Round 2 has not run.

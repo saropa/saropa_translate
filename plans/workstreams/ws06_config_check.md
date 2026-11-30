@@ -121,3 +121,8 @@ patterns, real behavior is LOCAL-VERIFY.
   `scripts/.shared/hub/tests/fixtures/configcheck/`. Evidence: `PYTHONDONTWRITEBYTECODE=1 python3 -B
   scripts/test.py tooling bench hub models` exit 0 (tooling 23, bench 37, hub 249, models 24);
   `python3 -B scripts/check.py` passed. Task 6 (LOCAL) not started.
+- 2026-11-30: checked against code at 347b092. Tasks 1-5: `hub/configcheck/` holds all 18 rule ids
+  listed above plus later rule modules (`rules_catalogs.py`, `rules_code.py`, `rules_manifest.py`);
+  `test_configcheck_*.py` present; hub suite run on Windows (Python 3.14), every test file passed.
+  Open, no recorded result: task 6 and the real-layout half of task 4
+  (`bugs/human/WS06_CONFIG_RULES_ON_REAL_PROJECTS.md`).
