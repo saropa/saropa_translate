@@ -25,6 +25,10 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
+
+# Result type of the action retry_while_held runs, so it passes it through.
+_T = TypeVar("_T")
 
 # Retries of os.replace when the target is held open (Windows sharing
 # violation). 5 tries over about 1 s covers a file watcher's brief open;
@@ -37,7 +41,7 @@ TEMP_PREFIX = ".saropa-translate-tmp-"
 
 
 class AtomicWriteError(OSError):
-    """The new bytes could not replace the target; the target is unchanged."""
+    """The write could not finish (replace or pre-write read); the target is unchanged."""
 
 
 def _fsync_dir(folder: Path) -> None:
@@ -80,7 +84,7 @@ def atomic_write_bytes(path: Path, data: bytes, *,
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        _replace_with_retry(tmp, str(path), do_replace, sleep, tries)
+        replace_with_retry(tmp, str(path), do_replace, sleep, tries)
         _fsync_dir(folder)
     except BaseException:
         # Any failure (including KeyboardInterrupt or MemoryError) removes
@@ -89,17 +93,34 @@ def atomic_write_bytes(path: Path, data: bytes, *,
         raise
 
 
-def _replace_with_retry(tmp: str, target: str, do_replace: Callable[[str, str], None],
-                        sleep: Callable[[float], None], tries: int) -> None:
-    """``os.replace`` with retries on PermissionError (target held open on Windows)."""
+def retry_while_held(action: Callable[[], _T], path: str, verb: str,
+                     sleep: Callable[[float], None] = time.sleep,
+                     tries: int = REPLACE_TRIES) -> _T:
+    """Run *action*, retrying on PermissionError; the one retry loop and held-file message.
+
+    *path* is the file another program may be holding and *verb* is what was
+    being done to it ("replace", "read"). *action* must be safe to repeat from
+    the start. Raises AtomicWriteError after the last try; other errors pass
+    straight through.
+    """
     for attempt in range(1, tries + 1):
         try:
-            do_replace(tmp, target)
-            return
+            return action()
         except PermissionError as exc:
-            # Last try: give up with a message that says what to close.
+            # Last try: give up with a message that says what to close. A
+            # read-only flag or ACL raises the same error, so name that too.
             if attempt == tries:
                 raise AtomicWriteError(
-                    f"cannot replace {target}: the file is held open by another program "
-                    f"({tries} tries); close it and run again. Cause: {exc}") from exc
+                    f"cannot {verb} {path}: the file is held open by another program, "
+                    f"or its permissions block it ({tries} tries); close it and run again. "
+                    f"Cause: {exc}") from exc
             sleep(REPLACE_WAIT_S)
+    # Only reachable with tries < 1, a caller bug: never report success.
+    raise ValueError(f"tries must be at least 1, got {tries}")
+
+
+def replace_with_retry(tmp: str, target: str, do_replace: Callable[[str, str], None] = os.replace,
+                       sleep: Callable[[float], None] = time.sleep,
+                       tries: int = REPLACE_TRIES) -> None:
+    """``os.replace`` with retries on PermissionError (target held open on Windows)."""
+    retry_while_held(lambda: do_replace(tmp, target), target, "replace", sleep, tries)

@@ -842,6 +842,21 @@ def _source_strings(root: Path) -> list[str]:
     return sorted(unique)
 
 
+def _save_run_state(cache: dict[str, str]) -> None:
+    """Save the value cache and provenance, or exit with a plain message.
+
+    Fix: a held or unwritable file ended the run in a traceback. The error
+    already names the file; this adds what it means for the run's work.
+    """
+    try:
+        save_mt_cache(cache)
+        save_provenance()
+    except OSError as exc:
+        # SystemExit with text prints it to stderr and exits 1, no traceback.
+        raise SystemExit(f"generate_locales: {exc}\nWork since the last successful save "
+                         "is not on disk.") from exc
+
+
 def _run_key_command(args: argparse.Namespace, root: Path) -> int:
     """Handle --show / --set / --unset. Operates on the cache + provenance files
     only — no translation run. Returns an exit code."""
@@ -851,16 +866,14 @@ def _run_key_command(args: argparse.Namespace, root: Path) -> int:
     if args.set:
         locale, english, translation = args.set
         cache_set(cache, locale, english, translation)
-        save_mt_cache(cache)
-        save_provenance()
+        _save_run_state(cache)
         print(c("green", f"  set [{locale}] {english!r} -> {translation!r} (manual)"))
         return 0
 
     if args.unset:
         locale, english = args.unset
         existed = cache_unset(cache, locale, english)
-        save_mt_cache(cache)
-        save_provenance()
+        _save_run_state(cache)
         print(c("green" if existed else "yellow",
                 f"  {'removed' if existed else 'no cached entry'}: [{locale}] {english!r}"))
         return 0
@@ -1513,8 +1526,7 @@ def main() -> int:
             # translation made since the last periodic checkpoint, so a 319-string
             # Qwen run with 4 unrelated failures re-paid for all 319 on the retry.
             # The cache holds only engine output, so saving it here is always safe.
-            save_mt_cache(mt_cache)
-            save_provenance()
+            _save_run_state(mt_cache)
 
             if not getattr(args, "allow_english_fallback", False):
                 regressions = (
@@ -1539,8 +1551,7 @@ def main() -> int:
             missing_by_locale[locale] = missing
             # Persist after every locale so a Ctrl-C in a later locale cannot
             # discard already-paid-for MT calls. Cheap (two small JSON writes).
-            save_mt_cache(mt_cache)
-            save_provenance()
+            _save_run_state(mt_cache)
 
             missing_tag = (
                 c("green", "ok") if stats.missing == 0 else c("yellow", f"{stats.missing} missing")
@@ -1555,15 +1566,13 @@ def main() -> int:
         # Hard abort (second Ctrl-C). Capture which locale was in flight so the
         # user can resume meaningfully; its stats are not in stats_by_locale yet.
         interrupted_locale = locales[len(stats_by_locale)] if len(stats_by_locale) < len(locales) else None
-        save_mt_cache(mt_cache)
-        save_provenance()
+        _save_run_state(mt_cache)
 
     # Cooperative stop (first Ctrl-C): the loop broke cleanly, no exception. Flush
     # and report the same way as a hard interrupt so the run is resumable.
     if stop_requested() and interrupted_locale is None:
         interrupted_locale = locales[len(stats_by_locale)] if len(stats_by_locale) < len(locales) else None
-        save_mt_cache(mt_cache)
-        save_provenance()
+        _save_run_state(mt_cache)
 
     if stats_by_locale:
         print_summary(stats_by_locale)

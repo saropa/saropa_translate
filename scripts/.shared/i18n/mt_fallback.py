@@ -178,19 +178,35 @@ def _read_json_object(path: Path) -> dict | None:
     object, raises CacheLoadError and marks the path unreadable for the save
     guard. UnicodeDecodeError is caught here too: it is a ValueError, not an
     OSError, and a truncated multi-byte sequence is the same damage as bad JSON.
+
+    A file another program holds is retried like the save. Fix: a read failure
+    used to advise restoring from .bak or moving the file aside, which would
+    throw away a sound cache that was only held or permission-blocked. That
+    advice is now given for damaged content only.
     """
     if not path.exists():
         # Nothing on disk yet: the empty state cannot overwrite anything.
         _unreadable_paths.discard(path)
         return None
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        text = _held_file_helpers().retry_while_held(
+            lambda: path.read_text(encoding="utf-8"), str(path), "read", _SLEEP)
+        raw = json.loads(text)
+    except OSError as exc:
+        # The content was never seen, so it is not known to be damaged. After
+        # the retries *exc* names the file and says to close it.
         _unreadable_paths.add(path)
         raise CacheLoadError(
-            f"{path.name} exists but could not be read ({type(exc).__name__}); "
-            "refusing to start empty and overwrite it. Restore it from "
-            f"{path.name}.bak or move it aside, then re-run."
+            f"{path.name} exists but could not be read; refusing to start empty "
+            f"and overwrite it. The file was not changed. {exc}"
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        # Read fine but damaged: only here is going back to the backup right.
+        _unreadable_paths.add(path)
+        raise CacheLoadError(
+            f"{path.name} is damaged ({type(exc).__name__}); refusing to start "
+            f"empty and overwrite it. Restore it from {path.name}.bak or move it "
+            "aside, then re-run."
         ) from exc
     if not isinstance(raw, dict):
         # Valid JSON of the wrong shape is damage as well, never "no entries".
@@ -217,23 +233,47 @@ _REPLACE: Callable[[str, str], None] = os.replace
 _SLEEP: Callable[[float], None] = time.sleep
 
 
+def _held_file_helpers():
+    """The hub write path's atomic module, which owns the held-file retry and message.
+
+    Imported on first use: hub.write pulls in the hub write stack, which the
+    i18n package must not load at import time (and a top-level import could
+    cycle).
+    """
+    shared = str(Path(__file__).resolve().parent.parent)
+    # The hub package sits beside i18n/, which may be the only folder on the path.
+    if shared not in sys.path:
+        sys.path.insert(0, shared)
+    from hub.write import atomic  # noqa: PLC0415
+    return atomic
+
+
 def _replace_held(tmp: str, target: str) -> None:
     """``os.replace`` that retries while another program holds *target* open, then names it.
 
     Fix: on Windows an editor, antivirus or a second tool holding the cache
     file without share-delete made the save fail at once with a raw
-    ``PermissionError: [WinError 5]`` naming only the temp file. This reuses
-    the hub write path's retry (hub.write.atomic): a few tries with a short
-    wait, then an AtomicWriteError (an OSError) that names the held file and
-    says to close it. The cache and its backup are unchanged either way.
+    ``PermissionError: [WinError 5]`` naming only the temp file. After the
+    retries it raises AtomicWriteError (an OSError) that names the held file.
+    The cache and its backup are unchanged either way.
     """
-    # Imported here: hub.write pulls in the hub write stack, which the i18n
-    # package must not load at import time (and a top-level import could cycle).
-    _shared = str(Path(__file__).resolve().parent.parent)
-    if _shared not in sys.path:
-        sys.path.insert(0, _shared)
-    from hub.write.atomic import REPLACE_TRIES, _replace_with_retry  # noqa: PLC0415
-    _replace_with_retry(tmp, target, _REPLACE, _SLEEP, REPLACE_TRIES)
+    _held_file_helpers().replace_with_retry(tmp, target, _REPLACE, _SLEEP)
+
+
+def _copy_held(source: Path, dest: str) -> None:
+    """Copy *source* over *dest*, retrying while another program blocks reading *source*.
+
+    Fix: a program holding the cache with no read sharing (or a byte-range
+    lock) made the backup step fail with a raw PermissionError before any
+    replace was tried. Each try reopens both files, so a partial copy from a
+    failed try is overwritten, not appended to.
+    """
+    def copy() -> None:
+        # Source first: when it is the held one, the temp file is not touched.
+        with open(source, "rb") as src, open(dest, "wb") as out:
+            shutil.copyfileobj(src, out)
+
+    _held_file_helpers().retry_while_held(copy, str(source), "read", _SLEEP)
 
 
 def _backup_before_write(target: Path) -> None:
@@ -251,8 +291,10 @@ def _backup_before_write(target: Path) -> None:
     backup = target.with_name(target.name + ".bak")
     fd, tmp = tempfile.mkstemp(dir=str(target.parent), suffix=".bak.tmp", prefix=target.stem)
     try:
-        with os.fdopen(fd, "wb") as out, open(target, "rb") as src:
-            shutil.copyfileobj(src, out)
+        # Only the name is needed; the copy reopens the temp file on every try.
+        os.close(fd)
+        # A cache that cannot be read yet gets the same retry and plain message.
+        _copy_held(target, tmp)
         # A held backup file gets the same retry and plain message as the cache.
         _replace_held(tmp, str(backup))
     except BaseException:
@@ -1128,6 +1170,23 @@ def _prefetch_workers(primary: str) -> int:
     return qwen_engine.parallel_requests()
 
 
+def _checkpoint(save: Callable[[], None]) -> None:
+    """Run a periodic save; a failed one is reported and the run goes on.
+
+    Fix: a cache held open (or a full disk) at a checkpoint raised out of the
+    prefetch loop, aborting the run and discarding every translation still only
+    in memory. Memory is untouched by a failed save, so the next checkpoint or
+    the caller's own save writes it. Only OSError is tolerated: CacheLoadError
+    (refusing to overwrite an unread file) still stops the run.
+    """
+    try:
+        save()
+    except OSError as exc:
+        print(f"\n[i18n] checkpoint not saved: {exc}\n[i18n] The run continues; "
+              "the translations stay in memory for the next save.",
+              file=sys.stderr, flush=True)
+
+
 def _prefetch_parallel(
     locale: str,
     pending: list[str],
@@ -1153,6 +1212,14 @@ def _prefetch_parallel(
         _translate_one(locale, src, cache=cache, primary=primary)
         return src
 
+    def save_snapshot() -> None:
+        # Workers are still inserting into cache/_provenance, and the
+        # streaming writer iterates its dict ("dictionary changed size
+        # during iteration" crashed a run). dict(d) is a single atomic
+        # C-level copy under the GIL, so write from a snapshot.
+        save_mt_cache(dict(cache))
+        _stream_dict_to_json(_PROVENANCE_PATH, dict(_provenance))
+
     total = len(pending)
     done = 0
     pool = ThreadPoolExecutor(max_workers=workers)
@@ -1164,12 +1231,8 @@ def _prefetch_parallel(
             if progress is not None:
                 progress(done, total, src)
             if done % _CHECKPOINT_EVERY == 0:
-                # Workers are still inserting into cache/_provenance, and the
-                # streaming writer iterates its dict ("dictionary changed size
-                # during iteration" crashed a run). dict(d) is a single atomic
-                # C-level copy under the GIL, so write from a snapshot.
-                save_mt_cache(dict(cache))
-                _stream_dict_to_json(_PROVENANCE_PATH, dict(_provenance))
+                # A failed checkpoint must not cancel the queued strings.
+                _checkpoint(save_snapshot)
     except BaseException:
         # Hard abort (second Ctrl-C): drop queued work instead of waiting for
         # every remaining string to run to completion.
@@ -1217,6 +1280,12 @@ def prefetch_machine_translations(
     if workers > 1:
         _prefetch_parallel(locale, pending, cache, primary, workers, progress)
         return
+
+    def save_both() -> None:
+        # Serial path: nothing else is writing the dicts, so no snapshot.
+        save_mt_cache(cache)
+        save_provenance()
+
     for i, src in enumerate(pending):
         if stop_requested():
             break
@@ -1226,6 +1295,5 @@ def prefetch_machine_translations(
         # Periodic checkpoint so a hard kill mid-locale loses at most
         # _CHECKPOINT_EVERY strings of work, not the whole locale.
         if (i + 1) % _CHECKPOINT_EVERY == 0:
-            save_mt_cache(cache)
-            save_provenance()
+            _checkpoint(save_both)
 

@@ -509,8 +509,14 @@ def main(argv: list[str] | None = None) -> int:
             # re-runs the detector on the CACHED value, so a clean cache entry stays.
             texts = sorted({it["en"] for it in items if it["severity"] == "hard"})
             removed += prune_bad_cache_entries(cache, locale, texts, {})
-        save_mt_cache(cache)
-        save_provenance()
+        try:
+            save_mt_cache(cache)
+            save_provenance()
+        except OSError as exc:
+            # A held or unwritable file: the message already names it, so show
+            # that instead of a traceback. Running --purge again is safe.
+            sys.stderr.write(f"bad_translations: purge not fully saved: {exc}\n")
+            return 2
         # Tell the owner where the pre-purge cache is. Only when there was one:
         # otherwise any .bak on disk is from an earlier run, not this purge.
         if had_cache:

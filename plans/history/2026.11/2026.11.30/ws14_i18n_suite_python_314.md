@@ -1,6 +1,6 @@
 # WS14: i18n suite on Python 3.14, and save over an open file
 
-**Status: Closed 2026-11-30.** Verified by an agent on the owner's PC, 2026-11-30. `build.py full` on build/integ with D:\Tools\Python\Python314\python.exe (3.14.5): i18n suite 316 ran, OK, 5 skipped (no shipped catalogs). Atomic save with the file held by another process: the `.bak` holds the old content, the catalog is unchanged and no temp file is left, but the error is a raw `PermissionError: [WinError 5]` with no retry and no plain message. Filed as `bugs/infra_i18n_cache_save_raw_error_when_file_held.md`.
+**Status: Closed 2026-11-30.** Verified by an agent on the owner's PC, 2026-11-30. `build.py full` on build/integ with D:\Tools\Python\Python314\python.exe (3.14.5): i18n suite 316 ran, OK, 5 skipped (no shipped catalogs). Atomic save with the file held by another process: the `.bak` holds the old content, the catalog is unchanged and no temp file is left, but the error is a raw `PermissionError: [WinError 5]` with no retry and no plain message. Filed as `plans/history/2026.11/2026.11.30/infra_i18n_cache_save_raw_error_when_file_held.md`.
 
 Plan: `plans/workstreams/ws14_port_hardening.md` task 4.
 
