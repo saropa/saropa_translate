@@ -24,6 +24,8 @@
   nothing, and `keyscan remove` there changes no file.
 - Fixed `build.py package` refusing the extension package over a drive path in a code comment in
   `pc_profile/model_store.py`; the comment now uses an accepted example path.
+- Fixed the no-language-lists-in-code test flagging the shell/PowerShell file families and the
+  Traditional Chinese region list in the settings check; both are allowed with their reasons.
 
 ## [0.2.0] - 2026-11-30
 

@@ -41,8 +41,14 @@ NOW = datetime.datetime(2026, 12, 1, 10, 0, 0, tzinfo=datetime.timezone.utc)
 _LANGUAGE_LITERAL = re.compile(r"^[a-z]{2}(?:-[A-Z]{2}|-[A-Z][a-z]{3}(?:-[A-Z]{2})?)?$")
 # The literal language collections allowed in hub code, with why:
 # settings/fields.py holds the C15 default ["fr"] (the one place a default
-# lives); l10n/resolve.py names "zh" as a script rule, not a language list.
-_ALLOWED = {("settings/fields.py", ("fr",)), ("l10n/resolve.py", ("zh",))}
+# lives); l10n/resolve.py names "zh" as a script rule, not a language list;
+# configcheck/files.py's ("sh", "ps") are source-file families (shell and
+# PowerShell quoting rules) that only look like tags; configcheck/rules_locales.py's
+# ("tw", "hk", "mo") are the Traditional Chinese regions a detector must test,
+# a region rule, not languages offered.
+_ALLOWED = {("settings/fields.py", ("fr",)), ("l10n/resolve.py", ("zh",)),
+            ("configcheck/files.py", ("sh", "ps")),
+            ("configcheck/rules_locales.py", ("tw", "hk", "mo"))}
 # Packages of per-language rules (CLDR plural forms, scripts, number
 # formats): they say how a language behaves once it is chosen, never which
 # languages are offered, so they are not a language list.
