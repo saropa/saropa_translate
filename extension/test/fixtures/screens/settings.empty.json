@@ -1,0 +1,28 @@
+{
+  "schema": "settings.v1",
+  "ui_locale": null,
+  "shared": {
+    "languages": [
+      "fr"
+    ],
+    "model_selection": {},
+    "glossary": [],
+    "do_not_translate": [],
+    "schedule": {},
+    "limits": {},
+    "storage": {},
+    "daemon": {},
+    "engine": {},
+    "tm": {
+      "database": null,
+      "export_repo": null
+    }
+  },
+  "projects": [],
+  "keys": [],
+  "source": {
+    "shared": "hub settings folder",
+    "projects": "per project",
+    "keys": "key store"
+  }
+}

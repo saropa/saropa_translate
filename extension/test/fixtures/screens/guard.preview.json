@@ -1,0 +1,15 @@
+{
+  "schema": "guard.v1",
+  "installed": false,
+  "hook": ".git/hooks/pre-commit",
+  "preview": {
+    "action": "install",
+    "file": ".git/hooks/pre-commit",
+    "lines": [
+      "# saropa-translate commit check",
+      "sh .git/hooks/saropa-translate-check || exit 1"
+    ],
+    "chains_existing": true
+  },
+  "refused": []
+}

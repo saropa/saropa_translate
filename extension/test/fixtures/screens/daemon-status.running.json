@@ -1,0 +1,31 @@
+{
+  "schema": "daemon-status.v1",
+  "running": true,
+  "status": {
+    "schema": "jobs.v1",
+    "generated_at": "2026-11-29T14:03:11Z",
+    "daemon": {
+      "state": "waiting",
+      "reason": "fullscreen",
+      "reason_params": {},
+      "current": null,
+      "model": null,
+      "vram_bytes": null,
+      "last_error": null
+    },
+    "jobs": [
+      {
+        "job_id": "j-1",
+        "project": "my_app",
+        "locales": [
+          "de"
+        ],
+        "state": "queued",
+        "done": 0,
+        "failed": 0,
+        "total": 51
+      }
+    ],
+    "alerts": []
+  }
+}

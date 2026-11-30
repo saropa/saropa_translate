@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "created": "2026-11-29T14:03:11",
+  "platform": "Windows-11",
+  "settings": {
+    "size_mib": 64,
+    "max_seconds": 20.0,
+    "random_reads": 200,
+    "fsync_writes": 30,
+    "model_gib": 10.0,
+    "cache_gib": 2.0
+  },
+  "drives": [
+    {
+      "root": "C:\\",
+      "drive_type": "fixed",
+      "media": "ssd",
+      "bus": "nvme",
+      "product": "Example Drive",
+      "filesystem": "NTFS",
+      "total_bytes": 1000000000000,
+      "free_bytes": 40000000000,
+      "sector_bytes": 4096
+    },
+    {
+      "root": "D:\\",
+      "drive_type": "fixed",
+      "media": "ssd",
+      "bus": "nvme",
+      "product": "Example Drive",
+      "filesystem": "NTFS",
+      "total_bytes": 1000000000000,
+      "free_bytes": 400000000000,
+      "sector_bytes": 4096
+    }
+  ],
+  "candidates": [
+    {
+      "folder": "\\\\nas\\share",
+      "drive": {
+        "root": "\\\\nas\\share",
+        "drive_type": "network",
+        "media": "unknown",
+        "bus": "unknown",
+        "product": "Example Drive",
+        "filesystem": "NTFS",
+        "total_bytes": 1000000000000,
+        "free_bytes": null,
+        "sector_bytes": 4096
+      },
+      "skipped": "network folder"
+    }
+  ],
+  "recommendation": {
+    "engines": {
+      "folder": null,
+      "reason": "no usable folder"
+    },
+    "cache": {
+      "folder": null,
+      "reason": "no usable folder"
+    },
+    "excluded": {
+      "engines": [
+        {
+          "folder": "\\\\nas\\share",
+          "reason": "not measured"
+        }
+      ],
+      "cache": [
+        {
+          "folder": "\\\\nas\\share",
+          "reason": "network"
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Unbuffered reads bypass the OS cache, not the drive's own cache."
+  ],
+  "saved_to": "D:\\tools\\saropa_translate\\reports\\storage_profile_20261129_140311.json"
+}

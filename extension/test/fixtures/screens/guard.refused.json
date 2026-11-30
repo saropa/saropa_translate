@@ -1,0 +1,12 @@
+{
+  "schema": "guard.v1",
+  "installed": false,
+  "hook": ".git/hooks/pre-commit",
+  "preview": null,
+  "refused": [
+    {
+      "reason_key": "guard.refused.not_approved",
+      "reason": "Writing into this project is not approved yet."
+    }
+  ]
+}

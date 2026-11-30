@@ -1,0 +1,81 @@
+{
+  "counts": {
+    "missing": 1,
+    "failed": 1,
+    "translated": 0,
+    "blind_approved": 1,
+    "native_approved": 1,
+    "blocked": 1,
+    "outdated": 1
+  },
+  "strings": [
+    {
+      "resource": "lib/l10n/app_de.arb",
+      "key": "buttonSave",
+      "locale": "de",
+      "level": "native_approved",
+      "recorded": true,
+      "findings": [],
+      "english": "Save",
+      "value": "Speichern",
+      "source_changed": false
+    },
+    {
+      "resource": "lib/l10n/app_de.arb",
+      "key": "buttonCancel",
+      "locale": "de",
+      "level": "blind_approved",
+      "recorded": true,
+      "findings": [],
+      "english": "Cancel",
+      "value": "Abbrechen",
+      "source_changed": false
+    },
+    {
+      "resource": "lib/l10n/app_de.arb",
+      "key": "aboutSaropa",
+      "locale": "de",
+      "level": "blocked",
+      "recorded": true,
+      "findings": [],
+      "english": "About Saropa",
+      "value": "Über Saropa",
+      "source_changed": false
+    },
+    {
+      "resource": "lib/l10n/app_de.arb",
+      "key": "appTitleCount",
+      "locale": "de",
+      "level": "failed",
+      "recorded": true,
+      "findings": [
+        "parity.count"
+      ],
+      "english": "{count} contacts",
+      "value": "{anzahl} Kontakte",
+      "source_changed": false
+    },
+    {
+      "resource": "lib/l10n/app_fr.arb",
+      "key": "greetingName",
+      "locale": "fr",
+      "level": "outdated",
+      "recorded": true,
+      "findings": [],
+      "english": "Welcome back, {name}",
+      "value": "Bonjour {name}",
+      "source_changed": true
+    },
+    {
+      "resource": "lib/l10n/app_fr.arb",
+      "key": "labelNew",
+      "locale": "fr",
+      "level": "missing",
+      "recorded": false,
+      "findings": [],
+      "english": "New",
+      "value": null,
+      "source_changed": null
+    }
+  ]
+}

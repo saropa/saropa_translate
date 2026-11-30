@@ -1,0 +1,128 @@
+# `project-check.v1`
+
+`translate.py health <folder> --json [--incremental] [--doctor]`
+
+The one automatic check of a project. Writes only into the tool's data folder, never into the
+project. Runs no model.
+
+| Option | Effect |
+|---|---|
+| `--incremental` | Reread only files whose size or time changed since the last check of this folder |
+| `--doctor` | Include the project settings check (`settings_notes`) |
+
+Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found is still `0`); `1` for
+`state` `failed` (document printed); `2` when `<folder>` is not a folder (nothing on stdout).
+
+## Document
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | `"project-check.v1"` | |
+| `generated_at` | time | |
+| `project` | object | `name` (string), `folder` (absolute path), `kind` (`flutter`, `vscode_extension`, `web_json`, `unknown`), `registered` (boolean: the tool's data folder knows it) |
+| `state` | string | `ok`, `no_files`, `only_english`, `failed` |
+| `error` | object or null | Set only for `failed`: `reason_key` (`health.error.*`), `line` (one sentence) |
+| `source` | object | `locale` (`"en"`), `files`: list of `{resource, texts}` (English files) |
+| `totals` | object | See below |
+| `languages` | list | One per target language, in project order |
+| `groups` | list | Problem counts by kind and severity |
+| `problems` | list | The rows |
+| `problems_truncated` | boolean | True when rows were left out; counts stay exact |
+| `unused` | list | `{key, resource, dynamic}`: `resource` is the English file; `dynamic` true when a built-up ID may still use it (never offered for removal) |
+| `settings_notes` | list | `{rule_id, severity, detail, evidence}`; severity `critical`, `high`, `medium`, `low`; `[]` without `--doctor` |
+| `release` | object | `ready` (boolean), `blockers`: list of `{kind, count}` |
+| `since_last` | object or null | `at` (time of the previous check), `changes`: list of `{locale, kind, delta}` with non-zero signed `delta`; `changes` may be empty. Null on the first check |
+| `incremental` | object | `reread`, `reused` (file counts; `reused` is 0 without `--incremental`) |
+| `audit_file` | string or null | Absolute path of the audit file written into the tool's data folder |
+
+For `no_files` and `failed`: `source.files`, `languages`, `groups`, `problems`, `unused` are `[]`,
+the counts are 0 and `release.ready` is false. For `only_english`: `source` is filled, `languages` is
+`[]`. A screen must not show zero counts of a `failed` result as a clean result.
+
+### `totals`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `languages` | integer | Target languages |
+| `texts` | integer | English texts (per language) |
+| `broken` | integer | Translations with at least one broken problem, summed over languages |
+| `warnings` | integer | Translations with warnings only |
+| `missing` | integer | Texts without a translation, summed over languages |
+| `unused` | integer or null | English texts no code uses; null when never counted |
+| `unused_pending` | boolean | True when the unused scan has not finished for this result |
+
+### `languages[]`
+
+| Field | Type |
+|---|---|
+| `locale`, `name` | string |
+| `total` | integer (English texts this language should have) |
+| `clean`, `warnings`, `broken`, `missing`, `english_fallback` | integer |
+| `clean_pct` | share or null: `clean / total` |
+
+Always `clean + warnings + broken + missing + english_fallback == total`. A text with both a broken
+and a warning problem counts as `broken`. `english_fallback` is English the project records as left
+in place on purpose. `totals.broken`, `.warnings`, `.missing` are the sums over `languages`.
+
+### `groups[]`
+
+`{kind, severity, count, checks}`. `severity`: `broken`, `warning`, `missing`, `unused`. One group per
+(`kind`, `severity`) that has a count; `checks` lists the validator check ids behind it (`[]` for
+`missing` and `unused`). `count` is rows (one per text, language and kind), so one text can be in two
+groups. Order: severity `broken`, `warning`, `missing`, `unused`; then the kind order below.
+
+### Kinds
+
+Fixed ids, in this order. W2-13 maps each validator check to one:
+
+| `kind` | Checks |
+|---|---|
+| `placeholder_changed` | `parity.count` (placeholder spans), `brace.imbalance` |
+| `plural_broken` | `icu.parse`, `icu.skeleton`, `icu.categories`, `icu.hash_count`, `icu.keyword_translated`, `icu.categories_extra` (warning) |
+| `markup_broken` | `parity.count` (span kinds `markup_*`, `html_*`, `md_*`, `code`, `codicon`, `command_uri`, `url`, `email`, `domain`), `parity.pair_order`, `parity.whitespace_edge`, `parity.newline_count` |
+| `english_left` | `english.leftover` (warning) |
+| `garbage` | `empty`, `residue.mask`, `residue.qmark`, `leak.prompt`, `leak.think_token`, `invented.phrase`, `known_bad`; warnings: `loop.repeat`, `length.ratio`, `label.infinitive` |
+| `brand_changed` | `dnt.count`, `parity.count` (span kind `dnt`) |
+| `script_wrong` | `script.variant`, `script.foreign_letters`, `script.wrong` (warning) |
+| `missing` | (no check: no translation) |
+| `unused` | (no check: no code uses the English) |
+
+A check is `broken` when the validator calls it hard and `warning` when soft.
+
+### `problems[]`
+
+One row per (`resource`, `key`, `locale`, `kind`). Unused texts are only in `unused`, not here.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | See below |
+| `kind` | kind id | never `unused` |
+| `severity` | `broken`, `warning`, `missing` | The worst of the row's checks |
+| `checks` | list of strings | Check ids of this row; each is a valid `set --accept-finding` id. `[]` for `missing` |
+| `resource`, `key`, `locale` | string | |
+| `english` | string | |
+| `value` | string or null | null for `missing` |
+| `detail` | string | One line of English from the validator; `""` for `missing`. For logs and expanders, not a headline |
+| `known` | boolean | In the project's known-problems list |
+| `where` | list | Up to 5 `{file, line}` where code uses the text (project-relative, line from 1); `[]` when unknown |
+
+**Problem id**: `"p-"` + the first 16 hex characters of SHA-256 over the UTF-8 bytes of
+`resource`, `key`, `locale`, `kind` joined with the character U+001F. It is the same between checks
+while the text keeps that problem, and `repair` uses it.
+
+**Order**: severity (`broken`, `warning`, `missing`), then kind order, `locale`, `resource`, `key`.
+
+**Limit**: at most 500 rows per severity. `problems_truncated` is true when any were left out;
+`groups`, `totals` and `languages` stay exact.
+
+### `release`
+
+Strict rules: ready only with nothing broken, nothing missing (texts the project marks as staying
+English are not missing) and no unused texts. `blockers` lists `{kind, count}` for each of the kinds
+above with a broken, missing or unused count; warnings never block.
+
+## Fixtures
+
+`project-check.ok.json` (problems in several languages, change note), `.clean.json`,
+`.only-english.json`, `.no-files.json`, `.failed.json`, `.large.json` (24 languages, truncated,
+unused scan pending, non-ASCII and right-to-left text).

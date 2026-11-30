@@ -1,0 +1,10 @@
+{
+  "schema": "repair-apply.v1",
+  "written": [
+    "r-cf02e30e93e799a2",
+    "r-bf357e5635fd9ec9",
+    "r-1eedd2bae29ffd39"
+  ],
+  "refused": [],
+  "backup": "C:\\Users\\dev\\AppData\\Local\\saropa-translate\\backups\\repair-20261129T140311Z-1a2b3c4d"
+}

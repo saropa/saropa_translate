@@ -1,0 +1,59 @@
+# Progress lines (contract C-A), version 1
+
+From a Python child to the extension, while it works.
+
+## When
+
+Only when the child's environment has `SAROPA_PROGRESS=json`. Any other value, or none, writes
+nothing.
+
+## Form
+
+One line on **stderr** per update:
+
+```
+saropa-progress: {"v":1,"step":"read_locale","label":"Reading German","done":3,"total":8,"item":"de"}
+```
+
+The prefix is `saropa-progress: ` (with the one space). The rest of the line is one JSON object in
+ASCII (non-ASCII characters are `\u` escapes), so it never contains a line break. Lines without the
+prefix on stderr are ordinary text. The final result is the JSON document on stdout, not a line here.
+
+## Fields
+
+| Field | Type | Present | Meaning |
+|---|---|---|---|
+| `v` | integer | always | `1` |
+| `step` | string | always | Stable id of the step for code; `""` when the command names none |
+| `label` | string | always | Text to show, in the UI language |
+| `done` | integer, 0 or more | only when known | Units finished |
+| `total` | integer, 0 or more | only when known | Units in all. **Absent: the bar is indeterminate** |
+| `item` | string | only when there is one | Current item (a language tag, a text ID) |
+
+No time or time estimate is ever sent. `done` and `total` count the current step; a new `step` may
+restart them. There is no "finished" line: the process exit ends progress.
+
+## Step ids
+
+| Command | Steps, in order |
+|---|---|
+| `health` | `detect`, `read_source`, `read_locale`, `settings` (with `--doctor`), `unused` (the slowest, last before saving), `save` |
+| `repair` | `read_locale`, `write` (with `--apply`) |
+| `run`, `redo run` | `plan`, `translate` |
+| `variants` | `plan`, `write` |
+| `audit` | `read_locale` |
+| `report` | `build` |
+| `bench_run` | `load`, `compare` |
+| `bench_report`, `bench_rescore`, `bench_blind_export` | `read`, `write` |
+
+A reader accepts step ids it does not know and shows the `label`.
+
+## Python helper
+
+`hub.cli._common.progress(label, done=None, total=None, item=None, step="")`. It never raises on a
+closed stderr.
+
+## Fixture
+
+`progress.health.json`: a JSON list of lines as they appear on stderr, in order, including one
+ordinary (non-progress) line and one indeterminate step.

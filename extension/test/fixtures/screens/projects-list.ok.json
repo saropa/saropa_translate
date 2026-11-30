@@ -1,0 +1,21 @@
+{
+  "schema": "projects-list.v1",
+  "projects": [
+    {
+      "name": "my_app",
+      "path": "D:\\src\\my_app",
+      "active": true,
+      "migration_approved": true,
+      "locales": []
+    },
+    {
+      "name": "old_site",
+      "path": "D:\\src\\old_site",
+      "active": false,
+      "migration_approved": false,
+      "locales": [
+        "de"
+      ]
+    }
+  ]
+}

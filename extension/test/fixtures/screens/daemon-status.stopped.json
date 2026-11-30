@@ -1,0 +1,5 @@
+{
+  "schema": "daemon-status.v1",
+  "running": false,
+  "status": null
+}

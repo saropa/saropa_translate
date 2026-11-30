@@ -1,0 +1,83 @@
+{
+  "schema": "repair.v1",
+  "repairs": [
+    {
+      "id": "r-cf02e30e93e799a2",
+      "problem_id": "p-d68b22b2b420118f",
+      "kind": "restore_placeholder_name",
+      "resource": "lib/l10n/app_de.arb",
+      "key": "appTitleCount",
+      "locale": "de",
+      "before": "{anzahl} Kontakte",
+      "after": "{count} Kontakte",
+      "highlight": {
+        "before": [
+          [
+            0,
+            8
+          ]
+        ],
+        "after": [
+          [
+            0,
+            7
+          ]
+        ]
+      },
+      "needs_review": false,
+      "revalidated": true
+    },
+    {
+      "id": "r-bf357e5635fd9ec9",
+      "problem_id": "p-77fc25b114102ef9",
+      "kind": "restore_lost_placeholder",
+      "resource": "lib/l10n/app_de.arb",
+      "key": "partyInvite",
+      "locale": "de",
+      "before": "🎉 Hallo, willkommen",
+      "after": "🎉 Hallo {name}, willkommen",
+      "highlight": {
+        "before": [],
+        "after": [
+          [
+            8,
+            15
+          ]
+        ]
+      },
+      "needs_review": false,
+      "revalidated": true
+    },
+    {
+      "id": "r-1eedd2bae29ffd39",
+      "problem_id": "p-7690cf30b2fb2895",
+      "kind": "add_plural_form",
+      "resource": "lib/l10n/app_de.arb",
+      "key": "itemsSelected",
+      "locale": "de",
+      "before": "{count, plural, other{# Elemente ausgewählt}}",
+      "after": "{count, plural, one{# Elemente ausgewählt} other{# Elemente ausgewählt}}",
+      "highlight": {
+        "before": [],
+        "after": [
+          [
+            16,
+            43
+          ]
+        ]
+      },
+      "needs_review": true,
+      "revalidated": true
+    }
+  ],
+  "skipped": [
+    {
+      "problem_id": "p-07a8a3536d3d47fe",
+      "reason_key": "repair.skip.ambiguous_position"
+    },
+    {
+      "problem_id": "p-53e425ea32d96edc",
+      "reason_key": "repair.skip.no_safe_fix"
+    }
+  ]
+}

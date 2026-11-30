@@ -1,0 +1,25 @@
+{
+  "schema": "catalog-check.v1",
+  "project": "my_app",
+  "ok": true,
+  "staged": false,
+  "checked": 8,
+  "baseline": {
+    "exists": true,
+    "entries": 162
+  },
+  "action": {
+    "type": "init",
+    "count": 162
+  },
+  "counts": {
+    "failing": 0,
+    "missing": 0,
+    "orphans": 0,
+    "repeated": 0
+  },
+  "failing": [],
+  "missing": [],
+  "orphans": [],
+  "repeated": []
+}

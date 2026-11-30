@@ -1,0 +1,46 @@
+# `repair.v1`
+
+`translate.py repair <project> --preview --json [--select FILE] [--locale TAG ...]`
+
+What could be repaired safely, without a model. Writes nothing.
+
+`--select FILE`: a UTF-8 JSON list of strings, each a problem id (`p-...`, from
+[project-check.v1](project-check.v1.md)) or a repair id (`r-...`). Only those are considered.
+Without it, every problem. `--locale` narrows to languages.
+
+Exit code: `0` (also when nothing can be repaired); `1` a file cannot be read; `2` unknown project or
+unreadable select file. For `1` and `2` nothing is on stdout.
+
+## Document
+
+| Field | Type |
+|---|---|
+| `schema` | `"repair.v1"` |
+| `repairs` | list |
+| `skipped` | list of `{problem_id, reason_key}` |
+
+### `repairs[]`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | `"r-"` + first 16 hex of SHA-256 over `problem_id`, `kind`, `after` joined with U+001F. A changed text gives a new id |
+| `problem_id` | string | The project-check problem it fixes |
+| `kind` | string | `restore_placeholder_name`, `restore_lost_placeholder`, `add_plural_form` |
+| `resource`, `key`, `locale` | string | |
+| `before`, `after` | string | The whole value now and after |
+| `highlight` | object | `before`: list of `[start, end]`; `after`: the same. Half-open ranges to mark. Offsets are **UTF-16 code units** (JavaScript string positions). Either list may be `[]` |
+| `needs_review` | boolean | True when a person should still read it (always for `add_plural_form`) |
+| `revalidated` | boolean | Always `true`: a repair that fails the checks is not offered |
+
+### `skipped[]`
+
+`reason_key`: `repair.skip.no_safe_fix`, `repair.skip.ambiguous_position`,
+`repair.skip.ambiguous_name`, `repair.skip.still_broken`, `repair.skip.not_found` (a selected id that
+no longer matches anything).
+
+Order of `repairs` and `skipped`: `locale`, `resource`, `key`.
+
+## Fixtures
+
+`repair.ok.json` (all three kinds, an emoji before a highlight, skipped rows), `repair.empty.json`,
+`repair.large.json` (162 repairs).

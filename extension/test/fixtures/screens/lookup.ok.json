@@ -1,0 +1,36 @@
+{
+  "id": 1,
+  "ok": true,
+  "key": "buttonSave",
+  "english": "Save",
+  "values": [
+    {
+      "locale": "de",
+      "name": "German",
+      "value": "Speichern",
+      "problems": []
+    },
+    {
+      "locale": "es",
+      "name": "Spanish",
+      "value": "Guardar",
+      "problems": []
+    },
+    {
+      "locale": "fr",
+      "name": "French",
+      "value": "Enregistrer",
+      "problems": []
+    },
+    {
+      "locale": "ja",
+      "name": "Japanese",
+      "value": "保存",
+      "problems": []
+    }
+  ],
+  "defined_in": {
+    "file": "lib/l10n/app_en.arb",
+    "line": 17
+  }
+}

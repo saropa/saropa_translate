@@ -1,0 +1,22 @@
+[
+  {
+    "when": "2026-11-28T09:12:40Z",
+    "who": "extension",
+    "scope": "shared",
+    "path": "shared.limits.max_strings",
+    "old": null,
+    "new": 500,
+    "reason": ""
+  },
+  {
+    "when": "2026-11-29T14:03:11Z",
+    "who": "cli",
+    "scope": "project:my_app",
+    "path": "settings.do_not_translate",
+    "old": [],
+    "new": [
+      "Fahrenheit"
+    ],
+    "reason": "unit name"
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "id": 3,
+  "ok": false,
+  "key": "noSuchText",
+  "error": {
+    "reason_key": "lookup.error.unknown_key",
+    "line": "No translation file has this text."
+  }
+}

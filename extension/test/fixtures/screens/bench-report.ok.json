@@ -1,0 +1,68 @@
+{
+  "schema": "bench-report.v1",
+  "report": null,
+  "quality": null,
+  "date": "2026-11-29",
+  "size": "full",
+  "set": "round1.jsonl",
+  "languages": [
+    "de",
+    "ar",
+    "ja",
+    "zh"
+  ],
+  "models": [
+    {
+      "id": "A0",
+      "model_id": "qwen3.5-9b",
+      "tag": "qwen3.5:9b",
+      "mode": "raw/plain/A0",
+      "broken_rate": 0.037,
+      "good_rate": 0.569,
+      "wrong_rate": 0.069,
+      "sample": 668,
+      "judged": 160,
+      "date": "2026-11-29",
+      "gate_pass": false,
+      "verdict": "fail",
+      "reasons": [
+        "hard failures after retry: FAIL (3.7%)",
+        "W rate: FAIL (6.9%)"
+      ]
+    },
+    {
+      "id": "B",
+      "model_id": "index-translate-9b",
+      "tag": "index-translate:9b",
+      "mode": "raw/plain/B",
+      "broken_rate": 0.057,
+      "good_rate": 0.831,
+      "wrong_rate": 0.025,
+      "sample": 668,
+      "judged": 160,
+      "date": "2026-11-29",
+      "gate_pass": false,
+      "verdict": "fail",
+      "reasons": [
+        "prompt leaks: FAIL (8)"
+      ]
+    },
+    {
+      "id": "C",
+      "model_id": "other-9b",
+      "tag": "other:9b",
+      "mode": "raw/plain/C",
+      "broken_rate": 0.004,
+      "good_rate": null,
+      "wrong_rate": null,
+      "sample": 668,
+      "judged": 0,
+      "date": "2026-11-29",
+      "gate_pass": null,
+      "verdict": "incomplete",
+      "reasons": [
+        "blind W rate: not judged"
+      ]
+    }
+  ]
+}

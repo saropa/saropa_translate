@@ -1,0 +1,9 @@
+{
+  "schema": "bad-translations.v1",
+  "project": "my_app",
+  "checked": 0,
+  "found": 0,
+  "purged": 0,
+  "bad": [],
+  "bad_truncated": false
+}

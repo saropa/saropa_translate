@@ -1,0 +1,41 @@
+{
+  "id": 2,
+  "ok": true,
+  "key": "appTitleCount",
+  "english": "{count} contacts",
+  "values": [
+    {
+      "locale": "de",
+      "name": "German",
+      "value": "{anzahl} Kontakte",
+      "problems": [
+        {
+          "id": "p-d68b22b2b420118f",
+          "kind": "placeholder_changed",
+          "severity": "broken",
+          "detail": "brace '{count}': English 1, value 0"
+        }
+      ]
+    },
+    {
+      "locale": "es",
+      "name": "Spanish",
+      "value": null,
+      "problems": [
+        {
+          "id": "p-94b0f102cf435b2c",
+          "kind": "missing",
+          "severity": "missing",
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "locale": "fr",
+      "name": "French",
+      "value": "{count} contacts",
+      "problems": []
+    }
+  ],
+  "defined_in": null
+}
