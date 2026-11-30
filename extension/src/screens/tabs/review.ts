@@ -103,7 +103,7 @@ export interface ReviewView {
   prereq: string | null;
   checkedAt: string | null;
   /** The newest check failed: its line and log; the last good list (when any) stays below. */
-  failure: { line: string; logRef: string | null } | null;
+  failure: { line: string; log: string | null; logRef: string | null } | null;
   /** True when rows below come from the last good check, not this one. */
   lastGood: boolean;
   project: string;
@@ -300,7 +300,9 @@ function state(ctx: TabContext): ReviewView {
   }
   // The failure shown is the one of the list on screen.
   const broken = [everyResult, result].find((r) => r && !r.ok);
-  const failed = broken ? { line: broken.error?.line || "", logRef: broken.error?.log ? ctx.ref(broken.error.log) : null } : null;
+  // The card names the log's path as well as offering Open Log (style guide 4, Failed).
+  const failed = broken ? { line: broken.error?.line || "", log: broken.error?.log || null,
+    logRef: broken.error?.log ? ctx.ref(broken.error.log) : null } : null;
   // A missing prerequisite wins; otherwise a list (even a last good one) beats "not checked yet".
   const status: ReviewView["status"] = base.status === "not_available" ? "unavailable"
     : data ? "ready" : failed ? "failed" : "not_checked";

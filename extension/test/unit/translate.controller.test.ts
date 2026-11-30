@@ -147,6 +147,13 @@ describe("translate check kind", () => {
     }, false, calls), () => registry);
     assert.equal(calls[0][1], "saved");
     assert.equal(data.planError, "no model chosen");
+    // Without a log writer there is no path to show; with one, the part that failed gets its own log.
+    assert.equal(data.planLog, undefined);
+    const written: string[] = [];
+    const logging = context({ run: { code: 2, stderr: "no model chosen" } }, false, []);
+    logging.failureLog = (text) => { written.push(text); return "R/x.log"; };
+    assert.equal((await runTranslateFacts(logging, () => null)).planLog, "R/x.log");
+    assert.ok(written[0].includes("no model chosen"));
     assert.equal(data.regional!.writes, 1);
     assert.equal(calls.length, 2);
     assert.equal(data.manifest, null);

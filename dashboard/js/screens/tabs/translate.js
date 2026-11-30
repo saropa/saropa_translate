@@ -66,6 +66,20 @@
     ]), level);
   }
 
+  /** "Full log: <path>" for a card about something that failed; null when no log was written. */
+  function logPath(log) {
+    return log ? el("p", { class: "kit-log" }, [el("span", { text: t("kit.run.log_label") }),
+      el("code", { class: "kit-path", text: log })]) : null;
+  }
+
+  /** The body of a part that could not be checked: one plain line, the next step, the log and Open Log. */
+  function partFailure(line, error) {
+    return [el("p", { text: line }), el("p", { class: "kit-muted", text: t("translate.failed.part_fix") }),
+      logPath(error.log),
+      error.logRef ? el("div", { class: "kit-actions" }, kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
+        busyOnClick: false, onClick: function () { ctx.openRef(error.logRef); } })) : null];
+  }
+
   // ------------------------------------------------------------ the parts
 
   /** The engine: the model when ready, else the checklist and one button that goes to fix it. */
@@ -197,6 +211,8 @@
     view.goLine.textContent = line;
     view.previewButton.querySelectorAll("span.btn-label")[0].textContent =
       t(state.preview.open ? "translate.preview.close" : "translate.preview.open");
+    // A screen reader hears whether the preview below is open.
+    view.previewButton.setAttribute("aria-expanded", String(Boolean(state.preview.open)));
 
     view.preview.replaceChildren();
     if (state.preview.open) {
@@ -253,7 +269,9 @@
       el("div", { class: "translate-card-head" }, [el("p", { class: "translate-grow translate-title", text: resultText(r) }),
         kit.status({ level: r.level }).node]),
       r.phase === "failed" && r.line ? el("p", { text: r.line }) : null,
-      r.phase === "counting" ? null : el("p", { class: "kit-muted", text: t("translate.result.log") }),
+      // A run that did not finish names its log here too; other results point at the run bar's.
+      r.phase === "failed" && r.log ? logPath(r.log)
+        : r.phase === "counting" ? null : el("p", { class: "kit-muted", text: t("translate.result.log") }),
       view.review ? el("div", { class: "kit-actions" }, view.review) : null
     ]), r.level));
   }
@@ -278,8 +296,8 @@
     const r = state.regional;
     if (!r) {
       if (state.regionalError) {
-        view.regional.appendChild(card(t("translate.regional.title"), "problem", undefined, [
-          el("p", { text: t("translate.regional.failed") }), el("p", { class: "kit-muted", text: state.regionalError })]));
+        view.regional.appendChild(card(t("translate.regional.title"), "problem", undefined,
+          partFailure(t("translate.regional.failed"), state.regionalError)));
       }
       return;
     }
@@ -320,8 +338,8 @@
     if (!m) {
       // A project that is not Flutter has neither a list nor an error: nothing shows.
       if (state.manifestError) {
-        view.textList.appendChild(card(t("translate.list.title"), "problem", undefined, [
-          el("p", { text: t("translate.list.failed") }), el("p", { class: "kit-muted", text: state.manifestError })]));
+        view.textList.appendChild(card(t("translate.list.title"), "problem", undefined,
+          partFailure(t("translate.list.failed"), state.manifestError)));
       }
       return;
     }
@@ -404,7 +422,7 @@
     view.failure.replaceChildren();
     if (state.status === "failed") {
       const error = state.error || {};
-      view.failure.appendChild(kit.failure({ line: t("translate.failed.line"), fix: error.line, log: error.log,
+      view.failure.appendChild(kit.failure({ line: t("translate.failed.line"), fix: t("translate.failed.fix"), log: error.log,
         onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null }));
     }
     drawHeadline();

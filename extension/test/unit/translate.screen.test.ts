@@ -68,6 +68,14 @@ const EXPECTED: Record<string, string | null> = {
 };
 
 describe("translate screen states", () => {
+  it("a failure names the log and the next step, never the command's own line", () => {
+    const l = show("failed", { regional: null, regionalError: { log: "D:/r.log", logRef: "ref-r" } });
+    assert.ok(l.panel.textContent.includes("Press Refresh to count again."));
+    assert.ok(l.panel.textContent.includes("20261129_140311_saropa_translate.log"));
+    assert.ok(l.panel.textContent.includes("D:/r.log"));
+    assert.ok(!l.panel.textContent.includes("no model chosen"));
+  });
+
   it("there is a fixture for every state the test knows, and the other way round", () => {
     assert.deepEqual(fs.readdirSync(STATES).sort(), Object.keys(EXPECTED).sort());
   });

@@ -186,6 +186,8 @@ function resultView(ctx: TabContext, run: BenchRun): object {
     size: run.size,
     rescored: run.rescored,
     error: run.error,
+    errorLog: run.errorLog || null,
+    errorRef: run.errorLog ? ctx.ref(run.errorLog) : null,
     date: report?.date ?? null,
     languages: report?.languages.length ?? null,
     models: (report?.models || []).map((m) => ({

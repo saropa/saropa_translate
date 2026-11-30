@@ -2,7 +2,6 @@
   "status": "failed",
   "unavailable": null,
   "error": {
-    "line": "no model chosen for de",
     "logRef": "ref-log",
     "log": "D:\\src\\my_app\\reports\\20261129_140311_saropa_translate.log"
   },

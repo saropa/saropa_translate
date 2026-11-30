@@ -32,8 +32,9 @@ export function failLine(what: string, r: CliResult): string {
   if (r.reason !== "exit") {
     return `The ${what} could not be read: the tool did not answer.`;
   }
-  const last = r.stderr.trim().split(/\r?\n/).filter(Boolean).pop() || "";
-  return last ? `The ${what} could not be read: ${last}` : `The ${what} could not be read.`;
+  // Fix: the command's last stderr line (often a code error) was appended and drawn on the screen;
+  // the whole output goes to the failure log, which the card names.
+  return `The ${what} could not be read.`;
 }
 
 /** The whole output of a call, for the failure log (choice C6). */

@@ -310,6 +310,9 @@
       } else if (r.refused) {
         say("attention", t("review.restore.refused"));
       }
+      // The list is made again on each state; the keyboard goes back to the same box afterwards.
+      const active = root.document.activeElement;
+      const heldId = active && active.dataset ? active.dataset.restore : null;
       p.restoreList.replaceChildren();
       const items = r.items || [];
       const shown = function (value) { return value === null ? t("review.row.none") : value; };
@@ -318,7 +321,9 @@
         if (!can) {
           delete restoreTicked[item.id];
         }
-        const box = el("input", { type: "checkbox", disabled: !can, "aria-label": item.key });
+        // The box's name carries the language too: one text ID can be listed once per language.
+        const where = t("review.restore.where", { language: languageName(item.locale), key: item.key });
+        const box = el("input", { type: "checkbox", disabled: !can, "aria-label": where, dataset: { restore: item.id } });
         box.checked = Boolean(restoreTicked[item.id]);
         box.addEventListener("change", function () {
           if (box.checked) { restoreTicked[item.id] = true; } else { delete restoreTicked[item.id]; }
@@ -327,7 +332,7 @@
         const level = can ? "attention" : item.status === "same" ? "ok" : "problem";
         const entry = el("li", { class: "review-restore-item" }, [box,
           el("div", { class: "review-restore-text" }, [
-            el("p", { class: "review-id", text: t("review.restore.where", { language: languageName(item.locale), key: item.key }) }),
+            el("p", { class: "review-id", text: where }),
             el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.restore.now") }),
               el("span", { class: "review-text", dir: "auto", text: shown(item.current) })]),
             el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.restore.before") }),
@@ -335,6 +340,7 @@
           kit.status({ level: level, word: t("review.restore.status." + item.status) }).node]);
         kit.statusFrame(entry, level);
         p.restoreList.appendChild(entry);
+        if (item.id === heldId && can) { box.focus(); }
       });
       drawRestoreButton(items, r);
     }
@@ -372,7 +378,9 @@
         return;
       }
       if (state.failure) {
-        p.top.appendChild(kit.failure({ line: state.failure.line, fix: t("review.failed.fix"),
+        // "The list below" is only said when there is one.
+        p.top.appendChild(kit.failure({ line: state.failure.line, log: state.failure.log,
+          fix: t(state.status === "ready" ? "review.failed.fix" : "review.failed.fix_none"),
           onOpenLog: state.failure.logRef ? function () { ctx.openRef(state.failure.logRef); } : null }));
       }
       if (state.status !== "ready") {
@@ -594,6 +602,11 @@
           onClick: one("redo", { model: model }) }));
       }
       const locked = row.chips.indexOf("locked") >= 0;
+      // Every row carries the same words, so each button's spoken name adds the row's English.
+      inline.forEach(function (button) {
+        const word = button.querySelectorAll(".btn-label")[0].textContent;
+        button.setAttribute("aria-label", t("review.row.aria", { action: word, text: row.english }));
+      });
       const menu = kit.menu({ label: t("review.row.menu", { text: row.english }), items: [
         { id: "keep", label: t("review.row.keep"), hidden: every() || row.redone || !redoChip },
         { id: "edit", label: t("review.row.edit"), hidden: every() || locked },

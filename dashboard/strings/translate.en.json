@@ -16,6 +16,8 @@
   "translate.unavailable.overview": "Open Overview",
 
   "translate.failed.line": "The texts to translate could not be counted.",
+  "translate.failed.fix": "Press Refresh to count again. The log says what went wrong.",
+  "translate.failed.part_fix": "Press Refresh to try again. The log says what went wrong.",
 
   "translate.head.waiting.one": "{count} text is waiting to be translated",
   "translate.head.waiting.other": "{count} texts are waiting to be translated",

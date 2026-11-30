@@ -619,7 +619,7 @@
         failedSlot.replaceChildren();
         if (state.view === "failed") {
           failedSlot.appendChild(kit.failure({ line: state.error && state.error.line ? state.error.line : t("overview.failed.line"),
-            fix: t("overview.failed.fix"),
+            fix: t("overview.failed.fix"), log: state.error && state.error.log,
             onOpenLog: state.error && state.error.logRef ? function () { ctx.openRef(state.error.logRef); } : null }));
         }
         const hasData = Boolean(state.totals) && state.languages && (state.languages.length || state.view === "result");

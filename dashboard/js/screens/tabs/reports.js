@@ -117,7 +117,7 @@
     if (r.state === "failed") {
       // Only the last good headline sits here; its rows go below the actions (see update).
       const good = r.lastGood ? { at: r.lastGood.checkedAt, node: readinessHeadline(r.lastGood) } : null;
-      return kit.failure({ line: r.error || t("reports.release.failed"), fix: t("reports.release.failed_fix"), lastGood: good,
+      return kit.failure({ line: r.error || t("reports.release.failed"), fix: t("reports.release.failed_fix"), log: r.log, lastGood: good,
         onOpenLog: r.logRef ? function () { ctx.openRef(r.logRef); } : null });
     }
     return readinessHeadline(r);
@@ -216,7 +216,7 @@
           text: t("reports.files.more", { shown: kit.number(f.rows.length), total: kit.number(f.total) }) }) : null,
         f.folder ? el("p", { class: "kit-muted", text: t("reports.files.where", { folder: folderWords(f.where) }) }) : null]
       : kit.empty(t("reports.files.empty"));
-    const failure = f.state === "failed" ? kit.failure({ line: f.error || t("reports.files.failed"),
+    const failure = f.state === "failed" ? kit.failure({ line: f.error || t("reports.files.failed"), log: f.log,
       onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }) : null;
     return card(t("reports.files.title"), null, [failure, f.state === "failed" && !f.rows.length ? null : list]);
   }
