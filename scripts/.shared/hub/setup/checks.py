@@ -255,9 +255,9 @@ def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
         effective = values["process"] or values["user"] or values["machine"]
         # Fix: this branch used to tell the owner to move the first in-project
         # value's folder. On the owner's PC that was a stale Machine value
-        # naming the contacts source project (User and process said
-        # D:\Ollama\models). An overridden value, or one whose folder holds no
-        # store, is fixed by removing the variable; the folder is never touched.
+        # naming a source project (User and process named the real store).
+        # An overridden value, or one whose folder holds no store, is fixed by
+        # removing the variable; the folder is never touched.
         stale = [s for s in in_project
                  if not (_same_folder(values[s], effective) and model_store.holds_store(values[s]))]
         if stale:

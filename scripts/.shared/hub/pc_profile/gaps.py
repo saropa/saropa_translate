@@ -70,10 +70,10 @@ def _store_cleanup_fix(say: Callable[..., str], inactive: list, server_store: st
                        all_stores: list) -> str:
     """What to do about inactive stores, never deleting or moving a folder whole.
 
-    Why: on the owner's PC the "inactive" store D:\\Ollama is the Ollama
-    install folder (ollama.exe, the uninstaller, and the active store
-    D:\\Ollama\\models inside it), and the server log said the server used
-    it. "Delete the folder" would have removed the program and both stores.
+    Why: on the owner's PC the "inactive" store was the Ollama install
+    folder (ollama.exe, the uninstaller, and the active store in its
+    models subfolder), and the server log said the server used it.
+    "Delete the folder" would have removed the program and both stores.
     """
     lines = [say("profile.gap.store_multiple.fix_never")]
     for path in inactive:
@@ -143,8 +143,8 @@ def find_gaps(profile: dict, expected_models: list | None = None,
     # A store inside a source project mixes gigabytes of weights with code.
     for scope, value in (("machine", machine_m), ("user", user_m), ("process", process_m)):
         if value and inside_git_repo(Path(value)):
-            # Fix for the owner's PC: a stale Machine value named the contacts
-            # project while User and process named D:\Ollama\models. The old
+            # Fix for the owner's PC: a stale Machine value named a source
+            # project while User and process named the real store. The old
             # advice ("move the store there") pointed at the project folder.
             # A value that is overridden, or a folder with no store in it, is
             # fixed by removing the variable; the folder is never touched.
