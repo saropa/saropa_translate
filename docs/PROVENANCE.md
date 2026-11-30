@@ -50,9 +50,10 @@ All path and safety changes go through one module,
 
 ## Entry point layout
 
-`scripts/` holds two entry points and `scripts/README.md`: `scripts/translate.py` (the
-translation tools, numbered menu or subcommands) and `scripts/build.py` (checks, then
-tests; publish-style menu and modes, shaped like saropa_lints `scripts/publish.py`). The
+`scripts/` holds three entry points and `scripts/README.md`: `scripts/translate.py` (the
+translation tools, numbered menu or subcommands), `scripts/build.py` (checks, then
+tests; publish-style menu and modes, shaped like saropa_lints `scripts/publish.py`) and
+`scripts/publish.py` (the extension release, ported from saropa_lints; see "Publish flow" below). The
 new `scripts/translate.py` is not the old disabled one, which moved. Former locations,
 moved with `git mv` or folded into the command table of `scripts/translate.py`:
 
@@ -72,6 +73,35 @@ moved with `git mv` or folded into the command table of `scripts/translate.py`:
 
 The `cmd_` prefix keeps the command files from shadowing a flat-imported module of the same
 name (`scripts/.shared/` is on `sys.path`).
+
+## Publish flow (ported 2026-11-30)
+
+`scripts/publish.py` and `scripts/.shared/publish_flow.py` are **adapted** from the
+saropa_lints release script, read from its working tree, which matched the commit below for
+these files. saropa_lints was not modified.
+
+Source commit: `522ad102e0b131ccdb385ddbc62c4f38f59a7a22` (last change to these files:
+`94128627d0044eca631c47722747be3ecb1f9a4d`).
+
+| Source | Ported as | Kept |
+|---|---|---|
+| `scripts/publish.py` | `scripts/publish.py` | entry with modes (dry run, full), non-interactive runs, exit codes |
+| `scripts/modules/_extension_publish.py` | `publish_flow.publish_marketplace`, `publish_open_vsx`, `marketplace_credential` | `vsce publish --packagePath`, `vsce verify-pat <publisher>` for a stored login, Marketplace then Open VSX |
+| `scripts/modules/_git_ops.py` | `publish_flow.tag_and_push`, `github_release`, `commit_and_push` | annotated `v<version>` tag, `gh release create` with a notes file, commit by explicit path |
+| `scripts/modules/_version_changelog.py` | `publish_flow.rename_unreleased`, `unreleased_body`, `next_version` | line-anchored Unreleased heading renamed to the version, patch bump default |
+| `scripts/modules/_timing.py` | `scripts/publish.py` `Progress` | per-step timing and summary |
+
+Changes from the source:
+
+- Checks, tests and packaging are not repeated: they run through `scripts/build.py full` and
+  `scripts/build.py package` (which also checks the `.vsix` content).
+- Left out: pub.dev, Dart format and analyze, rule audits, CI wait, locale coverage gate, store
+  propagation polling, major-version tag, post-release version bump, interactive token prompts.
+- Open VSX reads `OVSX_PAT` from the environment; the source passed it as `-p <token>` on the
+  command line, where other processes can read it.
+- A missing credential stops the run in preflight with a plain message instead of prompting.
+- The store uploads run before the commit, so a failed upload leaves nothing pushed.
+- Progress lines show done of total, percent, the 12-hour start time and the elapsed time.
 
 ## Unadapted entry points (fail loudly)
 
@@ -111,7 +141,7 @@ input for the hub's planned shared translation memory.
 | `extension/scripts/i18n/.pytest_cache/` | Generated. |
 | `extension/scripts/check_l10n_keys.py`, `test_check_l10n_keys.py`, `verify-manifest-nls-keys.mjs` | Check `l10n()` call sites in the lints TypeScript sources and manifest; not part of translation. |
 | `extension/scripts/build-token-matrix.ts`, `copy-codicons.js`, `verify-tsconfig-types.mjs` | Extension build helpers. |
-| `scripts/publish.py`, `scripts/modules/_publish_*.py`, `_extension_publish.py`, `_git_ops.py`, `_version_changelog.py`, `_parallel*.py` | Lints publish pipeline (pub.dev, Marketplace, tags, locale gate); this repo has no release target yet. |
+| `scripts/modules/_publish_*.py`, `_parallel*.py`, and the pub.dev, Dart, audit, CI-wait and locale-gate parts of `scripts/publish.py`, `_extension_publish.py`, `_git_ops.py`, `_version_changelog.py` | Dart and pub.dev release steps; the extension release parts were ported (see "Publish flow"). |
 | `scripts/modules/_audit*.py`, `_tier_integrity.py`, `_rule_*.py`, `_analyze_pubspec.py`, `scripts/checks/*`, `scripts/generators/*`, `scripts/historical/*`, `scripts/dev/*`, `scripts/triage/*`, `scripts/tools/*` | Dart rule, tier, extension and pub.dev tooling. |
 | `scripts/hooks/changelog_guard.py` pubspec/tag drift guard | No pubspec.yaml or release tags here; only the single-Unreleased check was kept. |
 | `.githooks/pre-commit` Dart gates (dart fix, recommended.yaml, category map, doc links) | Dart-only. |

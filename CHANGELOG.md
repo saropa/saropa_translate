@@ -26,6 +26,12 @@
   `pc_profile/model_store.py`; the comment now uses an accepted example path.
 - Fixed the no-language-lists-in-code test flagging the shell/PowerShell file families and the
   Traditional Chinese region list in the settings check; both are allowed with their reasons.
+- Added `scripts/publish.py`, the extension release ported from the saropa_lints release script:
+  preflight (tools, Marketplace, Open VSX and GitHub sign-ins, clean `main`, free tag), `build.py
+  full`, version and changelog headings, `build.py package`, VS Code Marketplace, Open VSX, commit,
+  tag and GitHub release. `dry-run` (the default without a console) writes and uploads nothing;
+  `full` runs without questions. Progress shows done of total, the start time and the elapsed time.
+  A missing sign-in stops the run before any change, and token values are never printed.
 
 ## [0.2.0] - 2026-11-30
 

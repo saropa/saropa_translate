@@ -1,0 +1,271 @@
+"""Tests for the extension release flow (``scripts/publish.py``, ``scripts/.shared/publish_flow.py``).
+
+Pure helpers on literal text; the version edit on copies in a temp folder; the
+entry point's mode choice with every step replaced by a fake. Nothing here
+runs git, node, vsce, ovsx or gh, and nothing touches the network.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Cache isolation first (repo rule), though the release flow touches no cache.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+
+import importlib.util  # noqa: E402
+import json  # noqa: E402
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import publish_flow as flow  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+def _load_entry():
+    """Load scripts/publish.py as a module without running its main.
+
+    Bytecode writing is off for the load (as in test_entry_dispatch): a direct
+    unittest run without -B would otherwise leave scripts/__pycache__ at the
+    scripts/ root.
+    """
+    spec = importlib.util.spec_from_file_location("publish_entry", REPO / "scripts" / "publish.py")
+    module = importlib.util.module_from_spec(spec)
+    # Registered before exec so dataclasses in the module can find it.
+    sys.modules[spec.name] = module
+    saved = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)  # type: ignore[union-attr]
+    finally:
+        sys.dont_write_bytecode = saved
+    return module
+
+
+class VersionTests(unittest.TestCase):
+    """Version parsing and the default next version."""
+
+    def test_parse_accepts_plain_and_refuses_suffix(self):
+        """Only X.Y.Z is a release version: vsce rejects a hyphenated one."""
+        self.assertEqual(flow.parse_version("1.2.3"), (1, 2, 3))
+        self.assertIsNone(flow.parse_version("1.2.3-beta.1"))
+        self.assertIsNone(flow.parse_version("1.2"))
+
+    def test_next_version_bumps_the_highest_recorded(self):
+        """The root changelog's 0.2.0 beats the manifest's 0.1.0, so the default is 0.2.1."""
+        root = "# Changelog\n\n## Unreleased\n\n- x\n\n## [0.2.0] - 2026-11-30\n\n## [0.1.0] - 2026-11-29\n"
+        ext = "## Unreleased\n\n- y\n\n## 0.1.0\n"
+        self.assertEqual(flow.next_version("0.1.0", [root, ext]), "0.2.1")
+
+    def test_next_version_without_any_version(self):
+        """No usable version anywhere starts at 0.1.0."""
+        self.assertEqual(flow.next_version("", ["## Unreleased\n"]), "0.1.0")
+
+    def test_is_newer(self):
+        """A requested version must be above the manifest's."""
+        self.assertTrue(flow.is_newer("0.2.1", "0.1.0"))
+        self.assertFalse(flow.is_newer("0.1.0", "0.1.0"))
+        self.assertFalse(flow.is_newer("bad", "0.1.0"))
+
+
+class ChangelogTests(unittest.TestCase):
+    """The Unreleased section: reading its body and renaming its heading."""
+
+    TEXT = "# Changes\n\n## Unreleased\n\n- Fixed a.\n- Added b.\n\n## 0.1.0\n\nFirst.\n"
+
+    def test_body_stops_at_next_heading(self):
+        """The release notes are the open section only."""
+        self.assertEqual(flow.unreleased_body(self.TEXT), "- Fixed a.\n- Added b.")
+
+    def test_body_none_without_section(self):
+        """No open section is reported as None, not as an empty body."""
+        self.assertIsNone(flow.unreleased_body("## 0.1.0\n"))
+
+    def test_bracketed_heading_is_found(self):
+        """``## [Unreleased]`` counts like ``## Unreleased``."""
+        self.assertEqual(flow.unreleased_body("## [Unreleased]\n\n- a\n"), "- a")
+
+    def test_rename_keeps_the_rest(self):
+        """Only the heading changes; the entries and older sections stay byte for byte."""
+        renamed = flow.rename_unreleased(self.TEXT, "## 0.2.1", "0.2.1")
+        self.assertEqual(renamed, self.TEXT.replace("## Unreleased", "## 0.2.1"))
+
+    def test_rename_refuses_recorded_version(self):
+        """A second section for one version is refused."""
+        with self.assertRaises(ValueError):
+            flow.rename_unreleased(self.TEXT, "## 0.1.0", "0.1.0")
+
+    def test_rename_refuses_missing_section(self):
+        """Without an open section there is nothing to release."""
+        with self.assertRaises(ValueError):
+            flow.rename_unreleased("## 0.1.0\n", "## 0.2.0", "0.2.0")
+
+    def test_heading_in_a_bullet_is_ignored(self):
+        """A heading quoted inside a bullet is not a section (line-anchored match)."""
+        text = "## 0.1.0\n\n- Renames `## Unreleased` on release.\n"
+        self.assertIsNone(flow.unreleased_body(text))
+
+
+class JsonVersionTests(unittest.TestCase):
+    """The manifest and lock file edit keeps the layout and hits the right fields."""
+
+    LOCK = ('{\n  "name": "x",\n  "version": "0.1.0",\n  "packages": {\n    "": {\n'
+            '      "name": "x",\n      "version": "0.1.0"\n    },\n'
+            '    "node_modules/a": {\n      "version": "9.9.9"\n    }\n  }\n}\n')
+
+    def test_lock_root_fields_only(self):
+        """The two root versions change; a dependency's version does not."""
+        data = json.loads(flow.set_json_version(self.LOCK, "0.2.1", 2))
+        self.assertEqual(data["version"], "0.2.1")
+        self.assertEqual(data["packages"][""]["version"], "0.2.1")
+        self.assertEqual(data["packages"]["node_modules/a"]["version"], "9.9.9")
+
+    def test_missing_field_is_an_error(self):
+        """A file without the expected fields is refused rather than half edited."""
+        with self.assertRaises(ValueError):
+            flow.set_json_version('{"name": "x"}', "0.2.1", 1)
+
+
+class ApplyVersionTests(unittest.TestCase):
+    """apply_version on copies of the four release files in a temp folder."""
+
+    def test_writes_all_four_files(self):
+        """Manifest, lock and both changelogs get the version; each changelog keeps its heading style."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            ext = repo / "extension"
+            ext.mkdir()
+            (ext / "package.json").write_text('{\n  "name": "x",\n  "version": "0.1.0"\n}\n', encoding="utf-8")
+            (ext / "package-lock.json").write_text(JsonVersionTests.LOCK, encoding="utf-8")
+            (ext / "CHANGELOG.md").write_text(ChangelogTests.TEXT, encoding="utf-8")
+            (repo / "CHANGELOG.md").write_text("# C\n\n## Unreleased\n\n- z\n\n## [0.2.0] - 2026-11-30\n",
+                                               encoding="utf-8")
+            plan = flow.Plan(dry_run=False, skip_open_vsx=False, version="0.2.1", name="x")
+            with mock.patch.multiple(flow, REPO=repo, PACKAGE_JSON=ext / "package.json",
+                                     PACKAGE_LOCK=ext / "package-lock.json",
+                                     EXT_CHANGELOG=ext / "CHANGELOG.md", ROOT_CHANGELOG=repo / "CHANGELOG.md"):
+                changed = flow.apply_version(plan)
+            self.assertEqual(len(changed), 4)
+            self.assertEqual(json.loads((ext / "package.json").read_text(encoding="utf-8"))["version"], "0.2.1")
+            self.assertIn("## 0.2.1\n", (ext / "CHANGELOG.md").read_text(encoding="utf-8"))
+            self.assertRegex((repo / "CHANGELOG.md").read_text(encoding="utf-8"),
+                             r"## \[0\.2\.1\] - \d{4}-\d{2}-\d{2}")
+
+
+class SecretTests(unittest.TestCase):
+    """Token values never reach the console."""
+
+    def test_redact_masks_token_values(self):
+        """A token value in child output is replaced."""
+        env = {"VSCE_PAT": "abcdefghijklmnop", "OVSX_PAT": "zyxwvutsrqponmlk"}
+        text = "auth abcdefghijklmnop and zyxwvutsrqponmlk"
+        self.assertEqual(flow.redact(text, env), "auth *** and ***")
+
+    def test_step_commands_hold_no_token(self):
+        """The printed hand-finish commands never carry a token or a -p flag."""
+        plan = flow.Plan(dry_run=True, skip_open_vsx=False, version="0.2.1", publisher="p", name="x")
+        with mock.patch.dict("os.environ", {"VSCE_PAT": "abcdefghijklmnop", "OVSX_PAT": "zyxwvutsrqponmlk"}):
+            joined = " ".join(flow.step_commands(plan).values())
+        self.assertNotIn("abcdefghijklmnop", joined)
+        self.assertNotIn("zyxwvutsrqponmlk", joined)
+        self.assertNotIn(" -p ", joined)
+
+    def test_skip_open_vsx_drops_its_command(self):
+        """--skip-open-vsx leaves Open VSX out of the hand-finish list."""
+        plan = flow.Plan(dry_run=True, skip_open_vsx=True, version="0.2.1", publisher="p", name="x")
+        self.assertFalse(any("ovsx" in c for c in flow.remaining_commands(plan, "marketplace")))
+
+
+class CredentialTests(unittest.TestCase):
+    """Missing sign-ins become plain blockers."""
+
+    def test_missing_tokens_are_blockers(self):
+        """No Marketplace sign-in and no OVSX_PAT each give one blocker naming the fix."""
+        plan = flow.Plan(dry_run=True, skip_open_vsx=False, publisher="p")
+        with mock.patch.object(flow, "marketplace_credential", return_value=""), \
+                mock.patch.object(flow.shutil, "which", return_value=None), \
+                mock.patch.dict("os.environ", {"OVSX_PAT": ""}):
+            flow._check_credentials(plan)
+        self.assertEqual(len(plan.blockers), 2)
+        self.assertIn("VSCE_PAT", plan.blockers[0])
+        self.assertIn("OVSX_PAT", plan.blockers[1])
+
+    def test_skip_open_vsx_needs_no_token(self):
+        """With --skip-open-vsx a missing OVSX_PAT is a note, not a blocker."""
+        plan = flow.Plan(dry_run=True, skip_open_vsx=True, publisher="p")
+        with mock.patch.object(flow, "marketplace_credential", return_value="stored vsce login"), \
+                mock.patch.object(flow.shutil, "which", return_value=None), \
+                mock.patch.dict("os.environ", {"OVSX_PAT": ""}):
+            flow._check_credentials(plan)
+        self.assertEqual(plan.blockers, [])
+
+
+class FormatTests(unittest.TestCase):
+    """Progress text: 12-hour clock and elapsed time."""
+
+    def test_clock_is_twelve_hour(self):
+        """No leading zero, AM or PM."""
+        self.assertRegex(flow.clock(), r"^\d{1,2}:\d{2} (AM|PM)$")
+
+    def test_elapsed(self):
+        """Seconds, minutes and hours each read plainly."""
+        self.assertEqual(flow.elapsed(45), "45s")
+        self.assertEqual(flow.elapsed(185), "3m 05s")
+        self.assertEqual(flow.elapsed(3720), "1h 02m")
+
+
+class EntryTests(unittest.TestCase):
+    """scripts/publish.py picks the mode; an unattended start never publishes."""
+
+    def setUp(self):
+        """A fresh copy of the entry module per test."""
+        self.entry = _load_entry()
+
+    def test_no_console_runs_dry_run(self):
+        """Without a console and without a mode, the dry run runs, never the full release."""
+        with mock.patch.object(self.entry, "stdin_is_console", return_value=False), \
+                mock.patch.object(self.entry, "dry_run", return_value=0) as dry, \
+                mock.patch.object(self.entry, "full", return_value=0) as full:
+            self.assertEqual(self.entry.main([]), 0)
+        dry.assert_called_once()
+        full.assert_not_called()
+
+    def test_dry_run_flag_beats_full(self):
+        """``full --dry-run`` is a dry run."""
+        with mock.patch.object(self.entry, "dry_run", return_value=0) as dry, \
+                mock.patch.object(self.entry, "full", return_value=0) as full:
+            self.entry.main(["full", "--dry-run"])
+        dry.assert_called_once()
+        full.assert_not_called()
+
+    def test_full_passes_options(self):
+        """``full --version --skip-open-vsx`` reaches the full run unchanged."""
+        with mock.patch.object(self.entry, "full", return_value=0) as full:
+            self.entry.main(["full", "--version", "0.3.0", "--skip-open-vsx"])
+        full.assert_called_once_with("0.3.0", True)
+
+    def test_unknown_mode_is_usage_error(self):
+        """A mistyped mode exits 2."""
+        with self.assertRaises(SystemExit) as caught, mock.patch("sys.stderr"):
+            self.entry.main(["publish-now"])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_full_stops_at_preflight_blocker(self):
+        """A blocker stops the full run before any file is written or command run."""
+        def blocked(plan, _version):
+            """Fake preflight that finds one blocker."""
+            plan.blockers.append("OVSX_PAT is not set")
+        with mock.patch.object(self.entry.flow, "preflight", side_effect=blocked), \
+                mock.patch.object(self.entry.flow, "run_build") as build, \
+                mock.patch.object(self.entry.flow, "apply_version") as apply, \
+                mock.patch("sys.stdout"):
+            self.assertEqual(self.entry.full(None, False), 1)
+        build.assert_not_called()
+        apply.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

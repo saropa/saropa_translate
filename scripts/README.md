@@ -1,6 +1,6 @@
 # scripts
 
-Two entry points plus this README; everything else lives in `.shared/` (Saropa convention, as in
+Three entry points plus this README; everything else lives in `.shared/` (Saropa convention, as in
 `contacts/scripts/.shared`). `.shared` is not a package name, so the entry points add the folder to
 `sys.path` and modules import flat.
 
@@ -8,6 +8,7 @@ Two entry points plus this README; everything else lives in `.shared/` (Saropa c
 |---|---|
 | `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, PC setup check, daemon, hub status, audit, scan, findings, doctor, settings, setup, key scan, reports, quality levels, catalog gate, manual set, restore from a run backup, project registration, English variants and the translation run |
 | `build.py` | The project build: static checks, then unit tests |
+| `publish.py` | The VS Code extension release: Marketplace, Open VSX, git tag and GitHub release |
 
 ## build.py
 
@@ -31,6 +32,29 @@ seconds). Exit codes: 0 passed, 1 checks failed, 2 usage error (an unknown suite
 before any step runs), 3 tests failed, 4 packaging failed. With no arguments and
 no interactive console the full build runs without asking. It publishes nothing, commits nothing and
 runs no translation or model.
+
+## publish.py
+
+```
+py -3 scripts/publish.py                  # numbered menu on a console; dry run otherwise
+py -3 scripts/publish.py dry-run          # checks, tests, package; nothing written or uploaded
+py -3 scripts/publish.py full             # the whole release, no questions asked
+py -3 scripts/publish.py full --version 0.3.0 --skip-open-vsx
+```
+
+Steps, each printed as done of total with its start time and the elapsed time: preflight (tools,
+sign-ins, branch `main`, clean tree, not behind `origin`, tag free, changelog has entries), checks
+and tests (`build.py full`), version and changelog (package.json, package-lock.json, the Unreleased
+heading of `extension/CHANGELOG.md` and of `CHANGELOG.md`), package (`build.py package`), VS Code
+Marketplace, Open VSX, commit and push (the four files by path), tag `v<version>`, GitHub release with
+the changelog section and the `.vsix`. The default version is one patch above the highest version in
+package.json and both changelogs.
+
+Sign-ins: the Marketplace uses `VSCE_PAT` or a stored `vsce login`; Open VSX needs `OVSX_PAT` (or
+`--skip-open-vsx`); GitHub needs `gh auth login`. A missing one stops a full run in preflight with a
+plain message, before any file changes. Token values are never printed or stored. After a failed
+upload the script prints the commands that finish the release by hand. Code:
+`.shared/publish_flow.py`. Exit codes: 0 done, 1 a step failed or a blocker was found, 2 usage error.
 
 ## translate.py
 

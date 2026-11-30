@@ -28,8 +28,8 @@ single `## Unreleased` changelog section.
 
 ## Layout
 
-- `scripts/`: two entry points and a README only: `translate.py` (translation tools) and
-  `build.py` (checks and tests).
+- `scripts/`: three entry points and a README only: `translate.py` (translation tools),
+  `build.py` (checks and tests) and `publish.py` (extension release).
 - `scripts/.shared/`: library modules (Saropa `.shared` convention). The folder is put
   on `sys.path`; modules import flat.
 - `scripts/.shared/commands/`: command files (`cmd_<command>.py`) run by the entry points;
