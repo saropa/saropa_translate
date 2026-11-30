@@ -1,4 +1,54 @@
 /*
- * Audit > reports tab styles: empty until its Wave 2 package fills it. Colors only through the tokens
- * in css/tokens.css; no raw color values (a test checks every file in this folder).
+ * Audit > reports tab styles. Colors only through the tokens in css/tokens.css; no raw color values
+ * (a test checks every file in this folder). Spacing on the 4 px grid (style guide 5.3).
  */
+.reports-tab { display: grid; gap: 16px; }
+/* A slot is only a holder; it must not add its own space or width. */
+.reports-slot { display: grid; gap: 8px; min-width: 0; }
+.reports-slot[hidden], .reports-card[hidden] { display: none; }
+.reports-slot:empty { display: none; }
+
+.reports-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  background: var(--screen-card);
+}
+.reports-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.reports-title { margin: 0; font-size: 14px; font-weight: 600; }
+.reports-card .kit-actions { margin-top: 4px; }
+
+.reports-select {
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  background: var(--input-bg);
+  color: var(--input-fg);
+  font: inherit;
+}
+
+.reports-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.reports-blockers { display: grid; gap: 8px; justify-items: start; }
+.reports-blockers .reports-list { justify-self: stretch; }
+/* Rows wrap at 380 px: the main column first, then time, status and the action. */
+.reports-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 8px; }
+.reports-row-main { display: flex; flex: 1 1 200px; flex-wrap: wrap; gap: 4px 8px; min-width: 0; overflow-wrap: anywhere; }
+.reports-name { color: var(--screen-muted); }
+
+.reports-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+.reports-refused { display: grid; gap: 4px; }
+
+/* A preview of file lines scrolls inside its own box; the page never scrolls sideways. */
+.reports-preview {
+  max-width: 100%;
+  max-height: 240px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  background: var(--screen-code-bg);
+  font-family: var(--vscode-editor-font-family, monospace);
+}

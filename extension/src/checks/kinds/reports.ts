@@ -1,10 +1,132 @@
 /*
- * Check kind "reports": the release readiness and the list of past reports and logs.
+ * Check kind "reports" (Audit > Reports, plan 7.6): the past reports and logs in the project's
+ * reports folder, the commit check (guard.v1) and the README progress table (coverage-readme.v1).
+ * Release readiness is not here: it comes from the project check, which this kind follows.
  *
- * Stub (W1-A): the triggers are declared so the scheduler and the screens are wired; the run says it
- * is not built yet, so screens show "not checked yet". W2-4 builds the run.
+ * Read only. The commit check and the README table are asked with previews, so the screen can say
+ * what each button would change before it is clicked, and the click can ask for confirmation at once.
+ * One unreadable part never hides the others: each is null on its own, the rest is still shown.
+ *
+ * No vscode import; the file access is injected so the tests use a memory folder.
  */
-import { CheckDefinition, stubKind } from "../types";
+import * as fs from "fs";
+import * as path from "path";
 
-// Release readiness comes from the project check, so it follows it.
-export const kind: CheckDefinition = stubKind("reports", { after: ["project"] }, true);
+import { isProtectedFolder, LOG_FOLDER } from "../../logFile";
+import { CheckContext, CheckDefinition, CliResult, CoverageReadme, GuardStatus, ReportFile, ReportsData } from "../types";
+
+/** The most files the screen lists (one control each, at most seven in a card); older ones stay in the folder. */
+export const MAX_FILES = 7;
+/** How much of a log is read: its header lines (label, command, times) come first. */
+export const HEAD_BYTES = 2048;
+
+/** The files `translate.py report` writes (hub/report/render.py FILES). Other files are not ours to list. */
+const REPORT_TYPES: Readonly<Record<string, ReportFile["type"]>> = {
+  "report.html": "web", "report_locales.csv": "table", "report_findings.csv": "table", "report.md": "doc", "report.json": "data",
+};
+/** The log name of logFile.writeLog and of the Python tool. */
+const LOG_NAME = /_saropa_translate\.log$/;
+
+/** What the kind needs from the file system. */
+export interface ReportsFs {
+  /** The files of a folder with their write times; empty when the folder does not exist. */
+  list(folder: string): { name: string; mtime: number }[];
+  /** The first part of a file as text, or "" when it cannot be read. */
+  head(file: string): string;
+  isProtected(folder: string, tool: string | null, python: string[]): boolean;
+}
+
+/** The real file system. */
+export const REAL_FS: ReportsFs = {
+  list: (folder) => {
+    try {
+      return fs.readdirSync(folder, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => {
+        return { name: e.name, mtime: fs.statSync(path.join(folder, e.name)).mtimeMs };
+      });
+    } catch {
+      // No reports folder yet is the normal state of a new project.
+      return [];
+    }
+  },
+  head: (file) => {
+    try {
+      const handle = fs.openSync(file, "r");
+      try {
+        const buffer = Buffer.alloc(HEAD_BYTES);
+        return buffer.toString("utf8", 0, fs.readSync(handle, buffer, 0, HEAD_BYTES, 0));
+      } finally {
+        fs.closeSync(handle);
+      }
+    } catch {
+      // A log held by another program is listed without its label.
+      return "";
+    }
+  },
+  isProtected: (folder, tool, python) => isProtectedFolder(folder, tool, python),
+};
+
+/**
+ * The label and outcome of a log from its first lines. A run log is "label, command, started, ended
+ * <reason> <code>"; a failed check's log starts "check <kind>". Anything else says neither, so an
+ * unknown first line (which may hold command words) never reaches the screen.
+ */
+export function readLogHead(text: string): { label: string | null; outcome: ReportFile["outcome"] } {
+  const lines = text.split(/\r?\n/);
+  if (/^check [a-z]+$/.test(lines[0] || "")) {
+    return { label: null, outcome: "check_failed" };
+  }
+  const ended = lines.slice(1, 6).map((l) => /^ended (\S+) ?(\S*)$/.exec(l)).find(Boolean);
+  if (!ended) {
+    return { label: null, outcome: null };
+  }
+  // Only a normal exit with code 0 succeeded; a cancel was the user's own stop.
+  const outcome = ended[1] === "cancel" ? "stopped" : ended[1] === "exit" && ended[2] === "0" ? "done" : "failed";
+  return { label: lines[0] || null, outcome };
+}
+
+/** The report and log files of a folder, newest first, and how many there are in all. */
+export function listFiles(folder: string, fsx: ReportsFs): { files: ReportFile[]; total: number } {
+  const ours = fsx.list(folder)
+    .filter((f) => Object.prototype.hasOwnProperty.call(REPORT_TYPES, f.name) || LOG_NAME.test(f.name))
+    .sort((a, b) => b.mtime - a.mtime || b.name.localeCompare(a.name));
+  // Only the listed logs are opened, so a folder with thousands of old logs stays cheap.
+  const files = ours.slice(0, MAX_FILES).map((f): ReportFile => {
+    const full = path.join(folder, f.name);
+    const type = REPORT_TYPES[f.name] || "log";
+    const head = type === "log" ? readLogHead(fsx.head(full)) : { label: null, outcome: null };
+    return { name: f.name, path: full, type, at: new Date(f.mtime).toISOString(), ...head };
+  });
+  return { files, total: ours.length };
+}
+
+/** A child's JSON when it is the asked schema (a refusal exits 1 but still prints the document). */
+function doc<T extends { schema: string; refused: unknown[] }>(result: CliResult, schema: T["schema"]): T | null {
+  const value = result.json as T | null;
+  return value && value.schema === schema && Array.isArray(value.refused) ? value : null;
+}
+
+/** The check itself. */
+export async function runReports(ctx: CheckContext, fsx: ReportsFs = REAL_FS): Promise<ReportsData> {
+  // needsFolder keeps the scheduler from running this without a project.
+  const project = ctx.project!.folder;
+  const toolReports = ctx.repo ? path.join(ctx.repo, LOG_FOLDER) : null;
+  // A protected project is read only: the tool writes its reports and logs into its own folder instead.
+  const folder = toolReports && fsx.isProtected(project, ctx.repo, ctx.python) ? toolReports : path.join(project, LOG_FOLDER);
+  const listed = listFiles(folder, fsx);
+  const guard = doc<GuardStatus>(await ctx.cli(["guard", project, "status", "--json"]), "guard.v1");
+  // The preview of the opposite of the current state: that is the only change the button offers.
+  const guardChange = guard
+    ? doc<GuardStatus>(await ctx.cli(["guard", project, guard.installed ? "remove" : "install", "--preview", "--json"]), "guard.v1")
+    : null;
+  const readme = doc<CoverageReadme>(await ctx.cli(["coverage_report", "--readme", "--project", project, "--preview", "--json"]),
+    "coverage-readme.v1");
+  return { folder, toolReports, files: listed.files, total: listed.total, guard, guardChange, readme };
+}
+
+// Release readiness follows the project check; a minute-old list is refreshed when the tab opens.
+export const kind: CheckDefinition<ReportsData> = {
+  kind: "reports",
+  run: (ctx) => runReports(ctx),
+  triggers: { after: ["project"], maxAgeMs: 15_000 },
+  needsFolder: true,
+};
