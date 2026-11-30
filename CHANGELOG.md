@@ -22,6 +22,8 @@
   their unused texts in `--json` (with the uncertain ones apart and not counted) and in the text summary,
   each with its English file and line and the next step: delete it by hand. That state still writes
   nothing, and `keyscan remove` there changes no file.
+- Fixed `build.py package` refusing the extension package over a drive path in a code comment in
+  `pc_profile/model_store.py`; the comment now uses an accepted example path.
 
 ## [0.2.0] - 2026-11-30
 

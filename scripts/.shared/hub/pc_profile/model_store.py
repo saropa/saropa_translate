@@ -141,8 +141,8 @@ def expand_folder(value: Path | str | None) -> str | None:
 def _key(path: Path | str) -> str:
     """A comparable form of *path*: expanded, links resolved, no trailing separator, lower case.
 
-    Links: a junction or symlink (``C:\\Users\\me\\.ollama\\models`` linked to
-    ``D:\\Ollama\\models``) names the same folder as its target; compared as
+    Links: a junction or symlink (``%USERPROFILE%\\.ollama\\models`` linked to
+    ``D:\\data\\ollama\\models``) names the same folder as its target; compared as
     text the two looked like two stores, and the alias got "delete only its
     blobs" advice that deletes the store in use. ``..`` segments and mixed
     separators are normalized the same way. Lower case: Windows paths ignore case.
