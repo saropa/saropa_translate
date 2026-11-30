@@ -1,0 +1,176 @@
+{
+  "status": "ready",
+  "notice": null,
+  "confirmAt": null,
+  "settings": {
+    "phase": "ready",
+    "checkedAt": "2026-11-30T18:00:00Z",
+    "groups": {
+      "languages": {
+        "selected": [
+          "de",
+          "es",
+          "fr",
+          "it",
+          "ja",
+          "ko",
+          "pt-BR",
+          "zh"
+        ],
+        "available": [
+          "ar",
+          "bg",
+          "bn",
+          "ca",
+          "cs",
+          "da",
+          "el",
+          "et",
+          "fa",
+          "fi",
+          "fil",
+          "he",
+          "hi",
+          "hr",
+          "hu",
+          "id",
+          "lt",
+          "lv",
+          "ms",
+          "nb",
+          "nl",
+          "pl",
+          "pt",
+          "ro",
+          "ru",
+          "sk",
+          "sl",
+          "sr",
+          "sv",
+          "sw",
+          "ta",
+          "th",
+          "tr",
+          "uk",
+          "ur",
+          "vi",
+          "zh-TW"
+        ]
+      },
+      "words": [
+        "Saropa",
+        "Ollama"
+      ],
+      "schedule": {
+        "overnight": true,
+        "start": "23:00",
+        "stop": "06:30",
+        "days": [
+          "mon",
+          "tue",
+          "wed"
+        ],
+        "allDays": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri",
+          "sat",
+          "sun"
+        ],
+        "hours": 5,
+        "hourChoices": [
+          1,
+          2,
+          4,
+          5,
+          6,
+          8,
+          10
+        ]
+      },
+      "limits": {
+        "texts": 500,
+        "textChoices": [
+          100,
+          500,
+          1000,
+          5000,
+          20000
+        ],
+        "failures": 20,
+        "failureChoices": [
+          1,
+          3,
+          5,
+          10,
+          20
+        ]
+      },
+      "folders": [
+        {
+          "role": "models",
+          "chosen": 0,
+          "choices": [
+            {
+              "folder": "D:\\models",
+              "read": null
+            }
+          ]
+        },
+        {
+          "role": "cache",
+          "chosen": 0,
+          "choices": [
+            {
+              "folder": "C:\\cache",
+              "read": null
+            }
+          ]
+        },
+        {
+          "role": "tm",
+          "chosen": -1,
+          "choices": []
+        }
+      ],
+      "canTest": true,
+      "speeds": []
+    },
+    "changes": [],
+    "history": [
+      {
+        "when": "2026-11-29T14:03:11Z",
+        "who": "cli",
+        "scope": "project:my_app",
+        "path": "settings.do_not_translate",
+        "from": [],
+        "to": [
+          "Fahrenheit"
+        ],
+        "reason": "unit name"
+      },
+      {
+        "when": "2026-11-28T09:12:40Z",
+        "who": "extension",
+        "scope": "shared",
+        "path": "shared.limits.max_strings",
+        "from": null,
+        "to": 500,
+        "reason": ""
+      }
+    ]
+  },
+  "pc": {
+    "phase": "failed",
+    "line": "This PC could not be checked.",
+    "log": "D:\\tools\\reports\\log.log",
+    "logRef": "ref1",
+    "lastGood": null,
+    "facts": null,
+    "setup": null
+  },
+  "dev": null,
+  "confirm": null
+}

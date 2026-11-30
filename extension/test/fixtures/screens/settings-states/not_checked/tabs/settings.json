@@ -1,0 +1,18 @@
+{
+  "status": "ready",
+  "notice": null,
+  "confirmAt": null,
+  "settings": {
+    "phase": "loading",
+    "groups": null,
+    "changes": [],
+    "history": null
+  },
+  "pc": {
+    "phase": "loading",
+    "facts": null,
+    "setup": null
+  },
+  "dev": null,
+  "confirm": null
+}

@@ -1,0 +1,15 @@
+{
+  "project": {
+    "name": "my_app",
+    "folder": "D:\\src\\my_app"
+  },
+  "checkedAt": "2026-11-30T18:00:00Z",
+  "rechecking": null,
+  "run": {
+    "id": "r1",
+    "tab": "settings",
+    "label": "Testing drive speed",
+    "phase": "running",
+    "startedAt": "2026-11-30T18:00:00Z"
+  }
+}
