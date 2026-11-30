@@ -1,0 +1,7 @@
+{
+  "schema": "guard.v1",
+  "installed": true,
+  "hook": ".git/hooks/pre-commit",
+  "preview": null,
+  "refused": []
+}

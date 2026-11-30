@@ -1,0 +1,19 @@
+{
+  "schema": "redo-attention.v1",
+  "project": "my_app",
+  "total": 0,
+  "counts": {
+    "reasons": {
+      "problem": 0,
+      "english_changed": 0,
+      "qwen": 0,
+      "nllb": 0,
+      "google": 0,
+      "english": 0,
+      "redone": 0
+    },
+    "locales": {}
+  },
+  "qwen_version_note": "Old records say only qwen; the version is not known.",
+  "items": []
+}

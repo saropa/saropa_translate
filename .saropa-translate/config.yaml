@@ -104,6 +104,48 @@
       "profile": "generic"
     },
     {
+      "name": "hub_health",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/health.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/health.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_repair",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/repair.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/repair.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_render",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/render.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/render.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_lookup",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/lookup.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/lookup.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_projconf",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/projconf.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/projconf.json",
+      "profile": "generic"
+    },
+    {
+      "name": "hub_guard",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/guard.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/guard.json",
+      "profile": "generic"
+    },
+    {
       "name": "dashboard",
       "adapter": "web_json",
       "source": "dashboard/strings.en.json",

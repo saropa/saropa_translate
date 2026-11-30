@@ -1,0 +1,121 @@
+{
+  "schema": "settings.v1",
+  "ui_locale": null,
+  "shared": {
+    "languages": [
+      "de",
+      "es",
+      "fr",
+      "it",
+      "ja",
+      "ko",
+      "pt-BR",
+      "zh"
+    ],
+    "model_selection": {
+      "model": "qwen3-8b",
+      "version": "qwen3:8b"
+    },
+    "glossary": [
+      {
+        "term": "contact",
+        "translations": {
+          "de": "Kontakt"
+        },
+        "note": "address book entry"
+      }
+    ],
+    "do_not_translate": [
+      "Saropa",
+      "Ollama"
+    ],
+    "schedule": {
+      "overnight": {
+        "start": "23:00",
+        "stop_by": "06:30",
+        "days": [
+          "mon",
+          "tue",
+          "wed"
+        ]
+      },
+      "max_gpu_hours_per_night": 5
+    },
+    "limits": {
+      "max_strings": 500,
+      "max_validation_failures": 20
+    },
+    "storage": {
+      "models": "D:\\models",
+      "cache": "C:\\cache",
+      "tm": null
+    },
+    "daemon": {},
+    "engine": {},
+    "tm": {
+      "database": null,
+      "export_repo": null
+    }
+  },
+  "projects": [
+    {
+      "name": "my_app",
+      "editable": true,
+      "editable_reason": null,
+      "settings": {
+        "locales": [
+          "de",
+          "es",
+          "fr",
+          "it",
+          "ja",
+          "ko",
+          "pt-BR",
+          "zh"
+        ],
+        "glossary": [],
+        "do_not_translate": [
+          "Fahrenheit"
+        ],
+        "parity_exceptions": [],
+        "allow_cloud_engines": false,
+        "tm": {
+          "share": "exact",
+          "locales": {}
+        }
+      },
+      "config_findings": []
+    },
+    {
+      "name": "old_site",
+      "editable": false,
+      "editable_reason": "migration not approved",
+      "settings": {
+        "locales": [],
+        "glossary": [],
+        "do_not_translate": [
+          "Fahrenheit"
+        ],
+        "parity_exceptions": [],
+        "allow_cloud_engines": false,
+        "tm": {
+          "share": "exact",
+          "locales": {}
+        }
+      },
+      "config_findings": [
+        {
+          "rule_id": "project.root_missing",
+          "severity": "high",
+          "detail": "the registered project folder does not exist"
+        }
+      ]
+    }
+  ],
+  "keys": [],
+  "source": {
+    "shared": "hub settings folder",
+    "projects": "per project",
+    "keys": "key store"
+  }
+}

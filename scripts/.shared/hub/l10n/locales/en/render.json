@@ -1,0 +1,9 @@
+{
+  "render.help": "Show a translation with sample values for every plural form (no model)",
+  "render.opt.serve": "read one request per line and answer each",
+  "render.opt.request": "file holding one request",
+  "render.opt.json": "print the reply as JSON",
+  "render.error.bad_request": "The request cannot be read.",
+  "render.error.english_unreadable": "The English text cannot be read.",
+  "render.not_built": "This command is not built yet."
+}

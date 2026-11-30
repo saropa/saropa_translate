@@ -1,0 +1,20 @@
+{
+  "repair.help": "Preview or apply safe repairs of broken translations (no model)",
+  "repair.opt.project": "registered project name or project folder",
+  "repair.opt.preview": "show the repairs; write nothing",
+  "repair.opt.apply": "write the selected repairs, with a backup",
+  "repair.opt.select": "file with a JSON list of problem or repair ids",
+  "repair.opt.locale": "only this language (repeatable)",
+  "repair.opt.json": "print the result as JSON",
+  "repair.skip.no_safe_fix": "No safe automatic fix exists for this problem.",
+  "repair.skip.ambiguous_position": "The place for the missing part is not certain.",
+  "repair.skip.ambiguous_name": "It is not certain which name belongs where.",
+  "repair.skip.still_broken": "The repaired text would still fail the checks.",
+  "repair.skip.not_found": "This problem no longer exists.",
+  "repair.refused.stale": "The text changed since the preview.",
+  "repair.refused.not_approved": "Writing into this project is not approved yet.",
+  "repair.refused.protected": "This text or folder is protected from changes.",
+  "repair.refused.write_refused": "The checks refused the repaired text.",
+  "repair.refused.unknown_id": "No repair has this id.",
+  "repair.not_built": "This command is not built yet."
+}

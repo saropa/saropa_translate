@@ -1,0 +1,13 @@
+{
+  "guard.help": "Add, remove or show the check that runs before every commit",
+  "guard.opt.folder": "project folder",
+  "guard.opt.action": "status, install or remove",
+  "guard.opt.preview": "show what would change; write nothing",
+  "guard.opt.json": "print the result as JSON",
+  "guard.refused.not_git": "This folder is not under version control.",
+  "guard.refused.not_approved": "Writing into this project is not approved yet.",
+  "guard.refused.protected": "This folder is protected from changes.",
+  "guard.refused.foreign_hook": "The existing commit check cannot be extended safely.",
+  "guard.refused.no_tool_file": "The location of the tool is not recorded yet.",
+  "guard.not_built": "This command is not built yet."
+}

@@ -6,6 +6,7 @@ it as one).
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +20,14 @@ from hub.settings import paths, registry
 OK = 0
 FAILED = 1
 USAGE = 2
+
+# Progress lines (contract C-A, docs/contracts/saropa-progress.md): a screen
+# turns them on for one child process with this variable; a person at a
+# console never sets it, so ordinary output is unchanged.
+PROGRESS_ENV = "SAROPA_PROGRESS"
+PROGRESS_MODE = "json"
+PROGRESS_PREFIX = "saropa-progress: "
+PROGRESS_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -60,3 +69,32 @@ def err(message: str) -> None:
 def print_json(data: object) -> None:
     """JSON to stdout, UTF-8, two-space indent (the form tests snapshot)."""
     sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def progress(label: str, done: int | None = None, total: int | None = None, item: str | None = None,
+             step: str = "") -> None:
+    """One progress line on stderr when ``SAROPA_PROGRESS=json`` (contract C-A); else nothing.
+
+    stderr, so the ``--json`` document stays the only thing on stdout.
+    *label* is text a screen shows (pass it through ``hub.l10n.t``); *step*
+    is a stable id for code. A missing *total* means an indeterminate bar.
+    """
+    # Read at call time: the variable belongs to this run, not to the import.
+    if os.environ.get(PROGRESS_ENV) != PROGRESS_MODE:
+        return
+    record: dict[str, object] = {"v": PROGRESS_VERSION, "step": step, "label": label}
+    # Unknown counts are left out, never sent as 0: 0 of 0 would draw a false bar.
+    for name, value in (("done", done), ("total", total), ("item", item)):
+        if value is not None:
+            record[name] = value
+    # ASCII escapes: a child's stderr on Windows can use a code page that cannot
+    # hold a language name or a text key, and JSON readers decode the escapes.
+    # Escaping also keeps a line break inside a value from splitting the line.
+    line = PROGRESS_PREFIX + json.dumps(record, ensure_ascii=True, separators=(",", ":"))
+    try:
+        # One write call, so another writer's text cannot land inside the line.
+        sys.stderr.write(line + "\n")  # l10n-ignore: machine output (JSON)
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        # The reader went away (closed pipe or stream): progress never fails the work.
+        pass

@@ -1,0 +1,59 @@
+{
+  "schema": "run-dry.v1",
+  "project": "my_app",
+  "estimate": {
+    "strings": 3,
+    "locales": {
+      "de": {
+        "strings": 3,
+        "prompt_tokens": 540,
+        "output_tokens": 60,
+        "model": "qwen3:8b"
+      }
+    },
+    "skipped": {
+      "blocked": 1
+    }
+  },
+  "requests": [
+    {
+      "resource": "lib/l10n/app_de.arb",
+      "key": "settingsItem1",
+      "locale": "de",
+      "level": "missing",
+      "model": "qwen3:8b",
+      "adapter": "qwen",
+      "mode": "raw",
+      "kind_modes": {},
+      "structured": false,
+      "num_ctx": 4096,
+      "est_prompt_tokens": 180
+    },
+    {
+      "resource": "lib/l10n/app_de.arb",
+      "key": "settingsItem2",
+      "locale": "de",
+      "level": "missing",
+      "model": "qwen3:8b",
+      "adapter": "qwen",
+      "mode": "raw",
+      "kind_modes": {},
+      "structured": false,
+      "num_ctx": 4096,
+      "est_prompt_tokens": 180
+    },
+    {
+      "resource": "lib/l10n/app_de.arb",
+      "key": "settingsItem3",
+      "locale": "de",
+      "level": "missing",
+      "model": "qwen3:8b",
+      "adapter": "qwen",
+      "mode": "raw",
+      "kind_modes": {},
+      "structured": false,
+      "num_ctx": 4096,
+      "est_prompt_tokens": 180
+    }
+  ]
+}

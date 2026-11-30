@@ -1,0 +1,15 @@
+# Review levels list
+
+`translate.py levels list <project> --format json [filters]`. Exists today. Read only. No `schema`
+field.
+
+Exit `0`; `1` unreadable (nothing on stdout); `2` usage.
+
+| Field | Type |
+|---|---|
+| `counts` | every level to its count: `missing`, `failed`, `translated`, `blind_approved`, `native_approved`, `blocked`, `outdated` |
+| `strings` | list of `{resource, key, locale, level, recorded (boolean), findings (hard check ids), english, value (string or null), source_changed (true, false, or null = unknown)}` |
+
+## Fixtures
+
+`levels-list.ok.json`, `levels-list.empty.json`.

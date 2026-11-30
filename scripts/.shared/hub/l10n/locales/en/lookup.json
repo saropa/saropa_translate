@@ -1,0 +1,9 @@
+{
+  "lookup.help": "Look up one text in every language of a project (read only)",
+  "lookup.opt.serve": "read one request per line and answer each",
+  "lookup.opt.project": "project folder",
+  "lookup.error.bad_request": "The request cannot be read.",
+  "lookup.error.unknown_key": "No translation file has this text.",
+  "lookup.error.no_files": "No translation files were found.",
+  "lookup.not_built": "This command is not built yet."
+}

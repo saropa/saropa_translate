@@ -1,0 +1,14 @@
+{
+  "id": 4,
+  "ok": true,
+  "forms": [
+    {
+      "category": "",
+      "sample": "",
+      "text": "Enregistrer",
+      "status": "ok"
+    }
+  ],
+  "placeholders": [],
+  "findings": []
+}

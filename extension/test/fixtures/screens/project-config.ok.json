@@ -1,0 +1,181 @@
+{
+  "schema": "project-config.v1",
+  "error": null,
+  "saved": {
+    "exists": true,
+    "file": ".saropa-translate/config.yaml",
+    "in_hub": false
+  },
+  "detected": {
+    "locales": [
+      "de",
+      "es",
+      "fr",
+      "it",
+      "ja",
+      "ko",
+      "pt-BR",
+      "zh"
+    ],
+    "resources": [
+      {
+        "name": "app",
+        "adapter": "arb",
+        "source": "lib/l10n/app_en.arb",
+        "pattern": "lib/l10n/app_{file_tag}.arb",
+        "locales": [
+          "de",
+          "es",
+          "fr",
+          "it",
+          "ja",
+          "ko",
+          "pt-BR",
+          "zh"
+        ]
+      }
+    ],
+    "candidates": []
+  },
+  "config": {
+    "locales": [
+      "de",
+      "es",
+      "fr",
+      "it",
+      "ja",
+      "ko",
+      "pt-BR",
+      "zh"
+    ],
+    "dnt_terms": [
+      "Saropa",
+      "Fahrenheit"
+    ],
+    "english_only": [
+      "demo*"
+    ]
+  },
+  "names": {
+    "de": "German",
+    "es": "Spanish",
+    "fr": "French",
+    "it": "Italian",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "pt-BR": "Portuguese (Brazil)",
+    "zh": "Chinese"
+  },
+  "available": [
+    {
+      "locale": "ar",
+      "name": "Arabic"
+    },
+    {
+      "locale": "bn",
+      "name": "Bangla"
+    },
+    {
+      "locale": "zh",
+      "name": "Chinese"
+    },
+    {
+      "locale": "zh-TW",
+      "name": "Chinese (Traditional)"
+    },
+    {
+      "locale": "nl",
+      "name": "Dutch"
+    },
+    {
+      "locale": "fil",
+      "name": "Filipino"
+    },
+    {
+      "locale": "fr",
+      "name": "French"
+    },
+    {
+      "locale": "de",
+      "name": "German"
+    },
+    {
+      "locale": "he",
+      "name": "Hebrew"
+    },
+    {
+      "locale": "hi",
+      "name": "Hindi"
+    },
+    {
+      "locale": "id",
+      "name": "Indonesian"
+    },
+    {
+      "locale": "it",
+      "name": "Italian"
+    },
+    {
+      "locale": "ja",
+      "name": "Japanese"
+    },
+    {
+      "locale": "ko",
+      "name": "Korean"
+    },
+    {
+      "locale": "ko-KR",
+      "name": "Korean (South Korea)"
+    },
+    {
+      "locale": "fa",
+      "name": "Persian"
+    },
+    {
+      "locale": "pl",
+      "name": "Polish"
+    },
+    {
+      "locale": "pt",
+      "name": "Portuguese"
+    },
+    {
+      "locale": "pt-BR",
+      "name": "Portuguese (Brazil)"
+    },
+    {
+      "locale": "ru",
+      "name": "Russian"
+    },
+    {
+      "locale": "es",
+      "name": "Spanish"
+    },
+    {
+      "locale": "sw",
+      "name": "Swahili"
+    },
+    {
+      "locale": "th",
+      "name": "Thai"
+    },
+    {
+      "locale": "tr",
+      "name": "Turkish"
+    },
+    {
+      "locale": "uk",
+      "name": "Ukrainian"
+    },
+    {
+      "locale": "ur",
+      "name": "Urdu"
+    },
+    {
+      "locale": "vi",
+      "name": "Vietnamese"
+    }
+  ],
+  "disagreements": [],
+  "approved": true
+}

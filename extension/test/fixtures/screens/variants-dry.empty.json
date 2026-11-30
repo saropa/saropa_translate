@@ -1,0 +1,14 @@
+{
+  "schema": "variants-dry.v1",
+  "project": "my_app",
+  "locales": [],
+  "writes": 0,
+  "unchanged": 0,
+  "same_as_us": 0,
+  "kept_us": 0,
+  "changes": [],
+  "changes_truncated": false,
+  "would_create": [],
+  "stale": [],
+  "errors": []
+}

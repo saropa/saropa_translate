@@ -1,0 +1,20 @@
+{
+  "id": 5,
+  "ok": true,
+  "forms": [
+    {
+      "category": "",
+      "sample": "",
+      "text": "",
+      "status": "wrong"
+    }
+  ],
+  "placeholders": [],
+  "findings": [
+    {
+      "check_id": "empty",
+      "severity": "hard",
+      "detail": "value is empty or whitespace for a non-empty English source"
+    }
+  ]
+}

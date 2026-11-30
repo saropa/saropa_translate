@@ -1,0 +1,27 @@
+{
+  "schema": "import.v1",
+  "project": "my_app",
+  "dry_run": true,
+  "counts": {
+    "apply": 3,
+    "orphan": 1,
+    "drift": 1
+  },
+  "problems": [
+    {
+      "status": "orphan",
+      "locale": "de",
+      "key": "noSuchText",
+      "path": null,
+      "detail": ""
+    },
+    {
+      "status": "drift",
+      "locale": "fr",
+      "key": "buttonSave",
+      "path": "lib/l10n/app_fr.arb",
+      "detail": "the current value is not the one the file expects"
+    }
+  ],
+  "restored": []
+}

@@ -1,0 +1,63 @@
+{
+  "schema": "engines-status.v1",
+  "ollama": {
+    "installed": true,
+    "running": true,
+    "version": "0.40.16"
+  },
+  "gpu": {
+    "vram_gb": 8.0
+  },
+  "default": {
+    "model": "qwen3.5:9b",
+    "state": "current",
+    "replaced_by": null,
+    "evidence": []
+  },
+  "models": [
+    {
+      "tag": "qwen3.5:9b",
+      "name": "Qwen 3.5 9B",
+      "size_gb": 6.6,
+      "installed": true,
+      "fits": true,
+      "vram_need_gb": 6.6,
+      "need_source": "measured",
+      "license": "Apache 2.0",
+      "quality": {
+        "broken_rate": 0.037,
+        "good_rate": 0.65,
+        "wrong_rate": 0.056,
+        "sample": 160,
+        "date": "2026-11-29"
+      },
+      "in_use": [
+        "default"
+      ],
+      "state": "current"
+    },
+    {
+      "tag": "qwen3:8b",
+      "name": "Qwen 3 8B",
+      "size_gb": 5.2,
+      "installed": true,
+      "fits": true,
+      "vram_need_gb": 6.7,
+      "need_source": "measured",
+      "license": "Apache 2.0",
+      "quality": {
+        "broken_rate": null,
+        "good_rate": 0.45,
+        "wrong_rate": 0.162,
+        "sample": 160,
+        "date": "2026-11-29"
+      },
+      "in_use": [],
+      "state": "old"
+    }
+  ],
+  "list_date": "2026-11-29",
+  "list_age_days": 0,
+  "online": null,
+  "redo_count": 0
+}

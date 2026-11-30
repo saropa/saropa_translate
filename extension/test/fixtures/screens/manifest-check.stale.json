@@ -1,0 +1,9 @@
+{
+  "schema": "manifest-check.v1",
+  "stale": true,
+  "locales": 9,
+  "differences": [
+    "templateKeys",
+    "ar"
+  ]
+}

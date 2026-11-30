@@ -1,0 +1,10 @@
+[
+  "saropa-progress: {\"v\":1,\"step\":\"detect\",\"label\":\"Finding translation files\"}",
+  "saropa-progress: {\"v\":1,\"step\":\"read_source\",\"label\":\"Reading English\",\"done\":1,\"total\":1,\"item\":\"en\"}",
+  "saropa-progress: {\"v\":1,\"step\":\"read_locale\",\"label\":\"Reading German\",\"done\":1,\"total\":3,\"item\":\"de\"}",
+  "warning: one file has a byte order mark",
+  "saropa-progress: {\"v\":1,\"step\":\"read_locale\",\"label\":\"Reading French\",\"done\":2,\"total\":3,\"item\":\"fr\"}",
+  "saropa-progress: {\"v\":1,\"step\":\"read_locale\",\"label\":\"Reading Japanese (\\u65e5\\u672c\\u8a9e)\",\"done\":3,\"total\":3,\"item\":\"ja\"}",
+  "saropa-progress: {\"v\":1,\"step\":\"unused\",\"label\":\"Looking for unused text\"}",
+  "saropa-progress: {\"v\":1,\"step\":\"save\",\"label\":\"Saving the result\",\"done\":1,\"total\":1}"
+]
