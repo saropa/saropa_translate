@@ -1,0 +1,188 @@
+"""``restore``: undo a run from its backup through ``commit_value`` (WS09 item 13, plan 8.5).
+
+Synthetic projects in temp folders; the backup root and the hub folder are
+inside the temp folder, so no real backup or registry is read.
+"""
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+sys.path.insert(0, str(_hub_env.fixture_dir("write")))
+import write_project as wp  # noqa: E402
+
+from hub.cli import restore as restore_cli  # noqa: E402
+from hub.l10n import configure  # noqa: E402
+from hub.memory._common import StringId  # noqa: E402
+from hub.memory.protected import ProtectedStore  # noqa: E402
+from hub.repair import engine as repair_engine  # noqa: E402
+from hub.write import commit, restore  # noqa: E402
+from hub.write.commit import commit_value, end_run  # noqa: E402
+
+
+class _Base(unittest.TestCase):
+    """A project with one German value, and a machine run "r1" that changes it and adds another."""
+
+    def setUp(self):
+        """Temp project plus the run to undo."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.project = wp.make_project(self.tmp, {"a": "Open {0}", "b": "Save"}, {"de": {"b": "Speichern"}})
+
+    def tearDown(self):
+        """Close open runs and remove the temp folder."""
+        for run_id in commit.open_runs():
+            end_run(run_id)
+        self._tmp.cleanup()
+
+    def write(self, key, value, provenance=None, run_id="r1"):
+        """One value through the write path."""
+        commit_value(self.project, wp.ref("de"), key, "de", value, provenance or wp.engine(), run_id=run_id)
+
+    def machine_run(self):
+        """r1: "b" replaced, "a" added."""
+        self.write("b", "Sichern")
+        self.write("a", "{0} öffnen")
+        end_run("r1")
+
+    def plan(self, **filters):
+        """The restore plan of r1."""
+        backup = restore.load_run(self.project.backup_root, self.project.name, "r1")
+        return restore.plan(self.project, backup, **filters)
+
+    def apply(self, items, **kw):
+        """Restore *items* as run "undo1"."""
+        return restore.apply(self.project, items, source_run="r1", run_id="undo1", reason="undo", **kw)
+
+    def values(self):
+        """The German file now."""
+        return wp.locale_values(self.project, "de")
+
+    def sid(self, key):
+        """String id of *key* in German."""
+        return StringId(wp.ref("de").path, key, "de")
+
+
+class RestoreTests(_Base):
+    """The library: plan and apply."""
+
+    def test_run_is_undone_and_the_undo_can_be_undone(self):
+        """A replaced value comes back, an added one is removed, nothing is left protected."""
+        self.machine_run()
+        self.assertEqual([r.run_id for r in restore.list_runs(self.project.backup_root, self.project.name)], ["r1"])
+        items = self.plan()
+        self.assertEqual({i.key: (i.status, i.before) for i in items},
+                         {"a": (restore.READY, None), "b": (restore.READY, "Speichern")})
+        outcome = self.apply(items)
+        self.assertEqual((len(outcome.restored), outcome.refused, outcome.verify), (2, (), ()))
+        self.assertEqual(self.values(), {"b": "Speichern"})
+        store = ProtectedStore.for_project(self.project.root)
+        self.assertIsNone(store.protection(self.sid("a")))
+        self.assertIsNone(store.protection(self.sid("b")))
+        # The restore run has its own backup holding the state it replaced.
+        again = restore.load_run(self.project.backup_root, self.project.name, "undo1")
+        self.assertEqual({i.key: i.before for i in restore.plan(self.project, again)},
+                         {"a": "{0} öffnen", "b": "Sichern"})
+
+    def test_later_change_is_left_alone(self):
+        """A value written after the run is not rolled back; the other key still is."""
+        self.machine_run()
+        self.write("b", "Abspeichern", run_id="r2")
+        end_run("r2")
+        items = self.plan()
+        self.assertEqual({i.key: i.status for i in items}, {"a": restore.READY, "b": restore.CHANGED})
+        self.apply(items)
+        self.assertEqual(self.values(), {"b": "Abspeichern"})
+
+    def test_protected_value_needs_the_flag(self):
+        """Undoing the owner's own set: refused by default, done with include_protected."""
+        self.write("b", "Sichern", wp.owner())
+        end_run("r1")
+        items = self.plan()
+        self.assertEqual([i.status for i in items], [restore.PROTECTED])
+        self.assertEqual(self.apply(items).restored, ())
+        self.assertEqual(self.values(), {"b": "Sichern"})
+        self.assertEqual(len(self.apply(items, include_protected=True).restored), 1)
+        self.assertEqual(self.values(), {"b": "Speichern"})
+
+    def test_damaged_backup_is_never_written(self):
+        """A backup that no longer holds the recorded value restores nothing."""
+        self.machine_run()
+        backup = restore.load_run(self.project.backup_root, self.project.name, "r1")
+        backup.path_for(wp.ref("de").path).write_bytes(wp.dump({"b": "tampered"}))
+        items = self.plan(keys=["b"])
+        self.assertEqual([i.status for i in items], [restore.BAD_BACKUP])
+        self.apply(items)
+        self.assertEqual(self.values()["b"], "Sichern")
+
+    def test_already_restored_and_filters(self):
+        """A second preview says "same"; filters narrow the plan."""
+        self.machine_run()
+        self.apply(self.plan(keys=["b"]))
+        self.assertEqual([i.status for i in self.plan(keys=["b"])], [restore.SAME])
+        self.assertEqual(self.plan(locales=["fr"]), [])
+        self.assertEqual(self.values(), {"b": "Speichern", "a": "{0} öffnen"})
+
+
+class RestoreCliTests(_Base):
+    """The CLI: list, preview, apply and the approval gate."""
+
+    @classmethod
+    def setUpClass(cls):
+        """English messages regardless of the machine's locale."""
+        configure(locale="en")
+
+    def run_cli(self, *args):
+        """Run ``restore`` on the project; returns (exit code, all output)."""
+        code, out, err = wp.run_cli(restore_cli, ["--settings-dir", str(self.tmp / "hub"), str(self.project.root),
+                                                  *args, "--backup-root", str(self.project.backup_root)])
+        return code, out + err
+
+    def test_list_preview_and_refused_apply(self):
+        """A folder given by path has no approval: the preview says so and --apply writes nothing."""
+        self.machine_run()
+        code, out = self.run_cli()
+        self.assertEqual(code, 0, out)
+        self.assertIn("r1", out)
+        code, out = self.run_cli("--run", "r1")
+        self.assertEqual(code, 0, out)
+        self.assertIn("can restore: b [de]", out)
+        self.assertIn("approved migration", out)
+        code, out = self.run_cli("--run", "r1", "--apply")
+        self.assertEqual(code, 2, out)
+        self.assertEqual(self.values()["b"], "Sichern")
+
+    def test_apply_when_approved(self):
+        """With the write gate open, --apply restores and exits 0."""
+        self.machine_run()
+        with mock.patch.object(repair_engine, "write_refusal", return_value=None):
+            code, out = self.run_cli("--run", "r1", "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Restored 2 values", out)
+        self.assertEqual(self.values(), {"b": "Speichern"})
+
+    def test_usage_errors(self):
+        """--apply needs --run; an unknown run is reported."""
+        self.assertEqual(self.run_cli("--apply")[0], 2)
+        code, out = self.run_cli("--run", "nope")
+        self.assertEqual(code, 2, out)
+        self.assertIn("no backup of run nope", out)
+
+    def test_discovered(self):
+        """The dispatcher finds the module."""
+        from hub import cli  # noqa: PLC0415
+
+        self.assertIn("restore", cli.discover())
+
+
+if __name__ == "__main__":
+    unittest.main()
