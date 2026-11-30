@@ -120,7 +120,10 @@ class HtmlTests(unittest.TestCase):
     def test_missing_page_locale_falls_back_to_english(self):
         used, strings = html_out.load_strings("xx")
         self.assertEqual(used, "en")
-        self.assertEqual(strings, STRINGS)
+        # The English catalog is the main file plus the per-area fragments (strings/*.en.json),
+        # so it holds at least every main-file key and equals what no locale gives.
+        self.assertEqual(strings, html_out.load_strings(None)[1])
+        self.assertEqual({k: strings.get(k) for k in STRINGS}, STRINGS)
 
     def test_every_inlined_file_exists(self):
         template = (DASH / "index.html").read_text(encoding="utf-8")
