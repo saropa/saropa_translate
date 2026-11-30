@@ -89,9 +89,9 @@ class ProgressLineTests(unittest.TestCase):
 class StubCommandTests(unittest.TestCase):
     """The six new commands parse the contract's command lines and say they are not built."""
 
-    # One accepted command line per form in docs/contracts/.
+    # One accepted command line per form in docs/contracts/. health is built
+    # (hub/tests/test_health.py covers its command line), so it is not here.
     LINES = (
-        ("health", "FOLDER", "--json", "--incremental", "--doctor"),
         ("repair", "P", "--preview", "--json", "--select", "F", "--locale", "de"),
         ("repair", "P", "--apply", "--select", "F", "--json"),
         ("render", "--serve"),

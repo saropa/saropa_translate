@@ -49,6 +49,7 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "engines/eventlog.py": "engine event log under reports/ (PLAN_engine_upgrade.md B10); never a catalog",
     "engines/online.py": "online check result cache in the hub folder (B4); never a catalog",
     "engines/upgrade.py": "engine trial summaries in the hub folder (B6); never a catalog",
+    "health/store.py": "project check cache and change-note record in the hub folder (W2-13); never a catalog",
 }
 # Folders whose modules write hub settings, not catalogs (C15, WS07; not merged yet).
 NON_CATALOG_FOLDERS: dict[str, str] = {
