@@ -915,3 +915,53 @@ body.vscode-high-contrast .kit-framed.kit-framed { border-color: var(--status-co
 .kit-menu-item:disabled { color: var(--screen-muted); cursor: default; }
 body.vscode-high-contrast .kit-menu, body.vscode-high-contrast .kit-menu-item:focus { border-color: var(--screen-contrast); }
 html:not(.codicons-ready) .codicon-ellipsis::before { content: "..."; line-height: 10px; }
+
+/* ------------------------------------------------------------------ narrow window (style guide 5.3) */
+
+/* A tab's grid column never grows past the window: a long path or tag wraps inside it instead. */
+.translate-tab, .translate-body, .translate-card, .pr-tab, .pr-body, .review-top, .kit-card, .kit-failed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.btn { max-width: 100%; }
+.kit-log > * { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  /* Fix: at 380 px a row's status badge held its own column and squeezed the texts to half the width;
+     it now wraps under them. */
+  .kit-row { flex-wrap: wrap; }
+  .kit-row-main { flex: 1 1 240px; }
+  .kit-status { white-space: normal; }
+  /* A picker's label and list stack rather than squeezing the list to a few letters. */
+  .review-pick, .review-model, .pr-tools, .pr-group-label, .bench-pick { flex-wrap: wrap; max-width: 100%; }
+  .review-pick-select, .review-model-select, .pr-group-by, .bench-select { min-width: 0; max-width: 100%; }
+  .pr-tools { width: 100%; }
+  /* The box stays beside its sentence; only the sentence wraps. */
+  .review-restore-option { flex-wrap: nowrap; }
+}
+
+/* ------------------------------------------------------------------ high contrast, drawn shapes */
+
+/* High contrast themes give most backgrounds no color, so anything marked only by a fill disappears;
+   each gets an outline from the theme's contrast colors. */
+body.vscode-high-contrast :is(.kit-filter, .pr-tag, .kit-group-head .kit-count, .screen-tab-badge, .kit-skel) {
+  outline: 1px solid var(--screen-contrast);
+  outline-offset: -1px;
+}
+/* Fix: the shared edge rule above outranked the pressed chip's border, so it looked like the rest. */
+body.vscode-high-contrast .kit-chip.is-on {
+  outline: 2px solid var(--screen-contrast-active);
+  outline-offset: 1px;
+}
+/* A ticked row and the pointed-at row are only a fill elsewhere. */
+body.vscode-high-contrast .kit-row.is-selected {
+  outline: 1px solid var(--screen-contrast-active);
+  outline-offset: -1px;
+}
+body.vscode-high-contrast .kit-row:hover {
+  outline: 1px dashed var(--screen-contrast-active);
+  outline-offset: -1px;
+}
+/* The keyboard's focus ring stays on top of those outlines. */
+body.vscode-high-contrast :is(.btn, .kit-chip, .icon-btn, .screen-tab):focus-visible {
+  outline: 2px solid var(--screen-focus);
+  outline-offset: 1px;
+}

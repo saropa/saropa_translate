@@ -219,7 +219,7 @@
     const good = barRow("good", ctx);
     const meta = el("p", { class: "kit-muted bench-meta" });
     const why = el("details", { class: "bench-why" });
-    const node = el("li", { class: "bench-result", role: "group" }, [
+    const node = el("li", { class: "bench-result" }, [
       el("div", { class: "bench-result-head" }, [name, variant, verdict.node]), broken.node, good.node, meta, why]);
     return {
       node: node,
@@ -323,14 +323,17 @@
         { disabled: locked || !state.translation || !state.selected });
       // The confirmation bar carries the primary action while it is open.
       run.hidden = Boolean(state.confirm);
+      // The key lets redraw() put the keyboard back on this button after the card is rebuilt.
+      run.dataset.key = "run";
+      const preview = kit.button({ label: t("benchmark.action.preview"), kind: "link", disabled: locked || !state.selected,
+        onClick: function () { ctx.op("preview"); } });
+      preview.dataset.key = "preview";
       return [
         el("h2", { class: "bench-title", text: t("benchmark.setup.title") }),
         choices(state, ctx, locked),
         el("p", { class: "bench-count", role: "status", text: count }),
         state.translation ? null : el("p", { class: "kit-muted", text: t("benchmark.off") }),
-        el("div", { class: "kit-actions" }, [run,
-          kit.button({ label: t("benchmark.action.preview"), kind: "link", disabled: locked || !state.selected,
-            onClick: function () { ctx.op("preview"); } })])
+        el("div", { class: "kit-actions" }, [run, preview])
       ];
     });
     kit.statusFrame(parts.setup, state.translation ? null : "attention");
@@ -340,7 +343,9 @@
   function tools(result, ctx, locked) {
     const t = ctx.t;
     const act = function (op) {
-      return kit.button({ label: t("benchmark.action." + op), disabled: locked, onClick: function () { ctx.op(op); } });
+      const button = kit.button({ label: t("benchmark.action." + op), disabled: locked, onClick: function () { ctx.op(op); } });
+      button.dataset.key = "tool-" + op;
+      return button;
     };
     const open = function (ref, key) {
       return ref ? kit.button({ label: t(key), kind: "link", onClick: function () { ctx.openRef(ref); } }) : null;
@@ -393,7 +398,9 @@
       return [
         el("h2", { class: "bench-title", text: t("benchmark.results.title") }),
         picker,
-        result.error ? kit.failure({ line: t("benchmark.results.unreadable"), fix: result.error }) : null,
+        // Fix: the report command's raw last line was drawn here; it is in the log instead.
+        result.error ? kit.failure({ line: t("benchmark.results.unreadable"), fix: t("benchmark.results.unreadable_fix"),
+          log: result.errorLog, onOpenLog: result.errorRef ? function () { ctx.openRef(result.errorRef); } : null }) : null,
         headline,
         !result.error && !models.length ? kit.empty(t("benchmark.results.empty")) : null,
         models.length ? list : null,
@@ -418,7 +425,7 @@
             onClick: function () { ctx.command("workbench.action.openSettings"); } } }));
       } else if (state.status === "failed") {
         const f = state.failure || {};
-        holder.replaceChildren(kit.failure({ line: f.line, log: f.log,
+        holder.replaceChildren(kit.failure({ line: f.line, fix: t("benchmark.failed.fix"), log: f.log,
           onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }));
         // With nothing else to show, opening the log is the tab's one next step.
         Array.prototype.slice.call(holder.querySelectorAll("button")).forEach(function (b) {
@@ -435,7 +442,7 @@
     const locked = Boolean(state.confirm) || running(ctx);
     redraw("problem", state.failure, function () {
       const f = state.failure;
-      return f ? [kit.failure({ line: f.line, log: f.log,
+      return f ? [kit.failure({ line: f.line, fix: ctx.t("benchmark.failed.fix"), log: f.log,
         onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }),
       el("p", { class: "kit-muted" }, kit.relTime(state.checkedAt, "kit.state.last_good"))] : null;
     });

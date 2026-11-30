@@ -72,8 +72,11 @@ class ViewTests(_Hub):
         self.assertEqual(view["schema"], "settings.v1")
         self.assertIsNone(view["ui_locale"])
         self.assertEqual(set(view["shared"]), {"languages", "model_selection", "glossary", "do_not_translate",
-                                               "schedule", "limits", "storage", "daemon", "engine", "tm", "keys_from_env"})
+                                               "schedule", "limits", "storage", "daemon", "engine", "tm", "keys_from_env",
+                                               "agents"})
         self.assertEqual(view["shared"]["languages"], ["fr"])
+        # WS25 (D36): an agent may act when the user directs it, by default.
+        self.assertEqual(view["shared"]["agents"], {"access": "user_directed"})
         # WS20 open item 2: reading keys from the environment is off until the user turns it on.
         self.assertIs(view["shared"]["keys_from_env"], False)
         self.assertEqual(view["keys"], [])

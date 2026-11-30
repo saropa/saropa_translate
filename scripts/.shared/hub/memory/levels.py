@@ -30,8 +30,10 @@ FILE_NAME = "levels.jsonl"
 SCHEMA = "levels.v1"
 
 # Actor kinds (C12 "Actors", plus "scan" for source-change detection and
-# "import" for an existing value brought in, both named in C12 rows).
-ACTOR_KINDS: tuple[str, ...] = ("validator", "engine", "judge", "native_reviewer", "owner", "scan", "import")
+# "import" for an existing value brought in, both named in C12 rows; "agent"
+# for a value an LLM agent wrote through the MCP server, WS25 ruling D36).
+ACTOR_KINDS: tuple[str, ...] = ("validator", "engine", "judge", "native_reviewer", "owner", "scan", "import",
+                                "agent")
 
 # Actions.
 WRITE = "write"                # a value passed every hard check and was written
@@ -97,12 +99,15 @@ def _rule(action, sources, target, actors, *, reason=False, finding=False, sourc
 NOT_BLOCKED = frozenset(LEVELS) - {"blocked"}
 
 RULES: tuple[Rule, ...] = (
-    _rule(WRITE, {"missing"}, "translated", {"engine", "owner", "import"},
+    # WS25 (D36): an agent the user directed writes like the engine (a machine
+    # value), so it is listed beside the engine in every write row below and
+    # never in a row that approves, blocks or overrides.
+    _rule(WRITE, {"missing"}, "translated", {"engine", "owner", "import", "agent"},
           row="missing -> translated: value passes every hard check at write time"),
     # WS09: a new value over a machine value; C12 has no row, but plan 3.9
     # re-translation writes one. Approved levels are not in the sources, so
     # the machine never overwrites them.
-    _rule(WRITE, {"translated"}, "translated", {"engine", "owner", "import"},
+    _rule(WRITE, {"translated"}, "translated", {"engine", "owner", "import", "agent"},
           row="translated -> translated: a new value replaces a machine value (WS09)"),
     _rule(FAIL, {"translated", IMPORT}, "failed", {"validator"}, reason=True, finding=True,
           row="translated or import -> failed: a hard finding in a stored or imported value"),
@@ -110,12 +115,12 @@ RULES: tuple[Rule, ...] = (
           row="failed -> failed: value removed from the file, bad text kept in history"),
     _rule(OUTDATE, {"translated", "blind_approved", "native_approved"}, "outdated", {"scan"},
           source_hashes=True, row="translated or approved -> outdated: the English changed"),
-    _rule(WRITE, {"outdated"}, "translated", {"engine"},
+    _rule(WRITE, {"outdated"}, "translated", {"engine", "agent"},
           row="outdated -> translated: a re-translation of the new English passes checks"),
     # WS09: the owner's own value for a changed English; C12 names only the engine.
     _rule(WRITE, {"outdated"}, "translated", {"owner"}, reason=True,
           row="outdated -> translated: the owner sets a value for the new English (WS09)"),
-    _rule(WRITE, {"failed"}, "translated", {"engine"},
+    _rule(WRITE, {"failed"}, "translated", {"engine", "agent"},
           row="failed -> translated: a re-translation passes checks"),
     _rule(WRITE, {"failed"}, "translated", {"owner"}, reason=True,
           row="failed -> translated: owner override (--accept-finding --reason) or owner value"),
@@ -129,7 +134,9 @@ RULES: tuple[Rule, ...] = (
     _rule(QUEUE, {"missing", "failed", "outdated"}, SAME, {"owner"},
           row="missing, failed or outdated: queue a job (level unchanged)"),
     # WS09: the owner removes a value that is not failed; the app shows English.
-    _rule(CLEAR, {"translated", "blind_approved", "native_approved", "outdated"}, "missing", {"owner"},
+    # WS25: an agent may clear a machine value at the user's direction (commit_value
+    # refuses it approved levels and protected values before this row is reached).
+    _rule(CLEAR, {"translated", "blind_approved", "native_approved", "outdated"}, "missing", {"owner", "agent"},
           reason=True, row="translated, approved or outdated -> missing: owner clears the value (WS09)"),
 )
 

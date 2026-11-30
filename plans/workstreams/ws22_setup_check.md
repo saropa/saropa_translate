@@ -1,6 +1,6 @@
 # WS22: Setup check and fix on click
 
-Status: tasks 1-4 built (CLOUD half of 3; LOCAL-VERIFY open); 5 partly built (screens exist; the extension Fix click waits on `build/w3-1`); 6 LOCAL. Wave 3 (after WS18 tasks 6-9). Mode: CLOUD for checks, previews and fixers against
+Status: tasks 1-4 built (CLOUD half of 3; LOCAL-VERIFY open); 5 partly built (screens exist; the extension Fix click is wired, 7f30b12, not checked in VS Code); 6 LOCAL. Wave 3 (after WS18 tasks 6-9). Mode: CLOUD for checks, previews and fixers against
 fixtures; LOCAL-VERIFY for every fixer that changes the owner's PC. Branch: `ws22-setup`. Owner ruling
 R30.
 

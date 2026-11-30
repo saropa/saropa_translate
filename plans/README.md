@@ -1,6 +1,6 @@
 # Plans and workstreams
 
-Status: 2026-11-30, checked against the code on branch `build/plans` (`build/integ` at 347b092). The full design is [PLAN_translation_hub.md](PLAN_translation_hub.md) (sections
+Status: 2026-11-30, merge state checked against `main` at 1257974 (suites not re-run). The full design is [PLAN_translation_hub.md](PLAN_translation_hub.md) (sections
 0-17, over 1,000 lines). The build is split into the workstreams below so several contributors,
 including Claude Code on the web, can work in parallel without reading the whole plan. Each workstream
 plan stands alone: goal, rulings, owned files, contracts, tasks with acceptance, CLOUD or LOCAL per
@@ -16,24 +16,25 @@ Before any work: [docs/CONTRIBUTOR_RULES.md](../docs/CONTRIBUTOR_RULES.md) (bind
 | [CLOUD_HANDOVER.md](CLOUD_HANDOVER.md) | Prompt the owner pastes into a Claude Code on the web session, per workstream |
 | [SCRIPT_INVENTORY.md](SCRIPT_INVENTORY.md) | Every translation script found in the owner's projects |
 | [PORTING_i18n_pipeline_pending_signoff.md](PORTING_i18n_pipeline_pending_signoff.md) | How the saropa_lints pipeline was ported |
-| [PLAN_extension_ux.md](PLAN_extension_ux.md) | The VS Code extension rebuilt around new users. Waves 1-2 built on `build/integ`, not on `main`; visual pass, click path and walkthrough on unmerged branches; old-page removal and release build not started |
+| [PLAN_extension_ux.md](PLAN_extension_ux.md) | The VS Code extension rebuilt around new users. Waves 1-2, visual pass, click path, walkthrough and old checks in the project check are on `main`; old-page removal is not on `main`; release build and a check in a real VS Code window unverified |
 | [PLAN_wow_features.md](PLAN_wow_features.md) | Standout features. 1-7, 9, 11, 12 built with the rebuild; 8 waits on O3, 10 on the translation memory |
-| [PLAN_engine_upgrade.md](PLAN_engine_upgrade.md) | Notice and upgrade an old engine model. B1-B3, B5-B10 built (not on `main`); B4 manual hash proof, D7 and the first real trial open |
+| [PLAN_engine_upgrade.md](PLAN_engine_upgrade.md) | Notice and upgrade an old engine model. B1-B3, B5-B10 built (on `main`); B4 manual hash proof, D7 and the first real trial open |
 | [sidebar_unwired_functions.md](sidebar_unwired_functions.md) | CLI functions with no UI control. Describes the old pages and is stale for the new screens; its sidebar unit test reads it, so it is rewritten with the old-page removal (W4-1), not before |
-| [PLAN_stricter_check_preview.md](PLAN_stricter_check_preview.md) | Not built (no `levels preview` in `hub/cli/levels.py`): read-only list of stored translations a stricter check would fail |
-| [followup_ordinal_spelling_dictionary.md](followup_ordinal_spelling_dictionary.md) | Follow-up task: how each language writes ordinals, for the prompt; built for 12 locales (merged into `build/integ`), 12 wait for a source the owner accepts |
+| [PLAN_stricter_check_preview.md](PLAN_stricter_check_preview.md) | Read-only list of stored translations a stricter check would fail. `levels preview` built (7921f9c); task 5 (timing on 140,000 values) has no recorded result |
+| [followup_ordinal_spelling_dictionary.md](followup_ordinal_spelling_dictionary.md) | Follow-up task: how each language writes ordinals, for the prompt; built for 12 locales (on `main`), 12 wait for a source the owner accepts |
 | `deferred/`, `guides/` | Copied from saropa_lints |
 | `history/` | Finished plans and closed bugs: `history/YYYY.MM/YYYY.MM.DD/<name>.md` by completion date, lowercase, no date prefix, no `_done` suffix; never `plans/done/` |
 
 A finished workstream plan moves to `history/` under the same rule.
 
-## Where the unmerged work is (2026-11-30)
+## What is on `main` (2026-11-30)
 
-Not done until merged. `build/integ` holds Waves 1 and 2 of the extension rebuild, the engine upgrade,
-`findings qa-close`, the ordinal forms and the data-folder move; none of it is on `main`. Still on their
-own branches: `build/v-overview`, `build/v-problems`, `build/v-reports-review`, `build/v-run-frame`,
-`build/v-setup`, `build/visual` (visual pass per tab), `build/w3-1` (a confirm click counts as the
-typed "yes"), `build/w3-3` (Get Started walkthrough). `build/w3-2` has no commits.
+`build/integ` and the `build/...` branches merged into it are on `main`: Waves 1 and 2 of the extension
+rebuild, the per-tab visual pass, the click-as-yes path (7f30b12), the walkthrough (2a1770a), the old
+checks in the project check (84202c2), `levels preview` (ede755f), the engine upgrade,
+`findings qa-close`, the ordinal forms and the data-folder move. The old form pages are still in the
+code (`extension/src/pagePanel.ts`, `pageSpecs.ts`). Merged is not the same as checked: no run of the
+new screens in a real VS Code window is recorded (`bugs/human/EXTENSION_ON_REAL_PC.md`).
 
 ## Open items carried from archived plans
 
@@ -64,15 +65,15 @@ typed "yes"), `build/w3-3` (Get Started walkthrough). `build/w3-2` has no commit
 | WS17 | [ws17_model_table.md](workstreams/ws17_model_table.md) | Model table and licenses; expected quality per model from measured results | CLOUD follow-ups; license checks LOCAL | tasks 1-3, 7, 8, 10 built; LOCAL tasks 4, 5, 6, 9 open |
 | WS18 | [ws18_storage_profile.md](workstreams/ws18_storage_profile.md) | Full PC setup profile (C14) and setup gaps; drive profiling follow-ups | CLOUD format, loader, gap rules; Windows probes LOCAL | tasks 1, 2, 6-11 built; LOCAL-VERIFY of 10-11 and LOCAL 3-5 open |
 | WS19 | [ws19_public_release.md](workstreams/ws19_public_release.md) | Later phase: public repository, saropa_suite, saropa.com page | CLOUD prep; LOCAL per-project | not started; waits on the owner opening the phase |
-| WS20 | [ws20_api_keys.md](workstreams/ws20_api_keys.md) | API keys for engines that need them: encrypted file outside the repo, never shown or logged | CLOUD with a fake protector; DPAPI LOCAL-VERIFY | tasks 1, 3-7 built; DPAPI check (task 2) open; key set from the extension waits on unmerged `build/w3-1` |
-| WS21 | [ws21_hub_localization.md](workstreams/ws21_hub_localization.md) | This project is the first one translated: every UI string in catalogs, French first, language picker | CLOUD; French run LOCAL | tasks 1-4 built; `dashboard/strings/*.en.json` fragments not in `config.yaml`; French run (task 5) open |
-| WS22 | [ws22_setup_check.md](workstreams/ws22_setup_check.md) | Configuration screens check the setup and fix on click after a preview; admin items as instructions | CLOUD; fixes LOCAL-VERIFY | tasks 1-4 built; task 5 partly (extension Fix waits on unmerged `build/w3-1`); LOCAL checks and task 6 open |
-| WS23 | [ws23_key_scan.md](workstreams/ws23_key_scan.md) | Two-way key scan per project: used but missing, present but unused, undetermined dynamic keys | CLOUD; real projects LOCAL | tasks 1-4 built; task 5 (real projects) open; removal from the extension waits on unmerged `build/w3-1` |
+| WS20 | [ws20_api_keys.md](workstreams/ws20_api_keys.md) | API keys for engines that need them: encrypted file outside the repo, never shown or logged | CLOUD with a fake protector; DPAPI LOCAL-VERIFY | tasks 1, 3-7 built; DPAPI check (task 2) open; key set from the extension wired (7f30b12), not checked in VS Code |
+| WS21 | [ws21_hub_localization.md](workstreams/ws21_hub_localization.md) | This project is the first one translated: every UI string in catalogs, French first, language picker | CLOUD; French run LOCAL | tasks 1-4 built; French run (task 5) open |
+| WS22 | [ws22_setup_check.md](workstreams/ws22_setup_check.md) | Configuration screens check the setup and fix on click after a preview; admin items as instructions | CLOUD; fixes LOCAL-VERIFY | tasks 1-4 built; task 5 partly (extension Fix click wired by 7f30b12, not checked in VS Code); LOCAL checks and task 6 open |
+| WS23 | [ws23_key_scan.md](workstreams/ws23_key_scan.md) | Two-way key scan per project: used but missing, present but unused, undetermined dynamic keys | CLOUD; real projects LOCAL | tasks 1-4 built; task 5 (real projects) open; removal from the extension wired (7f30b12), not checked in VS Code |
 | WS24 | [ws24_english_variants.md](workstreams/ws24_english_variants.md) | Rule-made US-to-regional English variants | CLOUD; first run LOCAL | tasks 1-4, 6, 7 built; first run (task 5) open |
 | WS25 | [ws25_llm_access.md](workstreams/ws25_llm_access.md) | Let LLM agents drive the hub: MCP server, Claude Code plugin and skills, VS Code tools | CLOUD; real clients LOCAL | proposal; D36 decided (agent access setting) |
 | WS26 | [ws26_saropa_suite_api.md](workstreams/ws26_saropa_suite_api.md) | Saropa Suite API: exports, daily summary, deep links and the shared envelope for Capture, Workspace, Lints, Drift, Chats | CLOUD (Node); sibling repos separately; Suite check LOCAL | tasks 1-5 done; task 6 LOCAL |
 | C12 | [contract_c12_quality_levels.md](workstreams/contract_c12_quality_levels.md) | Shared contract: quality level per string and language, transitions, actors, history, controls | owner's session edits it | ruling R25 plus two decisions; of 11 points 5 settled, 6 open (1, 2, 3, 6, 8, 9) |
-| BUGS | `bugs/` | Hub defect reports at the root; project translation reports in `bugs/qa_queue/` (master here, stubs in projects, D35); owner checks in `bugs/human/` | LOCAL | root: none open; `qa_queue/`: 111 reports, resolved by the tool (`findings qa-close`); `human/`: 28 |
+| BUGS | `bugs/` | Hub defect reports at the root; project translation reports in `bugs/qa_queue/` (master here, stubs in projects, D35); owner checks in `bugs/human/` | LOCAL | root: 3 reports still marked Open although fix commits are on `main` (f5a0dd0, 303438f, a553979; closure unverified); `qa_queue/`: 111 reports, resolved by the tool (`findings qa-close`); `human/`: 14 |
 
 ## State of the code (2026-11-29)
 
@@ -81,8 +82,8 @@ The status column above is per task; each workstream plan has its status log. Th
 build (`py -3 scripts/build.py full`, Windows, Python 3.14): 2007 Python tests ran, none failed, 11
 skipped. The only real model runs recorded are the owner's benchmark rounds (`docs/MEASURED_QUALITY.md`);
 no real translation run or pull through the hub is recorded. The Dart translation memory service
-(WS12) is not built. The extension rebuild and engine upgrade are on `build/integ`, not on `main` (see
-"Where the unmerged work is").
+(WS12) is not built. The extension rebuild and engine upgrade are on `main` (see "What is on
+`main`").
 
 Bug reports: hub defects in `bugs/`, project translation reports in `bugs/qa_queue/` as input for the
 hub's audit and repair work (no stubs in the projects), owner checks in `bugs/human/`. `CHANGELOG.md`
@@ -167,10 +168,10 @@ counts as conditional):
 | WS17 | 6 | 0 | tasks 1-3, 7, 8, 10 built; LOCAL tasks 4, 5, 6, 9 open |
 | WS18 | 8 | 0 | tasks 1, 2, 6-11 built; LOCAL-VERIFY of 10-11 and LOCAL 3-5 open |
 | WS19 | 4 | 0 | not started; waits on the owner opening the phase |
-| WS20 | 7 | 0 | tasks 1, 3-7 built; DPAPI check (task 2) open; key set from the extension waits on unmerged `build/w3-1` |
-| WS21 | 4 | 0 | tasks 1-4 built; `dashboard/strings/*.en.json` fragments not in `config.yaml`; French run (task 5) open |
-| WS22 | 5 | 0 | tasks 1-4 built; task 5 partly (extension Fix waits on unmerged `build/w3-1`); LOCAL checks and task 6 open |
-| WS23 | 4 | 0 | tasks 1-4 built; task 5 (real projects) open; removal from the extension waits on unmerged `build/w3-1` |
+| WS20 | 7 | 0 | tasks 1, 3-7 built; DPAPI check (task 2) open; key set from the extension wired (7f30b12), not checked in VS Code |
+| WS21 | 4 | 0 | tasks 1-4 built; French run (task 5) open |
+| WS22 | 5 | 0 | tasks 1-4 built; task 5 partly (extension Fix click wired by 7f30b12, not checked in VS Code); LOCAL checks and task 6 open |
+| WS23 | 4 | 0 | tasks 1-4 built; task 5 (real projects) open; removal from the extension wired (7f30b12), not checked in VS Code |
 | **All** | **124** | **11** | **41** |
 
 CLOUD code that is Windows-specific and can only be verified on the owner's PC (LOCAL-VERIFY): WS01

@@ -114,7 +114,7 @@ export interface OverviewState {
   checkedAt: string | null;
   prereq: { state: PrereqData["state"]; version: string | null; minimum: string; path: string | null } | null;
   /** The failure line and a token for its log, in the failed view. */
-  error: { line: string; logRef?: string } | null;
+  error: { line: string; log?: string; logRef?: string } | null;
   project: { name: string; kind: string } | null;
   totals: ProjectCheck["totals"] | null;
   level: StatusLevel | null;
@@ -443,14 +443,14 @@ export function overviewState(ctx: TabContext): OverviewState {
   if (!projectResult || !check) {
     // No result yet: skeleton rows; a failure with nothing good before it is the failed card alone.
     if (projectResult && !projectResult.ok) {
-      return { ...base, view: "failed", error: { line: projectResult.error?.line || "",
+      return { ...base, view: "failed", error: { line: projectResult.error?.line || "", log: projectResult.error?.log,
         logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined } };
     }
     return base;
   }
   const failed = !projectResult.ok;
   const checkedAt = failed ? projectResult.lastGood?.at || null : projectResult.at;
-  const error = failed ? { line: projectResult.error?.line || "",
+  const error = failed ? { line: projectResult.error?.line || "", log: projectResult.error?.log,
     logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined } : null;
   const common = { ...base, checkedAt, error, project: { name: check.project.name, kind: check.project.kind },
     totals: check.totals, config: configView(config, check) };

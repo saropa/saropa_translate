@@ -13,7 +13,7 @@
     "directory": "extension"
   },
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.101.0"
   },
   "categories": [
     "Other"
@@ -196,6 +196,11 @@
       {
         "command": "saropaTranslate.prepareRun",
         "title": "%command.prepareRun%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.reviewProposals",
+        "title": "%command.reviewProposals%",
         "category": "Saropa Translate"
       }
     ],
@@ -462,6 +467,10 @@
         {
           "command": "saropaTranslate.fixSetupItem",
           "when": "saropaTranslate.translationFeatures"
+        },
+        {
+          "command": "saropaTranslate.reviewProposals",
+          "when": "saropaTranslate.translationFeatures"
         }
       ],
       "view/title": [
@@ -561,7 +570,78 @@
           "name": "%view.run%"
         }
       ]
-    }
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "saropaTranslate.mcp",
+        "label": "%mcp.label%"
+      }
+    ],
+    "languageModelTools": [
+      {
+        "name": "saropa_openFinding",
+        "displayName": "%tool.openFinding.name%",
+        "modelDescription": "Open a translation catalog file in the editor with the cursor on one key, so the user sees a finding in place. Give the catalog file (absolute, or relative to the first workspace folder) and the key. Read only: it changes nothing.",
+        "userDescription": "%tool.openFinding.description%",
+        "toolReferenceName": "saropaOpenFinding",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "saropa-translate"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "The catalog file: absolute, or relative to the first workspace folder."
+            },
+            "key": {
+              "type": "string",
+              "description": "The key to put the cursor on."
+            }
+          },
+          "required": [
+            "file",
+            "key"
+          ]
+        }
+      },
+      {
+        "name": "saropa_showPage",
+        "displayName": "%tool.showPage.name%",
+        "modelDescription": "Open one Saropa Translate page in VS Code for the user: projects, tool, project, engines, settings, overview, problems, reports, translate, review or benchmark. Read only: it changes nothing.",
+        "userDescription": "%tool.showPage.description%",
+        "toolReferenceName": "saropaShowPage",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "saropa-translate"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "string",
+              "enum": [
+                "projects",
+                "tool",
+                "project",
+                "engines",
+                "settings",
+                "overview",
+                "problems",
+                "reports",
+                "translate",
+                "review",
+                "benchmark"
+              ]
+            }
+          },
+          "required": [
+            "page"
+          ]
+        }
+      }
+    ]
   },
   "scripts": {
     "compile": "tsc -p .",
@@ -571,7 +651,7 @@
   },
   "devDependencies": {
     "@types/node": "22.20.7",
-    "@types/vscode": "1.90.0",
+    "@types/vscode": "1.101.0",
     "@vscode/test-electron": "3.1.0",
     "@vscode/vsce": "4.1.1",
     "typescript": "5.9.3"

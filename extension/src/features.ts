@@ -18,4 +18,6 @@ export const TRANSLATION_CONTEXT = "saropaTranslate.translationFeatures";
 
 /** Command names (without the "saropaTranslate." prefix) that exist only with translation features on. */
 export const TRANSLATION_COMMANDS = ["openInBrowser", "runJobNow", "pauseJob", "resumeJob", "cancelJob",
-  "setJobPriority", "moveJob", "snoozeToasts", "checkSetup", "fixSetupItem"] as const;
+  "setJobPriority", "moveJob", "snoozeToasts", "checkSetup", "fixSetupItem",
+  // WS25: Approve or Reject agent proposals (an approved job proposal starts a translation).
+  "reviewProposals"] as const;

@@ -75,6 +75,11 @@ export interface CheckContext {
   exists(file: string): boolean;
   /** Report progress from a kind that does its own work. */
   progress(event: ProgressEvent): void;
+  /**
+   * Write a failure log for one part of a check that went wrong while the rest passed (choice C6), and
+   * give its path; undefined when none was written. A whole failed check is logged by the scheduler.
+   */
+  failureLog?(text: string): string | undefined;
   /** The result this kind gave last time (for incremental checks, C13). */
   previous: CheckResult | null;
 }

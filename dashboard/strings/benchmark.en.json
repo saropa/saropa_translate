@@ -50,6 +50,8 @@
   "benchmark.results.none": "No comparison has been run on this PC yet.",
   "benchmark.results.empty": "This comparison has no complete results yet.",
   "benchmark.results.unreadable": "These results could not be read.",
+  "benchmark.results.unreadable_fix": "Pick other results, or run a new comparison.",
+  "benchmark.failed.fix": "Press Refresh to read the details again.",
   "benchmark.results.passed": "Models that passed: {passed} of {total}",
   "benchmark.results.tested": "Tested {date}. Languages: {languages}.",
   "benchmark.run.small": "{date}, small",

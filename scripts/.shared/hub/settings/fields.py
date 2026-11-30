@@ -240,6 +240,19 @@ def _tm_project(value: object, where: str) -> list[str]:
     return tm_settings.check_project(value, where)
 
 
+def _agents(value: object, where: str) -> list[str]:
+    """Agent access of the hub (WS25, ruling D36); validated by ``hub.mcp.access``."""
+    # Imported here, as for the daemon: only a check of this section loads it.
+    from hub.mcp import access  # noqa: PLC0415
+    return access.check_shared(value, where)
+
+
+def _agents_project(value: object, where: str) -> list[str]:
+    """Agent access override and unattended caps of one project (WS25, D36)."""
+    from hub.mcp import access  # noqa: PLC0415
+    return access.check_project(value, where)
+
+
 # Shared sections: name -> (default, validator). The one place they are listed.
 SHARED: dict[str, tuple[object, Validator]] = {
     "languages": (["fr"], _locale_list),
@@ -258,6 +271,8 @@ SHARED: dict[str, tuple[object, Validator]] = {
     # WS20 open item 2 (owner guidance R32): also read an engine key from an
     # environment variable; default off. Name and default live in the key store.
     _keystore.ENV_SETTING: (_keystore.ENV_DEFAULT, _flag),
+    # WS25 (ruling D36): what LLM agents may do through translate.py mcp; default user_directed.
+    "agents": ({"access": "user_directed"}, _agents),
 }
 # Top-level fields of the shared settings file outside ``shared``.
 TOP: dict[str, tuple[object, Validator]] = {"ui_locale": (None, _ui_locale)}
@@ -275,6 +290,9 @@ PROJECT: dict[str, tuple[object, Validator]] = {
     # WS12 task 8 (D21): cross-project reuse per project and locale; default
     # "exact" shares exact hits, "off" keeps lookups to this project's rows.
     "tm": ({"share": "exact", "locales": {}}, _tm_project),
+    # WS25 (D36): this project's own agent access (null uses the shared one) and its
+    # unattended caps (null: unattended is refused for the project, the default).
+    "agents": ({"access": None, "unattended": None}, _agents_project),
 }
 
 

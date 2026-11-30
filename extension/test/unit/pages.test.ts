@@ -218,3 +218,50 @@ describe("language picker, setup and key scan in the webview (task 7)", () => {
     assert.deepEqual(backend.actions[1].keys, backend.actions[0].keys);
   });
 });
+
+describe("agent requests on the Jobs page (WS25, level ask)", () => {
+  const proposal = {
+    request_id: "req-1", created_at: "2026-11-30T10:00:00Z", tool: "set_value", project: "app_one",
+    client: "Claude Code", arguments: { key: "greeting", locale: "de", value: "Hallo <b>Welt</b>" },
+  };
+
+  it("lists a waiting request with its full value and sends Approve only on the click", async () => {
+    const backend = new MockLiveBackend();
+    backend.answers["proposals.list"] = { proposals: [proposal] };
+    backend.answers["proposals.approve"] = { state: "done" };
+    const { h } = await livePages(backend);
+    const main = await h.go("jobs");
+    const card = sectionTitled(main, S["proposals.title"]);
+    assert.ok(text(card).includes("Set greeting [de] in app_one"), text(card));
+    assert.ok(text(card).includes("New value: Hallo <b>Welt</b>"), "the value is shown as text, in full");
+    assert.ok(text(card).includes("Proposed by Claude Code"));
+    assert.ok(!backend.actions.some((a) => a.kind === "proposals.approve"), "nothing is approved before the click");
+    h.buttons(card, S["proposals.approve"])[0].click();
+    await settle();
+    const sent = backend.actions.filter((a) => a.kind === "proposals.approve");
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].request_id, "req-1");
+    assert.ok(text(card).includes(S["proposals.state.done"]));
+    assert.equal(h.buttons(card, S["proposals.approve"]).length, 0, "a decided request has no buttons left");
+  });
+
+  it("Reject sends the reject action and says nothing changed", async () => {
+    const backend = new MockLiveBackend();
+    backend.answers["proposals.list"] = { proposals: [proposal] };
+    backend.answers["proposals.reject"] = { state: "rejected" };
+    const { h } = await livePages(backend);
+    const card = sectionTitled(await h.go("jobs"), S["proposals.title"]);
+    h.buttons(card, S["proposals.reject"])[0].click();
+    await settle();
+    assert.deepEqual(backend.actions.filter((a) => a.kind.startsWith("proposals.")).map((a) => a.kind),
+      ["proposals.list", "proposals.reject"]);
+    assert.ok(text(card).includes(S["proposals.state.rejected"]));
+  });
+
+  it("with no requests the card says so, and a static report has no card", async () => {
+    const { h } = await livePages();
+    assert.ok(text(sectionTitled(await h.go("jobs"), S["proposals.title"])).includes(S["proposals.none"]));
+    const still = await staticPages();
+    assert.ok(!text(await still.go("jobs")).includes(S["proposals.title"]));
+  });
+});

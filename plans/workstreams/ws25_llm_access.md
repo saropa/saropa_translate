@@ -1,6 +1,8 @@
 # WS25: Let LLM agents drive the hub (MCP server, plugin, skills, VS Code)
 
-Status: PROPOSAL (2026-11-30), research only, nothing built. Owner ruling D36 (2026-11-30, below):
+Status: BUILT (2026-11-30). Tasks 1-6 (CLOUD) are done in this PR; task 7 (LOCAL, real clients) is
+in `bugs/human/WS25_AGENT_CLIENTS.md`; task 8 waits on WS19. See "Built differently from the
+proposal" below. Owner ruling D36 (2026-11-30, below):
 agent access is a user setting with several levels, and by default a run or write the user directs
 an agent to make is allowed. Mode: CLOUD for the server, plugin and skills; LOCAL
 for the checks in real clients. Requested by the owner on 2026-11-30: expose the hub and the VS Code
@@ -166,14 +168,29 @@ and cloud sessions have no models anyway.
 
 | # | Task | Tag | Acceptance and tests |
 |---|---|---|---|
-| 1 | MCP protocol core on stdio: both spec revisions, tool and resource listing, errors | CLOUD | [ ] round trip of `initialize`, `server/discover`, `tools/list`, `tools/call` against canned JSON; unknown method and bad version answered per spec; no socket opened |
-| 2 | Read and preview tools over the hub library, with output schemas | CLOUD | [ ] each tool on the hub fixture projects returns the documented shape; preview tools leave every file byte-identical; agent env vars present in the test, model gate still refuses |
-| 3 | `agents.access` setting, agent owner record and act tools; proposal queue for `ask` | CLOUD | [ ] each level lists and refuses the right tools; `check_owner` accepts the agent record only when the level allows; `unattended` refused for a project without caps; under `ask` a proposal is never a job until a click; records and proposals cannot carry a path |
-| 4 | Skills and the Claude Code plugin with the catalog-edit guard hook | CLOUD | [ ] plugin manifest and marketplace validate; hook blocks an edit to a registered catalog and allows other files; skills pass `claude plugin validate` where available |
-| 5 | VS Code: MCP server provider and the two editor tools | CLOUD (Node) | [ ] unit tests with a fake `vscode.lm`; provider returns one stdio definition pointing at the configured hub |
-| 6 | Extension and dashboard show proposals with Approve and Reject | CLOUD (Node), visuals LOCAL | [ ] card render tests; approve sends the existing `jobs.queue` with a click record |
+| 1 | MCP protocol core on stdio: both spec revisions, tool and resource listing, errors | CLOUD | [x] round trip of `initialize`, `server/discover`, `tools/list`, `tools/call` against canned JSON; unknown method and bad version answered per spec; no socket opened |
+| 2 | Read and preview tools over the hub library, with output schemas | CLOUD | [x] each tool on the hub fixture projects returns the documented shape; preview tools leave every file byte-identical; agent env vars present in the test, model gate still refuses |
+| 3 | `agents.access` setting, agent owner record and act tools; proposal queue for `ask` | CLOUD | [x] each level lists and refuses the right tools; `check_owner` accepts the agent record only when the level allows; `unattended` refused for a project without caps; under `ask` a proposal is never a job until a click; records and proposals cannot carry a path |
+| 4 | Skills and the Claude Code plugin with the catalog-edit guard hook | CLOUD | [x] plugin manifest and marketplace validate; hook blocks an edit to a registered catalog and allows other files; skills pass `claude plugin validate` where available (not available in the cloud: `test_ws25_plugin.py` checks the manifest, marketplace and skill front matter instead; the real install is task 7) |
+| 5 | VS Code: MCP server provider and the two editor tools | CLOUD (Node) | [x] unit tests with a fake `vscode.lm`; provider returns one stdio definition pointing at the configured hub |
+| 6 | Extension and dashboard show proposals with Approve and Reject | CLOUD (Node), visuals LOCAL | [x] built as the VS Code command "Review agent proposals" and the daemon actions `proposals.list`, `proposals.approve`, `proposals.reject`: tests of the pick list text and decision messages (`agents.test.ts`) and of approve and reject in the daemon (`test_daemon_agents.py`); an approved job becomes an owner job with the click record. Dashboard: an "Agent requests" card on the Jobs page (live pages only) lists each waiting request with its full value and Approve and Reject, tested in `extension/test/unit/pages.test.ts` (follow-up PR, 2026-11-30) |
 | 7 | Real clients on the owner's PC | LOCAL | [ ] `bugs/human/WS25_AGENT_CLIENTS.md`: Claude Code plugin install, VS Code agent sees the tools, Claude desktop config, one proposal approved end to end |
 | 8 | Claude desktop `.mcpb` bundle | CLOUD, later | [ ] after WS19 makes the hub installable outside the repository |
+
+## Built differently from the proposal
+
+1. **Skills live inside the plugin**, at `integrations/claude/skills/`, not in `integrations/skills/`
+   (design decision 8). A Claude Code plugin is copied into Claude Code's cache, so it cannot
+   reference a folder outside itself. Other agents (Codex, Cursor, VS Code) load the same folders.
+2. **The guard hook names `set_value`**, the act tool's real name, not `request_set_value`.
+3. **Setup fixes are preview only for agents** (`preview_setup_fix`; no `apply_setup_fix`): applying
+   one stays a click or a typed yes by the owner (WS22). **`change_level` is not an agent tool**:
+   approving and blocking levels stay the owner's. There are 4 act tools, 21 tools in all;
+   `list_projects` and `list_models` are covered by `hub_status` and `get_view`.
+4. **The dashboard proposal card is on the Jobs page.** Proposals are reviewed with the VS Code
+   command "Saropa Translate: Review agent proposals" or the "Agent requests" card on the dashboard's
+   Jobs page, both through the daemon actions `proposals.list`, `proposals.approve` and
+   `proposals.reject`. The card came in a follow-up PR after the first build.
 
 ## Dependencies and parallelism
 
@@ -202,3 +219,10 @@ needs task 3 and touches WS13. Task 8 waits on WS19.
   extension manifest (PR #49).
 - 2026-11-30: owner ruling D36: agent access is a setting with levels `off`, `read`, `ask`,
   `user_directed` (default) and `unattended`; a user-directed agent run is allowed.
+- 2026-11-30: built tasks 1-6 (CLOUD): `hub/mcp/` (server, 21 tools, access setting, requests,
+  resources and prompts, guard), the daemon agent inbox and `proposals.*` actions, provenance actor
+  `agent`, the Claude Code plugin in `integrations/claude/`, and the VS Code MCP server provider and
+  editor tools. 59 Python tests pass (**measured**). Task 7 is in `bugs/human/WS25_AGENT_CLIENTS.md`;
+  the dashboard proposal card and task 8 (after WS19) remain.
+- 2026-11-30: the dashboard "Agent requests" card on the Jobs page is built (follow-up PR); task 8
+  (after WS19) and the LOCAL checks remain.

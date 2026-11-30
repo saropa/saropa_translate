@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "saropa-translate": {
+      "command": "py",
+      "args": ["-3", "${SAROPA_TRANSLATE_HOME}/scripts/translate.py", "mcp"]
+    }
+  }
+}

@@ -1,0 +1,157 @@
+/*
+ * Agent access in VS Code (WS25 task 5, ruling D36): the extension hands the hub's MCP server
+ * (`translate.py mcp`) to VS Code, so any agent in VS Code (Copilot agent mode, Claude) gets the
+ * hub's tools with no setup; two editor tools open a catalog at a key and open a page; and the
+ * agent proposals (level "ask") are reviewed with Approve and Reject.
+ *
+ * What an agent may do is the hub's own `agents.access` setting (off, read, ask, user_directed by
+ * default, unattended), checked by the server on every call. The extension adds no rule of its own.
+ *
+ * This module does not import "vscode" (it exists only inside VS Code): extension.ts passes the
+ * few VS Code calls in, so the unit tests drive it with fakes.
+ */
+import * as path from "path";
+
+import { SETTINGS_ENV } from "./paths";
+import { Translate } from "./types";
+
+/** The provider id; package.json contributes.mcpServerDefinitionProviders names the same id. */
+export const MCP_PROVIDER_ID = "saropaTranslate.mcp";
+/** The server's label in VS Code's MCP list. */
+export const MCP_LABEL = "Saropa Translate";
+/** The editor tools; package.json contributes.languageModelTools names the same tools. */
+export const OPEN_FINDING_TOOL = "saropa_openFinding";
+export const SHOW_PAGE_TOOL = "saropa_showPage";
+
+/** What extension.ts knows about where the hub is. */
+export interface ServerPlace {
+  /** The hub checkout (holds scripts/translate.py), or null when not set. */
+  repo: string | null;
+  /** The Python command as argv parts (["py", "-3"] by default on Windows). */
+  python: string[];
+  /** The explicit hub data folder setting, or "" for the default. */
+  dataOverride: string;
+}
+
+/** The stdio server definition VS Code starts: command, arguments and extra environment. */
+export interface ServerSpec {
+  label: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  /** Changes when the definition changes, so VS Code restarts the server. */
+  version: string;
+}
+
+/** The one server definition, or null without a hub folder (VS Code then lists none). */
+export function serverSpec(place: ServerPlace): ServerSpec | null {
+  if (!place.repo || !place.python.length) {
+    return null;
+  }
+  const args = [...place.python.slice(1), path.join(place.repo, "scripts", "translate.py"), "mcp"];
+  const env: Record<string, string> = {};
+  // The same data folder the extension uses, so the agent sees the same hub.
+  if (place.dataOverride.trim()) {
+    env[SETTINGS_ENV] = place.dataOverride.trim();
+  }
+  const version = [place.python.join(" "), place.repo, place.dataOverride.trim()].join("|");
+  return { label: MCP_LABEL, command: place.python[0], args, env, version };
+}
+
+/** The 0-based line of a key's entry in a catalog's text (JSON or ARB: `"key":`), or -1. */
+export function keyLine(text: string, key: string): number {
+  const needle = `${JSON.stringify(key)}`;
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const at = lines[i].indexOf(needle);
+    // The key, not a value that happens to hold the same text: a colon follows it.
+    if (at >= 0 && /^\s*:/.test(lines[i].slice(at + needle.length))) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/** Input of saropa_openFinding: a catalog file (absolute, or relative to the first workspace folder) and a key. */
+export interface OpenFindingInput {
+  file?: unknown;
+  key?: unknown;
+}
+
+/** The absolute file and key of an openFinding call, or the reason it cannot open. */
+export function openFindingTarget(input: OpenFindingInput, workspace: string | null,
+  t: Translate): { file: string; key: string } | { error: string } {
+  if (typeof input.file !== "string" || !input.file.trim() || typeof input.key !== "string" || !input.key) {
+    return { error: t("Give the translation file and the text's name.") };
+  }
+  const file = path.isAbsolute(input.file) ? input.file : workspace ? path.join(workspace, input.file) : "";
+  if (!file) {
+    return { error: t("Open a folder first, or give the file's full path.") };
+  }
+  return { file, key: input.key };
+}
+
+/** Input of saropa_showPage: one of the sidebar's page ids. */
+export function showPageTarget(input: { page?: unknown }, pages: readonly string[], t: Translate): string | { error: string } {
+  if (typeof input.page === "string" && pages.includes(input.page)) {
+    return input.page;
+  }
+  return { error: t("Unknown page. Pages: {pages}", { pages: pages.join(", ") }) };
+}
+
+/** One pending proposal as the daemon lists it (hub.mcp.requests). */
+export interface Proposal {
+  request_id: string;
+  created_at?: string;
+  tool?: string;
+  project?: string | null;
+  client?: string;
+  arguments?: Record<string, unknown>;
+}
+
+/** The pick list entry for one proposal: what the agent wants, in words, and its details. */
+export function proposalItem(p: Proposal, t: Translate): { label: string; detail: string; id: string } {
+  const args = p.arguments || {};
+  const who = p.client || t("an agent");
+  const project = p.project || "";
+  let label: string;
+  if (p.tool === "start_translation_job") {
+    label = t("Translate {project} into {locales}", { project, locales: listText(args.locales) });
+  } else if (p.tool === "set_value") {
+    label = args.value === null
+      ? t("Remove {key} [{locale}] in {project}", { key: String(args.key), locale: String(args.locale), project })
+      : t("Set {key} [{locale}] in {project}", { key: String(args.key), locale: String(args.locale), project });
+  } else if (p.tool === "make_variants") {
+    label = t("Make English variants in {project}", { project });
+  } else if (p.tool === "remove_keys") {
+    label = t("Remove {count} unused texts in {project}", { count: String(listCount(args.keys)), project });
+  } else {
+    label = t("{tool} in {project}", { tool: String(p.tool), project });
+  }
+  // The proposed value is shown in full: the user approves what they read.
+  const value = typeof args.value === "string" ? t("New value: {value}", { value: args.value }) + " · " : "";
+  return { label, detail: value + t("Proposed by {client} at {time}", { client: who, time: p.created_at || "" }),
+    id: p.request_id };
+}
+
+function listText(value: unknown): string {
+  return Array.isArray(value) ? value.map(String).join(", ") : "";
+}
+
+function listCount(value: unknown): number {
+  return Array.isArray(value) ? value.length : 0;
+}
+
+/** The answer text after a decision (hub.mcp.requests result states). */
+export function decisionText(result: { state?: string; job_id?: string; problems?: string[] }, t: Translate): string {
+  switch (result.state) {
+    case "queued":
+      return t("Approved: job {job} queued.", { job: result.job_id || "" });
+    case "done":
+      return t("Approved and done.");
+    case "rejected":
+      return t("Rejected. Nothing changed.");
+    default:
+      return t("Not done: {problems}", { problems: (result.problems || []).join("; ") });
+  }
+}

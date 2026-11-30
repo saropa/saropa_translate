@@ -1,0 +1,9 @@
+{
+  "name": "saropa-translate",
+  "version": "0.1.0",
+  "description": "Let Claude read, check and fix your projects' translations through the Saropa Translate hub, as far as your agent access setting allows.",
+  "author": {
+    "name": "Saropa"
+  },
+  "keywords": ["translation", "localization", "i18n", "mcp"]
+}

@@ -24,11 +24,12 @@ from .store import (
     SettingsError,
     apply_change,
     history,
+    stored_section,
     view,
 )
 
 __all__ = [
     "APPLIED", "CHANGE_SET", "CHANGE_SET_KIND", "INVALID", "NOT_APPROVED", "REFUSED", "SCHEMA", "UNCHANGED",
     "ChangeResult", "RegisteredProject", "RegistryError", "SettingsError", "apply_change", "history", "hub_root",
-    "view",
+    "stored_section", "view",
 ]

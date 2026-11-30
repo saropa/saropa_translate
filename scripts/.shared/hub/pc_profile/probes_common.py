@@ -27,6 +27,13 @@ def read_sysmem_policy() -> dict:
     return read_sysmem_fallback()
 
 
+def read_windows_memory() -> dict:
+    """RAM totals from kernel32 (GlobalMemoryStatusEx; Windows only)."""
+    # Imported here: only a Windows run with a real context calls kernel32.
+    from hub.pc_profile.probes_windows import _memory
+    return _memory()
+
+
 # A runner takes argv and a timeout and returns (exit code, stdout text).
 Runner = Callable[[list, float], tuple]
 
@@ -79,6 +86,8 @@ class Context:
     which: Callable[[str], str | None] = shutil.which
     # Injectable because it calls the NVIDIA driver, which tests must not do.
     sysmem_policy: Callable[[], dict] = read_sysmem_policy
+    # Injectable because it calls kernel32, which exists only on Windows.
+    memory_status: Callable[[], dict] = read_windows_memory
     # Python facts are injectable so tests do not depend on the interpreter.
     python: dict = field(default_factory=lambda: {
         "executable": sys.executable, "version": platform.python_version()})

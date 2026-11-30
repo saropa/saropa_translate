@@ -57,6 +57,7 @@ Actions the live pages send (answered by the daemon or the extension, never by a
 | `keys.set`, `keys.delete` | `engine`, `value` (set only) | C13 `set_key` / `delete_key`; the value is never echoed |
 | `setup.apply` | `item_id`, `confirmed_by: "click"` | C16 `apply` result |
 | `keyscan.preview_remove`, `keyscan.remove` | `project`, `keys` | preview `{lines}`; removal `{removed, refused, source_edits, text}` through C6 (WS23) |
+| `proposals.list`, `proposals.approve`, `proposals.reject` | `request_id` (approve and reject) | agent proposals (WS25, access level `ask`): `{proposals}`; a decision answers the result record (`state` `queued` with `job_id`, `done`, `refused` or `rejected`) |
 
 Daemon routes (WS11 `scripts/.shared/daemon/api.py`, served by `server.py`): `GET /api/view/<name>?<params>`,
 `GET /api/strings?locale=`, `POST /api/action`, with the session token in the `X-Saropa-Session`

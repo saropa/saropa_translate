@@ -137,6 +137,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 |---|---|---|
 | `settings` | Hub settings: `show`, `set`, `history` (C15) | `set` writes hub settings files only |
 | `daemon` | Background daemon (WS11): `serve` runs the job queue, writes `status.json` and serves the live dashboard on 127.0.0.1 only with a per-session token; `open` gives a new one-time dashboard link; `status` prints the status file; `signals` prints each Windows signal once | jobs run only from an owner record (D1); refuses model requests in an agent session |
+| `mcp` | MCP server for LLM agents (WS25) on stdio: Claude Code, Claude desktop, VS Code agents, Codex and Cursor read the hub, preview changes and, as far as the `agents.access` setting allows (off, read, ask, user_directed by default, unattended; ruling D36), queue translation jobs for the daemon and write values through `commit_value`; `--list-tools` prints what the setting allows | `agents.access` (D36); runs no model and opens no port |
 
 The command list, its groups, its order and the help text come from the `GROUPS` and `COMMANDS`
 tables in `translate.py`; `test_entry_dispatch` fails when the tables above differ from them (same
@@ -159,7 +160,7 @@ hub-root option (setup's `--root`) declares it as `HUB_ROOT_DEST`, and the dispa
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `guard`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `guard`, `mcp`); a new module there also needs a row in `translate.py`.
 - `.shared/hub/pc_profile/`: the probes and gap rules behind `pc_profile`.
 - `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 

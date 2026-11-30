@@ -66,6 +66,10 @@ export interface TranslateFacts {
   flutter: boolean;
   manifest: { stale: boolean; differences: string[] } | null;
   manifestError: string | null;
+  /** The failure log of each part that gave no answer; absent when none was written. */
+  planLog?: string;
+  regionalLog?: string;
+  manifestLog?: string;
 }
 
 /** The one line that says why a command gave no document. */
@@ -73,6 +77,12 @@ export function failureLine(result: CliResult): string {
   // The last stderr line is the command's own message; a start failure has only that.
   const lines = result.stderr.split("\n").map((l) => l.trim()).filter(Boolean);
   return lines.length ? lines[lines.length - 1] : `exit ${result.code ?? result.reason}`;
+}
+
+/** Log the whole output of a part that gave no document; the screen shows only the log's path. */
+function partLog(ctx: CheckContext, part: string, r: CliResult): string | undefined {
+  const head = `${part}: ${failureLine(r)}\nexit ${r.code ?? r.reason}`;
+  return ctx.failureLog?.(`${head}\n--- stdout ---\n${r.stdout}\n--- stderr ---\n${r.stderr}`);
 }
 
 /** The document of a command, when it printed one with the expected schema. */
@@ -134,6 +144,7 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
     facts.languages = languagePlans(planDoc);
   } else {
     facts.planError = failureLine(plan);
+    facts.planLog = partLog(ctx, "the texts to translate", plan);
   }
 
   const variants = await ctx.cli(["variants", project, "--dry-run", "--json"]);
@@ -142,6 +153,7 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
     facts.regional = regionalFacts(variantsDoc);
   } else {
     facts.regionalError = failureLine(variants);
+    facts.regionalLog = partLog(ctx, "regional English", variants);
   }
 
   // Only a Flutter project has a text list; other projects are not asked.
@@ -153,6 +165,7 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
       facts.manifest = { stale: !!doc.stale, differences: doc.differences || [] };
     } else {
       facts.manifestError = failureLine(manifest);
+      facts.manifestLog = partLog(ctx, "the Flutter text list", manifest);
     }
   }
   return facts;

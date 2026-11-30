@@ -194,7 +194,7 @@ def collect(ctx: Context, reg=None) -> dict:
 
     def ram() -> dict:
         """Memory totals from kernel32, then the module list from CIM."""
-        return {**_memory(), **ram_modules(ctx)}
+        return {**ctx.memory_status(), **ram_modules(ctx)}
 
     def environment() -> dict:
         """Filtered variables per scope, so conflicting values stay visible."""
