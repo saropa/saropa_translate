@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Set up F5 on the development PC: a launch configuration and compile task at the repository root start an Extension Development Host running `extension/`. Both files are in `.vscode/`, which git ignores, so they are not in the repository.
 - Added three DRAFT documents awaiting owner approval: `plans/PLAN_extension_ux.md` (the VS Code extension redesigned around new users: first-run journey, automatic checks, everyday workflows, the three screens tab by tab with text wireframes, where every command lives, what is wrong today and a build order checked by screenshots), `docs/UI_STYLE_GUIDE.md` (checkable rules and a 10/10 score sheet, with today's UI scored) and `plans/PLAN_wow_features.md` (a ranked list of standout features compared with other localization tools).
 - Added progress history and the Progress block: every written audit, scan and translation run records coverage, problems by severity, review states and engine mix per language in the hub data folder (older audit files are backfilled with coverage and problems only); `translate.py status progress [project] [--json]` reads it; `dashboard/js/progress.js` draws an animated line chart over time and donuts of the current state and engine mix. The block is not on a sidebar page yet.
 - Styled the VS Code web view pages to the VS Code guidelines: theme-variable buttons, inputs, checkboxes, tabs, tables, focus outlines and fonts in light, dark and high contrast, one primary button per page, Title Case button labels, and colored, animated status lines on the sidebar pages.
