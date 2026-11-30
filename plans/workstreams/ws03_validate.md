@@ -61,7 +61,7 @@ Check ids (hard): `empty`, `parity.count`, `parity.pair_order`, `parity.whitespa
 `icu.hash_count`, `icu.keyword_translated`, `residue.mask`, `residue.qmark`, `leak.prompt`,
 `leak.think_token`, `dnt.count`, `known_bad`, `script.variant`, `script.foreign_letters`,
 `invented.phrase`. Soft: `length.ratio`, `script.wrong`,
-`english.leftover`, `loop.repeat`, `label.infinitive`.
+`english.leftover`, `loop.repeat`, `label.infinitive`, `icu.categories_extra`.
 
 ## Tasks
 
@@ -100,9 +100,8 @@ None.
   multiples of a million and compact or exponent numbers, and older catalogs never have it. Required,
   every plural in these four languages would become a hard finding and, under C12, ship as English.
   Recommendation: keep it optional. To make it required, empty `cldr_plurals.OPTIONAL_CARDINAL`.
-- Decision for the owner: a category the locale does not use (Japanese `one`) is not a finding. ICU
-  never selects it, so it cannot show wrong text, but plan 3.7 item 3 says the hub removes such
-  categories. Recommendation: keep it as no finding, since the hub's own frame builder (WS10) drops it.
+- Owner ruling: a missing plural or ordinal form the language needs fails; an extra unused form
+  (Japanese `one`) is noted (soft `icu.categories_extra`), not failed.
 - Plan detail: a category whose numbers are all covered by explicit selectors is not required
   (German `=1{...}` covers `one`, which is exactly 1 in German; Russian `=1` does not cover `one`,
   which also takes 21 and 31). The coverage sets come from the CLDR 49 `@integer` samples, counting

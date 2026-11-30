@@ -148,10 +148,29 @@ class CategoryTests(unittest.TestCase):
         bad = "{count, plural, one{{count} файл} few{файла} many{{count} файлов} other{{count} файла}}"
         self.assertEqual(arb(EN, bad, "ru"), ["parity.count"])
 
-    def test_unused_category_is_allowed(self):
-        """Japanese keeping English one is not a finding (ICU never selects it)."""
-        self.assertEqual(arb(EN, "{count, plural, one{{count} 件} other{{count} 件}}", "ja"), [])
+    def test_unused_category_is_noted_not_failed(self):
+        """Japanese keeping English one is noted (soft), never failed (ICU never selects it)."""
+        found = validate(EN, "{count, plural, one{{count} 件} other{{count} 件}}", ValidateContext("ja", "arb"))
+        self.assertEqual([(f.check_id, f.severity) for f in found], [("icu.categories_extra", "soft")])
+        self.assertIn("one", found[0].detail)
+        # Only the needed form: nothing to note.
         self.assertEqual(arb(EN, "{count, plural, other{{count} 件}}", "ja"), [])
+
+    def test_unused_ordinal_form_is_noted(self):
+        """German ordinals use only other; a kept "one" is noted."""
+        en = "{n, selectordinal, one{#st} other{#th}}"
+        self.assertEqual(arb(en, "{n, selectordinal, one{#.} other{#.}}", "de"), ["icu.categories_extra"])
+
+    def test_missing_and_extra_together(self):
+        """A missing form still fails when an unused one is also present."""
+        found = hard(EN, "{count, plural, two{{count} Dateien} other{{count} Dateien}}")
+        self.assertEqual(found, ["icu.categories"])
+        self.assertIn("icu.categories_extra", arb(EN, "{count, plural, two{{count} Dateien} other{{count} Dateien}}"))
+
+    def test_optional_form_is_not_noted(self):
+        """French "many" is optional but used, so having it is not a note."""
+        value = "{count, plural, one{{count} fichier} many{{count} fichiers} other{{count} fichiers}}"
+        self.assertNotIn("icu.categories_extra", arb(EN, value, "fr"))
 
     def test_explicit_selector_covers_category(self):
         """German =1 covers one (exactly 1); Russian =1 does not (one is 1, 21, 31 ...)."""

@@ -19,9 +19,9 @@ translated block against its English block:
 * Each branch body gets the full parity check of ``parity.py``; a category
   English lacks (added for the locale) is compared with English ``other``.
 
-A category the locale does not use (Japanese ``one``) is not a finding:
-ICU never selects it, so it cannot show wrong text. Whether it should be
-one is in the WS03 plan's "Open items found".
+* ``icu.categories_extra`` (soft): a category the locale does not use
+  (Japanese ``one``) is noted, never failed (owner ruling): ICU never
+  selects it, so it cannot show wrong text.
 """
 from __future__ import annotations
 
@@ -126,6 +126,16 @@ def _selectors(en: IcuBlock, tr: IcuBlock, ctx: ValidateContext, path: tuple[str
             out.append(finding("icu.categories", f"{en.argument}: {ctx.locale} needs {missing}",
                                span_kind="icu", expected=len(required), actual=len(required) - len(missing),
                                branch=path))
+    # Owner ruling: an unused form is noted, not failed. "used" is the locale's
+    # full set, not "required", so an optional form (es "many") is not noted.
+    used = cldr_plurals.categories(ctx.locale, ordinal=en.icu_type == "selectordinal")
+    # Unknown locale: nothing can be called unused.
+    if used is not None:
+        # Non-CLDR names are already the hard keyword finding above.
+        unused = sorted((set(names) & cldr_plurals.ALL_CATEGORIES) - used)
+        if unused:
+            out.append(finding("icu.categories_extra", f"{en.argument}: {ctx.locale} does not use {unused}",
+                               span_kind="icu", branch=path))
     return out
 
 

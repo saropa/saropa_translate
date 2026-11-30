@@ -33,7 +33,9 @@ PLAN_HARD = (
     # Added after the plan: locale-specific character and phrase checks.
     "script.variant", "script.foreign_letters", "invented.phrase",
 )
-PLAN_SOFT = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive")
+PLAN_SOFT = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive",
+             # Added after the plan: the owner's "extra form is noted" ruling.
+             "icu.categories_extra")
 
 
 class CheckIdTests(unittest.TestCase):

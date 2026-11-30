@@ -22,7 +22,8 @@ from typing import Literal
 # 2: reordered ICU blocks are accepted
 # 3: Simplified characters in Traditional Chinese, Sindhi or Arabic letters in
 #    Urdu and known invented phrases are hard findings
-VALIDATOR_VERSION: str = "3"
+# 4: unused plural and ordinal forms are noted (soft icu.categories_extra)
+VALIDATOR_VERSION: str = "4"
 
 Severity = Literal["hard", "soft"]
 HARD: Severity = "hard"
@@ -44,6 +45,8 @@ HARD_IDS: tuple[str, ...] = (
 # never blocking.
 SOFT_IDS: tuple[str, ...] = (
     "length.ratio", "script.wrong", "english.leftover", "loop.repeat", "label.infinitive",
+    # Appended last, like new hard ids, so older ids keep their order.
+    "icu.categories_extra",
 )
 # Check id -> severity. The one place a severity is decided, so a finding
 # can never carry a severity that disagrees with its id.

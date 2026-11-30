@@ -109,7 +109,10 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     hard += _script.urdu_foreign_letters(english, value, ctx.locale)
     # Whole value on purpose: some invented phrases are broken placeholder text.
     hard += _invented.check(english, value, ctx.locale)
-    soft: list[Finding] = []
+    # Soft findings raised inside the structural walk (unused plural forms) are
+    # split off here: _order knows hard ids only.
+    soft: list[Finding] = [f for f in hard if f.severity == SOFT]
+    hard = [f for f in hard if f.severity == HARD]
     soft += _format.length_ratio(english, value)
     soft += _script.wrong_script(tr_text, ctx.locale)
     soft += _script.english_leftover(en_text, tr_text, ctx.locale)
