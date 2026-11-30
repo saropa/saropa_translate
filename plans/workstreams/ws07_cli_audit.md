@@ -83,10 +83,26 @@ LOCAL-VERIFY path handling.
 
 ## Requirement: QA queue intake
 
-Not built. The tool's QA engine (audit and findings, C5) reads the reports in `bugs/qa_queue/` as
+Intake built (2026-11-29); fixing and closing not built. The tool's QA engine (audit and findings, C5) reads the reports in `bugs/qa_queue/` as
 input and resolves them: each report becomes tracked work for its project, a fix goes through the one
 write path or a change set, and the report closes when the engine's checks show the defect is gone.
 Claude does not resolve these reports by hand.
+
+Intake: `translate.py findings qa [--queue DIR] [--audit FILE] [--project NAME] [--status S]
+[--category AREA] [--format md|csv|json]` (`hub/audit/qa_queue.py`, `hub/cli/findings.py`). Each report
+becomes a QA item (project, category from `Area`, report status, severity, config-audit identifiers).
+An item links to the WS06 rules whose `audit_refs` name the same project and identifier; its tool
+status comes from the newest audit's `config_findings`: `detected`, `resolved`, `checks_clear` (linked
+rules clear, some covered findings have no rule), `not_audited`, or `no_check` ("no check yet"). Read
+only: no report is edited, moved or closed. First count on the real queue: 111 reports, 111 parsed,
+31 linked to a check, 80 with no check yet. Not built: closing a report from `resolved` evidence,
+and new checks for the `no_check` items.
+
+UI (every CLI function needs a UI element; for the extension sidebar owner): a "QA queue" view that runs
+`findings qa --format json` (schema `qa-queue.v1`: `counts.total`, `parsed`, `linked`, `by_status`,
+`by_project`; `items[]` with `id`, `project`, `category`, `severity`, `tool_status`, `checks`,
+`unchecked_refs`, `evidence`, `file`), with filters for project, status and area and a badge per tool
+status.
 
 ## Open items found
 
