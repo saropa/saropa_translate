@@ -2,7 +2,10 @@
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LimitOptions, ToastEvent, ToastLimiter, alertSeverity, statusEvents } from "../../src/notifier";
+import { LimitOptions, Notice, NoticeGate, RunEnds, ToastEvent, ToastLimiter, alertSeverity, brokenByLanguage, newBrokenText,
+  runEndedText, statusEvents } from "../../src/notifier";
+import { ProjectCheck } from "../../src/checks/types";
+import { RunState } from "../../src/screens/protocol";
 import { JobRow, StatusDoc } from "../../src/types";
 import { t } from "./helpers";
 
@@ -125,5 +128,74 @@ describe("events from status changes", () => {
     assert.deepEqual(events, [{ source: "alert", severity: "soft", text: "slow" }]);
     assert.equal(alertSeverity("error"), "hard");
     assert.equal(alertSeverity("info"), "info");
+  });
+});
+
+/** A project check with these broken counts per language code. */
+function check(broken: Record<string, number>, state = "ok"): ProjectCheck {
+  const names: Record<string, string> = { de: "German", fr: "French" };
+  return { state, languages: Object.entries(broken).map(([locale, n]) => ({ locale, name: names[locale], broken: n })) } as unknown as ProjectCheck;
+}
+
+describe("new broken text (plan 4A.6)", () => {
+  const text = (a: ProjectCheck, b: ProjectCheck) => newBrokenText(brokenByLanguage(a), brokenByLanguage(b), t);
+
+  it("counts only what grew, per language, so one language's fixes hide nothing", () => {
+    assert.equal(text(check({ de: 1, fr: 5 }), check({ de: 13, fr: 0 })), "12 new broken texts in German.");
+    assert.equal(text(check({ de: 0 }), check({ de: 1 })), "1 new broken text in German.");
+    assert.equal(text(check({ de: 0, fr: 0 }), check({ de: 2, fr: 1 })), "3 new broken texts in 2 languages.");
+  });
+
+  it("is silent on the first check, on no change, on fixes and on a failed check", () => {
+    assert.equal(newBrokenText(null, brokenByLanguage(check({ de: 5 })), t), null);
+    assert.equal(text(check({ de: 5 }), check({ de: 5 })), null);
+    assert.equal(text(check({ de: 5 }), check({ de: 4 })), null);
+    assert.equal(brokenByLanguage(check({}, "failed")), null);
+    assert.equal(brokenByLanguage(undefined), null);
+  });
+});
+
+/** A run in one phase. */
+const run = (phase: RunState["phase"], over: Partial<RunState> = {}): RunState =>
+  ({ id: "r1", tab: "problems", label: "Writing fixes", phase, startedAt: "x", ...over });
+
+describe("a run ended (choice C11)", () => {
+  it("is spotted once, only after it was seen running, and not when the user stopped it", () => {
+    const ends = new RunEnds();
+    assert.equal(ends.ended(run("failed")), false);
+    assert.equal(ends.ended(run("running")), false);
+    assert.equal(ends.ended(run("done")), true);
+    assert.equal(ends.ended(run("done")), false);
+    ends.ended(run("running"));
+    assert.equal(ends.ended(run("stopped")), false);
+  });
+
+  it("names the run and how it ended", () => {
+    assert.equal(runEndedText(run("done", { summary: "12 fixes written." }), t), "Saropa: Writing fixes. 12 fixes written.");
+    assert.equal(runEndedText(run("failed"), t), "Saropa: Writing fixes. The run did not finish.");
+  });
+});
+
+describe("one notification at a time", () => {
+  it("holds the newest waiting one until the open one closes, then runs the clicked button", async () => {
+    const shown: string[] = [];
+    const clicked: string[] = [];
+    let close: (label?: string) => void = () => undefined;
+    const gate = new NoticeGate((_severity, message) => new Promise<string | undefined>((resolve) => {
+      shown.push(message);
+      close = resolve;
+    }));
+    const notice = (text: string): Notice => ({ text, severity: "info", actions: [{ label: "Open", run: () => clicked.push(text) }] });
+    gate.offer(notice("one"));
+    gate.offer(notice("two"));
+    gate.offer(notice("three"));
+    assert.deepEqual(shown, ["one"]);
+    close("Open");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual([shown, clicked], [["one", "three"], ["one"]]);
+    close(undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+    gate.offer(notice("four"));
+    assert.deepEqual([shown, clicked], [["one", "three", "four"], ["one"]]);
   });
 });

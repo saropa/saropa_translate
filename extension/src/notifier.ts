@@ -1,7 +1,13 @@
 /*
- * Toasts and notifications (WS13 task 5, hub plan 6.9 alerts and 8.2 toast limits).
+ * Toasts and notifications (UX plan 4A.6 and choice C11; WS13 task 5, hub plan 6.9 alerts and 8.2
+ * toast limits).
  *
- * Plan 8.2 limits, all VS Code settings (plan 8.3):
+ * Every notification goes through one NoticeGate: at most one is open at a time. The extension's own
+ * checks and runs give only two: new broken text found while no Saropa screen is visible, and a run
+ * ending while its screen is hidden. Routine results never notify. Both offer Open and "Do not show
+ * again".
+ *
+ * The daemon's job events keep the plan 8.2 limits, all VS Code settings (plan 8.3):
  *   - batched: at most one toast per saropaTranslate.toast.batchMinutes (default 10); the first
  *     event after a quiet window shows at once, later ones are folded into one summary at the end;
  *   - rate-limited: at most saropaTranslate.toast.maxPerHour (default 3) toasts in any rolling hour;
@@ -15,7 +21,110 @@
  *
  * Everything here is pure with an injected clock, so the limits have unit tests.
  */
+import { ProjectCheck } from "./checks/types";
+import { RunState } from "./screens/protocol";
 import { AlertRow, JobRow, StatusDoc, Translate } from "./types";
+
+// ---- one notification at a time --------------------------------------------------
+
+/** One notification: its text and the buttons it offers. */
+export interface Notice {
+  text: string;
+  severity: Severity;
+  actions: { label: string; run(): unknown }[];
+}
+
+/** Shows a notification and resolves with the clicked label, or undefined when it was closed. */
+export type ShowNotice = (severity: Severity, text: string, labels: string[]) => PromiseLike<string | undefined>;
+
+/**
+ * At most one notification at a time (plan 4A.6, VS Code's notification guidelines). One that arrives
+ * while another is open waits; only the newest waiting one is kept, so they never stack up.
+ */
+export class NoticeGate {
+  private open = false;
+  private waiting: Notice | null = null;
+
+  constructor(private readonly show: ShowNotice) {}
+
+  offer(notice: Notice): void {
+    if (this.open) {
+      this.waiting = notice;
+      return;
+    }
+    this.open = true;
+    const closed = (label?: string) => {
+      this.open = false;
+      // The clicked button runs before the waiting notice, so "Do not show again" applies to it.
+      notice.actions.find((a) => a.label === label)?.run();
+      const next = this.waiting;
+      this.waiting = null;
+      if (next) {
+        this.offer(next);
+      }
+    };
+    // A failed show must not block every later notification.
+    void this.show(notice.severity, notice.text, notice.actions.map((a) => a.label)).then(closed, () => closed());
+  }
+}
+
+// ---- new broken text ----------------------------------------------------------------
+
+/** Broken texts per language of one project check; null when the check read no translations. */
+export function brokenByLanguage(check: ProjectCheck | null | undefined): Record<string, { name: string; broken: number }> | null {
+  // A failed or empty check has no counts to compare, so the earlier ones are kept.
+  if (!check || check.state !== "ok" || !Array.isArray(check.languages)) {
+    return null;
+  }
+  return Object.fromEntries(check.languages.map((l) => [l.locale, { name: l.name, broken: l.broken }]));
+}
+
+/**
+ * The text for broken texts that were not there before, or null. The first check of a project says
+ * nothing: its results are on the screen the user just opened, and nothing is "new" yet.
+ */
+export function newBrokenText(before: Record<string, { name: string; broken: number }> | null,
+                              after: Record<string, { name: string; broken: number }> | null, t: Translate): string | null {
+  if (!before || !after) {
+    return null;
+  }
+  // Per language, so one language's fixes do not hide another's new damage.
+  const grown = Object.entries(after).map(([locale, now]) => ({ name: now.name, more: now.broken - (before[locale]?.broken ?? 0) }))
+    .filter((x) => x.more > 0);
+  const count = grown.reduce((sum, x) => sum + x.more, 0);
+  if (!count) {
+    return null;
+  }
+  if (grown.length > 1) {
+    return t("{count} new broken texts in {languages} languages.", { count, languages: grown.length });
+  }
+  return count === 1 ? t("1 new broken text in {language}.", { language: grown[0].name })
+    : t("{count} new broken texts in {language}.", { count, language: grown[0].name });
+}
+
+// ---- a run ended ---------------------------------------------------------------------
+
+/** Spots the moment a run ends: the same run seen running before and finished now. */
+export class RunEnds {
+  private readonly running = new Set<string>();
+
+  /** True once per run, when it is done or failed. A stopped run was stopped by the user, who knows. */
+  ended(run: RunState): boolean {
+    if (run.phase === "running") {
+      this.running.add(run.id);
+      return false;
+    }
+    return this.running.delete(run.id) && run.phase !== "stopped";
+  }
+}
+
+/** The run-ended notification: what ran, then how it ended. */
+export function runEndedText(run: RunState, t: Translate): string {
+  const summary = run.summary || (run.phase === "failed" ? t("The run did not finish.") : t("Finished."));
+  return t("Saropa: {label}. {summary}", { label: run.label, summary });
+}
+
+// ---- daemon toasts --------------------------------------------------------------------
 
 export type Severity = "hard" | "soft" | "info";
 const RANK: Record<Severity, number> = { hard: 2, soft: 1, info: 0 };
