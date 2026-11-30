@@ -8,9 +8,11 @@ editor extension or an LLM agent. As of 2026-11-30.
 | [1. Command line](#1-command-line) `scripts/translate.py` | Built | Scripts and shells; every hub feature |
 | [2. Daemon loopback API](#2-daemon-loopback-api) `http://127.0.0.1:<port>/api/` | Built (WS11) | The live dashboard and the VS Code extension: status, report views, actions, job control |
 | [3. Agent API (MCP)](#3-agent-api-mcp) `translate.py mcp` | **Planned** (WS25), not built | Claude Code, Claude desktop, VS Code agents, Codex, Cursor |
+| [4. Saropa Suite API](#4-saropa-suite-api) `getExtension('saropa.saropa-translate').exports` | **Planned** (WS26), not built | The other Saropa extensions: Capture, Workspace, Lints, Drift, Chats |
 
-Rules that bind every caller are in [section 4](#4-rules-for-every-caller). The design behind each
-surface is in [plans/](plans/README.md): WS07 (CLI), WS11 (daemon), WS13 (extension), WS25 (agents).
+Rules that bind every caller are in [section 5](#5-rules-for-every-caller). The design behind each
+surface is in [plans/](plans/README.md): WS07 (CLI), WS11 (daemon), WS13 (extension), WS25 (agents),
+WS26 (Saropa Suite).
 
 ## 1. Command line
 
@@ -189,7 +191,64 @@ allow" for an act tool in their client, `user_directed` behaves like `unattended
   two editor tools: `saropa_openFinding`, `saropa_showPage`.
 - **Claude desktop:** the server in its MCP config; a one-click `.mcpb` bundle later.
 
-## 4. Rules for every caller
+## 4. Saropa Suite API
+
+**Planned, not built.** Design: [plans/workstreams/ws26_saropa_suite_api.md](plans/workstreams/ws26_saropa_suite_api.md).
+It follows the conventions the other Saropa extensions already share, so Saropa Workspace's daily
+report, Saropa Capture, Saropa Lints, Saropa Drift and Saropa Chats can use it the same way they use
+each other.
+
+### Getting the API
+
+```ts
+const ext = vscode.extensions.getExtension<SaropaTranslateApi>('saropa.saropa-translate');
+const api = ext ? (ext.isActive ? ext.exports : await ext.activate()) : undefined;
+if (api?.apiVersion === 1) { /* use it */ }
+```
+
+`undefined` when Saropa Translate is not installed; carry on without it. `apiVersion` changes only
+when an existing member changes shape or meaning; new members are additive, so test for a member
+before calling it.
+
+### Members (version 1, read only)
+
+| Member | Returns |
+|---|---|
+| `getDailySummary(date)` | The Suite daily summary for `YYYY-MM-DD`: `{tool: 'saropa-translate', date, headline, counts, trouble[], openCommand}`, or `undefined` on a day with no data. `counts`: `strings`, `missing`, `failed`, `outdated`, `translated`, `approved`, `jobsDone`, `gpuMinutes` |
+| `getStatus()` | Daemon state, current job, queue length |
+| `listProjects()` | Registered projects, their locales and coverage |
+| `getProjectSummary(folder)` | One project by workspace folder, or `undefined` |
+| `getFindings(folder, filter?)` | Findings of the last audit |
+| `coverageForFile(file)` | Per-locale counts for a catalog file, or `undefined` |
+| `onDidChangeStatus` | Event when the daemon status changes |
+
+No member writes or starts a run. To ask for a run, use `saropaTranslate.prepareRun`, which opens
+the run preview for a person to confirm.
+
+### Deep-link commands (never renamed)
+
+`saropaTranslate.openDashboard`, `saropaTranslate.openFinding {project, key, locale?}`,
+`saropaTranslate.openProject {folder}`, `saropaTranslate.openPage {page, project?}`,
+`saropaTranslate.prepareRun {folder, locales?}`. The ones that take arguments are hidden from the
+command palette.
+
+### Saropa Diagnostic Envelope
+
+After each audit, `<project>/.saropa/diagnostics/translate.json` in the shared envelope format
+(`schemaVersion` 1, `source: "translate"`, category `i18n`, workspace-relative paths, `fix.command`
+`saropaTranslate.openFinding`). Turn it off with `saropaTranslate.writeEnvelope`. Translate also
+reads `lints.json` to list hardcoded strings that belong in a catalog.
+
+### With each sibling
+
+- **Capture:** an integration provider adds a session header line and turns missing-translation log
+  lines into signals that open the finding.
+- **Workspace:** a Release Board group `saropaTranslate.languages`, and a section in the Suite daily
+  report.
+- **Chats:** a catalog edited by hand names the Claude Code session that edited it.
+- **Lints, Drift:** the shared envelope.
+
+## 5. Rules for every caller
 
 1. **The hub is the only writer.** Never edit a catalog file directly; write through `set`,
    `import_overrides` or the agent API, which go through `commit_value` (C6).
