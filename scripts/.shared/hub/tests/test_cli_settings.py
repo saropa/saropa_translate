@@ -72,8 +72,10 @@ class ViewTests(_Hub):
         self.assertEqual(view["schema"], "settings.v1")
         self.assertIsNone(view["ui_locale"])
         self.assertEqual(set(view["shared"]), {"languages", "model_selection", "glossary", "do_not_translate",
-                                               "schedule", "limits", "storage", "daemon", "engine", "tm"})
+                                               "schedule", "limits", "storage", "daemon", "engine", "tm", "keys_from_env"})
         self.assertEqual(view["shared"]["languages"], ["fr"])
+        # WS20 open item 2: reading keys from the environment is off until the user turns it on.
+        self.assertIs(view["shared"]["keys_from_env"], False)
         self.assertEqual(view["keys"], [])
         self.assertEqual(set(view["source"]), {"shared", "projects", "keys"})
         self.assertEqual(self.files(), before)
@@ -122,8 +124,9 @@ class ViewTests(_Hub):
         store.set("deepl", FAKE_KEY)
         with mock.patch.object(models_bridge, "keyed_engines", return_value=["deepl", "openai"]):
             view = settings.view(self.root, key_store=store)
-        self.assertEqual(view["keys"], [{"engine_id": "deepl", "status": "present"},
-                                        {"engine_id": "openai", "status": "absent"}])
+        # "stored" tells a key in the file from one supplied by an environment variable.
+        self.assertEqual(view["keys"], [{"engine_id": "deepl", "status": "present", "stored": True},
+                                        {"engine_id": "openai", "status": "absent", "stored": False}])
         self.assertEqual(view["source"]["keys"], "key store")
         self.assertNotIn(FAKE_KEY, json.dumps(view))
 

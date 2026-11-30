@@ -153,3 +153,8 @@ None in code beyond HTTP; real Ollama behavior (Windows build at `D:\Ollama`) is
 - 2026-11-29 (cloud): open items 1 and 2 closed. The legacy `run` port was retired and the hub
   command renamed `run` (alias `translate`), and CLDR integer samples were added to the hints of
   added plural branches (`PROMPT_VERSION` 2). No WS10 open item is left; task 7 stays LOCAL.
+- 2026-11-30: status checked against the code (files and git history; tests not run). Tasks 1-6:
+  `hub/engines/`, `hub/prompts/`, `hub/translate/`, `hub/cli/run.py` and `test_engine_*.py` present.
+  Task 7 open: no pilot run is recorded. Benchmark round 1 is recorded (`docs/MEASURED_QUALITY.md`,
+  test B1), but D7 and D8 are still undecided (`hub/engines/settings.py`, `docs/OPEN_ITEMS.md`).
+  Unverified: the CLDR sample numbers against `plurals.xml`.

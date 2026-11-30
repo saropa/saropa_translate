@@ -1,0 +1,43 @@
+[
+  {
+    "item_id": "models.missing:qwen3.5:9b",
+    "state": "fixable",
+    "detail": "setup.models.missing",
+    "params": {
+      "tag": "qwen3.5:9b"
+    },
+    "preview": [
+      "Download qwen3.5:9b, 6.6 GB"
+    ],
+    "instructions": [],
+    "needs_admin": false,
+    "download_bytes": 6600000000,
+    "fix_kind": "download_model"
+  },
+  {
+    "item_id": "ollama.network_exposed",
+    "state": "instructions",
+    "detail": "setup.ollama.network_exposed",
+    "params": {},
+    "preview": [],
+    "instructions": [
+      "Turn off \"Expose Ollama to the network\" in the Ollama app."
+    ],
+    "needs_admin": false,
+    "download_bytes": null,
+    "fix_kind": null
+  },
+  {
+    "item_id": "models.selected",
+    "state": "unknown",
+    "detail": "setup.models.unknown",
+    "params": {
+      "tag": "qwen3:8b"
+    },
+    "preview": [],
+    "instructions": [],
+    "needs_admin": false,
+    "download_bytes": null,
+    "fix_kind": null
+  }
+]

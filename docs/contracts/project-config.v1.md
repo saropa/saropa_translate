@@ -1,0 +1,38 @@
+# `project-config.v1` (view)
+
+`translate.py projconf <folder> show --json`
+
+Read only. Note: the settings **file** `.saropa-translate/config.yaml` also says
+`"schema": "project-config.v1"`; this document is the view the screen reads, not the file.
+
+Exit code: `0`; `1` when a settings file exists and cannot be read (document printed, `error` set);
+`2` when `<folder>` is not a folder.
+
+## Document
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | `"project-config.v1"` | |
+| `error` | object or null | `{reason_key: "projconf.refused.unreadable", reason}` |
+| `saved` | object | `exists` (the project holds a settings file), `file` (project-relative, or null), `in_hub` (the tool's data folder holds a copy, which includes unsaved changes) |
+| `detected` | object | What is on disk: `locales` (tags), `resources`, `candidates` |
+| `config` | object | The settings in force: the tool's copy, else the project file, else the detected ones |
+| `names` | object | Tag to English language name, for every tag in this document |
+| `available` | list | `{locale, name}` of every language that can be added, sorted by name |
+| `disagreements` | list | `{kind, locale}`; kind `on_disk_not_listed`, `listed_not_on_disk` |
+| `approved` | boolean | Writing into this project is approved |
+
+`detected.resources[]`: `{name, adapter, source, pattern, locales}` (project-relative paths;
+`adapter` is a hub adapter name such as `arb` or `vscode_nls`).
+
+`detected.candidates[]`: `{file, likely}`: possible English files when detection finds more than one
+set; exactly one is `likely`. `[]` when there is no choice to make.
+
+`config`: `{locales: [tag], dnt_terms: [string], english_only: [key pattern]}`.
+
+When nothing is found and nothing is saved, all lists are empty.
+
+## Fixtures
+
+`project-config.ok.json`, `.unsaved.json` (disagreements, two candidates), `.empty.json`,
+`.failed.json`.

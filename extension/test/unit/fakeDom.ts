@@ -17,6 +17,12 @@ export interface FakeEvent {
   type: string;
   target: FakeNode;
   data?: unknown;
+  /** The element whose handler runs (set by fire(), which bubbles). */
+  currentTarget?: FakeNode;
+  /** A key event's key ("ArrowRight", "Escape"). */
+  key?: string;
+  preventDefault?: () => void;
+  defaultPrevented?: boolean;
 }
 
 /** Text and element nodes share this base. */
@@ -140,6 +146,23 @@ export class FakeElement extends FakeNode {
     return this.hasAttribute("disabled");
   }
 
+  /** The screens kit sets disabled as a property, as a browser allows; it reflects to the attribute. */
+  set disabled(on: boolean) {
+    if (on) { this.setAttribute("disabled", ""); } else { this.removeAttribute("disabled"); }
+  }
+
+  /** hidden reflects to the attribute, as in a browser (the screens hide and show panels with it). */
+  get hidden(): boolean {
+    return this.hasAttribute("hidden");
+  }
+
+  set hidden(on: boolean) {
+    if (on) { this.setAttribute("hidden", ""); } else { this.removeAttribute("hidden"); }
+  }
+
+  /** A checkbox's mixed look (group boxes in the grouped list); a plain property, as in a browser. */
+  indeterminate = false;
+
   get textContent(): string {
     return this.children.map((c) => c.textContent).join("");
   }
@@ -153,6 +176,31 @@ export class FakeElement extends FakeNode {
     child.parentNode = this;
     this.children.push(child);
     return child;
+  }
+
+  /** Insert child before ref (at the end when ref is null), moving it from any old parent. */
+  insertBefore<T extends FakeNode>(child: T, ref: FakeNode | null): T {
+    child.remove();
+    child.parentNode = this;
+    const at = ref ? this.children.indexOf(ref) : -1;
+    if (at < 0) {
+      this.children.push(child);
+    } else {
+      this.children.splice(at, 0, child);
+    }
+    return child;
+  }
+
+  /** True when node is this element or below it. */
+  contains(node: FakeNode | null): boolean {
+    let at: FakeNode | null = node;
+    while (at) {
+      if (at === this) {
+        return true;
+      }
+      at = at.parentNode;
+    }
+    return false;
   }
 
   replaceChildren(...nodes: (FakeNode | string)[]): void {
@@ -170,6 +218,22 @@ export class FakeElement extends FakeNode {
     (this.listeners.get(type) || []).forEach((fn) => fn({ type, target: this }));
   }
 
+  /**
+   * One event that bubbles up through the parents, as a browser delivers keydown and click; extra
+   * adds fields such as key. Returns the event, so a test can see whether a handler prevented it.
+   */
+  fire(type: string, extra: Partial<FakeEvent> = {}): FakeEvent {
+    const event: FakeEvent = { type, target: this, defaultPrevented: false, ...extra };
+    event.preventDefault = () => { event.defaultPrevented = true; };
+    let at: FakeElement | null = this;
+    while (at) {
+      event.currentTarget = at;
+      (at.listeners.get(type) || []).forEach((fn) => fn(event));
+      at = at.parentNode;
+    }
+    return event;
+  }
+
   /** A click, as a user makes it: nothing happens on a disabled control. */
   click(): void {
     if (!this.disabled) {
@@ -179,6 +243,12 @@ export class FakeElement extends FakeNode {
 
   focus(): void {
     this.focused = true;
+    // The document knows which element has focus (the screens move focus on purpose).
+    const doc = this.ownerDocument;
+    if (doc.activeElement && doc.activeElement !== this) {
+      doc.activeElement.focused = false;
+    }
+    doc.activeElement = this;
   }
 
   /** Every element below this one matching a test, in document order. */
@@ -196,12 +266,18 @@ export class FakeElement extends FakeNode {
     return out;
   }
 
-  /** Only tag-name selectors: the one form app.js uses (nav "a"). */
+  /**
+   * Simple selectors only: a tag ("a", app.js), a class (".rel-time") or a tag with classes
+   * ("button.btn-primary"), the forms the screens use. Anything else fails loudly.
+   */
   querySelectorAll(selector: string): FakeElement[] {
-    if (!/^[a-z]+$/.test(selector)) {
+    const match = /^([a-z][a-z0-9]*)?((?:\.[A-Za-z0-9_-]+)*)$/.exec(selector);
+    if (!match || (!match[1] && !match[2])) {
       throw new Error("fake DOM: unsupported selector " + selector);
     }
-    return this.findAll((el) => el.tagName === selector);
+    const tag = match[1];
+    const classes = match[2].split(".").filter(Boolean);
+    return this.findAll((el) => (!tag || el.tagName === tag) && classes.every((c) => el.classList.contains(c)));
   }
 }
 
@@ -215,6 +291,8 @@ export class FakeDocument {
   readonly body: FakeElement;
   readyState = "complete";
   title = "";
+  /** The focused element (FakeElement.focus sets it). */
+  activeElement: FakeElement | null = null;
 
   constructor() {
     this.documentElement = new FakeElement("html", this);
@@ -224,6 +302,11 @@ export class FakeDocument {
 
   createElement(tag: string): FakeElement {
     return new FakeElement(tag.toLowerCase(), this);
+  }
+
+  /** SVG elements (the screens' ring): the same fake element, the namespace is not modeled. */
+  createElementNS(_ns: string, tag: string): FakeElement {
+    return new FakeElement(tag, this);
   }
 
   createTextNode(text: string): FakeText {
@@ -249,6 +332,63 @@ export class FakeWindow {
   /** Storage throws, as a locked-down webview may: the pages must cope (app.js storedTheme). */
   readonly localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
   [key: string]: unknown;
+  /** The reduce-motion request matchMedia answers (the screens read it at each use). */
+  reduceMotion = false;
+  /** Fake timers (useFakeTimers): pending callbacks by id, and the fake clock in ms. */
+  private timers = new Map<number, { at: number; fn: () => void; every: number | null }>();
+  private timerId = 0;
+  clockMs = 0;
+
+  /** Media queries: only prefers-reduced-motion is modeled; everything else does not match. */
+  matchMedia(query: string): { matches: boolean } {
+    return { matches: this.reduceMotion && /prefers-reduced-motion:\s*reduce/.test(query) };
+  }
+
+  /**
+   * Replace setTimeout and setInterval with fake ones that run only on advance(), so a screen's
+   * minute tick or a row's leave delay never keeps the test process alive. Call before runScripts.
+   */
+  useFakeTimers(): void {
+    const add = (fn: () => void, ms: number, every: boolean) => {
+      this.timerId += 1;
+      this.timers.set(this.timerId, { at: this.clockMs + (ms || 0), fn, every: every ? Math.max(1, ms || 0) : null });
+      return this.timerId;
+    };
+    this.setTimeout = (fn: () => void, ms: number) => add(fn, ms, false);
+    this.setInterval = (fn: () => void, ms: number) => add(fn, ms, true);
+    this.clearTimeout = (id: number) => { this.timers.delete(id); };
+    this.clearInterval = (id: number) => { this.timers.delete(id); };
+  }
+
+  /** Move the fake clock on by ms, running every timer that falls due, in time order. */
+  advance(ms: number): void {
+    const end = this.clockMs + ms;
+    for (;;) {
+      let next: [number, { at: number; fn: () => void; every: number | null }] | null = null;
+      for (const entry of this.timers) {
+        if (entry[1].at <= end && (!next || entry[1].at < next[1].at)) {
+          next = entry;
+        }
+      }
+      if (!next) {
+        break;
+      }
+      const [id, timer] = next;
+      this.clockMs = timer.at;
+      if (timer.every === null) {
+        this.timers.delete(id);
+      } else {
+        timer.at += timer.every;
+      }
+      timer.fn();
+    }
+    this.clockMs = end;
+  }
+
+  /** How many fake timers are waiting (a test checks that stopped work leaves none behind). */
+  pendingTimers(): number {
+    return this.timers.size;
+  }
 
   addEventListener(type: string, fn: Listener): void {
     this.listeners.set(type, (this.listeners.get(type) || []).concat(fn));
@@ -266,7 +406,10 @@ export function runScripts(win: FakeWindow, files: string[]): void {
   win.window = win;
   // Promise, JSON, Set and friends come from the context's own globals; URLSearchParams too.
   win.URLSearchParams = URLSearchParams;
-  win.setTimeout = setTimeout;
+  // Fake timers set by useFakeTimers stay; otherwise the real setTimeout, as before.
+  if (typeof win.setTimeout !== "function") {
+    win.setTimeout = setTimeout;
+  }
   vm.createContext(context);
   for (const file of files) {
     vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: path.basename(file) });

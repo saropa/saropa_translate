@@ -6,6 +6,7 @@ name and a WS02 profile. The classes differ only in how a file maps to
 """
 from __future__ import annotations
 
+import functools
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -15,6 +16,22 @@ from hub.adapters._jsontext import JsonDoc, Node
 # Field names of the VS Code "message with comment" value form, in one place.
 MESSAGE = "message"
 COMMENT = "comment"
+
+
+# Parsed files kept: one English and one language file, with room for a second English file.
+_PARSED_KEPT = 4
+
+
+@functools.lru_cache(maxsize=_PARSED_KEPT)
+def _parse(data: bytes, label: str) -> JsonDoc:
+    """One parse per file content.
+
+    Fix for slow checks: the English file was parsed again for every language,
+    and a language file again for its key list. Keyed by the bytes themselves,
+    so a changed file is always parsed afresh; nothing edits a loaded document
+    (``render`` parses its own).
+    """
+    return JsonDoc.parse(data, label)
 
 
 class JsonCatalog:
@@ -64,7 +81,7 @@ class JsonCatalog:
 
     def load(self, root: Path, ref: base.ResourceRef) -> JsonDoc:
         """Read and parse *ref*'s file; every failure is an AdapterReadError."""
-        doc = JsonDoc.parse(base.read_bytes(root, ref), f"{self.name}: {ref.path}")
+        doc = _parse(base.read_bytes(root, ref), f"{self.name}: {ref.path}")
         self.check_root(doc, ref.path)
         return doc
 

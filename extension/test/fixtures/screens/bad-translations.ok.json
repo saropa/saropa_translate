@@ -1,0 +1,22 @@
+{
+  "schema": "bad-translations.v1",
+  "project": "my_app",
+  "checked": 4200,
+  "found": 2,
+  "purged": 0,
+  "bad": [
+    {
+      "locale": "de",
+      "english": "Save",
+      "value": "Translation: Speichern",
+      "reason": "prompt wording"
+    },
+    {
+      "locale": "ar",
+      "english": "Hello {name}",
+      "value": "مرحبا",
+      "reason": "lost placeholder"
+    }
+  ],
+  "bad_truncated": false
+}

@@ -1,6 +1,10 @@
 # Standout features to build next
 
-**Status: DRAFT, awaiting owner approval.** Written 2026-11-29 with
+**Status (2026-11-30): accepted for build; features 1-7, 9, 11 (button only) and 12 built** in Wave 2
+of the extension rebuild (merged into `build/integ`, **not on `main`**; tested with fakes, no owner
+check in VS Code). Their visual pass is on the unmerged `build/v-*` branches. Open: 8 (overnight runs,
+waits on ruling O3), 10 (fix once, fixed everywhere, waits on the translation memory: WS12, D19, D22).
+Originally written 2026-11-29 with
 [PLAN_extension_ux.md](PLAN_extension_ux.md) and [docs/UI_STYLE_GUIDE.md](../docs/UI_STYLE_GUIDE.md).
 The engine upgrade has its own plan, [PLAN_engine_upgrade.md](PLAN_engine_upgrade.md); this list
 refers to it and does not repeat it.

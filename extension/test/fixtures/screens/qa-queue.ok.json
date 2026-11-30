@@ -1,0 +1,45 @@
+{
+  "schema": "qa-queue.v1",
+  "audit": "audit-20261129T140311Z.json",
+  "counts": {
+    "total": 1,
+    "parsed": 1,
+    "linked": 1,
+    "by_status": {
+      "no_check": 0,
+      "not_audited": 0,
+      "detected": 1,
+      "checks_clear": 0,
+      "resolved": 0
+    },
+    "by_project": {
+      "my_app": 1
+    }
+  },
+  "items": [
+    {
+      "id": "my_app_infra_hooks_unset",
+      "file": "bugs/qa_queue/my_app_infra_hooks_unset.md",
+      "project": "my_app",
+      "category": "gate",
+      "kind": "infra",
+      "report_status": "open",
+      "severity": "high",
+      "title": "Commit checks never run",
+      "locales": "all",
+      "refs": [
+        "4"
+      ],
+      "problems": [],
+      "checks": [
+        "hooks.hookspath_unset"
+      ],
+      "unchecked_refs": [],
+      "parsed": true,
+      "tool_status": "detected",
+      "evidence": [
+        "hooks.hookspath_unset: .githooks/pre-commit"
+      ]
+    }
+  ]
+}

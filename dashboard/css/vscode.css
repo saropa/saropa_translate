@@ -131,6 +131,15 @@ body[data-vscode-theme-kind] tbody tr:hover { background: var(--vscode-list-hove
 
 /* High contrast: every control keeps an edge, and hover shows VS Code's dashed outline. */
 body[data-vscode-theme-kind].vscode-high-contrast .btn { border-color: var(--vscode-contrastBorder, var(--color-border)); }
+/* High contrast themes define no secondary button colors, so the fallbacks above painted the
+   dashboard's own muted fill under VS Code's high contrast text. VS Code draws a secondary button
+   there as a transparent box with the theme's foreground and its contrast edge; match that, and
+   keep hover transparent (the dashed outline below marks it). The primary button keeps its fill. */
+body[data-vscode-theme-kind].vscode-high-contrast :is(.btn, .btn-danger):not(.btn-primary),
+body[data-vscode-theme-kind].vscode-high-contrast :is(.btn, .btn-danger):not(.btn-primary):hover:enabled {
+  color: var(--vscode-foreground, var(--color-text));
+  background: transparent;
+}
 body[data-vscode-theme-kind].vscode-high-contrast .btn:hover:enabled,
 body[data-vscode-theme-kind].vscode-high-contrast tbody tr:hover {
   outline: 1px dashed var(--vscode-contrastActiveBorder, var(--color-focus));

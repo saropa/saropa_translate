@@ -152,15 +152,28 @@ def install_nvidia_driver(ctx: SetupContext) -> list[str]:
     return [ctx.t("setup.instr.nvidia_driver")]
 
 
+def _parts(current: str, parts: list[str] | None) -> str:
+    """The store subfolders to name: those found on disk, else blobs and manifests of *current*."""
+    # A folder not on this disk still gets the two core names, never the folder itself.
+    if not parts:
+        sep = "\\" if "\\" in current else "/"
+        base = current.rstrip("\\/")
+        parts = [f"{base}{sep}blobs", f"{base}{sep}manifests"]
+    return ", ".join(parts)
+
+
 def move_store(ctx: SetupContext, plat: str, current: str, target: str,
-               machine_scope: bool) -> list[str]:
+               machine_scope: bool, parts: list[str] | None = None) -> list[str]:
     """Move the model store to another folder (the drive recommendation, C10).
 
     Moving gigabytes of weights while Ollama runs breaks it, and the
     variable may sit in the Machine scope, so this is always instructions.
+    Only the store subfolders (*parts*) are named: the store folder can be
+    the Ollama install folder, which holds ollama.exe and its uninstaller.
     """
     lines = [ctx.t("setup.instr.move_store.stop"),
-             ctx.t("setup.instr.move_store.move", current=current, target=target)]
+             ctx.t("setup.instr.move_store.move", current=current, target=target,
+                   parts=_parts(current, parts))]
     # Where the variable lives decides whether elevation is needed.
     if machine_scope:
         lines.extend(machine_env_set(ctx, plat, "OLLAMA_MODELS", target))
@@ -169,14 +182,36 @@ def move_store(ctx: SetupContext, plat: str, current: str, target: str,
     return lines
 
 
-def move_store_out_of_project(ctx: SetupContext, plat: str, current: str) -> list[str]:
-    """The model store sits inside a source project."""
+def move_store_out_of_project(ctx: SetupContext, plat: str, current: str,
+                              parts: list[str] | None = None) -> list[str]:
+    """The model store in use sits inside a source project: move its subfolders out, never the project."""
     return [ctx.t("setup.instr.move_store.stop"),
-            ctx.t("setup.instr.move_store.out_of_project", current=current),
+            ctx.t("setup.instr.move_store.out_of_project", current=current,
+                  parts=_parts(current, parts)),
             restart_ollama(ctx, plat)]
+
+
+def remove_project_variable(ctx: SetupContext, plat: str, scope: str, current: str) -> list[str]:
+    """An OLLAMA_MODELS value names a source project but is not the store in use: remove the variable.
+
+    Why: a stale Machine value naming a project folder was answered with
+    "move the folder", which would have moved the project. The variable is
+    the problem, so only the variable is removed; the folder is never named
+    as something to move or delete.
+    """
+    lines = [ctx.t("setup.instr.env_project.keep_folder", path=current)]
+    # Machine scope: an elevated prompt; user scope: no elevation; process: the launcher.
+    if scope == "machine":
+        lines.extend(machine_env_remove(ctx, plat, "OLLAMA_MODELS"))
+    elif scope == "user":
+        lines.extend(user_env_remove(ctx, plat, "OLLAMA_MODELS"))
+    else:
+        lines.append(ctx.t("setup.instr.env_project.process"))
+    lines.append(restart_ollama(ctx, plat))
+    return lines
 
 
 def from_profile(ctx: SetupContext, fix_text: str) -> list[str]:
     """A WS18 gap without a dedicated setup item: its own "what to do" text."""
-    # WS18 writes this text in English; moving it to a catalog is a WS18 open item.
+    # The text is already localized: WS18 renders it from the ``profile`` catalog area.
     return [ctx.t("setup.instr.from_profile", fix=fix_text)]

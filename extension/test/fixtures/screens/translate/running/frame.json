@@ -1,0 +1,19 @@
+{
+  "project": {
+    "name": "my_app",
+    "folder": "D:srcmy_app"
+  },
+  "checkedAt": "2026-11-29T14:03:11Z",
+  "rechecking": null,
+  "run": {
+    "id": "fx",
+    "tab": "translate",
+    "label": "Translating 114 texts",
+    "phase": "running",
+    "step": "Translating: German",
+    "done": 22,
+    "total": 114,
+    "percent": 19,
+    "startedAt": "2026-11-29T14:03:11Z"
+  }
+}

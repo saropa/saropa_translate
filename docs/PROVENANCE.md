@@ -87,6 +87,12 @@ local cache), `coverage_report` (`--readme` writes the target repo's README),
 `locale_catalog_check`, `vram_report`; `semantic_check`, `nllb_engine`
 setup/probe and Qwen start/pull also need the owner go-ahead.
 
+The unified project check (`hub/health/`) also calls the copied checks: `verify_locales` and
+`check_locale_garbage` on every translation it reads, and `bad_translations.judge_saved` for its count of
+bad saved translations. For this, `bad_translations.py` gained `judge_saved` (one judge for `--check`,
+`--purge` and the project check), and `check_locale_garbage.py` skips script tests for ASCII values and
+uses one pattern per script. Both differ further from their saropa_lints originals.
+
 ## Lints-product data kept
 
 `dictionaries.py`, `manual_translations*.py`, `invented_repairs/*.json`,
@@ -112,6 +118,13 @@ input for the hub's planned shared translation memory.
 | `.github/workflows/*` | All eight workflows build, test or publish Dart/extension artifacts (not copied when no remote existed; a CI proposal is WS01's job). |
 | Lints plans/bugs about `l10n()` key diagnostics (`audit-scope-picker-i18n`, `l10n-checker-and-type-resolution-fixes`, `fix-l10n-param-extraction-regex`, `l10n-diagnostic-test-exclusion`, `fix-l10n-opaque-params-false-positive`, `remove-orphaned-config-suggestions-l10n-keys`, `infra_check_l10n_keys_dead_key_report_overcounts_...`) | Concern the lints extension's key checker, not translation. |
 | Lints plans about locale-related Dart lint rules (`require_number_format_locale...`, `avoid_hardcoded_locale...`, `prefer_l10n_yaml_config...`, US spelling rule plans) | Lint rules for user code, not translation. |
+
+## Third-party packages shipped in the install file
+
+| Package | Version | Source | License | Shipped files |
+|---|---|---|---|---|
+| `@vscode/codicons` | 0.0.46-24 | npm registry (integrity in `extension/package-lock.json`) | CC BY 4.0 (Microsoft) | `dist/codicon.css`, `dist/codicon.ttf`, `LICENSE`, unmodified |
+| `flag-icons` | 7.6.0 | npm registry tarball (`npm pack`), https://github.com/lipis/flag-icons | MIT (Panayiotis Lipiridis) | 28 files of `flags/4x3/*.svg` and `LICENSE`, unmodified, in `dashboard/flags/`; the list is in `dashboard/js/screens/flags.js` |
 
 ## Copied files
 

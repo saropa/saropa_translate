@@ -1,0 +1,18 @@
+{
+  "schema": "qa-queue.v1",
+  "audit": null,
+  "counts": {
+    "total": 0,
+    "parsed": 0,
+    "linked": 0,
+    "by_status": {
+      "no_check": 0,
+      "not_audited": 0,
+      "detected": 0,
+      "checks_clear": 0,
+      "resolved": 0
+    },
+    "by_project": {}
+  },
+  "items": []
+}

@@ -1,0 +1,16 @@
+{
+  "project": {
+    "name": "my_app",
+    "folder": "D:\\src\\my_app"
+  },
+  "checkedAt": "2026-11-29T14:03:11.000Z",
+  "rechecking": null,
+  "run": {
+    "id": "fixture",
+    "tab": "reports",
+    "label": "Writing the report",
+    "phase": "running",
+    "step": "Writing",
+    "startedAt": "2026-11-29T14:03:11.000Z"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "coverage.refused.no_readme": "This project has no README.",
+  "coverage.refused.not_approved": "Writing into this project is not approved yet.",
+  "coverage.refused.protected": "This folder is protected from changes."
+}

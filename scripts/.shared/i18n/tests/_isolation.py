@@ -40,6 +40,18 @@ atexit.register(_TMP.cleanup)
 CACHE_DIR = Path(_TMP.name)
 
 os.environ["SAROPA_TRANSLATE_CACHE_DIR"] = str(CACHE_DIR)
+# Fix (PLAN_engine_upgrade.md B2): the old pipeline's model choice now reads the
+# stored model table selection, so a test that let it fall through to
+# %LOCALAPPDATA% would pick the developer's own model. Every test process
+# gets an empty settings folder of its own; a test that needs one sets its own.
+_SETTINGS = tempfile.TemporaryDirectory(prefix="saropa_translate_test_settings_")
+atexit.register(_SETTINGS.cleanup)
+os.environ["SAROPA_TRANSLATE_SETTINGS_DIR"] = _SETTINGS.name
+# The engine event log (hub/engines/eventlog.py) writes into the repository's
+# reports/ folder by default; tests write into a temporary folder instead.
+_LOGS = tempfile.TemporaryDirectory(prefix="saropa_translate_test_logs_")
+atexit.register(_LOGS.cleanup)
+os.environ["SAROPA_TRANSLATE_LOG_DIR"] = _LOGS.name
 # No run-it, no target, no machine translation inside tests.
 for _name in ("SAROPA_TRANSLATE_OWNER_GO", "SAROPA_TRANSLATE_TARGET",
               "SAROPA_I18N_MACHINE_TRANSLATE"):

@@ -107,3 +107,9 @@ Every other model and locale shows "not tested".
   models 67, 0 failures; `python3 -B scripts/build.py check` passed; `i18n`
   278 ran, OK (5 skipped). Unverified: Windows behavior of the key column against the real DPAPI store
   (LOCAL-VERIFY; tests use `FakeProtector`). Tasks 4, 5, 6 and 9 remain LOCAL.
+- 2026-11-30: checked against the code on `build/plans` (suites not re-run). Tasks 1, 2, 3, 7, 8 and 10
+  are present; the task 7 choice is now read by engine routing (`hub/engines/settings.py`) and offered
+  on the extension Engines tab, which supersedes that note under "Open items found". Tasks 4, 5, 6 and
+  9 stay open: no recorded result in the repository, and the Gemma 4 conflict is not listed in
+  `docs/OPEN_ITEMS.md`. Also open: strings of `hub/models/models_cli.py` are still in
+  `hub/l10n/hardcoded_baseline.json`.

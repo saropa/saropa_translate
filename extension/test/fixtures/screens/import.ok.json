@@ -1,0 +1,11 @@
+{
+  "schema": "import.v1",
+  "project": "my_app",
+  "dry_run": true,
+  "counts": {
+    "apply": 12,
+    "done": 2
+  },
+  "problems": [],
+  "restored": []
+}

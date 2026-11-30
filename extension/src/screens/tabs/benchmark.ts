@@ -1,0 +1,513 @@
+/*
+ * Run > Benchmark (plan 7.9): compare translation models on this PC.
+ *
+ * On opening it shows the last results by itself (check kind "bench"). One primary action, Run
+ * Comparison, in two steps so the request count is always seen first:
+ *
+ *   1. the click runs a preview (`bench_run ... --dry-run`, contacts nothing) for exactly the chosen
+ *      models and options, and reads its total;
+ *   2. an inline bar says how many requests will be sent; only its click starts the real run, with
+ *      --i-said-run-it and the owner go-ahead for that one process.
+ *
+ * When the total cannot be read, no bar appears and nothing can be started.
+ *
+ * Ordinary users choose size and models only; every other comparison option shows with the developer
+ * functions. No vscode import.
+ */
+import * as path from "path";
+
+import { BenchData, BenchFiles, BenchPlan, BenchRun, BenchSize, CANDIDATE_IDS, DEFAULT_CANDIDATES, SIZES, modelName, parseTotal,
+  realFiles, sheetsFolder } from "../../checks/kinds/bench";
+import { CheckResult, PrereqData } from "../../checks/types";
+import { stamp } from "../../logFile";
+import { TabContext, TabController } from "../tab";
+
+/** The developer choices, each with the flag it becomes and the values offered (the first is the standard). */
+export const DEV_LISTS = {
+  modes: { flag: "--modes", values: ["raw", "tag", "sentinel", "native"] },
+  outputs: { flag: "--outputs", values: ["plain", "structured"] },
+  phases: { flag: "--phases", values: ["matrix", "full", "timing"] },
+} as const;
+
+export const DEV_PICKS = {
+  slots: { flag: "--slots", values: ["1", "2", "4"] },
+  numCtx: { flag: "--num-ctx", values: ["2048", "4096", "8192"] },
+  port: { flag: "--port", values: ["11434", "11435", "11436"] },
+  waitGpu: { flag: "--wait-gpu-minutes", values: ["30", "0", "10", "60"] },
+  round: { flag: "--round", values: ["1", "2", "3", "4", "5"] },
+  showPrompts: { flag: "--show-prompts", values: ["0", "1", "5"] },
+} as const;
+
+type ListKey = keyof typeof DEV_LISTS;
+type PickKey = keyof typeof DEV_PICKS;
+
+/** What the user chose; kept in the controller's memory. */
+export interface Selection {
+  size: BenchSize;
+  /** null: the size's own default contestants. */
+  models: string[] | null;
+  /** Ticked developer values; an empty list means the standard. */
+  lists: Record<ListKey, string[]>;
+  languages: string[];
+  picks: Partial<Record<PickKey, string>>;
+  /** Test set file; "" is the standard set. */
+  set: string;
+  /** Contestant to "mode:output" for its full set; absent is the standard. */
+  fullCombo: Record<string, string>;
+}
+
+/** What a confirm click carries back (kept in the extension, never sent to the screen). */
+type Pending =
+  | { kind: "compare"; args: string[]; models: number }
+  | { kind: "sheets" | "report" | "rescore" | "send"; run: string };
+
+/** The note under the actions: a catalog key of benchmark.en.json with its values. */
+interface Note {
+  level: "ok" | "attention" | "problem";
+  key: string;
+  params?: Record<string, string | number>;
+}
+
+interface Memory {
+  selection?: Selection;
+  /** The results folder shown, by name; absent is the newest. */
+  run?: string;
+  note?: Note | null;
+  /** The last counted choices, so a developer choice shows its count after a preview. */
+  counted?: { signature: string; total: number };
+}
+
+/** The starting choices: the small comparison of the size's own contestants. */
+function blank(): Selection {
+  return { size: "small", models: null, lists: { modes: [], outputs: [], phases: [] }, languages: [], picks: {}, set: "", fullCombo: {} };
+}
+
+const memoryOf = (ctx: TabContext): Memory => ctx.memory as Memory;
+
+/** The current choices (made on first use). */
+function selectionOf(ctx: TabContext): Selection {
+  const memory = memoryOf(ctx);
+  return (memory.selection = memory.selection || blank());
+}
+
+/** The contestants that will run: the ticked ones, else the size's defaults, in table order. */
+export function chosenModels(sel: Selection): string[] {
+  const ids = sel.models ?? DEFAULT_CANDIDATES[sel.size];
+  return CANDIDATE_IDS.filter((id) => ids.includes(id));
+}
+
+/**
+ * The `bench_run` arguments of these choices, without --dry-run, --out or the run flag, so the preview
+ * and the real run cannot differ. Developer choices count only while developer functions are shown.
+ */
+export function benchArgs(sel: Selection, dev: boolean): string[] {
+  const args = ["bench_run", "--size", sel.size, "--candidates", chosenModels(sel).join(",")];
+  if (!dev) {
+    return args;
+  }
+  for (const key of Object.keys(DEV_LISTS) as ListKey[]) {
+    if (sel.lists[key].length) {
+      args.push(DEV_LISTS[key].flag, sel.lists[key].join(","));
+    }
+  }
+  if (sel.languages.length) {
+    args.push("--locales", sel.languages.join(","));
+  }
+  for (const key of Object.keys(DEV_PICKS) as PickKey[]) {
+    const value = sel.picks[key];
+    // The sample-request count only changes what the preview prints; the command accepts it either way.
+    if (value && value !== DEV_PICKS[key].values[0]) {
+      args.push(DEV_PICKS[key].flag, value);
+    }
+  }
+  if (sel.set) {
+    args.push("--set", sel.set);
+  }
+  const combos = chosenModels(sel).filter((id) => sel.fullCombo[id]).map((id) => `${id}=${sel.fullCombo[id]}`);
+  if (combos.length) {
+    args.push("--full-combo", combos.join(","));
+  }
+  return args;
+}
+
+/**
+ * The request count of these choices known without running anything: the sum of the preview counts
+ * for standard choices, else the count of the last preview of exactly these choices, else null.
+ */
+export function knownRequests(sel: Selection, dev: boolean, data: BenchData, counted?: Memory["counted"]): number | null {
+  const args = benchArgs(sel, dev);
+  if (counted && counted.signature === JSON.stringify(args)) {
+    return counted.total;
+  }
+  const ids = chosenModels(sel);
+  // Languages, ways of asking and the test set change the count; the stored counts are for the standard.
+  const changed = dev && (sel.languages.length || sel.lists.modes.length || sel.lists.outputs.length || sel.lists.phases.length
+    || sel.set || ids.some((id) => sel.fullCombo[id]) || (sel.picks.slots && sel.picks.slots !== "1"));
+  const plan = data.plans[sel.size];
+  if (changed || !plan || !ids.length || ids.some((id) => plan.counts[id] === undefined)) {
+    return null;
+  }
+  return ids.reduce((sum, id) => sum + plan.counts[id], 0);
+}
+
+/** What the installed-engine check knows about a model tag, or null. */
+function installedOf(ctx: TabContext, tag: string): { installed: boolean | null; bytes: number | null } {
+  const engines = ctx.check<{ models?: { tag?: string; installed?: boolean | null; installed_size_bytes?: number | null;
+    download_bytes?: number | null; size_gb?: number }[] }>("engines");
+  const row = engines?.data?.models?.find((m) => m.tag === tag);
+  const bytes = row ? row.installed_size_bytes ?? row.download_bytes ?? (row.size_gb ? row.size_gb * 1e9 : null) : null;
+  return { installed: row?.installed ?? null, bytes: bytes ?? null };
+}
+
+/** The contestant rows of the screen. */
+function modelRows(ctx: TabContext, data: BenchData, sel: Selection): object[] {
+  const plan: BenchPlan | null = data.plans[sel.size] || data.plans.small || data.plans.full;
+  const chosen = chosenModels(sel);
+  return CANDIDATE_IDS.filter((id) => !plan || plan.counts[id] !== undefined).map((id) => {
+    const tag = plan?.tags[id] || "";
+    return { id, name: tag ? modelName(tag) : id, tag, selected: chosen.includes(id), requests: plan?.counts[id] ?? null,
+      ...installedOf(ctx, tag) };
+  });
+}
+
+/** The results folder shown: the chosen one, else the newest with numbers, else the newest. */
+function shownRun(ctx: TabContext, data: BenchData): BenchRun | null {
+  const name = memoryOf(ctx).run;
+  return data.runs.find((r) => r.name === name) || data.runs.find((r) => r.report?.models.length) || data.runs[0] || null;
+}
+
+/** The result of one folder as the chart draws it (no paths: file names only reach the screen as tokens). */
+function resultView(ctx: TabContext, run: BenchRun): object {
+  const report = run.report;
+  const judgments = path.join(sheetsFolder(run.folder), "judgments.csv");
+  return {
+    name: run.name,
+    started: run.started,
+    size: run.size,
+    rescored: run.rescored,
+    error: run.error,
+    date: report?.date ?? null,
+    languages: report?.languages.length ?? null,
+    models: (report?.models || []).map((m) => ({
+      id: m.id, name: modelName(m.tag), tag: m.tag, mode: m.mode, broken: m.broken_rate, good: m.good_rate, wrong: m.wrong_rate,
+      sample: m.sample, judged: m.judged, date: m.date, verdict: m.verdict, reasons: m.reasons,
+    })),
+    sheets: run.sheets,
+    judged: (report?.models || []).reduce((sum, m) => sum + (m.judged || 0), 0),
+    sheetRef: run.sheets ? ctx.ref(judgments) : null,
+    reportRef: run.reportFile ? ctx.ref(run.reportFile) : null,
+  };
+}
+
+/** The developer block, or null for ordinary users. */
+function devView(ctx: TabContext, data: BenchData, sel: Selection): object | null {
+  if (!ctx.dev) {
+    return null;
+  }
+  return {
+    lists: Object.fromEntries((Object.keys(DEV_LISTS) as ListKey[]).map((k) => [k, { values: DEV_LISTS[k].values, chosen: sel.lists[k] }])),
+    languages: { values: data.plans.full?.languages || [], chosen: sel.languages },
+    picks: Object.fromEntries((Object.keys(DEV_PICKS) as PickKey[]).map((k) =>
+      [k, { values: DEV_PICKS[k].values, chosen: sel.picks[k] || DEV_PICKS[k].values[0] }])),
+    // Sets go to the screen by file name; the path stays here.
+    sets: { values: data.sets.map((f) => path.basename(f)), chosen: sel.set ? path.basename(sel.set) : "" },
+    fullCombo: chosenModels(sel).map((id) => ({ id, chosen: sel.fullCombo[id] || "" })),
+    combos: DEV_LISTS.modes.values.flatMap((m) => DEV_LISTS.outputs.values.map((o) => `${m}:${o}`)),
+  };
+}
+
+/** The whole view model of the tab. */
+function view(ctx: TabContext): object {
+  const memory = memoryOf(ctx);
+  const sel = selectionOf(ctx);
+  const pre = ctx.check<PrereqData>("prereq");
+  const missing = pre?.ok && pre.data ? pre.data.state : null;
+  // A comparison needs Python and the tool; it does not need an open folder.
+  if (missing === "no_python" || missing === "old_python" || missing === "no_tool") {
+    return { status: "unavailable", prereq: missing };
+  }
+  const result = ctx.check<BenchData>("bench") as CheckResult<BenchData> | null;
+  if (!result) {
+    return { status: "first" };
+  }
+  const data = result.ok ? result.data : result.lastGood?.data || null;
+  const failure = result.ok ? null
+    : { line: result.error?.line || "", log: result.error?.log || null, logRef: result.error?.log ? ctx.ref(result.error.log) : null };
+  if (!data) {
+    return { status: "failed", failure };
+  }
+  const run = shownRun(ctx, data);
+  return {
+    status: "ready",
+    // A failed recheck keeps the last good results on screen, marked with their own time.
+    failure,
+    checkedAt: result.ok ? result.at : result.lastGood?.at || null,
+    translation: ctx.translation,
+    size: sel.size,
+    sizes: SIZES,
+    models: modelRows(ctx, data, sel),
+    modelsListed: !!(data.plans.small || data.plans.full),
+    selected: chosenModels(sel).length,
+    requests: knownRequests(sel, ctx.dev, data, memory.counted),
+    dev: devView(ctx, data, sel),
+    runs: data.runs.map((r) => ({ name: r.name, started: r.started, size: r.size, rescored: r.rescored })),
+    result: run ? resultView(ctx, run) : null,
+    note: memory.note || null,
+  };
+}
+
+/** The check data a click works from; null before the first good check. */
+function dataOf(ctx: TabContext): BenchData | null {
+  const result = ctx.check<BenchData>("bench");
+  return result ? (result.ok ? result.data : result.lastGood?.data || null) : null;
+}
+
+/** Show one line under the actions and redraw. */
+function say(ctx: TabContext, note: Note | null): void {
+  memoryOf(ctx).note = note;
+  ctx.refresh();
+}
+
+/** Apply one choice from the screen; unknown values are ignored (the screen's messages are untrusted). */
+function choose(ctx: TabContext, data: BenchData, op: string, a: Record<string, unknown>): void {
+  const sel = selectionOf(ctx);
+  const value = typeof a.value === "string" ? a.value : "";
+  const key = typeof a.key === "string" ? a.key : "";
+  const id = typeof a.id === "string" ? a.id : "";
+  const on = a.on === true;
+  const toggle = (list: readonly string[], item: string) => (on ? [...list.filter((x) => x !== item), item] : list.filter((x) => x !== item));
+  if (op === "size" && (SIZES as readonly string[]).includes(value)) {
+    sel.size = value as BenchSize;
+  } else if (op === "model" && (CANDIDATE_IDS as readonly string[]).includes(id)) {
+    sel.models = toggle(chosenModels(sel), id);
+  } else if (op === "devList" && Object.prototype.hasOwnProperty.call(DEV_LISTS, key)
+    && (DEV_LISTS[key as ListKey].values as readonly string[]).includes(value)) {
+    sel.lists[key as ListKey] = toggle(sel.lists[key as ListKey], value);
+  } else if (op === "devLanguage" && data.plans.full?.languages.includes(value)) {
+    sel.languages = toggle(sel.languages, value);
+  } else if (op === "devPick" && Object.prototype.hasOwnProperty.call(DEV_PICKS, key)
+    && (DEV_PICKS[key as PickKey].values as readonly string[]).includes(value)) {
+    sel.picks[key as PickKey] = value;
+  } else if (op === "devSet") {
+    // The screen names a set by file name; only a listed one is accepted. "" is the standard set.
+    sel.set = data.sets.find((f) => path.basename(f) === value) || "";
+  } else if (op === "devCombo" && (CANDIDATE_IDS as readonly string[]).includes(id)) {
+    if (/^(raw|tag|sentinel|native):(plain|structured)$/.test(value)) {
+      sel.fullCombo[id] = value;
+    } else {
+      delete sel.fullCombo[id];
+    }
+  }
+}
+
+/** The plain names of the chosen models, once each, for a sentence. */
+function chosenNames(data: BenchData, sel: Selection): string {
+  const plan = data.plans[sel.size] || data.plans.small || data.plans.full;
+  return [...new Set(chosenModels(sel).map((id) => (plan?.tags[id] ? modelName(plan.tags[id]) : id)))].join(", ");
+}
+
+/**
+ * Run the preview of the current choices and return its total, or null (with the reason on screen).
+ * Its full list goes to the log, which the run bar offers to open.
+ */
+async function preview(ctx: TabContext, files: BenchFiles): Promise<number | null> {
+  const sel = selectionOf(ctx);
+  const args = benchArgs(sel, ctx.dev);
+  if (!chosenModels(sel).length) {
+    say(ctx, { level: "attention", key: "benchmark.note.no_models" });
+    return null;
+  }
+  const outcome = await ctx.run({ label: ctx.t("Counting the requests"), script: "translate", args: [...args, "--dry-run"], log: "always" });
+  const total = outcome.ok && outcome.log ? parseTotal(files.read(outcome.log) || "") : null;
+  if (total === null || total <= 0) {
+    // A refused start (another run under way) has its own sentence; anything else means no count.
+    say(ctx, outcome.ok ? { level: "problem", key: "benchmark.note.no_count" }
+      : { level: "problem", key: "benchmark.note.not_counted", params: { reason: outcome.summary } });
+    return null;
+  }
+  memoryOf(ctx).counted = { signature: JSON.stringify(args), total };
+  return total;
+}
+
+/** Run one offline tool step on a results folder; true when it worked (else the reason is on screen). */
+async function step(ctx: TabContext, label: string, args: string[]): Promise<boolean> {
+  const outcome = await ctx.run({ label, script: "translate", args, log: "always" });
+  if (!outcome.ok) {
+    say(ctx, { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
+  }
+  return outcome.ok;
+}
+
+/** The `bench_report` call of a folder, with the filled judging sheet when there is one. */
+function reportArgs(files: BenchFiles, run: BenchRun): string[] {
+  const judgments = path.join(sheetsFolder(run.folder), "judgments.csv");
+  return ["bench_report", "--in", run.folder, "--out", path.join(run.folder, "report.md"),
+    ...(files.exists(judgments) ? ["--judgments", judgments] : []), "--json"];
+}
+
+/** Run one of the four result tools, then read the results again. */
+async function tool(ctx: TabContext, files: BenchFiles, kind: "sheets" | "report" | "rescore" | "send", run: BenchRun,
+                    now: () => Date): Promise<void> {
+  const t = ctx.t;
+  memoryOf(ctx).note = null;
+  const set = run.set ? ["--set", run.set] : [];
+  let done: Note | null = null;
+  if (kind === "sheets") {
+    const ok = await step(ctx, t("Making the judging sheets"), ["bench_blind_export", "--in", run.folder, "--out", sheetsFolder(run.folder), ...set]);
+    done = ok ? { level: "ok", key: "benchmark.note.sheets" } : null;
+  } else if (kind === "report") {
+    done = (await step(ctx, t("Writing the report"), reportArgs(files, run))) ? { level: "ok", key: "benchmark.note.report" } : null;
+  } else if (kind === "rescore") {
+    const name = `${run.name}_rescored_${stamp(now())}`;
+    const ok = await step(ctx, t("Scoring the results again"), ["bench_rescore", "--in", run.folder, "--out",
+      path.join(path.dirname(run.folder), name), ...set]);
+    if (ok) {
+      // The new copy is what the user asked to see.
+      memoryOf(ctx).run = name;
+      done = { level: "ok", key: "benchmark.note.rescored" };
+    }
+  } else {
+    // The scores are written fresh first, so judging filled in since the last report is included.
+    const ok = (await step(ctx, t("Writing the report"), reportArgs(files, run)))
+      && (await step(ctx, t("Sending the results to Engines"), ["models", "quality-import", path.join(run.folder, "quality.v1.json")]));
+    if (ok) {
+      ctx.requestCheck("engines", "quality imported");
+      done = { level: "ok", key: "benchmark.note.sent" };
+    }
+  }
+  if (done) {
+    memoryOf(ctx).note = done;
+  }
+  ctx.requestCheck("bench", kind);
+  ctx.refresh();
+}
+
+/** Build the controller over a set of file reads and a clock (the real ones in the extension). */
+export function benchmarkController(files: BenchFiles, now: () => Date): TabController {
+  return {
+    id: "benchmark",
+    section: "run",
+    // The engine check says which models are installed; its result never replaces the benchmark's.
+    checks: ["prereq", "bench", "engines"],
+    controls: [
+      { fn: "bench_run.dry_run", label: "Preview Requests", gate: "read" },
+      { fn: "bench_run.real", label: "Run Comparison", gate: "model" },
+      { fn: "bench_blind_export", label: "Make Judging Sheets", gate: "write" },
+      { fn: "bench_report", label: "Write Report", gate: "write" },
+      { fn: "bench_rescore", label: "Score Again", gate: "write" },
+      { fn: "models.quality_import", label: "Send Results to Engines", gate: "write" },
+    ],
+    state: view,
+    count: () => null,
+
+    async handle(op, args, ctx) {
+      const data = dataOf(ctx);
+      // Before the first good check there is nothing to act on; the redraw ends the button's busy look.
+      if (!data) {
+        ctx.requestCheck("bench", op);
+        ctx.refresh();
+        return;
+      }
+      const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+      const memory = memoryOf(ctx);
+      if (op === "show") {
+        memory.run = data.runs.find((r) => r.name === a.value)?.name;
+        say(ctx, null);
+        return;
+      }
+      if (op === "size" || op === "model" || op.startsWith("dev")) {
+        choose(ctx, data, op, a);
+        say(ctx, null);
+        return;
+      }
+      if (op === "preview") {
+        memory.note = null;
+        const total = await preview(ctx, files);
+        if (total !== null) {
+          say(ctx, { level: "ok", key: "benchmark.note.previewed", params: { count: total } });
+        }
+        return;
+      }
+      if (op === "compare") {
+        // The screen shows this button off; a message that arrives anyway starts nothing.
+        if (!ctx.translation) {
+          say(ctx, { level: "attention", key: "benchmark.note.off" });
+          return;
+        }
+        memory.note = null;
+        const sel = selectionOf(ctx);
+        const exact = benchArgs(sel, ctx.dev);
+        const total = await preview(ctx, files);
+        // No count, no question: nothing can be started without the number having been shown.
+        if (total === null) {
+          return;
+        }
+        ctx.askConfirm({
+          text: ctx.t("Send {count} requests to models on this PC? Models: {models}. A failed answer is asked once more.",
+            { count: total, models: chosenNames(data, sel) }),
+          action: ctx.t("Send {count} Requests", { count: total }),
+          data: { kind: "compare", args: exact, models: chosenModels(sel).length } satisfies Pending,
+        });
+        return;
+      }
+      if (op !== "sheets" && op !== "report" && op !== "rescore" && op !== "send") {
+        ctx.refresh();
+        return;
+      }
+      const run = shownRun(ctx, data);
+      if (!run) {
+        say(ctx, { level: "attention", key: "benchmark.note.no_results" });
+        return;
+      }
+      // Replacing a judging sheet loses filled-in answers; the gear option asks before every file change.
+      const replaces = op === "sheets" && run.sheets;
+      if (replaces || ctx.option("run.confirmWrites")) {
+        ctx.askConfirm({
+          text: replaces ? ctx.t("Replace the judging sheets? Answers already filled in are lost.")
+            : ctx.t("Write new files for the results of {name}?", { name: run.name }),
+          action: replaces ? ctx.t("Replace Judging Sheets") : ctx.t("Write Files"),
+          data: { kind: op, run: run.name } satisfies Pending,
+        });
+        return;
+      }
+      await tool(ctx, files, op, run, now);
+    },
+
+    async confirm(_confirmId, ctx) {
+      const pending = ctx.confirmData() as Pending | null;
+      const data = dataOf(ctx);
+      if (!pending || !data) {
+        ctx.refresh();
+        return;
+      }
+      if (pending.kind !== "compare") {
+        const run = data.runs.find((r) => r.name === pending.run);
+        if (run) {
+          await tool(ctx, files, pending.kind, run, now);
+        } else {
+          say(ctx, { level: "attention", key: "benchmark.note.no_results" });
+        }
+        return;
+      }
+      // The count shown was for these arguments; different choices need a new count.
+      if (JSON.stringify(benchArgs(selectionOf(ctx), ctx.dev)) !== JSON.stringify(pending.args) || !ctx.translation) {
+        say(ctx, { level: "attention", key: "benchmark.note.changed" });
+        return;
+      }
+      memoryOf(ctx).note = null;
+      const out = path.join(data.root, stamp(now()));
+      const outcome = await ctx.run({
+        label: ctx.t("Comparing models"), script: "translate", args: [...pending.args, "--out", out, "--i-said-run-it"],
+        // The click on this bar is the owner's go-ahead, for this one process.
+        ownerGo: true, log: "always",
+      });
+      // Show the newest folder again: the one this run wrote.
+      memoryOf(ctx).run = undefined;
+      ctx.requestCheck("bench", "comparison ended");
+      say(ctx, outcome.ok ? { level: "ok", key: "benchmark.note.compared" }
+        : { level: "problem", key: "benchmark.note.step_failed", params: { reason: outcome.summary } });
+    },
+  };
+}
+
+export const controller: TabController = benchmarkController(realFiles, () => new Date());

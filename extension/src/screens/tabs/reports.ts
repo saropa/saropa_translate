@@ -1,0 +1,447 @@
+/*
+ * Audit > Reports (plan 7.6): is the project ready to release, share the result, and keep the project
+ * in step.
+ *
+ *   - Release readiness comes from the project check (project-check.v1 "release"), with a link to
+ *     Problems when something blocks it.
+ *   - Export Report (the tab's one primary action) writes into the project's reports folder (C7).
+ *   - The past reports and logs, newest first.
+ *   - Check Before Every Commit (guard.v1) and Update README Progress Table (coverage-readme.v1):
+ *     both change the project, so each asks in an inline bar that shows what is written.
+ *   - All Projects Report, developer only; it goes to the tool's own reports folder, so one project's
+ *     numbers are never written into another project.
+ *
+ * Nothing here runs a model, so no run asks for the owner go-ahead. Each part keeps its own result:
+ * a failed export, commit check or README write never replaces another part's.
+ *
+ * No vscode import: the browser opener is injected, so the tests never start one.
+ */
+import { spawn } from "child_process";
+import * as path from "path";
+
+import { LOG_FOLDER } from "../../logFile";
+import { CheckResult, CoverageReadme, GuardStatus, ProjectCheck, Refusal, ReportFile, ReportsData } from "../../checks/types";
+import { ControlSpec, TabContext, TabController } from "../tab";
+import { RunOutcome } from "../runService";
+
+/** The formats `translate.py report --format` takes, in the order the pick list shows them. */
+export const FORMATS = ["html", "csv", "md", "json"] as const;
+export type Format = typeof FORMATS[number];
+
+/** What happened to the last click of one part of the tab; the screen turns the code into words. */
+export interface Note {
+  code: "saved" | "failed" | "refused" | "opened" | "open_failed" | "installed" | "removed" | "written" | "gone";
+  /** The tool's or the run service's own sentence, when it gave one. */
+  text?: string;
+  /** A folder to name (where a report was saved). */
+  folder?: string;
+  /** For the all-projects report: it can be opened in the browser. */
+  browse?: boolean;
+}
+
+/** Release readiness as the screen draws it. */
+export interface ReleaseView {
+  state: "loading" | "failed" | "no_files" | "only_english" | "ready" | "blocked";
+  checkedAt: string | null;
+  languages: number;
+  warnings: number;
+  unusedPending: boolean;
+  blockers: { kind: string; count: number }[];
+  /** The failure line and a token for its log. */
+  error: string | null;
+  logRef: string | null;
+  /** The last good readiness, shown below a failure. */
+  lastGood: ReleaseView | null;
+}
+
+/** The tab's whole view model. */
+export interface ReportsView {
+  status: "ready" | "unavailable";
+  /** The failed prerequisite ("no_folder", "no_python", ...) when unavailable. */
+  prereq: string | null;
+  release: ReleaseView;
+  export: { format: Format; ready: boolean; canBrowse: boolean; dev: boolean; note: Note | null; allNote: Note | null };
+  files: {
+    state: "loading" | "failed" | "ready";
+    rows: { id: string; name: string; type: ReportFile["type"]; at: string; outcome: ReportFile["outcome"];
+      label: string | null; ref: string | null }[];
+    total: number;
+    folder: string | null;
+    /** Whose reports folder it is, so the screen can name it without showing a path. */
+    where: "project" | "tool";
+    error: string | null;
+    logRef: string | null;
+  };
+  guard: { state: "loading" | "unknown" | "installed" | "absent"; refused: Refusal[]; preview: GuardStatus["preview"]; note: Note | null };
+  readme: { state: "loading" | "unknown" | "current" | "outdated" | "refused"; file: string | null; before: string | null;
+    after: string | null; refused: Refusal[]; note: Note | null };
+  /** Which change an open confirmation bar belongs to, so the screen puts it beside its card. */
+  pending: "guard_install" | "guard_remove" | "readme" | null;
+}
+
+/** Everything a click can reach; the inventory test reads these ids. */
+export const CONTROLS: ControlSpec[] = [
+  { fn: "report", label: "Export Report", gate: "write" },
+  { fn: "report.all", label: "All Projects Report", gate: "dev" },
+  { fn: "coverage_report.readme", label: "Update README Progress Table", gate: "write" },
+  { fn: "catalog_check.staged", label: "Check Before Every Commit", gate: "write" },
+  { fn: "guard.status", label: "Commit check status", gate: "auto" },
+  { fn: "guard.install", label: "Check Before Every Commit", gate: "write" },
+  { fn: "guard.remove", label: "Remove Commit Check", gate: "delete" },
+];
+
+/** What opens a file in the default browser, per system. No shell, so a path is never interpreted. */
+export function browserCommand(file: string, platform: NodeJS.Platform = process.platform): [string, string[]] {
+  if (platform === "win32") {
+    return ["rundll32", ["url.dll,FileProtocolHandler", file]];
+  }
+  return [platform === "darwin" ? "open" : "xdg-open", [file]];
+}
+
+/** Open a report in the browser; rejects when the system opener cannot be started. */
+export function openInBrowser(file: string): Promise<void> {
+  const [command, args] = browserCommand(file);
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
+    child.once("error", reject);
+    // The opener hands over and ends on its own; its exit code says nothing about the browser.
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+/** The project check's data: this run's, else the last good one. */
+function projectData(result: CheckResult<ProjectCheck> | null): ProjectCheck | null {
+  return result?.data || result?.lastGood?.data || null;
+}
+
+/** Readiness from one project check document. */
+function readiness(data: ProjectCheck, at: string): ReleaseView {
+  const base: ReleaseView = { state: "ready", checkedAt: at, languages: data.totals.languages, warnings: data.totals.warnings,
+    unusedPending: data.totals.unused_pending, blockers: [], error: null, logRef: null, lastGood: null };
+  // A check that could not read the project has zero counts that must not read as clean (contract).
+  if (data.state === "failed") {
+    return { ...base, state: "failed", error: (data as { error?: { line?: string } | null }).error?.line || null };
+  }
+  if (data.state === "no_files" || data.state === "only_english") {
+    return { ...base, state: data.state };
+  }
+  return { ...base, state: data.release.ready ? "ready" : "blocked", blockers: data.release.blockers.filter((b) => b.count > 0) };
+}
+
+/** Readiness from the check result, with the failure and the last good answer kept together. */
+export function releaseView(ctx: TabContext): ReleaseView {
+  const result = ctx.check<ProjectCheck>("project");
+  const empty: ReleaseView = { state: "loading", checkedAt: null, languages: 0, warnings: 0, unusedPending: false,
+    blockers: [], error: null, logRef: null, lastGood: null };
+  if (!result) {
+    return empty;
+  }
+  if (result.ok && result.data) {
+    return readiness(result.data, result.at);
+  }
+  return { ...empty, state: "failed", error: result.error?.line || null,
+    logRef: result.error?.log ? ctx.ref(result.error.log) : null,
+    lastGood: result.lastGood ? readiness(result.lastGood.data, result.lastGood.at) : null };
+}
+
+/** The reports check's data: this run's, else the last good one, so a failed recheck hides nothing. */
+function reportsData(ctx: TabContext): ReportsData | null {
+  const result = ctx.check<ReportsData>("reports");
+  return result?.data || result?.lastGood?.data || null;
+}
+
+/** The commit check card. */
+function guardView(ctx: TabContext, data: ReportsData | null): ReportsView["guard"] {
+  const note = (ctx.memory.guardNote as Note) || null;
+  const empty = { refused: [] as Refusal[], preview: null, note };
+  if (!data) {
+    // No answer yet, or the whole check failed (the files card carries that failure).
+    return { ...empty, state: ctx.check("reports") ? "unknown" : "loading" };
+  }
+  const guard = data.guard;
+  if (!guard) {
+    return { ...empty, state: "unknown" };
+  }
+  // The preview's refusals are what would stop the button, so they are shown before any click.
+  const refused = data.guardChange?.refused.length ? data.guardChange.refused : guard.refused;
+  return { state: guard.installed ? "installed" : "absent", refused, preview: data.guardChange?.preview || null, note };
+}
+
+/** The README progress table card. */
+function readmeView(ctx: TabContext, data: ReportsData | null): ReportsView["readme"] {
+  const note = (ctx.memory.readmeNote as Note) || null;
+  const empty = { file: null, before: null, after: null, refused: [] as Refusal[], note };
+  if (!data) {
+    return { ...empty, state: ctx.check("reports") ? "unknown" : "loading" };
+  }
+  const readme: CoverageReadme | null = data.readme;
+  if (!readme) {
+    return { ...empty, state: "unknown" };
+  }
+  const state = readme.refused.length ? "refused" : readme.changed ? "outdated" : "current";
+  return { state, file: readme.file, before: readme.before, after: readme.after, refused: readme.refused, note };
+}
+
+/** The past reports and logs. */
+function filesView(ctx: TabContext, data: ReportsData | null): ReportsView["files"] {
+  const result = ctx.check<ReportsData>("reports");
+  const failed = !!result && !result.ok;
+  const rows = (data?.files || []).map((f) => ({ id: f.name, name: f.name, type: f.type, at: f.at, outcome: f.outcome,
+    // A web report opens in the browser by its name; everything else opens in an editor tab.
+    label: f.label, ref: f.type === "web" ? null : ctx.ref(f.path) }));
+  // A protected project's reports live in the tool's own folder.
+  const where = data?.toolReports && data.folder === data.toolReports ? "tool" : "project";
+  return { state: failed ? "failed" : result ? "ready" : "loading", rows, total: data?.total || 0, folder: data?.folder || null, where,
+    error: failed ? result!.error?.line || null : null,
+    logRef: failed && result!.error?.log ? ctx.ref(result!.error.log) : null };
+}
+
+/** The chosen format, remembered for this project; the web page is the default. */
+function formatOf(value: unknown): Format | null {
+  return (FORMATS as readonly unknown[]).includes(value) ? value as Format : null;
+}
+
+/** The whole view model. */
+export function reportsView(ctx: TabContext): ReportsView {
+  const pre = ctx.check<{ state: string }>("prereq");
+  const prereq = pre?.ok && pre.data ? pre.data.state : null;
+  const release = releaseView(ctx);
+  const data = reportsData(ctx);
+  const check = ctx.check<ProjectCheck>("project");
+  const project = projectData(check);
+  return {
+    status: (prereq && prereq !== "ok") || !ctx.project ? "unavailable" : "ready",
+    prereq: !ctx.project && (!prereq || prereq === "ok") ? "no_folder" : prereq,
+    release,
+    export: {
+      format: formatOf(ctx.memory.format) || "html",
+      // Without an audit file of this project there is nothing to write a report from.
+      ready: !!project?.audit_file && project.state !== "failed" && project.state !== "no_files",
+      canBrowse: !!data?.files.some((f) => f.type === "web"),
+      dev: ctx.dev && !!data?.toolReports,
+      note: (ctx.memory.exportNote as Note) || null,
+      allNote: (ctx.memory.allNote as Note) || null,
+    },
+    files: filesView(ctx, data),
+    guard: guardView(ctx, data),
+    readme: readmeView(ctx, data),
+    pending: (ctx.memory.pending as ReportsView["pending"]) || null,
+  };
+}
+
+/**
+ * The note of a run that did not succeed. A start the run service refused has no run bar, so its
+ * sentence must be shown here, or the click would have no visible outcome.
+ */
+function unsuccessful(out: RunOutcome): Note {
+  const refused = (out.json as { refused?: Refusal[] } | null)?.refused;
+  if (refused?.length) {
+    return { code: "refused", text: refused.map((r) => r.reason).join(" ") };
+  }
+  return out.reason === "busy" || out.reason === "disabled" || out.reason === "no_tool"
+    ? { code: "refused", text: out.summary } : { code: "failed" };
+}
+
+/** Export the open project's report into its reports folder. */
+async function exportReport(ctx: TabContext, format: Format): Promise<void> {
+  const data = projectData(ctx.check<ProjectCheck>("project"));
+  if (!ctx.project || !data?.audit_file) {
+    ctx.refresh();
+    return;
+  }
+  ctx.memory.format = format;
+  ctx.memory.exportNote = null;
+  const folder = path.join(ctx.project.folder, LOG_FOLDER);
+  const out = await ctx.run({
+    label: ctx.t("Writing the report"), script: "translate", log: "always",
+    // --audit names this project's own check; the newest file could be another project's.
+    args: ["report", "--audit", data.audit_file, "--projects", data.project.name, "--format", format, "--out", folder],
+  });
+  // The list's folder is where the file went (the tool's own folder for a protected project).
+  ctx.memory.exportNote = out.ok ? { code: "saved", folder: reportsData(ctx)?.folder || folder } : unsuccessful(out);
+  if (out.ok) {
+    ctx.requestCheck("reports", "report written");
+  }
+  ctx.refresh();
+}
+
+/** Developer: check every project, then write one report about all of them into the tool's folder. */
+async function exportAll(ctx: TabContext, format: Format): Promise<void> {
+  const folder = reportsData(ctx)?.toolReports;
+  // The button exists only for developers; a message sent without it does nothing.
+  if (!ctx.dev || !folder) {
+    ctx.refresh();
+    return;
+  }
+  ctx.memory.allNote = null;
+  const checked = await ctx.run({ label: ctx.t("Checking every project"), script: "translate", args: ["scan"], log: "onFailure" });
+  if (!checked.ok) {
+    ctx.memory.allNote = unsuccessful(checked);
+    ctx.refresh();
+    return;
+  }
+  // Without --audit the report reads the newest check file, which is the one just written.
+  const out = await ctx.run({ label: ctx.t("Writing the report for every project"), script: "translate", log: "always",
+    args: ["report", "--projects", "all", "--format", format, "--out", folder] });
+  ctx.memory.allNote = out.ok ? { code: "saved", folder, browse: format === "html" } : unsuccessful(out);
+  if (out.ok) {
+    ctx.requestCheck("reports", "report written");
+  }
+  ctx.refresh();
+}
+
+/** Ask before the commit check is added or removed, naming the file that changes. */
+function askGuard(ctx: TabContext, action: "install" | "remove"): void {
+  const change = reportsData(ctx)?.guardChange;
+  // The preview on screen must be the one for this action and must not be refused.
+  if (!change?.preview || change.preview.action !== action || change.refused.length) {
+    ctx.requestCheck("reports", "commit check changed");
+    ctx.refresh();
+    return;
+  }
+  const kind = action === "install" ? "guard_install" : "guard_remove";
+  ctx.memory.pending = kind;
+  ctx.memory.guardNote = null;
+  const file = change.preview.file;
+  ctx.askConfirm(action === "install"
+    ? { text: ctx.t("Add the commit check to {file}?", { file }), action: ctx.t("Add Commit Check"), data: { kind } }
+    : { text: ctx.t("Remove the commit check from {file}?", { file }), action: ctx.t("Remove Commit Check"), data: { kind } });
+}
+
+/** Ask before the README is written; the card above the bar shows the new table. */
+function askReadme(ctx: TabContext): void {
+  const readme = reportsData(ctx)?.readme;
+  if (!readme?.file || !readme.changed || readme.refused.length) {
+    ctx.requestCheck("reports", "README changed");
+    ctx.refresh();
+    return;
+  }
+  ctx.memory.pending = "readme";
+  ctx.memory.readmeNote = null;
+  ctx.askConfirm({ text: ctx.t("Write the progress table into {file}?", { file: readme.file }),
+    action: ctx.t("Write Progress Table"), data: { kind: "readme" } });
+}
+
+/** The confirmed change: one run that writes into the project, then a fresh look. */
+async function write(ctx: TabContext, kind: string): Promise<void> {
+  if (!ctx.project) {
+    ctx.refresh();
+    return;
+  }
+  const folder = ctx.project.folder;
+  const readme = kind === "readme";
+  const action = kind === "guard_remove" ? "remove" : "install";
+  ctx.memory.pending = null;
+  const out = await ctx.run({
+    label: readme ? ctx.t("Writing the README progress table")
+      : action === "install" ? ctx.t("Adding the commit check") : ctx.t("Removing the commit check"),
+    script: "translate", writesProject: true, log: "always",
+    args: readme ? ["coverage_report", "--readme", "--project", folder, "--json"] : ["guard", folder, action, "--json"],
+  });
+  const refused = (out.json as { refused?: Refusal[] } | null)?.refused;
+  // A refusal exits 1 with its reasons; only a clean exit with none counts as written.
+  const done: Note = out.ok && !refused?.length
+    ? { code: readme ? "written" : action === "install" ? "installed" : "removed" }
+    : unsuccessful(out);
+  ctx.memory[readme ? "readmeNote" : "guardNote"] = done;
+  ctx.requestCheck("reports", "project file written");
+  ctx.refresh();
+}
+
+/** Open an exported web report by its name in the list, or the all-projects one. */
+async function browse(ctx: TabContext, id: unknown, open: (file: string) => Promise<void>): Promise<void> {
+  const data = reportsData(ctx);
+  const all = id === "all";
+  // The screen sends a name from the list, never a path.
+  const file = all
+    ? (ctx.dev && data?.toolReports ? path.join(data.toolReports, "report.html") : null)
+    : data?.files.find((f) => f.type === "web" && (id === null || id === undefined || f.name === id))?.path || null;
+  const key = all ? "allNote" : "exportNote";
+  if (!file) {
+    ctx.memory[key] = { code: "gone" };
+    ctx.requestCheck("reports", "report not found");
+    ctx.refresh();
+    return;
+  }
+  try {
+    await open(file);
+    ctx.memory[key] = all ? { code: "opened", browse: true } : { code: "opened" };
+  } catch {
+    // The folder is named so the file can be opened by hand.
+    ctx.memory[key] = { code: "open_failed", folder: path.dirname(file), browse: all };
+  }
+  ctx.refresh();
+}
+
+/** Blocker kinds that are work still to do, not damaged text. */
+const SOFT_KINDS = ["missing", "unused"];
+
+/**
+ * Go where a blocked release is fixed: Problems (filtered to broken texts) while text is damaged,
+ * Translate when texts are only missing, else Problems.
+ */
+function fix(ctx: TabContext): void {
+  const { blockers } = releaseView(ctx);
+  // A host without cross-tab opening still answers the click by sending the state again.
+  if (!ctx.open || !blockers.length) {
+    ctx.refresh();
+  } else if (blockers.some((b) => !SOFT_KINDS.includes(b.kind))) {
+    ctx.open("problems", { severity: "broken" });
+  } else {
+    ctx.open(blockers.some((b) => b.kind === "missing") ? "translate" : "problems");
+  }
+}
+
+/** The controller; `open` is replaced by the tests so no browser starts. */
+export function makeController(open: (file: string) => Promise<void> = openInBrowser): TabController {
+  return {
+    id: "reports",
+    section: "audit",
+    // The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
+    checks: ["prereq", "project", "reports"],
+    controls: CONTROLS,
+    state: (ctx) => reportsView(ctx),
+    // Nothing on this tab asks for attention by number; Problems already counts what blocks a release.
+    count: () => null,
+    handle: async (op, args, ctx) => {
+      const a = (args || {}) as { format?: unknown; id?: unknown };
+      const format = formatOf(a.format) || formatOf(ctx.memory.format) || "html";
+      if (op === "fix") {
+        fix(ctx);
+      } else if (op === "recheck") {
+        // Offered only after a failed check, whose last good answer is out of date.
+        ctx.requestCheck("project", "check again");
+        ctx.refresh();
+      } else if (op === "export") {
+        await exportReport(ctx, format);
+      } else if (op === "exportAll") {
+        await exportAll(ctx, format);
+      } else if (op === "browse") {
+        await browse(ctx, a.id, open);
+      } else if (op === "guardInstall") {
+        askGuard(ctx, "install");
+      } else if (op === "guardRemove") {
+        askGuard(ctx, "remove");
+      } else if (op === "readme") {
+        askReadme(ctx);
+      } else {
+        // "format" and anything unknown: remember a valid choice and send the state again.
+        if (op === "format") {
+          ctx.memory.format = format;
+        }
+        ctx.refresh();
+      }
+    },
+    confirm: async (_id, ctx) => {
+      const data = ctx.confirmData() as { kind?: string } | null;
+      if (data?.kind) {
+        await write(ctx, data.kind);
+      }
+    },
+  };
+}
+
+export const controller: TabController = makeController();

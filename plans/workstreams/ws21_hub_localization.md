@@ -84,6 +84,12 @@ above. Design open: the proposal table, for the owner to confirm.
   3.13.18 on Linux: `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/build.py test tooling bench hub
   models`: tooling 48, bench 37, hub 710 (60 files), models 24, 0 failures; `python3 -B
   scripts/build.py check` passed.
+- 2026-11-30: checked against the code on `build/plans` (suites not re-run, so whether the task 4 check
+  passes today is unverified). Tasks 1-4 are present; `config.yaml` now lists the hub area catalogs, the
+  dashboard set and both extension sets. Gap: the screen fragments `dashboard/strings/<area>.en.json`
+  (10 files) are not listed in `.saropa-translate/config.yaml`, so a run would not translate them. The
+  hard-coded baseline still holds the `models_cli.py` and `storage.py` strings. Task 5 (French run)
+  stays open: no `fr` catalog, needs the owner's run.
 
 ## Language picker contract (task 3, for WS08 and WS13)
 

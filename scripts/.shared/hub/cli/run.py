@@ -105,7 +105,7 @@ def _rule_locales(project: ProjectRef) -> tuple[str, ...]:
 def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSettings, runner.RunPlan]:
     """Resolve the project and settings and plan the run (no model, no socket)."""
     target = _common.resolve_project(args.project, root)
-    project = ProjectRef.load(target.root, target.name, args.backup_root)
+    project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
     settings = engine_settings.load(root)
     # --model overrides D7 for this run only; the settings file is not changed.
     if args.model:
@@ -145,6 +145,7 @@ def _print_estimate(plan: runner.RunPlan) -> None:
 def run(args) -> int:
     """Run ``translate``; returns the exit code."""
     root = _common.hub_root(args)
+    plan_progress()
     try:
         project, settings, plan = build_plan(args, root)
     except (LookupError, registry.RegistryError, ConfigError, runner.RunRefused, EngineNotAllowed,
@@ -197,10 +198,39 @@ def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go
     return run_models(plan, settings, backend, new_run_id())
 
 
+def plan_progress() -> None:
+    """The ``plan`` progress step (contract C-A), shared by ``run`` and ``redo run``; indeterminate."""
+    _common.progress(t("engine.run.progress.plan"), step="plan")
+
+
+def _item_reporter(total: int):
+    """The per-string callback of one run: prints the line and reports done of *total*.
+
+    One reporter covers every model of the run, so the count does not restart
+    when the next model loads.
+    """
+    done = 0
+
+    def report(item: runner.WorkItem | None, outcome: str = "", detail: str | None = None) -> None:
+        """With an item: print it and count it. Without: just show the starting count."""
+        nonlocal done
+        locale = None
+        if item is not None:
+            _print_item(item, outcome, detail)
+            done += 1
+            locale = item.locale
+        _common.progress(t("engine.run.progress.translate"), done=done, total=total, item=locale, step="translate")
+
+    return report
+
+
 def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, backend, run_id: str) -> int:
     """Each model's strings in turn: load (with step-down), translate, unload. Tests pass a fake backend."""
     project_modes = (plan.project.config.extra or {}).get("placeholder_modes")
     code = EXIT_OK
+    reporter = _item_reporter(len(plan.items))
+    # Shown before the first model loads, which can take a while.
+    reporter(None)
     for model in sorted(set(plan.models.values())):
         try:
             loaded = loading.prepare(backend, model, settings)
@@ -216,7 +246,7 @@ def run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, b
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)
         try:
-            report = runner.execute(sub, engine, run_id=run_id, on_item=_print_item,
+            report = runner.execute(sub, engine, run_id=run_id, on_item=reporter,
                                     batch_size=int(settings.batch_size))
         except BackupError as exc:
             _common.err(t("engine.run.backup_error", error=str(exc)))

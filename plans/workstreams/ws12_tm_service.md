@@ -91,3 +91,7 @@ Native SQLite library setup for a desktop Dart CLI on Windows is new work (plan 
   `tm.service.json` (LOCAL-VERIFY).
 - 2026-11-29: D19 decided by the owner: Dart service as the only writer, read-only readers. No
   code change; tasks 2, 3 and 7 stay LOCAL (Dart SDK) as in `bugs/human/WS12_DART_TM_SERVICE.md`.
+- 2026-11-30: status checked against the code (files and git history; tests not run). Tasks 1 and 8:
+  `tm/API.md`, `hub/memory/tm_client.py`, `tm_settings.py` and `test_tmclient_*.py` present. Tasks
+  2-7 open: `tm/` holds only `API.md` (no Dart package). Open item 5 is closed in code:
+  `hub/setup/c15.py` maps `paths.cache` to `shared.storage.cache`.

@@ -1,0 +1,12 @@
+{
+  "schema": "guard.v1",
+  "installed": false,
+  "hook": null,
+  "preview": null,
+  "refused": [
+    {
+      "reason_key": "guard.refused.not_git",
+      "reason": "This folder is not under version control."
+    }
+  ]
+}

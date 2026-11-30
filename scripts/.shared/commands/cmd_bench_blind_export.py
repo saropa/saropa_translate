@@ -22,6 +22,8 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(SHARED))
 
 from bench import blind, paths, testset  # noqa: E402
+from hub.cli._common import progress  # noqa: E402
+from hub.l10n import t  # noqa: E402
 
 DEFAULT_SET = REPO / "bench" / "sets" / "round1.jsonl"
 
@@ -42,7 +44,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"bench_blind_export: no results.jsonl in {run_dir}\n")
         return 2
     out = paths.require_out_dir(args.out, "bench_blind_export")
+    # Indeterminate steps: the export reads and writes in one call.
+    progress(t("bench.progress.read"), step="read")
     rows = {r["id"]: r for r in testset.load(args.set)}
+    progress(t("bench.progress.write"), step="write")
     counts = blind.export(run_dir, out, rows, seed=args.seed)
     print(f"wrote {out / 'judgments.csv'} ({counts['items']} items, {counts['systems']} systems, "
           f"{counts['locales']} locales); key in {out / 'blind_key.json'} (do not show it to the judge)")

@@ -1,0 +1,555 @@
+/*
+ * The screen host, protocol, confirmations, run service, registry and fixture mode (contract C-B and
+ * C-C), with fake panels, fake timers and a fake spawn. The core rule under test: the owner go-ahead
+ * reaches a child only from a confirm click whose id the host issued, and only when the run asks for it.
+ */
+import * as assert from "node:assert/strict";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+
+import { Scheduler } from "../../src/checks/scheduler";
+import { CheckContext, CheckDefinition, CheckKind, PrereqData } from "../../src/checks/types";
+import { CLICK_ENV, CLICK_VALUE, OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
+import { ConfirmStore, RefStore } from "../../src/screens/confirm";
+import { FIXTURE_ENV, loadFixtures } from "../../src/screens/fixtures";
+import { SECTION_TABS, TAB_IDS, TabId, ToScreen, parseFromScreen, sectionOf } from "../../src/screens/protocol";
+import { TABS, controllerOf, registryProblems } from "../../src/screens/registry";
+import { RunOutcome, RunService, RunServiceDeps, parseJson } from "../../src/screens/runService";
+import { PanelFactory, ScreenHost } from "../../src/screens/screenPanel";
+import { ServiceRouter } from "../../src/screens/services";
+import { ServiceNotBuilt } from "../../src/services/render";
+import { TabController, TabContext, stubTab } from "../../src/screens/tab";
+import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
+import { t } from "./helpers";
+
+const FOLDER = path.resolve("proj");
+const PRE: PrereqData = { state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
+  tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11" };
+
+/** Fake webview panels that record what the host posts. */
+class FakePanels implements PanelFactory {
+  readonly made: { section: string; title: string; posted: ToScreen[]; send(raw: unknown): Promise<void>; revealed: number;
+    visible: boolean; disposed: boolean; close(): void }[] = [];
+
+  create(section: string, title: string, events: { message(raw: unknown): void; disposed(): void; visibility(v: boolean): void }) {
+    const rec = { section, title, posted: [] as ToScreen[], revealed: 0, visible: true, disposed: false,
+      send: async (raw: unknown) => { events.message(raw); await flush(); }, close: () => events.disposed() };
+    this.made.push(rec);
+    return {
+      post: (m: ToScreen) => { rec.posted.push(JSON.parse(JSON.stringify(m))); },
+      reveal: () => { rec.revealed += 1; },
+      get visible() { return rec.visible; },
+      dispose: () => { rec.disposed = true; },
+    };
+  }
+
+  of(section: string) {
+    return this.made.find((p) => p.section === section)!;
+  }
+}
+
+/** A controller that writes after a confirm and can ask for the owner go-ahead. */
+function writer(id: TabId, ownerGo: boolean, outcomes: RunOutcome[]): TabController {
+  return {
+    id, section: sectionOf(id), checks: ["prereq", "project"], controls: [{ fn: "test.write", label: "Write", gate: "write" }],
+    state: (ctx) => ({ hello: ctx.tab }),
+    count: () => 4,
+    handle: async (op, _args, ctx) => {
+      if (op === "write") {
+        ctx.askConfirm({ text: "Write 2 fixes?", action: "Write 2 Fixes", data: { n: 2 } });
+      } else if (op === "direct") {
+        // A controller that tries to run without a click: the host must not add the go-ahead.
+        outcomes.push(await ctx.run({ label: "Direct", script: "translate", args: ["x"], ownerGo: true, log: "onFailure" }));
+      } else if (op === "boom") {
+        throw new Error("exploded\nstack");
+      }
+    },
+    confirm: async (_id, ctx) => {
+      assert.deepEqual(ctx.confirmData(), { n: 2 });
+      outcomes.push(await ctx.run({ label: "Writing", script: "translate", args: ["repair", "--apply"], ownerGo, writesProject: true, log: "always" }));
+    },
+  };
+}
+
+/** A full host over fakes. */
+function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixtures>; kinds?: CheckDefinition[] } = {}) {
+  const timers = new FakeTimers();
+  const spawn = new FakeSpawn();
+  const panels = new FakePanels();
+  const opened: string[] = [];
+  const commands: string[] = [];
+  const logs: { root: string; text: string }[] = [];
+  const outcomes: RunOutcome[] = [];
+  const checkRuns: CheckKind[] = [];
+  let n = 0;
+  const newId = () => `id${++n}`;
+  const projectKind: CheckDefinition = { kind: "project", triggers: {}, run: () => { checkRuns.push("project"); return Promise.resolve({ ok: 1 }); } };
+  const scheduler = new Scheduler({
+    definitions: [{ kind: "prereq", triggers: {}, needsFolder: false, run: () => { checkRuns.push("prereq"); return Promise.resolve(PRE); } },
+      projectKind, ...(opts.kinds || [])],
+    context: () => ({}) as CheckContext, cache: null, timers, now: () => new Date(1_800_000_000_000 + timers.now), folder: () => FOLDER,
+    frozen: opts.fixtures ? opts.fixtures.checks : null,
+  });
+  let host: ScreenHost;
+  const runDeps: RunServiceDeps = {
+    t, repo: () => "T", python: () => ["py", "-3"], logRoot: () => FOLDER, env: () => ({ PATH: "p", [OWNER_GO_ENV]: "leaked" }),
+    now: () => new Date(1_800_000_000_000 + timers.now), suspendWatch: () => scheduler.suspendWatch(),
+    requestCheck: (kind, reason) => scheduler.request(kind, reason), onChange: (section) => host.runChanged(section),
+    spawn: spawn.spawn, newId, disabled: () => !!opts.fixtures,
+    writeLog: (root, text) => { logs.push({ root, text }); return path.join(root, "reports", `log${logs.length}.log`); },
+  };
+  const runs = new RunService(runDeps);
+  const custom = writer("problems", !!opts.ownerGo, outcomes);
+  host = new ScreenHost({
+    t, factory: panels, scheduler, runs,
+    services: new ServiceRouter({ render: { request: (r) => Promise.resolve({ echo: r }), dispose: () => undefined },
+      lookup: { request: () => Promise.reject(new ServiceNotBuilt("lookup")), dispose: () => undefined } }),
+    project: () => ({ name: "proj", folder: FOLDER }), dev: () => false, translation: false,
+    options: () => ({ "run.confirmWrites": false }), strings: () => ({ "kit.title": "Saropa Translate" }), lang: "en",
+    openFile: (file, line) => { opened.push(`${file}:${line ?? ""}`); }, executeCommand: (c, ...args) => { commands.push([c, ...args.map((x) => String(x))].join(" ")); },
+    newId, fixtures: opts.fixtures || null, log: () => undefined,
+    controllers: (tab) => (tab === "problems" ? custom : controllerOf(tab)),
+  });
+  return { host, panels, spawn, timers, scheduler, runs, opened, commands, logs, outcomes, checkRuns, custom };
+}
+
+/** Messages of one type a panel got. */
+function of<T extends ToScreen["type"]>(posted: ToScreen[], type: T): Extract<ToScreen, { type: T }>[] {
+  return posted.filter((m) => m.type === type) as Extract<ToScreen, { type: T }>[];
+}
+
+describe("protocol (contract C-B)", () => {
+  it("accepts the listed messages and refuses malformed ones", () => {
+    assert.deepEqual(parseFromScreen({ type: "ready" }), { type: "ready" });
+    assert.deepEqual(parseFromScreen({ type: "op", tab: "problems", op: "levels.approve", args: { a: 1 } }),
+      { type: "op", tab: "problems", op: "levels.approve", args: { a: 1 } });
+    for (const bad of [null, [], "ready", { type: "nope" }, { type: "switchTab", tab: "jobs" }, { type: "op", tab: "problems", op: "a b" },
+      { type: "op", tab: "problems", op: "x".repeat(65) }, { type: "confirm", tab: "problems" }, { type: "service", id: 1, name: "exec" },
+      { type: "command", command: "workbench.action.terminal.new" }, { type: "openRef", ref: "" }, { type: "stop" }]) {
+      assert.equal(parseFromScreen(bad), null, JSON.stringify(bad));
+    }
+    assert.deepEqual(parseFromScreen({ type: "command", command: "vscode.openFolder" }), { type: "command", command: "vscode.openFolder", args: [] });
+  });
+
+  // Integrator fix: openScreen's arguments used to be dropped (Open Engines landed on Overview).
+  it("openScreen keeps its target and focus; no other command takes arguments", () => {
+    assert.deepEqual(parseFromScreen({ type: "command", command: "saropaTranslate.openScreen", args: "engines" }),
+      { type: "command", command: "saropaTranslate.openScreen", args: ["engines"] });
+    assert.deepEqual(parseFromScreen({ type: "command", command: "saropaTranslate.openScreen", args: ["problems", { key: "k", locale: "de" }] }),
+      { type: "command", command: "saropaTranslate.openScreen", args: ["problems", { key: "k", locale: "de" }] });
+    for (const bad of [{ type: "command", command: "vscode.openFolder", args: ["C:/x"] },
+      { type: "command", command: "saropaTranslate.openScreen", args: [1] },
+      { type: "command", command: "saropaTranslate.openScreen", args: ["problems", "x"] },
+      { type: "command", command: "saropaTranslate.openScreen", args: ["problems", {}, 3] },
+      { type: "command", command: "saropaTranslate.openScreen", args: ["problems", { big: "x".repeat(3000) }] }]) {
+      assert.equal(parseFromScreen(bad), null, JSON.stringify(bad).slice(0, 80));
+    }
+  });
+
+  it("three screens of three tabs; every tab in exactly one", () => {
+    assert.deepEqual(Object.values(SECTION_TABS).flat().sort(), [...TAB_IDS].sort());
+    assert.equal(sectionOf("review"), "run");
+  });
+});
+
+describe("registry", () => {
+  it("one controller per tab, each in its own screen, prerequisite first", () => {
+    assert.deepEqual(registryProblems(), []);
+    assert.equal(TABS.length, 8);
+    for (const c of TABS) {
+      assert.equal(c.checks[0], "prereq", c.id);
+      assert.ok(Array.isArray(c.controls));
+    }
+  });
+});
+
+describe("confirmations and refs", () => {
+  it("an id counts once, only for its tab; a new one replaces the old", () => {
+    let n = 0;
+    const store = new ConfirmStore(() => `c${++n}`);
+    const a = store.issue("problems", { text: "x", action: "Do" });
+    assert.equal(store.take("overview", a), null);
+    const b = store.issue("problems", { text: "y", action: "Do" });
+    assert.equal(store.take("problems", a), null, "replaced");
+    assert.equal(store.take("problems", b)?.text, "y");
+    assert.equal(store.take("problems", b), null, "used once");
+  });
+
+  it("refs resolve only tokens that were issued", () => {
+    let n = 0;
+    const refs = new RefStore(() => `r${++n}`);
+    const token = refs.issue("C:\\a.arb", 3);
+    assert.equal(refs.issue("C:\\a.arb", 3), token);
+    assert.deepEqual(refs.resolve(token), { file: "C:\\a.arb", line: 3 });
+    assert.equal(refs.resolve("C:\\a.arb"), null);
+  });
+});
+
+describe("screen host", () => {
+  it("one panel per screen, reused; a tab of an open screen switches it", async () => {
+    const r = rig();
+    r.host.open("overview");
+    r.host.open("audit");
+    r.host.open("problems");
+    assert.equal(r.panels.made.length, 1);
+    assert.equal(r.panels.made[0].title, "Saropa · Audit");
+    assert.equal(r.host.activeTab("audit"), "problems");
+    r.host.open("engines");
+    assert.equal(r.panels.made.length, 2);
+    r.panels.of("audit").close();
+    assert.deepEqual(r.host.openSections(), ["setup"]);
+  });
+
+  it("ready sends init (Saropa frame, tabs with labels and counts) and the tab state, then checks by itself", async () => {
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    const init = of(p.posted, "init")[0];
+    assert.equal(init.section, "audit");
+    assert.equal(init.active, "problems");
+    assert.deepEqual(init.tabs.map((x) => x.label), ["Overview", "Problems", "Reports"]);
+    assert.equal(init.tabs[1].count, 4);
+    assert.deepEqual(init.frame.project, { name: "proj", folder: FOLDER });
+    assert.equal(init.strings?.["kit.title"], "Saropa Translate");
+    assert.deepEqual(init.features, { translation: false, options: { "run.confirmWrites": false } });
+    const tab = of(p.posted, "tab")[0];
+    assert.deepEqual(tab.state, { hello: "problems", confirm: null });
+    assert.deepEqual(r.checkRuns, ["prereq", "project"], "no Check button: opening the tab checked");
+  });
+
+  it("drops messages for another screen's tab and commands off the allow-list", async () => {
+    const r = rig();
+    r.host.open("overview");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    const before = p.posted.length;
+    await p.send({ type: "op", tab: "engines", op: "x", args: null });
+    await p.send({ type: "command", command: "workbench.action.terminal.new" });
+    assert.equal(p.posted.length, before);
+    await p.send({ type: "command", command: "vscode.openFolder" });
+    assert.deepEqual(r.commands, ["vscode.openFolder"]);
+  });
+
+  it("owner go-ahead: only on the confirm click, only with ownerGo, never on a direct run", async () => {
+    for (const ownerGo of [true, false]) {
+      const r = rig({ ownerGo });
+      r.host.open("problems");
+      const p = r.panels.of("audit");
+      await p.send({ type: "ready" });
+      await p.send({ type: "op", tab: "problems", op: "write", args: null });
+      const bar = (of(p.posted, "tab").pop()!.state as { confirm: { id: string; action: string } }).confirm;
+      assert.equal(bar.action, "Write 2 Fixes");
+      // A forged id runs nothing.
+      await p.send({ type: "confirm", tab: "problems", confirmId: "forged" });
+      assert.equal(r.spawn.calls.length, 0);
+      await p.send({ type: "confirm", tab: "problems", confirmId: bar.id });
+      assert.equal(r.spawn.calls.length, 1);
+      const env = r.spawn.last.options.env as Record<string, string>;
+      assert.equal(env[OWNER_GO_ENV], ownerGo ? OWNER_GO_VALUE : undefined, "inherited value is always removed");
+      assert.equal(env.SAROPA_PROGRESS, "json");
+      r.spawn.last.child.out('{"written":2}').close(0);
+      await flush();
+      // A replayed confirm does nothing.
+      await p.send({ type: "confirm", tab: "problems", confirmId: bar.id });
+      assert.equal(r.spawn.calls.length, 1);
+    }
+    const r = rig({ ownerGo: true });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    void p.send({ type: "op", tab: "problems", op: "direct", args: null });
+    await flush();
+    assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
+    r.spawn.last.child.close(0);
+    await flush();
+  });
+
+  it("a confirmed write pauses the watch, logs, ends with a summary on the run bar and one project check", async () => {
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    const checksBefore = r.checkRuns.length;
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    const bar = (of(p.posted, "tab").pop()!.state as { confirm: { id: string } }).confirm;
+    await p.send({ type: "confirm", tab: "problems", confirmId: bar.id });
+    assert.ok(r.scheduler.watch.isSuspended);
+    const child = r.spawn.last.child;
+    child.err('saropa-progress: {"v":1,"label":"Writing German","done":1,"total":4,"item":"de"}\n');
+    await flush();
+    const running = of(p.posted, "frame").pop()!.frame.run!;
+    assert.equal(running.phase, "running");
+    assert.equal(running.step, "Writing German: de");
+    assert.equal(running.percent, 25);
+    child.out('{"summary":"2 fixes written to German."}').close(0);
+    await flush();
+    assert.ok(!r.scheduler.watch.isSuspended);
+    const done = of(p.posted, "frame").pop()!.frame.run!;
+    assert.equal(done.phase, "done");
+    assert.equal(done.summary, "2 fixes written to German.");
+    assert.equal(done.log, path.join(FOLDER, "reports", "log1.log"));
+    assert.equal(r.outcomes[0].ok, true);
+    assert.deepEqual(r.outcomes[0].json, { summary: "2 fixes written to German." });
+    assert.equal(r.checkRuns.length, checksBefore + 1, "one project check after the run");
+    // Open Log goes by run id; the screen never sends the path.
+    await p.send({ type: "openLog", runId: done.id });
+    assert.deepEqual(r.opened, [`${done.log}:`]);
+  });
+
+  it("a controller that throws leaves a failure line on the run bar, never nothing", async () => {
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await p.send({ type: "op", tab: "problems", op: "boom", args: null });
+    const run = of(p.posted, "frame").pop()!.frame.run!;
+    assert.equal(run.phase, "failed");
+    assert.equal(run.summary, "The action did not finish: exploded");
+  });
+
+  it("cancel closes the bar; openRef opens only issued tokens; services answer by id", async () => {
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    const bar = (of(p.posted, "tab").pop()!.state as { confirm: { id: string } }).confirm;
+    await p.send({ type: "cancelConfirm", tab: "problems", confirmId: bar.id });
+    assert.equal((of(p.posted, "tab").pop()!.state as { confirm: unknown }).confirm, null);
+    const token = r.host.refs.issue("C:\\x.arb", 7);
+    await p.send({ type: "openRef", ref: "unknown" });
+    await p.send({ type: "openRef", ref: token });
+    assert.deepEqual(r.opened, ["C:\\x.arb:7"]);
+    await p.send({ type: "service", id: 5, name: "render", request: { q: 1 } });
+    await p.send({ type: "service", id: "6", name: "lookup", request: {} });
+    const replies = of(p.posted, "serviceReply");
+    assert.deepEqual(replies[0], { type: "serviceReply", id: 5, ok: true, result: { echo: { q: 1 } } });
+    assert.deepEqual(replies[1], { type: "serviceReply", id: "6", ok: false, error: "lookup is not available yet" });
+  });
+
+  it("refresh forces the tab's checks; a check result redraws the frame", async () => {
+    const r = rig();
+    r.host.open("overview");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    const n = r.checkRuns.length;
+    await p.send({ type: "refresh" });
+    await flush();
+    assert.equal(r.checkRuns.length, n + 2, "prereq and project, though both were fresh");
+    assert.ok(of(p.posted, "frame").pop()!.frame.checkedAt);
+  });
+
+  it("open with a focus hands it to the tab's controller and passes command args on", async () => {
+    const r = rig();
+    const focused: unknown[] = [];
+    // The test controller has no focus(); give it one for this test only.
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    // The test controller has no focus(); give it one for this test only.
+    const custom = r.custom;
+    custom.focus = (f) => { focused.push(f); };
+    r.host.open("problems", { problemId: "p1", key: "k", locale: "de" });
+    assert.deepEqual(focused, [{ problemId: "p1", key: "k", locale: "de" }]);
+    // A screen id with a focus opens the screen and drops the focus.
+    r.host.open("audit", { problemId: "p2" });
+    assert.equal(focused.length, 1);
+    delete custom.focus;
+    await p.send({ type: "command", command: "saropaTranslate.openScreen", args: ["engines"] });
+    assert.deepEqual(r.commands, ["saropaTranslate.openScreen engines"]);
+  });
+
+  it("a project change drops open confirmations", async () => {
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    const bar = (of(p.posted, "tab").pop()!.state as { confirm: { id: string } }).confirm;
+    r.host.projectChanged();
+    await p.send({ type: "confirm", tab: "problems", confirmId: bar.id });
+    assert.equal(r.spawn.calls.length, 0);
+  });
+});
+
+describe("run service (contract C-C)", () => {
+  function service(over: Partial<RunServiceDeps> = {}) {
+    const spawn = new FakeSpawn();
+    const changes: string[] = [];
+    const checks: string[] = [];
+    let n = 0;
+    const logs: string[] = [];
+    const s = new RunService({
+      t, repo: () => "T", python: () => ["py", "-3"], logRoot: () => FOLDER, env: () => ({}), now: () => new Date(0),
+      suspendWatch: () => ({ dispose: () => undefined }), requestCheck: (k) => checks.push(k),
+      onChange: (_s, run) => changes.push(run.phase), spawn: spawn.spawn, newId: () => `r${++n}`,
+      writeLog: (_root, text) => { logs.push(text); return "L"; }, ...over,
+    });
+    return { s, spawn, changes, checks, logs };
+  }
+
+  it("one run per screen; another screen may run at the same time", async () => {
+    const { s, spawn } = service();
+    const first = s.start({ tab: "problems", label: "A", script: "translate", args: [], log: "onFailure" });
+    const second = await s.start({ tab: "overview", label: "B", script: "translate", args: [], log: "onFailure" });
+    assert.equal(second.reason, "busy");
+    void s.start({ tab: "review", label: "C", script: "build", args: ["test"], log: "onFailure" });
+    assert.equal(spawn.calls.length, 2);
+    assert.ok(spawn.calls[1].args.includes(path.join("T", "scripts", "build.py")));
+    spawn.calls[0].child.close(0);
+    spawn.calls[1].child.close(0);
+    assert.equal((await first).ok, true);
+  });
+
+  it("logs only on failure when asked; never writes stdin into the log", async () => {
+    const { s, spawn, logs } = service();
+    const ok = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], stdin: "sk-secret-value", log: "onFailure" });
+    assert.equal(spawn.last.child.stdinText, "sk-secret-value");
+    spawn.last.child.close(0);
+    assert.equal((await ok).log, null);
+    assert.equal(logs.length, 0);
+    const bad = s.start({ tab: "engines", label: "K", script: "translate", args: ["keys"], stdin: "sk-secret-value", log: "onFailure" });
+    spawn.last.child.err("Traceback (most recent call last):\n  File \"x\"\nValueError: no key store\n").close(2);
+    const out = await bad;
+    assert.equal(out.ok, false);
+    assert.equal(out.summary, "The run did not finish: ValueError: no key store");
+    assert.equal(logs.length, 1);
+    assert.ok(!logs[0].includes("sk-secret-value"));
+  });
+
+  it("hands the click signal only to a typed-yes command started by the confirm click", async () => {
+    // The inherited signal must be removed: only the click may set it.
+    const { s, spawn } = service({ env: () => ({ [CLICK_ENV]: CLICK_VALUE }) });
+    const cases: { args: string[]; click?: boolean; script?: "build"; want: string | undefined }[] = [
+      { args: ["keys", "set", "deepl", "--stdin"], click: true, want: CLICK_VALUE },
+      { args: ["setup", "fix", "folders.backups"], click: true, want: CLICK_VALUE },
+      // After "--" a value that looks like an option is a text id, not a preview.
+      { args: ["keyscan", "remove", "--resource", "app", "--", "p", "--preview"], click: true, want: CLICK_VALUE },
+      { args: ["projects", "approve", "my_app", "--yes"], click: true, want: CLICK_VALUE },
+      { args: ["setup", "fix", "folders.backups"], want: undefined },
+      { args: ["setup", "fix", "folders.backups", "--preview"], click: true, want: undefined },
+      { args: ["keys", "delete", "deepl"], click: true, want: undefined },
+      { args: ["repair", "--apply"], click: true, want: undefined },
+      { args: ["setup", "fix", "x"], click: true, script: "build", want: undefined },
+    ];
+    for (const c of cases) {
+      const run = s.start({ tab: "engines", label: "K", script: c.script || "translate", args: c.args, click: c.click, log: "onFailure" });
+      assert.equal((spawn.last.options.env as Record<string, string>)[CLICK_ENV], c.want, c.args.join(" "));
+      spawn.last.child.close(0);
+      await run;
+    }
+  });
+
+  it("stop ends the run as stopped", async () => {
+    const { s, spawn, changes } = service();
+    const run = s.start({ tab: "translate", label: "T", script: "translate", args: [], log: "always" });
+    assert.ok(s.stop(s.state("run")!.id));
+    assert.ok(spawn.last.child.killed || process.platform === "win32");
+    spawn.last.child.close(1);
+    const out = await run;
+    assert.equal(out.reason, "cancel");
+    assert.equal(changes.pop(), "stopped");
+  });
+
+  // Integrator BLOCKER fix: a fixed one-hour default killed model runs (translate, redo,
+  // benchmark, pull) that take hours. With no limit passed, no timer may be set at all.
+  it("no time limit by default: only Stop or the child's own end finishes a run", async () => {
+    const { s, spawn } = service();
+    const delays: number[] = [];
+    const real = globalThis.setTimeout;
+    // Record every timer the start sets; none is expected.
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => { delays.push(ms ?? 0); return real(fn, ms); }) as typeof setTimeout;
+    let run: Promise<RunOutcome>;
+    try {
+      run = s.start({ tab: "translate", label: "T", script: "translate", args: ["run"], ownerGo: true, log: "always" });
+    } finally {
+      globalThis.setTimeout = real;
+    }
+    assert.deepEqual(delays, []);
+    spawn.last.child.close(0);
+    assert.equal((await run).reason, "exit");
+  });
+
+  it("a limit passed by the extension still stops the run", async () => {
+    const { s, spawn } = service({ timeoutMs: 1 });
+    const run = s.start({ tab: "translate", label: "T", script: "translate", args: [], log: "always" });
+    await new Promise((done) => setTimeout(done, 10));
+    // The fake child reports its end after the kill, as a real one would.
+    spawn.calls[0].child.close(1);
+    const out = await run;
+    assert.equal(out.reason, "timeout");
+  });
+
+  it("fixture mode refuses every run; a missing tool is said", async () => {
+    assert.equal((await service({ disabled: () => true }).s.start({ tab: "review", label: "x", script: "translate", args: [], log: "always" })).reason, "disabled");
+    assert.equal((await service({ repo: () => null }).s.start({ tab: "review", label: "x", script: "translate", args: [], log: "always" })).reason, "no_tool");
+  });
+
+  it("JSON on stdout, with a note line before it", () => {
+    assert.deepEqual(parseJson('{"a":1}'), { a: 1 });
+    assert.deepEqual(parseJson('note\n{"a":2}'), { a: 2 });
+    assert.equal(parseJson("plain"), null);
+  });
+});
+
+describe("fixture mode (screenshots)", () => {
+  it("files feed the tab state and checks; nothing runs", async () => {
+    const dir = path.resolve("fx");
+    const files: Record<string, string> = {
+      [path.join(dir, "frame.json")]: JSON.stringify({ checkedAt: "2026-11-29T12:00:00Z" }),
+      [path.join(dir, "tabs", "overview.json")]: JSON.stringify({ status: "attention", broken: 162 }),
+      [path.join(dir, "checks", "project.json")]: JSON.stringify({ schema: "project-check.v1" }),
+      [path.join(dir, "checks", "review.json")]: "{damaged",
+    };
+    const fixtures = loadFixtures({ [FIXTURE_ENV]: dir }, (f) => files[f] ?? null, new Date(0));
+    assert.ok(fixtures);
+    assert.equal(fixtures!.checks.get("project")?.ok, true);
+    assert.equal(fixtures!.checks.has("review"), false);
+    assert.equal(loadFixtures({ [FIXTURE_ENV]: "relative" }, () => null, new Date(0)), null);
+    const r = rig({ fixtures });
+    r.host.open("overview");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    assert.deepEqual(of(p.posted, "tab")[0].state, { status: "attention", broken: 162, confirm: null });
+    assert.equal(of(p.posted, "init")[0].frame.checkedAt, "2026-11-29T12:00:00Z");
+    assert.deepEqual(r.checkRuns, [], "the scheduler is frozen");
+  });
+
+  it("keeps a fixture's own confirm bar and restarts a running sample run's clock", async () => {
+    const dir = path.resolve("fx2");
+    const bar = { id: "fx", text: "Write?", action: "Write" };
+    const run = { id: "fx", tab: "overview", label: "x", phase: "running", startedAt: "2020-01-01T00:00:00Z" };
+    const files: Record<string, string> = {
+      [path.join(dir, "frame.json")]: JSON.stringify({ run }),
+      [path.join(dir, "tabs", "overview.json")]: JSON.stringify({ confirm: bar }),
+    };
+    const now = new Date("2026-11-30T12:00:00Z");
+    const fixtures = loadFixtures({ [FIXTURE_ENV]: dir }, (f) => files[f] ?? null, now);
+    // The elapsed time is measured from now, not from the date written in the file.
+    assert.equal(fixtures!.frame.run?.startedAt, "2026-11-30T11:59:18.000Z");
+    const r = rig({ fixtures });
+    r.host.open("overview");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    assert.deepEqual(of(p.posted, "tab")[0].state, { confirm: bar });
+  });
+});
+
+describe("stub tabs", () => {
+  it("say not checked, checked, failed or not available from their checks", () => {
+    const results: Record<string, unknown> = {};
+    const ctx = { check: (k: string) => results[k] || null, refresh: () => undefined } as unknown as TabContext;
+    // Overview is a real tab since W2-2; the stub controller itself is what this test covers.
+    const c = stubTab("overview", "audit", ["prereq", "project"]);
+    assert.equal((c.state(ctx) as { status: string }).status, "not_checked");
+    results.prereq = { kind: "prereq", at: "a", ok: true, data: PRE, lastGood: null };
+    results.project = { kind: "project", at: "b", ok: true, data: {}, lastGood: null };
+    assert.deepEqual(c.state(ctx), { status: "checked", checkedAt: "b", prereq: "ok", error: null });
+    results.project = { kind: "project", at: "c", ok: false, data: null, lastGood: { at: "b", data: {} }, error: { line: "bad" } };
+    assert.deepEqual(c.state(ctx), { status: "failed", checkedAt: "b", prereq: "ok", error: "bad" });
+    results.prereq = { kind: "prereq", at: "d", ok: true, data: { ...PRE, state: "no_python" }, lastGood: null };
+    assert.equal((c.state(ctx) as { status: string }).status, "not_available");
+    assert.equal(c.count(ctx), null);
+  });
+});

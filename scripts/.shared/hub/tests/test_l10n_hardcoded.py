@@ -141,8 +141,10 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(new, [], "UI text outside the catalog:\n" + listing)
 
     def test_baseline_file_valid(self):
-        """The committed baseline loads with its schema."""
-        self.assertGreater(sum(hardcoded.load_baseline().values()), 0)
+        """The committed baseline loads with its schema and holds no debt (WS17 and WS18 paid it)."""
+        # Empty on purpose: a new raw string must move to a catalog, not into this file.
+        self.assertTrue(hardcoded.BASELINE.is_file())
+        self.assertEqual(sum(hardcoded.load_baseline().values()), 0)
 
 
 if __name__ == "__main__":

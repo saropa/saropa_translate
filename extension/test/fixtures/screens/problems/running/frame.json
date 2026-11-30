@@ -1,0 +1,26 @@
+{
+  "project": {
+    "name": "my_app",
+    "folder": "D:\\src\\my_app"
+  },
+  "checkedAt": "2026-11-30T14:00:00.000Z",
+  "rechecking": null,
+  "run": {
+    "id": "r1",
+    "tab": "problems",
+    "label": "Writing 2 fixes",
+    "phase": "running",
+    "step": "German: appTitleCount",
+    "done": 1,
+    "total": 2,
+    "percent": 50,
+    "startedAt": "2026-11-30T14:06:00.000Z"
+  },
+  "tabs": [
+    {
+      "id": "problems",
+      "count": 9,
+      "level": "problem"
+    }
+  ]
+}

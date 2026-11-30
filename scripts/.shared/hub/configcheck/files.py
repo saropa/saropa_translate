@@ -13,6 +13,7 @@ projects mix backslash and forward-slash layouts (Windows: LOCAL-VERIFY).
 """
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import re
 from collections.abc import Iterator
@@ -25,7 +26,17 @@ SKIP_DIRS = frozenset({
     ".git", "node_modules", ".venv", "venv", "env", "__pycache__", ".dart_tool", ".gradle",
     ".idea", ".vs", "build", "dist", "out", "Pods", ".pytest_cache", ".mypy_cache",
     ".ruff_cache", ".tox", "bin", "obj",
+    # A downloaded VS Code test install (hundreds of built-in extension
+    # manifests) and agent worktrees (whole copies of the project) are not the
+    # project's configuration; walking them flooded manifest.literal_string
+    # with findings from other code and from duplicate checkouts.
+    ".vscode-test", ".claude",
+    # Third-party code copied into a project is not its configuration either.
+    "vendor",
 })
+# Folder-name prefix of compiler output beside "out" (out-test, out-ux): copies
+# of the sources whose findings were reported a second and third time.
+OUT_PREFIX = "out-"
 
 # File names that are never opened (ruling: credential and .env files are not
 # read). Matched case-insensitively against the base name with fnmatch.
@@ -57,13 +68,61 @@ def rel(root: Path, path: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
+# One walk and one read per file for a whole run of rules (see session()).
+# Fix for slow settings checks: every rule walked the whole tree and read the
+# same files again, so a large project took minutes. None outside a session,
+# so a single rule called alone (tests, tools) always sees the disk as it is.
+_SESSION: dict | None = None
+
+
+@contextlib.contextmanager
+def session() -> Iterator[None]:
+    """Share one tree walk and each file's text between every rule run inside the block.
+
+    Safe because a check only reads: nothing inside the block changes the
+    files it lists. Nested blocks reuse the outer one.
+    """
+    global _SESSION
+    # An outer session already shares the walk; nesting must not reset it.
+    if _SESSION is not None:
+        yield
+        return
+    _SESSION = {"walk": {}, "text": {}}
+    try:
+        yield
+    finally:
+        _SESSION = None
+
+
+def _skipped_dir(name: str) -> bool:
+    """True for a folder that is build output, a dependency or tool state (never configuration)."""
+    # "out-test", "out-ux" and the like are compiler output folders beside "out".
+    return name in SKIP_DIRS or name.startswith(OUT_PREFIX)
+
+
 def walk(root: Path, suffixes: frozenset[str] | None = None) -> Iterator[Path]:
     """Every readable file under *root*, sorted, skipping ``SKIP_DIRS`` and protected names.
 
     Sorted so findings come out in the same order on every machine. Symbolic
     links are not followed: a link could point outside the project, and the
-    check is scoped to the project tree.
+    check is scoped to the project tree. Inside :func:`session` the tree is
+    walked once and every later call filters that list.
     """
+    # Outside a session: walk the disk directly, as before.
+    if _SESSION is None:
+        yield from _walk_disk(root, suffixes)
+        return
+    key = str(root)
+    if key not in _SESSION["walk"]:
+        _SESSION["walk"][key] = list(_walk_disk(root, None))
+    for path in _SESSION["walk"][key]:
+        # A suffix filter, when given, keeps the walk to the file kinds a rule reads.
+        if suffixes is None or path.suffix.lower() in suffixes:
+            yield path
+
+
+def _walk_disk(root: Path, suffixes: frozenset[str] | None = None) -> Iterator[Path]:
+    """The real walk behind :func:`walk`."""
     stack = [root]
     while stack:
         current = stack.pop()
@@ -78,7 +137,7 @@ def walk(root: Path, suffixes: frozenset[str] | None = None) -> Iterator[Path]:
             if child.is_symlink():
                 continue
             if child.is_dir():
-                if child.name not in SKIP_DIRS:
+                if not _skipped_dir(child.name):
                     stack.append(child)
                 continue
             if is_protected(child.name):
@@ -98,6 +157,17 @@ def read_text(path: Path) -> str | None:
     """
     if is_protected(path.name):
         return None
+    # Inside a session each file is read once, however many rules read it.
+    if _SESSION is not None:
+        key = str(path)
+        if key not in _SESSION["text"]:
+            _SESSION["text"][key] = _read_disk(path)
+        return _SESSION["text"][key]
+    return _read_disk(path)
+
+
+def _read_disk(path: Path) -> str | None:
+    """The real read behind :func:`read_text`."""
     try:
         if path.stat().st_size > MAX_BYTES:
             return None

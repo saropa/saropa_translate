@@ -32,11 +32,15 @@ export interface PageHost {
   t: Translate;
   /** The saropa_translate checkout, or null when it is not set (the pages then say so). */
   repo(): string | null;
+  /** The checkout for build.py runs (paths.buildCheckout); absent means repo(). */
+  buildRepo?(): string | null;
   /** The hub data folder (registry, audits). */
   data(): string;
   /** The data folder override passed to the CLI, or "". */
   settingsDir(): string;
   python(): string[];
+  /** Where a page's logs go (logFile.logRoot): the project, or the tool's own folder. */
+  logRoot(page: string): string;
   /** The project folder of this window; null when no folder is open. */
   folder(): string | null;
   /** How many folders the window has open. */
@@ -326,7 +330,9 @@ export class PagePanels {
       this.show("problems");
     } else if ((what === "file" && file) || (what === "log" && card.result?.log)) {
       // Only paths the extension itself put on the card are opened, never one from the page message.
-      const full = what === "log" ? card.result!.log! : path.resolve(this.host.repo() || "", file!.path);
+      // A build's file names are relative to the checkout it ran in, not to the running tool.
+      const base = card.result?.action.startsWith("build.") && this.host.buildRepo ? this.host.buildRepo() : this.host.repo();
+      const full = what === "log" ? card.result!.log! : path.resolve(base || "", file!.path);
       try {
         const at = new vscode.Position(what === "file" ? Math.max(0, file!.line - 1) : 0, 0);
         await vscode.window.showTextDocument(vscode.Uri.file(full), { selection: new vscode.Range(at, at) });
@@ -337,13 +343,13 @@ export class PagePanels {
   }
 
   /** Write the run's log file and note its path on the card; a failure to write is said, not hidden. */
-  private async keepLog(card: CardState, output: string): Promise<void> {
+  private async keepLog(page: string, card: CardState, output: string): Promise<void> {
     if (!output || !card.result) {
       return;
     }
     const t = this.host.t;
-    const root = this.host.folder() || this.host.data();
     try {
+      const root = this.host.logRoot(page);
       card.result.log = writeLog(root, output, new Date(), process.env);
       this.host.log(card.result.log);
       if (!this.toldIgnore.has(root) && await notIgnored(root, card.result.log)) {
@@ -413,7 +419,7 @@ export class PagePanels {
       card.running = undefined;
       card.summary = undefined;
       card.result = { action: action.id, line, ok };
-      await this.keepLog(card, output);
+      await this.keepLog(view.spec.id, card, output);
       this.render(view);
     };
     if (!repo) {
@@ -436,7 +442,14 @@ export class PagePanels {
       this.render(view);
       return;
     }
-    const script = path.join(repo, "scripts", decision.built.script === "build" ? "build.py" : "translate.py");
+    // build.py is for developers and needs a checkout; the bundled tool has no tests or extension sources.
+    const isBuild = decision.built.script === "build";
+    const root = isBuild && this.host.buildRepo ? this.host.buildRepo() : repo;
+    if (!root) {
+      await show(t("Open your saropa_translate checkout to run this."), "", false);
+      return;
+    }
+    const script = path.join(root, "scripts", isBuild ? "build.py" : "translate.py");
     const python = this.host.python();
     if (decision.terminal) {
       // These commands accept only a person typing at their own console; no terminal is opened here.
@@ -449,7 +462,7 @@ export class PagePanels {
     }
     this.host.log(`${new Date().toISOString()} page ${view.spec.id}: ${action.id} started`);
     const env = childEnvFor(process.env, decision.ownerGo, clicked);
-    const result = await this.stream(view, cardId, action, python[0], [...python.slice(1), script, ...decision.built.args], env, repo);
+    const result = await this.stream(view, cardId, action, python[0], [...python.slice(1), script, ...decision.built.args], env, root);
     const started = card.running!.started;
     this.host.log(`${new Date().toISOString()} page ${view.spec.id}: ${action.id} ended with ${result.reason} ${result.code}`);
     // Exit 0 is done; 1 means the command ran and found problems (checks and dry runs report that way).
@@ -487,7 +500,7 @@ export class PagePanels {
     card.summary = summary;
     card.result = { action: action.id, line: summary.headline, ok: summary.tone === "ok" };
     // A start failure has no output; the log then holds the reason.
-    await this.keepLog(card, result.output || result.error || summary.headline);
+    await this.keepLog(view.spec.id, card, result.output || result.error || summary.headline);
     this.render(view);
     if (action.id === "audit.run" && ran) {
       this.host.afterAudit();

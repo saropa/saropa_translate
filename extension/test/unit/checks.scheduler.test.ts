@@ -1,0 +1,413 @@
+/*
+ * The check scheduler (contract C-C, plan 4A.2 to 4A.4) with fake timers and fake kinds: debounce,
+ * ignored folders, coalescing, prerequisite gating, `after`, staleness, failure with the last good
+ * result, project change, fixture freeze, and the cache. Plus the prerequisite kind and the check child.
+ */
+import * as assert from "node:assert/strict";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+
+import { CheckCache, cacheFile, projectHash } from "../../src/checks/cache";
+import { KINDS } from "../../src/checks/kinds";
+import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
+import { Scheduler, SchedulerDeps, runCheckChild } from "../../src/checks/scheduler";
+import { CHECK_KINDS, CheckContext, CheckDefinition, CheckKind, CheckResult, CliResult, NotBuiltError, PrereqData } from "../../src/checks/types";
+import { globToRegExp, isIgnored, relativeTo } from "../../src/checks/watch";
+import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
+
+const FOLDER = path.resolve("proj");
+
+/** A prerequisite result: Python and tool present, folder open unless said otherwise. */
+function prereqData(over: Partial<PrereqData> = {}): PrereqData {
+  return { state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
+    tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11", ...over };
+}
+
+/** A kind whose runs the test resolves by hand. */
+class ManualKind {
+  runs = 0;
+  private resolvers: ((v: unknown) => void)[] = [];
+  private rejecters: ((e: unknown) => void)[] = [];
+  readonly def: CheckDefinition;
+
+  constructor(kind: CheckKind, triggers: CheckDefinition["triggers"] = {}, needsFolder = true) {
+    this.def = { kind, triggers, needsFolder, run: () => {
+      this.runs += 1;
+      return new Promise((resolve, reject) => { this.resolvers.push(resolve); this.rejecters.push(reject); });
+    } };
+  }
+
+  /** End the oldest open run with data. */
+  resolve(data: unknown = { n: this.runs }): void {
+    this.rejecters.shift();
+    this.resolvers.shift()?.(data);
+  }
+
+  reject(err: unknown): void {
+    this.resolvers.shift();
+    this.rejecters.shift()?.(err);
+  }
+}
+
+/** A scheduler over fake kinds with a prerequisite that answers at once. */
+function make(defs: CheckDefinition[], over: Partial<SchedulerDeps> = {}, pre: PrereqData | null = prereqData()) {
+  const timers = new FakeTimers();
+  const logs: string[] = [];
+  const prereq: CheckDefinition = { kind: "prereq", triggers: { startup: true, focus: true }, needsFolder: false,
+    run: () => (pre ? Promise.resolve(pre) : Promise.reject(new Error("no"))) };
+  const s = new Scheduler({
+    definitions: [prereq, ...defs],
+    context: () => ({}) as CheckContext,
+    cache: null, timers, now: () => new Date(timers.now), folder: () => FOLDER,
+    failureLog: (kind, text) => { logs.push(text); return `reports/${kind}.log`; },
+    debounceMs: 2000,
+    ...over,
+  });
+  return { s, timers, logs, setPre: (p: PrereqData | null) => { pre = p; } };
+}
+
+describe("watch helpers (plan 4A.4)", () => {
+  it("ignores .git, build, node_modules and reports at any depth", () => {
+    for (const p of [".git/HEAD", "build/app.arb", "a/node_modules/x.json", "reports/x.log", "sub/BUILD/y.arb"]) {
+      assert.ok(isIgnored(p), p);
+    }
+    assert.ok(!isIgnored("lib/l10n/app_de.arb"));
+  });
+
+  it("globs: ** spans folders, * stays in one name, case-insensitive", () => {
+    assert.ok(globToRegExp("**/*.arb").test("lib/l10n/app_de.arb"));
+    assert.ok(globToRegExp("**/*.arb").test("app.ARB"));
+    assert.ok(!globToRegExp("*.arb").test("lib/app.arb"));
+    assert.ok(globToRegExp(".saropa-translate/**").test(".saropa-translate/config.yaml"));
+    assert.ok(globToRegExp("package.nls*.json").test("package.nls.de.json"));
+  });
+
+  it("relative paths only inside the project", () => {
+    assert.equal(relativeTo(FOLDER, path.join(FOLDER, "lib", "a.arb")), "lib/a.arb");
+    assert.equal(relativeTo(FOLDER, path.resolve("other", "a.arb")), null);
+  });
+});
+
+describe("check scheduler (contract C-C)", () => {
+  it("debounces: one run 2 seconds after the last change, not one per change", async () => {
+    const project = new ManualKind("project", { files: ["**/*.arb"] });
+    const { s, timers } = make([project.def]);
+    s.request("prereq", "test");
+    await flush();
+    // Three saves at 0, 1000 and 1500 ms, as a formatter or a branch switch makes them.
+    s.watch.changed(path.join(FOLDER, "lib", "app_de.arb"));
+    timers.advance(1000);
+    s.watch.changed(path.join(FOLDER, "lib", "app_fr.arb"));
+    timers.advance(500);
+    s.watch.changed(path.join(FOLDER, "lib", "app_it.arb"));
+    timers.advance(1999);
+    await flush();
+    assert.equal(project.runs, 0, "still waiting 2 s after the last change");
+    timers.advance(1);
+    await flush();
+    assert.equal(project.runs, 1);
+  });
+
+  it("changes in ignored folders, outside the project or not matching a pattern start nothing", async () => {
+    const project = new ManualKind("project", { files: ["**/*.arb"] });
+    const { s, timers } = make([project.def]);
+    s.request("prereq", "test");
+    await flush();
+    s.watch.changed(path.join(FOLDER, "build", "app.arb"));
+    s.watch.changed(path.join(FOLDER, ".git", "index"));
+    s.watch.changed(path.resolve("elsewhere", "app.arb"));
+    s.watch.changed(path.join(FOLDER, "lib", "main.dart"));
+    timers.advance(5000);
+    await flush();
+    assert.equal(project.runs, 0);
+  });
+
+  it("a suspended watch drops changes until the run lets go", async () => {
+    const project = new ManualKind("project", { files: ["**/*.arb"] });
+    const { s, timers } = make([project.def]);
+    s.request("prereq", "test");
+    await flush();
+    const hold = s.suspendWatch();
+    s.watch.changed(path.join(FOLDER, "a.arb"));
+    timers.advance(5000);
+    await flush();
+    assert.equal(project.runs, 0);
+    hold.dispose();
+    hold.dispose();
+    s.watch.changed(path.join(FOLDER, "a.arb"));
+    timers.advance(2000);
+    await flush();
+    assert.equal(project.runs, 1);
+  });
+
+  it("coalesces: triggers during a run give exactly one more run at its end", async () => {
+    const project = new ManualKind("project");
+    const { s } = make([project.def]);
+    s.request("prereq", "test");
+    await flush();
+    s.request("project", "a");
+    await flush();
+    s.request("project", "b");
+    s.request("project", "c");
+    s.request("project", "d");
+    assert.equal(project.runs, 1);
+    assert.ok(s.isRunning("project"));
+    project.resolve();
+    await flush();
+    assert.equal(project.runs, 2);
+    project.resolve();
+    await flush();
+    assert.equal(project.runs, 2);
+    assert.ok(!s.isRunning("project"));
+  });
+
+  it("nothing runs before the prerequisite check passed; waiting kinds run when it does", async () => {
+    const project = new ManualKind("project");
+    const missing = prereqData({ state: "no_python", python: { found: false, version: null, path: null, ok: false, command: ["py"] } });
+    const { s, setPre } = make([project.def], {}, missing);
+    s.request("project", "open");
+    await flush();
+    assert.equal(project.runs, 0, "Python missing: the screen shows the card, no spinner");
+    assert.equal((s.get("prereq")!.data as PrereqData).state, "no_python");
+    setPre(prereqData());
+    s.focus();
+    await flush();
+    assert.equal(project.runs, 1, "the window came back with Python installed");
+  });
+
+  it("kinds that read the project do not run with no folder open", async () => {
+    const project = new ManualKind("project");
+    const pc = new ManualKind("pc", {}, false);
+    const { s } = make([project.def, pc.def], {}, prereqData({ state: "no_folder", folder: { open: false, path: null } }));
+    s.request("prereq", "t");
+    await flush();
+    s.request("project", "t");
+    s.request("pc", "t");
+    await flush();
+    assert.equal(project.runs, 0);
+    assert.equal(pc.runs, 1);
+  });
+
+  it("`after` reruns a kind when another one succeeds (history after project)", async () => {
+    const project = new ManualKind("project");
+    const history = new ManualKind("history", { after: ["project"] });
+    const { s } = make([project.def, history.def]);
+    s.request("prereq", "t");
+    await flush();
+    s.request("project", "t");
+    await flush();
+    project.resolve();
+    await flush();
+    assert.equal(history.runs, 1);
+    project.reject(new Error("unused"));
+  });
+
+  it("a failure keeps the last good data, says one line and writes the failure log (choice C6)", async () => {
+    const project = new ManualKind("project");
+    const history = new ManualKind("history", { after: ["project"] });
+    const { s, logs } = make([project.def, history.def]);
+    const results: CheckResult[] = [];
+    s.onResult((r) => results.push(r));
+    s.request("prereq", "t");
+    await flush();
+    s.request("project", "t");
+    await flush();
+    project.resolve({ broken: 3 });
+    await flush();
+    history.resolve();
+    s.request("project", "again");
+    await flush();
+    project.reject(new Error("KeyError: de\nmore detail"));
+    await flush();
+    const r = s.get("project")!;
+    assert.equal(r.ok, false);
+    assert.equal(r.data, null);
+    assert.deepEqual(r.lastGood?.data, { broken: 3 });
+    assert.deepEqual(r.error, { line: "KeyError: de", log: "reports/project.log" });
+    assert.equal(logs.length, 1);
+    assert.equal(history.runs, 1, "a failed check does not start its followers");
+    assert.ok(results.some((x) => x.kind === "project" && !x.ok));
+  });
+
+  it("a kind not built yet stores nothing and writes no log", async () => {
+    const stub: CheckDefinition = { kind: "bench", triggers: {}, needsFolder: false, run: () => Promise.reject(new NotBuiltError("bench")) };
+    const { s, logs } = make([stub]);
+    s.request("prereq", "t");
+    await flush();
+    s.request("bench", "t");
+    await flush();
+    assert.equal(s.get("bench"), null);
+    assert.equal(logs.length, 0);
+  });
+
+  it("stale rules: fresh results are kept on open; a file change or age makes them stale", async () => {
+    const project = new ManualKind("project", { files: ["**/*.arb"] });
+    const pc = new ManualKind("pc", { maxAgeMs: 1000 }, false);
+    const { s, timers } = make([project.def, pc.def]);
+    s.request("prereq", "t");
+    await flush();
+    s.request("project", "t");
+    s.request("pc", "t");
+    await flush();
+    project.resolve();
+    pc.resolve();
+    await flush();
+    timers.advance(10);
+    s.requestIfStale("project", "open");
+    s.requestIfStale("pc", "open");
+    await flush();
+    assert.equal(project.runs, 1);
+    assert.equal(pc.runs, 1);
+    s.watch.changed(path.join(FOLDER, "x.arb"));
+    timers.advance(2000);
+    await flush();
+    assert.equal(project.runs, 2, "the change itself reran it");
+    project.resolve();
+    timers.advance(1000);
+    await flush();
+    s.requestIfStale("pc", "open");
+    await flush();
+    assert.equal(pc.runs, 2, "older than its maxAgeMs");
+  });
+
+  it("a result for a project that is no longer open is thrown away", async () => {
+    const project = new ManualKind("project");
+    const { s } = make([project.def]);
+    s.request("prereq", "t");
+    await flush();
+    s.request("project", "t");
+    await flush();
+    s.projectChanged();
+    project.resolve({ old: true });
+    await flush();
+    assert.equal(s.get("project"), null);
+  });
+
+  it("progress reaches listeners and stops with null at the end", async () => {
+    let report: ((e: { step: string; label: string }) => void) | null = null;
+    const def: CheckDefinition = { kind: "project", triggers: {}, run: (ctx) => {
+      report = ctx.progress;
+      return new Promise((resolve) => setImmediate(() => resolve(1)));
+    } };
+    const seen: (string | null)[] = [];
+    const { s } = make([def], { context: (_k, progress) => ({ progress }) as unknown as CheckContext });
+    s.onProgress((kind, e) => { if (kind === "project") { seen.push(e ? e.label : null); } });
+    s.request("prereq", "t");
+    await flush();
+    s.request("project", "t");
+    report!({ step: "", label: "Reading German" });
+    assert.equal(s.progress("project")?.label, "Reading German");
+    await flush();
+    assert.deepEqual(seen, ["Reading German", null]);
+  });
+
+  it("repeating kinds run only while visible", async () => {
+    const engines = new ManualKind("engines", { everyMs: 600_000 }, false);
+    const { s, timers } = make([engines.def]);
+    s.request("prereq", "t");
+    await flush();
+    s.setVisible(["engines"]);
+    timers.advance(600_000);
+    await flush();
+    assert.equal(engines.runs, 1);
+    engines.resolve();
+    await flush();
+    s.setVisible([]);
+    timers.advance(3_000_000);
+    await flush();
+    assert.equal(engines.runs, 1);
+  });
+
+  it("fixture mode: nothing runs, results come from the fixture", async () => {
+    const project = new ManualKind("project");
+    const frozen = new Map<CheckKind, CheckResult>([["project", { kind: "project", at: "2026-01-01T00:00:00Z", ok: true, data: 7, lastGood: null }]]);
+    const { s } = make([project.def], { frozen });
+    s.start();
+    s.request("project", "t");
+    await flush();
+    assert.equal(project.runs, 0);
+    assert.equal(s.get("project")?.data, 7);
+  });
+
+  it("results go to the cache and are read back from it", async () => {
+    const store = new Map<string, string>();
+    const cache = new CheckCache({ read: (f) => store.get(f) ?? null, write: (f, b) => { store.set(f, b); } }, () => "D", () => FOLDER);
+    const project = new ManualKind("project");
+    const { s } = make([project.def], { cache });
+    s.request("prereq", "t");
+    await flush();
+    s.request("project", "t");
+    await flush();
+    project.resolve({ cached: true });
+    await flush();
+    const file = cacheFile("D", FOLDER, "project");
+    assert.ok(file.includes(path.join("ui-cache", projectHash(FOLDER))));
+    assert.ok(store.has(file));
+    const again = make([new ManualKind("project").def], { cache }).s;
+    assert.deepEqual(again.get("project")?.data, { cached: true });
+    store.set(file, "{damaged");
+    assert.equal(new CheckCache({ read: (f) => store.get(f) ?? null, write: () => undefined }, () => "D", () => FOLDER).read("project"), null);
+  });
+
+  it("the project hash ignores case and a trailing separator on Windows, and has a name for no project", () => {
+    assert.equal(projectHash(null), "no-project");
+    if (process.platform === "win32") {
+      assert.equal(projectHash("C:\\Src\\App\\"), projectHash("c:\\src\\app"));
+    }
+    assert.match(projectHash(FOLDER), /^[0-9a-f]{16}$/);
+  });
+
+  it("every check kind has exactly one definition", () => {
+    assert.deepEqual(KINDS.map((k) => k.kind), [...CHECK_KINDS]);
+  });
+});
+
+describe("prerequisite kind (plan 4.2)", () => {
+  const exec = (r: Partial<CliResult>) => () => Promise.resolve({ code: 0, stdout: "", stderr: "", json: null, reason: "exit", ...r } as CliResult);
+  const ctx = (over: Partial<CheckContext>): CheckContext => ({
+    project: { name: "app", folder: FOLDER }, repo: "T", data: "D", python: ["py", "-3"],
+    cli: () => Promise.reject(new Error("not used")), exec: exec({ stdout: '{"v": [3, 12, 1], "exe": "C:\\\\py.exe"}\n' }),
+    exists: () => true, progress: () => undefined, previous: null, ...over,
+  });
+
+  it("versions: 3.11 and newer pass", () => {
+    assert.ok(versionOk([3, 11, 0]));
+    assert.ok(versionOk([3, 14]));
+    assert.ok(versionOk([4, 0]));
+    assert.ok(!versionOk([3, 9, 18]));
+    assert.ok(!versionOk([2, 7]));
+    assert.equal(parseProbe("Python was not found"), null);
+    assert.deepEqual(parseProbe('noise\n{"v": [3, 11, 2], "exe": "x"}'), { version: [3, 11, 2], exe: "x" });
+  });
+
+  it("all present is ok", async () => {
+    const d = await runPrereq(ctx({}));
+    assert.equal(d.state, "ok");
+    assert.equal(d.python.version, "3.12.1");
+    assert.equal(d.python.path, "C:\\py.exe");
+  });
+
+  it("card order: no Python, old Python, no tool files, no folder", async () => {
+    assert.equal((await runPrereq(ctx({ exec: exec({ reason: "spawn", code: null }) }))).state, "no_python");
+    assert.equal((await runPrereq(ctx({ exec: exec({ code: 9009 }) }))).state, "no_python");
+    assert.equal((await runPrereq(ctx({ exec: exec({ stdout: '{"v":[3,9,1],"exe":"p"}' }) }))).state, "old_python");
+    assert.equal((await runPrereq(ctx({ exists: () => false }))).state, "no_tool");
+    assert.equal((await runPrereq(ctx({ repo: null }))).state, "no_tool");
+    assert.equal((await runPrereq(ctx({ project: null }))).state, "no_folder");
+  });
+});
+
+describe("check child", () => {
+  it("parses stdout JSON, hands on progress and keeps other stderr lines", async () => {
+    const fake = new FakeSpawn();
+    const seen: string[] = [];
+    const done = runCheckChild(fake.spawn, "py", ["x"], { cwd: "C", env: { A: "1" }, timeoutMs: 60_000, progress: (e) => seen.push(e.label) });
+    fake.last.child.err('saropa-progress: {"v":1,"label":"Reading German","done":1,"total":2}\nwarn\n').out('{"schema":"x"}').close(0);
+    const r = await done;
+    assert.deepEqual(r.json, { schema: "x" });
+    assert.equal(r.stderr, "warn");
+    assert.equal(r.reason, "exit");
+    assert.deepEqual(seen, ["Reading German"]);
+    assert.deepEqual(fake.last.options.stdio, ["ignore", "pipe", "pipe"]);
+  });
+});

@@ -37,6 +37,13 @@ def read(root: Path, engine_ids: Iterable[str],
     """
     found = store if store is not None else keystore.KeyStore(key_file(root))
     out = []
+    try:
+        # Which engines the file itself holds. "present" can also come from an environment
+        # variable (shared.keys_from_env), and the tool can neither replace nor delete that one,
+        # so the page needs to tell the two apart. A missing file is not read at all.
+        stored = set(found.engines()) if found.path.exists() else set()
+    except keystore.KeyStoreError:
+        return [], UNAVAILABLE
     for engine_id in sorted(set(engine_ids)):
         try:
             status = found.status(engine_id)
@@ -45,5 +52,6 @@ def read(root: Path, engine_ids: Iterable[str],
             # error text names no key, but it is not echoed either.
             return [], UNAVAILABLE
         # Only the two C15 statuses pass, so no other value can reach the view.
-        out.append({"engine_id": engine_id, "status": status if status in STATUSES else keystore.ABSENT})
+        out.append({"engine_id": engine_id, "status": status if status in STATUSES else keystore.ABSENT,
+                    "stored": engine_id in stored})
     return out, SOURCE

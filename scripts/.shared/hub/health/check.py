@@ -1,0 +1,218 @@
+"""The unified project check: one pass over a folder, one ``project-check.v1`` document.
+
+Folds together what used to take five commands: the audit (counts and
+validator findings), the strict catalog gate (missing texts, the known
+problems list), the key scan (unused texts and where code uses each text),
+the settings check (``doctor``, with ``--doctor``) and coverage (per
+language shares). It also carries what the old scripts add to these:
+``verify_locales`` and the garbage scan (``oldchecks``), the old tool's bad
+saved translations (``saved``), and which rows ``repair`` can fix
+(``fixes``). It runs no model and needs no daemon.
+
+Writes go only to the tool's data folder: the silent registration, the
+per-file cache, the change-note record, the audit file and one progress
+history point. The project itself is only read.
+
+Steps, each with a progress line (contract C-A): ``detect``,
+``read_source``, ``read_locale``, ``settings`` (with ``--doctor``),
+``unused`` (the slowest, so last before saving) and ``save``.
+"""
+from __future__ import annotations
+
+import contextlib
+import gc
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from hub import audit as _audit
+from hub import configcheck
+from hub.audit import c5
+from hub.configcheck import files
+from hub.keyscan import KeyScanError
+from hub.prompts import languages as _languages
+from hub.settings import paths
+from hub.validate import VALIDATOR_VERSION
+from hub.write import baseline as _baseline
+
+from . import catalogs, document, fixes, oldchecks, project, saved, store
+from . import unused as _unused
+
+# Progress step ids (docs/contracts/saropa-progress.md, health row).
+STEP_DETECT, STEP_SOURCE, STEP_LOCALE = "detect", "read_source", "read_locale"
+STEP_SETTINGS, STEP_UNUSED, STEP_SAVE = "settings", "unused", "save"
+
+# progress(step, done, total, item, name): the caller turns it into a localized line;
+# *name* is the item as a person reads it (a language name for a language tag).
+Progress = Callable[[str, "int | None", "int | None", "str | None", "str | None"], None]
+
+
+@dataclass
+class Outcome:
+    """The document and what the caller should say besides it."""
+
+    doc: dict
+    # Technical detail of a failure, for stderr and the log; never on a screen.
+    detail: str = ""
+    # Problems while saving (cache, audit file, history): said, never a failed check.
+    notes: list[str] = field(default_factory=list)
+
+
+def _silent(step: str, done: int | None = None, total: int | None = None, item: str | None = None,
+            name: str | None = None) -> None:
+    """Default progress sink: nothing."""
+
+
+def _language_names(config) -> dict[str, str]:
+    """English language names for the screens: the project's own name first, then the tool's table."""
+    out: dict[str, str] = {}
+    for locale in config.locales:
+        try:
+            out[locale] = _languages.name(locale, override=config.language_name(locale))
+        except _languages.UnknownLanguage:
+            # No name known: the tag itself is still an honest label.
+            out[locale] = locale
+    return out
+
+
+def _project_block(found: project.Found) -> dict:
+    """``project`` of the document."""
+    return {"name": found.name, "folder": str(found.folder), "kind": found.kind, "registered": found.registered}
+
+
+def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[str]]:
+    """``(settings_notes, C5 config findings, rules that ran)`` of the settings check (``doctor``)."""
+    # One shared tree walk for the findings and the list of rules that ran.
+    with files.session():
+        items = configcheck.run(found.folder, found.config.name)
+        checked = configcheck.checked_rules(found.folder)
+    notes = [{"rule_id": f.rule_id, "severity": f.severity, "detail": f.detail, "evidence": f.evidence}
+             for f in items]
+    c5_items = [{"rule_id": f.rule_id, "severity": f.severity, "evidence": f.evidence, "detail": f.detail,
+                 "audit_ref": f.audit_ref} for f in items]
+    return notes, c5_items, checked
+
+
+@contextlib.contextmanager
+def _collector_paused():
+    """Pause the cyclic garbage collector for one check, then put it back as it was.
+
+    A check builds hundreds of thousands of small objects that live until the
+    document is done, so the collector only re-walks them (measured: 8% of a
+    first check, 30% of a repeat one). Reference counting still frees the rest.
+    """
+    was_on = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        # A caller that had it off keeps it off.
+        if was_on:
+            gc.enable()
+
+
+@_collector_paused()
+def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = False,
+        progress: Progress = _silent, generated_at: str | None = None) -> Outcome:
+    """Check the project at *folder* (an existing folder) and return the document."""
+    stamp_time = generated_at or _audit.utc_stamp()
+    progress(STEP_DETECT, None, None, None, None)
+    found = project.find(hub, folder)
+    doc = document.base_document(generated_at=stamp_time, project=_project_block(found), state=document.FAILED)
+    if found.error:
+        doc["error"] = {"reason_key": found.error}
+        return Outcome(doc, found.detail)
+    if found.config is None:
+        # No second language: only English files, or no translation files at all.
+        if found.english_only:
+            doc["state"] = document.ONLY_ENGLISH
+            doc["source"]["files"] = found.english_only
+            doc["totals"]["texts"] = sum(f["texts"] for f in found.english_only)
+        else:
+            doc["state"] = document.NO_FILES
+        return Outcome(doc)
+    config = found.config
+    cache_stamp = f"{VALIDATOR_VERSION}:{found.config_stamp}:{oldchecks.rules_stamp()}"
+    previous = store.load_files(hub, found.folder, cache_stamp) if incremental else {}
+    names = _language_names(config)
+    try:
+        judged = catalogs.read(found.folder, config, previous=previous, incremental=incremental,
+                               on_source=lambda done, total: progress(STEP_SOURCE, done, total,
+                                                                      document.SOURCE_LOCALE, None),
+                               on_locale=lambda tag, done, total: progress(STEP_LOCALE, done, total, tag,
+                                                                           names.get(tag, tag)))
+        known = _baseline.load(_baseline.baseline_path(found.folder))
+    except (catalogs.ReadError, _baseline.BaselineError) as exc:
+        doc["error"] = {"reason_key": project.ERROR_UNREADABLE}
+        return Outcome(doc, str(exc))
+    doc["state"] = document.OK
+    c5_extra: list[dict] = []
+    checked: list[str] | None = None
+    # The settings check reads the whole project tree; only on request.
+    if doctor:
+        progress(STEP_SETTINGS, None, None, None, None)
+        doc["settings_notes"], c5_extra, checked = _settings_notes(found)
+    progress(STEP_UNUSED, None, None, None, None)
+    try:
+        scanned = _unused.scan(found.folder, config)
+    except KeyScanError:
+        # Could not look: the count stays null and release stays blocked, never "none unused".
+        scanned = None
+    rows, unused_count = document.fill(doc, judged, order=list(config.locales), names=names,
+                                       baseline=known, where=scanned.where if scanned else {},
+                                       unused=scanned.unused if scanned else None, incremental=incremental)
+    progress(STEP_SAVE, 0, 1, None, None)
+    outcome = Outcome(doc)
+    doc["saved_translations"], saved_note = saved.count(hub, found.folder, config)
+    outcome.notes += [n for n in (saved_note, fixes.fill(doc["problems"], judged, found.folder, config)) if n]
+    counts = document.counts_by_kind(rows, unused_count)
+    last = store.load_last(hub, found.folder)
+    doc["since_last"] = document.since_last(last, counts, list(config.locales))
+    mark = document.fingerprint(rows, doc["unused"], doc["languages"])
+    block = document.c5_block(config.name, judged, list(config.locales))
+    block["config_findings"] += c5_extra
+    if checked is not None:
+        block["config_checks"] = checked
+    if scanned is not None:
+        block["key_scan"] = scanned.result.as_dict()
+    doc["audit_file"] = _save_audit(hub, found, block, stamp_time, last, mark, outcome.notes)
+    try:
+        # Rewriting an unchanged cache was a good part of a repeat check's time.
+        if not incremental or judged.cache != previous:
+            store.save_files(hub, found.folder, cache_stamp, judged.cache)
+        store.save_last(hub, found.folder, at=stamp_time, counts=counts, fingerprint=mark,
+                        audit_file=doc["audit_file"])
+    except OSError as exc:
+        # The result is right; only the next check is slower and has no change note.
+        outcome.notes.append(f"cache: {exc}")
+    progress(STEP_SAVE, 1, 1, None, None)
+    return outcome
+
+
+def _save_audit(hub: Path, found: project.Found, block: dict, stamp_time: str, last: dict | None, mark: str,
+                notes: list[str]) -> str | None:
+    """Write the audit file and one history point, unless nothing changed since the last check.
+
+    A check runs on every save the screens notice, so an unchanged result
+    points at the previous audit file instead of writing a copy, and adds no
+    flat history point. A failure is noted, never raised: the check is done.
+    """
+    previous = last.get("audit_file") if last else None
+    # Same result as last time and its file still there: reuse it.
+    if last and last.get("fingerprint") == mark and isinstance(previous, str) and Path(previous).is_file():
+        return previous
+    try:
+        doc = _audit.build([block], generated_at=stamp_time)
+        target = paths.audits_folder(hub) / _audit.audit_file_name(stamp_time)
+        c5.write(target, doc)
+    except (c5.C5Error, OSError) as exc:
+        notes.append(f"audit file: {exc}")
+        return None
+    from hub.progress import history  # noqa: PLC0415 - history pulls in the level stores; only when saving
+
+    try:
+        history.record(hub, found.folder, block, time=stamp_time, source=history.AUDIT,
+                       validator_version=doc["validator_version"], config=found.config, live=False)
+    except Exception as exc:  # noqa: BLE001 - history must never fail a finished check
+        notes.append(f"history: {type(exc).__name__}: {exc}")
+    return str(target)

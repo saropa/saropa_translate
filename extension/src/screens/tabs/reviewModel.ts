@@ -1,0 +1,713 @@
+/*
+ * Run > Review: the pure model (no vscode import, so the unit tests cover all of it).
+ *
+ * Salvaged from branch review-list-unverified (e517069, extension/src/reviewModel.ts) and adapted to
+ * the screens (BUILD_PLAN section 1):
+ *   - kept: the reason list, the readers (attention list, chips, preview facts), the command builders
+ *     and the selection file;
+ *   - removed: logName (logFile.stamp is the one copy), the read-only "Save ... List" menu entries
+ *     (the plan forbids Show buttons) and the data folder override argument (the run service and the
+ *     checks pass the tool's environment; nothing on a screen chooses a folder);
+ *   - added: --model on the redo preview and run (open handover item 6: a model picker with the
+ *     current default selected), the six chips of plan 7.8, the levels list and project approval
+ *     readers, model names with their version ("Qwen 3.5, 9B"), and the translator export and import.
+ *
+ * Owner rules this file carries: no typed IDs, file or folder fields (chosen texts reach the CLI in a
+ * selection file); old records that only say "qwen" are "Qwen, version unknown"; no time estimates.
+ */
+
+// ---- the list ---------------------------------------------------------------------------------
+
+/** Why a translation is listed, in display order (hub/redo/find.py REASONS). */
+export const REASONS = ["problem", "english_changed", "qwen", "nllb", "google", "english", "redone"] as const;
+export type Reason = typeof REASONS[number];
+/** Reasons that mean "made by an old engine" (one chip covers them all, plan 7.8). */
+export const OLD_ENGINE_REASONS: readonly string[] = ["qwen", "nllb", "google", "english"];
+/** Engines a redo may replace (hub/redo/find.py REDOABLE): every listed engine plus the tool's own and unknown. */
+export const REDO_ENGINES = ["qwen", "nllb", "google", "english", "hub", "unknown"] as const;
+/** Most rows sent per chip; the counts stay whole and a bulk action without a selection covers every row. */
+export const MAX_ROWS = 200;
+/** The reason recorded with screen edits and level changes (the CLI asks for one). */
+export const SCREEN_REASON = "Review screen";
+
+/** The chips of plan 7.8, in display order. The first four need action. */
+export const CHIPS = ["held_back", "english_changed", "old_engine", "redone", "approved", "locked"] as const;
+export type ChipId = typeof CHIPS[number];
+/** Chips whose rows wait for a person; Approved and Locked are there to look back and undo. */
+export const ACTION_CHIPS: readonly ChipId[] = ["held_back", "english_changed", "old_engine", "redone"];
+
+/** One translation that needs a look (redo-attention.v1 items[]). */
+export interface ReviewItem {
+  resource: string;
+  key: string;
+  locale: string;
+  level: string;
+  english: string;
+  /** null when the text has no translation. */
+  value: string | null;
+  engine: string;
+  /** "" when not recorded. */
+  model: string;
+  notes: string[];
+  reasons: string[];
+  /** Redo journal entry number while the redo is not decided, else null. */
+  entry: number | null;
+  /** The value before the redo (redone rows only). */
+  oldValue: string | null;
+}
+
+/** The attention list. */
+export interface AttentionData {
+  project: string;
+  total: number;
+  items: ReviewItem[];
+}
+
+/** One row of the levels list (levels-list contract). */
+export interface LevelRow {
+  resource: string;
+  key: string;
+  locale: string;
+  level: string;
+  english: string;
+  value: string | null;
+  /** true, false, or null when unknown. */
+  sourceChanged: boolean | null;
+}
+
+/** The levels list. */
+export interface LevelsData {
+  counts: Record<string, number>;
+  strings: LevelRow[];
+}
+
+/** Whether the tool may write this project's translation files (D30), and its name in the tool's list. */
+export interface Approval {
+  /** null when the project is not in the tool's list or the list could not be read. */
+  approved: boolean | null;
+  name: string | null;
+}
+
+/** What the review check gives (checks/kinds/review.ts). */
+export interface ReviewCheck {
+  attention: AttentionData;
+  /** null when the levels list could not be read; the attention list still shows (one result never hides another). */
+  levels: LevelsData | null;
+  approval: Approval;
+  /** The folder whose reports\ takes exports: the project, or the tool's own for a protected project. */
+  exportFolder: string | null;
+}
+
+/** A row's id: its three identity fields, which can hold any character, as JSON. */
+export function itemId(i: { resource: string; key: string; locale: string }): string {
+  return JSON.stringify([i.resource, i.key, i.locale]);
+}
+
+/** A plain object, or null. */
+function record(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** A string list from an unknown value (anything else gives an empty list). */
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+/** JSON from CLI output text; null when it is not JSON. A note printed before the document is skipped. */
+function jsonOf(output: unknown): unknown {
+  if (typeof output !== "string") {
+    return output;
+  }
+  const start = output.indexOf("{");
+  if (start < 0) {
+    return null;
+  }
+  try {
+    return JSON.parse(output.slice(start));
+  } catch {
+    return null;
+  }
+}
+
+/** The attention list from the command's JSON (or its text); null when it is not the expected data. */
+export function parseAttention(output: unknown): AttentionData | null {
+  const raw = record(jsonOf(output));
+  // Another schema means the CLI changed; refuse rather than show wrong rows.
+  if (!raw || raw.schema !== "redo-attention.v1" || !Array.isArray(raw.items)) {
+    return null;
+  }
+  const items = raw.items.map((x): ReviewItem => {
+    const r = record(x) || {};
+    return {
+      resource: String(r.resource ?? ""), key: String(r.key ?? ""), locale: String(r.locale ?? ""),
+      level: String(r.level ?? ""), english: String(r.english ?? ""),
+      value: typeof r.value === "string" ? r.value : null,
+      engine: String(r.engine ?? "unknown"), model: String(r.model ?? ""), notes: strings(r.notes),
+      reasons: strings(r.reasons),
+      entry: typeof r.entry === "number" ? r.entry : null,
+      oldValue: typeof r.old_value === "string" ? r.old_value : null,
+    };
+  });
+  return { project: String(raw.project ?? ""), total: typeof raw.total === "number" ? raw.total : items.length, items };
+}
+
+/** The levels list from the command's JSON; null when it is not the expected data. */
+export function parseLevels(output: unknown): LevelsData | null {
+  const raw = record(jsonOf(output));
+  // The levels list has no schema field; the two keys are its shape.
+  if (!raw || !record(raw.counts) || !Array.isArray(raw.strings)) {
+    return null;
+  }
+  const counts: Record<string, number> = {};
+  for (const [level, n] of Object.entries(record(raw.counts)!)) {
+    counts[level] = typeof n === "number" ? n : 0;
+  }
+  const rows = raw.strings.map((x): LevelRow => {
+    const r = record(x) || {};
+    return {
+      resource: String(r.resource ?? ""), key: String(r.key ?? ""), locale: String(r.locale ?? ""),
+      level: String(r.level ?? ""), english: String(r.english ?? ""),
+      value: typeof r.value === "string" ? r.value : null,
+      sourceChanged: typeof r.source_changed === "boolean" ? r.source_changed : null,
+    };
+  });
+  return { counts, strings: rows };
+}
+
+/** Two folder paths name the same folder (Windows paths compare without case and slash style). */
+export function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => p.replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
+  return !!a && !!b && norm(a) === norm(b);
+}
+
+/** This project's approval from `projects list --json` (projects-list.v1), matched by folder. */
+export function parseApproval(output: unknown, folder: string): Approval {
+  const raw = record(jsonOf(output));
+  if (!raw || raw.schema !== "projects-list.v1" || !Array.isArray(raw.projects)) {
+    return { approved: null, name: null };
+  }
+  const entry = raw.projects.map(record).find((p) => p && typeof p.path === "string" && samePath(p.path, folder));
+  // A folder the tool does not list yet: the write command itself says why it refuses.
+  if (!entry) {
+    return { approved: null, name: null };
+  }
+  return { approved: entry.migration_approved === true, name: String(entry.name ?? "") || null };
+}
+
+// ---- chips and rows -----------------------------------------------------------------------------
+
+/** The chips a listed item belongs to. */
+export function chipsOfItem(item: ReviewItem): ChipId[] {
+  const out: ChipId[] = [];
+  if (item.reasons.includes("problem")) {
+    out.push("held_back");
+  }
+  if (item.reasons.includes("english_changed")) {
+    out.push("english_changed");
+  }
+  if (item.reasons.some((r) => OLD_ENGINE_REASONS.includes(r))) {
+    out.push("old_engine");
+  }
+  if (item.reasons.includes("redone")) {
+    out.push("redone");
+  }
+  return out;
+}
+
+/** The chip of a levels-list row: approved by a model or a person, or locked; else none. */
+export function chipOfLevel(level: string): ChipId | null {
+  if (level === "blind_approved" || level === "native_approved") {
+    return "approved";
+  }
+  return level === "blocked" ? "locked" : null;
+}
+
+/** One row as the screen and the actions see it. */
+export interface Row {
+  id: string;
+  chips: ChipId[];
+  resource: string;
+  key: string;
+  locale: string;
+  level: string;
+  english: string;
+  value: string | null;
+  oldValue: string | null;
+  entry: number | null;
+  engine: string;
+  model: string;
+  notes: string[];
+  reasons: string[];
+}
+
+/**
+ * Every row of the check, attention items first. Approved and locked texts come from the levels list;
+ * one that is also listed for attention gets the extra chip instead of a second row.
+ */
+export function allRows(check: ReviewCheck): Row[] {
+  const rows = new Map<string, Row>();
+  for (const i of check.attention.items) {
+    rows.set(itemId(i), { id: itemId(i), chips: chipsOfItem(i), resource: i.resource, key: i.key, locale: i.locale,
+      level: i.level, english: i.english, value: i.value, oldValue: i.oldValue, entry: i.entry, engine: i.engine,
+      model: i.model, notes: i.notes, reasons: i.reasons });
+  }
+  for (const s of check.levels?.strings ?? []) {
+    const chip = chipOfLevel(s.level);
+    if (!chip) {
+      continue;
+    }
+    const id = itemId(s);
+    const known = rows.get(id);
+    if (known) {
+      // A person approved or locked it: the old engine that made it no longer asks for a look, and a
+      // machine redo would be refused anyway (C12). Changed English and undecided redos still ask.
+      known.chips = known.chips.filter((c) => c !== "old_engine");
+      known.chips.push(chip);
+      known.level = s.level;
+    } else {
+      rows.set(id, { id, chips: [chip], resource: s.resource, key: s.key, locale: s.locale, level: s.level,
+        english: s.english, value: s.value, oldValue: null, entry: null, engine: "unknown", model: "", notes: [],
+        reasons: [] });
+    }
+  }
+  return [...rows.values()];
+}
+
+/** The count of every chip (zero included: "Held back 0" is news). */
+export function chipCounts(rows: readonly Row[]): Record<ChipId, number> {
+  const counts = Object.fromEntries(CHIPS.map((c) => [c, 0])) as Record<ChipId, number>;
+  for (const row of rows) {
+    row.chips.forEach((c) => { counts[c] += 1; });
+  }
+  return counts;
+}
+
+/** The rows that wait for a person (at least one chip that needs action): the tab count. */
+export function waiting(rows: readonly Row[]): number {
+  return rows.filter((r) => r.chips.some((c) => ACTION_CHIPS.includes(c))).length;
+}
+
+/** The default chip: the largest group that needs action (plan 7.8); null when nothing waits. */
+export function defaultChip(counts: Record<ChipId, number>): ChipId | null {
+  let best: ChipId | null = null;
+  for (const chip of ACTION_CHIPS) {
+    // Ties keep the earlier chip, so held-back texts (a check failed) win over the others.
+    if (counts[chip] > 0 && (best === null || counts[chip] > counts[best])) {
+      best = chip;
+    }
+  }
+  return best;
+}
+
+/** The rows of a chip, in list order. */
+export function rowsOfChip(rows: readonly Row[], chip: ChipId): Row[] {
+  return rows.filter((r) => r.chips.includes(chip));
+}
+
+/**
+ * The rows an action covers: the chosen ids, or every row of the chip when nothing is chosen (the
+ * primary button names that count). Ids not in the list are dropped: a row may have left since.
+ */
+export function pick(rows: readonly Row[], chip: ChipId | null, ids: readonly string[]): Row[] {
+  if (ids.length) {
+    const wanted = new Set(ids);
+    return rows.filter((r) => wanted.has(r.id));
+  }
+  return chip ? rowsOfChip(rows, chip) : [];
+}
+
+/** The rows sent to the screen: at most MAX_ROWS per chip (the counts stay whole). */
+export function shownRows(rows: readonly Row[]): Row[] {
+  const keep = new Set<string>();
+  for (const chip of CHIPS) {
+    rowsOfChip(rows, chip).slice(0, MAX_ROWS).forEach((r) => keep.add(r.id));
+  }
+  return rows.filter((r) => keep.has(r.id));
+}
+
+/** Texts whose English changed but are not marked yet (Mark English Changed records them). */
+export function unmarkedEnglishChanged(levels: LevelsData | null): number {
+  return (levels?.strings ?? []).filter((s) => s.sourceChanged === true && s.level !== "outdated").length;
+}
+
+// ---- engines and models -------------------------------------------------------------------------
+
+/** A model tag in plain parts: "qwen3.5:9b" is {name "Qwen", version "3.5", size "9B"}. */
+export interface ModelParts {
+  tag: string;
+  name: string;
+  version: string;
+  size: string;
+}
+
+/** Display names of model families whose plain capitalization would be wrong. */
+const FAMILY_NAMES: Record<string, string> = { qwen: "Qwen", llama: "Llama", gemma: "Gemma", mistral: "Mistral",
+  phi: "Phi", deepseek: "DeepSeek", aya: "Aya", nllb: "NLLB" };
+
+/**
+ * The parts of a model tag (owner ruling: every model states its version plainly). A tag that does
+ * not read as family, version and size keeps itself as the name, so nothing is hidden.
+ */
+export function modelParts(tag: string): ModelParts {
+  const m = /^([A-Za-z]+)[-_]?(\d+(?:\.\d+)*)?(?:[-_.]?[A-Za-z]*)?(?::(\d+(?:\.\d+)?)([bBmM]))?/.exec(tag.trim());
+  if (!m || !m[1]) {
+    return { tag, name: tag, version: "", size: "" };
+  }
+  const family = m[1].toLowerCase();
+  const name = FAMILY_NAMES[family] || family.charAt(0).toUpperCase() + family.slice(1);
+  return { tag, name, version: m[2] || "", size: m[3] ? `${m[3]}${m[4].toUpperCase()}` : "" };
+}
+
+/** "Qwen 3.5 9B", "Qwen 3", or the tag itself (style guide 3.3: name and size, never the tag). */
+export function modelLabel(tag: string): string {
+  const p = modelParts(tag);
+  const head = p.version ? `${p.name} ${p.version}` : p.name;
+  return p.size ? `${head} ${p.size}` : head;
+}
+
+/** One choice of the redo model picker. */
+export interface ModelChoice extends ModelParts {
+  /** "6.6 GB", or "" when unknown. */
+  sizeText: string;
+  isDefault: boolean;
+}
+
+/** The picker: installed models with the current default first and selected. */
+export interface ModelPicker {
+  choices: ModelChoice[];
+  /** The current default's tag, or null when the engine check has not answered. */
+  defaultTag: string | null;
+}
+
+/** A size in bytes as "6.6 GB"; "" when unknown. */
+function gbText(bytes: unknown): string {
+  return typeof bytes === "number" && bytes > 0 ? `${(bytes / 1e9).toFixed(1)} GB` : "";
+}
+
+/**
+ * The picker from the engines check (docs/ENGINES_CLI.md status). Read defensively: the shape guessed
+ * in BUILD_PLAN C-D (default.model, size_gb) is read too, since W2-8 adapts that check in parallel.
+ */
+export function modelPicker(engines: unknown): ModelPicker {
+  const data = record(engines);
+  const def = record(data?.default);
+  const defaultTag = typeof def?.tag === "string" ? def.tag : typeof def?.model === "string" ? def.model : null;
+  const choices: ModelChoice[] = [];
+  const seen = new Set<string>();
+  const add = (row: Record<string, unknown> | null, tag: string) => {
+    if (!tag || seen.has(tag)) {
+      return;
+    }
+    seen.add(tag);
+    const size = gbText(row?.installed_size_bytes) || (typeof row?.download_text === "string" ? row.download_text : "")
+      || (typeof row?.size_gb === "number" ? `${row.size_gb.toFixed(1)} GB` : "");
+    choices.push({ ...modelParts(tag), sizeText: size, isDefault: tag === defaultTag });
+  };
+  const rows = Array.isArray(data?.models) ? data!.models.map(record) : [];
+  // The default comes first, so the picker opens on it.
+  if (defaultTag) {
+    add(rows.find((r) => r?.tag === defaultTag) || record(def?.row), defaultTag);
+  }
+  for (const row of rows) {
+    // Only installed models can redo now; one not downloaded is offered on Engines, not here.
+    if (row && row.installed === true && typeof row.tag === "string") {
+      add(row, row.tag);
+    }
+  }
+  return { choices, defaultTag };
+}
+
+/** Who made a row's current text, for the "Made by" line. */
+export interface MadeBy {
+  /** qwen_unknown: old records that only say "qwen"; model: a known model; engine: an engine word only. */
+  kind: "qwen_unknown" | "model" | "engine";
+  engine: string;
+  model: ModelParts | null;
+}
+
+/** Who made a row's text (plan 5.4: old records that only say "qwen" are "Qwen, version unknown"). */
+export function madeBy(row: { engine: string; model: string; notes: string[] }): MadeBy {
+  if (row.notes.includes("qwen_version_unknown") || (row.engine === "qwen" && !row.model)) {
+    return { kind: "qwen_unknown", engine: "qwen", model: null };
+  }
+  if (row.model) {
+    return { kind: "model", engine: row.engine, model: modelParts(row.model) };
+  }
+  return { kind: "engine", engine: row.engine, model: null };
+}
+
+// ---- the selection file ---------------------------------------------------------------------------
+
+/** The selection file content the CLI reads with --select (levels and redo). */
+export function selectionJson(items: readonly { resource: string; key: string; locale: string }[]): string {
+  return JSON.stringify(items.map((i) => ({ resource: i.resource, key: i.key, locale: i.locale })));
+}
+
+// ---- command lines (translate.py arguments) ------------------------------------------------------
+
+/** The attention list (read only; the review check). */
+export function attentionArgs(project: string): string[] {
+  return ["redo", "attention", project, "--format", "json"];
+}
+
+/** The levels list (read only; the review check). */
+export function levelsListArgs(project: string): string[] {
+  return ["levels", "list", project, "--format", "json"];
+}
+
+/** The tool's list of projects with their approval (read only; the review check). */
+export function projectsListArgs(): string[] {
+  return ["projects", "list", "--json"];
+}
+
+/**
+ * Save an edited value through the one write path. Every argument after "--" is positional, so a
+ * text or ID that starts with "-" is never read as an option.
+ */
+export function editArgs(project: string, item: { resource: string; key: string; locale: string }, value: string): string[] {
+  return ["set", "--resource", item.resource, "--reason", SCREEN_REASON, "--", project, item.key, item.locale, value];
+}
+
+/** Keep the new values of redone rows (journal only). */
+export function keepNewArgs(project: string, items: readonly { entry: number | null }[]): string[] {
+  return ["redo", "keep", project, ...items.filter((i) => i.entry !== null).flatMap((i) => ["--number", String(i.entry)]),
+    "--reason", SCREEN_REASON];
+}
+
+/** Keep listed rows as they are and stop listing them (journal only). */
+export function dismissArgs(project: string, selectFile: string): string[] {
+  return ["redo", "dismiss", project, "--select", selectFile, "--reason", SCREEN_REASON];
+}
+
+/** The redo engines and the chosen model, shared by preview and run so both plan the same thing. */
+function redoTail(selectFile: string, model: string | null): string[] {
+  return [...REDO_ENGINES.flatMap((e) => ["--engine", e]), "--select", selectFile, ...(model ? ["--model", model] : [])];
+}
+
+/** The preview of a model redo (no model runs; ends with the facts line the confirmation names). */
+export function redoPreviewArgs(project: string, selectFile: string, model: string | null): string[] {
+  return ["redo", "preview", project, ...redoTail(selectFile, model), "--page-facts"];
+}
+
+/** The model redo itself (runs only after the inline confirmation; it alone carries the go-ahead). */
+export function redoRunArgs(project: string, selectFile: string, model: string | null): string[] {
+  return ["redo", "run", project, ...redoTail(selectFile, model)];
+}
+
+/** With translation runs off, Redo marks the texts to redo in the next run (levels queue). */
+export function queueArgs(project: string, selectFile: string): string[] {
+  return ["levels", "queue", project, "--select", selectFile, "--include-translated", "--reason", SCREEN_REASON, "--apply"];
+}
+
+/** Approve, lock, unlock, or use English (removes the translation) for the chosen rows. */
+export function levelArgs(what: "approve" | "block" | "unblock" | "clear", project: string, selectFile: string): string[] {
+  return ["levels", what, project, "--select", selectFile, "--reason", SCREEN_REASON, "--apply"];
+}
+
+/** Put the old values of redone rows back. */
+export function restoreArgs(project: string, items: readonly { entry: number | null }[]): string[] {
+  return ["redo", "restore", project, ...items.filter((i) => i.entry !== null).flatMap((i) => ["--number", String(i.entry)]),
+    "--reason", SCREEN_REASON];
+}
+
+/** Import a corrections file: the preview, then the import. */
+export function importArgs(project: string, file: string, preview: boolean): string[] {
+  return ["import_overrides", project, file, ...(preview ? ["--dry-run"] : []), "--json"];
+}
+
+/** Record the texts whose English changed as outdated. */
+export function detectArgs(project: string): string[] {
+  return ["levels", "detect", project, "--apply"];
+}
+
+/** Allow the tool to write this project's translation files (owner ruling O1: the confirm click is the yes). */
+export function approveProjectArgs(name: string): string[] {
+  return ["projects", "approve", name, "--yes"];
+}
+
+/** The facts line a redo preview ends with (hub/cli/redo.py PAGE_FACTS), or null. */
+export function previewFacts(output: string): { count: number; models: string[]; project: string; approved: boolean;
+  atRisk: number } | null {
+  const line = output.split(/\r?\n/).reverse().find((l) => l.startsWith("page-facts: "));
+  if (!line) {
+    return null;
+  }
+  try {
+    const f = JSON.parse(line.slice("page-facts: ".length));
+    return { count: Number(f.count) || 0, models: Array.isArray(f.models) ? f.models.map(String) : [],
+      project: String(f.project ?? ""), approved: f.approved === true, atRisk: Number(f.at_risk) || 0 };
+  } catch {
+    return null;
+  }
+}
+
+// ---- export for a translator, import of corrections ----------------------------------------------
+
+/**
+ * The export's columns, by position. The import reads the same positions, so a translator can rename
+ * the headings or translate them without breaking the round trip.
+ */
+export const COL = { code: 0, language: 1, id: 2, english: 3, current: 4, corrected: 5, file: 6 } as const;
+
+/** One CSV field, quoted when it holds a comma, quote, line break or leading/trailing space. */
+function csvField(value: string): string {
+  return /[",\r\n]|^\s|\s$/.test(value) ? `"${value.replace(/"/g, "\"\"")}"` : value;
+}
+
+/**
+ * The spreadsheet for a translator: one row per text with an empty "corrected" column. A byte order
+ * mark leads, so Excel opens the file as UTF-8 and every script shows correctly.
+ */
+export function exportCsv(header: readonly string[], rows: readonly Row[], languageName: (code: string) => string): string {
+  const lines = [header.map(csvField).join(",")];
+  for (const r of rows) {
+    const cells = [r.locale, languageName(r.locale), r.key, r.english, r.value ?? "", "", r.resource];
+    lines.push(cells.map(csvField).join(","));
+  }
+  return "﻿" + lines.join("\r\n") + "\r\n";
+}
+
+/**
+ * Parse CSV (RFC 4180: quoted fields, doubled quotes, line breaks inside quotes). The separator is
+ * read from the first line, since a spreadsheet saved in some regions uses ";" or a tab.
+ */
+export function parseCsv(text: string): string[][] {
+  const body = text.replace(/^﻿/, "");
+  const firstLine = body.split(/\r?\n/, 1)[0] || "";
+  const counts = [",", ";", "\t"].map((sep) => [sep, firstLine.split(sep).length - 1] as [string, number]);
+  const sep = counts.sort((a, b) => b[1] - a[1])[0][1] > 0 ? counts[0][0] : ",";
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < body.length; i += 1) {
+    const c = body[i];
+    if (quoted) {
+      if (c === "\"" && body[i + 1] === "\"") {
+        field += "\"";
+        i += 1;
+      } else if (c === "\"") {
+        quoted = false;
+      } else {
+        field += c;
+      }
+    } else if (c === "\"" && field === "") {
+      quoted = true;
+    } else if (c === sep) {
+      row.push(field);
+      field = "";
+    } else if (c === "\n" || c === "\r") {
+      // \r\n is one line end.
+      if (c === "\r" && body[i + 1] === "\n") {
+        i += 1;
+      }
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += c;
+    }
+  }
+  // The last line may have no line end.
+  if (field !== "" || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((cell) => cell.trim() !== ""));
+}
+
+/** One correction, as import.v1 reads it. */
+export interface Override {
+  locale: string;
+  key: string;
+  from_value: string | null;
+  new_value: string;
+  reason: string;
+}
+
+/**
+ * The corrections in a file the user picked: the exported spreadsheet with its "corrected" column
+ * filled (rows left empty or unchanged are skipped), or a corrections file in the import's own JSON.
+ * null when the file is neither.
+ */
+export function overridesFromFile(name: string, text: string): Override[] | null {
+  if (/\.json$/i.test(name)) {
+    const raw = record(jsonOf(text));
+    if (!raw || !Array.isArray(raw.overrides)) {
+      return null;
+    }
+    return raw.overrides.map(record).filter((o): o is Record<string, unknown> => !!o && typeof o.new_value === "string")
+      .map((o) => ({ locale: String(o.locale ?? ""), key: String(o.key ?? ""),
+        from_value: typeof o.from_value === "string" ? o.from_value : null, new_value: String(o.new_value),
+        reason: typeof o.reason === "string" && o.reason ? o.reason : SCREEN_REASON }));
+  }
+  const table = parseCsv(text);
+  // The first row is the heading row of the export.
+  if (table.length < 1 || table[0].length <= COL.corrected) {
+    return null;
+  }
+  const out: Override[] = [];
+  for (const cells of table.slice(1)) {
+    const corrected = cells[COL.corrected] ?? "";
+    const current = cells[COL.current] ?? "";
+    // An empty or unchanged cell is not a correction.
+    if (!corrected.trim() || corrected === current || !cells[COL.code] || !cells[COL.id]) {
+      continue;
+    }
+    out.push({ locale: cells[COL.code].trim(), key: cells[COL.id].trim(), from_value: current === "" ? null : current,
+      new_value: corrected, reason: SCREEN_REASON });
+  }
+  return out;
+}
+
+/** What an import preview found (import.v1). */
+export interface ImportFacts {
+  apply: number;
+  /** Rows that need a person (drift, conflict, refused, unknown language, missing file). */
+  problems: number;
+  done: number;
+}
+
+/** The counts of an import.v1 document; null when it is not one. */
+export function importFacts(json: unknown): ImportFacts | null {
+  const raw = record(json);
+  if (!raw || raw.schema !== "import.v1") {
+    return null;
+  }
+  const counts = record(raw.counts) || {};
+  const n = (k: string) => (typeof counts[k] === "number" ? counts[k] as number : 0);
+  return { apply: n("apply"), done: n("done") + n("record"),
+    problems: Array.isArray(raw.problems) ? raw.problems.length : 0 };
+}
+
+// ---- placeholders --------------------------------------------------------------------------------
+
+/**
+ * The placeholder names of a text: "{count}" and the name of an ICU form "{count, plural, ...}".
+ * Only the top level is read; nested braces inside plural forms hold words, not names.
+ */
+export function placeholders(text: string): string[] {
+  const names = new Set<string>();
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "{") {
+      if (depth === 0) {
+        const m = /^\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*[,}]/.exec(text.slice(i));
+        if (m) {
+          names.add(m[1]);
+        }
+      }
+      depth += 1;
+    } else if (text[i] === "}" && depth > 0) {
+      depth -= 1;
+    }
+  }
+  return [...names];
+}
+
+/** Placeholders of the English that an edited text lost (the app would show a gap or fail). */
+export function lostPlaceholders(english: string, value: string): string[] {
+  const kept = new Set(placeholders(value));
+  return placeholders(english).filter((n) => !kept.has(n));
+}

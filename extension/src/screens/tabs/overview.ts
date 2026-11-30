@@ -1,0 +1,967 @@
+/*
+ * Audit > Overview: the tool's dashboard (plan 7.4, 4.1, 4.2, 4A.3, 5.1, 5.6; WOW 1; owner rulings).
+ *
+ * What it shows, all filled by itself from the checks (no "Check" or "Show" button):
+ *   - a not-available card when Python, the tool files or a folder are missing (plan 4.2);
+ *   - the headline: languages, texts, broken, warnings and missing, the change since the last check,
+ *     and ONE primary button chosen in order: fix broken, translate missing, review waiting, else the
+ *     commit check offer;
+ *   - suggestion cards that execute: "Almost finished", "Repairs needed", "Cleanup needed", each naming
+ *     its languages and counts before the click, with the inline confirm for writes and model runs;
+ *   - the language list: flag, name, completeness, status; sorted A to Z or by completeness; each row
+ *     with its context menu (translate missing, safe fixes, retranslate broken, clean up, review,
+ *     problems, export, remove), showing only what applies;
+ *   - add a language (a pick list of names, never a text box), find the translation files with VS
+ *     Code's picker only when detection fails, and a Save to Project bar only after a change;
+ *   - the animated chart of progress over time (dashboard/js/progress.js) and the settings notes.
+ *
+ * Words for the screen live in dashboard/strings/overview.en.json; this controller sends numbers, ids
+ * and names. Confirmation questions and run results are sentences made here with ctx.t, because the
+ * confirm bar and the run bar show text the extension sends.
+ *
+ * No vscode import.
+ */
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+
+import { BadTranslations, CheckResult, OverviewHistory, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChange,
+  ProjectConfigSave, RepairApply, RepairPreview } from "../../checks/types";
+import { RunOutcome } from "../runService";
+import { StatusLevel } from "../status";
+import { ControlSpec, TabContext, TabController } from "../tab";
+import { TabId } from "../protocol";
+
+// ---- view model (the screen's js/screens/tabs/overview.js draws exactly this) ----------------------
+
+/** Which body the tab shows. A recheck under way is shown by the frame over the last result. */
+export type OverviewView = "first_check" | "unavailable" | "no_files" | "only_english" | "failed" | "result";
+
+/** The context-menu items of a language row, in menu order. */
+export const MENU_ITEMS = ["translate_missing", "repair", "retranslate_broken", "cleanup_bad", "review_waiting",
+  "show_problems", "export", "add_to_list", "remove_language"] as const;
+export type MenuItem = typeof MENU_ITEMS[number];
+
+/** Menu items that run a model: off with a reason while translation runs are off (O2). */
+const MODEL_ITEMS: readonly MenuItem[] = ["translate_missing", "retranslate_broken"];
+
+/** The suggestion cards, in the order they are shown. */
+export const CARD_IDS = ["finish", "repairs", "cleanup"] as const;
+export type CardId = typeof CARD_IDS[number];
+
+/** The two sort orders of the language list. */
+export type SortOrder = "name" | "complete";
+
+/** A language at or above this share of translated texts (and not done) is "almost finished". */
+export const ALMOST_DONE_PCT = 90;
+
+/** A short result line shown beside what produced it (a card, a language row, the save bar). */
+export interface ResultLine {
+  level: StatusLevel;
+  line: string;
+  /** A token to open the log or the written file (openRef). */
+  ref?: string;
+}
+
+/** One row of the language list. */
+export interface LanguageRow {
+  locale: string;
+  name: string;
+  total: number;
+  clean: number;
+  warnings: number;
+  broken: number;
+  missing: number;
+  fallback: number;
+  /** The clean and complete share from Python ("95.6"), or null when there is nothing to count. */
+  cleanPct: string | null;
+  level: StatusLevel;
+  /** "both": in the settings and on disk; "disk_only": found on disk, not in the settings; "list_only": listed, no file. */
+  listed: "both" | "disk_only" | "list_only";
+  /** Texts waiting in Run > Review for this language, or null when not known. */
+  review: number | null;
+  /** Bad saved translations of the old tool for this language. */
+  bad: number;
+  /** The menu items that apply, in menu order. */
+  menu: MenuItem[];
+  /** Items shown but off, with the reason id the screen words ("translation_off"). */
+  off: Partial<Record<MenuItem, string>>;
+  /** True while an action on this row runs. */
+  busy: boolean;
+  result: ResultLine | null;
+}
+
+/** One suggestion card. */
+export interface SuggestionCard {
+  id: CardId;
+  languages: { locale: string; name: string; count: number }[];
+  /** The count the action names ("Translate 23 Texts"). */
+  total: number;
+  /** More languages exist than listed (the bad-translations list is cut at 200 rows). */
+  more: boolean;
+  /** True when the action runs a model. */
+  model: boolean;
+  /** Why the card's action is off ("translation_off"), or null. */
+  off: string | null;
+  busy: boolean;
+  result: ResultLine | null;
+}
+
+/** The whole state of the tab. */
+export interface OverviewState {
+  view: OverviewView;
+  /** When the shown result was made (the frame says it too; the failed card names the last good one). */
+  checkedAt: string | null;
+  prereq: { state: PrereqData["state"]; version: string | null; minimum: string; path: string | null } | null;
+  /** The failure line and a token for its log, in the failed view. */
+  error: { line: string; logRef?: string } | null;
+  project: { name: string; kind: string } | null;
+  totals: ProjectCheck["totals"] | null;
+  level: StatusLevel | null;
+  /** The change note since the last check, per language. */
+  change: { at: string; items: { locale: string; name: string; problems: number; missing: number }[] } | null;
+  primary: { kind: "fix_broken" | "translate_missing" | "review_waiting" | "commit_check"; count: number } | null;
+  sort: SortOrder;
+  languages: LanguageRow[];
+  cards: SuggestionCard[];
+  history: { name: string; progress: unknown } | null;
+  notes: { level: StatusLevel; detail: string; evidence: string }[] | null;
+  /** The project's language settings, for the add picker, the file choice and the save bar. */
+  config: {
+    available: { locale: string; name: string }[];
+    candidates: { file: string; likely: boolean }[];
+    source: string | null;
+    save: { changes: number; fields: string[]; refused: string[] } | null;
+    approved: boolean;
+  } | null;
+  /** Which part of the tab the open confirm bar belongs to ("card:finish", "lang:de", "save"). */
+  confirmFor: string | null;
+  /** Results that belong to no row or card (Check Every Project, the file choice, a language added). */
+  result: ResultLine | null;
+  /** The result of Save to Project, shown where the save bar was. */
+  saveResult: ResultLine | null;
+  translation: boolean;
+  dev: boolean;
+  /** True while this tab's run is under way (buttons that start runs wait). */
+  busy: boolean;
+}
+
+// ---- the memory the controller keeps between calls -------------------------------------------------
+
+/** What the controller remembers (ctx.memory, cleared when another folder becomes the project). */
+interface Memory {
+  sort?: SortOrder;
+  /** The running action's target ("card:finish", "lang:de"), or undefined. */
+  busy?: string;
+  results?: Record<string, ResultLine>;
+  confirmFor?: string | null;
+}
+
+/** What a confirm click carries back (kept in the extension, never sent to the screen). */
+type Pending =
+  | { kind: "run"; target: string; label: string; args: string[]; model: boolean; writes: boolean; done: string;
+    after?: "history" | "projconf" }
+  | { kind: "repair"; target: string; ids: string[]; locales: string[]; then?: { args: string[] } | null }
+  | { kind: "remove"; target: string; locale: string }
+  | { kind: "save"; target: string };
+
+/** Files the controller writes outside the project: only the repair selection, in the system temp folder. */
+export interface OverviewIo {
+  /** Write text to a new temporary file and return its path. */
+  writeTemp(name: string, text: string): string;
+}
+
+/** The real temp writer: a file under <temp>/saropa-translate, never inside the project. */
+export const defaultIo: OverviewIo = {
+  writeTemp(name, text) {
+    const dir = path.join(os.tmpdir(), "saropa-translate");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, text, "utf8");
+    return file;
+  },
+};
+
+// ---- small readers -------------------------------------------------------------------------------
+
+/** The data of a check, or its last good data when the newest run failed; null before any result. */
+function dataOf<T>(result: CheckResult<T> | null): T | null {
+  if (!result) {
+    return null;
+  }
+  return result.ok ? result.data : result.lastGood?.data || null;
+}
+
+/** The memory of this tab, typed. */
+function mem(ctx: TabContext): Memory {
+  return ctx.memory as Memory;
+}
+
+/** The project argument the CLI takes: the registered name the check found, else the folder. */
+export function projectArg(check: ProjectCheck | null, ctx: TabContext): string {
+  // The project check registers the folder silently, so its name normally works; a folder always does.
+  if (check?.project.registered && check.project.name) {
+    return check.project.name;
+  }
+  return check?.project.folder || ctx.project?.folder || "";
+}
+
+/** The status of one language from its counts (broken is red; warnings or missing yellow; else green). */
+export function languageLevel(lang: { broken: number; warnings: number; missing: number; total: number }): StatusLevel {
+  if (lang.broken > 0) {
+    return "problem";
+  }
+  return lang.warnings > 0 || lang.missing > 0 ? "attention" : "ok";
+}
+
+/** The share of texts that have a translation, as a number 0 to 100 (for "almost finished"). */
+export function translatedShare(lang: { total: number; missing: number }): number {
+  return lang.total > 0 ? ((lang.total - lang.missing) / lang.total) * 100 : 0;
+}
+
+/** Texts waiting in Review per language, from the review check (redo-attention.v1, alone or wrapped). */
+export function reviewCounts(data: unknown): Record<string, number> | null {
+  const doc = data as { counts?: { locales?: Record<string, number> }; attention?: { counts?: { locales?: Record<string, number> } } } | null;
+  // W2-6 may keep the attention document alone or inside a wrapper with the levels list.
+  const locales = doc?.counts?.locales || doc?.attention?.counts?.locales;
+  return locales && typeof locales === "object" ? locales : null;
+}
+
+/** Bad saved translations per language. */
+export function badCounts(bad: BadTranslations | null): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const row of bad?.bad || []) {
+    out[row.locale] = (out[row.locale] || 0) + 1;
+  }
+  return out;
+}
+
+/** The severity of a settings note as a status level (critical and high are red). */
+function noteLevel(severity: string): StatusLevel {
+  return severity === "critical" || severity === "high" ? "problem" : "attention";
+}
+
+// ---- building the state --------------------------------------------------------------------------
+
+/** The language rows, from the check, the settings and the side counts. */
+export function languageRows(check: ProjectCheck, config: ProjectConfig | null, review: Record<string, number> | null,
+                             bad: Record<string, number>, ctx: TabContext): LanguageRow[] {
+  const m = mem(ctx);
+  const listed = new Set(config?.config.locales || check.languages.map((l) => l.locale));
+  const diskOnly = new Set((config?.disagreements || []).filter((d) => d.kind === "on_disk_not_listed").map((d) => d.locale));
+  const listOnly = new Set((config?.disagreements || []).filter((d) => d.kind === "listed_not_on_disk").map((d) => d.locale));
+  const rows: LanguageRow[] = check.languages.map((l) => {
+    const target = "lang:" + l.locale;
+    const row: LanguageRow = {
+      locale: l.locale, name: l.name, total: l.total, clean: l.clean, warnings: l.warnings, broken: l.broken,
+      missing: l.missing, fallback: l.english_fallback, cleanPct: l.clean_pct,
+      level: languageLevel(l),
+      listed: diskOnly.has(l.locale) ? "disk_only" : listOnly.has(l.locale) ? "list_only" : "both",
+      review: review ? review[l.locale] || 0 : null,
+      bad: bad[l.locale] || 0,
+      menu: [], off: {}, busy: m.busy === target, result: m.results?.[target] || null,
+    };
+    row.menu = menuFor(row, listed.has(l.locale));
+    for (const item of row.menu) {
+      // Shown but off, with the reason: never a hidden capability without a word (style guide 4).
+      if (MODEL_ITEMS.includes(item) && !ctx.translation) {
+        row.off[item] = "translation_off";
+      }
+    }
+    return row;
+  });
+  // A language found on disk but not in the check (it is not in the settings yet) still gets a row.
+  for (const locale of diskOnly) {
+    if (!rows.some((r) => r.locale === locale)) {
+      rows.push({ locale, name: config?.names[locale] || locale, total: 0, clean: 0, warnings: 0, broken: 0, missing: 0,
+        fallback: 0, cleanPct: null, level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
+        menu: ["add_to_list"], off: {}, busy: m.busy === "lang:" + locale, result: m.results?.["lang:" + locale] || null });
+    }
+  }
+  return rows;
+}
+
+/** Which menu items apply to a row (owner ruling: show only what applies). */
+export function menuFor(row: Pick<LanguageRow, "total" | "warnings" | "broken" | "missing" | "review" | "bad" | "listed">,
+                        inSettings: boolean): MenuItem[] {
+  const applies: Record<MenuItem, boolean> = {
+    translate_missing: row.missing > 0,
+    repair: row.broken > 0,
+    retranslate_broken: row.broken > 0,
+    cleanup_bad: row.bad > 0,
+    review_waiting: (row.review || 0) > 0,
+    show_problems: row.broken + row.warnings + row.missing > 0,
+    export: row.total > 0,
+    add_to_list: row.listed === "disk_only",
+    remove_language: inSettings && row.listed !== "disk_only",
+  };
+  return MENU_ITEMS.filter((item) => applies[item]);
+}
+
+/**
+ * The English name of a language code ("ar" -> "Arabic") for a language with no row of its own.
+ * The code stays as the answer when the runtime does not know it, so something is always shown.
+ */
+function plainLanguageName(locale: string): string {
+  try {
+    // Codes on disk may use an underscore ("pt_BR"); the lookup wants the dash form.
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(locale.replace("_", "-")) || locale;
+  } catch {
+    // An invalid code throws; showing the code is better than dropping the row.
+    return locale;
+  }
+}
+
+/** The suggestion cards that apply (none when there is nothing to suggest). */
+export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null, ctx: TabContext): SuggestionCard[] {
+  const m = mem(ctx);
+  const card = (id: CardId, languages: SuggestionCard["languages"], model: boolean, total?: number, more = false): SuggestionCard => ({
+    id, languages, total: total ?? languages.reduce((sum, l) => sum + l.count, 0), more, model,
+    off: model && !ctx.translation ? "translation_off" : null,
+    busy: m.busy === "card:" + id, result: m.results?.["card:" + id] || null,
+  });
+  const cards: SuggestionCard[] = [];
+  // Almost finished: most texts are there, a few are missing; the fewest missing first.
+  const almost = rows.filter((r) => r.missing > 0 && r.listed !== "disk_only" && translatedShare(r) >= ALMOST_DONE_PCT)
+    .sort((a, b) => a.missing - b.missing || a.name.localeCompare(b.name));
+  if (almost.length) {
+    cards.push(card("finish", almost.map((r) => ({ locale: r.locale, name: r.name, count: r.missing })), true));
+  }
+  // Repairs needed: every language with broken texts, the most broken first.
+  const broken = rows.filter((r) => r.broken > 0).sort((a, b) => b.broken - a.broken || a.name.localeCompare(b.name));
+  if (broken.length) {
+    // The safe fixes need no model; the retranslation of the rest does, so the card counts as a model run.
+    cards.push(card("repairs", broken.map((r) => ({ locale: r.locale, name: r.name, count: r.broken })), true));
+  }
+  // Cleanup needed: bad saved translations of the old tool, by language.
+  if (bad && bad.found > 0) {
+    const counts = badCounts(bad);
+    const names = new Map(rows.map((r) => [r.locale, r.name]));
+    // Fix: a saved translation can be for a language the project no longer lists, which has no row
+    // and so no name; the card showed the bare code ("ar: 1"). The language's own name is used instead.
+    const languages = Object.keys(counts).sort().map((locale) => ({ locale, name: names.get(locale) || plainLanguageName(locale), count: counts[locale] }));
+    cards.push(card("cleanup", languages, false, bad.found, bad.bad_truncated));
+  }
+  return cards;
+}
+
+/** The primary action, in the plan's order: fix broken, translate missing, review waiting, else the commit check. */
+export function primaryOf(check: ProjectCheck, reviewTotal: number): OverviewState["primary"] {
+  if (check.totals.broken > 0) {
+    return { kind: "fix_broken", count: check.totals.broken };
+  }
+  if (check.totals.missing > 0) {
+    return { kind: "translate_missing", count: check.totals.missing };
+  }
+  if (reviewTotal > 0) {
+    return { kind: "review_waiting", count: reviewTotal };
+  }
+  // All clean (plan 4.2 last row): the next useful step is the check before every commit.
+  return { kind: "commit_check", count: 0 };
+}
+
+/** The change note: per language, problems and missing texts up or down since the last check. */
+export function changeNote(check: ProjectCheck): OverviewState["change"] {
+  if (!check.since_last || !check.since_last.changes.length) {
+    return null;
+  }
+  const names = new Map(check.languages.map((l) => [l.locale, l.name]));
+  const byLocale = new Map<string, { locale: string; name: string; problems: number; missing: number }>();
+  for (const c of check.since_last.changes) {
+    const item = byLocale.get(c.locale) || { locale: c.locale, name: names.get(c.locale) || c.locale, problems: 0, missing: 0 };
+    // Missing is its own number; unused texts are not a language's change; every other kind is a problem.
+    if (c.kind === "missing") {
+      item.missing += c.delta;
+    } else if (c.kind !== "unused") {
+      item.problems += c.delta;
+    }
+    byLocale.set(c.locale, item);
+  }
+  const items = [...byLocale.values()].filter((i) => i.problems !== 0 || i.missing !== 0);
+  return items.length ? { at: check.since_last.at, items } : null;
+}
+
+/** The overall status of a result (the headline's color, border, icon and word). */
+export function overallLevel(check: ProjectCheck, warningsAsProblems: boolean): StatusLevel {
+  if (check.totals.broken > 0 || (warningsAsProblems && check.totals.warnings > 0)) {
+    return "problem";
+  }
+  return check.totals.warnings > 0 || check.totals.missing > 0 ? "attention" : "ok";
+}
+
+/** Sort rows: A to Z by name, or by completeness with the least complete first (the work comes first). */
+export function sortRows(rows: LanguageRow[], order: SortOrder): LanguageRow[] {
+  const share = (r: LanguageRow) => (r.cleanPct === null ? -1 : Number(r.cleanPct));
+  return rows.slice().sort((a, b) => order === "complete"
+    ? share(a) - share(b) || a.name.localeCompare(b.name)
+    : a.name.localeCompare(b.name));
+}
+
+/** The settings part of the state. */
+function configView(config: ProjectConfig | null, check: ProjectCheck | null): OverviewState["config"] {
+  if (!config) {
+    return null;
+  }
+  const listed = new Set(config.config.locales);
+  const save = config.save_preview && config.save_preview.diff.length
+    ? { changes: config.save_preview.diff.length, fields: config.save_preview.diff.map((d) => d.field),
+      refused: config.save_preview.refused.map((r) => r.reason) }
+    : null;
+  return {
+    // Only languages not already listed can be added.
+    available: config.available.filter((a) => !listed.has(a.locale)),
+    // A choice exists only when detection found more than one set of English files.
+    candidates: config.detected.candidates.length > 1 ? config.detected.candidates : [],
+    source: config.detected.resources[0]?.source || check?.source.files[0]?.resource || null,
+    save,
+    approved: config.approved,
+  };
+}
+
+/** The whole state from the check results (pure, so the tests drive it with plain contexts). */
+export function overviewState(ctx: TabContext): OverviewState {
+  const m = mem(ctx);
+  const pre = ctx.check<PrereqData>("prereq");
+  const projectResult = ctx.check<ProjectCheck>("project");
+  const historyResult = ctx.check<OverviewHistory>("history");
+  const config = dataOf(ctx.check<ProjectConfig>("projconf"));
+  const review = reviewCounts(dataOf(ctx.check("review")));
+  const base: OverviewState = {
+    view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, level: null, change: null,
+    primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null,
+    config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
+    saveResult: m.results?.save || null,
+    translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
+  };
+  const prereq = pre?.ok ? pre.data : null;
+  // A missing prerequisite wins: nothing else can run until it is fixed (plan 4A.2 step 1).
+  if (prereq && prereq.state !== "ok") {
+    return { ...base, view: "unavailable", checkedAt: pre!.at,
+      prereq: { state: prereq.state, version: prereq.python.version, minimum: prereq.minimum, path: prereq.python.path } };
+  }
+  const check = dataOf(projectResult);
+  if (!projectResult || !check) {
+    // No result yet: skeleton rows; a failure with nothing good before it is the failed card alone.
+    if (projectResult && !projectResult.ok) {
+      return { ...base, view: "failed", error: { line: projectResult.error?.line || "",
+        logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined } };
+    }
+    return base;
+  }
+  const failed = !projectResult.ok;
+  const checkedAt = failed ? projectResult.lastGood?.at || null : projectResult.at;
+  const error = failed ? { line: projectResult.error?.line || "",
+    logRef: projectResult.error?.log ? ctx.ref(projectResult.error.log) : undefined } : null;
+  const common = { ...base, checkedAt, error, project: { name: check.project.name, kind: check.project.kind },
+    totals: check.totals, config: configView(config, check) };
+  if (check.state === "no_files") {
+    return { ...common, view: failed ? "failed" : "no_files" };
+  }
+  if (check.state === "only_english") {
+    return { ...common, view: failed ? "failed" : "only_english" };
+  }
+  const history = dataOf(historyResult);
+  const bad = history?.bad || null;
+  const rows = languageRows(check, config, review, badCounts(bad), ctx);
+  const reviewTotal = review ? Object.values(review).reduce((a, b) => a + b, 0) : 0;
+  return {
+    ...common,
+    view: failed ? "failed" : "result",
+    level: overallLevel(check, ctx.option("audit.warningsAsProblems")),
+    change: changeNote(check),
+    primary: primaryOf(check, reviewTotal),
+    languages: sortRows(rows, base.sort),
+    cards: suggestionCards(rows, bad, ctx),
+    history: history?.progress ? { name: history.name, progress: history.progress } : null,
+    // The settings notes follow the Audit gear option "Include the project settings check".
+    notes: ctx.option("audit.includeSettingsCheck")
+      ? check.settings_notes.map((n) => ({ level: noteLevel(n.severity), detail: n.detail, evidence: n.evidence })) : null,
+  };
+}
+
+// ---- actions -------------------------------------------------------------------------------------
+
+/** Every control this tab offers, by inventory id (owner rule R34). */
+export const CONTROLS: ControlSpec[] = [
+  { fn: "health", label: "Project check", gate: "auto" },
+  { fn: "doctor", label: "Project settings notes", gate: "auto" },
+  { fn: "status.progress", label: "Progress over time", gate: "auto" },
+  { fn: "projconf.show", label: "Project languages", gate: "auto" },
+  { fn: "bad_translations.check", label: "Cleanup needed", gate: "auto" },
+  { fn: "projconf.change", label: "Add Language", gate: "write" },
+  { fn: "projconf.save", label: "Save to Project", gate: "write" },
+  { fn: "run.real", label: "Translate Missing Texts", gate: "model" },
+  { fn: "repair.preview", label: "Write Safe Fixes", gate: "read" },
+  { fn: "repair.apply", label: "Write Safe Fixes", gate: "write" },
+  { fn: "bad_translations.purge", label: "Remove Bad Translations", gate: "delete" },
+  { fn: "report", label: "Export", gate: "write" },
+  { fn: "scan.all", label: "Check Every Project", gate: "dev" },
+];
+
+/** Store a result line for a target and redraw. */
+function setResult(ctx: TabContext, target: string, result: ResultLine): void {
+  const m = mem(ctx);
+  m.results = { ...(m.results || {}), [target]: result };
+  ctx.refresh();
+}
+
+/** The result line of a finished run: its summary, green or red, with Open Log when a log was written. */
+function outcomeLine(ctx: TabContext, outcome: RunOutcome, done: string): ResultLine {
+  const ref = outcome.log ? ctx.ref(outcome.log) : undefined;
+  if (outcome.ok) {
+    return { level: "ok", line: done || outcome.summary, ref };
+  }
+  return { level: "problem", line: outcome.summary, ref };
+}
+
+/** The language name for a tag, from the check, else the settings, else the tag. */
+function nameOf(ctx: TabContext, locale: string): string {
+  const check = dataOf(ctx.check<ProjectCheck>("project"));
+  const config = dataOf(ctx.check<ProjectConfig>("projconf"));
+  return check?.languages.find((l) => l.locale === locale)?.name || config?.names[locale] || locale;
+}
+
+/** A list of names for a sentence ("German, French and Spanish" is left to the reader: commas only). */
+function nameList(ctx: TabContext, locales: string[]): string {
+  return locales.map((l) => nameOf(ctx, l)).join(", ");
+}
+
+/** The current row of a language, or null when the language is not shown (a stale click). */
+function rowOf(ctx: TabContext, locale: unknown): LanguageRow | null {
+  if (typeof locale !== "string") {
+    return null;
+  }
+  return overviewState(ctx).languages.find((r) => r.locale === locale) || null;
+}
+
+/** Ask the inline confirmation for a pending action, remembering which part of the tab asked. */
+function ask(ctx: TabContext, pending: Pending, text: string, action: string): void {
+  mem(ctx).confirmFor = pending.target;
+  ctx.askConfirm({ text, action, data: pending });
+}
+
+/** One count in a sentence, with the singular when it is one (vscode.l10n has no plural forms). */
+function plural(ctx: TabContext, count: number, one: string, other: string, args: Record<string, string | number> = {}): string {
+  return count === 1 ? ctx.t(one, { count, ...args }) : ctx.t(other, { count, ...args });
+}
+
+/** Run one CLI command for a target, with the busy mark on that target until it ends. */
+async function runFor(ctx: TabContext, target: string, request: Parameters<TabContext["run"]>[0]): Promise<RunOutcome> {
+  const m = mem(ctx);
+  m.busy = target;
+  ctx.refresh();
+  try {
+    return await ctx.run(request);
+  } finally {
+    m.busy = undefined;
+  }
+}
+
+/** Write a repair selection file (repair --apply reads ids from a file, never from the command line). */
+function selectFile(io: OverviewIo, ids: string[]): string {
+  return io.writeTemp(`overview-repair-${Date.now()}-${Math.floor(Math.random() * 1e6)}.json`, JSON.stringify(ids));
+}
+
+/** Build the controller; `io` is replaced in tests. */
+export function createOverview(io: OverviewIo = defaultIo): TabController {
+  /** The project check data, or null (every action needs it). */
+  const checkOf = (ctx: TabContext): ProjectCheck | null => dataOf(ctx.check<ProjectCheck>("project"));
+
+  /** Preview the safe fixes for some languages and ask to write them; `then` retranslates the rest after. */
+  async function previewRepairs(ctx: TabContext, target: string, locales: string[], then: boolean): Promise<void> {
+    const check = checkOf(ctx);
+    const args = ["repair", projectArg(check, ctx), "--preview", "--json", ...locales.flatMap((l) => ["--locale", l])];
+    const outcome = await runFor(ctx, target, { label: ctx.t("Looking for safe fixes"), script: "translate", args, log: "onFailure" });
+    const preview = outcome.json as RepairPreview | null;
+    if (!outcome.ok || !preview || !Array.isArray(preview.repairs)) {
+      setResult(ctx, target, outcomeLine(ctx, outcome, ""));
+      return;
+    }
+    const ids = preview.repairs.map((r) => r.id);
+    const broken = locales.reduce((sum, l) => sum + (check?.languages.find((x) => x.locale === l)?.broken || 0), 0);
+    const rest = Math.max(0, broken - ids.length);
+    // Retranslating needs the engine; with translation runs off only the safe fixes are offered.
+    const retranslate = then && rest > 0 && ctx.translation
+      ? { args: ["run", projectArg(check, ctx), "--level", "failed", ...locales.flatMap((l) => ["--locale", l])] } : null;
+    if (!ids.length && !retranslate) {
+      setResult(ctx, target, { level: "attention", line: ctx.t("No safe fixes found for {languages}. Edit them on the Problems tab.",
+        { languages: nameList(ctx, locales) }) });
+      return;
+    }
+    const pending: Pending = { kind: "repair", target, ids, locales, then: retranslate };
+    if (!ids.length) {
+      ask(ctx, pending, plural(ctx, rest, "Retranslate {count} broken text in {languages} with the engine? A backup is kept.",
+        "Retranslate {count} broken texts in {languages} with the engine? A backup is kept.", { languages: nameList(ctx, locales) }),
+        ctx.t("Retranslate {count} Texts", { count: rest }));
+      return;
+    }
+    const text = retranslate
+      ? ctx.t("Write {fixes} safe fixes, then retranslate {rest} other broken texts in {languages} with the engine? A backup is kept.",
+        { fixes: ids.length, rest, languages: nameList(ctx, locales) })
+      : plural(ctx, ids.length, "Write {count} safe fix to {languages}? A backup is kept.",
+        "Write {count} safe fixes to {languages}? A backup is kept.", { languages: nameList(ctx, locales) });
+    ask(ctx, pending, text, retranslate ? ctx.t("Fix and Retranslate") : ctx.t("Write {count} Fixes", { count: ids.length }));
+  }
+
+  /** A language row's context-menu choice. */
+  async function menu(ctx: TabContext, args: unknown): Promise<void> {
+    const a = (args || {}) as { locale?: unknown; item?: unknown };
+    const row = rowOf(ctx, a.locale);
+    const item = a.item as MenuItem;
+    // A stale or forged choice (the row changed since the menu opened) does nothing but redraw.
+    if (!row || !row.menu.includes(item)) {
+      ctx.refresh();
+      return;
+    }
+    const target = "lang:" + row.locale;
+    const check = checkOf(ctx);
+    const project = projectArg(check, ctx);
+    if (row.off[item]) {
+      setResult(ctx, target, { level: "attention", line: ctx.t("Translation runs are off in this build.") });
+      return;
+    }
+    switch (item) {
+      case "translate_missing":
+        ask(ctx, { kind: "run", target, label: ctx.t("Translating {language}", { language: row.name }),
+          args: ["run", project, "--locale", row.locale, "--level", "missing"], model: true, writes: true,
+          done: ctx.t("{language}: the missing texts were translated and checked.", { language: row.name }) },
+        plural(ctx, row.missing, "Translate {count} missing text in {language} with the engine? Each new text is checked before it is written.",
+          "Translate {count} missing texts in {language} with the engine? Each new text is checked before it is written.", { language: row.name }),
+        ctx.t("Translate {count} Texts", { count: row.missing }));
+        return;
+      case "repair":
+        await previewRepairs(ctx, target, [row.locale], false);
+        return;
+      case "retranslate_broken":
+        ask(ctx, { kind: "run", target, label: ctx.t("Retranslating {language}", { language: row.name }),
+          args: ["run", project, "--locale", row.locale, "--level", "failed"], model: true, writes: true,
+          done: ctx.t("{language}: the broken texts were retranslated and checked.", { language: row.name }) },
+        plural(ctx, row.broken, "Retranslate {count} broken text in {language} with the engine? A backup is kept.",
+          "Retranslate {count} broken texts in {language} with the engine? A backup is kept.", { language: row.name }),
+        ctx.t("Retranslate {count} Texts", { count: row.broken }));
+        return;
+      case "cleanup_bad":
+        askCleanup(ctx, target);
+        return;
+      case "review_waiting":
+        ctx.open?.("review", { locale: row.locale });
+        return;
+      case "show_problems":
+        ctx.open?.("problems", { locale: row.locale });
+        return;
+      case "export":
+        await exportLanguage(ctx, row, target);
+        return;
+      case "add_to_list":
+        await change(ctx, target, "add-locale", row.locale);
+        return;
+      case "remove_language":
+        ask(ctx, { kind: "remove", target, locale: row.locale },
+          ctx.t("Remove {language} from the project's languages? Its translation file stays on disk.", { language: row.name }),
+          ctx.t("Remove {language}", { language: row.name }));
+        return;
+    }
+  }
+
+  /** Ask to remove the bad saved translations (the whole project: the command has no language choice). */
+  function askCleanup(ctx: TabContext, target: string): void {
+    const bad = dataOf(ctx.check<OverviewHistory>("history"))?.bad || null;
+    const count = bad?.found || 0;
+    if (!count) {
+      setResult(ctx, target, { level: "ok", line: ctx.t("No bad saved translations remain.") });
+      return;
+    }
+    const folder = checkOf(ctx)?.project.folder || ctx.project?.folder || "";
+    ask(ctx, { kind: "run", target, label: ctx.t("Removing bad saved translations"),
+      args: ["bad_translations", "--purge", "--project", folder, "--json"], model: false, writes: false,
+      done: plural(ctx, count, "{count} bad saved translation was removed in every language.",
+        "{count} bad saved translations were removed in every language."), after: "history" },
+    plural(ctx, count, "Remove {count} bad saved translation, in every language? Only the tool's saved copy changes; a backup is kept.",
+      "Remove {count} bad saved translations, in every language? Only the tool's saved copy changes; a backup is kept."),
+    ctx.t("Remove {count} Bad Translations", { count }));
+  }
+
+  /** Export one language's report into the project's reports folder (choice C7). */
+  async function exportLanguage(ctx: TabContext, row: LanguageRow, target: string): Promise<void> {
+    const check = checkOf(ctx);
+    const folder = check?.project.folder || ctx.project?.folder || "";
+    const outcome = await runFor(ctx, target, { label: ctx.t("Exporting {language}", { language: row.name }), script: "translate",
+      args: ["report", "--out", path.join(folder, "reports"), "--projects", check?.project.name || "", "--locales", row.locale,
+        "--format", "html"], log: "always" });
+    setResult(ctx, target, outcomeLine(ctx, outcome, ctx.t("{language}: the report was saved in the reports folder.", { language: row.name })));
+  }
+
+  /** One settings change in the tool's copy; the save bar then offers to write it into the project. */
+  async function change(ctx: TabContext, target: string, op: string, value: string): Promise<void> {
+    const folder = ctx.project?.folder || checkOf(ctx)?.project.folder || "";
+    const outcome = await runFor(ctx, target, { label: ctx.t("Changing the project's languages"), script: "translate",
+      args: ["projconf", folder, "change", "--op", op, "--value", value, "--json"], log: "onFailure" });
+    const doc = outcome.json as ProjectConfigChange | null;
+    if (doc && doc.refused && doc.refused.length) {
+      setResult(ctx, target, { level: "problem", line: doc.refused[0].reason });
+    } else if (!outcome.ok) {
+      setResult(ctx, target, outcomeLine(ctx, outcome, ""));
+    } else {
+      const words: Record<string, string> = {
+        "add-locale": ctx.t("{language} was added. Save to the project to keep it.", { language: nameOf(ctx, value) }),
+        "remove-locale": ctx.t("{language} was removed. Save to the project to keep it.", { language: nameOf(ctx, value) }),
+        "set-source": ctx.t("The English file is now {file}. Save to the project to keep it.", { file: value }),
+      };
+      setResult(ctx, target, { level: "ok", line: words[op] || ctx.t("Changed. Save to the project to keep it.") });
+    }
+    // The settings view (and the save bar with it) and the counts follow the change.
+    ctx.requestCheck("projconf", "settings changed");
+    ctx.requestCheck("project", "settings changed");
+  }
+
+  /** A suggestion card's button. */
+  async function card(ctx: TabContext, args: unknown): Promise<void> {
+    const id = (args as { id?: unknown } | null)?.id;
+    const shown = overviewState(ctx).cards.find((c) => c.id === id);
+    if (!shown) {
+      ctx.refresh();
+      return;
+    }
+    const target = "card:" + shown.id;
+    if (shown.off) {
+      setResult(ctx, target, { level: "attention", line: ctx.t("Translation runs are off in this build.") });
+      return;
+    }
+    const locales = shown.languages.map((l) => l.locale);
+    const project = projectArg(checkOf(ctx), ctx);
+    if (shown.id === "finish") {
+      ask(ctx, { kind: "run", target, label: ctx.t("Finishing {count} languages", { count: locales.length }),
+        args: ["run", project, "--level", "missing", ...locales.flatMap((l) => ["--locale", l])], model: true, writes: true,
+        done: ctx.t("The missing texts were translated and checked.") },
+      plural(ctx, shown.total, "Translate {count} missing text in {languages} with the engine? Each new text is checked before it is written.",
+        "Translate {count} missing texts in {languages} with the engine? Each new text is checked before it is written.",
+        { languages: nameList(ctx, locales) }),
+      ctx.t("Translate {count} Texts", { count: shown.total }));
+    } else if (shown.id === "repairs") {
+      await previewRepairs(ctx, target, locales, true);
+    } else {
+      askCleanup(ctx, target);
+    }
+  }
+
+  /** The Save to Project bar's button: the inline confirm names what changes, then the write. */
+  function askSave(ctx: TabContext): void {
+    const config = dataOf(ctx.check<ProjectConfig>("projconf"));
+    const diff = config?.save_preview?.diff || [];
+    if (!diff.length) {
+      setResult(ctx, "save", { level: "ok", line: ctx.t("The project's settings file is already up to date.") });
+      return;
+    }
+    const file = config?.saved.file || ".saropa-translate/config.yaml";
+    ask(ctx, { kind: "save", target: "save" },
+      plural(ctx, diff.length, "Write {count} change to {file} in the project?", "Write {count} changes to {file} in the project?", { file }),
+      ctx.t("Save to Project"));
+  }
+
+  /** "Choose Translation File": VS Code's picker, only on that click; the choice becomes the English file. */
+  async function pickSource(ctx: TabContext): Promise<void> {
+    const folder = ctx.project?.folder;
+    if (!folder || !ctx.pickFile) {
+      setResult(ctx, "general", { level: "attention", line: ctx.t("The file picker is not available here.") });
+      return;
+    }
+    const chosen = await ctx.pickFile({ title: ctx.t("Choose the English translation file"), action: ctx.t("Use This File"),
+      filters: { [ctx.t("Translation files")]: ["arb", "json"] }, folder });
+    if (!chosen) {
+      // Cancelled: the click still ends in something visible (the busy look ends with the redraw).
+      ctx.refresh();
+      return;
+    }
+    const rel = path.relative(folder, chosen);
+    // A file outside the project cannot be the project's English file.
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+      setResult(ctx, "general", { level: "problem", line: ctx.t("Choose a file inside the project folder.") });
+      return;
+    }
+    await change(ctx, "general", "set-source", rel.split(path.sep).join("/"));
+  }
+
+  /** Developer only: check every project this PC has checked (slow, so it stays a click). */
+  async function checkAll(ctx: TabContext): Promise<void> {
+    if (!ctx.dev) {
+      ctx.refresh();
+      return;
+    }
+    const outcome = await runFor(ctx, "general", { label: ctx.t("Checking every project"), script: "translate", args: ["scan"], log: "always" });
+    setResult(ctx, "general", outcomeLine(ctx, outcome, ctx.t("Every project was checked.")));
+    ctx.requestCheck("history", "every project checked");
+  }
+
+  /** The primary button: opens the place where the named work is done, with the filter it names. */
+  function primary(ctx: TabContext): void {
+    const p = overviewState(ctx).primary;
+    const links: Record<string, [TabId, unknown]> = {
+      fix_broken: ["problems", { severity: "broken" }],
+      translate_missing: ["translate", null],
+      review_waiting: ["review", null],
+      commit_check: ["reports", { action: "guard" }],
+    };
+    const link = p ? links[p.kind] : null;
+    if (!link || !ctx.open) {
+      ctx.refresh();
+      return;
+    }
+    ctx.open(link[0], link[1] ?? undefined);
+  }
+
+  /** Run a confirmed action. */
+  async function confirmed(ctx: TabContext, pending: Pending): Promise<void> {
+    const m = mem(ctx);
+    m.confirmFor = null;
+    const check = checkOf(ctx);
+    if (pending.kind === "run") {
+      const outcome = await runFor(ctx, pending.target, { label: pending.label, script: "translate", args: pending.args,
+        ownerGo: pending.model, writesProject: pending.writes, log: "always" });
+      setResult(ctx, pending.target, outcomeLine(ctx, outcome, pending.done));
+      if (pending.after) {
+        ctx.requestCheck(pending.after, "action finished");
+      }
+      return;
+    }
+    if (pending.kind === "repair") {
+      if (pending.ids.length) {
+        const file = selectFile(io, pending.ids);
+        const outcome = await runFor(ctx, pending.target, { label: ctx.t("Writing safe fixes"), script: "translate",
+          args: ["repair", projectArg(check, ctx), "--apply", "--select", file, "--json"], writesProject: true, log: "always" });
+        const applied = outcome.json as RepairApply | null;
+        const written = Array.isArray(applied?.written) ? applied!.written.length : 0;
+        const refused = Array.isArray(applied?.refused) ? applied!.refused.length : 0;
+        // A refused write turns the line red with the first reason; the rest that were written still count.
+        if (!outcome.ok && !applied) {
+          setResult(ctx, pending.target, outcomeLine(ctx, outcome, ""));
+          return;
+        }
+        const line = refused
+          ? ctx.t("{written} safe fixes written, {refused} refused: {reason}", { written, refused,
+            reason: (applied!.refused[0] as unknown as { reason?: string }).reason || "" })
+          : plural(ctx, written, "{count} safe fix written. A backup is kept.", "{count} safe fixes written. A backup is kept.");
+        setResult(ctx, pending.target, { level: refused ? "problem" : "ok", line, ref: outcome.log ? ctx.ref(outcome.log) : undefined });
+        // The retranslation runs only when every fix went in, so a refusal is never buried under a model run.
+        if (refused) {
+          return;
+        }
+      }
+      if (pending.then) {
+        const outcome = await runFor(ctx, pending.target, { label: ctx.t("Retranslating broken texts"), script: "translate",
+          args: pending.then.args, ownerGo: true, writesProject: true, log: "always" });
+        setResult(ctx, pending.target, outcomeLine(ctx, outcome, ctx.t("The broken texts were fixed and retranslated.")));
+      }
+      return;
+    }
+    if (pending.kind === "remove") {
+      await change(ctx, pending.target, "remove-locale", pending.locale);
+      return;
+    }
+    // Save to Project: the write needs the project's approval; a refusal says why on the bar.
+    const folder = ctx.project?.folder || check?.project.folder || "";
+    const outcome = await runFor(ctx, "save", { label: ctx.t("Saving the project's settings"), script: "translate",
+      args: ["projconf", folder, "save", "--apply", "--json"], writesProject: true, log: "always" });
+    const doc = outcome.json as ProjectConfigSave | null;
+    if (doc && doc.refused && doc.refused.length) {
+      setResult(ctx, "save", { level: "problem", line: doc.refused[0].reason });
+    } else if (doc?.written) {
+      setResult(ctx, "save", { level: "ok", line: ctx.t("Saved to {file}.", { file: doc.written }), ref: ctx.ref(path.join(folder, doc.written)) });
+    } else {
+      setResult(ctx, "save", outcomeLine(ctx, outcome, ctx.t("Nothing needed saving.")));
+    }
+    ctx.requestCheck("projconf", "settings saved");
+  }
+
+  return {
+    id: "overview",
+    section: "audit",
+    // The prerequisite first (plan 4A.2); review only to pick the primary action and the per-language counts.
+    checks: ["prereq", "project", "history", "projconf", "review"],
+    controls: CONTROLS,
+    state: (ctx) => overviewState(ctx),
+    // The Problems tab carries the problem count; Overview's own tab shows none.
+    count: () => null,
+    async handle(op, args, ctx) {
+      switch (op) {
+        case "sort": {
+          const by = (args as { by?: unknown } | null)?.by;
+          mem(ctx).sort = by === "complete" ? "complete" : "name";
+          ctx.refresh();
+          return;
+        }
+        case "primary":
+          primary(ctx);
+          return;
+        case "showProblems": {
+          const a = (args || {}) as { locale?: unknown };
+          ctx.open?.("problems", typeof a.locale === "string" ? { locale: a.locale } : undefined);
+          return;
+        }
+        case "menu":
+          await menu(ctx, args);
+          return;
+        case "card":
+          await card(ctx, args);
+          return;
+        case "addLanguage": {
+          const locale = (args as { locale?: unknown } | null)?.locale;
+          const config = dataOf(ctx.check<ProjectConfig>("projconf"));
+          // Only a language from the tool's own list can be added (the screen offers a pick list, never a text box).
+          if (typeof locale !== "string" || !config?.available.some((a) => a.locale === locale)) {
+            ctx.refresh();
+            return;
+          }
+          await change(ctx, "general", "add-locale", locale);
+          return;
+        }
+        case "useSource": {
+          const file = (args as { file?: unknown } | null)?.file;
+          const config = dataOf(ctx.check<ProjectConfig>("projconf"));
+          // Only a file detection offered may be chosen this way; any other goes through the picker.
+          if (typeof file !== "string" || !config?.detected.candidates.some((c) => c.file === file)) {
+            ctx.refresh();
+            return;
+          }
+          await change(ctx, "general", "set-source", file);
+          return;
+        }
+        case "pickSource":
+          await pickSource(ctx);
+          return;
+        case "save":
+          askSave(ctx);
+          return;
+        case "checkAll":
+          await checkAll(ctx);
+          return;
+        case "dismiss": {
+          // A result line's close icon: only that line goes; nothing else on the tab changes.
+          const target = (args as { target?: unknown } | null)?.target;
+          const m = mem(ctx);
+          if (typeof target === "string" && m.results?.[target]) {
+            const next = { ...m.results };
+            delete next[target];
+            m.results = next;
+          }
+          ctx.refresh();
+          return;
+        }
+        default:
+          // An unknown op is not from this tab's screen; the redraw ends any busy button.
+          ctx.refresh();
+      }
+    },
+    async confirm(_id, ctx) {
+      const pending = ctx.confirmData() as Pending | null;
+      if (!pending) {
+        mem(ctx).confirmFor = null;
+        ctx.refresh();
+        return;
+      }
+      await confirmed(ctx, pending);
+    },
+  };
+}
+
+// The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
+export const controller: TabController = createOverview();

@@ -1,0 +1,380 @@
+/*
+ * Setup > Engines (plan 7.2 and 8). Colors only through the tokens in css/tokens.css; no raw color
+ * values (a test checks every file in this folder). Status colors, borders and icons come from the kit
+ * (SaropaKit.status, statusFrame); this file lays the parts out.
+ */
+
+.engines-tab {
+  display: grid;
+  gap: 16px;
+}
+
+.engines-part[hidden] { display: none; }
+
+.engines-section-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------------ the setup flowchart */
+
+/* Four steps in a row with arrows between them; they stack under 600 px (style guide 5.3). */
+.engines-flow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: engines-step;
+}
+
+.engines-node {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  background: var(--screen-card);
+  counter-increment: engines-step;
+  animation: kit-enter 250ms ease-out;
+}
+
+/* The arrow to the next step: a plain chevron drawn with borders, in the muted text color. */
+.engines-node:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -17px;
+  width: 10px;
+  height: 10px;
+  /* Full text color, not muted: the arrows carry the "then" of the chain and must read at a glance. */
+  border-top: 2px solid var(--screen-fg);
+  border-right: 2px solid var(--screen-fg);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+/* A step waiting for a broken one before it is dimmed, and keeps its words readable. */
+.engines-node.is-waiting {
+  border-style: dashed;
+  color: var(--screen-muted);
+}
+
+/*
+ * Title on one line, the status badge always on its own line under it: with the badge floated right
+ * it wrapped under some titles and not others, so the four nodes did not line up (visual pass 1).
+ */
+.engines-node-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.engines-node-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* First check: the four named steps stand in for the kit's gray rows, which hid in dark themes. */
+.engines-first .kit-skeleton { display: none; }
+.engines-first { display: grid; gap: 12px; }
+.engines-flow-first .engines-node { min-height: 72px; }
+
+/* The chart's headline: overall status word and the check time on one line. */
+.engines-flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+}
+
+.engines-flow-head .engines-section-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.engines-flow-time {
+  margin: 0;
+}
+
+/* The model's tag, size, date and build: small and gray under the version. */
+.engines-node-fact {
+  margin: 0;
+  color: var(--screen-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* "Next step below": ties a colored node to its panel under the chart. */
+.engines-node-pointer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--screen-link);
+  font-size: 12px;
+}
+
+/* A step panel: the full-width home of a node's command and buttons. */
+.engines-step {
+  display: grid;
+  gap: 8px;
+}
+
+.engines-part-steps {
+  display: grid;
+  gap: 12px;
+}
+
+.engines-part-steps[hidden] { display: none; }
+
+/* The step number in front of the title, so the order reads without the arrows. */
+.engines-node-title::before {
+  content: counter(engines-step) ". ";
+  color: var(--screen-muted);
+}
+
+/* The version is the node's most important fact (owner ruling), so it is the largest text in it. */
+.engines-node-version {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.engines-node-detail {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.engines-waiting {
+  color: var(--screen-muted);
+}
+
+/* ------------------------------------------------------------------ commands with Copy */
+
+.engines-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  max-width: 100%;
+}
+
+.engines-command-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 2px;
+  background: var(--screen-code-bg);
+  color: var(--screen-fg);
+  font-family: var(--vscode-editor-font-family, monospace);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.engines-outdated {
+  display: grid;
+  gap: 8px;
+}
+
+.engines-outdated-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.engines-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--screen-link);
+}
+
+.engines-link:hover,
+.engines-link:focus {
+  color: var(--screen-link-active);
+}
+
+/* ------------------------------------------------------------------ upgrade card and follow-ups */
+
+.engines-upgrade-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.engines-upgrade-model {
+  display: grid;
+  gap: 2px;
+}
+
+.engines-upgrade-arrow {
+  color: var(--screen-muted);
+}
+
+.engines-remove {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+/* ------------------------------------------------------------------ engine and model rows */
+
+.engines-engine {
+  display: grid;
+  gap: 4px;
+}
+
+.engines-engine-detail {
+  overflow-wrap: anywhere;
+}
+
+.engines-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.engines-key[hidden] { display: none; }
+
+.engines-key-input,
+.engines-select {
+  min-width: 0;
+  max-width: 320px;
+  flex: 1 1 200px;
+  padding: 3px 6px;
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  background: var(--input-bg);
+  color: var(--input-fg);
+  font: inherit;
+}
+
+/* A model row: name first, then the facts in a grid that becomes a list on narrow screens. */
+.engines-model {
+  display: grid;
+  grid-template-columns: minmax(180px, 2fr) repeat(5, minmax(0, 1fr)) auto;
+  align-items: start;
+  gap: 4px 12px;
+}
+
+.engines-model.is-dim {
+  color: var(--screen-muted);
+}
+
+.engines-model-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.engines-model-fact,
+.engines-measure {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.engines-model-test {
+  grid-column: 1 / -1;
+}
+
+/* "Not tested" and "unknown" are gray, never shown as a number (style guide 4). */
+.is-untested {
+  color: var(--screen-muted);
+}
+
+.engines-measure.is-untested span:last-child {
+  font-style: italic;
+}
+
+.engines-tag {
+  color: var(--screen-muted);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 12px;
+}
+
+.engines-role {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  font-size: 11px;
+}
+
+.engines-small {
+  color: var(--screen-muted);
+  font-size: 12px;
+}
+
+.engines-online {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  color: var(--screen-muted);
+}
+
+.engines-stale {
+  color: var(--state-warn);
+}
+
+.engines-picker-card {
+  justify-items: stretch;
+}
+
+/* ------------------------------------------------------------------ narrow screens */
+
+@media (max-width: 900px) {
+  /* Two steps per line; the arrow of the second points down to the next line. */
+  .engines-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .engines-model { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .engines-model-name { grid-column: 1 / -1; }
+}
+
+@media (max-width: 600px) {
+  /* One step per line, arrows pointing down (no horizontal scroll at 380 px). */
+  .engines-flow { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .engines-node:not(:last-child)::after {
+    top: auto;
+    right: auto;
+    bottom: -14px;
+    left: 50%;
+    transform: translateX(-50%) rotate(135deg);
+  }
+  .engines-model { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+@media (min-width: 901px) {
+  .engines-node:nth-child(4n)::after { display: none; }
+}
+
+@media (max-width: 900px) and (min-width: 601px) {
+  .engines-node:nth-child(2n)::after { display: none; }
+}
+
+/* Under reduce motion the steps appear at once (style guide 6.1). */
+@media (prefers-reduced-motion: reduce) {
+  .engines-node { animation: none; }
+}
+
+body.vscode-reduce-motion .engines-node { animation: none; }

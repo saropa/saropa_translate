@@ -15,6 +15,12 @@ Record actions:
     owner override (plan 3.11, ``--accept-finding <id> --reason``): the hard
     finding ``finding_id`` is accepted for exactly this value (by hash), so
     the next audit does not re-flag it and ``commit_value`` lets it through.
+    ``locks`` is true when this acceptance is what protected a value the
+    machine had written.
+``unaccept_finding``
+    the undo of one ``accept_finding`` (``--unaccept-finding <id>``): the
+    finding is flagged again for that value. With ``unprotect`` true, the
+    protection the acceptance had added is lifted too.
 
 The latest ``protect`` or ``release`` (by time, then file order) decides
 whether a string is protected. An accepted finding holds only while the
@@ -31,7 +37,8 @@ from ._common import STATE_FOLDER, StringId, new_id, utc_now, value_hash
 FILE_NAME = "protected.jsonl"
 SCHEMA = "protected.v1"
 PROTECT, RELEASE, ACCEPT = "protect", "release", "accept_finding"
-ACTIONS = (PROTECT, RELEASE, ACCEPT)
+UNACCEPT = "unaccept_finding"
+ACTIONS = (PROTECT, RELEASE, ACCEPT, UNACCEPT)
 # Tiers that make a value human (plan 11 tier order: reviewed > manual > machine).
 HUMAN_TIERS = ("reviewed", "manual")
 
@@ -82,7 +89,7 @@ class ProtectedStore:
             # Accept records do not change whether the string is protected.
             if rec["action"] == PROTECT:
                 current = Protection(rec.get("tier", "manual"), rec.get("value"), rec.get("actor", ""), rec.get("time", ""))
-            elif rec["action"] == RELEASE:
+            elif rec["action"] == RELEASE or (rec["action"] == UNACCEPT and rec.get("unprotect")):
                 current = None
         return current
 
@@ -96,6 +103,9 @@ class ProtectedStore:
                 ids.clear()
             elif rec["action"] == ACCEPT and rec.get("value_hash") == want:
                 ids.add(str(rec.get("finding_id")))
+            # An undo removes only its own finding; a later accept adds it again.
+            elif rec["action"] == UNACCEPT and rec.get("value_hash") == want:
+                ids.discard(str(rec.get("finding_id")))
         return frozenset(ids)
 
     def protect(self, sid: StringId, value: str | None, tier: str, actor: str) -> dict:
@@ -112,13 +122,42 @@ class ProtectedStore:
             raise ValueError("a release needs a reason")
         return self._append(sid, RELEASE, actor, reason=reason)
 
-    def accept_finding(self, sid: StringId, value: str, finding_id: str, reason: str, actor: str) -> dict:
+    def accept_finding(self, sid: StringId, value: str, finding_id: str, reason: str, actor: str,
+                       *, locks: bool = False) -> dict:
         """Record the owner override for *finding_id* on *value* (plan 3.11)."""
         # Plan 3.11: the override needs a reason, always.
         if not reason or not reason.strip():
             raise ValueError("--accept-finding needs --reason")
         return self._append(sid, ACCEPT, actor, finding_id=finding_id, reason=reason,
-                            value_hash=value_hash(value))
+                            value_hash=value_hash(value), locks=locks)
+
+    def unaccept_finding(self, sid: StringId, value: str, finding_id: str, actor: str, reason: str = "") -> dict:
+        """Undo one accepted finding on *value*; the history keeps both records."""
+        # Protection stays while another finding is still accepted for this value.
+        left = self.accepted_findings(sid, value) - {finding_id}
+        unprotect = not left and self._locked_by_acceptance(sid, value_hash(value))
+        return self._append(sid, UNACCEPT, actor, finding_id=finding_id, reason=reason,
+                            value_hash=value_hash(value), unprotect=unprotect)
+
+    def _locked_by_acceptance(self, sid: StringId, want: str | None) -> bool:
+        """True when the value is protected only because a finding on it was accepted.
+
+        ``commit_value`` writes the accept record and then its ``protect``
+        record. Any other ``protect`` or a ``release`` after that means the
+        protection has a reason of its own, which an undo must not remove.
+        """
+        locked, previous = False, None
+        for rec in self._for(sid):
+            same = rec.get("value_hash") == want
+            if rec["action"] == ACCEPT and same and rec.get("locks"):
+                locked = True
+            # The protect that belongs to an accept directly follows it, for the same value.
+            elif rec["action"] == PROTECT and not (previous is not None and previous["action"] == ACCEPT and same):
+                locked = False
+            elif rec["action"] == RELEASE or (rec["action"] == UNACCEPT and rec.get("unprotect")):
+                locked = False
+            previous = rec
+        return locked
 
     def _append(self, sid: StringId, action: str, actor: str, **extra) -> dict:
         """Append one record and return it."""

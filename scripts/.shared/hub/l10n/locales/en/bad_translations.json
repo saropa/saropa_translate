@@ -1,0 +1,15 @@
+{
+  "bad_translations.reason.empty": "empty",
+  "bad_translations.reason.leak": "leftover machine markers",
+  "bad_translations.reason.placeholder": "lost or changed placeholder, code or link",
+  "bad_translations.reason.wrong_script": "wrong alphabet",
+  "bad_translations.reason.sindhi": "letters from another language",
+  "bad_translations.reason.arabic_letter": "letters from another language",
+  "bad_translations.reason.product_name": "product name changed",
+  "bad_translations.reason.blowup": "far longer than the English",
+  "bad_translations.reason.overlong": "far longer than the English",
+  "bad_translations.reason.prompt_leak": "prompt wording",
+  "bad_translations.reason.loop": "repeated words",
+  "bad_translations.reason.invented": "invented sentence",
+  "bad_translations.reason.blocklist": "known wrong wording"
+}

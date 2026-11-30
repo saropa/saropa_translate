@@ -1,0 +1,119 @@
+{
+  "profile": {
+    "profile_version": 1,
+    "created": "2026-11-29T14:03:11Z",
+    "platform_name": "windows",
+    "system": {
+      "measured": "2026-11-29T14:03:11Z",
+      "source": "platform",
+      "os": "windows",
+      "platform": "Windows-11",
+      "cpu": "Example CPU",
+      "logical_processors": 16,
+      "arch": "AMD64"
+    },
+    "gpu": {
+      "measured": "2026-11-29T14:03:11Z",
+      "source": "nvidia-smi",
+      "devices": [
+        {
+          "name": "Example GPU 8GB",
+          "driver_version": "600.10",
+          "vram_total_mib": 8192,
+          "vram_free_mib": 7100
+        }
+      ]
+    },
+    "ram": {
+      "measured": "2026-11-29T14:03:11Z",
+      "source": "GlobalMemoryStatusEx",
+      "visible_total_bytes": 34000000000,
+      "available_bytes": 21000000000,
+      "installed_total_bytes": 34359738368,
+      "unified_memory": false
+    },
+    "python": {
+      "measured": "2026-11-29T14:03:11Z",
+      "source": "sys",
+      "executable": "D:\\Tools\\Python\\Python314\\python.exe",
+      "version": "3.14.0"
+    },
+    "ollama": {
+      "measured": "2026-11-29T14:03:11Z",
+      "source": "registry",
+      "installed": false,
+      "version": null,
+      "install_dir": null,
+      "executable": null,
+      "executable_exists": false,
+      "app": null
+    },
+    "ollama_settings": {
+      "measured": "2026-11-29T14:03:11Z",
+      "source": "db.sqlite",
+      "app_db": null
+    },
+    "model_store": {
+      "measured": "2026-11-29T14:03:11Z",
+      "source": "manifests",
+      "active_path": "D:\\models",
+      "stores": [
+        {
+          "path": "D:\\models",
+          "active": true,
+          "exists": true,
+          "blob_count": 4,
+          "blob_bytes": 5200000000,
+          "models": [
+            {
+              "name": "qwen3:8b",
+              "size_bytes": 5200000000
+            }
+          ]
+        }
+      ]
+    },
+    "environment": {
+      "measured": "2026-11-29T14:03:11Z",
+      "source": "os.environ",
+      "process": {},
+      "user": {},
+      "machine": {}
+    },
+    "disk": {
+      "measured": "2026-11-29T14:03:11Z",
+      "source": "disk_usage",
+      "volumes": [
+        {
+          "role": "model_store",
+          "path": "D:\\models",
+          "free_bytes": 41000000000,
+          "total_bytes": 1000000000000
+        }
+      ]
+    },
+    "tools": {
+      "measured": "2026-11-29T14:03:11Z",
+      "source": "which",
+      "found": {
+        "git": "C:\\Git\\cmd\\git.exe"
+      }
+    }
+  },
+  "gaps": [
+    {
+      "gap_id": "ollama.not_installed",
+      "severity": "error",
+      "evidence": "ollama.installed",
+      "detail": "Ollama is not installed, so no local model can run.",
+      "fix": "Install Ollama for Windows from ollama.com/download, then run this check again."
+    }
+  ],
+  "schema_problems": [],
+  "stale_fields": [
+    "gpu.vram_free_mib",
+    "ram.available_bytes",
+    "disk.free_bytes"
+  ],
+  "saved_to": null
+}

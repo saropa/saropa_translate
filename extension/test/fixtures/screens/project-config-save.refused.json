@@ -1,0 +1,19 @@
+{
+  "schema": "project-config-save.v1",
+  "diff": [
+    {
+      "field": "file",
+      "before": [],
+      "after": [
+        ".saropa-translate/config.yaml"
+      ]
+    }
+  ],
+  "written": null,
+  "refused": [
+    {
+      "reason_key": "projconf.refused.not_approved",
+      "reason": "Writing into this project is not approved yet."
+    }
+  ]
+}

@@ -1,0 +1,203 @@
+# Engines CLI: JSON for the Engines page
+
+`scripts/translate.py engines <action>` is the Python side of `plans/PLAN_engine_upgrade.md`. The Engines page
+calls it and reads JSON. Code: `scripts/.shared/hub/cli/engines.py` and `scripts/.shared/hub/engines/`
+(`upgrade.py`, `online.py`, `actions.py`, `eventlog.py`); model choice: `scripts/.shared/hub/models/model_pick.py`.
+
+Exit codes: 0 done; 1 the action ran and failed (Ollama error, damaged file); 2 usage, refusal, or no go-ahead.
+Errors go to stderr as one plain line.
+
+| Action | Network | Needs owner go-ahead | Writes |
+|---|---|---|---|
+| `status --format json [--warn-days 30\|60\|90]` | no (127.0.0.1 only) | no | log line |
+| `online --format json [--refresh] [--max-age-hours H]` | ollama.com registry (public tag names only) and GitHub (Ollama's latest release); cached a day | no | cache in hub folder, log |
+| `pull TAG --format jsonl` | Ollama downloads | yes | the model; log |
+| `trial [--old TAG] [--new TAG] [--size 20\|50\|100] [--locale L ...] --format json` | no | yes (runs models) | trial summary in hub folder; log; no project file |
+| `make-default TAG --format json` | no | no | model table choice; log |
+| `go-back --format json` | no | no | model table choice; log |
+| `remove TAG --format json` | no | yes | deletes the model; log |
+| `old-strings [--project NAME ...] [--old-model GLOB ...] --format json` | no | no | nothing |
+| `ollama install\|update\|start --format jsonl` | install and update download Ollama (winget, Homebrew or Ollama's script) | yes | Ollama itself; log |
+
+The go-ahead is `SAROPA_TRANSLATE_OWNER_GO=run-it` in that one process's environment (the extension sets it for
+the clicked action only). `status` needs none: it only sends `GET /api/version` and `GET /api/tags` to a running
+Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or goes online.
+
+## `status` (schema `engines-status.v1`)
+
+```jsonc
+{
+  "schema": "engines-status.v1",
+  "checked_at": "2026-11-29T14:14:00-05:00",
+  "checked_at_text": "2:14 PM",
+  "ollama": {"state": "running|not_running|not_installed|unchecked", "version": "0.40.16|null", "reason": "text|null"},
+  "card": {"total_gb": 8.0, "name": "NVIDIA ...", "detail": "error text|null"},   // total_gb null: no card read
+  "disk": {"store": "C:\\Users\\...\\.ollama\\models", "free_bytes": 41000000000, "free_text": "41.0 GB"},
+  "model_list": {"date": "2026-11-29", "age_days": 0, "warn_after_days": 60, "stale": false},
+  "default": {
+    "tag": "qwen3:8b",
+    "source": "pin|selection|card|no_gpu",       // SAROPA_QWEN_MODEL, model table, card size, no card read
+    "note": "GPU 8.0 GB VRAM → qwen3:8b (needs ~6.7 GB)",
+    "state": "current|old|not_installed|too_big|unknown",
+    "family": "qwen3",
+    "row": { /* model row, below */ },
+    "replacement": { /* model row */ } | null,  // set when state is "old"
+    "quality": { /* model_quality.quality_summary */ } | null,
+    "replacement_quality": { ... } | null
+  },
+  "hub_runner": {"engine_setting": "tag|null", "selection": "tag|null", "model": "tag|null"},
+  "models": [ /* model rows: the default, every newer line, everything installed */ ],
+  "rollback": {"available": true, "previous": {"model": "qwen3", "version": "qwen3:8b", ...} | {"version": "qwen3:8b", "auto": true} | null,
+               "previous_installed": true},
+  "removable": [{"tag": "qwen3:8b", "frees_bytes": 5200000000, "frees_text": "5.2 GB", "ends_rollback": true}],
+  "trials": {"qwen3.5:9b": { /* last trial summary, see trial */ }},
+  "online_check": {"command": ["engines", "online", "--format", "json"]},
+  "digest_check": {"proven": false, "note": "..."},
+  "ollama_commands": {"platform": "windows|macos|linux", "download_url": "https://ollama.com/download",
+                      "install": {"line": "winget install --id Ollama.Ollama ...|null", "argv": [...]|null},
+                      "update": {"line": "...|null", "argv": [...]|null}, "start": {"line": "...|null", "argv": [...]|null}},
+  "ollama_install": {"executable": "path|null", "install_dir": "path|null"},
+  "engines": [{"id": "ollama|nllb", "name": "Ollama", "where": "local", "dev_only": false,
+               "state": "ready|attention|missing|unknown", "detail": "running|...", "version": "0.40.16|null"}],
+  "lines": ["Ollama 0.40.16 running.", "Graphics card: 8 GB.", "Default model: qwen3:8b - OLD. ...", "..."]
+}
+```
+
+Model row:
+
+```jsonc
+{
+  "tag": "qwen3.5:9b", "model_id": "qwen3.5", "name": "Qwen3.5", "family": "qwen3.5",
+  "relation": "default|newer|older|other",
+  "version": "Qwen 3.5, 9B",        // say this wherever the model is shown
+  "installed_build": "first 12 of the digest|null",
+  "installed_date": "Ollama's modified_at|null",
+  "is_default": false,
+  "installed": true,                // null: unknown (Ollama not asked and no readable store)
+  "installed_size_bytes": 6600000000, "digest": "hex|null",
+  "download_bytes": 6600000000, "download_text": "6.6 GB",
+  "vram_need_gb": 5.5, "vram_source": "measured|estimate|unknown",
+  "fits": true,                     // null: need or card unknown
+  "spare_mb": 2560,                 // card total minus need (estimate), null unless it fits
+  "disk_ok": true,                  // null: size or free space unknown
+  "too_big": false,                 // newer, but needs more than the card has: show greyed out
+  "offer": "try|download|none",     // try: installed newer model; download: not installed
+  "status": "registry prose",
+  "commands": {"pull": {"line": "ollama pull qwen3.5:9b", "run": ["engines", "pull", "qwen3.5:9b", "--format", "jsonl"]},
+               "remove": {"line": "ollama rm qwen3.5:9b", "run": ["engines", "remove", "qwen3.5:9b", "--format", "json"]}},
+  "license": {"name": "Apache 2.0", "source_url": "https...|null", "verification": "unverified"} | null,
+  "measured": {"good_rate": 0.65, "wrong_rate": 0.056, "broken_rate": null, "sample": 160, "date": "2026-11-29",
+               "label": "Q1", "judge": "...", "tests": 1} | null      // null: not tested (say so in gray, never 0)
+}
+```
+
+Owner ruling: anything out of date shows the exact command line (with Copy), a button that runs that same
+command, and Re-check. `ollama_commands` and each row's `commands` are that one source: the page shows `line`;
+`engines ollama STEP` runs the `argv` behind it (`hub/engines/commands.py`, built with the setup fix's winget
+helpers), and a model's button runs `run`. A step with `line: null` has no command on this PC (no winget or
+Homebrew): the page offers the download page instead.
+
+Page buttons from the status:
+
+- `default.state == "old"` and `replacement.offer == "try"`: `[Try <tag> on 20 strings]` -> `trial`.
+- `replacement.offer == "download"`: `[Download <tag> - <download_text>]` -> `pull`.
+- `trials[<tag>]` present: `[Make <tag> the default]` -> `make-default`.
+- `rollback.available`: `[Go back to <previous.version>]` -> `go-back`.
+- each `removable` row: `[Remove <tag> - frees <frees_text>]` -> `remove`; when `ends_rollback`, say that Go back
+  goes away.
+- `ollama.state == "not_running"`: Start Ollama (the setup fix). `not_installed`: link only.
+
+## `online` (schema `engines-online.v1`)
+
+```jsonc
+{
+  "schema": "engines-online.v1", "checked_at": "...", "from_cache": false,
+  "digest_check_proven": false, "offline": false, "requests": 3, "failed": 0, "ollama": "running",
+  "builds": [{"tag": "qwen3:8b", "url": "https://registry.ollama.ai/v2/library/qwen3/manifests/8b",
+              "skipped": null | "not_on_ollama_registry", "http": 200, "remote_sha256": "hex|null",
+              "local_digest": "hex|null", "same": true | false | null,
+              "newer_build": null,     // stays null until digest_check.proven is true
+              "error": null}],
+  "ollama_release": {"url": "...", "http": 200, "latest": "0.41.0", "installed": "0.40.16|null",
+                     "update_available": true | false | null, "error": null},
+  "watch": [{"tag": "qwen4:8b", "url": "...", "http": 404, "released": false, "error": null}]  // released null: unknown
+}
+```
+
+`offline: true` means every request failed: show "Online check failed (no connection). Local status above is
+current." An offline result is never cached. Builds are listed only when Ollama is running (it gives the digests).
+
+## `pull` (`--format jsonl`, one JSON object per line, schema `engines-pull.v1`)
+
+```jsonc
+{"schema": "engines-pull.v1", "event": "start", "tag": "qwen3.5:9b", "started_at": "...", "started_text": "2:14 PM",
+ "need_bytes": 6600000000, "free_bytes": 41000000000, "disk_checked": true}
+{"schema": "engines-pull.v1", "event": "progress", "tag": "...", "status": "pulling 3e4c...", "done_bytes": 2112000000,
+ "total_bytes": 6600000000, "percent": 32, "text": "2.1 of 6.6 GB, 32%"}
+{"schema": "engines-pull.v1", "event": "done", "tag": "...", "total_bytes": 6600000000, "started_at": "...", "finished_at": "..."}
+```
+
+Not enough disk: exit 2 before any download. Stop = end the process; Ollama keeps the parts and the next `pull`
+resumes. No time estimates are produced.
+
+## `trial` (schema `engines-trial.v1`)
+
+```jsonc
+{
+  "schema": "engines-trial.v1", "ran_at": "...", "locales": ["ar", "de", "ja", "zh"], "strings": 20,
+  "old": {"tag": "qwen3:8b", "passed": 17, "failed": 3, "not_run": 0, "total": 20, "stopped": null},
+  "new": {"tag": "qwen3.5:9b", "passed": 19, "failed": 1, "not_run": 0, "total": 20, "stopped": null},
+  "side_by_side": [{"id": "first_run.001", "locale": "de", "english": "...",
+                    "old": {"status": "passed|failed|not_run", "value": "...|null", "hard": ["span_multiset"]},
+                    "new": {"status": "...", "value": "...", "hard": []}}]
+}
+```
+
+The summary without `side_by_side` is appended to `<hub>/engines/trials.jsonl` and shows up in `status.trials`.
+
+## `ollama STEP` (`--format jsonl`, schema `engines-ollama.v1`)
+
+```jsonc
+{"schema": "engines-ollama.v1", "event": "start", "step": "update", "command": "winget upgrade --id Ollama.Ollama ...", "started_at": "..."}
+{"schema": "engines-ollama.v1", "event": "line", "text": "one output line of the command"}
+{"schema": "engines-ollama.v1", "event": "done", "step": "update", "version": "0.41.0|null", "text": "Ollama updated."}
+```
+
+Owner go-ahead for that run (the click). `start` launches the command in the background and is done only once
+Ollama answers on 127.0.0.1 (up to 30 seconds); it loads no model. Exit 2: no go-ahead, or no command on this PC
+(stderr names the download page); exit 1: the command failed or the server never answered. Progress lines
+(contract C-A) carry the step and each output line as the item; `pull` also sends them, done of total in MB with
+the "2.1 of 6.6 GB, 32%" text as the item.
+
+## `make-default`, `go-back` (schema `engines-default.v1`), `remove` (schema `engines-remove.v1`)
+
+```jsonc
+{"schema": "engines-default.v1", "selection": {"model": "qwen3.5", "version": "qwen3.5:9b", ...} | null,
+ "previous": {...} | null, "restored_auto": false}      // restored_auto: go-back only
+{"schema": "engines-remove.v1", "removed": "qwen3:8b"}
+```
+
+`make-default` refuses a non-Ollama model and a license tier of `excluded`. When nobody had chosen a model, the
+card-size choice is remembered as `{"version": ..., "auto": true}`; going back to it removes the stored choice.
+`remove` refuses the current default and the hub's `engine.model` setting.
+
+## `old-strings` (schema `engines-old-strings.v1`)
+
+```jsonc
+{
+  "schema": "engines-old-strings.v1", "default": "qwen3.5:9b", "globs": ["qwen2.5:*", "qwen3:*"], "total": 1234,
+  "projects": [{"project": "saropa_lints", "hub_old_model": 1000, "old_cache_qwen_version_unknown": 234, "total": 1234,
+                "by_model": {"qwen3:8b": 1000},
+                "redo_preview": [["redo", "preview", "saropa_lints", "--engine", "hub", "--old-model", "qwen2.5:*", "--old-model", "qwen3:*"],
+                                 ["redo", "preview", "saropa_lints", "--engine", "qwen", "--source", "old_cache"]],
+                "error": null}]
+}
+```
+
+The default globs are every family older than the default's (from the registry `replaces` chain). Old-cache
+values cannot tell qwen2.5 from qwen3, so they are counted apart.
+
+## Log
+
+Every check, request, download, trial and default change appends one line to
+`reports/<YYYYMMDD>_saropa_translate.log` (`SAROPA_TRANSLATE_LOG_DIR` moves it): local time, event name, JSON fields.

@@ -1,0 +1,234 @@
+"""What ``guard status|install|remove`` does; returns the ``guard.v1`` document.
+
+Writes happen only in ``install`` and ``remove`` without preview, only into a
+registered project with the owner's approval (D30), never into a protected
+folder, and only to the hook and the check script beside it (plus
+``<data>/tool.json`` in the tool's own folder).
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from hub.engines.gate import _target_paths
+from hub.l10n import t
+from hub.project_config import config_path
+from hub.settings import paths, registry
+from hub.write.atomic import atomic_write_bytes
+
+from . import hookfiles, repo, tool_file
+
+SCHEMA = "guard.v1"
+STATUS, INSTALL, REMOVE = "status", "install", "remove"
+# Stable reason ids; their text is in l10n/locales/en/guard.json.
+NOT_GIT = "guard.refused.not_git"
+PROTECTED = "guard.refused.protected"
+NOT_APPROVED = "guard.refused.not_approved"
+NO_SETTINGS = "guard.refused.no_settings"
+FOREIGN_HOOK = "guard.refused.foreign_hook"
+NO_TOOL_FILE = "guard.refused.no_tool_file"
+# Mode of hook files; POSIX git skips a hook that is not executable.
+HOOK_MODE = 0o755
+
+
+@dataclass
+class State:
+    """The two files as they are now, for one project of one repository."""
+
+    repo: repo.Repo
+    project: str
+    hook: bytes | None
+    script: bytes | None
+    covered: list[str]
+
+    @property
+    def script_path(self) -> Path:
+        """The check script beside the hook."""
+        return self.repo.hook.with_name(hookfiles.CHECK_NAME)
+
+    @property
+    def installed(self) -> bool:
+        """True when a commit would check this project."""
+        return self.hook is not None and hookfiles.has_block(self.hook) and self.project in self.covered
+
+
+def _read(path: Path) -> bytes | None:
+    """The file's bytes, or None when there is no file."""
+    return path.read_bytes() if path.is_file() else None
+
+
+def _state(found: repo.Repo, folder: Path) -> State:
+    """Read the hook and the check script of *found* for the project at *folder*."""
+    # "." for a project at the root; a subfolder of a larger repository keeps its path.
+    project = Path(folder).resolve().relative_to(found.top).as_posix()
+    script = _read(found.hook.with_name(hookfiles.CHECK_NAME))
+    covered = hookfiles.projects_in(script.decode("utf-8", "replace")) if script else []
+    return State(found, project, _read(found.hook), script, covered)
+
+
+def _approved(data_root: Path, folder: Path) -> bool:
+    """True when *folder* is a registered project the owner approved for changes (D30)."""
+    wanted = str(Path(folder).resolve()).casefold()
+    return any(entry.migration_approved and str(entry.path.resolve()).casefold() == wanted
+               for entry in registry.load(data_root))
+
+
+def _editable(state: State) -> bool:
+    """True when the existing hook (if any) can take or give up the two lines."""
+    # A shared hooks folder outside the repository would affect other repositories.
+    if not state.repo.hook_is_ours_to_edit:
+        return False
+    hook = state.repo.hook
+    # A link points at a file someone else manages.
+    if hook.is_symlink() or (hook.exists() and not hook.is_file()):
+        return False
+    if state.hook is None:
+        return True
+    # POSIX: a hook without the execute bit is switched off; adding to it would switch it on.
+    if os.name != "nt" and not os.access(hook, os.X_OK):
+        return False
+    return hookfiles.is_shell_hook(state.hook)
+
+
+def _refusals(action: str, data_root: Path, folder: Path, state: State) -> list[str]:
+    """Every reason applying *action* would be refused."""
+    out: list[str] = []
+    gates = _target_paths()
+    # saropa_lints and other protected folders are never written, approved or not.
+    if any(gates.is_protected(p) for p in (folder, state.repo.top, state.repo.hook)):
+        out.append(PROTECTED)
+    if not _approved(data_root, folder):
+        out.append(NOT_APPROVED)
+    # The hook runs catalog_check on the folder, which reads only the project's own settings;
+    # without them every commit would be blocked.
+    if action == INSTALL and config_path(folder) is None:
+        out.append(NO_SETTINGS)
+    # The hook itself changes when install has to add the block or remove has to take it out.
+    block = bool(state.hook and hookfiles.has_block(state.hook))
+    touches_hook = block if action == REMOVE else not block
+    # Outside the repository even the check script beside the hook is not written.
+    if not state.repo.hook_is_ours_to_edit or (touches_hook and not _editable(state)):
+        out.append(FOREIGN_HOOK)
+    return out
+
+
+def _relative(path: Path, folder: Path) -> str:
+    """*path* as seen from the project folder, with forward slashes."""
+    try:
+        return Path(os.path.relpath(path, Path(folder).resolve())).as_posix()
+    except ValueError:
+        # Another drive has no relative form.
+        return Path(path).as_posix()
+
+
+def _preview(action: str, folder: Path, state: State) -> dict | None:
+    """What applying *action* would change, or None when there is nothing to do."""
+    block = bool(state.hook and hookfiles.has_block(state.hook))
+    if action == INSTALL:
+        if state.installed:
+            return None
+        # The hook already calls the script for another project: only the script gains a line.
+        if block:
+            target, lines = state.script_path, [hookfiles.project_line(state.project)]
+        else:
+            target, lines = state.repo.hook, hookfiles.added_lines(state.hook)
+    else:
+        # Not covered: nothing to take out, unless the hook calls a script that lists no project.
+        if state.project not in state.covered and (state.covered or not block):
+            return None
+        # Other projects stay checked, so only this project's line goes.
+        if len(state.covered) > 1 or not block:
+            target, lines = state.script_path, [hookfiles.project_line(state.project)]
+        else:
+            target, lines = state.repo.hook, hookfiles.without_block(state.hook)[1]
+    return {"action": action, "file": _relative(target, folder), "lines": lines,
+            "chains_existing": hookfiles.has_other_lines(state.hook)}
+
+
+def _write(path: Path, data: bytes) -> None:
+    """Replace a hook file in one step and keep it executable."""
+    # An existing hook keeps its own mode (it was checked to be runnable).
+    mode = path.stat().st_mode if path.is_file() else HOOK_MODE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(path, data)
+    # The temporary file behind the atomic write is private to the user; restore the mode.
+    os.chmod(path, mode)
+
+
+def _baked_root(data_root: Path, found: repo.Repo) -> str | None:
+    """The data folder to write into the check script, or None to let the hook find the default."""
+    # A committed script must hold no path of this PC.
+    if not found.hook_is_private:
+        return None
+    env = {k: v for k, v in os.environ.items() if k != paths.SETTINGS_ENV}
+    default = env.get("LOCALAPPDATA", "").strip()
+    usual = Path(default) / paths.APP_FOLDER if default else Path.home() / f".{paths.APP_FOLDER}"
+    # The usual folder is computed by the script itself.
+    if Path(data_root).resolve() == usual.resolve():
+        return None
+    return str(Path(data_root).resolve())
+
+
+def _install(data_root: Path, state: State) -> None:
+    """Write the check script, then make the hook call it."""
+    covered = state.covered if state.project in state.covered else [*state.covered, state.project]
+    script = hookfiles.check_script(covered, _baked_root(data_root, state.repo)).encode("utf-8")
+    # The script goes first: a hook must never call a file that is not there yet.
+    _write(state.script_path, script)
+    if not (state.hook and hookfiles.has_block(state.hook)):
+        _write(state.repo.hook, hookfiles.with_block(state.hook))
+
+
+def _remove(data_root: Path, state: State) -> None:
+    """Stop checking this project; take the hook lines out when it was the last one."""
+    # A project that was never covered must not take another project's check away.
+    if state.project not in state.covered and state.covered:
+        return
+    left = [p for p in state.covered if p != state.project]
+    if left:
+        _write(state.script_path, hookfiles.check_script(left, _baked_root(data_root, state.repo)).encode("utf-8"))
+        return
+    # The hook goes first: it must never call a file that is already gone.
+    if state.hook and hookfiles.has_block(state.hook):
+        content, _lines = hookfiles.without_block(state.hook)
+        if content is None:
+            state.repo.hook.unlink()
+        else:
+            _write(state.repo.hook, content)
+    state.script_path.unlink(missing_ok=True)
+
+
+def _document(installed: bool, hook: str | None, preview: dict | None, reasons: list[str]) -> dict:
+    """The ``guard.v1`` document, every field present."""
+    return {"schema": SCHEMA, "installed": installed, "hook": hook, "preview": preview,
+            "refused": [{"reason_key": key, "reason": t(key)} for key in reasons]}
+
+
+def run(action: str, folder: Path, data_root: Path, *, preview: bool = False) -> dict:
+    """Do *action* for the project at *folder* (an existing folder) and describe the result.
+
+    Raises repo.GitError, registry.RegistryError or OSError when it cannot run.
+    """
+    folder = Path(folder).resolve()
+    found = repo.find(folder)
+    if found is None:
+        return _document(False, None, None, [NOT_GIT])
+    state = _state(found, folder)
+    hook = _relative(found.hook, folder)
+    # Status only reads, so nothing about it can be refused.
+    if action == STATUS:
+        return _document(state.installed, hook, None, [])
+    reasons = _refusals(action, data_root, folder, state)
+    if preview:
+        # A preview shows both the change and why applying it would be refused.
+        change = None if FOREIGN_HOOK in reasons else _preview(action, folder, state)
+        return _document(state.installed, hook, change, reasons)
+    # The record is written only once everything else allows the install.
+    if action == INSTALL and not reasons and not tool_file.ensure(data_root):
+        reasons = [NO_TOOL_FILE]
+    if reasons:
+        return _document(state.installed, hook, None, reasons)
+    (_install if action == INSTALL else _remove)(data_root, state)
+    # Read back from disk, so "installed" reports what is there, not what was meant.
+    return _document(_state(found, folder).installed, hook, None, [])

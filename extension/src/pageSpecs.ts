@@ -125,7 +125,7 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "bad_translations.purge", page: "problems", unwired: "needs a project form of the command" },
   { id: "coverage_report.show", page: "overview", unwired: "needs a project form of the command" },
   { id: "coverage_report.readme", page: "translate", unwired: "needs a project form of the command" },
-  { id: "semantic_check", page: "problems", unwired: "runs a model; off in this build" },
+  { id: "semantic_check", page: "problems", unwired: "runs a model; no button on the old pages" },
   { id: "catalog_check.check", page: "problems" },
   { id: "catalog_check.init_baseline", page: "problems" },
   { id: "catalog_check.shrink_baseline", page: "problems" },
@@ -146,7 +146,7 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "profile_storage.dry_run", page: "settings" },
   { id: "profile_storage.measure", page: "settings" },
   { id: "bench_run.dry_run", page: "benchmark" },
-  { id: "bench_run.real", page: "benchmark", unwired: "runs models; off in this build (audit and reports only)" },
+  { id: "bench_run.real", page: "benchmark", unwired: "runs models; its button shows only with translation features" },
   { id: "bench_blind_export", page: "benchmark" },
   { id: "bench_report", page: "benchmark" },
   { id: "bench_rescore", page: "benchmark" },
@@ -172,7 +172,7 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "redo.find", page: "review", unwired: "the new Review list is built but not connected yet" },
   { id: "redo.check", page: "review", unwired: "the new Review list is built but not connected yet" },
   { id: "redo.preview", page: "review", unwired: "the new Review list is built but not connected yet" },
-  { id: "redo.run", page: "review", unwired: "runs a model; off in this build, and the Review list is not connected yet" },
+  { id: "redo.run", page: "review", unwired: "runs a model; the Review list is not connected yet" },
   { id: "redo.review", page: "review", unwired: "the new Review list is built but not connected yet" },
   { id: "redo.keep", page: "review", unwired: "the new Review list is built but not connected yet" },
   { id: "redo.restore", page: "review", unwired: "the new Review list is built but not connected yet" },
@@ -191,8 +191,8 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "levels.reject", page: "review", unwired: "not decided yet in the quality-level rules" },
   { id: "levels.block", page: "review" },
   { id: "levels.unblock", page: "review" },
-  { id: "run.dry_run", page: "translate", unwired: "translation runs are off in this build (audit and reports only)" },
-  { id: "run.real", page: "translate", unwired: "runs a model; off in this build (audit and reports only)" },
+  { id: "run.dry_run", page: "translate", unwired: "no button on the old pages; the new Translate screen has it" },
+  { id: "run.real", page: "translate", unwired: "no button on the old pages; the new Translate screen has it" },
   { id: "set.value", page: "review" },
   { id: "set.remove", page: "review" },
   { id: "import_overrides", page: "review" },
@@ -203,14 +203,31 @@ export const FUNCTIONS: readonly CliFunction[] = [
   { id: "settings.show", page: "settings" },
   { id: "settings.set", page: "settings" },
   { id: "settings.history", page: "settings" },
-  { id: "daemon.serve", page: "settings", unwired: "starts the background helper that runs jobs; off in this build" },
-  { id: "daemon.open", page: "settings", unwired: "needs the background helper; off in this build" },
+  { id: "daemon.serve", page: "settings", unwired: "starts the background helper that runs jobs; no button yet" },
+  { id: "daemon.open", page: "settings", unwired: "needs the background helper; no button yet" },
   { id: "daemon.status", page: "settings" },
   { id: "daemon.signals", page: "settings" },
   { id: "build.full", page: "tool" },
   { id: "build.check", page: "tool" },
   { id: "build.test", page: "tool" },
   { id: "build.package", page: "tool" },
+  // build.py screens (W2-20) captures the screens for the visual check; it opens its own
+  // VS Code window, so it has no button on the old pages.
+  { id: "build.screens", page: "tool", unwired: "opens its own VS Code window; no button yet" },
+  // Commands added for the screen rebuild: the old pages never get them (src/inventory.ts places
+  // them on the new screens).
+  { id: "health", page: "overview", unwired: "stub command; the new screens are not built yet" },
+  { id: "repair", page: "problems", unwired: "stub command; the new screens are not built yet" },
+  { id: "render", page: "problems", unwired: "stub command; the new screens are not built yet" },
+  { id: "lookup", page: "problems", unwired: "stub command; the new screens are not built yet" },
+  { id: "projconf", page: "project", unwired: "stub command; the new screens are not built yet" },
+  { id: "guard", page: "reports", unwired: "stub command; the new screens are not built yet" },
+  { id: "engines", page: "engines", unwired: "waits for the new Engines screen" },
+  { id: "findings.qa_close", page: "problems", unwired: "waits for the new Problems screen" },
+  // translate.py restore (p-write): built, but no screen offers it yet; R34 needs a control.
+  { id: "restore", page: "review", unwired: "the command is built; no button on a screen yet" },
+  // translate.py levels preview (p-levels), also with --all-projects: built, no screen offers it yet.
+  { id: "levels.preview", page: "review", unwired: "the command is built; no button on a screen yet" },
 ];
 
 // ---- value helpers ---------------------------------------------------------
@@ -590,7 +607,7 @@ function reportsPage(t: Translate): Page {
   ] };
 }
 
-/** Run > Translate: regional English versions and the Flutter text list. Translation runs are off in this build. */
+/** Run > Translate: regional English versions and the Flutter text list. No run button here: the new screen has it. */
 function translatePage(t: Translate): Page {
   return { id: "translate", title: t("Translate"), cards: [
     { id: "variants", title: t("Regional English versions"), fields: [T("locale", t("Regions"), t("all, for example en-GB")),
@@ -779,6 +796,9 @@ export function functionName(t: Translate, id: string): string {
     "projects.revoke": t("Stop changes to project files"),
     "run.dry_run": t("Preview a translation run"), "run.real": t("Translate"),
     "daemon.serve": t("Start background helper"), "daemon.open": t("Open live status page"),
+    "build.screens": t("Capture the screens"),
+    restore: t("Put back values from a backup"),
+    "levels.preview": t("Preview a stricter check"),
   };
   return names[id] || id;
 }

@@ -43,7 +43,15 @@ NON_CATALOG_WRITERS: dict[str, str] = {
     "project_config/_io.py": "JSON helpers for hub settings, the project registry and audit output (WS07)",
     "audit/c5.py": "audit JSON (C5) under the hub folder (WS07)",
     "report/render.py": "report files (md, csv, json, html) into the --out folder only (WS08)",
+    # Fix: the QA ledger arrived without its row, so this scan failed on the merged tree.
+    "audit/qa_ledger.py": "QA queue status ledger bugs/qa_queue/qa_status.json (findings qa-close); never a catalog",
     "redo/journal.py": "redo journal in the hub folder (old and new values for review); never a catalog",
+    "engines/eventlog.py": "engine event log under reports/ (PLAN_engine_upgrade.md B10); never a catalog",
+    "engines/online.py": "online check result cache in the hub folder (B4); never a catalog",
+    "engines/upgrade.py": "engine trial summaries in the hub folder (B6); never a catalog",
+    # The project's settings file is its one write into a project, behind the D30 approval.
+    "cli/projconf.py": "project settings: the hub copy, and .saropa-translate/config.yaml when approved; never a catalog",
+    "health/store.py": "project check cache and change-note record in the hub folder (W2-13); never a catalog",
 }
 # Folders whose modules write hub settings, not catalogs (C15, WS07; not merged yet).
 NON_CATALOG_FOLDERS: dict[str, str] = {

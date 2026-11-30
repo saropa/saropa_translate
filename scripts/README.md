@@ -6,7 +6,7 @@ Two entry points plus this README; everything else lives in `.shared/` (Saropa c
 
 | Entry point | For |
 |---|---|
-| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, PC setup check, daemon, hub status, audit, scan, findings, doctor, settings, setup, key scan, reports, quality levels, catalog gate, manual set, project registration, English variants and the translation run |
+| `translate.py` | The translation tools: validators, engine status, models, storage profiling, benchmark, engine API keys, PC setup check, daemon, hub status, audit, scan, findings, doctor, settings, setup, key scan, reports, quality levels, catalog gate, manual set, restore from a run backup, project registration, English variants and the translation run |
 | `build.py` | The project build: static checks, then unit tests |
 
 ## build.py
@@ -23,7 +23,7 @@ py -3 scripts/build.py --help
 | Step | Does | Gate |
 |---|---|---|
 | `check` | Parse all scripts, US spelling scan, changelog section count | none (static) |
-| `test` | Unit tests (suites `tooling`, `i18n`, `bench`, `hub`, `models`, `daemon`; default all; the names come from `.shared/suite_table.py`) with cache isolation | isolation env |
+| `test` | Unit tests (suites `tooling`, `i18n`, `bench`, `hub`, `models`, `daemon`, `extension`; default all; the names come from `.shared/suite_table.py`) with cache isolation; `extension` is `npm test`, skipped when `extension/node_modules` is absent | isolation env |
 | `package` | Compile and test the extension, write the `.vsix` and check its content; never part of `full`; needs `npm install` in `extension/` | none |
 
 A full build stops at the first failing step and prints a summary (pass, fail or skipped per step,
@@ -60,6 +60,8 @@ R3: `translate.py` with no command opens this menu; the read-only status is `tra
 | `semantic_check` | Embedding-based meaning drift (Ollama bge-m3) | owner go-ahead + target |
 | `catalog_check` | Catalog gate (WS09): hard findings not in the baseline; a key two TypeScript registry files of one bundle define always fails; `--fail-on-missing` also fails on absent keys (config `english_only` keys excepted); `--fail-on-orphans` also fails on locale keys the English lacks; `--staged` for pre-commit; `--init-baseline` writes the baseline and still fails on repeated or asked-for missing or orphan keys; `--shrink-baseline` removes fixed entries; `--fail-on any` fails on every hard finding | none; no model, no daemon |
 | `doctor` | Config check of a project (WS06 rules); exits 1 on any finding | none (read only) |
+| `health` | One check of a project (broken, missing and unused text) as `project-check.v1` JSON; contract in `../docs/contracts/` (stub: exits 2) | none; no model; writes only the tool's data folder |
+| `render` | A translation filled with sample values for every plural form (`--serve` or `--request FILE`) (stub: exits 2) | none (read only) |
 
 `audit` and its reports count values the project records as English fallback (saropa.com provenance)
 apart from present ones, and list repeated registry keys (`audit.duplicate_key`) and keys a locale file
@@ -81,6 +83,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `nllb_status` | NLLB status; `--setup`/`--probe` | owner go-ahead for setup/probe |
 | `models` | Model license table, `learn` (local files), `fetch-license` (explicit network), `choose`/`selection`/`clear-locale`, `quality`/`quality-import` (C11) | none; runs no model |
 | `profile_storage` | Profile candidate folders; recommend where engines and the cache go | none; moves nothing |
+| `engines` | Engine upgrade: `status`, `online` (ollama.com, public tag names), `pull`, `trial`, `make-default`, `go-back`, `remove`, `old-strings`; JSON shapes in `docs/ENGINES_CLI.md` | pull, trial and remove: owner go-ahead; make-default/go-back write the model choice; the rest read only |
 
 ### Benchmarks
 
@@ -107,10 +110,12 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `projects` | Register projects: `add PATH...` writes the registry and a first hub config; `list`; `approve NAME` records the owner's approval to change the project's files (typed `yes`, or `--yes` after the page's confirmation; refused in an agent session and for protected projects); `revoke NAME` takes it back | `add` writes the registry and a new `.saropa-translate/config.yaml` only; `approve`/`revoke` write the registry only |
 | `audit` | Read-only audit of a project; writes the C5 audit JSON | none; no model, no daemon |
 | `scan` | On-demand scan of a project's values | none; no model, no daemon |
-| `findings` | List findings from the last audit (`--format` md, csv or json) | none (read only) |
+| `findings` | List audit findings (`list`) and the QA queue (`qa`); `qa-close` closes QA reports whose linked checks all ran and passed, and reopens ones whose check fires again | `qa-close` writes `bugs/qa_queue/qa_status.json` only; never a report or a project |
 | `report` | Report from an audit file: `--format` html, md, csv or json into `--out` (WS08) | none; writes into `--out` only |
 | `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | `remove` writes translated values through the C6 write path, approved projects only |
-| `levels` | Quality level per string (C12): `list`, `queue`, `clear`, `approve`, `reject`, `block`, `unblock`, `detect` | dry run unless `--apply`; `--apply` needs an approved project |
+| `levels` | Quality level per string (C12): `list`, `queue`, `clear`, `approve`, `reject`, `block`, `unblock`, `detect`; `--all-projects` in place of a project covers every active registered one. `levels preview` lists stored translations a stricter hard check fails (`--since VERSION`, `--check ID`; md, csv, json; exit 1 when any would fail) | dry run unless `--apply`; `--apply` needs an approved project; `preview`: none (read only) |
+| `projconf` | Translation settings of a project: `show`, `change` (the tool's copy), `save` (`--preview`, `--apply`) (stub: exits 2) | `save --apply` needs an approved project |
+| `lookup` | One text in every language of a project, for hover in code (`--serve`) (stub: exits 2) | none (read only) |
 
 ### Translation and writes
 
@@ -119,9 +124,12 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `run` (alias `translate`) | Translate a project's strings through the local model (WS10): estimate first, `--dry-run` contacts nothing; replaces the retired legacy `run` port; a `--locale` the config does not list is refused | real run: owner go-ahead, no agent env vars; writes through `commit_value` with a backup |
 | `redo` | Old translations (hub records first, then the old `i18n/.cache` files, read only): `find` lists each shipped value with its engine (`--engine`, `--source`, `--old-model`; old records cannot tell qwen2.5 from qwen3), `check` reports an old generator that would put its saved values back, `preview` (no model), `run` re-translates in place (each old value stays until the new one passes), `review` old and new side by side, `keep`, `restore` (after `--preview`) | `run`: owner go-ahead and an approved project; `restore`: approved project; the rest read only (`keep` writes the hub journal) |
 | `set` | Write one value by hand through `commit_value`; damaged values are refused (WS09); `--remove` (with `--reason`) shows English | writes one catalog value, with a backup |
+| `restore` | Undo a run from its backup (WS09, plan 8.5): without `--run` lists the runs; `--run ID` previews; `--apply` puts back only the values that run wrote, through `commit_value`; a value changed since is left alone; a protected value needs `--include-protected` | `--apply` writes catalog values with a backup into an approved project; the rest read only |
 | `import_overrides` (alias `import`) | Import a manual override file as `manual` values; `--dry-run` writes nothing; orphan keys are reported; locale or file tags in any case; an error part-way reports what was done | writes catalog values through `commit_value`, with a backup |
 | `manifest` | Rebuild a project's ARB translation manifest locally; `--check` reports a stale one; never uploads | writes `manifest.json` only |
 | `variants` | English variant locales (en-GB, en-AU, en-NZ, en-IE, en-CA) from US English by spelling rules (WS24); `--dry-run` reports only | writes variant values through `commit_value`, with a backup; no model |
+| `repair` | Safe mechanical repairs of broken translations: `--preview`, then `--apply --select FILE` (stub: exits 2) | `--apply` writes through `commit_value`, with a backup, approved projects only; no model |
+| `guard` | The check before every commit of a project: `status`, `install`, `remove`, `--preview` (stub: exits 2) | `install` and `remove` write a git hook, approved projects only |
 
 ### Hub settings and daemon
 
@@ -151,7 +159,7 @@ hub-root option (setup's `--root`) declares it as `HUB_ROOT_DEST`, and the dispa
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `projects`, `variants`, `run`, `import_overrides`, `manifest`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `guard`); a new module there also needs a row in `translate.py`.
 - `.shared/hub/pc_profile/`: the probes and gap rules behind `pc_profile`.
 - `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 

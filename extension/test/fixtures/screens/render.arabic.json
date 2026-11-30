@@ -1,0 +1,60 @@
+{
+  "id": 2,
+  "ok": true,
+  "forms": [
+    {
+      "category": "zero",
+      "sample": "0",
+      "text": "0 جهة اتصال",
+      "status": "missing"
+    },
+    {
+      "category": "one",
+      "sample": "1",
+      "text": "جهة اتصال واحدة",
+      "status": "wrong"
+    },
+    {
+      "category": "two",
+      "sample": "2",
+      "text": "2 جهة اتصال",
+      "status": "missing"
+    },
+    {
+      "category": "few",
+      "sample": "3",
+      "text": "3 جهة اتصال",
+      "status": "missing"
+    },
+    {
+      "category": "many",
+      "sample": "11",
+      "text": "11 جهة اتصال",
+      "status": "missing"
+    },
+    {
+      "category": "other",
+      "sample": "100",
+      "text": "100 جهة اتصال",
+      "status": "ok"
+    }
+  ],
+  "placeholders": [
+    {
+      "name": "count",
+      "status": "ok"
+    }
+  ],
+  "findings": [
+    {
+      "check_id": "icu.categories",
+      "severity": "hard",
+      "detail": "count: ar needs ['few', 'many', 'two', 'zero']"
+    },
+    {
+      "check_id": "icu.hash_count",
+      "severity": "hard",
+      "detail": "'#': English 1, value 0"
+    }
+  ]
+}

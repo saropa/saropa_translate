@@ -1,0 +1,43 @@
+{
+  "schema": "variants-dry.v1",
+  "project": "my_app",
+  "locales": [
+    "en-GB",
+    "en-AU"
+  ],
+  "writes": 2,
+  "unchanged": 40,
+  "same_as_us": 2600,
+  "kept_us": 3,
+  "changes": [
+    {
+      "resource": "lib/l10n/app_en_GB.arb",
+      "key": "labelColor",
+      "locale": "en-GB",
+      "previous": null,
+      "value": "Colour"
+    },
+    {
+      "resource": "lib/l10n/app_en_GB.arb",
+      "key": "labelCenter",
+      "locale": "en-GB",
+      "previous": "Center",
+      "value": "Centre"
+    }
+  ],
+  "changes_truncated": false,
+  "would_create": [
+    {
+      "resource": "lib/l10n/app_en_AU.arb",
+      "locale": "en-AU"
+    }
+  ],
+  "stale": [
+    {
+      "resource": "lib/l10n/app_en_GB.arb",
+      "key": "labelOld",
+      "locale": "en-GB"
+    }
+  ],
+  "errors": []
+}

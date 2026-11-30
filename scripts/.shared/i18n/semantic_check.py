@@ -12,6 +12,13 @@ MT pipeline and writes nothing to the translation cache. Output is advisory (sof
 precision is UNMEASURED, so nothing here auto-deletes or gates CI.
 
   python semantic_check.py --locales de,ja --limit 200 --out D:\\tmp\\semantic_check.json
+  python semantic_check.py --project <folder or name> [--locales de] [--json]
+
+``--project`` reads a hub project (see ``project_mode``) and writes a file
+only when ``--out`` is given. ``--json`` prints ``semantic-check.v1``:
+``{schema, project, model, checked, rows: [{locale, resource, key, english,
+value, similarity}]}``, ``--limit`` lowest rows per language. Both forms run
+a model, so both need the owner's go-ahead.
 """
 from __future__ import annotations
 
@@ -95,20 +102,85 @@ def rank(pairs: list[tuple[str, str, str]], model: str, limit: int) -> list[dict
     return scored[:limit]
 
 
+def project_pairs(project, locales: set[str] | None) -> dict[str, list[tuple[tuple[str, str], str, str]]]:
+    """{locale: [((file, key), english, translated)]} of a hub project, as collect_pairs does."""
+    import project_mode  # lazy: the old target mode must not need the hub
+
+    out: dict[str, list[tuple[tuple[str, str], str, str]]] = {}
+    for item in project_mode.locale_files(project, locales):
+        for e in item.entries:
+            # Missing, empty and identical values carry no meaning to compare.
+            if e.value and e.value != e.english and e.english.strip():
+                out.setdefault(item.ref.locale, []).append(((item.ref.path, e.key), e.english, e.value))
+    return out
+
+
+def run_project(args, wanted: set[str] | None) -> int:
+    """``--project``: rank a hub project's translations. The caller has passed the go-ahead gate."""
+    import project_mode
+    from hub.cli import _common
+    from hub.l10n import t
+
+    rows: list[dict] = []
+    checked = 0
+    try:
+        project = project_mode.open_project(args.project, args.settings_dir)
+        by_locale = sorted(project_pairs(project, wanted).items())
+        for done, (locale, pairs) in enumerate(by_locale):
+            _common.progress(t("semantic_check.progress"), done=done, total=len(by_locale),
+                             item=locale, step="compare")
+            checked += len(pairs)
+            for row in rank(pairs, args.model, args.limit):
+                resource, key = row["key"]
+                rows.append({"locale": locale, "resource": resource, "key": key, "english": row["en"],
+                             "value": row["value"], "similarity": row["similarity"]})
+    except (project_mode.ProjectError, OSError, RuntimeError, ValueError) as exc:
+        # OSError covers a server that is not running (urllib's URLError).
+        return project_mode.fail(f"semantic_check: {exc}")
+    doc = {"schema": "semantic-check.v1", "project": project.name, "model": args.model,
+           "checked": checked, "rows": rows}
+    # A file only when asked for: a screen reads stdout.
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    if args.json:
+        project_mode.print_json(doc)
+    else:
+        for row in rows:
+            project_mode.say(f"{row['locale']} {row['similarity']}: {row['key']}: {row['value'][:80]!r}")
+        project_mode.say(f"{checked} translations compared")
+    return project_mode.OK
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--locales", default="", help="comma list; default all")
     ap.add_argument("--limit", type=int, default=100, help="lowest-similarity rows per locale")
     ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--out", default=r"D:\tmp\semantic_check.json")
-    ap.add_argument("--ext", default=str(target_paths.target_root()))
+    # No parser default for --out: with --project a file is written only on request.
+    ap.add_argument("--out")
+    ap.add_argument("--ext")
+    ap.add_argument("--project", help="check a project: its folder or registered name")
+    ap.add_argument("--settings-dir", help="the tool's data folder (for --project)")
+    ap.add_argument("--json", action="store_true", help="print the result as JSON (with --project)")
     args = ap.parse_args(argv)
+    # Usage mistakes first; they start nothing.
+    if args.project and args.ext:
+        ap.error("use --project or --ext, not both")
+    if args.json and not args.project:
+        ap.error("--json needs --project")
     # Embedding runs a local model (Ollama bge-m3): owner go-ahead required.
     target_paths.require_owner_go("semantic_check")
-    ext = target_paths.require_target("semantic_check", args.ext)
+    wanted = {x.strip() for x in args.locales.split(",") if x.strip()} or None
+    if args.project:
+        if args.out:
+            target_paths.require_writable(args.out, "semantic_check --out")
+        return run_project(args, wanted)
+    args.out = args.out or r"D:\tmp\semantic_check.json"
+    ext = target_paths.require_target("semantic_check", args.ext or str(target_paths.target_root()))
     target_paths.require_writable(args.out, "semantic_check --out")
 
-    wanted = {x.strip() for x in args.locales.split(",") if x.strip()} or None
     result: dict[str, list[dict]] = {}
     for locale, pairs in sorted(collect_pairs(ext, wanted).items()):
         result[locale] = rank(pairs, args.model, args.limit)

@@ -1,0 +1,44 @@
+[
+  {
+    "id": 1,
+    "op": "forms",
+    "locale": "de",
+    "english": "{count, plural, one{# contact for {name}} other{# contacts for {name}}}",
+    "value": "{count, plural, one{# Kontakt für {name}} other{# Kontakte für {name}}}",
+    "samples": {
+      "name": "Alex"
+    }
+  },
+  {
+    "id": 2,
+    "op": "forms",
+    "locale": "ar",
+    "english": "{count, plural, one{# contact} other{# contacts}}",
+    "value": "{count, plural, one{جهة اتصال واحدة} other{# جهة اتصال}}",
+    "samples": {}
+  },
+  {
+    "id": 3,
+    "op": "forms",
+    "locale": "de",
+    "english": "Hello {name}",
+    "value": "Hallo {nme}",
+    "samples": {}
+  },
+  {
+    "id": 4,
+    "op": "forms",
+    "locale": "fr",
+    "english": "Save",
+    "value": "Enregistrer",
+    "samples": {}
+  },
+  {
+    "id": 5,
+    "op": "forms",
+    "locale": "de",
+    "english": "Save",
+    "value": "",
+    "samples": {}
+  }
+]

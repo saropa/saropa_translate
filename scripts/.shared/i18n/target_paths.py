@@ -25,8 +25,9 @@ resolved here, from one place:
   persistent ``USER_CONFIG_ENV_NAMES``). The benchmark, the daemon and the
   hub's engine gate all refuse a model run when any is present; this is the
   one list they share.
-* ``CACHE_DIR`` holds the MT cache, provenance and engine config.
-  ``SAROPA_TRANSLATE_CACHE_DIR`` overrides it; the test isolation helper sets
+* ``CACHE_DIR`` holds the MT cache, provenance and engine config. Its default
+  and ``TOOL_REPORTS`` come from ``data_paths``, which moves them out of a
+  bundled copy. ``SAROPA_TRANSLATE_CACHE_DIR`` overrides it; the test isolation helper sets
   it to a temporary folder before any module is imported.
 """
 from __future__ import annotations
@@ -39,6 +40,12 @@ from typing import NoReturn
 HERE = Path(__file__).resolve().parent
 # scripts/.shared/i18n -> repo root is three levels up.
 REPO_ROOT = HERE.parents[2]
+# data_paths sits in scripts/.shared, which is not on the path when this file runs as a script
+# (the extension's protected-folder check). Appended, so nothing here can be shadowed.
+if str(HERE.parent) not in sys.path:
+    sys.path.append(str(HERE.parent))
+
+import data_paths  # noqa: E402 - needs the path entry above
 
 TARGET_ENV = "SAROPA_TRANSLATE_TARGET"
 PROTECTED_ENV = "SAROPA_TRANSLATE_PROTECTED"
@@ -55,9 +62,9 @@ _PROTECTED_NAMES = {"saropa_lints"}
 
 
 def _cache_dir() -> Path:
-    """MT cache folder: env override first, else ``.cache`` next to the package."""
+    """MT cache folder: env override first, else the default of ``data_paths.cache_dir``."""
     raw = os.environ.get(CACHE_ENV, "").strip()
-    return Path(raw).resolve() if raw else HERE / ".cache"
+    return Path(raw).resolve() if raw else data_paths.cache_dir()
 
 
 CACHE_DIR = _cache_dir()
@@ -83,6 +90,28 @@ def is_protected(path: Path) -> bool:
         except ValueError:
             continue
     return False
+
+
+# Where output meant for a protected project goes instead: the tool's own reports (git-ignored in
+# a checkout; in the data folder for a bundled copy).
+TOOL_REPORTS = data_paths.reports_dir()
+# Exit code of this module run as a script when the folder is protected.
+PROTECTED_EXIT = 3
+
+
+def redirect_output(path: Path | str) -> Path:
+    """*path*, or its place in the tool's reports folder when it is inside a protected project.
+
+    For logs and exports: a protected project is read-only, and the person still gets the file.
+    The move is said on stderr so nobody looks for it in the project.
+    """
+    if not is_protected(Path(path)):
+        return Path(path)
+    name = Path(path).resolve().name
+    # A project's own reports folder maps onto the tool's reports folder itself.
+    moved = TOOL_REPORTS if name.lower() in ("reports", *_PROTECTED_NAMES) else TOOL_REPORTS / name
+    sys.stderr.write(f"[saropa_translate] {path} is in a protected project; writing to {moved}\n")
+    return moved
 
 
 def _fail(message: str) -> NoReturn:
@@ -159,3 +188,17 @@ def unadapted(entry_point: str, reason: str) -> NoReturn:
     """Loud exit for an entry point whose port from saropa_lints is not finished."""
     _fail(f"{entry_point} is UNADAPTED and disabled: {reason} "
           "See docs/PROVENANCE.md, section 'Unadapted entry points'.")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """``target_paths.py FOLDER``: exit 0 when it may be written, PROTECTED_EXIT when protected."""
+    args = sys.argv[1:] if argv is None else argv
+    # Anything else is a usage error, which the caller must not read as "may be written".
+    if len(args) != 1:
+        sys.stderr.write("usage: target_paths.py FOLDER\n")
+        return 2
+    return PROTECTED_EXIT if is_protected(Path(args[0])) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,306 @@
+/*
+ * Run > Benchmark: the "bench" check kind and the tab controller. The point of most tests is the safety
+ * rule: the request count is always shown before a comparison can be confirmed, and only the confirm
+ * click hands on the run flag and the owner go-ahead.
+ *
+ * Isolation (repo rule 2): every file read and every run is a fake; nothing is started and no real
+ * results folder is read. The one real file read is the Python contestant table, to keep the copy honest.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { BenchData, BenchFiles, CANDIDATE_IDS, benchKind, modelName, parsePlan, parseTotal } from "../../src/checks/kinds/bench";
+import { CheckContext, CheckResult, CliResult } from "../../src/checks/types";
+import { RunOutcome } from "../../src/screens/runService";
+import { ConfirmRequest, TabContext } from "../../src/screens/tab";
+import { benchArgs, benchmarkController, knownRequests } from "../../src/screens/tabs/benchmark";
+import { REPO, t } from "./helpers";
+
+/** The text a preview prints, in the shape of runner.print_dry_run. */
+const PREVIEW = [
+  "DRY RUN: nothing is contacted (no Ollama, no GPU, no network).",
+  "Requests (first attempts; a retry after a hard finding is extra):",
+  "   A: 40 requests",
+  "   B: 40 requests",
+  "   total: 80 requests",
+  "",
+  "== candidate A: qwen3.5:9b (qwen_chat) -- qwen3.5:9b, presence_penalty 1.5",
+  "   full   de  row_one                      raw      plain      slots=1 rep=0 hash=abc",
+  "== candidate B: hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M (index_translate) -- card settings",
+  "   full   ar  row_one                      raw      plain      slots=1 rep=0 hash=abc",
+  "Requests (first attempts; a retry after a hard finding is extra):",
+  "   total: 80 requests",
+].join("\n");
+
+const REPORT = JSON.parse(fs.readFileSync(path.join(REPO, "extension", "test", "fixtures", "screens", "bench-report.ok.json"), "utf8"));
+
+const ROOT = path.join(path.sep, "data", "benchmarks");
+const RUN = path.join(ROOT, "20261129_140000");
+
+/** Fake files: a map of file to text; folders are the parents of its keys. */
+function fakeFiles(map: Record<string, string>): BenchFiles {
+  const names = (dir: string, folders: boolean) => [...new Set(Object.keys(map)
+    .filter((f) => f.startsWith(dir + path.sep))
+    .map((f) => f.slice(dir.length + 1).split(path.sep))
+    .filter((parts) => (folders ? parts.length > 1 : parts.length === 1))
+    .map((parts) => parts[0]))];
+  return {
+    folders: (dir) => names(dir, true),
+    files: (dir) => names(dir, false),
+    read: (file) => map[file] ?? null,
+    exists: (file) => file in map,
+  };
+}
+
+const exit = (stdout: string, json: unknown = null, code = 0): CliResult => ({ code, stdout, stderr: "", json, reason: "exit" });
+
+/** Check data with one finished results folder. */
+function data(over: Partial<BenchData> = {}): BenchData {
+  const plan = { counts: { A: 40, A0: 40, B: 40 }, tags: { A: "qwen3.5:9b", A0: "qwen3.5:9b", B: "index-translate:9b" }, languages: ["ar", "de"] };
+  return {
+    root: ROOT, plans: { small: plan, full: plan }, plansAt: 0, plansFor: "repo", sets: [path.join("repo", "bench", "sets", "round1.jsonl")],
+    runs: [{ folder: RUN, name: "20261129_140000", started: "2026-11-29T14:00:00", size: "small", rescored: false, set: null,
+      sheets: false, reportFile: null, report: REPORT, error: null }],
+    ...over,
+  };
+}
+
+/** A controller context that records runs, questions and checks; `outcome` answers each run. */
+function harness(options: { total?: number | null; translation?: boolean; dev?: boolean; data?: BenchData; files?: Record<string, string>;
+  outcome?: Partial<RunOutcome> } = {}) {
+  const log = path.join(path.sep, "logs", "preview.log");
+  const total = options.total === undefined ? 80 : options.total;
+  const files = fakeFiles({ ...(total === null ? {} : { [log]: `--- output ---\n   total: ${total} requests\n` }), ...(options.files || {}) });
+  const runs: { args: string[]; ownerGo?: boolean; label: string }[] = [];
+  const asked: ConfirmRequest[] = [];
+  const checks: string[] = [];
+  let pending: unknown = null;
+  const result: CheckResult = { kind: "bench", at: "2026-11-30T10:00:00Z", ok: true, data: options.data || data(), lastGood: null };
+  const ctx: TabContext = {
+    t, tab: "benchmark", project: null, dev: !!options.dev, translation: options.translation !== false,
+    option: () => false,
+    check: <T>(kind: string) => (kind === "bench" ? (result as CheckResult<T>) : null),
+    requestCheck: (kind) => { checks.push(kind); },
+    run: (request) => {
+      runs.push(request);
+      return Promise.resolve({ ok: true, code: 0, reason: "exit", json: null, log, summary: "Finished.", ...options.outcome } as RunOutcome);
+    },
+    askConfirm: (request) => { asked.push(request); return "c1"; },
+    confirmData: () => pending,
+    clicked: false,
+    ref: (file) => "ref:" + path.basename(file),
+    refresh: () => undefined,
+    memory: {},
+  };
+  const controller = benchmarkController(files, () => new Date(2026, 10, 30, 14, 5, 9));
+  return {
+    ctx, runs, asked, checks, controller,
+    state: () => controller.state(ctx) as Record<string, any>, // eslint-disable-line @typescript-eslint/no-explicit-any
+    op: (op: string, args: unknown = null) => controller.handle(op, args, ctx),
+    /** The click on the newest question. */
+    confirm: async () => { pending = asked[asked.length - 1].data; await controller.confirm!("c1", ctx); },
+  };
+}
+
+describe("bench preview text", () => {
+  it("reads the counts, tags, languages and total", () => {
+    const plan = parsePlan(PREVIEW)!;
+    assert.deepEqual(plan.counts, { A: 40, B: 40 });
+    assert.equal(plan.tags.A, "qwen3.5:9b");
+    assert.deepEqual(plan.languages, ["ar", "de"]);
+    assert.equal(parseTotal(PREVIEW), 80);
+    assert.equal(parseTotal("REFUSED"), null);
+    assert.equal(parsePlan("REFUSED"), null);
+  });
+
+  it("names each model with its version", () => {
+    assert.equal(modelName("qwen3.5:9b"), "Qwen 3.5, 9B");
+    assert.equal(modelName("qwen3:8b"), "Qwen 3, 8B");
+    assert.equal(modelName("hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M"), "Index-Translate, 9B");
+    assert.equal(modelName("hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M"), "Hy-MT2, 7B");
+    assert.equal(modelName("translategemma:4b"), "TranslateGemma, 4B");
+  });
+
+  it("lists the same contestants as the Python table", () => {
+    const python = fs.readFileSync(path.join(REPO, "scripts", ".shared", "bench", "adapters", "__init__.py"), "utf8");
+    const ids = [...python.matchAll(/^\s+"([A-Z][0-9]?)": Candidate\(/gm)].map((m) => m[1]);
+    assert.deepEqual(ids, [...CANDIDATE_IDS]);
+  });
+});
+
+describe("bench check", () => {
+  const files = fakeFiles({
+    [path.join(RUN, "run_meta.json")]: JSON.stringify({ started: "2026-11-29T14:00:00", size: "small" }),
+    [path.join(RUN, "results.jsonl")]: "",
+    // No stored answers: not a result.
+    [path.join(ROOT, "empty", "run_meta.json")]: "{}",
+    [path.join(`${RUN}_blind`, "judgments.csv")]: "item_id,verdict\n",
+  });
+
+  /** A check context that records every command. */
+  function context(previous: CheckResult | null = null) {
+    const calls: string[][] = [];
+    const ctx = {
+      repo: "repo", data: path.join(path.sep, "data"), previous, progress: () => undefined,
+      cli: (args: string[]) => {
+        calls.push(args);
+        return Promise.resolve(args[0] === "bench_run" ? exit(PREVIEW) : exit("", REPORT));
+      },
+    } as unknown as CheckContext;
+    return { ctx, calls };
+  }
+
+  it("previews and reads results, and never starts a comparison", async () => {
+    const { ctx, calls } = context();
+    const result = await benchKind(files, () => 1000).run(ctx);
+    assert.equal(result.runs.length, 1);
+    assert.equal(result.runs[0].sheets, true);
+    assert.equal(result.runs[0].report?.schema, "bench-report.v1");
+    assert.equal(result.plans.small?.counts.A, 40);
+    for (const args of calls) {
+      assert.ok(!args.includes("--i-said-run-it"));
+      // Every bench_run call is a preview; the report call writes nothing.
+      assert.ok(args[0] === "bench_run" ? args.includes("--dry-run") : args[0] === "bench_report" && !args.includes("--out"), args.join(" "));
+    }
+    assert.ok(calls.some((a) => a.includes("--judgments")));
+  });
+
+  it("reuses recent counts", async () => {
+    const previous: CheckResult = { kind: "bench", at: "x", ok: true, data: data({ plansAt: 1000 }), lastGood: null };
+    const { ctx, calls } = context(previous);
+    await benchKind(files, () => 2000).run(ctx);
+    assert.ok(!calls.some((a) => a[0] === "bench_run"));
+  });
+
+  it("fails plainly when the tool answers nothing", async () => {
+    const ctx = { repo: "repo", data: "d", previous: null, progress: () => undefined,
+      cli: () => Promise.resolve(exit("", null, 2)) } as unknown as CheckContext;
+    await assert.rejects(benchKind(fakeFiles({}), () => 0).run(ctx), /could not be read/);
+  });
+});
+
+describe("benchmark tab: the count comes before any confirm", () => {
+  it("shows the count of the standard choices without any run", () => {
+    const h = harness();
+    assert.equal(h.state().requests, 80);
+    assert.equal(h.runs.length, 0);
+  });
+
+  it("counts again at the click and asks with that number; nothing real runs yet", async () => {
+    const h = harness({ total: 120 });
+    await h.op("compare");
+    assert.equal(h.runs.length, 1);
+    assert.ok(h.runs[0].args.includes("--dry-run"));
+    assert.ok(!h.runs[0].args.includes("--i-said-run-it"));
+    assert.ok(!h.runs[0].ownerGo);
+    assert.match(h.asked[0].text, /Send 120 requests/);
+    assert.equal(h.asked[0].action, "Send 120 Requests");
+  });
+
+  it("never asks when the count cannot be read, or the preview did not finish", async () => {
+    for (const options of [{ total: null }, { total: 0 }, { outcome: { ok: false, summary: "Another run is under way." } }]) {
+      const h = harness(options);
+      await h.op("compare");
+      assert.equal(h.asked.length, 0, JSON.stringify(options));
+      assert.equal(h.state().note.level, "problem");
+    }
+  });
+
+  it("starts nothing with translation features off or no model ticked", async () => {
+    const off = harness({ translation: false });
+    await off.op("compare");
+    assert.equal(off.runs.length + off.asked.length, 0);
+    const none = harness();
+    await none.op("model", { id: "A", on: false });
+    await none.op("model", { id: "B", on: false });
+    await none.op("compare");
+    assert.equal(none.runs.length + none.asked.length, 0);
+  });
+
+  it("only the confirm click sends the run flag and the owner go-ahead, with the counted choices", async () => {
+    const h = harness();
+    await h.op("compare");
+    await h.confirm();
+    const real = h.runs[1];
+    assert.equal(real.ownerGo, true);
+    assert.deepEqual(real.args, ["bench_run", "--size", "small", "--candidates", "A,B",
+      "--out", path.join(ROOT, "20261130_140509"), "--i-said-run-it"]);
+    assert.ok(h.checks.includes("bench"));
+  });
+
+  it("refuses a confirm after the choices changed", async () => {
+    const h = harness();
+    await h.op("compare");
+    await h.op("size", { value: "full" });
+    await h.confirm();
+    assert.equal(h.runs.length, 1);
+    assert.equal(h.state().note.key, "benchmark.note.changed");
+  });
+
+  it("previews on its own button without asking anything", async () => {
+    const h = harness();
+    await h.op("preview");
+    assert.equal(h.asked.length, 0);
+    assert.deepEqual(h.state().note, { level: "ok", key: "benchmark.note.previewed", params: { count: 80 } });
+  });
+});
+
+describe("benchmark tab: choices", () => {
+  it("ignores developer choices for ordinary users and unknown values", async () => {
+    const h = harness();
+    await h.op("devPick", { key: "port", value: "11435" });
+    await h.op("model", { id: "ZZ", on: true });
+    await h.op("size", { value: "huge" });
+    await h.op("compare");
+    assert.deepEqual(h.runs[0].args, ["bench_run", "--size", "small", "--candidates", "A,B", "--dry-run"]);
+    assert.equal(h.state().dev, null);
+  });
+
+  it("passes every developer choice, and does not guess a count for them", async () => {
+    const h = harness({ dev: true });
+    await h.op("devList", { key: "modes", value: "tag", on: true });
+    await h.op("devLanguage", { value: "de", on: true });
+    await h.op("devPick", { key: "waitGpu", value: "0" });
+    await h.op("devSet", { value: "round1.jsonl" });
+    await h.op("devCombo", { id: "B", value: "native:plain" });
+    assert.equal(h.state().requests, null);
+    const args = benchArgs((h.ctx.memory as any).selection, true); // eslint-disable-line @typescript-eslint/no-explicit-any
+    for (const flag of ["--modes", "--locales", "--wait-gpu-minutes", "--set", "--full-combo"]) {
+      assert.ok(args.includes(flag), flag);
+    }
+    // After a preview of exactly these choices, their count is known.
+    assert.equal(knownRequests((h.ctx.memory as any).selection, true, data(), { signature: JSON.stringify(args), total: 7 }), 7); // eslint-disable-line @typescript-eslint/no-explicit-any
+  });
+});
+
+describe("benchmark tab: result tools", () => {
+  it("writes the report, scores again and sends to Engines with offline commands only", async () => {
+    const h = harness();
+    await h.op("report");
+    await h.op("rescore");
+    await h.op("send");
+    assert.deepEqual(h.runs.map((r) => r.args.slice(0, 2).join(" ")),
+      ["bench_report --in", "bench_rescore --in", "bench_report --in", "models quality-import"]);
+    assert.ok(h.runs.every((r) => !r.ownerGo));
+    assert.ok(h.checks.includes("engines"));
+  });
+
+  it("asks before replacing judging sheets", async () => {
+    const run = { ...data().runs[0], sheets: true };
+    const h = harness({ data: data({ runs: [run] }) });
+    await h.op("sheets");
+    assert.equal(h.runs.length, 0);
+    assert.match(h.asked[0].text, /Answers already filled in are lost/);
+    await h.confirm();
+    assert.equal(h.runs[0].args[0], "bench_blind_export");
+  });
+
+  it("stops the send when the report fails", async () => {
+    const h = harness({ outcome: { ok: false, summary: "no" } });
+    await h.op("send");
+    assert.equal(h.runs.length, 1);
+    assert.equal(h.state().note.level, "problem");
+  });
+});

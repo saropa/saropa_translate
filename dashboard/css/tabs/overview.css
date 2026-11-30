@@ -1,0 +1,204 @@
+/*
+ * Audit > Overview (js/screens/tabs/overview.js). Colors only through the tokens in css/tokens.css; no
+ * raw color values (a test checks every file in this folder). Status colors, borders and icons come
+ * from the kit (kit-status, kit-framed, level-*); this file only lays the parts out.
+ */
+
+/* ------------------------------------------------------------------ layout */
+
+.ov { display: grid; gap: 16px; }
+.ov-result-view, .ov-stack { display: grid; gap: 16px; }
+.ov-failed-slot { display: grid; gap: 8px; }
+.ov-failed-slot:empty { display: none; }
+.ov-slot { display: grid; gap: 8px; }
+.ov-slot:empty { display: none; }
+.ov-section-title { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
+
+/* ------------------------------------------------------------------ headline */
+
+/* Words on the left, the one primary button on the right (plan 7.4 wireframe), so the headline is
+   short and the language list and chart fit above the fold at 1280 x 800. */
+.ov-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  row-gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+}
+.ov-head > * { grid-column: 1; }
+.ov-head .kit-headline-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 20px; }
+.ov-head-line { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.ov-head-counts, .ov-head-unused { margin: 0; }
+.ov-head-action { grid-column: 2; grid-row: 1 / span 3; align-self: center; margin: 0; }
+.ov-change { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ov-change-item { display: flex; align-items: center; gap: 6px; }
+
+/* ------------------------------------------------------------------ cards */
+
+.ov-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.ov-card { align-content: start; }
+.ov-card h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; }
+.ov-card-detail { margin: 0; color: var(--screen-muted); }
+.ov-card-langs { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ov-card-lang { display: flex; align-items: center; gap: 6px; }
+.ov-card-running { display: flex; align-items: center; gap: 6px; margin: 0; }
+.ov-card-state h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.ov-link-button { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+.ov-formats { display: grid; gap: 4px; }
+.ov-formats-title { margin: 0; font-weight: 600; }
+.ov-formats ul { margin: 0; padding-left: 20px; }
+
+/* ------------------------------------------------------------------ languages */
+
+/* The language list beside the progress chart; one column when narrow (see the media query below). */
+.ov-main {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+  gap: 16px 24px;
+  align-items: start;
+}
+.ov-main > * { min-width: 0; }
+.ov-languages { display: grid; gap: 8px; }
+.ov-languages-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ov-languages-head .ov-section-title { margin-top: 0; margin-right: auto; }
+.ov-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ov-select {
+  min-height: 26px;
+  max-width: 100%;
+  padding: 2px 6px;
+  color: var(--input-fg);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  font: inherit;
+}
+.ov-select:focus { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
+.ov-rows { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ov-row {
+  display: grid;
+  gap: 2px;
+  padding: 6px 12px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  background: var(--screen-card);
+}
+.ov-row:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 1px; }
+/* One line on wide screens: beside the chart the row is narrower, and wrapping pushed the "..." menu
+   onto a line of its own; the bar shrinks instead. Narrow screens wrap (media query below). */
+.ov-row-main { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 12px; }
+/* A fixed label width so every row's bar starts at the same place (they wandered with the name's
+   length); a long name wraps inside it, the code never breaks ("pt-" / "BR"). */
+.ov-row-label { display: inline-flex; align-items: baseline; gap: 6px; flex: 0 0 160px; min-width: 0; }
+.ov-row-name { font-weight: 600; }
+.ov-row-code { color: var(--screen-muted); font-size: 11px; white-space: nowrap; }
+.ov-row-progress { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 120px; min-width: 0; }
+.ov-row-pct { white-space: nowrap; }
+.ov-row-sub { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ov-row-flag { display: inline-flex; }
+.ov-row-busy { display: inline-flex; }
+.ov-row[aria-busy="true"] { opacity: 0.85; }
+
+/* The completeness bar: four parts in the ring's order and state colors; widths move on change. */
+.ov-meter {
+  display: flex;
+  flex: 1 1 120px;
+  min-width: 40px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--skeleton);
+}
+.ov-meter-part { display: block; height: 100%; width: 0; transition: width 260ms ease-out; }
+.ov-meter-part.tone-ok { background: var(--state-ok); }
+.ov-meter-part.tone-warn { background: var(--state-warn); }
+.ov-meter-part.tone-bad { background: var(--state-bad); }
+.ov-meter-part.tone-missing { background: var(--state-missing); }
+
+/* ------------------------------------------------------------------ results, save bar, file choice */
+
+.ov-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 2px; }
+.ov-result-text { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.ov-result.is-leaving { opacity: 0; transition: opacity 240ms ease-in; }
+.ov-save { display: grid; gap: 6px; padding: 12px 16px; border-radius: 2px; }
+.ov-save-text { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; }
+.ov-save .kit-actions { margin-top: 0; }
+.ov-save-holder:empty, .ov-save-slot:empty, .ov-source-slot:empty { display: none; }
+.ov-source-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ov-source-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ov-badge {
+  padding: 1px 6px;
+  border-radius: 8px;
+  color: var(--badge-fg);
+  background: var(--badge-bg);
+  font-size: 11px;
+}
+
+/* ------------------------------------------------------------------ chart and notes */
+
+.ov-progress-section { display: grid; gap: 8px; }
+/* Beside the language list the two titles line up: same top, same height as the sort chips row. */
+.ov-progress-section > .ov-section-title { display: flex; align-items: center; min-height: 26px; margin-top: 0; }
+/* The line chart's own heading repeats the section title right above it ("Progress over time" twice);
+   only the line-only chart shows here, so its one h3 is that repeat. */
+.ov-progress .progress-block h3 { display: none; }
+.ov-notes summary { cursor: pointer; font-weight: 600; }
+.ov-notes-list { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.ov-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 2px; }
+.ov-dev:empty { display: none; }
+
+/* ------------------------------------------------------------------ not checked yet */
+
+/* The page-shaped skeleton (overview.js pageSkeleton). Fix (visual pass 1): the kit's fill is the
+   widget background, which matches the editor background in Dark Modern, so the placeholder was
+   nearly invisible. Bars use the "not translated" gray and blocks the widget border, both tokens. */
+.ov-skel { display: grid; gap: 16px; }
+.ov-skel .kit-skel { background: var(--state-missing); }
+.ov-skel-block {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+}
+.ov-skel-rows { display: grid; gap: 6px; align-content: start; }
+.ov-skel-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+}
+.ov-skel-title { width: 45%; height: 20px; }
+.ov-skel-line { width: 30%; height: 12px; }
+.ov-skel-button { width: 140px; height: 26px; }
+.ov-skel-heading { width: 120px; height: 14px; margin: 8px 0 4px; }
+.ov-skel-flag { width: 20px; height: 14px; flex: none; }
+.ov-skel-name { width: 110px; height: 12px; flex: none; }
+.ov-skel-bar { height: 8px; flex: 1 1 auto; }
+.ov-skel-pill { width: 96px; height: 18px; flex: none; border-radius: 9px; }
+.ov-skel-plot { width: 100%; height: 200px; }
+
+/* ------------------------------------------------------------------ narrow and still */
+
+/* Below this the chart is too narrow beside the list: the chart moves under the languages. */
+@media (max-width: 820px) {
+  .ov-main { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 600px) {
+  .ov-cards { grid-template-columns: 1fr; }
+  .ov-row-main { flex-wrap: wrap; }
+  .ov-row-progress { flex-basis: 100%; }
+  /* The button goes under the words when there is no room beside them. */
+  .ov-head-action { grid-column: 1; grid-row: auto; justify-self: start; }
+  .ov-head { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-meter-part, .ov-result.is-leaving { transition: none; }
+}
+body.vscode-reduce-motion .ov-meter-part,
+body.vscode-reduce-motion .ov-result.is-leaving { transition: none; }

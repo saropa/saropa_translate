@@ -1,0 +1,628 @@
+"""``engines``: notice an old engine model and upgrade it (PLAN_engine_upgrade.md; JSON shapes in docs/ENGINES_CLI.md).
+
+Command (``scripts/translate.py engines ...``)::
+
+    engines status       [--format text|json] [--warn-days N]
+    engines online       [--format text|json] [--refresh] [--max-age-hours H]
+    engines pull TAG     [--format text|jsonl]
+    engines trial        [--old TAG] [--new TAG] [--size 20|50|100] [--locale L ...] [--format text|json]
+    engines make-default TAG [--format text|json]
+    engines go-back      [--format text|json]
+    engines remove TAG   [--format text|json]
+    engines old-strings  [--project NAME ...] [--old-model GLOB ...] [--format text|json]
+    engines ollama install|update|start [--format text|jsonl]
+
+* ``status`` (read only, offline): Ollama up or down and its version, the
+  card, free disk, the default model and its state (current, old, not
+  installed, too big, unknown), each listed model, rollback and removal
+  offers, the model list's age. The Engines page runs it on open.
+* ``online`` (read only; the one command that uses the internet): newer
+  builds of installed tags and watched tags that came out
+  (``hub.engines.online``). Sends public tag names only, logs each request,
+  reuses a result younger than ``--max-age-hours``.
+* ``pull`` downloads one model, with progress (done of total, percent).
+  Owner go-ahead for that run (``SAROPA_TRANSLATE_OWNER_GO``).
+* ``trial`` runs old and new on the same sample with the hard checks; writes
+  nothing to any project. Owner go-ahead for that run.
+* ``make-default`` stores the model table choice (the old pipeline and the
+  hub runner both read it) and remembers the one it replaced.
+* ``go-back`` restores the remembered choice.
+* ``remove`` deletes one model from this PC; never the default. Owner go-ahead.
+* ``old-strings`` (read only) counts shipped strings made by an older model
+  family, per registered project, with the ``redo preview`` commands to open.
+* ``ollama`` installs, updates or starts Ollama with the exact command the
+  status shows for this platform (``hub.engines.commands``: one source for the
+  line shown and the command run). Owner go-ahead for that run.
+
+Every check, download, trial and default change is logged
+(``hub.engines.eventlog``). Exit codes: 0 done; 1 the action ran and failed
+(Ollama error, a damaged file); 2 usage, a refusal or a missing go-ahead.
+"""
+from __future__ import annotations
+
+import fnmatch
+import os
+import shutil
+import sys
+from collections.abc import Callable
+from datetime import date, datetime
+from pathlib import Path
+
+from hub.engines import actions, commands, eventlog, online, upgrade
+from hub.engines import settings as engine_settings
+from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
+from hub.l10n import t
+from hub.models import model_local, model_pick, model_registry, model_settings
+
+from . import _common
+
+NAME = "engines"
+# Download progress goes to the run bar in megabytes (whole numbers); the GB text rides along as the item.
+MB = 1_000_000
+HELP = "engines.help"
+ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings", "ollama")
+
+# ---- seams: tests replace these; the real ones touch this PC --------------------------------
+
+
+def _now() -> datetime:
+    """Local time with its zone (log lines and the page's "Checked 2:14 PM")."""
+    return datetime.now().astimezone()
+
+
+def _resources():
+    """The live readers for the card and free disk (WS18); real machine."""
+    from hub.pc_profile import collect  # noqa: PLC0415 - real machine only
+    from hub.pc_profile.live import SystemResources  # noqa: PLC0415
+
+    return SystemResources(collect.default_context())
+
+
+def _store() -> Path:
+    """The Ollama model store on disk (OLLAMA_MODELS, else ~/.ollama/models)."""
+    return model_local.default_store()
+
+
+def _read_client():
+    """The status check's reader: no go-ahead, because it can only ask for the version and the models.
+
+    Owner ruling: checks run by themselves in the background. Starting Ollama,
+    pulling, loading, running and going online keep their gates.
+    """
+    from hub.engines.ollama import OllamaReader  # noqa: PLC0415
+
+    return OllamaReader()
+
+
+def _action_client():
+    """An Ollama client for a clicked action (download, trial, remove): the owner's go-ahead for this run."""
+    from hub.engines.ollama import OllamaClient  # noqa: PLC0415
+
+    return OllamaClient(GoAhead.owner_run())
+
+
+def _backend_for(settings) -> Callable[[str], object]:
+    """Backend maker for a trial: the Ollama backend with the live VRAM check (tests pass a fake)."""
+    from hub.engines.ollama import OllamaBackend  # noqa: PLC0415
+
+    def make(_model: str):
+        """One backend per model, so each is loaded and unloaded on its own."""
+        client = _action_client()
+        return OllamaBackend(client, resources=_resources(), think_off=settings.think_off,
+                             offload_ok=tuple(settings.offload_models), stream=settings.stream,
+                             stall_seconds=float(settings.stall_seconds))
+    return make
+
+
+# Seams for tests: the program lookup, the online fetcher, the platform and the step runners.
+_which = shutil.which
+_fetch = online.urllib_fetch
+_platform = commands.platform_name
+_run_command = commands.subprocess_runner
+_start_detached = commands.detached_starter
+# How long Start waits for the server to answer, and how often it asks.
+START_WAIT_S = 30.0
+START_POLL_S = 1.0
+
+
+# ---- arguments ---------------------------------------------------------------------------
+
+
+def configure(parser) -> None:
+    """The actions and their options."""
+    sub = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
+    for name in ACTIONS:
+        p = sub.add_parser(name, help=t(f"engines.{name.replace('-', '_')}.help"))
+        p.add_argument("--registry", default=None, metavar="FILE", help=t("engines.opt.registry"))
+        # pull and ollama stream one JSON line per event; the others print one document.
+        choices = ("text", "jsonl") if name in ("pull", "ollama") else ("text", "json")
+        p.add_argument("--format", choices=choices, default="text", help=t("engines.opt.format"))
+        if name in ("pull", "make-default", "remove"):
+            p.add_argument("tag", help=t("engines.opt.tag"))
+        if name == "ollama":
+            p.add_argument("step", choices=commands.STEPS, help=t("engines.opt.step"))
+        if name == "status":
+            p.add_argument("--warn-days", type=int, default=upgrade.DEFAULT_WARN_DAYS, choices=(30, 60, 90),
+                           help=t("engines.opt.warn_days"))
+        if name == "online":
+            p.add_argument("--refresh", action="store_true", help=t("engines.opt.refresh"))
+            p.add_argument("--max-age-hours", type=float, default=online.DEFAULT_MAX_AGE_HOURS,
+                           help=t("engines.opt.max_age"))
+        if name == "trial":
+            p.add_argument("--old", default=None, metavar="TAG", help=t("engines.opt.old"))
+            p.add_argument("--new", default=None, metavar="TAG", help=t("engines.opt.new"))
+            p.add_argument("--size", type=int, choices=actions.SAMPLE_SIZES, default=actions.DEFAULT_SAMPLE_SIZE,
+                           help=t("engines.opt.size"))
+            p.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("engines.opt.locale"))
+        if name == "old-strings":
+            p.add_argument("--project", action="append", default=[], metavar="NAME", help=t("engines.opt.project"))
+            p.add_argument("--old-model", dest="old_model", action="append", default=[], metavar="GLOB",
+                           help=t("engines.opt.old_model"))
+
+
+def _say(text: str) -> None:
+    """One output line."""
+    sys.stdout.write(text + "\n")
+
+
+def _registry(args) -> tuple[list[dict], dict]:
+    """Registry models and meta (``--registry`` overrides the tracked file)."""
+    return model_pick.load(Path(args.registry) if args.registry else None)
+
+
+# ---- status ------------------------------------------------------------------------------
+
+
+def gather_status(args, root: Path) -> dict:
+    """Everything ``status`` reads, then ``upgrade.build_status``; also logs the check."""
+    models, meta = _registry(args)
+    now = _now()
+    resources = _resources()
+    card = upgrade.read_card(resources)
+    store = _store()
+    disk_reading = resources.free_disk(store)
+    local = upgrade.read_ollama(_read_client, installed=upgrade.ollama_installed(_which))
+    # The disk store is read only when the server could not list its models.
+    disk = None
+    if local.state != upgrade.RUNNING:
+        try:
+            disk = model_local.list_installed(store)
+        except OSError:
+            disk = None
+    folder = Path(root) / "models"
+    selection = model_settings.load_selection(folder)
+    previous = model_settings.load_previous_selection(folder)
+    pick = model_pick.pick(models, meta, vram_gb=card.total_gb, selection=selection,
+                           pin=os.environ.get(model_pick.PIN_ENV, "").strip() or None)
+    status = upgrade.build_status(
+        models=models, meta=meta, local=local, disk=disk, card=card,
+        free_disk=disk_reading.free if disk_reading.ok else None, store=str(store), default=pick,
+        previous=previous, engine_model=engine_settings.load(root).model, selection=selection,
+        trials=upgrade.read_trials(root), now=now, warn_days=getattr(args, "warn_days", upgrade.DEFAULT_WARN_DAYS),
+        quality=_quality)
+    # The page's commands, licenses, measured numbers and engine rows (owner rulings; hub.engines.commands).
+    commands.enrich(status, models, quality=_quality, plat=_platform(), which=_which)
+    eventlog.write("engines.status", {"ollama": local.state, "default": pick.tag, "state": status["default"]["state"],
+                                      "replacement": (status["default"]["replacement"] or {}).get("tag")})
+    return status
+
+
+def _quality(model_id: str, tag: str) -> dict | None:
+    """The quality store's summary for one model and tag (measured, vendor only or not tested)."""
+    from hub.models import model_quality  # noqa: PLC0415 - read on use
+
+    try:
+        return model_quality.quality_summary(model_id, tag=tag)
+    except (OSError, ValueError):
+        # A damaged quality store must not stop the status page.
+        return None
+
+
+def _status(args, root: Path) -> int:
+    """``status``: the Engines page's on-open check (read only, offline)."""
+    status = gather_status(args, root)
+    if args.format == "json":
+        _common.print_json(status)
+        return _common.OK
+    _say(t("engines.title", time=status["checked_at_text"]))
+    for line in status["lines"]:
+        _say(line)
+    return _common.OK
+
+
+# ---- online ------------------------------------------------------------------------------
+
+
+def _online(args, root: Path) -> int:
+    """``online``: newer builds and watched tags (the one command that uses the internet)."""
+    models, meta = _registry(args)
+    now = _now()
+    cached = None if args.refresh else online.load_cache(root, max_age_hours=args.max_age_hours, now=now)
+    result = cached
+    if result is None:
+        local = upgrade.read_ollama(_read_client, installed=upgrade.ollama_installed(_which))
+        # Only a running server reports digests; without one only the watch list is asked.
+        installed = {str(m.get("name")): m.get("digest") for m in local.models if m.get("name")}
+        result = online.check(installed, meta.get("watch") or [],
+                              proven=bool((meta.get("digest_check") or {}).get("proven")), fetch=_fetch, now=now,
+                              release=True, ollama_version=local.version)
+        result["ollama"] = local.state
+        online.save_cache(root, result)
+    if args.format == "json":
+        _common.print_json(result)
+        return _common.OK
+    if result["offline"]:
+        _say(t("engines.online.offline"))
+        return _common.OK
+    newest = result.get("ollama_release") or {}
+    if newest.get("update_available"):
+        _say(t("engines.online.ollama_update", installed=newest["installed"], latest=newest["latest"]))
+    for build in result["builds"]:
+        if build["newer_build"]:
+            _say(t("engines.online.newer_build", tag=build["tag"]))
+    for item in result["watch"]:
+        key = {True: "engines.online.released", False: "engines.online.not_out"}.get(item["released"],
+                                                                                   "engines.online.unknown")
+        _say(t(key, tag=item["tag"]))
+    if not result["digest_check_proven"]:
+        _say(t("engines.online.unproven"))
+    return _common.OK
+
+
+# ---- pull --------------------------------------------------------------------------------
+
+
+def _emit(args) -> Callable[[dict], None]:
+    """Progress events as JSON lines (``--format jsonl``, for the page) or one text line each."""
+    import json  # noqa: PLC0415
+
+    def emit(event: dict) -> None:
+        """Print one event and flush, so the page's progress line moves at once."""
+        # The run bar's line (contract C-A): done of total in MB, with the GB text as the live item.
+        if event["event"] == "progress" and event.get("total_bytes"):
+            _common.progress(t("engines.progress.pull", tag=event["tag"]), done=int(event.get("done_bytes") or 0) // MB,
+                             total=int(event["total_bytes"]) // MB, item=event.get("text") or None, step="pull")
+        if args.format == "jsonl":
+            sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\n")  # l10n-ignore: machine output
+        elif event["event"] == "start":
+            _say(t("engines.pull.start", tag=event["tag"], time=event["started_text"]))
+        elif event["event"] == "progress" and event["text"]:
+            _say(t("engines.pull.progress", text=event["text"]))
+        elif event["event"] == "done":
+            _say(t("engines.pull.done", tag=event["tag"]))
+        sys.stdout.flush()
+    return emit
+
+
+def _pull(args, root: Path) -> int:
+    """``pull``: download one model with progress (owner go-ahead)."""
+    from hub.engines.base import Stalled  # noqa: PLC0415
+    from hub.engines.ollama import OllamaError, OllamaUnavailable  # noqa: PLC0415
+
+    models, _meta = _registry(args)
+    _model, version = model_registry.find_version(models, args.tag)
+    need = upgrade.size_bytes((version or {}).get("size"))
+    reading = _resources().free_disk(_store())
+    try:
+        client = _action_client()
+    except NoGoAhead as exc:
+        _common.err(t("engines.no_go", error=str(exc)))
+        return _common.USAGE
+    try:
+        actions.pull(client, args.tag, need_bytes=need, free_bytes=reading.free if reading.ok else None,
+                     emit=_emit(args), now=_now)
+    except actions.DiskTooSmall as exc:
+        eventlog.write("engines.pull.refused", {"tag": args.tag, "reason": str(exc)})
+        _common.err(t("engines.pull.disk", tag=args.tag, detail=str(exc)))
+        return _common.USAGE
+    except (OllamaError, OllamaUnavailable, Stalled) as exc:
+        eventlog.write("engines.pull.failed", {"tag": args.tag, "error": str(exc)})
+        _common.err(t("engines.pull.failed", tag=args.tag, error=str(exc)))
+        return _common.FAILED
+    return _common.OK
+
+
+# ---- trial -------------------------------------------------------------------------------
+
+
+def _trial(args, root: Path) -> int:
+    """``trial``: old against new on the sample (owner go-ahead; writes no project file)."""
+    old, new = args.old, args.new
+    # Without both tags, the status's default and replacement are the pair.
+    if not (old and new):
+        status = gather_status(args, root)
+        old = old or status["default"]["tag"]
+        new = new or (status["default"]["replacement"] or {}).get("tag")
+    if not new or new.lower() == old.lower():
+        _common.err(t("engines.trial.no_new"))
+        return _common.USAGE
+    try:
+        # Checked before any model work, so a refused trial loads nothing.
+        GoAhead.owner_run()
+    except NoGoAhead as exc:
+        _common.err(t("engines.no_go", error=str(exc)))
+        return _common.USAGE
+    settings = engine_settings.load(root)
+    _models, meta = _registry(args)
+    # The page's language picker passes --locale; without it the registry's trial languages apply.
+    pairs = actions.pick_sample(actions.load_sample(), args.size, args.locale or list(meta.get("trial_locales") or []))
+    from hub.engines.ollama import LoadRefused, OllamaError, OllamaUnavailable  # noqa: PLC0415
+
+    try:
+        record = actions.run_trial(old, new, backend_for=_backend_for(settings), settings=settings, pairs=pairs,
+                                   now=_now())
+    except (LoadRefused, NoGoAhead, OllamaError, OllamaUnavailable) as exc:
+        eventlog.write("engines.trial.failed", {"old": old, "new": new, "error": str(exc)})
+        _common.err(t("engines.trial.failed", error=str(exc)))
+        return _common.FAILED
+    upgrade.append_trial(root, {k: v for k, v in record.items() if k != "side_by_side"})
+    if args.format == "json":
+        _common.print_json(record)
+        return _common.OK
+    _say(t("engines.trial.result", new=new, new_passed=record["new"]["passed"], old=old,
+           old_passed=record["old"]["passed"], total=record["strings"]))
+    return _common.OK
+
+
+# ---- make default, go back, remove -------------------------------------------------------
+
+
+def _make_default(args, root: Path) -> int:
+    """``make-default``: store TAG as the model table choice and remember the one it replaces."""
+    models, meta = _registry(args)
+    model, version = model_registry.find_version(models, args.tag)
+    model_id = model["id"] if model else model_registry.LOCAL_PREFIX + args.tag
+    # The registry knows only Ollama models for this choice; NLLB cannot be the Ollama default.
+    if model is not None and model.get("engine") != model_pick.OLLAMA:
+        _common.err(t("engines.default.not_ollama", tag=args.tag))
+        return _common.USAGE
+    folder = Path(root) / "models"
+    tier = _tier(models, folder, model_id)
+    # Same rule as "models choose": a license that forbids the use is refused, with no override.
+    if tier == "excluded":
+        _common.err(t("engines.default.excluded", tag=args.tag))
+        return _common.USAGE
+    selection = model_settings.load_selection(folder)
+    # What the tool used before, when nobody had chosen: so Go back can return to it.
+    auto = None if selection else model_pick.pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb).tag
+    new, previous = model_settings.make_default(folder, model_id, args.tag, (version or {}).get("quant"),
+                                                date.today().isoformat(), tier, auto_tag=auto)
+    eventlog.write("engines.make_default", {"tag": args.tag, "previous": (previous or {}).get("version")})
+    if args.format == "json":
+        _common.print_json({"schema": "engines-default.v1", "selection": new, "previous": previous})
+        return _common.OK
+    _say(t("engines.default.made", tag=args.tag, previous=(previous or {}).get("version") or "-"))
+    return _common.OK
+
+
+def _tier(models: list[dict], folder: Path, model_id: str) -> str:
+    """The license tier for commercial use (``hub.models.model_rank``), with learned evidence merged.
+
+    Stored with the choice as ``tier_at_choice``, as ``models choose`` does.
+    A model the registry does not list has an unknown license: ``unclear``.
+    """
+    from hub.models import model_rank  # noqa: PLC0415
+
+    view = model_registry.build_view(models, model_settings.load_learned(folder), model_settings.load_installed(folder))
+    model = model_registry.find_model(view, model_id)
+    # Not in the registry and never learned: nothing says what its license allows.
+    if model is None:
+        return "unclear"
+    return model_rank.assess(model)[0]
+
+
+def _go_back(args, root: Path) -> int:
+    """``go-back``: restore the choice the last make-default replaced."""
+    swapped = model_settings.go_back(Path(root) / "models")
+    if swapped is None:
+        _common.err(t("engines.go_back.none"))
+        return _common.USAGE
+    restored, now_previous = swapped
+    eventlog.write("engines.go_back", {"restored": restored.get("version"), "auto": bool(restored.get("auto"))})
+    if args.format == "json":
+        _common.print_json({"schema": "engines-default.v1", "selection": None if restored.get("auto") else restored,
+                            "previous": now_previous, "restored_auto": bool(restored.get("auto"))})
+        return _common.OK
+    _say(t("engines.go_back.done", tag=restored.get("version") or "-"))
+    return _common.OK
+
+
+def _remove(args, root: Path) -> int:
+    """``remove``: delete one model from this PC (never the default; owner go-ahead)."""
+    from hub.engines.ollama import OllamaError, OllamaUnavailable  # noqa: PLC0415
+
+    models, meta = _registry(args)
+    folder = Path(root) / "models"
+    selection = model_settings.load_selection(folder)
+    default = model_pick.pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb, selection=selection,
+                              pin=os.environ.get(model_pick.PIN_ENV, "").strip() or None)
+    hub_model = engine_settings.load(root).model
+    try:
+        client = _action_client()
+    except NoGoAhead as exc:
+        _common.err(t("engines.no_go", error=str(exc)))
+        return _common.USAGE
+    try:
+        actions.remove(client, args.tag, refuse=(default.tag, hub_model))
+    except PermissionError:
+        _common.err(t("engines.remove.is_default", tag=args.tag))
+        return _common.USAGE
+    except (OllamaError, OllamaUnavailable) as exc:
+        _common.err(t("engines.remove.failed", tag=args.tag, error=str(exc)))
+        return _common.FAILED
+    if args.format == "json":
+        _common.print_json({"schema": "engines-remove.v1", "removed": args.tag})
+        return _common.OK
+    _say(t("engines.remove.done", tag=args.tag))
+    return _common.OK
+
+
+# ---- old strings (B9) --------------------------------------------------------------------
+
+
+def old_globs(models: list[dict], default_tag: str) -> list[str]:
+    """``family:*`` for every family older than the default's (the strings worth redoing)."""
+    model, _version = model_registry.find_version(models, default_tag)
+    family = (model or {}).get("family")
+    # A default outside the registry has no known older lines.
+    if not family:
+        return []
+    return sorted(f"{fam}:*" for fam in upgrade.family_generations(models).get(family, set()))
+
+
+def count_old(project, root: Path, globs: list[str]) -> dict:
+    """Shipped strings of one project made by an old model: hub records by model, old-cache Qwen apart."""
+    from hub.audit import levels as audit_levels  # noqa: PLC0415
+    from hub.redo import find as redo_find  # noqa: PLC0415
+    from hub.redo import oldcache  # noqa: PLC0415
+
+    caches = oldcache.load_all(oldcache.discover(project.root))
+    found = redo_find.classify(audit_levels.collect(project.root, project.config), project.root, caches)
+    by_model: dict[str, int] = {}
+    hub_old = 0
+    cache_qwen = 0
+    for f in found:
+        # Hub records name the exact model; count those an old glob matches.
+        if f.engine == "hub" and any(fnmatch.fnmatchcase(f.model, g) for g in globs):
+            hub_old += 1
+            by_model[f.model] = by_model.get(f.model, 0) + 1
+        # Old caches cannot tell qwen2.5 from qwen3: counted apart as "version unknown".
+        elif f.engine == "qwen" and f.source == redo_find.SOURCE_OLD_CACHE:
+            cache_qwen += 1
+    return {"project": project.name, "hub_old_model": hub_old, "old_cache_qwen_version_unknown": cache_qwen,
+            "total": hub_old + cache_qwen, "by_model": dict(sorted(by_model.items())),
+            "redo_preview": [["redo", "preview", project.name, "--engine", "hub", *sum((["--old-model", g]
+                                                                                      for g in globs), [])],
+                             ["redo", "preview", project.name, "--engine", "qwen", "--source", "old_cache"]],
+            "error": None}
+
+
+def _old_strings(args, root: Path) -> int:
+    """``old-strings``: how many shipped strings an older model family made, per project (read only)."""
+    from hub.settings import registry  # noqa: PLC0415
+    from hub.write.commit import ProjectRef  # noqa: PLC0415
+
+    models, meta = _registry(args)
+    folder = Path(root) / "models"
+    default = model_pick.pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb,
+                              selection=model_settings.load_selection(folder))
+    globs = list(args.old_model) or old_globs(models, default.tag)
+    names = list(args.project) or [p.name for p in registry.load(root)]
+    projects = []
+    for name in names:
+        try:
+            target = _common.resolve_project(name, root)
+            projects.append(count_old(ProjectRef.load(target.root, target.name, None, fallback=target.hub_config), root, globs))
+        except Exception as exc:  # noqa: BLE001 - one broken project must not hide the others' counts
+            projects.append({"project": name, "hub_old_model": 0, "old_cache_qwen_version_unknown": 0, "total": 0,
+                             "by_model": {}, "redo_preview": [], "error": str(exc)})
+    total = sum(p["total"] for p in projects)
+    if args.format == "json":
+        _common.print_json({"schema": "engines-old-strings.v1", "default": default.tag, "globs": globs,
+                            "total": total, "projects": projects})
+        return _common.OK
+    _say(t("engines.old.total", count=total, globs=", ".join(globs) or "-"))
+    for p in projects:
+        if p["error"]:
+            _say(t("engines.old.error", project=p["project"], error=p["error"]))
+        else:
+            _say(t("engines.old.row", project=p["project"], hub=p["hub_old_model"],
+                   unknown=p["old_cache_qwen_version_unknown"]))
+    return _common.OK
+
+
+# ---- ollama: install, update or start it (owner ruling: a button runs the command the page shows) ----
+
+
+def _line_out(args, event: dict) -> None:
+    """One event of ``ollama``: a JSON line for the page, or a plain line."""
+    import json  # noqa: PLC0415
+
+    if args.format == "jsonl":
+        sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\n")  # l10n-ignore: machine output
+    elif event.get("text"):
+        _say(event["text"])
+    sys.stdout.flush()
+
+
+def _wait_for_server(deadline_s: float, sleep: Callable[[float], None]) -> str | None:
+    """Ask the local server for its version until it answers or the time is up; its version or None."""
+    waited = 0.0
+    while True:
+        local = upgrade.read_ollama(_read_client, installed=True)
+        # Running: the start worked.
+        if local.state == upgrade.RUNNING:
+            return local.version or ""
+        # Out of time: the start did not bring the server up.
+        if waited >= deadline_s:
+            return None
+        sleep(START_POLL_S)
+        waited += START_POLL_S
+
+
+def _ollama(args, root: Path) -> int:
+    """``ollama STEP``: run the install, update or start command the status shows (owner go-ahead)."""
+    import time  # noqa: PLC0415
+
+    plan = commands.ollama_commands(_platform(), _which)
+    step = plan[args.step]
+    # No command on this PC (no winget or Homebrew): the page offers the download page instead.
+    if not step["argv"]:
+        _common.err(t("engines.ollama.no_command", url=plan["download_url"]))
+        return _common.USAGE
+    try:
+        # Checked before any process starts, so a refused click changes nothing.
+        GoAhead.owner_run()
+    except NoGoAhead as exc:
+        _common.err(t("engines.no_go", error=str(exc)))
+        return _common.USAGE
+    label = t(f"engines.progress.{args.step}")
+    eventlog.write(f"engines.ollama.{args.step}", {"command": step["line"]})
+    _line_out(args, {"schema": "engines-ollama.v1", "event": "start", "step": args.step, "command": step["line"],
+                     "started_at": _now().isoformat(timespec="seconds")})
+    _common.progress(label, step=args.step)
+
+    def line(text: str) -> None:
+        """Pass one output line on, so the page shows the program is alive."""
+        # Blank lines carry nothing.
+        if text.strip():
+            _common.progress(label, item=text.strip()[:120], step=args.step)
+            _line_out(args, {"schema": "engines-ollama.v1", "event": "line", "text": text})
+
+    # Start leaves the server running after this process ends; install and update run to their end.
+    runner = _start_detached if args.step == commands.STEP_START else _run_command
+    try:
+        code = runner(step["argv"], line)
+    except OSError as exc:
+        eventlog.write(f"engines.ollama.{args.step}.failed", {"error": str(exc)})
+        _common.err(t("engines.ollama.failed", command=step["line"], error=str(exc)))
+        return _common.FAILED
+    version = None
+    # Start: the server must answer before the step counts as done.
+    if args.step == commands.STEP_START and code == 0:
+        version = _wait_for_server(START_WAIT_S, time.sleep)
+        if version is None:
+            code = 1
+    if code != 0:
+        eventlog.write(f"engines.ollama.{args.step}.failed", {"code": code})
+        _common.err(t("engines.ollama.failed", command=step["line"], error=f"exit {code}"))
+        return _common.FAILED
+    eventlog.write(f"engines.ollama.{args.step}.done", {"version": version})
+    _line_out(args, {"schema": "engines-ollama.v1", "event": "done", "step": args.step, "version": version,
+                     "text": t(f"engines.ollama.{args.step}.done")})
+    return _common.OK
+
+
+HANDLERS = {"status": _status, "online": _online, "pull": _pull, "trial": _trial, "make-default": _make_default,
+            "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama}
+
+
+def run(args) -> int:
+    """Run one ``engines`` action; returns its exit code."""
+    root = _common.hub_root(args)
+    try:
+        return HANDLERS[args.action](args, root)
+    except ValueError as exc:
+        # A damaged registry or settings file: say which, do not guess.
+        _common.err(t("engines.error.damaged", detail=str(exc)))
+        return _common.FAILED

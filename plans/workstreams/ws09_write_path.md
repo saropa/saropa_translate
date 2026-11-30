@@ -143,3 +143,10 @@ cloud: tests always pass an explicit root. LOCAL-VERIFY.
 - 2026-11-29: WS07 open item 13 done: write records carry `source_hash_after` (and the previous hash
   as `source_hash_before`), provenance records carry `source_hash`, and `commit_value` takes
   `action_id`. `test_write_commit.py` 23 (2 new, one runs WS07's `detect_outdated` on a changed English).
+- 2026-11-30: status checked against the code (files and git history; tests not run). Tasks 1-7 and 9:
+  modules and `test_write_*.py` present. Task 8 open: no install in any project is recorded
+  (`translate.py guard` can now install the hook, after approval). Windows checks
+  (`bugs/human/WS09_WRITE_PATH_ON_WINDOWS_AND_HOOKS.md`): no result recorded. Open item 9 is closed
+  (`audit --fail-on new` is in `hub/cli/audit.py`, tested in `test_audit_run.py`). Open item 4:
+  `hub/write/create.py` now creates a locale file as a separate step; `commit_value` still refuses.
+  Open items 12 (backup retention) and 13 (restore from a run backup) are not built.

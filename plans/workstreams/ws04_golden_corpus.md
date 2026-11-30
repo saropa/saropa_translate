@@ -106,3 +106,7 @@ None. Keep values byte-exact: write files with `ensure_ascii=False` and `\n` lin
   `hub.validate` instead of a copy. Evidence: `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py
   tooling bench hub models` gave tooling 23, bench 37, hub 372 (1 skipped, Windows-only), models 24,
   all OK; `python3 -B scripts/check.py` passed; Python 3.13.18 on Linux.
+- 2026-11-30: checked against code at 347b092. Tasks 1-4: `tests/golden/placeholders/` (11 class
+  files), `tests/incidents/` (12 fixtures) and `test_golden_*.py` present; hub suite run on Windows
+  (Python 3.14), every test file passed. Task 5 open: no record with an `export:` origin, and the
+  export it needs (WS16 task 4) is not done.

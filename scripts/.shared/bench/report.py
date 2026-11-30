@@ -289,6 +289,45 @@ def render(summary: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+# docs/contracts/bench-report.v1.md: what the Benchmark screen reads.
+REPORT_SCHEMA = "bench-report.v1"
+DEFAULT_SET_NAME = "round1.jsonl"
+
+
+def json_view(summary: dict) -> dict:
+    """The ``bench-report.v1`` document; ``report`` and ``quality`` are for the caller to fill.
+
+    Same full-set systems and same pass rules as the Markdown, so the screen
+    and the file cannot disagree. A figure with no data is null, never 0.
+    """
+    meta, systems, loads = summary["meta"], summary["systems"], summary["loads"]
+    date = str(meta.get("started") or "")[:10] or None
+    full = full_set_systems(summary)
+    baseline = systems.get(full[BASELINE]) if BASELINE in full else None
+    models = []
+    for cid, system in sorted(full.items()):
+        s = systems[system]
+        cand = CANDIDATES.get(cid)
+        load = loads.get(cid) or {}
+        verdict, reasons = _verdict(system, s, loads.get(cid), baseline)
+        judged = sum(s["verdicts"].values())
+        models.append({
+            "id": cid, "model_id": cand.model_id if cand else cid,
+            "tag": load.get("model") or summary["models"].get(cid) or (cand.model if cand else ""),
+            # The same mode string as the quality records, so the two can be matched.
+            "mode": f"{system[1]}/{system[2]}/{cid}",
+            "broken_rate": s["final_fail"] / s["rows"] if s["rows"] else None,
+            "good_rate": s["verdicts"]["G"] / judged if judged else None,
+            "wrong_rate": s["verdicts"]["W"] / judged if judged else None,
+            "sample": s["rows"], "judged": judged, "date": date,
+            # "incomplete" is neither pass nor fail.
+            "gate_pass": {"pass": True, "fail": False}.get(verdict),
+            "verdict": verdict, "reasons": reasons})
+    return {"schema": REPORT_SCHEMA, "report": None, "quality": None, "date": date, "size": meta.get("size"),
+            "set": Path(str(meta.get("set") or DEFAULT_SET_NAME)).name,
+            "languages": list(meta.get("locales") or []), "models": models}
+
+
 # Contract C11 (WS15 task 1): quality.v1.json, read by the model registry (WS17).
 QUALITY_SCHEMA = "quality.v1"
 QUALITY_FILE = "quality.v1.json"

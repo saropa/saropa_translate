@@ -1,0 +1,18 @@
+{
+  "project": {
+    "name": "my_app",
+    "folder": "D:\\src\\my_app"
+  },
+  "checkedAt": "2026-11-30T14:05:00.000Z",
+  "run": {
+    "id": "r1",
+    "tab": "review",
+    "label": "Redoing 3 texts",
+    "phase": "running",
+    "step": "German: buttonSave",
+    "done": 1,
+    "total": 3,
+    "percent": 33,
+    "startedAt": "2026-11-30T14:06:00.000Z"
+  }
+}

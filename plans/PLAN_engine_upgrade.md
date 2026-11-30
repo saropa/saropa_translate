@@ -1,6 +1,12 @@
 # PLAN: notice and upgrade an old engine model (DRAFT)
 
-**Status: DRAFT, 2026-11-29.** Research and writing only. No code changed, no model run, nothing downloaded.
+**Status (2026-11-30): B1-B3 and B5-B10 built** on branch `build/engine` (2f73eb6, Python:
+`scripts/.shared/hub/engines/`, `hub/cli/engines.py`, `hub/models/model_pick.py`; JSON in
+`docs/ENGINES_CLI.md`) and the Engines page on `build/w2-8`, both merged into `build/integ`, **not on
+`main`**. Tested with fakes only. Open: B4's manual proof that the registry hash equals the local digest
+(network; `digest_check.proven` is false, so the same-tag newer-build check stays off); decision D7
+(switch the default to qwen3.5:9b); the first real trial and download (owner click); the Engines
+visual pass (unmerged `build/v-setup`). Originally a draft of 2026-11-29.
 
 Owner request: "engines needs to address the version issue. i need this tool to notice and upgrade my old
 qwen version." Owner ruling: Setup > Engines checks by itself when it opens, with a spinner and a plain

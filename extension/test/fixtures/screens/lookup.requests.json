@@ -1,0 +1,17 @@
+[
+  {
+    "id": 1,
+    "op": "key",
+    "key": "buttonSave"
+  },
+  {
+    "id": 2,
+    "op": "key",
+    "key": "appTitleCount"
+  },
+  {
+    "id": 3,
+    "op": "key",
+    "key": "noSuchText"
+  }
+]

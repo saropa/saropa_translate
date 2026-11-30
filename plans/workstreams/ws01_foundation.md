@@ -108,3 +108,8 @@ order. Expected length: under one day.
   the previous hook. `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models`:
   tooling 26, bench 37, hub 470 (1 skipped, Windows-only), models 24, 0 failures; `check.py` passed.
   Unverified: the hook under Git for Windows `sh` (LOCAL-VERIFY).
+- 2026-11-30: checked against code at 347b092. Tasks 1, 2, 3 (cloud half), 5 and 6: files present;
+  hub and tooling suites run on Windows (`commands/cmd_test.py hub tooling`, Python 3.14), every test
+  file passed (some tests skipped). Task 4: no workflow file, as ruled. Open, no recorded result: the
+  two checks in `bugs/human/WS01_WINDOWS_CONSOLE_AND_HOOK.md` (task 3 cp1252 console, task 6 hook
+  blocking a staged key under Git for Windows).

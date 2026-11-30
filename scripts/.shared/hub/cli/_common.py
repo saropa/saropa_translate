@@ -6,7 +6,9 @@ it as one).
 from __future__ import annotations
 
 import json
+import os
 import sys
+from collections.abc import MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +21,36 @@ from hub.settings import paths, registry
 OK = 0
 FAILED = 1
 USAGE = 2
+
+# Progress lines (contract C-A, docs/contracts/saropa-progress.md): a screen
+# turns them on for one child process with this variable; a person at a
+# console never sets it, so ordinary output is unchanged.
+PROGRESS_ENV = "SAROPA_PROGRESS"
+PROGRESS_MODE = "json"
+PROGRESS_PREFIX = "saropa-progress: "
+PROGRESS_VERSION = 1
+
+# The extension's click signal (owner ruling O1): a click on an inline confirm
+# button counts as the typed "yes". The extension sets it only for a child that
+# click started (extension/src/pageGate.ts holds the same name and value).
+CLICK_ENV = "SAROPA_TRANSLATE_CLICK"
+CLICK_VALUE = "confirmed"
+
+
+def click_confirmed(environ: MutableMapping[str, str] | None = None) -> bool:
+    """True when this run was started by a confirm click; the signal is used up by reading it.
+
+    An agent session never counts, whatever it sets: the same rule as the owner
+    go-ahead. The variable is removed so nothing this command starts (an
+    installer, a detached Ollama server) inherits the confirmation.
+    """
+    # Imported on use: only the four confirming commands need the gate module.
+    from hub.engines.gate import agent_variables  # noqa: PLC0415
+
+    env = os.environ if environ is None else environ
+    # Popped first, so the signal is gone even when it is then refused.
+    value = env.pop(CLICK_ENV, "")
+    return value.strip().lower() == CLICK_VALUE and not agent_variables(env)
 
 
 @dataclass(frozen=True)
@@ -42,11 +74,22 @@ def resolve_project(arg: str, root: Path) -> Target:
 
     Raises LookupError with a localized message when neither matches.
     """
-    entry = registry.find(registry.load(root), arg)
+    projects = registry.load(root)
+    entry = registry.find(projects, arg)
     # Registered names win, so a folder that happens to share a name is not picked by accident.
     if entry is not None:
         return Target(entry.name, entry.path, True, paths.hub_config_file(root, entry.name))
     folder = Path(arg)
+    # A folder that is registered (health registers the open folder) reads that project's settings.
+    # Integrator fix: the screens pass the folder, and a registered folder without its own
+    # .saropa-translate/ was refused, although its settings are in the tool's data folder.
+    # registered stays False: a project given by path never carries a recorded write approval
+    # (D30 safety rule; test_cli_levels), so only reads gain from this.
+    if folder.is_dir():
+        wanted = str(folder.resolve()).casefold()
+        for item in projects:
+            if str(Path(item.path).resolve()).casefold() == wanted:
+                return Target(item.name, item.path, False, paths.hub_config_file(root, item.name))
     if (folder / project_config.CONFIG_DIR).is_dir():
         return Target(folder.resolve().name, folder, False)
     raise LookupError(t("cli.error.no_project", project=arg))
@@ -60,3 +103,32 @@ def err(message: str) -> None:
 def print_json(data: object) -> None:
     """JSON to stdout, UTF-8, two-space indent (the form tests snapshot)."""
     sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def progress(label: str, done: int | None = None, total: int | None = None, item: str | None = None,
+             step: str = "") -> None:
+    """One progress line on stderr when ``SAROPA_PROGRESS=json`` (contract C-A); else nothing.
+
+    stderr, so the ``--json`` document stays the only thing on stdout.
+    *label* is text a screen shows (pass it through ``hub.l10n.t``); *step*
+    is a stable id for code. A missing *total* means an indeterminate bar.
+    """
+    # Read at call time: the variable belongs to this run, not to the import.
+    if os.environ.get(PROGRESS_ENV) != PROGRESS_MODE:
+        return
+    record: dict[str, object] = {"v": PROGRESS_VERSION, "step": step, "label": label}
+    # Unknown counts are left out, never sent as 0: 0 of 0 would draw a false bar.
+    for name, value in (("done", done), ("total", total), ("item", item)):
+        if value is not None:
+            record[name] = value
+    # ASCII escapes: a child's stderr on Windows can use a code page that cannot
+    # hold a language name or a text key, and JSON readers decode the escapes.
+    # Escaping also keeps a line break inside a value from splitting the line.
+    line = PROGRESS_PREFIX + json.dumps(record, ensure_ascii=True, separators=(",", ":"))
+    try:
+        # One write call, so another writer's text cannot land inside the line.
+        sys.stderr.write(line + "\n")  # l10n-ignore: machine output (JSON)
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        # The reader went away (closed pipe or stream): progress never fails the work.
+        pass

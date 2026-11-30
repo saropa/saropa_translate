@@ -41,6 +41,22 @@ HARD_IDS: tuple[str, ...] = (
     # Appended last so the order of the older ids in stored verdicts does not change.
     "script.variant", "script.foreign_letters", "invented.phrase",
 )
+# Hard check id -> the validator version that added or last tightened it, so
+# ``levels preview --since`` can pick the checks stored values have not met.
+# A new or tightened hard check gets the new VALIDATOR_VERSION here; a
+# loosened one keeps its entry (nothing can newly fail). A test requires
+# every id of HARD_IDS to be listed.
+HARD_CHECK_VERSIONS: dict[str, str] = {
+    **dict.fromkeys((
+        "empty", "parity.count", "parity.pair_order", "parity.whitespace_edge",
+        "parity.newline_count", "brace.imbalance", "icu.parse", "icu.skeleton",
+        "icu.categories", "icu.hash_count", "icu.keyword_translated",
+        "residue.mask", "residue.qmark", "leak.prompt", "leak.think_token", "known_bad",
+    ), "1"),
+    # A shared do-not-translate term was added while the version was 3.
+    "dnt.count": "3",
+    "script.variant": "3", "script.foreign_letters": "3", "invented.phrase": "3",
+}
 # Soft check ids (plan 4.1 fluency checks): reported and routed to review,
 # never blocking.
 SOFT_IDS: tuple[str, ...] = (

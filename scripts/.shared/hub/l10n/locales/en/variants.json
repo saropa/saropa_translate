@@ -15,5 +15,9 @@
   "variants.written": "Wrote {count} values.",
   "variants.would_create": "Would create the empty file {path} [{locale}].",
   "variants.created": "Created the empty file {path}.",
-  "variants.create_refused": "Could not create {path} [{locale}]: {reason}"
+  "variants.create_refused": "Could not create {path} [{locale}]: {reason}",
+  "variants.opt.json": "with --dry-run: print what would be written as JSON",
+  "variants.json_needs_dry_run": "--json needs --dry-run.",
+  "variants.progress.plan": "Reading the English texts",
+  "variants.progress.write": "Writing regional English"
 }

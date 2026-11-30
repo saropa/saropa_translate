@@ -1,0 +1,12 @@
+{
+  "counts": {
+    "missing": 0,
+    "failed": 0,
+    "translated": 0,
+    "blind_approved": 0,
+    "native_approved": 0,
+    "blocked": 0,
+    "outdated": 0
+  },
+  "strings": []
+}

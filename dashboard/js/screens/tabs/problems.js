@@ -1,0 +1,877 @@
+/*
+ * Audit > Problems (plan 5.2, 7.5 and step 5): see and fix what is wrong, row by row or in bulk.
+ *
+ * The screen side. The extension (extension/src/screens/tabs/problems.ts) sends the whole view model
+ * (problemsModel.ts ProblemsState); this file draws it and sends back what the user did. Filtering,
+ * grouping, searching and selecting happen here, so they answer at once; every change to a file goes
+ * to the extension as an op, which asks the inline confirmation bar before it writes.
+ *
+ * Layout, top to bottom: the state (first check, not available, failure), the headline, the notice
+ * line (last result, with Undo), the confirmation bar, the action bar (the tab's one primary button,
+ * or the bulk actions for a selection), the chips (Broken, Warnings, Missing, Unused, Reported Bugs)
+ * with search and grouping, the active filters, the list, then the bad-saved-translations card.
+ *
+ * Rules kept: text only through textContent (kit.el); colors only through css classes; a row that
+ * stays keeps its checkbox, focus and place (kit.groupedList); a row in an edit keeps its text field
+ * across redraws; one result never hides another (the notice, the confirm bar and the list are
+ * separate places); every click shows a change at once (kit buttons turn busy).
+ */
+(function (root) {
+  "use strict";
+
+  const kit = root.SaropaKit;
+  const i18n = root.SaropaI18n;
+  const t = i18n.t;
+  const el = kit.el;
+
+  // The severities in their fixed order and the tone each one draws with.
+  const SEVERITIES = ["broken", "warning", "missing", "unused"];
+  const SEVERITY_TONES = { broken: "bad", warning: "warn", missing: "missing", unused: "warn" };
+  // Which actions show as buttons on a row (the rest are in its menu), in this order.
+  const ROW_BUTTONS = ["fix", "edit", "fine", "removeUnused"];
+  // The reasons "It's Fine" offers (ids the extension maps to the stored reason), the first is the default.
+  const FINE_REASONS = ["correct", "name", "same", "unit"];
+  // The tool's own words for a report's check state, as a status level and its word.
+  const REPORT_LEVELS = { resolved: "ok", checks_clear: "ok", detected: "problem", not_audited: "attention", no_check: "attention" };
+
+  /** A plural string of this tab ("problems.x" + one/other). */
+  function tp(base, count, params) {
+    return kit.tp(base, count, params);
+  }
+
+  /** The text with marked ranges ([start, end) in JavaScript string positions, as repair.v1 gives). */
+  function marked(text, ranges) {
+    const node = el("span", { class: "pr-text" });
+    let at = 0;
+    (ranges || []).slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (range) {
+      const start = Math.max(at, Math.min(text.length, range[0]));
+      const end = Math.max(start, Math.min(text.length, range[1]));
+      // Ranges that overlap an earlier one are clipped, never drawn twice.
+      if (start > at) { node.appendChild(root.document.createTextNode(text.slice(at, start))); }
+      if (end > start) { node.appendChild(el("mark", { class: "pr-mark", text: text.slice(start, end) })); }
+      at = end;
+    });
+    if (at < text.length) { node.appendChild(root.document.createTextNode(text.slice(at))); }
+    return node;
+  }
+
+  /** The tab implementation registered with the host. */
+  function create() {
+    let ctx = null;
+    let state = null;
+    let holder = null;
+    // Per-tab view choices; groupBy and showKnown are remembered across reloads (ctx.ui).
+    const view = { severity: null, locale: null, kind: null, search: "", showKnown: false, groupBy: "kind", mode: "problems" };
+    let selection = [];
+    let lastFocusSeq = 0;
+    let focusNote = null;
+    let firstNode = null;
+    let confirmId = null;
+    // Rows to select once the list is drawn (a focus request names them before they exist).
+    let pendingSelect = null;
+    // Row parts kept across redraws: an open editor, an open picker, the row's menu.
+    const editors = {};
+    const pickers = {};
+    const menus = {};
+    const parts = {};
+
+    /** Remember the view choices that should outlive the panel (never the selection or search). */
+    function remember() {
+      ctx.ui.set({ groupBy: view.groupBy, showKnown: view.showKnown });
+    }
+
+    /** The name of a language from the state ("German"), or its code when unknown. */
+    function languageName(locale) {
+      const found = (state && state.languages || []).find(function (l) { return l.locale === locale; });
+      return found ? found.name : locale;
+    }
+
+    // ------------------------------------------------------------ filtering
+
+    /** True when a row passes every filter in force. */
+    function passes(row) {
+      if (view.severity && row.severity !== view.severity) { return false; }
+      if (view.locale && row.locale !== view.locale && row.severity !== "unused") { return false; }
+      if (view.kind && row.kind !== view.kind) { return false; }
+      if (!view.showKnown && row.known) { return false; }
+      if (view.search) {
+        const q = view.search.toLowerCase();
+        const hay = [row.key, row.english, row.value || ""].join("\n").toLowerCase();
+        if (hay.indexOf(q) < 0) { return false; }
+      }
+      return true;
+    }
+
+    /** True when any filter is in force (counts then come from the rows shown, not the check). */
+    function filtered() {
+      return Boolean(view.severity || view.locale || view.kind || view.search);
+    }
+
+    /** The rows shown now. */
+    function shownRows() {
+      return (state.rows || []).filter(passes);
+    }
+
+    // ------------------------------------------------------------ building the parts once
+
+    /** Build the tab's fixed shell; every part is filled in place by update(). */
+    function mount(node, tabCtx) {
+      ctx = tabCtx;
+      const saved = ctx.ui.get() || {};
+      // Only the two known choices are taken back, each checked, so an old stored value cannot break the tab.
+      if (saved.groupBy === "language" || saved.groupBy === "kind") { view.groupBy = saved.groupBy; }
+      view.showKnown = Boolean(saved.showKnown);
+      holder = el("div", { class: "kit-tab pr-tab" });
+      node.appendChild(holder);
+      parts.state = el("div", { class: "pr-state" });
+      parts.head = el("div", { class: "pr-head" });
+      parts.notice = el("div", { class: "pr-notice-slot" });
+      parts.confirm = el("div", { class: "pr-confirm-slot" });
+      parts.bad = el("div", { class: "pr-bad-slot" });
+      parts.chips = kit.chips({ label: t("problems.chips.label"), items: [], onSelect: chipSelected });
+      parts.search = el("input", { type: "search", class: "pr-search", placeholder: t("problems.search.placeholder"),
+        "aria-label": t("problems.search.label") });
+      parts.search.addEventListener("input", function () {
+        view.search = parts.search.value.trim();
+        draw();
+      });
+      parts.groupBy = el("select", { class: "pr-group-by", "aria-label": t("problems.group_by.label") }, [
+        el("option", { value: "kind", text: t("problems.group_by.kind") }),
+        el("option", { value: "language", text: t("problems.group_by.language") })
+      ]);
+      parts.groupBy.addEventListener("change", function () {
+        view.groupBy = parts.groupBy.value === "language" ? "language" : "kind";
+        remember();
+        // Group ids change with the grouping, so the list starts again (the selection is kept).
+        rebuildList();
+        draw();
+      });
+      parts.tools = el("div", { class: "pr-tools" }, [parts.search, el("label", { class: "pr-group-label" }, [
+        el("span", { text: t("problems.group_by.prefix") }), parts.groupBy])]);
+      parts.toolbar = el("div", { class: "pr-toolbar" }, [parts.chips.node, parts.tools]);
+      parts.filters = kit.filterChips({ items: [], onRemove: removeFilter });
+      parts.lines = el("div", { class: "pr-lines" });
+      parts.actions = el("div", { class: "pr-actions-bar kit-actions" });
+      parts.stale = el("p", { class: "pr-stale kit-last-good-label", hidden: true });
+      parts.reports = el("div", { class: "pr-reports", hidden: true });
+      // The primary button sits under the headline, so it is in view without scrolling; the card about
+      // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.actions,
+        parts.toolbar, parts.filters.node, parts.lines, parts.bad]);
+      parts.list = null;
+      rebuildList();
+      kit.append(holder, [parts.state, parts.body, parts.reports]);
+      firstNode = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
+      parts.state.appendChild(firstNode.node);
+      parts.body.hidden = true;
+    }
+
+    /** Make the grouped list (again, when the grouping changes); rows are keyed by id. */
+    function rebuildList() {
+      if (parts.list) { parts.list.node.remove(); }
+      Object.keys(menus).forEach(function (id) { menus[id].destroy(); delete menus[id]; });
+      parts.empty = kit.empty(t("problems.empty.filtered"), { label: t("problems.empty.clear"), onClick: clearFilters });
+      parts.list = kit.groupedList({ label: t("problems.list.label"), selectable: true, groups: [], empty: parts.empty,
+        onSelect: function (ids) {
+          selection = ids;
+          drawActions();
+        } });
+      // Before the saved-translations card, also when the list is rebuilt for another grouping.
+      parts.body.insertBefore(parts.list.node, parts.bad);
+    }
+
+    // ------------------------------------------------------------ user choices
+
+    /** A chip click: one severity at a time, a second click on it shows everything again. */
+    function chipSelected(id) {
+      if (id === "reports") {
+        view.mode = view.mode === "reports" ? "problems" : "reports";
+      } else {
+        view.mode = "problems";
+        view.severity = view.severity === id ? null : id;
+      }
+      draw();
+    }
+
+    /** A removed filter chip. */
+    function removeFilter(id) {
+      if (id === "locale") { view.locale = null; }
+      if (id === "kind") { view.kind = null; }
+      if (id === "severity") { view.severity = null; }
+      if (id === "search") { view.search = ""; parts.search.value = ""; }
+      if (id === "known") { view.showKnown = !view.showKnown; remember(); }
+      draw();
+    }
+
+    /** "Clear Filters": everything shows again. */
+    function clearFilters() {
+      view.severity = null;
+      view.locale = null;
+      view.kind = null;
+      view.search = "";
+      parts.search.value = "";
+      draw();
+    }
+
+    // ------------------------------------------------------------ drawing
+
+    /** A new view model from the extension. */
+    function update(next, tabCtx) {
+      ctx = tabCtx || ctx;
+      state = next || {};
+      applyFocus();
+      draw();
+    }
+
+    /** The frame changed: only the first-check words follow it. */
+    function frame(frameState) {
+      if (firstNode && (!state || state.status === "not_checked")) {
+        firstNode.update(frameState && frameState.rechecking);
+      }
+    }
+
+    /** Apply a new focus request (a row to select, a filter) once per sequence number. */
+    function applyFocus() {
+      const focus = state.focus;
+      if (!focus || !focus.seq || focus.seq <= lastFocusSeq) { return; }
+      lastFocusSeq = focus.seq;
+      view.mode = "problems";
+      view.locale = focus.locale || null;
+      view.kind = focus.kind || null;
+      view.severity = focus.severity || null;
+      view.search = "";
+      parts.search.value = "";
+      focusNote = null;
+      const rows = (state.rows || []).filter(function (r) {
+        if (focus.problemId) { return r.id === focus.problemId; }
+        return focus.key ? r.key === focus.key && (!focus.locale || r.locale === focus.locale) : false;
+      });
+      // A known problem asked for by name is shown, not left hidden by the known filter.
+      if (rows.some(function (r) { return r.known; })) { view.showKnown = true; }
+      if ((focus.problemId || focus.key) && !rows.length) {
+        focusNote = t("problems.focus.gone");
+      }
+      pendingSelect = rows.map(function (r) { return r.id; });
+    }
+
+    /** Draw everything from state and the view choices. */
+    function draw() {
+      if (!state || !holder) { return; }
+      const status = state.status || "not_checked";
+      drawState(status);
+      if (status === "not_checked" || status === "unavailable") { return; }
+      drawHead(status);
+      drawNotice();
+      drawConfirm();
+      drawBad();
+      drawChips();
+      drawFilters();
+      drawLines();
+      // Nothing to list: the green headline says so, and only Reported Bugs (when there are reports) stays.
+      const clean = status === "success";
+      parts.toolbar.hidden = clean && !state.qa;
+      parts.tools.hidden = clean;
+      // The saved-translations card belongs to the problem list, not to the Reported Bugs list.
+      parts.bad.hidden = view.mode === "reports";
+      parts.filters.node.hidden = clean || parts.filters.node.hidden;
+      if (clean && view.mode !== "reports") {
+        parts.list.node.hidden = true;
+        parts.reports.hidden = true;
+      } else if (view.mode === "reports") {
+        parts.list.node.hidden = true;
+        parts.reports.hidden = false;
+        drawReports();
+      } else {
+        parts.list.node.hidden = false;
+        parts.reports.hidden = true;
+        drawList();
+      }
+      drawActions();
+    }
+
+    /** The whole-tab states: first check, not available, failed (with the last good list below). */
+    function drawState(status) {
+      parts.state.replaceChildren();
+      firstNode = null;
+      if (status === "not_checked") {
+        firstNode = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
+        parts.state.appendChild(firstNode.node);
+        parts.body.hidden = true;
+        parts.reports.hidden = true;
+        return;
+      }
+      if (status === "unavailable") {
+        const u = state.unavailable || {};
+        parts.state.appendChild(kit.unavailable({ title: u.title, why: u.why,
+          action: u.action ? { label: u.action.label, onClick: function () { ctx.command(u.action.command); } } : null }));
+        parts.body.hidden = true;
+        parts.reports.hidden = true;
+        return;
+      }
+      parts.body.hidden = false;
+      if (status === "failed") {
+        const e = state.error || {};
+        parts.state.appendChild(kit.failure({ line: e.line, fix: e.fix, log: e.log,
+          onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null }));
+      }
+      // Under a failure the rows are the last good check: said above them, so they are not taken as new.
+      parts.stale.hidden = !(status === "failed" && state.stale);
+      parts.stale.replaceChildren();
+      if (status === "failed" && state.stale) {
+        parts.stale.appendChild(kit.relTime(state.checkedAt, "kit.state.last_good"));
+      }
+    }
+
+    /** The headline: the worst count first, the other counts in one line, and the check time. */
+    function drawHead(status) {
+      parts.head.replaceChildren();
+      if (status === "failed") { return; }
+      const totals = state.totals || {};
+      // Green only when nothing is left, or nothing is left in the one language filtered to; a search or
+      // a chip that matches nothing is "No problems match" in the list, never "Nothing broken".
+      const onlyLanguage = view.locale && !view.severity && !view.kind && !view.search;
+      if (status === "success" || (onlyLanguage && !shownCountTotal())) {
+        const title = view.locale ? t("problems.head.clean_in", { language: languageName(view.locale) }) : t("problems.head.clean");
+        parts.head.appendChild(kit.headline({ tone: "ok", title: title, checkedAt: state.checkedAt,
+          detail: tp("problems.head.clean_detail", totals.languages || 0) }));
+        // "Nothing broken in German" links to the other languages (plan 7.5).
+        if (view.locale) {
+          parts.head.appendChild(kit.button({ label: t("problems.head.other_languages"), kind: "link", onClick: function () {
+            view.locale = null;
+            draw();
+          } }));
+        }
+        return;
+      }
+      const worst = totals.broken ? ["broken", totals.broken] : totals.warnings ? ["warning", totals.warnings]
+        : totals.missing ? ["missing", totals.missing] : ["unused", totals.unused || 0];
+      parts.head.appendChild(kit.headline({
+        tone: SEVERITY_TONES[worst[0]], title: tp("problems.head." + worst[0], worst[1]), checkedAt: state.checkedAt,
+        // The other counts are on the chips just below, so they are not repeated here.
+        detail: tp("problems.head.languages", totals.languages || 0)
+      }));
+    }
+
+    /** Rows left to show under the filters (0 means the filtered view is clean). */
+    function shownCountTotal() {
+      return shownRows().length;
+    }
+
+    /** The last action's result, with Undo when it can be undone; a focus that found nothing says so too. */
+    function drawNotice() {
+      parts.notice.replaceChildren();
+      const n = state.notice;
+      const lines = [];
+      if (n) {
+        lines.push(kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, [
+          kit.status({ level: kit.level(n.tone), compact: true }).node,
+          el("span", { class: "pr-notice-text", text: n.text }),
+          n.undo ? kit.button({ label: t("problems.notice.undo"), kind: "link", onClick: function () { ctx.op("undo"); } }) : null,
+          kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss"); })
+        ]), n.tone));
+      }
+      if (focusNote) {
+        lines.push(kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, [
+          kit.status({ level: "attention", compact: true }).node, el("span", { class: "pr-notice-text", text: focusNote }),
+          kit.iconButton("close", t("problems.notice.dismiss"), function () { focusNote = null; drawNotice(); })
+        ]), "warn"));
+      }
+      kit.append(parts.notice, lines);
+    }
+
+    /** The inline confirmation bar; rebuilt only when its id changes, so focus stays on its button. */
+    function drawConfirm() {
+      const c = state.confirm;
+      if (!c) {
+        parts.confirm.replaceChildren();
+        confirmId = null;
+        return;
+      }
+      if (c.id === confirmId) { return; }
+      confirmId = c.id;
+      const preview = state.qaPreview && state.qaPreview.length ? el("ul", { class: "pr-qa-preview" }, state.qaPreview.map(function (p) {
+        return el("li", null, [kit.status({ level: p.to === "closed" ? "ok" : "problem", word: t("problems.reports.to." + (p.to === "closed" ? "closed" : "reopened")) }).node,
+          el("span", { text: p.title })]);
+      })) : null;
+      parts.confirm.replaceChildren(ctx.confirmBar({ id: c.id, text: c.text, label: c.action }));
+      if (preview) { parts.confirm.appendChild(preview); }
+    }
+
+    /** The old tool's saved translations that fail the checks: count first, then the one button. */
+    function drawBad() {
+      parts.bad.replaceChildren();
+      const bad = state.bad;
+      if (!bad || !bad.found) { return; }
+      parts.bad.appendChild(kit.statusFrame(el("div", { class: "kit-card pr-bad" }, [
+        el("h3", { class: "pr-card-title" }, [kit.icon("history"), el("span", { text: t("problems.bad.title") })]),
+        el("p", { text: tp("problems.bad.text", bad.found, { checked: kit.number(bad.checked) }) }),
+        el("div", { class: "kit-actions" }, kit.button({ label: tp("problems.bad.action", bad.found), icon: "trash",
+          onClick: function () { ctx.op("forgetBad"); } }))
+      ]), "attention"));
+    }
+
+    /** The severity chips with the check's exact counts, and Reported Bugs when the tool has reports. */
+    function drawChips() {
+      const totals = state.totals || {};
+      const items = [
+        { id: "broken", label: t("problems.chip.broken"), count: totals.broken || 0, tone: "bad" },
+        { id: "warning", label: t("problems.chip.warning"), count: totals.warnings || 0, tone: "warn" },
+        { id: "missing", label: t("problems.chip.missing"), count: totals.missing || 0, tone: "missing" },
+        { id: "unused", label: t("problems.chip.unused"), count: totals.unused === null || totals.unused === undefined ? null : totals.unused,
+          tone: totals.unused ? "warn" : null }
+      ];
+      if (state.qa) {
+        const open = state.qa.rows.filter(function (r) { return r.qa !== "closed"; }).length;
+        items.push({ id: "reports", label: t("problems.chip.reports"), count: open, tone: open ? "warn" : "ok" });
+      }
+      // A zero count is not a status: it keeps its number but gets no color, border or icon.
+      items.forEach(function (item) { if (item.count === 0) { item.tone = null; } });
+      // With nothing left to list, four "0" chips say nothing; only Reported Bugs stays.
+      const shown = state.status === "success" ? items.filter(function (item) { return item.id === "reports"; }) : items;
+      parts.chips.update(shown, view.mode === "reports" ? "reports" : view.severity);
+    }
+
+    /** The active filters as removable chips (plan 7.5: "German x"). */
+    function drawFilters() {
+      const items = [];
+      if (view.mode === "problems") {
+        if (view.locale) { items.push({ id: "locale", label: languageName(view.locale) }); }
+        if (view.kind) { items.push({ id: "kind", label: t("problems.kind." + view.kind) }); }
+        if (view.search) { items.push({ id: "search", label: t("problems.filter.search", { text: view.search }) }); }
+        if (state.known) {
+          items.push({ id: "known", label: view.showKnown ? tp("problems.filter.known_shown", state.known) : tp("problems.filter.known_hidden", state.known) });
+        }
+      }
+      parts.filters.update(items);
+    }
+
+    /** One-line facts under the filters: rows left out by the check, the unused search still running. */
+    function drawLines() {
+      parts.lines.replaceChildren();
+      if (view.mode !== "problems") { return; }
+      if (state.truncated) { parts.lines.appendChild(el("p", { class: "kit-muted", text: t("problems.line.truncated") })); }
+      if (state.unusedPending) {
+        parts.lines.appendChild(el("p", { class: "kit-muted pr-pending" }, [kit.spinner(), el("span", { text: t("problems.line.unused_pending") })]));
+      }
+    }
+
+    // ------------------------------------------------------------ the list
+
+    /** The list groups for the current filters and grouping. */
+    function listGroups() {
+      const rows = shownRows();
+      const errors = state.errors || {};
+      const busy = state.busy || [];
+      const toRow = function (row) {
+        return { id: row.id, label: rowLabel(row), content: rowContent(row), busy: busy.indexOf(row.id) >= 0, error: errors[row.id] || null,
+          level: kit.level(SEVERITY_TONES[row.severity]), word: t("problems.severity." + row.severity) };
+      };
+      if (view.groupBy === "language") {
+        const order = (state.languages || []).map(function (l) { return l.locale; });
+        const groups = order.map(function (locale) {
+          const mine = rows.filter(function (r) { return r.locale === locale && r.severity !== "unused"; });
+          const worst = SEVERITIES.find(function (s) { return mine.some(function (r) { return r.severity === s; }); });
+          return { id: "lang:" + locale, title: languageName(locale), tone: worst ? SEVERITY_TONES[worst] : null, count: mine.length,
+            rows: mine.map(toRow) };
+        });
+        const unused = rows.filter(function (r) { return r.severity === "unused"; });
+        groups.push({ id: "lang:unused", title: t("problems.kind.unused"), detail: t("problems.meaning.unused"), tone: "warn",
+          count: unused.length, rows: unused.map(toRow) });
+        return groups.filter(function (g) { return g.rows.length; });
+      }
+      return (state.groups || []).map(function (g) {
+        const mine = rows.filter(function (r) { return r.group === g.id; });
+        // Unfiltered, the check's exact count is shown (rows may have been cut short); filtered, the rows shown.
+        const exact = !filtered() && (view.showKnown || !state.known);
+        const count = exact ? g.count : mine.length;
+        return { id: g.id, title: t("problems.kind." + g.kind), detail: t("problems.meaning." + g.kind), tone: SEVERITY_TONES[g.severity],
+          count: count, rows: mine.map(toRow) };
+      }).filter(function (g) { return g.rows.length; });
+    }
+
+    /** The row's name for its checkbox ("German: appTitleCount"). */
+    function rowLabel(row) {
+      return row.severity === "unused" ? row.key : t("problems.row.label", { language: languageName(row.locale), id: row.key });
+    }
+
+    /** Draw the list, keeping an edit field's focus and caret across the redraw. */
+    function drawList() {
+      const active = root.document.activeElement;
+      const editing = active && active.classList && active.classList.contains("pr-edit-input") ? active : null;
+      const caret = editing && typeof editing.selectionStart === "number" ? [editing.selectionStart, editing.selectionEnd] : null;
+      // A redraw rebuilds each row's buttons, so the focused one is named now and found again after.
+      const held = !editing && active && active.dataset && active.dataset.act ? { row: active.dataset.row, act: active.dataset.act } : null;
+      parts.list.update(listGroups());
+      forgetGoneRows();
+      attachMenus();
+      if (editing && editing.focus) {
+        editing.focus();
+        if (caret && editing.setSelectionRange) { editing.setSelectionRange(caret[0], caret[1]); }
+      }
+      if (held) { focusRowButton(held.row, held.act); }
+      if (pendingSelect) {
+        const ids = pendingSelect;
+        pendingSelect = null;
+        parts.list.select(ids);
+        revealSelected();
+      }
+    }
+
+    /** Put the keyboard on one row's button (after a redraw, or when its small form closes). */
+    function focusRowButton(id, act) {
+      const found = Array.prototype.slice.call(parts.list.node.querySelectorAll("button"))
+        .find(function (b) { return b.dataset.row === id && b.dataset.act === act; });
+      if (found && found.focus) { found.focus(); }
+    }
+
+    /** Bring the first selected row into view and put the keyboard on its checkbox. */
+    function revealSelected() {
+      // A NodeList has no find(); copy it first.
+      const first = Array.prototype.slice.call(parts.list.node.querySelectorAll("li.kit-row"))
+        .find(function (li) { return li.classList.contains("is-selected"); });
+      if (!first) { return; }
+      if (typeof first.scrollIntoView === "function") { first.scrollIntoView({ block: "center", behavior: kit.reducedMotion() ? "auto" : "smooth" }); }
+      const box = first.querySelectorAll("input.kit-row-box")[0];
+      if (box) { box.focus(); }
+    }
+
+    /** Drop editors, pickers and menus of rows that left the state. */
+    function forgetGoneRows() {
+      const ids = {};
+      (state.rows || []).forEach(function (r) { ids[r.id] = true; });
+      [editors, pickers].forEach(function (store) {
+        Object.keys(store).forEach(function (id) {
+          if (!ids[id]) {
+            if (store[id].preview) { store[id].preview.destroy(); }
+            delete store[id];
+          }
+        });
+      });
+      Object.keys(menus).forEach(function (id) {
+        if (!ids[id]) { menus[id].destroy(); delete menus[id]; }
+      });
+    }
+
+    /** Right-click and the menu keys on each row open its menu (attached once per row node). */
+    function attachMenus() {
+      parts.list.node.querySelectorAll("li.kit-row").forEach(function (li) {
+        const id = li.dataset.id;
+        const menu = menus[id];
+        if (menu && li.dataset.menu !== "on") {
+          menu.attach(li);
+          li.dataset.menu = "on";
+        }
+      });
+    }
+
+    /** The menu entries of a row: every action that applies, with each place of use. */
+    function menuItems(row) {
+      const items = [];
+      const add = function (id, icon, label) { items.push({ id: id, icon: icon, label: label }); };
+      row.actions.forEach(function (action) {
+        if (action === "fix") { add("fix", "wrench", t("problems.action.fix")); }
+        if (action === "edit") { add("edit", "edit", t("problems.action.edit")); }
+        if (action === "fine") { add("fine", "check", t("problems.action.fine")); }
+        if (action === "keepText") { add("keepText", "lock", t("problems.action.keep_text")); }
+        if (action === "keepWord") { add("keepWord", "lock", t("problems.action.keep_word")); }
+        if (action === "remove") { add("remove", "trash", t("problems.action.remove")); }
+        if (action === "removeUnused") { add("removeUnused", "trash", t("problems.action.remove_unused")); }
+        if (action === "meaning") { add("meaning", "beaker", t("problems.action.meaning")); }
+        if (action === "where") {
+          row.where.forEach(function (w, i) { add("where:" + i, "go-to-file", t("problems.action.open_place", { place: w.label })); });
+        }
+      });
+      return items;
+    }
+
+    /** Run one row action (a button or a menu entry). */
+    function rowAction(row, action) {
+      if (action === "fix") { ctx.op("fix", { ids: [row.id] }); return; }
+      if (action === "remove") { ctx.op("remove", { ids: [row.id] }); return; }
+      if (action === "removeUnused") { ctx.op("removeUnused", { ids: [row.id] }); return; }
+      if (action === "keepText") { ctx.op("keepText", { id: row.id }); return; }
+      if (action === "meaning") { ctx.op("meaning", { ids: [row.id] }); return; }
+      if (action === "where" && row.where[0]) { ctx.openRef(row.where[0].ref); return; }
+      if (action.indexOf("where:") === 0) {
+        const place = row.where[Number(action.slice(6))];
+        if (place) { ctx.openRef(place.ref); }
+        return;
+      }
+      // Edit, It's Fine and Keep a Word open their own small form inside the row.
+      if (action === "edit") { editors[row.id] = editors[row.id] || { value: row.value || "" }; }
+      if (action === "fine" || action === "keepWord") { pickers[row.id] = { kind: action, reason: FINE_REASONS[0] }; }
+      drawList();
+      focusForm(row.id);
+    }
+
+    /** Put the keyboard in a row's newly opened form. */
+    function focusForm(id) {
+      const editor = editors[id];
+      if (editor && editor.input) { editor.input.focus(); return; }
+      const picker = pickers[id];
+      if (picker && picker.first) { picker.first.focus(); }
+    }
+
+    /** The content of one row: language, English, translation, the safe fix, actions and open forms. */
+    function rowContent(row) {
+      const lang = languageName(row.locale);
+      const head = row.severity === "unused"
+        ? el("div", { class: "pr-row-head" }, [kit.icon("symbol-string"), el("code", { class: "pr-id", text: row.key }),
+          el("span", { class: "pr-file kit-muted", text: t("problems.unused.file", { file: row.resource }) })])
+        : el("div", { class: "pr-row-head" }, [kit.flag(row.locale), el("span", { class: "pr-lang", text: lang }),
+          el("span", { class: "pr-code kit-muted", text: row.locale }), el("code", { class: "pr-id kit-muted", text: row.key }),
+          row.known ? el("span", { class: "pr-tag", text: t("problems.row.known") }) : null]);
+      const lines = [];
+      if (row.severity !== "unused") {
+        lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.english") }),
+          el("span", { class: "pr-text", lang: "en", text: row.english })]));
+        const value = row.value === null ? el("span", { class: "pr-text kit-muted", text: t("problems.row.not_translated") })
+          : row.repair ? marked(row.value, row.repair.highlight.before) : el("span", { class: "pr-text", text: row.value });
+        // The translation is marked with its language, so a screen reader reads it in that language.
+        if (row.value !== null) { value.setAttribute("lang", row.locale); }
+        lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: lang }), value]));
+        if (row.repair) {
+          const fix = marked(row.repair.after, row.repair.highlight.after);
+          fix.setAttribute("lang", row.locale);
+          lines.push(el("div", { class: "pr-line pr-fix" }, [el("span", { class: "pr-label", text: t("problems.row.fix") }), fix,
+            row.repair.needsReview ? el("span", { class: "pr-tag", text: t("problems.row.needs_review") }) : null]));
+        }
+      } else if (row.dynamic) {
+        lines.push(el("p", { class: "kit-muted", text: t("problems.unused.dynamic") }));
+      }
+      // Each button names its row to a screen reader: many rows carry the same visible words.
+      const named = function (action) {
+        return t("problems.button.aria", { action: t("problems.button." + action), row: rowLabel(row) });
+      };
+      // The row and action ids let focusRowButton find a button again after a redraw.
+      const mark = function (button, action) {
+        button.dataset.row = row.id;
+        button.dataset.act = action;
+        return button;
+      };
+      const buttons = ROW_BUTTONS.filter(function (a) { return row.actions.indexOf(a) >= 0; }).map(function (action) {
+        return mark(kit.button({ label: t("problems.button." + action), ariaLabel: named(action),
+          busyOnClick: action === "fix" || action === "removeUnused", onClick: function () { rowAction(row, action); } }), action);
+      });
+      // The first place of use is a link on the row; further places are in the menu.
+      if (row.actions.indexOf("where") >= 0) {
+        buttons.push(mark(kit.button({ label: t("problems.button.where"), ariaLabel: named("where"), kind: "link", icon: "go-to-file",
+          busyOnClick: false, onClick: function () { rowAction(row, "where"); } }), "where"));
+      }
+      const items = menuItems(row);
+      const menu = menus[row.id] || (menus[row.id] = kit.menu({ label: t("problems.menu.label", { row: rowLabel(row) }), items: items,
+        onSelect: function (id) { rowAction(currentRow(row.id) || row, id); } }));
+      menu.update(items);
+      buttons.push(mark(menu.button, "menu"));
+      return el("div", { class: "pr-row" }, [head, el("div", { class: "pr-lines-box" }, lines),
+        el("div", { class: "pr-row-actions" }, buttons), editorFor(row), pickerFor(row)]);
+    }
+
+    /** The newest copy of a row (a menu chosen after a redraw acts on current data). */
+    function currentRow(id) {
+      return (state.rows || []).find(function (r) { return r.id === id; }) || null;
+    }
+
+    /** The open edit field of a row, kept across redraws, with the live plural preview under it. */
+    function editorFor(row) {
+      const editor = editors[row.id];
+      if (!editor) { return null; }
+      if (!editor.node) {
+        editor.input = el("textarea", { class: "pr-edit-input", rows: "2", lang: row.locale,
+          "aria-label": t("problems.edit.label", { language: languageName(row.locale) }) });
+        editor.input.value = editor.value;
+        editor.input.textContent = editor.value;
+        const preview = root.SaropaPluralPreview && root.SaropaPluralPreview.ready && typeof root.SaropaPluralPreview.create === "function"
+          ? root.SaropaPluralPreview.create(ctx, { locale: row.locale, english: row.english, value: editor.value }) : null;
+        editor.preview = preview;
+        editor.input.addEventListener("input", function () {
+          editor.value = editor.input.value;
+          // The preview checks the text as it is typed (W2-11 debounces the requests).
+          if (preview) { preview.update({ value: editor.value }); }
+        });
+        const save = kit.button({ label: t("problems.edit.save"), icon: "save", onClick: function () {
+          ctx.op("edit", { id: row.id, value: editor.input.value });
+        } });
+        const cancel = kit.button({ label: t("problems.edit.cancel"), kind: "link", onClick: function () {
+          if (preview) { preview.destroy(); }
+          delete editors[row.id];
+          drawList();
+          // The keyboard goes back to the button that opened the field.
+          focusRowButton(row.id, "edit");
+        } });
+        editor.input.addEventListener("keydown", function (event) {
+          // Escape leaves the field the way Cancel does; Ctrl+Enter saves, as in VS Code's own inputs.
+          if (event.key === "Escape") { cancel.click(); }
+          if (event.key === "Enter" && event.ctrlKey) { save.click(); }
+        });
+        editor.node = el("div", { class: "pr-edit" }, [editor.input, preview ? preview.node : null, el("div", { class: "kit-actions" }, [save, cancel])]);
+      }
+      return editor.node;
+    }
+
+    /** The open It's Fine reasons or Keep-a-Word choices of a row (pick lists, never a typed field). */
+    function pickerFor(row) {
+      const picker = pickers[row.id];
+      if (!picker) { return null; }
+      const close = kit.button({ label: t("problems.edit.cancel"), kind: "link", onClick: function () {
+        delete pickers[row.id];
+        drawList();
+        // Keep a Word is opened from the menu, It's Fine from its own button.
+        focusRowButton(row.id, picker.kind === "fine" ? "fine" : "menu");
+      } });
+      // Escape leaves the choices the way Cancel does, as in the edit field.
+      const escapes = function (node) {
+        node.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") { close.click(); }
+        });
+        return node;
+      };
+      if (picker.kind === "keepWord") {
+        const words = row.words.map(function (word) {
+          return kit.button({ label: t("problems.keep.word", { word: word }), icon: "lock", onClick: function () {
+            ctx.op("keepWord", { id: row.id, word: word });
+          } });
+        });
+        picker.first = words[0] || null;
+        return escapes(el("div", { class: "pr-picker", role: "group", "aria-label": t("problems.keep.title") }, [
+          el("p", { class: "pr-picker-title", text: t("problems.keep.title") }), el("div", { class: "kit-actions" }, words.concat(close))]));
+      }
+      const name = "pr-reason-" + row.id;
+      const choices = FINE_REASONS.map(function (reason) {
+        const input = el("input", { type: "radio", name: name, value: reason, checked: picker.reason === reason });
+        input.checked = picker.reason === reason;
+        input.addEventListener("change", function () { picker.reason = reason; });
+        return el("label", { class: "pr-reason" }, [input, el("span", { text: t("problems.fine.reason." + reason) })]);
+      });
+      picker.first = choices[0].children ? choices[0].children[0] : null;
+      return escapes(el("div", { class: "pr-picker", role: "radiogroup", "aria-label": t("problems.fine.title") }, [
+        el("p", { class: "pr-picker-title", text: t("problems.fine.title") }), el("div", { class: "pr-reasons" }, choices),
+        el("div", { class: "kit-actions" }, [kit.button({ label: t("problems.fine.save"), icon: "check", onClick: function () {
+          ctx.op("fine", { ids: [row.id], reason: picker.reason });
+          delete pickers[row.id];
+        } }), close])]));
+    }
+
+    // ------------------------------------------------------------ actions bar
+
+    /** The tab's one primary button, or the bulk actions for a selection. */
+    function drawActions() {
+      parts.actions.replaceChildren();
+      if (!state || view.mode !== "problems" || state.status === "not_checked" || state.status === "unavailable") { return; }
+      // While a confirmation is open its button is the one primary; a second would compete with it.
+      if (state.confirm) { return; }
+      // A clean result says there is no next step (style guide 4, Success).
+      if (state.status === "success") {
+        parts.actions.appendChild(el("p", { class: "kit-muted", text: t("kit.state.nothing") }));
+        return;
+      }
+      const rows = state.rows || [];
+      const chosen = rows.filter(function (r) { return selection.indexOf(r.id) >= 0; });
+      if (chosen.length) {
+        drawBulk(chosen);
+        return;
+      }
+      const fixable = shownRows().filter(function (r) { return r.repair; });
+      const unused = shownRows().filter(function (r) { return r.actions.indexOf("removeUnused") >= 0; });
+      const items = [];
+      if (fixable.length) {
+        const broken = function (r) { return r.severity === "broken"; };
+        const fixedBroken = fixable.filter(broken).length;
+        // The button says "Broken" only when every text it fixes is a broken one.
+        const base = fixedBroken === fixable.length ? "problems.primary.fix_broken" : "problems.primary.fix";
+        items.push(kit.primary(tp(base, fixable.length), function () {
+          ctx.op("fix", { ids: fixable.map(function (r) { return r.id; }) });
+        // While rows are being written the button is off: the run bar above says why and offers Stop.
+        }, { icon: "wrench", disabled: Boolean((state.busy || []).length) }));
+        // Fix: "9 broken texts" over a button for 2 did not say what happens to the other 7. Unfiltered,
+        // the check's own count is used (less hidden known ones), since the list may be cut short.
+        const hiddenKnown = view.showKnown ? 0 : rows.filter(function (r) { return r.known && broken(r); }).length;
+        const total = !filtered() && state.totals ? state.totals.broken - hiddenKnown : shownRows().filter(broken).length;
+        const rest = total - fixedBroken;
+        // Button, "more" and "hidden" add up to the headline's number, so none of them is unexplained.
+        const words = [];
+        if (rest > 0) { words.push(tp("problems.primary.rest", rest)); }
+        if (!filtered() && hiddenKnown > 0) { words.push(tp("problems.primary.hidden", hiddenKnown)); }
+        words.forEach(function (text) { items.push(el("p", { class: "kit-muted pr-rest", text: text })); });
+      } else if (view.severity === "unused" && unused.length) {
+        items.push(kit.primary(tp("problems.primary.remove_unused", unused.length), function () {
+          ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) });
+        }, { icon: "trash" }));
+      } else if (shownRows().length) {
+        items.push(el("p", { class: "kit-muted", text: t("problems.primary.none") }));
+      }
+      // Hide Known Problems is a quiet secondary choice beside the primary (plan 7.5).
+      if (state.canHideKnown) {
+        items.push(kit.button({ label: t("problems.action.hide_known"), icon: "eye-closed", onClick: function () { ctx.op("hideKnown"); } }));
+      }
+      kit.append(parts.actions, items);
+    }
+
+    /** Actions for the selected rows: the first one that applies is the primary. */
+    function drawBulk(chosen) {
+      const ids = function (list) { return list.map(function (r) { return r.id; }); };
+      const has = function (action) { return chosen.filter(function (r) { return r.actions.indexOf(action) >= 0; }); };
+      const specs = [];
+      const fix = has("fix");
+      const fine = has("fine");
+      const remove = has("remove");
+      const unused = has("removeUnused");
+      if (fix.length) { specs.push([tp("problems.bulk.fix", fix.length), "wrench", function () { ctx.op("fix", { ids: ids(fix) }); }]); }
+      if (fine.length) { specs.push([tp("problems.bulk.fine", fine.length), "check", function () { ctx.op("fine", { ids: ids(fine), reason: FINE_REASONS[0] }); }]); }
+      if (remove.length) { specs.push([tp("problems.bulk.remove", remove.length), "trash", function () { ctx.op("remove", { ids: ids(remove) }); }]); }
+      if (unused.length) { specs.push([tp("problems.bulk.remove_unused", unused.length), "trash", function () { ctx.op("removeUnused", { ids: ids(unused) }); }]); }
+      const buttons = specs.map(function (spec, i) {
+        return i === 0 ? kit.primary(spec[0], spec[2], { icon: spec[1] }) : kit.button({ label: spec[0], icon: spec[1], onClick: spec[2] });
+      });
+      kit.append(parts.actions, [el("span", { class: "pr-selected", text: tp("problems.bulk.selected", chosen.length) })].concat(buttons, [
+        kit.button({ label: t("problems.bulk.clear"), kind: "link", onClick: function () { parts.list.clear(); } })]));
+    }
+
+    // ------------------------------------------------------------ reported bugs
+
+    /** The tool's reports about this project: their state, Open Report, and Close Fixed Reports. */
+    function drawReports() {
+      parts.reports.replaceChildren();
+      const qa = state.qa;
+      if (!qa) { return; }
+      const reopen = qa.rows.filter(function (r) { return r.qa === "closed" && r.tool === "detected"; }).length;
+      const head = el("div", { class: "pr-reports-head" }, [
+        el("h3", { class: "pr-card-title", text: qa.scope === "all" ? t("problems.reports.title_all") : t("problems.reports.title") }),
+        el("p", { class: "kit-muted", text: t("problems.reports.meaning") })]);
+      const actions = el("div", { class: "kit-actions" });
+      if (qa.closable) {
+        actions.appendChild(kit.primary(tp("problems.reports.close", qa.closable), function () { ctx.op("qaClose"); }, { icon: "pass" }));
+      } else if (reopen) {
+        actions.appendChild(kit.primary(tp("problems.reports.reopen", reopen), function () { ctx.op("qaClose"); }, { icon: "issue-reopened" }));
+      } else {
+        actions.appendChild(el("p", { class: "kit-muted", text: t("problems.reports.nothing") }));
+      }
+      const list = el("ul", { class: "kit-rows pr-report-rows", role: "list" }, qa.rows.map(function (r) {
+        const level = REPORT_LEVELS[r.tool] || "attention";
+        const node = el("li", { class: "kit-row pr-report" }, [el("div", { class: "kit-row-main" }, [
+          el("div", { class: "pr-row-head" }, [el("span", { class: "pr-report-title", text: r.title }),
+            qa.scope === "all" ? el("span", { class: "kit-muted", text: r.project }) : null,
+            el("span", { class: "pr-tag", text: t("problems.reports.state." + (r.qa === "closed" || r.qa === "reopened" ? r.qa : "open")) })]),
+          r.evidence.length && level === "problem" ? el("p", { class: "kit-muted pr-evidence", text: r.evidence[0] }) : null,
+          el("div", { class: "pr-row-actions" }, kit.button({ label: t("problems.reports.open"), kind: "link", icon: "go-to-file", busyOnClick: false,
+            onClick: function () { ctx.openRef(r.ref); } }))]),
+        kit.status({ level: level, word: t("problems.reports.tool." + (REPORT_LEVELS[r.tool] ? r.tool : "no_check")) }).node]);
+        return kit.statusFrame(node, level);
+      }));
+      kit.append(parts.reports, [head, actions, list]);
+    }
+
+    /** The tab is going away: close menus and previews. */
+    function destroy() {
+      Object.keys(menus).forEach(function (id) { menus[id].destroy(); });
+      Object.keys(editors).forEach(function (id) { if (editors[id].preview) { editors[id].preview.destroy(); } });
+      if (holder) { holder.remove(); }
+    }
+
+    return { mount: mount, update: update, frame: frame, destroy: destroy,
+      // For tests: the view choices and the rows shown.
+      _view: view, _shown: function () { return state ? shownRows() : []; } };
+  }
+
+  root.SaropaScreen.register("problems", create());
+})(typeof window !== "undefined" ? window : globalThis);

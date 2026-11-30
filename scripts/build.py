@@ -7,6 +7,7 @@ Run (from the repo root):
     py -3 scripts/build.py check              static checks only
     py -3 scripts/build.py test [suite ...]   unit tests only (suite names: --help)
     py -3 scripts/build.py package            private VS Code install file (.vsix) from extension/
+    py -3 scripts/build.py screens [options]  screenshots of the screens from VS Code (--help lists options)
     py -3 scripts/build.py --help
 
 Steps:
@@ -18,12 +19,18 @@ Steps:
     package scripts/.shared/commands/cmd_package.py: compile and test the
            extension, write the .vsix and check its content. Never part of
            "full"; needs npm install in extension/.
+    screens scripts/.shared/commands/cmd_screens.py: open the screens in a
+           throwaway VS Code window with fixture data and capture them (Windows).
+           Never part of "full": it opens a window.
 
 Each step runs in its own child process with this interpreter and ``-B`` (no
 ``__pycache__`` left in the repo). A full build stops at the first failing
 step, marks the rest skipped and prints a summary either way. With no
 arguments and no interactive console (a pipe, a scheduler, CI) the full build
 runs without asking, the same safe default as the menu's first choice.
+
+Every mode is for developers and needs a checkout: the copy bundled inside the
+installed extension has no tests, extension sources or git, so it refuses.
 
 Nothing here publishes, commits, translates or starts a model; it sets no
 owner go-ahead. Translation tools are ``scripts/translate.py``.
@@ -34,6 +41,7 @@ Exit codes:
     2  usage error (unknown mode or suite, unreadable menu answer)
     3  tests failed
     4  packaging failed
+    5  screenshots failed
 """
 from __future__ import annotations
 
@@ -51,6 +59,7 @@ REPO = SCRIPTS.parent
 if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
 
+import data_paths  # noqa: E402 - tells a bundled copy from a checkout
 import suite_table  # noqa: E402 - data only: the test suite names
 from entry_console import split_args, stdin_is_console  # noqa: E402
 
@@ -62,6 +71,7 @@ STEPS: dict[str, tuple[str, int]] = {
     "check": ("cmd_check.py", 1),
     "test": ("cmd_test.py", 3),
     "package": ("cmd_package.py", 4),
+    "screens": ("cmd_screens.py", 5),
 }
 # Mode -> steps it runs, in order. "full" is the default build.
 MODES: dict[str, tuple[str, ...]] = {
@@ -70,7 +80,11 @@ MODES: dict[str, tuple[str, ...]] = {
     "test": ("test",),
     # Asked for by name only: it needs Node and writes a file, so "full" leaves it out.
     "package": ("package",),
+    # Asked for by name only: it opens a VS Code window, so "full" leaves it out.
+    "screens": ("screens",),
 }
+# Steps that receive the words typed after the mode: suite names, or screenshot options.
+STEPS_WITH_ARGS = ("test", "screens")
 USAGE_ERROR = 2
 
 
@@ -87,11 +101,12 @@ def _suite_names() -> tuple[str, ...]:
 
 def usage() -> str:
     """Short usage text for --help and for an unknown mode."""
-    return (f"usage: {ENTRY} [full|check|test|package] [suite ...]\n"
+    return (f"usage: {ENTRY} [full|check|test|package|screens] [suite ...]\n"
             "  full   checks, then tests (default; stops at the first failure)\n"
             "  check  static checks only\n"
             f"  test   unit tests only; suites: {', '.join(_suite_names())} (default: all)\n"
             "  package  the private VS Code install file (.vsix) from extension/\n"
+            "  screens  screenshots of the screens from VS Code; options: screens --help\n"
             "With no arguments on a console a numbered menu opens; without a console the full build runs.")
 
 
@@ -120,12 +135,13 @@ def _clock() -> str:
 def run_step(name: str, suites: list[str]) -> tuple[int, float]:
     """Run one step in a child process; returns (its exit code, seconds taken).
 
-    Suite names go to the test step only; the check step takes no arguments.
+    The typed words go to the test step (suite names) and the screens step
+    (its options); the other steps take no arguments.
     """
     script, _fail_code = STEPS[name]
     cmd = [sys.executable, "-B", str(COMMANDS_DIR / script)]
-    # Only the test runner understands suite names.
-    if name == "test":
+    # Only these steps understand extra words.
+    if name in STEPS_WITH_ARGS:
         cmd += suites
     started = time.monotonic()
     result = subprocess.run(cmd, cwd=str(REPO), check=False)
@@ -176,7 +192,8 @@ def menu() -> int:
     choices = (("full", "Full build: checks, then tests"),
                ("check", "Checks only"),
                ("test", "Tests only (choose suites)"),
-               ("package", "Package the VS Code extension (.vsix)"))
+               ("package", "Package the VS Code extension (.vsix)"),
+               ("screens", "Screenshots of every screen (opens a VS Code window)"))
     print("build.py modes:")
     for number, (_mode, text) in enumerate(choices, start=1):
         print(f"  {number}. {text}")
@@ -212,6 +229,16 @@ def menu() -> int:
         bad = unknown_suites(suites)
         if bad:
             return _reject_suites(bad)
+    # Screenshot options are optional; blank takes every tab, theme and width.
+    if mode == "screens":
+        try:
+            suites = split_args(input("Options (blank for every tab, theme and width): "))
+        except (EOFError, KeyboardInterrupt):
+            print("\nNothing run.")
+            return 0
+        except ValueError as exc:
+            print(f"Could not read the options: {exc}. Nothing run.", file=sys.stderr)
+            return USAGE_ERROR
     # Echo the equivalent command so the build can be repeated without the menu.
     print(f"Running: {ENTRY} {' '.join([mode, *suites])}", flush=True)
     return build(mode, suites)
@@ -220,6 +247,12 @@ def menu() -> int:
 def main(argv: list[str] | None = None) -> int:
     """Pick the mode from ``argv``, the menu, or the non-interactive default."""
     argv = sys.argv[1:] if argv is None else list(argv)
+    # A bundled copy has no tests or extension sources; a build there would "pass" with zero tests.
+    # --help still answers, so the refusal is not the only thing a person can read.
+    if data_paths.is_bundled() and argv[:1] not in (["-h"], ["--help"], ["help"]):
+        print(f"{ENTRY}: this is the copy bundled in the extension; run build.py from a "
+              "saropa_translate checkout.", file=sys.stderr)
+        return USAGE_ERROR
     if not argv:
         # A person at a console chooses; anything else gets the full build,
         # which only reads the repo and writes temp files, so it is safe unasked.
@@ -233,7 +266,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{ENTRY}: unknown mode or arguments {argv!r}\n\n{usage()}", file=sys.stderr)
         return USAGE_ERROR
     # Suite names are checked up front so a typo exits 2 without running the checks.
-    bad = unknown_suites(rest)
+    # The screens step's words are its own options, checked by that step.
+    bad = [] if mode == "screens" else unknown_suites(rest)
     if bad:
         return _reject_suites(bad)
     return build(mode, rest)

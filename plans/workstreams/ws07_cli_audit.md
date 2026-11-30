@@ -1,6 +1,6 @@
 # WS07: CLI, project config and read-only audit
 
-Status: tasks 1-6, 8 and 9 done (task 1: config stays JSON, decided 2026-11-29); 7 LOCAL, in `bugs/human/WS07_AUDIT_COUNTS_AND_SETTINGS_ON_WINDOWS.md`. Wave 3 (skeleton may start in wave 2). Mode: CLOUD; LOCAL for the reproduction
+Status: tasks 1-6, 8 and 9 done (task 1: config stays JSON, decided 2026-11-29); 7 LOCAL, in `bugs/human/WS07_AUDIT_COUNTS_AND_SETTINGS_ON_WINDOWS.md`. QA queue requirement: intake and closing built; fixing reports and checks for unlinked reports not built. Wave 3 (skeleton may start in wave 2). Mode: CLOUD; LOCAL for the reproduction
 of the plan 3.1 counts. Branch: `ws07-cli-audit`. Plan phases 1-3. Hub plan sections: 3.1 (counts to
 reproduce), 6.8 (CLI command list), 8.1 (on-demand scan), 8.4 (findings list), 11 (per-project
 `.saropa-translate/` folder), 9.3 (registry, read only here).
@@ -30,7 +30,7 @@ read-only status is `translate.py status`. Hub auto-commit is off
   `status.py`, `audit.py`, `scan.py`, `findings.py`, `doctor.py`, `settings.py`)
 - `scripts/.shared/hub/project_config/` (config loader and schema)
 - `scripts/.shared/hub/settings/` (contract C15: shared and per-project settings view, change requests,
-  validation, atomic writes, history; defined in `plans/workstreams/ws13_extension.md`)
+  validation, atomic writes, history; defined in `plans/history/2026.11/2026.11.30/ws13_extension.md`)
 - `scripts/.shared/hub/audit/` (orchestration, C5 writer)
 - `scripts/.shared/hub/tests/test_cli_*.py`, `test_audit_*.py`, fixtures under `fixtures/cli/`,
   `fixtures/audit/`
@@ -83,7 +83,7 @@ LOCAL-VERIFY path handling.
 
 ## Requirement: QA queue intake
 
-Intake built (2026-11-29); fixing and closing not built. The tool's QA engine (audit and findings, C5) reads the reports in `bugs/qa_queue/` as
+Intake and closing built (2026-11-29); fixing not built. The tool's QA engine (audit and findings, C5) reads the reports in `bugs/qa_queue/` as
 input and resolves them: each report becomes tracked work for its project, a fix goes through the one
 write path or a change set, and the report closes when the engine's checks show the defect is gone.
 Claude does not resolve these reports by hand.
@@ -95,14 +95,56 @@ An item links to the WS06 rules whose `audit_refs` name the same project and ide
 status comes from the newest audit's `config_findings`: `detected`, `resolved`, `checks_clear` (linked
 rules clear, some covered findings have no rule), `not_audited`, or `no_check` ("no check yet"). Read
 only: no report is edited, moved or closed. First count on the real queue: 111 reports, 111 parsed,
-31 linked to a check, 80 with no check yet. Not built: closing a report from `resolved` evidence,
-and new checks for the `no_check` items.
+31 linked to a check, 80 with no check yet.
+
+Evidence (2026-11-29): each project's newest audit in the hub's `audits` folder is its evidence
+(`audit <project>` writes one file per project). `audit --doctor` lists the WS06 rules that ran
+under the C5 project field `config_checks`. A linked rule missing from that list gives
+`unverified` ("checks not run"), never `resolved`: an audit without `--doctor`, or a rule that does
+not apply to the project, is no evidence.
+
+Lifecycle (`hub/audit/qa_ledger.py`): status lives only in this repo, in
+`bugs/qa_queue/qa_status.json` (schema `qa-status.v1`, one entry per report id). No entry means
+`open`. `translate.py findings qa-close [--queue DIR] [--audit FILE] [--ledger FILE] [--project NAME]
+[--dry-run] [--format md|json]` is the only writer:
+
+- open or reopened -> closed: the item is `resolved`. That means it parsed, every covered
+  identifier has a rule, every linked rule ran and none fired.
+- closed -> reopened: a linked rule fires, or the covered identifiers or linked rules changed
+  since closing and the item is not `resolved`.
+- No other status moves an entry: no evidence neither closes nor reopens.
+- Evidence older than an entry's last change is ignored.
+- Each change appends a history record (status, reason, audit file, audit time, run time, firing
+  evidence).
+- Entries whose report file is gone are listed as orphans and kept.
+- Report files are never edited, moved or deleted.
+
+`findings qa` shows the QA status per item (`qa_status`, `--qa-status` filter,
+`counts.by_qa_status`). Output of `qa-close --format json` (schema `qa-close.v1`): `audit`,
+`dry_run`, `changes[]` (`id`, `project`, `from`, `to`, `reason`, `audit`, `generated_at`, `checks`,
+`evidence`), `counts` (open, reopened, closed) and `orphans`.
+
+Links added (2026-11-29): 45 of 111 reports linked.
+
+- New rules in `hub/configcheck/rules_catalogs.py`: `arb.template_key_no_metadata`,
+  `arb.template_key_no_description`, `arb.template_empty_value`, `arb.untranslated_messages_unset`,
+  `platform.ios_locales_undeclared`, `platform.android_locale_config_missing`,
+  `resx.default_empty_value`.
+- New rules in `hub/configcheck/rules_code.py`: `code.load_error_returns_empty`,
+  `vscode.notification_literal`, `vscode.l10n_field_missing`, `packaging.l10n_tmp_not_ignored`.
+- `manifest.literal_string` is now also linked to saropa-log-capture #8 and claude-chat-explorer E2.
+
+Not built: fixing reports, and checks for the remaining `no_check` items. Many of those are
+judgment calls (prose accuracy, translation register, runtime behavior). Others name no audit
+identifier, so nothing can link them.
 
 UI (every CLI function needs a UI element; for the extension sidebar owner): a "QA queue" view that runs
 `findings qa --format json` (schema `qa-queue.v1`: `counts.total`, `parsed`, `linked`, `by_status`,
 `by_project`; `items[]` with `id`, `project`, `category`, `severity`, `tool_status`, `checks`,
 `unchecked_refs`, `evidence`, `file`), with filters for project, status and area and a badge per tool
-status.
+status. Since closing was built, the view also needs a QA status badge (`qa_status`) and a "Close
+resolved reports" action. That action runs `findings qa-close --dry-run --format json` first and
+shows the changes inline, then runs it without `--dry-run`.
 
 ## Open items found
 
@@ -200,3 +242,11 @@ status.
 - 2026-11-29: task 1 decided: config and registry files stay JSON content (no PyYAML). Every manual
   or PC item of WS07 is in `bugs/human/WS07_AUDIT_COUNTS_AND_SETTINGS_ON_WINDOWS.md` and
   `bugs/human/HUB_PROJECT_SETUP_PREREQUISITE.md`. No cloud work left.
+- 2026-11-30: checked against code at 347b092. Tasks 1-6, 8 and 9: `hub/cli/`, `hub/audit/`,
+  `hub/project_config/`, `hub/settings/` and their tests present; the commands are rows of
+  `scripts/translate.py`; hub suite run on Windows (Python 3.14), every test file passed. Task 7 open:
+  no reproduced counts recorded. "No cloud work left" above covers the numbered tasks only: under
+  "Requirement: QA queue intake", fixing reports and checks for the `no_check` items are not built.
+  The "QA queue" UI described there now exists in the extension's Problems screen
+  (`extension/src/screens/tabs/problems.ts`: Reported Bugs, Close Fixed Reports); not run in a VS
+  Code host here (unverified).

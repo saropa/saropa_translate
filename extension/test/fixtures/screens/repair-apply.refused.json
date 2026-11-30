@@ -1,0 +1,22 @@
+{
+  "schema": "repair-apply.v1",
+  "written": [],
+  "refused": [
+    {
+      "id": "r-cf02e30e93e799a2",
+      "reason_key": "repair.refused.not_approved",
+      "reason": "Writing into this project is not approved yet."
+    },
+    {
+      "id": "r-bf357e5635fd9ec9",
+      "reason_key": "repair.refused.not_approved",
+      "reason": "Writing into this project is not approved yet."
+    },
+    {
+      "id": "r-1eedd2bae29ffd39",
+      "reason_key": "repair.refused.not_approved",
+      "reason": "Writing into this project is not approved yet."
+    }
+  ],
+  "backup": null
+}

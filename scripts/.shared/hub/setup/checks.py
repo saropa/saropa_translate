@@ -23,7 +23,8 @@ import re
 from pathlib import Path
 
 from hub.l10n import get_localizer
-from hub.pc_profile.gaps import find_gaps
+from hub.pc_profile import model_store
+from hub.pc_profile.gaps import find_gaps, inside_git_repo
 
 from . import instructions as ins
 from . import tools as prereq
@@ -61,21 +62,10 @@ def _ok(section) -> bool:
     return isinstance(section, dict) and "error" not in section
 
 
-def _inside_git_repo(path: Path) -> bool:
-    """True when *path* sits inside a git working tree (another project or this one).
-
-    The hub never creates its folders, or a model store, inside a source
-    project: weights and logs must not land next to code.
-    """
-    # A relative path (or another platform's path) has no parents to walk;
-    # walking it would test the current folder instead.
-    if not path.is_absolute():
-        return False
-    for folder in (path, *path.parents):
-        # The first .git found going up marks a project folder.
-        if (folder / ".git").exists():
-            return True
-    return False
+def _same_folder(a: str | None, b: str | None) -> bool:
+    """True when two folder values name the same folder (case and trailing slash ignored)."""
+    # Windows paths ignore case; a trailing separator names the same folder.
+    return bool(a) and bool(b) and str(a).rstrip("\\/").lower() == str(b).rstrip("\\/").lower()
 
 
 def gb_text(n: int) -> str:
@@ -163,7 +153,7 @@ def _folder_item(ctx: SetupContext, item_id: str, detail_ok: str, path: str) -> 
         return SetupItem(item_id, INSTRUCTIONS, "setup.folder.not_a_folder", {"path": path},
                          instructions=[ctx.t("setup.instr.folder_blocked", path=path)])
     # Never create hub data inside a source project (rule 3.1: no writes into projects).
-    if _inside_git_repo(p):
+    if inside_git_repo(p):
         return SetupItem(item_id, INSTRUCTIONS, "setup.folder.in_project", {"path": path},
                          instructions=[ctx.t("setup.instr.folder_in_project", path=path)])
     return SetupItem(item_id, FIXABLE, "setup.folder.missing", {"path": path},
@@ -254,17 +244,36 @@ def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
     distinct = {v for v in values.values() if v}
     active, _installed, _stores = _active_store(profile)
     target = active or values["process"] or values["user"]
-    in_project = [scope for scope, v in values.items() if v and _inside_git_repo(Path(v))]
+    in_project = [scope for scope, v in values.items() if v and inside_git_repo(Path(v))]
     # One value (or none) and outside projects: nothing to report.
     if len(distinct) <= 1 and not in_project:
         return []
     item_id = "env.ollama_models"
-    # The store itself sits inside a project: moving it is the user's job.
     if in_project:
+        # The value a newly started Ollama sees: the process value, else user
+        # (which overrides Machine on Windows), else Machine.
+        effective = values["process"] or values["user"] or values["machine"]
+        # Fix: this branch used to tell the owner to move the first in-project
+        # value's folder. On the owner's PC that was a stale Machine value
+        # naming a source project (User and process named the real store).
+        # An overridden value, or one whose folder holds no store, is fixed by
+        # removing the variable; the folder is never touched.
+        stale = [s for s in in_project
+                 if not (_same_folder(values[s], effective) and model_store.holds_store(values[s]))]
+        if stale:
+            scope = stale[0]
+            current = values[scope] or ""
+            return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_in_project_unused",
+                              {"path": current, "scope": scope},
+                              needs_admin=scope == "machine" and plat == "windows",
+                              instructions=ins.remove_project_variable(ctx, plat, scope, current))]
+        # The store in use really sits inside a project: move only its store
+        # subfolders, never the project folder itself (the user's job).
         current = values[in_project[0]] or ""
+        parts = [str(p) for p in model_store.store_parts(current)]
         return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_in_project",
                           {"path": current},
-                          instructions=ins.move_store_out_of_project(ctx, plat, current))]
+                          instructions=ins.move_store_out_of_project(ctx, plat, current, parts))]
     # A Machine value that differs: administrator rights, instructions only.
     if values["machine"] and target and values["machine"] != target:
         return [SetupItem(item_id, INSTRUCTIONS, "setup.env.models_differ",
@@ -346,13 +355,25 @@ def _storage_items(ctx: SetupContext, plat: str, profile: dict,
         if Path(engines) == Path(active):
             out.append(SetupItem("storage.engines", OK, "setup.storage.engines_applied",
                                  {"path": active}))
+        elif inside_git_repo(Path(engines)):
+            # Never advise moving weights into a source project, even when a
+            # stale recommendation names one; choose another folder instead.
+            out.append(SetupItem("storage.engines", INSTRUCTIONS,
+                                 "setup.storage.engines_differ",
+                                 {"path": active, "recommended": engines},
+                                 instructions=[ctx.t("setup.instr.move_store.target_in_project",
+                                                     target=engines)]))
         else:
+            # Only the store subfolders move: the active folder can be the
+            # Ollama install folder (ollama.exe next to its store) or hold
+            # another store, so moving the folder whole could take the program.
+            parts = [str(p) for p in model_store.store_parts(active)]
             out.append(SetupItem("storage.engines", INSTRUCTIONS,
                                  "setup.storage.engines_differ",
                                  {"path": active, "recommended": engines},
                                  needs_admin=machine_scope and plat == "windows",
                                  instructions=ins.move_store(ctx, plat, active, engines,
-                                                             machine_scope)))
+                                                             machine_scope, parts)))
     cache = (rec.get("cache") or {}).get("folder")
     current = _folder_paths(settings)["cache"]
     # Cache: a hub setting, so the hub can change it after the click.
@@ -386,7 +407,8 @@ def check_all(profile: dict, settings: dict, context: SetupContext | None = None
     ctx = context or SetupContext(localizer=get_localizer())
     plat = ctx.platform_name or profile.get("platform_name") or "windows"
     tag = (settings.get("model") or {}).get("tag")
-    gap_list = find_gaps(profile, [tag] if tag else [])
+    # The gap texts use this context's localizer, like every other line of the screen.
+    gap_list = find_gaps(profile, [tag] if tag else [], ctx.t)
     gap_ids = {g["gap_id"] for g in gap_list}
     items: list[SetupItem] = []
 

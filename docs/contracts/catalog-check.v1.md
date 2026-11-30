@@ -1,0 +1,25 @@
+# `catalog-check.v1`
+
+`translate.py catalog_check <project> --format json [other catalog_check options]`
+
+The same run and exit codes as the text form: `0` pass; `1` new broken text, repeated keys, or (when
+asked) missing or extra keys (document printed); `2` cannot judge (nothing on stdout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | `"catalog-check.v1"` | |
+| `project` | string | |
+| `ok` | boolean | True exactly when the exit code is 0 |
+| `staged` | boolean | `--staged` was given |
+| `checked` | integer | Language files checked (0 with `--staged` when nothing relevant is staged) |
+| `baseline` | object | `exists` (boolean), `entries` (integer, known problems on file) |
+| `action` | object or null | `{type: "init"\|"shrink", count}` with `--init-baseline` or `--shrink-baseline` |
+| `counts` | object | `failing`, `missing`, `orphans`, `repeated` |
+| `failing` | list | `{resource, key, locale, check_id, detail}` |
+| `missing` | list | `{resource, key, locale}`; `[]` unless `--fail-on-missing` |
+| `orphans` | list | `{resource, key, locale}`; `[]` unless `--fail-on-orphans` |
+| `repeated` | list | `{key, paths, same_text}` |
+
+## Fixtures
+
+`catalog-check.ok.json`, `.failed.json`, `.init.json`, `.nothing-staged.json`.

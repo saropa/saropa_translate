@@ -1,0 +1,74 @@
+/*
+ * Check kind "settings": the tool's own settings, their change history and the list of checked
+ * projects (`settings show --json`, `settings history --json`, `projects list --json`). Read only.
+ *
+ * Only the settings view is required. The history and the project list are extras: when one cannot be
+ * read it is null and its section says so, so one failure never hides the others.
+ *
+ * No vscode import.
+ */
+import { CheckContext, CheckDefinition, CheckFailed } from "../types";
+
+/** settings.v1 (docs/contracts/settings.v1.md); only the fields the screen reads. */
+export interface SettingsView {
+  schema: "settings.v1";
+  shared: {
+    languages?: string[];
+    do_not_translate?: string[];
+    schedule?: { overnight?: { start?: string; stop_by?: string; days?: string[] } | null; max_gpu_hours_per_night?: number | null };
+    limits?: { max_strings?: number | null; max_validation_failures?: number | null };
+    storage?: { models?: string | null; cache?: string | null; tm?: string | null };
+  };
+}
+
+/** One change record, oldest first in the file. */
+export interface HistoryRecord {
+  when: string;
+  who: string;
+  scope: string;
+  path: string;
+  old: unknown;
+  new: unknown;
+  reason: string;
+}
+
+/** One row of projects-list.v1. */
+export interface ListedProject {
+  name: string;
+  path: string;
+  active: boolean;
+  migration_approved: boolean;
+}
+
+/** What the check gives. */
+export interface SettingsData {
+  view: SettingsView;
+  history: HistoryRecord[] | null;
+  projects: ListedProject[] | null;
+}
+
+/** The check itself. */
+export async function runSettings(ctx: CheckContext): Promise<SettingsData> {
+  const show = await ctx.cli(["settings", "show", "--json"]);
+  const view = show.json as SettingsView | null;
+  // A damaged file prints nothing on stdout (contract), so the shape test is the failure test.
+  if (!view || view.schema !== "settings.v1" || !view.shared) {
+    throw new CheckFailed("The settings could not be read.", show.stderr);
+  }
+  const past = await ctx.cli(["settings", "history", "--json"]);
+  const list = await ctx.cli(["projects", "list", "--json"]);
+  const doc = list.json as { schema?: string; projects?: ListedProject[] } | null;
+  return {
+    view,
+    history: Array.isArray(past.json) ? (past.json as HistoryRecord[]) : null,
+    projects: doc?.schema === "projects-list.v1" && Array.isArray(doc.projects) ? doc.projects : null,
+  };
+}
+
+// Runs when Settings opens (a result over a second old is stale) and after a saved change.
+export const kind: CheckDefinition<SettingsData> = {
+  kind: "settings",
+  run: runSettings,
+  triggers: { maxAgeMs: 1000 },
+  needsFolder: false,
+};

@@ -22,9 +22,14 @@ blocks them):
   readers (``hub.pc_profile.live``); an unknown reading refuses the load.
 * **Go-ahead.** The client refuses to exist without a ``GoAhead``
   (``hub.engines.gate``) and checks it again before every request, so an
-  agent session or a run without the owner's go-ahead never reaches Ollama.
+  agent session or a run without the owner's go-ahead never loads, runs,
+  pulls or removes a model.
+* **Status reads** need no go-ahead (owner ruling: checks run by themselves).
+  ``OllamaReader`` can send only ``GET /api/version`` and ``GET /api/tags``.
 * It never starts ``ollama serve``. ``pull`` exists only for the WS22 setup
-  fix the owner clicked (ruling R30); a translation run never pulls.
+  fix the owner clicked (ruling R30), and ``pull_stream`` and ``delete`` only
+  for the Engines page's Download and Remove clicks (PLAN_engine_upgrade.md
+  B5, B7); a translation run never pulls or deletes.
 
 * **Stall detection** (plan 6.7). With ``stream`` on (the engine setting's
   default), chat answers are streamed: no first token within the timeout is
@@ -56,6 +61,8 @@ DEFAULT_PORT = 11434
 DEFAULT_TIMEOUT = 300.0
 # A pull downloads gigabytes; it gets its own, longer timeout.
 PULL_TIMEOUT = 3600.0
+# A streamed pull that sends no progress line for this long has stalled (B5).
+PULL_IDLE_SECONDS = 300.0
 UNLOAD_KEEP_ALIVE = 0
 GIB = 1024 ** 3
 # Plan 5.2: keep at least this much VRAM spare beyond the model's size.
@@ -158,6 +165,40 @@ def _require_options(body: Mapping) -> None:
         raise ValueError("every Ollama request sets keep_alive (plan 5.6)")
 
 
+class OllamaReader:
+    """What a status check may ask a running Ollama: its version and what is installed.
+
+    No go-ahead: both are GETs to 127.0.0.1 that start, load, run, pull and
+    change nothing, and this class has no way to send anything else. A server
+    that is not running stays that way (``OllamaUnavailable``).
+    """
+
+    def __init__(self, *, port: int = DEFAULT_PORT, timeout: float = 5.0, transport: Transport | None = None) -> None:
+        """Nothing is sent until a method is called."""
+        self.base = f"http://{HOST}:{int(port)}"
+        self.timeout = float(timeout)
+        # Looked up now, not as a default value, so a test's fake transport is used.
+        self._transport = transport or urllib_transport
+
+    def _get(self, path: str) -> dict:
+        """One GET with no body; HTTP errors and non-JSON answers become OllamaError."""
+        status, raw = self._transport("GET", self.base + path, None, self.timeout)
+        if status >= 400:
+            raise OllamaError(status, f"GET {path}: HTTP {status}")
+        try:
+            return json.loads(raw.decode("utf-8", "replace") or "{}")
+        except ValueError as exc:
+            raise OllamaError(status, f"GET {path}: answer is not JSON") from exc
+
+    def version(self) -> dict:
+        """GET /api/version."""
+        return self._get("/api/version")
+
+    def models(self) -> list[dict]:
+        """Installed models with name, size and digest (GET /api/tags)."""
+        return list(self._get("/api/tags").get("models") or [])
+
+
 class OllamaClient:
     """Blocking JSON calls to the local Ollama API, behind the go-ahead."""
 
@@ -216,6 +257,49 @@ class OllamaClient:
         # Ollama answers {"status": "success"}; anything else is a failed pull.
         if answer.get("status") != "success":
             raise OllamaError(200, f"pull {tag}: {answer.get('status') or answer.get('error') or 'no status'}")
+
+    def pull_stream(self, tag: str, *, idle_seconds: float = PULL_IDLE_SECONDS) -> Iterator[dict]:
+        """Download *tag* with progress (POST /api/pull, streamed); yields each status line as a dict.
+
+        For the Engines page's Download button (PLAN_engine_upgrade.md B5): the
+        owner's click is the go-ahead, checked here and again before the
+        request. Lines carry ``status`` and, while a layer downloads,
+        ``digest``, ``total`` and ``completed``. A line with ``error`` raises
+        ``OllamaError``; a stop of more than *idle_seconds* raises ``Stalled``.
+        Ollama keeps a stopped download's parts, so a later pull resumes.
+        """
+        if not isinstance(tag, str) or not tag.strip():
+            raise ValueError("pull needs a model tag")
+        self.go_ahead.check()
+        data = json.dumps({"model": tag, "stream": True}).encode("utf-8")
+        lines = self._stream(self.base + "/api/pull", data, self.timeout, float(idle_seconds))
+        try:
+            for raw in lines:
+                # Keep-alive blank lines carry nothing.
+                if not raw.strip():
+                    continue
+                try:
+                    event = json.loads(raw)
+                except ValueError as exc:
+                    raise OllamaError(200, "POST /api/pull: a streamed line is not JSON") from exc
+                # Ollama reports a failed pull inside the stream, not as an HTTP status.
+                if event.get("error"):
+                    raise OllamaError(500, f"pull {tag}: {event['error']}")
+                yield event
+        finally:
+            close = getattr(lines, "close", None)
+            if close is not None:
+                close()
+
+    def delete(self, tag: str) -> None:
+        """Remove *tag* from this PC (DELETE /api/delete); the Engines page's Remove button (B7).
+
+        Behind the go-ahead like every request; a 404 (not installed) raises
+        ``OllamaError`` so the page says it was not there.
+        """
+        if not isinstance(tag, str) or not tag.strip():
+            raise ValueError("delete needs a model tag")
+        self._call("DELETE", "/api/delete", {"model": tag})
 
     def models(self) -> list[dict]:
         """Pulled models with name, size and digest (GET /api/tags)."""

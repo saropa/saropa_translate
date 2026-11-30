@@ -1,0 +1,86 @@
+/*
+ * Setup > Settings tab styles. Colors only through the tokens in css/tokens.css; spacing on the 4 px
+ * grid; the sections stack and rows wrap so nothing scrolls sideways at 380 px.
+ */
+.set-tab { display: grid; gap: 12px; }
+.set-search { max-width: 320px; width: 100%; }
+.set-top { display: grid; gap: 8px; }
+.set-section {
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  background: var(--screen-card);
+  padding: 8px 16px;
+}
+.set-title { font-size: 14px; font-weight: 600; padding: 4px 0; }
+/*
+ * Open-and-close lines use a codicon chevron that turns a quarter when open; the browser's text
+ * triangle is hidden (visual pass 1: text triangles are not VS Code's look).
+ */
+.set-toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; }
+.set-toggle::-webkit-details-marker { display: none; }
+.set-toggle::marker { content: ""; }
+.set-chevron { transition: transform 150ms ease-out; }
+details[open] > .set-toggle > .set-chevron { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .set-chevron { transition: none; } }
+body.vscode-reduce-motion .set-chevron { transition: none; }
+/*
+ * First check inside a section: the checking line spans the section (it was cut to "Checking for the
+ * first time..." by the start-aligned body), and the kit's gray rows are hidden because they were
+ * nearly invisible in dark themes and left a tall empty box (visual pass 1).
+ */
+.set-body > .kit-first { justify-self: stretch; width: 100%; }
+.set-body > .kit-first .kit-skeleton { display: none; }
+/* No headline yet (first check, or the save bar speaks): no empty gap above the search box. */
+.set-head:empty { display: none; }
+/* A section that is switched off says so in one line, with its icon in the muted color. */
+.set-off { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--screen-muted); }
+.set-body { display: grid; gap: 12px; padding: 8px 0; justify-items: start; }
+.set-body > * { max-width: 100%; }
+.set-body h3 { font-size: 13px; margin: 4px 0 0; }
+.set-field { display: grid; gap: 4px; max-width: 100%; }
+.set-label { color: var(--screen-muted); padding: 0; }
+.set-select, .set-input {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 2px 6px;
+  font: inherit;
+  color: var(--input-fg);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+}
+.set-select:focus-visible, .set-input:focus-visible, .set-title:focus-visible, .set-more summary:focus-visible {
+  outline: 1px solid var(--screen-focus);
+  outline-offset: 1px;
+}
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.set-chips, .set-list, .set-lines { margin: 0; padding: 0; list-style: none; }
+.set-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.set-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+}
+.set-list { display: grid; gap: 8px; width: 100%; }
+.set-lines { display: grid; gap: 4px; }
+.set-item, .set-save, .set-notice { display: grid; gap: 8px; padding: 8px 12px; margin: 0; border-radius: 2px; }
+.set-item-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.set-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.set-copy code { user-select: text; overflow-wrap: anywhere; }
+.set-days { display: flex; flex-wrap: wrap; gap: 8px; border: 0; margin: 0; padding: 0; }
+.set-day { display: inline-flex; align-items: center; gap: 4px; }
+.set-facts { display: grid; gap: 4px; margin: 0; width: 100%; }
+.set-fact { display: grid; grid-template-columns: minmax(120px, 220px) 1fr; gap: 8px; }
+.set-fact dt { color: var(--screen-muted); overflow-wrap: anywhere; }
+.set-fact dd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.set-speed { display: grid; gap: 4px; }
+.set-speed-bar { display: block; height: 8px; max-width: 320px; background: var(--screen-code-bg); }
+.set-speed-fill { display: block; height: 100%; background: var(--state-info); }
+.set-change { display: grid; gap: 4px; border-bottom: 1px solid var(--screen-border); padding-bottom: 4px; }
+@media (max-width: 480px) {
+  .set-fact { grid-template-columns: 1fr; }
+}

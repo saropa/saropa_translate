@@ -1,0 +1,394 @@
+/*
+ * Run > Review, the extension side: the "review" check kind (checks/kinds/review.ts) and the tab
+ * controller (screens/tabs/review.ts), against the contract fixtures.
+ *
+ * Isolation (repo rule 2): no process starts and no model runs. The CLI is a fake that answers from
+ * the fixtures; the file picker, temp files and the export are replaced through reviewHooks. The owner
+ * go-ahead is only ever a flag on a recorded request: a test checks it is set for the redo run after
+ * a confirm click and for nothing else.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+
+import { kind as reviewKind } from "../../src/checks/kinds/review";
+import { CheckContext, CheckFailed, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
+import { RunOutcome, RunRequest } from "../../src/screens/runService";
+import { ConfirmRequest, TabContext } from "../../src/screens/tab";
+import { ReviewView, controller, reviewHooks } from "../../src/screens/tabs/review";
+import * as m from "../../src/screens/tabs/reviewModel";
+import { FIXTURES, t } from "./helpers";
+
+const FOLDER = "D:\\src\\my_app";
+const AT = "2026-11-30T14:05:00.000Z";
+const fixture = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(FIXTURES, "screens", name), "utf8"));
+
+/** The check data of the fixtures. */
+function reviewData(approved: boolean | null = true, attention = "redo-attention.ok.json"): m.ReviewCheck {
+  return { attention: m.parseAttention(fixture(attention))!, levels: m.parseLevels(fixture("levels-list.ok.json")),
+    approval: { approved, name: "my_app" }, exportFolder: FOLDER };
+}
+
+const ok = <T>(kind: CheckKind, data: T): CheckResult<T> => ({ kind, at: AT, ok: true, data, lastGood: null });
+const PREREQ = ok("prereq", { state: "ok" });
+const ENGINES = ok("engines", { default: { tag: "qwen3.5:9b" }, models: [
+  { tag: "qwen3.5:9b", installed: true, installed_size_bytes: 6.6e9 }, { tag: "qwen3:8b", installed: true, installed_size_bytes: 5.2e9 }] });
+
+/** A run the controller started, with the click flag the host would have filled in. */
+type Started = Omit<RunRequest, "tab"> & { click: boolean };
+
+/** A fake tab context: records runs, confirmations and check requests; answers runs from `answer`. */
+function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translation?: boolean; options?: Record<string, boolean>;
+  answer?: (r: Started) => Partial<RunOutcome> } = {}) {
+  const runs: Started[] = [];
+  const confirms: ConfirmRequest[] = [];
+  const requested: CheckKind[] = [];
+  const memory: Record<string, unknown> = {};
+  let refreshes = 0;
+  const checks: Partial<Record<CheckKind, CheckResult>> = { prereq: PREREQ, engines: ENGINES, review: ok("review", reviewData()),
+    ...(opts.checks || {}) };
+  const make = (clicked: boolean, data: unknown): TabContext => ({
+    t, tab: "review", project: { name: "my_app", folder: FOLDER }, dev: false, translation: opts.translation ?? true,
+    option: (key) => !!opts.options?.[key],
+    check: <T>(kind: CheckKind) => (checks[kind] as CheckResult<T> | undefined) || null,
+    requestCheck: (kind) => { requested.push(kind); },
+    run: async (request) => {
+      const started = { ...request, click: clicked };
+      runs.push(started);
+      return { ok: true, code: 0, reason: "exit", json: null, log: "D:\\logs\\run.log", summary: "Finished.", ...(opts.answer?.(started) || {}) };
+    },
+    askConfirm: (request) => { confirms.push(request); return `c${confirms.length}`; },
+    confirmData: () => (clicked ? data : null),
+    clicked,
+    ref: (file) => `ref:${file}`,
+    refresh: () => { refreshes += 1; },
+    memory,
+  });
+  return {
+    runs, confirms, requested, checks, ctx: make(false, null),
+    refreshes: () => refreshes,
+    view: () => controller.state(make(false, null)) as ReviewView,
+    /** The click on the newest confirmation bar. */
+    click: async () => controller.confirm!("c", make(true, confirms[confirms.length - 1].data)),
+  };
+}
+
+/** Files the hooks wrote, read and removed, instead of the disk. */
+const files = { temp: new Map<string, string>(), removed: [] as string[], texts: new Map<string, string>(),
+  exports: [] as { folder: string; base: string; body: string }[], pick: null as string | null };
+const saved = { ...reviewHooks };
+
+beforeEach(() => {
+  files.temp.clear();
+  files.removed = [];
+  files.texts.clear();
+  files.exports = [];
+  files.pick = null;
+  reviewHooks.writeTemp = (name, body) => {
+    const file = `T:\\tmp\\${files.temp.size}_${name}`;
+    files.temp.set(file, body);
+    return file;
+  };
+  reviewHooks.removeTemp = (file) => { files.removed.push(file); };
+  reviewHooks.readText = (file) => {
+    const text = files.texts.get(file);
+    if (text === undefined) {
+      throw new Error("no such file");
+    }
+    return text;
+  };
+  reviewHooks.pickFile = async () => files.pick;
+  reviewHooks.writeExport = (folder, base, body) => {
+    files.exports.push({ folder, base, body });
+    return path.join(folder, "reports", `20261130_090500_${base}`);
+  };
+  reviewHooks.now = () => new Date(AT);
+});
+
+afterEach(() => {
+  Object.assign(reviewHooks, saved);
+});
+
+/** The id of the row with this key and language. */
+const idOf = (key: string, locale: string) => m.allRows(reviewData()).find((r) => r.key === key && r.locale === locale)!.id;
+
+describe("review check kind", () => {
+  /** A fake check context whose CLI answers per first two arguments. */
+  function checkCtx(answers: Record<string, Partial<CliResult>>, repo: string | null = null): { ctx: CheckContext; calls: string[][] } {
+    const calls: string[][] = [];
+    const ctx: CheckContext = {
+      project: { name: "my_app", folder: FOLDER }, repo, data: "D:\\data", python: ["py"], previous: null,
+      exists: () => false, progress: () => undefined, exec: () => Promise.reject(new Error("unused")),
+      cli: async (args) => {
+        calls.push(args);
+        const a = answers[`${args[0]} ${args[1]}`] || {};
+        return { code: 0, stdout: "", stderr: "", json: null, reason: "exit", ...a };
+      },
+    };
+    return { ctx, calls };
+  }
+
+  it("reads the three parts and works out the export folder", async () => {
+    const { ctx, calls } = checkCtx({ "redo attention": { json: fixture("redo-attention.ok.json") },
+      "levels list": { json: fixture("levels-list.ok.json") },
+      "projects list": { json: { schema: "projects-list.v1", projects: [{ name: "my_app", path: FOLDER, migration_approved: false }] } } });
+    const data = await reviewKind.run(ctx);
+    assert.equal(data.attention.items.length, 5);
+    assert.equal(data.levels!.strings.length, 6);
+    assert.deepEqual(data.approval, { approved: false, name: "my_app" });
+    // No tool folder: the project cannot be shown to be safe to write, so exports go to the tool's data.
+    assert.equal(data.exportFolder, "D:\\data");
+    assert.deepEqual(calls.map((c) => c.slice(0, 2).join(" ")), ["redo attention", "levels list", "projects list"]);
+    assert.equal(calls[0][2], FOLDER);
+  });
+
+  it("one failed part never hides another; the list itself failing fails the check", async () => {
+    const partial = checkCtx({ "redo attention": { json: fixture("redo-attention.ok.json") }, "levels list": { code: 1 },
+      "projects list": { code: 2 } });
+    const data = await reviewKind.run(partial.ctx);
+    assert.equal(data.levels, null);
+    assert.deepEqual(data.approval, { approved: null, name: null });
+    const broken = checkCtx({ "redo attention": { code: 1, stderr: "Traceback\nJournal damaged" } });
+    await assert.rejects(reviewKind.run(broken.ctx), (err: unknown) => err instanceof CheckFailed && /Journal damaged/.test((err as Error).message));
+  });
+
+  it("runs after every project check, reads the project, and never runs by a button", () => {
+    assert.deepEqual(reviewKind.triggers.after, ["project"]);
+    assert.equal(reviewKind.needsFolder, true);
+  });
+});
+
+describe("review tab: view model", () => {
+  it("not checked yet, not available, and ready with chips and counts", () => {
+    assert.equal(rig({ checks: { review: undefined } }).view().status, "not_checked");
+    assert.equal(rig({ checks: { prereq: ok("prereq", { state: "no_python" }) } }).view().status, "unavailable");
+    const v = rig().view();
+    assert.equal(v.status, "ready");
+    assert.equal(v.total, 4);
+    assert.equal(v.defaultChip, "old_engine");
+    assert.deepEqual(v.chips.map((c) => [c.id, c.count]), [["held_back", 1], ["english_changed", 1], ["old_engine", 2], ["redone", 1],
+      ["approved", 2], ["locked", 1]]);
+    assert.equal(v.models.defaultTag, "qwen3.5:9b");
+    assert.equal(v.models.choices[0].isDefault, true);
+    assert.equal(v.rows.find((r) => r.key === "buttonSave")!.madeBy.kind, "qwen_unknown");
+    assert.equal(v.rows.find((r) => r.key === "labelHome")!.redone, true);
+  });
+
+  it("a failed recheck keeps the last good list below its failure line", () => {
+    const failed: CheckResult = { kind: "review", at: AT, ok: false, data: null, lastGood: { at: "2026-11-30T12:00:00Z", data: reviewData() },
+      error: { line: "The list could not be read.", log: "D:\\src\\my_app\\reports\\x.log" } };
+    const v = rig({ checks: { review: failed } }).view();
+    assert.equal(v.status, "ready");
+    assert.equal(v.lastGood, true);
+    assert.deepEqual(v.failure, { line: "The list could not be read.", logRef: "ref:D:\\src\\my_app\\reports\\x.log" });
+    assert.equal(v.rows.length > 0, true);
+    const none = rig({ checks: { review: { ...failed, lastGood: null } } }).view();
+    assert.equal(none.status, "failed");
+  });
+
+  it("the tab count is what waits; red when a check held texts back", () => {
+    const r = rig();
+    assert.equal(controller.count(r.ctx), 4);
+    assert.equal(controller.level!(r.ctx), "problem");
+    const empty = rig({ checks: { review: ok("review", reviewData(true, "redo-attention.empty.json")) } });
+    assert.equal(controller.count(empty.ctx), 0);
+    assert.equal(controller.level!(empty.ctx), "ok");
+    assert.equal(controller.count(rig({ checks: { review: undefined } }).ctx), null);
+  });
+
+  it("declares its checks, with engines for the model picker, and inventory controls", () => {
+    assert.deepEqual(controller.checks, ["prereq", "review", "engines"]);
+    assert.ok(controller.controls.some((c) => c.fn === "redo.run" && c.gate === "model"));
+  });
+});
+
+describe("review tab: redo", () => {
+  /** The facts line the preview's log ends with. */
+  const facts = (o: Record<string, unknown> = {}) => "page-facts: " + JSON.stringify({ project: "my_app", count: 3, models: ["qwen3:8b"],
+    approved: true, at_risk: 0, ...o });
+
+  it("previews without the go-ahead, asks, and only the confirm click hands it to the redo run", async () => {
+    const r = rig();
+    files.texts.set("D:\\logs\\run.log", "Redo preview\n" + facts());
+    await controller.handle("redo", { chip: "old_engine", ids: [], model: "qwen3:8b" }, r.ctx);
+    assert.equal(r.runs.length, 1);
+    const preview = r.runs[0];
+    assert.equal(preview.args[1], "preview");
+    assert.ok(!preview.ownerGo);
+    assert.deepEqual(preview.args.slice(preview.args.indexOf("--model"), preview.args.indexOf("--model") + 2), ["--model", "qwen3:8b"]);
+    // The selection file names the two old-engine texts and is removed after the preview.
+    const selection = JSON.parse([...files.temp.values()][0]);
+    assert.equal(selection.length, 2);
+    assert.equal(files.removed.length, 1);
+    assert.equal(r.confirms.length, 1);
+    assert.match(r.confirms[0].text, /Redo 3 texts in .* with Qwen 3 8B\?/);
+    assert.equal(r.confirms[0].action, "Redo 3 Texts");
+    await r.click();
+    const run = r.runs[1];
+    assert.equal(run.args[1], "run");
+    assert.equal(run.ownerGo, true);
+    assert.equal(run.click, true);
+    assert.equal(run.writesProject, true);
+    assert.ok(run.args.includes("qwen3:8b"));
+    assert.ok(r.requested.includes("review"));
+  });
+
+  it("the default model, or one the picker never offered, passes no --model", async () => {
+    const r = rig();
+    files.texts.set("D:\\logs\\run.log", facts({ models: ["qwen3.5:9b"] }));
+    await controller.handle("redo", { chip: "old_engine", ids: [], model: "qwen3.5:9b" }, r.ctx);
+    assert.ok(!r.runs[0].args.includes("--model"));
+    assert.match(r.confirms[0].text, /Qwen 3\.5 9B/);
+    await controller.handle("redo", { chip: "old_engine", ids: [], model: "evil:1b" }, r.ctx);
+    assert.ok(!r.runs[1].args.includes("--model"));
+  });
+
+  it("names what the project's own generator would put back, and refuses when writes are not approved", async () => {
+    const r = rig();
+    files.texts.set("D:\\logs\\run.log", facts({ at_risk: 2 }));
+    await controller.handle("redo", { chip: "old_engine", ids: [] }, r.ctx);
+    assert.match(r.confirms[0].text, /would put back 2 of them/);
+    const refused = rig();
+    files.texts.set("D:\\logs\\run.log", facts({ approved: false }));
+    await controller.handle("redo", { chip: "old_engine", ids: [] }, refused.ctx);
+    assert.equal(refused.confirms.length, 0);
+    assert.match(refused.view().notice!.text, /not approved yet/);
+  });
+
+  it("approved and locked texts are never redone; a single row says 1 text", async () => {
+    const r = rig();
+    files.texts.set("D:\\logs\\run.log", facts({ count: 1 }));
+    await controller.handle("redo", { chip: "old_engine", ids: [idOf("buttonSave", "de")] }, r.ctx);
+    // buttonSave is approved as well, so nothing is left to redo.
+    assert.equal(r.runs.length, 0);
+    assert.match(r.view().notice!.text, /approved or locked/);
+    await controller.handle("redo", { chip: "old_engine", ids: [idOf("labelOk", "es")] }, r.ctx);
+    assert.equal(r.confirms[0].action, "Redo 1 Text");
+  });
+
+  it("with translation runs off, Redo marks the texts for the next run instead", async () => {
+    const r = rig({ translation: false });
+    await controller.handle("redo", { chip: "english_changed", ids: [] }, r.ctx);
+    assert.equal(r.runs.length, 1);
+    assert.deepEqual(r.runs[0].args.slice(0, 2), ["levels", "queue"]);
+    assert.ok(!r.runs[0].ownerGo);
+  });
+
+  it("a refused start is said on the tab; a failed run marks its rows", async () => {
+    const busy = rig({ answer: () => ({ ok: false, reason: "busy", summary: "Another run is under way on this screen." }) });
+    await controller.handle("redo", { chip: "old_engine", ids: [] }, busy.ctx);
+    assert.equal(busy.view().notice!.text, "Another run is under way on this screen.");
+    assert.deepEqual(busy.view().busy, []);
+    const failed = rig({ answer: () => ({ ok: false, reason: "exit", code: 2, summary: "The run did not finish." }) });
+    await controller.handle("lock", { chip: "old_engine", ids: [idOf("labelOk", "es")] }, failed.ctx);
+    assert.equal(failed.view().errors[idOf("labelOk", "es")], "The run did not finish.");
+  });
+});
+
+describe("review tab: other actions", () => {
+  it("Keep: redone texts keep their new text, the others leave the list; journal only, no question", async () => {
+    const r = rig();
+    await controller.handle("keep", { chip: null, ids: [idOf("labelHome", "ja"), idOf("labelOk", "es")] }, r.ctx);
+    assert.equal(r.confirms.length, 0);
+    assert.deepEqual(r.runs.map((x) => x.args.slice(0, 2)), [["redo", "keep"], ["redo", "dismiss"]]);
+    assert.ok(r.runs[0].args.includes("4"));
+    assert.ok(!r.runs.some((x) => x.writesProject));
+  });
+
+  it("Approve and Lock run at once, or ask first with the Run gear option on", async () => {
+    const r = rig();
+    await controller.handle("approve", { chip: "old_engine", ids: [idOf("labelOk", "es")] }, r.ctx);
+    assert.deepEqual(r.runs[0].args.slice(0, 2), ["levels", "approve"]);
+    assert.equal(r.runs[0].label, "Approving 1 text");
+    const asking = rig({ options: { "run.confirmWrites": true } });
+    await controller.handle("lock", { chip: "old_engine", ids: [] }, asking.ctx);
+    assert.equal(asking.runs.length, 0);
+    assert.equal(asking.confirms[0].action, "Lock 2 Texts");
+    await asking.click();
+    assert.deepEqual(asking.runs[0].args.slice(0, 2), ["levels", "block"]);
+  });
+
+  it("Unlock only touches locked texts; Use English always asks", async () => {
+    const r = rig();
+    await controller.handle("unlock", { chip: "locked", ids: [] }, r.ctx);
+    assert.deepEqual(r.runs[0].args.slice(0, 2), ["levels", "unblock"]);
+    assert.equal(JSON.parse([...files.temp.values()][0]).length, 1);
+    await controller.handle("useEnglish", { chip: null, ids: [idOf("labelOk", "es")] }, r.ctx);
+    assert.equal(r.runs.length, 1);
+    assert.match(r.confirms[0].text, /so the app shows English/);
+  });
+
+  it("Restore Old asks, then puts back the journal entries", async () => {
+    const r = rig();
+    await controller.handle("restore", { chip: "redone", ids: [] }, r.ctx);
+    assert.equal(r.confirms[0].action, "Restore 1 Old Text");
+    await r.click();
+    assert.deepEqual(r.runs[0].args.slice(0, 5), ["redo", "restore", FOLDER, "--number", "4"]);
+  });
+
+  it("Edit saves through the one write path", async () => {
+    const r = rig();
+    await controller.handle("edit", { id: idOf("greetingName", "fr"), value: "Bon retour, {name}" }, r.ctx);
+    assert.deepEqual(r.runs[0].args.slice(-5), ["--", FOLDER, "greetingName", "fr", "Bon retour, {name}"]);
+    assert.equal(r.runs[0].writesProject, true);
+  });
+
+  it("Import Corrections: picker, preview, question, then the import", async () => {
+    const r = rig({ answer: (s) => (s.args.includes("--dry-run")
+      ? { json: { schema: "import.v1", project: "my_app", dry_run: true, counts: { apply: 2, drift: 1 }, problems: [{ status: "drift" }] } }
+      : { json: { schema: "import.v1", counts: { done: 2 } } }) });
+    files.pick = "C:\\Users\\me\\back.csv";
+    files.texts.set(files.pick, "a,b,c,d,e,f,g\nde,German,buttonSave,Save,Speichern,Sichern,x\nfr,French,labelNew,New,,Nouveau,y\n");
+    await controller.handle("import", null, r.ctx);
+    assert.deepEqual(r.runs[0].args.slice(0, 1), ["import_overrides"]);
+    assert.ok(r.runs[0].args.includes("--dry-run"));
+    const sent = JSON.parse([...files.temp.values()][0]);
+    assert.equal(sent.overrides.length, 2);
+    assert.match(r.confirms[0].text, /Write 2 corrected texts from back\.csv\? A backup is kept\. 1 row is left out/);
+    await r.click();
+    assert.ok(!r.runs[1].args.includes("--dry-run"));
+    assert.equal(r.runs[1].writesProject, true);
+  });
+
+  it("Import Corrections: a closed picker changes nothing; a wrong file says how to make a right one", async () => {
+    const r = rig();
+    await controller.handle("import", null, r.ctx);
+    assert.equal(r.runs.length, 0);
+    assert.ok(r.refreshes() > 0);
+    files.pick = "C:\\x.json";
+    files.texts.set(files.pick, "{}");
+    await controller.handle("import", null, r.ctx);
+    assert.match(r.view().notice!.text, /not a corrections file/);
+  });
+
+  it("Export for a Translator saves a spreadsheet in reports and offers to open it", async () => {
+    const r = rig();
+    await controller.handle("export", { chip: "old_engine", ids: [] }, r.ctx);
+    assert.equal(files.exports.length, 1);
+    assert.equal(files.exports[0].folder, FOLDER);
+    assert.equal(m.parseCsv(files.exports[0].body).length, 3);
+    const notice = r.view().notice!;
+    assert.equal(notice.tone, "ok");
+    assert.match(notice.text, /Saved 2 texts for a translator/);
+    assert.ok(notice.ref!.startsWith("ref:"));
+  });
+
+  it("Mark English Changed and Allow Changes", async () => {
+    const r = rig();
+    await controller.handle("markChanged", null, r.ctx);
+    assert.deepEqual(r.runs[0].args, ["levels", "detect", FOLDER, "--apply"]);
+    await controller.handle("approveProject", null, r.ctx);
+    assert.match(r.confirms[0].text, /change the translation files of my_app/);
+    await r.click();
+    assert.deepEqual(r.runs[1].args, ["projects", "approve", "my_app", "--yes"]);
+    assert.equal(r.runs[1].click, true);
+  });
+
+  it("an unknown op still answers by sending the tab again", async () => {
+    const r = rig();
+    await controller.handle("nonsense", null, r.ctx);
+    assert.equal(r.refreshes(), 1);
+    assert.equal(r.runs.length, 0);
+  });
+});

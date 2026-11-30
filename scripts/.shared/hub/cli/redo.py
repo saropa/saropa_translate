@@ -172,7 +172,7 @@ def _project(args, root: Path) -> tuple[_common.Target, ProjectRef]:
     except (LookupError, registry.RegistryError) as exc:
         raise _Stop(str(exc), _common.USAGE) from exc
     try:
-        project = ProjectRef.load(target.root, target.name, getattr(args, "backup_root", None))
+        project = ProjectRef.load(target.root, target.name, getattr(args, "backup_root", None), fallback=target.hub_config)
     except ConfigError as exc:
         raise _Stop(t("audit.error.config", project=args.project, detail="; ".join(exc.problems)),
                     _common.FAILED) from exc
@@ -406,6 +406,8 @@ def _run(args, root: Path) -> int:
     if refusal:
         _common.err(refusal)
         return _common.USAGE
+    # Same "plan" step as run; run_models below reports the "translate" step.
+    run_cli.plan_progress()
     caches = _caches(args, project)
     found = _found(args, project, caches)
     settings, plan = _plan(args, root, project, found)

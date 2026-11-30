@@ -1,0 +1,51 @@
+{
+  "schema": "catalog-check.v1",
+  "project": "my_app",
+  "ok": false,
+  "staged": false,
+  "checked": 8,
+  "baseline": {
+    "exists": false,
+    "entries": 0
+  },
+  "action": null,
+  "counts": {
+    "failing": 1,
+    "missing": 1,
+    "orphans": 1,
+    "repeated": 1
+  },
+  "failing": [
+    {
+      "resource": "lib/l10n/app_de.arb",
+      "key": "appTitleCount",
+      "locale": "de",
+      "check_id": "parity.count",
+      "detail": "brace '{count}': English 1, value 0"
+    }
+  ],
+  "missing": [
+    {
+      "resource": "lib/l10n/app_de.arb",
+      "key": "settingsItem1",
+      "locale": "de"
+    }
+  ],
+  "orphans": [
+    {
+      "resource": "lib/l10n/app_fr.arb",
+      "key": "oldBanner",
+      "locale": "fr"
+    }
+  ],
+  "repeated": [
+    {
+      "key": "title",
+      "paths": [
+        "src/a.ts",
+        "src/b.ts"
+      ],
+      "same_text": false
+    }
+  ]
+}

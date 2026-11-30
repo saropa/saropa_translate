@@ -204,6 +204,83 @@ body.vscode-high-contrast {
   --color-scheme: dark;
 }
 
+/*
+ * Screen tokens (style guide 5.1): the editor screens (screens.html) use only these names, never a
+ * --vscode-* variable or a color value of their own, so this file stays the one place colors are
+ * written. Each token maps to the VS Code theme variable the style guide names; VS Code sets those
+ * for every theme (light, dark and both high contrast kinds), so no per-theme block is needed here.
+ * The fallback after each comma is a CSS system color, used only where no VS Code theme exists (a
+ * test render in a plain browser); it is never a hand-picked color.
+ */
+:root {
+  /* The state colors. Each always comes with an icon or a word on screen (color is never the only cue). */
+  --state-ok: var(--vscode-testing-iconPassed, LinkText);
+  --state-warn: var(--vscode-editorWarning-foreground, Mark);
+  --state-bad: var(--vscode-editorError-foreground, ActiveText);
+  --state-missing: var(--vscode-disabledForeground, GrayText);
+  --state-info: var(--vscode-progressBar-background, Highlight);
+
+  /* The status component's levels (style guide 5.4). */
+  --status-ok: var(--state-ok);
+  --status-attention: var(--state-warn);
+  --status-problem: var(--state-bad);
+  --status-checking: var(--state-info);
+
+  /* The one primary button per tab. */
+  --accent: var(--vscode-button-background, Highlight);
+  --accent-fg: var(--vscode-button-foreground, HighlightText);
+  --accent-hover: var(--vscode-button-hoverBackground, Highlight);
+  --accent-border: var(--vscode-button-border, transparent);
+
+  /* Secondary buttons: every button that is not the tab's primary. */
+  --button2-bg: var(--vscode-button-secondaryBackground, ButtonFace);
+  --button2-fg: var(--vscode-button-secondaryForeground, ButtonText);
+  --button2-hover: var(--vscode-button-secondaryHoverBackground, ButtonFace);
+
+  /* Surfaces and text. */
+  --screen-bg: var(--vscode-editor-background, Canvas);
+  --screen-fg: var(--vscode-foreground, CanvasText);
+  --screen-muted: var(--vscode-descriptionForeground, GrayText);
+  --screen-border: var(--vscode-widget-border, var(--vscode-panel-border, GrayText));
+  --screen-card: var(--vscode-editorWidget-background, Canvas);
+  --screen-hover: var(--vscode-list-hoverBackground, Canvas);
+  --screen-selected: var(--vscode-list-inactiveSelectionBackground, Canvas);
+  --screen-link: var(--vscode-textLink-foreground, LinkText);
+  --screen-link-active: var(--vscode-textLink-activeForeground, LinkText);
+  --screen-focus: var(--vscode-focusBorder, Highlight);
+  --screen-code-bg: var(--vscode-textCodeBlock-background, Canvas);
+  /* High contrast themes draw an edge around every control; in other themes it is transparent. */
+  --screen-contrast: var(--vscode-contrastBorder, transparent);
+  --screen-contrast-active: var(--vscode-contrastActiveBorder, transparent);
+
+  /* Tabs drawn as VS Code's panel tabs, with the count in VS Code's badge. */
+  --tab-fg: var(--vscode-panelTitle-inactiveForeground, GrayText);
+  --tab-active-fg: var(--vscode-panelTitle-activeForeground, CanvasText);
+  --tab-active-border: var(--vscode-panelTitle-activeBorder, Highlight);
+  --badge-bg: var(--vscode-badge-background, Highlight);
+  --badge-fg: var(--vscode-badge-foreground, HighlightText);
+
+  /* Inputs and checkboxes. */
+  --input-bg: var(--vscode-input-background, Field);
+  --input-fg: var(--vscode-input-foreground, FieldText);
+  --input-border: var(--vscode-input-border, var(--vscode-contrastBorder, GrayText));
+  --checkbox-bg: var(--vscode-checkbox-background, Field);
+  --checkbox-fg: var(--vscode-checkbox-foreground, FieldText);
+  --checkbox-border: var(--vscode-checkbox-border, GrayText);
+
+  /* Skeleton rows, gently pulsing (static under reduce motion). Fix: the widget surface was within
+     one shade of the page in Dark Modern, so the placeholder could not be seen. */
+  --skeleton: var(--vscode-list-inactiveSelectionBackground, GrayText);
+  --skeleton-edge: var(--vscode-widget-border, transparent);
+
+  /* The inline confirmation bar: VS Code's warning-input look. */
+  --confirm-border: var(--vscode-inputValidation-warningBorder, Mark);
+  --confirm-bg: var(--vscode-inputValidation-warningBackground, Canvas);
+  /* A row whose write was refused. */
+  --error-border: var(--vscode-inputValidation-errorBorder, ActiveText);
+  --error-bg: var(--vscode-inputValidation-errorBackground, Canvas);
+}
+
 body.vscode-high-contrast.vscode-high-contrast-light {
   --color-bg: var(--vscode-editor-background, #ffffff);
   --color-surface: var(--vscode-editor-background, #ffffff);

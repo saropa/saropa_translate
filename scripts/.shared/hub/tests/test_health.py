@@ -1,0 +1,423 @@
+"""``translate.py health``: the unified project check (contract ``project-check.v1``).
+
+Why these tests: every screen of the Audit section reads this one document,
+so its counting rules must hold on real files, not only in the fixtures.
+They prove that: the five parts of a language add up to its total; problem
+ids follow the recipe; unused texts name their English file and texts built
+from an ID are never counted; the change note compares with the last check;
+``--incremental`` rereads only changed files; an unchanged result writes no
+repeat audit file; progress lines arrive in the documented step order while
+stdout stays one JSON document; and, above all, nothing is ever written into
+the project.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+import contextlib  # noqa: E402
+import hashlib  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import tempfile  # noqa: E402
+import time  # noqa: E402
+import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from hub import cli  # noqa: E402
+from hub.health import document, kinds, store  # noqa: E402
+from hub.progress import history  # noqa: E402
+from hub.validate import CHECKS  # noqa: E402
+
+PREFIX = "saropa-progress: "
+ENGLISH = {
+    "@@locale": "en",
+    "hello": "Hello {name}",
+    "@hello": {"placeholders": {"name": {"type": "String"}}},
+    "bye": "Goodbye",
+    "items": "{count, plural, one{# item} other{# items}}",
+    "@items": {"placeholders": {"count": {"type": "int"}}},
+    "oldBanner": "Old banner",
+}
+# German: "hello" lost its placeholder (broken), "oldBanner" is missing.
+GERMAN = {"@@locale": "de", "hello": "Hallo", "bye": "Auf Wiedersehen",
+          "items": "{count, plural, one{# Element} other{# Elemente}}"}
+FRENCH = {"@@locale": "fr", "hello": "Bonjour {name}", "bye": "Au revoir",
+          "items": "{count, plural, one{# élément} other{# éléments}}", "oldBanner": "Ancienne bannière"}
+# Code reads three of the four texts; oldBanner is unused.
+DART = """import 'package:flutter/widgets.dart';
+
+String a(BuildContext context) => AppLocalizations.of(context)!.hello('x');
+String b(BuildContext context) => AppLocalizations.of(context)!.bye;
+String c(dynamic l10n) => l10n.items(2);
+"""
+
+
+def write_json(path: Path, data: dict) -> None:
+    """One catalog file, UTF-8."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def tree(folder: Path) -> dict[str, bytes]:
+    """Every file under *folder* with its bytes (to prove nothing was written)."""
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+class _Base(unittest.TestCase):
+    """A temp tool data folder and a temp project folder."""
+
+    def setUp(self):
+        """Empty folders; each test writes the project it needs."""
+        self._tmp = tempfile.TemporaryDirectory(prefix="saropa_health_test_")
+        base = Path(self._tmp.name)
+        self.hub = base / "hub"
+        self.hub.mkdir()
+        self.project = base / "my_app"
+        self.project.mkdir()
+
+    def tearDown(self):
+        """Remove the temp folders."""
+        self._tmp.cleanup()
+
+    def flutter(self, german: dict | None = None) -> None:
+        """A Flutter project with English, German and French and a Dart file using three texts."""
+        (self.project / "pubspec.yaml").write_text("name: my_app\n", encoding="utf-8")
+        write_json(self.project / "lib" / "l10n" / "app_en.arb", ENGLISH)
+        write_json(self.project / "lib" / "l10n" / "app_de.arb", german or GERMAN)
+        write_json(self.project / "lib" / "l10n" / "app_fr.arb", FRENCH)
+        (self.project / "lib" / "main.dart").write_text(DART, encoding="utf-8")
+
+    def cli(self, *argv: str, env: dict | None = None) -> tuple[int, str, str]:
+        """``(exit code, stdout, stderr)`` of one health command line, in English."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, env or {}), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            try:
+                code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "health", *argv])
+            except SystemExit as exc:  # argparse exits on usage errors
+                code = int(exc.code or 0)
+        return code, out.getvalue(), err.getvalue()
+
+    def check(self, *flags: str) -> dict:
+        """The JSON document of one check (exit 0 expected)."""
+        code, out, err = self.cli(str(self.project), "--json", *flags)
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+
+class StateTests(_Base):
+    """The four states and the usage error."""
+
+    def test_not_a_folder(self):
+        """Exit 2 and nothing on stdout, so no caller reads a result."""
+        code, out, err = self.cli(str(self.project / "nope"), "--json")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("This is not a folder.", err)
+
+    def test_no_files(self):
+        """An empty folder: no_files, exit 0, every list empty, nothing registered."""
+        doc = self.check()
+        self.assertEqual(doc["state"], "no_files")
+        self.assertFalse(doc["project"]["registered"])
+        self.assertEqual((doc["languages"], doc["problems"], doc["release"]["ready"]), ([], [], False))
+        self.assertFalse((self.hub / "registry.yaml").exists())
+
+    def test_only_english(self):
+        """English file only: the source is filled, no languages."""
+        write_json(self.project / "lib" / "l10n" / "app_en.arb", ENGLISH)
+        doc = self.check()
+        self.assertEqual(doc["state"], "only_english")
+        self.assertEqual(doc["source"]["files"], [{"resource": "lib/l10n/app_en.arb", "texts": 4}])
+        self.assertEqual((doc["totals"]["texts"], doc["languages"]), (4, []))
+
+    def test_unreadable_settings_fail_with_the_document(self):
+        """Broken settings: state failed, exit 1, the document still printed with its reason."""
+        self.flutter()
+        (self.project / ".saropa-translate").mkdir()
+        (self.project / ".saropa-translate" / "config.json").write_text("{not json", encoding="utf-8")
+        code, out, err = self.cli(str(self.project), "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["state"]), (1, "failed"))
+        self.assertEqual(doc["error"], {"reason_key": "health.error.config",
+                                        "line": "The translation settings of the project cannot be read."})
+        self.assertEqual((doc["languages"], doc["totals"]["broken"], doc["audit_file"]), ([], 0, None))
+        self.assertIn("cannot be read", err)
+
+    def test_unreadable_file_fails(self):
+        """A language file that is not JSON stops the check instead of reading as clean or missing."""
+        self.flutter()
+        (self.project / "lib" / "l10n" / "app_de.arb").write_text("{broken", encoding="utf-8")
+        code, out, _err = self.cli(str(self.project), "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["state"], doc["error"]["reason_key"]), (1, "failed", "health.error.unreadable"))
+
+
+class OkTests(_Base):
+    """A project with problems in German."""
+
+    def setUp(self):
+        """The Flutter project and one check of it."""
+        super().setUp()
+        self.flutter()
+        self.before = tree(self.project)
+        self.doc = self.check()
+
+    def test_nothing_written_into_the_project(self):
+        """Registration, cache, audit file and history all live in the tool's data folder."""
+        self.assertEqual(tree(self.project), self.before)
+
+    def test_project_registered_silently(self):
+        """Registered under the folder name, with the detected settings kept in the data folder."""
+        self.assertEqual(self.doc["project"], {"name": "my_app", "folder": str(self.project.resolve()),
+                                               "kind": "flutter", "registered": True})
+        registry = json.loads((self.hub / "registry.yaml").read_text(encoding="utf-8"))
+        self.assertIn("my_app", registry["projects"])
+        self.assertTrue((self.hub / "project_configs" / "my_app.json").is_file())
+
+    def test_languages_add_up(self):
+        """German: 1 broken, 1 missing, 2 clean; French all clean; parts sum to total."""
+        langs = {row["locale"]: row for row in self.doc["languages"]}
+        self.assertEqual(list(langs), ["de", "fr"])
+        de = langs["de"]
+        self.assertEqual((de["name"], de["total"], de["clean"], de["broken"], de["missing"], de["clean_pct"]),
+                         ("German", 4, 2, 1, 1, "50.0"))
+        for row in langs.values():
+            parts = row["clean"] + row["warnings"] + row["broken"] + row["missing"] + row["english_fallback"]
+            self.assertEqual(parts, row["total"])
+        self.assertEqual((self.doc["totals"]["broken"], self.doc["totals"]["missing"]), (1, 1))
+        self.assertEqual(self.doc["source"]["files"], [{"resource": "lib/l10n/app_en.arb", "texts": 4}])
+
+    def test_problem_rows(self):
+        """The placeholder row and the missing row, with recipe ids and where code uses the text."""
+        rows = {(r["kind"], r["key"]): r for r in self.doc["problems"]}
+        broken = rows[("placeholder_changed", "hello")]
+        self.assertEqual((broken["severity"], broken["checks"], broken["resource"], broken["value"]),
+                         ("broken", ["parity.count"], "lib/l10n/app_de.arb", "Hallo"))
+        self.assertEqual(broken["where"], [{"file": "lib/main.dart", "line": 3}])
+        recipe = "\x1f".join(("lib/l10n/app_de.arb", "hello", "de", "placeholder_changed"))
+        self.assertEqual(broken["id"], "p-" + hashlib.sha256(recipe.encode("utf-8")).hexdigest()[:16])
+        missing = rows[("missing", "oldBanner")]
+        self.assertEqual((missing["severity"], missing["value"], missing["checks"], missing["where"]),
+                         ("missing", None, [], []))
+        # Order: broken rows before missing rows.
+        self.assertEqual([r["severity"] for r in self.doc["problems"]], ["broken", "missing"])
+
+    def test_unused_and_release(self):
+        """oldBanner is unused and names the English file; release is blocked by kind."""
+        self.assertEqual(self.doc["unused"], [{"key": "oldBanner", "resource": "lib/l10n/app_en.arb",
+                                               "dynamic": False}])
+        self.assertEqual(self.doc["totals"]["unused"], 1)
+        self.assertEqual(self.doc["release"], {"ready": False, "blockers": [
+            {"kind": "placeholder_changed", "count": 1}, {"kind": "missing", "count": 1},
+            {"kind": "unused", "count": 1}]})
+        self.assertEqual([(g["kind"], g["severity"], g["count"]) for g in self.doc["groups"]],
+                         [("placeholder_changed", "broken", 1), ("missing", "missing", 1), ("unused", "unused", 1)])
+
+    def test_audit_file_and_history_point(self):
+        """A valid audit file in the data folder and one history point under the settings' name."""
+        audit = Path(self.doc["audit_file"])
+        self.assertEqual(audit.parent, self.hub / "audits")
+        data = json.loads(audit.read_text(encoding="utf-8"))
+        self.assertEqual(data["projects"][0]["locales"][0]["findings_by_check"], {"parity.count": 1})
+        self.assertIn("key_scan", data["projects"][0])
+        points = history.read_history(self.hub, "my_app")
+        self.assertEqual(len(points), 1)
+        self.assertEqual(points[0]["locales"]["de"]["missing"], 1)
+
+    def test_first_check_has_no_change_note(self):
+        """since_last is null on the first check; settings notes are empty without --doctor."""
+        self.assertIsNone(self.doc["since_last"])
+        self.assertEqual(self.doc["settings_notes"], [])
+        self.assertEqual(self.doc["incremental"], {"reread": 3, "reused": 0})
+
+
+class RepeatTests(_Base):
+    """Second checks: the change note, incremental reading and the repeat audit file."""
+
+    def setUp(self):
+        """The Flutter project, checked once."""
+        super().setUp()
+        self.flutter()
+        self.first = self.check()
+
+    def test_unchanged_project(self):
+        """Nothing changed: an empty change note, the same audit file, no second history point."""
+        second = self.check("--incremental")
+        self.assertEqual(second["since_last"], {"at": self.first["generated_at"], "changes": []})
+        self.assertEqual(second["audit_file"], self.first["audit_file"])
+        self.assertEqual(second["incremental"], {"reread": 0, "reused": 3})
+        self.assertEqual(len(history.read_history(self.hub, "my_app")), 1)
+
+    def test_fixed_text(self):
+        """Fixing German: only the German file is reread and the note says one placeholder fewer."""
+        # Time moves on so the change is seen by size and time alike.
+        time.sleep(0.02)
+        write_json(self.project / "lib" / "l10n" / "app_de.arb", dict(GERMAN, hello="Hallo {name}"))
+        second = self.check("--incremental")
+        self.assertEqual(second["incremental"], {"reread": 1, "reused": 2})
+        self.assertEqual(second["since_last"]["changes"], [{"locale": "de", "kind": "placeholder_changed",
+                                                            "delta": -1}])
+        self.assertEqual(second["totals"]["broken"], 0)
+
+    def test_without_incremental_everything_is_read(self):
+        """No --incremental: every file is read and reused stays 0."""
+        second = self.check()
+        self.assertEqual(second["incremental"], {"reread": 3, "reused": 0})
+
+    def test_damaged_cache_is_only_slower(self):
+        """A damaged cache file means a full reread, never a failed check."""
+        cache = store.project_folder(self.hub, self.project) / store.FILES
+        cache.write_text("{oops", encoding="utf-8")
+        second = self.check("--incremental")
+        self.assertEqual(second["incremental"], {"reread": 3, "reused": 0})
+        self.assertEqual(second["problems"], self.first["problems"])
+
+
+class OldCheckTests(_Base):
+    """verify_locales, the garbage scan, saved translations and ``fix`` inside the one check."""
+
+    def test_old_findings_are_warnings_and_not_counted_twice(self):
+        """A wrong-looking short label and an extra key show up; a validator's row is not repeated."""
+        self.flutter(german=dict(GERMAN, bye="Tschüs.", gone="Weg",
+                                 oldBanner="Alt 漢字"))
+        doc = self.check()
+        rows = {(r["locale"], r["key"], r["kind"]): r for r in doc["problems"]}
+        self.assertEqual(len(rows), len(doc["problems"]))
+        label = rows[("de", "bye", "garbage")]
+        self.assertEqual((label["severity"], label["checks"], label["found_by"], label["known"]),
+                         ("warning", [], ["verify_locales"], False))
+        # Wrong script: one row, the validators' own when they report it.
+        self.assertIn(("de", "oldBanner", "script_wrong"), rows)
+        self.assertEqual(doc["extra_keys"], {"count": 1, "items": [
+            {"resource": "lib/l10n/app_de.arb", "locale": "de", "key": "gone"}]})
+        for lang in doc["languages"]:
+            parts = ("clean", "warnings", "broken", "missing", "english_fallback")
+            self.assertEqual(sum(lang[p] for p in parts), lang["total"])
+        # A repeat that reads nothing says the same.
+        again = self.check("--incremental")
+        self.assertEqual((again["problems"], again["extra_keys"]), (doc["problems"], doc["extra_keys"]))
+
+    def test_fix_matches_repair_preview(self):
+        """``fix`` names exactly the repairs ``repair --preview`` offers."""
+        self.flutter(german=dict(GERMAN, hello="Hallo {nom}"))
+        doc = self.check()
+        row = next(r for r in doc["problems"] if r["key"] == "hello")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["--settings-dir", str(self.hub), "repair", "my_app", "--preview", "--json"])
+        self.assertEqual(code, 0)
+        offered = {r["problem_id"]: r["id"] for r in json.loads(out.getvalue())["repairs"]}
+        self.assertEqual(row["fix"], {"available": True, "id": offered[row["id"]]})
+        self.assertTrue(all(r["fix"]["available"] == (r["id"] in offered) for r in doc["problems"]))
+
+    def test_saved_translations(self):
+        """No cache: zero. A bad saved translation of a project text is counted, and nothing is written to it."""
+        import mt_fallback  # noqa: PLC0415 - only this test needs the cache module
+        import target_paths  # noqa: PLC0415
+
+        self.flutter()
+        self.assertEqual(self.check()["saved_translations"], {"checked": 0, "found": 0})
+        cache = Path(target_paths.CACHE_DIR) / "mt_strings.json"
+        # The isolation helper points the cache at a temp folder; refuse to write anywhere else.
+        self.assertTrue(str(cache).startswith(tempfile.gettempdir()), str(cache))
+        write_json(cache, {mt_fallback._cache_key("de", "Goodbye", "qwen"): "ZZ0ZZ"})
+        self.addCleanup(cache.unlink)
+        before = cache.read_bytes()
+        self.assertEqual(self.check()["saved_translations"], {"checked": 1, "found": 1})
+        self.assertEqual(self.check("--incremental")["saved_translations"], {"checked": 1, "found": 1})
+        self.assertEqual(cache.read_bytes(), before)
+
+
+class ProgressTests(_Base):
+    """Progress lines (contract C-A) for health."""
+
+    def test_steps_in_order_and_stdout_is_json(self):
+        """detect, read_source, read_locale per language, unused, save; stdout parses as one document."""
+        self.flutter()
+        code, out, err = self.cli(str(self.project), "--json", env={"SAROPA_PROGRESS": "json"})
+        self.assertEqual(code, 0)
+        json.loads(out)
+        records = [json.loads(line[len(PREFIX):]) for line in err.splitlines() if line.startswith(PREFIX)]
+        steps = [r["step"] for r in records]
+        self.assertEqual(steps, ["detect", "read_source", "read_locale", "read_locale", "unused", "save", "save"])
+        self.assertEqual(records[2]["label"], "Reading German")
+        self.assertEqual((records[3]["done"], records[3]["total"], records[3]["item"]), (2, 2, "fr"))
+        self.assertNotIn("total", records[4])
+
+    def test_doctor_adds_the_settings_step(self):
+        """--doctor runs the settings check between the language and unused steps, read only."""
+        self.flutter()
+        before = tree(self.project)
+        code, out, err = self.cli(str(self.project), "--json", "--doctor", env={"SAROPA_PROGRESS": "json"})
+        self.assertEqual(code, 0)
+        self.assertIsInstance(json.loads(out)["settings_notes"], list)
+        steps = [json.loads(line[len(PREFIX):])["step"] for line in err.splitlines() if line.startswith(PREFIX)]
+        self.assertEqual(steps.index("settings"), steps.index("unused") - 1)
+        self.assertEqual(tree(self.project), before)
+
+    def test_text_summary(self):
+        """Without --json a person gets plain lines, not JSON."""
+        self.flutter()
+        code, out, _err = self.cli(str(self.project))
+        self.assertEqual(code, 0)
+        self.assertIn("my_app: 2 languages, 4 texts.", out)
+        self.assertIn("Not ready to release.", out)
+
+
+class SharedWalkTests(_Base):
+    """The settings check walks the tree once per run and skips build output."""
+
+    def test_session_lists_the_same_files_and_skips_build_copies(self):
+        """Inside a session the walk is the disk walk; out-* folders are never listed."""
+        from hub.configcheck import files  # noqa: PLC0415 - only this test needs it
+
+        self.flutter()
+        write_json(self.project / "extension" / "out-test" / "en.json", {"a": "b"})
+        plain = list(files.walk(self.project))
+        with files.session():
+            first = list(files.walk(self.project))
+            # A file added inside the session is not seen: one walk per run, by design.
+            (self.project / "late.py").write_text("x = 1\n", encoding="utf-8")
+            again = list(files.walk(self.project, frozenset({".dart"})))
+        self.assertEqual(first, plain)
+        self.assertEqual(again, [p for p in plain if p.suffix == ".dart"])
+        self.assertFalse(any("out-test" in p.as_posix() for p in plain))
+        self.assertIn(self.project / "late.py", list(files.walk(self.project)))
+
+
+class KindTests(unittest.TestCase):
+    """The check-to-kind map and the row limit."""
+
+    def test_every_check_is_mapped_on_purpose(self):
+        """A new validator check fails here until someone decides its kind."""
+        self.assertEqual(set(CHECKS) - kinds.mapped_checks(), set())
+
+    def test_parity_count_follows_the_span(self):
+        """Brand, markup and placeholder spans land in their own kinds."""
+        cases = {"dnt": "brand_changed", "html_open": "markup_broken", "url": "markup_broken",
+                 "md_bold": "markup_broken", "brace": "placeholder_changed", None: "placeholder_changed"}
+        for span, kind in cases.items():
+            with self.subTest(span=span):
+                self.assertEqual(kinds.kind_of("parity.count", span), kind)
+        self.assertEqual((kinds.severity_of("length.ratio"), kinds.severity_of("empty")), ("warning", "broken"))
+
+    def test_row_limit_per_severity(self):
+        """501 missing rows are cut to 500 while a broken row stays."""
+        rows = [{"severity": "missing", "kind": "missing", "locale": "de", "resource": "a", "key": f"k{i:04}"}
+                for i in range(501)]
+        rows.append({"severity": "broken", "kind": "garbage", "locale": "de", "resource": "a", "key": "z"})
+        kept, cut = document._sort_and_cut(rows)
+        self.assertTrue(cut)
+        self.assertEqual((len(kept), kept[0]["severity"]), (501, "broken"))
+
+
+if __name__ == "__main__":
+    unittest.main()

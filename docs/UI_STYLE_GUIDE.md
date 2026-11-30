@@ -208,6 +208,22 @@ Color is never the only signal: each state also has an icon (codicons `pass`, `w
   page scroll (a wide table scrolls inside its own box).
 - Spacing on a 4 px grid: 4, 8, 12, 16, 24, 32.
 
+### 5.4 Status
+
+Every status is shown as green, yellow or red, with a colored border **and** an icon **and** a word, so color is
+never the only signal. This holds wherever a status appears: cards, rows, the run bar, headlines and tab counts.
+
+| Level | Color token | Icon | Word |
+|---|---|---|---|
+| `ok` | `--status-ok` | `pass` | OK |
+| `attention` | `--status-attention` | `warning` | Needs attention |
+| `problem` | `--status-problem` | `error` | Problem |
+| `checking` | `--status-checking` (neutral) | spinner | Checking |
+
+Use `SaropaKit.status` and `SaropaKit.statusFrame`; never draw a status by hand. A tab count has the border and
+icon, with the word as its tooltip and accessible name. The sidebar and status bar cannot draw borders: they use
+the matching colored codicon (`extension/src/screens/status.ts`) with the word in the tooltip.
+
 ## 6. Motion and charts
 
 ### 6.1 Motion

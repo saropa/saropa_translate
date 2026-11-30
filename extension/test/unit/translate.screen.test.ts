@@ -1,0 +1,132 @@
+/*
+ * Run > Translate, the screen side, in the fake DOM: every state fixture draws with no missing
+ * string, shows at most one primary button, and the buttons send what the extension expects.
+ *
+ * The fixtures (test/fixtures/screens/translate/<state>/) are also what the screenshot tool uses.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD, FIXTURES } from "./helpers";
+
+const STATES = path.join(FIXTURES, "screens", "translate");
+
+/** One JSON file. */
+const json = (file: string) => JSON.parse(fs.readFileSync(file, "utf8"));
+
+/** Load the screens, open Run > Translate and give it one fixture state. */
+function show(name: string, extra: Record<string, unknown> = {}) {
+  const win = new FakeWindow();
+  win.useFakeTimers();
+  const doc = win.document;
+  doc.documentElement.setAttribute("lang", "en");
+  const screen = doc.createElement("div");
+  screen.setAttribute("id", "screen");
+  doc.body.appendChild(screen);
+  const posted: Record<string, unknown>[] = [];
+  win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => { posted.push(JSON.parse(JSON.stringify(m))); },
+    getState: () => undefined, setState: () => undefined });
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
+  win.advance(0);
+  const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
+  const strings = { ...json(path.join(DASHBOARD, "strings", "kit.en.json")), ...json(path.join(DASHBOARD, "strings", "translate.en.json")) };
+  const frame = { ...json(path.join(STATES, name, "frame.json")), tabs: [] };
+  send({ type: "init", section: "run", active: "translate", frame, dev: false, features: {}, strings,
+    tabs: [{ id: "translate", label: "Translate", count: null }, { id: "review", label: "Review", count: null }] });
+  send({ type: "tab", tab: "translate", version: 1, state: { ...json(path.join(STATES, name, "tabs", "translate.json")), ...extra } });
+  const panel = doc.getElementById("panel-translate")!;
+  return { win, posted, panel, send };
+}
+
+/** True when nothing between the node and the panel is hidden. */
+function visible(node: FakeElement, panel: FakeElement): boolean {
+  for (let at: FakeElement | null = node; at && at !== panel; at = at.parentNode) {
+    if (at.hidden) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const primaries = (panel: FakeElement) => panel.querySelectorAll("button.btn-primary").filter((b) => visible(b, panel));
+const button = (panel: FakeElement, label: string) => {
+  const found = panel.querySelectorAll("button").filter((b) => b.textContent === label && visible(b, panel));
+  assert.ok(found.length > 0, `no button "${label}"`);
+  return found[0];
+};
+
+/** The single primary's label in each state; null for none. */
+const EXPECTED: Record<string, string | null> = {
+  not_checked: null, rechecking: "Translate 114 Texts", ready: "Translate 114 Texts", preview: "Translate 114 Texts",
+  better_model: "Translate 114 Texts", engine_missing: "Open Engines", translation_off: "Translate 114 Texts",
+  running: null, finished_held: "Review 12 Held Back", stopped: "Translate 114 Texts", nothing_to_do: null,
+  failed: "Open Log", not_available: "Open Overview", confirm: "Translate 114 Texts",
+};
+
+describe("translate screen states", () => {
+  it("there is a fixture for every state the test knows, and the other way round", () => {
+    assert.deepEqual(fs.readdirSync(STATES).sort(), Object.keys(EXPECTED).sort());
+  });
+
+  for (const [name, label] of Object.entries(EXPECTED)) {
+    it(`${name}: draws with every string and one primary at most`, () => {
+      const l = show(name);
+      assert.deepEqual(l.win.warnings.filter((w) => w.startsWith("missing-string") || w.includes("failed")), []);
+      assert.deepEqual(primaries(l.panel).map((b) => b.textContent), label ? [label] : []);
+    });
+  }
+
+  it("translation off: the button is there but off, with the one line saying why", () => {
+    const l = show("translation_off");
+    assert.ok(button(l.panel, "Translate 114 Texts").disabled);
+    assert.match(l.panel.textContent, /Translation runs are not part of this version\./);
+  });
+
+  it("states the model's tag and size, and what each language needs", () => {
+    const l = show("ready");
+    assert.match(l.panel.textContent, /Qwen 3 8B · qwen3:8b · 5\.2 GB/);
+    assert.match(l.panel.textContent, /51 missing · 4 English changed/);
+  });
+
+  it("Translate only asks; ticks and Preview are ops; Review switches the tab", () => {
+    const l = show("ready");
+    button(l.panel, "Translate 114 Texts").click();
+    button(l.panel, "Preview Texts").click();
+    const box = l.panel.querySelectorAll("input.translate-tick")[0];
+    box.checked = !box.checked;
+    box.dispatch("change");
+    const ops = l.posted.filter((m) => m.type === "op").map((m) => m.op);
+    assert.deepEqual(ops, ["translate", "preview", "tick"]);
+    assert.equal(l.posted.filter((m) => m.type === "confirm").length, 0);
+    const held = show("finished_held");
+    button(held.panel, "Review 12 Held Back").click();
+    assert.deepEqual(held.posted[held.posted.length - 1], { type: "switchTab", tab: "review" });
+  });
+
+  it("the checklist has one button, which asks for the Engines tab", () => {
+    const l = show("engine_missing");
+    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engines").length, 1);
+    assert.doesNotMatch(l.panel.textContent, /not reported/);
+    button(l.panel, "Open Engines").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
+  });
+
+  it("with a confirm bar open its action is the only primary, and the click confirms by id", () => {
+    const l = show("ready", { confirm: { id: "c1", text: "Translate 114 texts?", action: "Translate 114 Texts" } });
+    const all = primaries(l.panel);
+    assert.equal(all.length, 1);
+    all[0].click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "confirm", tab: "translate", confirmId: "c1" });
+  });
+
+  it("while a run goes the current language says so and the ticks are locked", () => {
+    const l = show("running");
+    assert.match(l.panel.textContent, /Translating/);
+    assert.match(l.panel.textContent, /Stop keeps everything already written\./);
+    assert.ok(l.panel.querySelectorAll("input.translate-tick").every((b) => b.disabled));
+  });
+});

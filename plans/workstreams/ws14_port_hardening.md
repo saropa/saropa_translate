@@ -73,3 +73,7 @@ Atomic save over an open file on Windows: LOCAL-VERIFY (task 4).
   `scripts/test.py tooling bench hub models`: tooling 23, bench 37, hub 209, models 24, all passed;
   `python3 -B scripts/check.py` passed. Unverified: atomic `.bak` and save over an open file on
   Windows (task 4, LOCAL-VERIFY).
+- 2026-11-30: status checked against the code (files and git history; tests not run). Tasks 1-3 and
+  3b: `CacheLoadError` and the `.bak` write in `i18n/mt_fallback.py`, and the three new test files,
+  present. Task 4 open: `plans/README.md` records a Windows Python 3.14 full build with no failures,
+  but no i18n suite counts are recorded here, and save over an open file is unverified.

@@ -1,0 +1,22 @@
+{
+  "state": "no_python",
+  "python": {
+    "found": false,
+    "version": null,
+    "path": null,
+    "ok": false,
+    "command": [
+      "py",
+      "-3"
+    ]
+  },
+  "tool": {
+    "found": true,
+    "folder": "D:\\src\\saropa_translate"
+  },
+  "folder": {
+    "open": true,
+    "path": "D:\\src\\my_app"
+  },
+  "minimum": "3.11"
+}

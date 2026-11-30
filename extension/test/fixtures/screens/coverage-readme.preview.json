@@ -1,0 +1,10 @@
+{
+  "schema": "coverage-readme.v1",
+  "project": "my_app",
+  "file": "README.md",
+  "changed": true,
+  "before": null,
+  "after": "| Language | Complete |\n|---|---|\n| German | 96.0% |",
+  "written": false,
+  "refused": []
+}

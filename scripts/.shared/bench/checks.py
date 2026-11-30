@@ -42,6 +42,8 @@ LEAK_PHRASES: tuple[str, ...] = (
     "只输出译文", "严格遵循所有约束要求", "placeholder tokens", "ICU MessageFormat",
     # The ICU form instructions (adapters/base.icu_instructions).
     "exactly these forms", "只写这些形式",
+    # The written-ordinal line of the same function.
+    "write the ordinal numbers this way", "序数的写法",
 )
 # Control and think tokens a chat model can emit (plan 3.10 hard list).
 _CONTROL = re.compile(r"</?think>|<\|im_start\|>|<\|im_end\|>|<\|endoftext\|>|<\|[a-z_]+\|>")

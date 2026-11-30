@@ -1,0 +1,13 @@
+{
+  "project": {
+    "name": "my_app",
+    "folder": "D:\\src\\my_app"
+  },
+  "checkedAt": null,
+  "rechecking": {
+    "label": "Reading translation files",
+    "done": 3,
+    "total": 8
+  },
+  "run": null
+}

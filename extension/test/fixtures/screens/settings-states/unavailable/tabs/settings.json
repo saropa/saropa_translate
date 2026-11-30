@@ -1,0 +1,9 @@
+{
+  "status": "unavailable",
+  "unavailable": {
+    "why": "Python 3.11 or newer is needed.",
+    "copy": "https://www.python.org/downloads/",
+    "settings": false
+  },
+  "confirm": null
+}

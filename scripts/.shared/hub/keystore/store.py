@@ -16,6 +16,12 @@ another. Engine ids are plain names and appear in the file; values never
 do. Every value read or written is registered with ``redaction`` so it cannot
 reach an output afterward.
 
+Environment variable (WS20 open item 2): when the user setting
+``shared.keys_from_env`` is true (default off), an engine with no stored key
+may take it from ``SAROPA_TRANSLATE_KEY_<ENGINE>``. A stored key wins. The
+value gets the same checks and redaction as a stored one, is never written to
+the file, and no message repeats it.
+
 Error messages name the engine and the step, never the value. Messages
 shown to people go through the ``keys`` catalog area (WS21 ``t()``).
 """
@@ -30,7 +36,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
-from typing import Iterable, Literal
+from typing import Callable, Iterable, Literal
 
 from hub.l10n import t
 
@@ -48,6 +54,12 @@ FILE_NAME = "keys.dpapi"
 # Plaintext layout inside a blob: version tag, engine id, value.
 _BLOB_TAG = b"v1"
 _SEP = b"\0"
+# The user setting (a shared C15 field) that allows the environment fallback; one literal each.
+ENV_SETTING = "keys_from_env"
+ENV_DEFAULT = False
+# Variable name prefix; the engine id follows. Derived, never typed by the user,
+# so a key cannot be entered where a variable name is expected.
+ENV_PREFIX = "SAROPA_TRANSLATE_KEY_"
 
 # Engine ids: lowercase registry-style names, so an id is never a secret and is safe to print.
 ENGINE_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -91,6 +103,36 @@ def check_value(value: str) -> str:
     return value
 
 
+def env_variable(engine_id: str) -> str:
+    """The environment variable read for *engine_id*: ``deep-l.v2`` gives ``SAROPA_TRANSLATE_KEY_DEEP_L_V2``."""
+    # "." and "-" are legal in engine ids but not in shell variable names.
+    return ENV_PREFIX + re.sub(r"[.-]", "_", check_engine_id(engine_id)).upper()
+
+
+def env_enabled(root: Path | str) -> bool:
+    """True only when the shared settings under hub root *root* hold ``keys_from_env`` as boolean True.
+
+    Fails closed: a missing, unreadable or damaged settings file, or any
+    other value (``"true"``, ``1``), leaves the fallback off.
+    """
+    # Imported here: hub.settings imports this package, so a top-level import would be a cycle.
+    from hub.settings import paths  # noqa: PLC0415
+
+    try:
+        data = json.loads(paths.shared_file(Path(root)).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ENV_DEFAULT
+    shared = data.get("shared") if isinstance(data, dict) else None
+    return isinstance(shared, dict) and shared.get(ENV_SETTING, ENV_DEFAULT) is True
+
+
+def _hub_root() -> Path:
+    """The hub root the settings commands use (honors the settings folder override)."""
+    from hub.settings import paths  # noqa: PLC0415  (cycle, as in env_enabled)
+
+    return paths.hub_root()
+
+
 class KeyStore:
     """One key file and its protector. Thread-safe; reads the file on every call.
 
@@ -99,9 +141,16 @@ class KeyStore:
     entries, so the cost is a small read and one unprotect.
     """
 
-    def __init__(self, path: Path | str, protector: Protector | None = None):
-        """Bind the store to *path*; *protector* defaults to DPAPI (Windows only)."""
+    def __init__(self, path: Path | str, protector: Protector | None = None, *,
+                 settings_root: Path | str | Callable[[], Path] | None = None):
+        """Bind the store to *path*; *protector* defaults to DPAPI (Windows only).
+
+        *settings_root* is the hub root whose shared settings allow the
+        environment fallback; by default the folder holding the key file,
+        which is the layout of a hub root.
+        """
         self.path = Path(path)
+        self._settings_root = self.path.parent if settings_root is None else settings_root
         self._protector = protector
         self._lock = threading.Lock()
 
@@ -200,6 +249,28 @@ class KeyStore:
         _redact.remember(value)
         return value
 
+    # ---- environment fallback ---------------------------------------------
+
+    def _env_value(self, engine_id: str) -> str | None:
+        """The variable's raw text when the user setting allows it and it is not empty, else None.
+
+        The setting is read on every call, like the file, so switching it
+        off takes effect without restarting the daemon.
+        """
+        root = self._settings_root() if callable(self._settings_root) else self._settings_root
+        # Off (the default) means the variable is not even looked at.
+        if not env_enabled(root):
+            return None
+        raw = os.environ.get(env_variable(engine_id))
+        # An empty variable is the same as an unset one.
+        if not raw:
+            return None
+        # Registered before any check, so a refused value cannot be printed either.
+        # Shorter text is left out: redacting it would blank ordinary words.
+        if len(raw) >= 8:
+            _redact.remember(raw)
+        return raw
+
     # ---- C13 operations ---------------------------------------------------
 
     def engines(self) -> list[str]:
@@ -208,23 +279,33 @@ class KeyStore:
             return sorted(self._read())
 
     def status(self, engine_id: str) -> Literal["present", "absent"]:
-        """``present`` or ``absent`` for one engine; never reads the value."""
+        """``present`` or ``absent`` for one engine; never unprotects or returns a value."""
         check_engine_id(engine_id)
-        # A missing file is "absent" for everyone and needs no protector.
-        if not self.path.exists():
-            return ABSENT
-        with self._lock:
-            return PRESENT if engine_id in self._read() else ABSENT
+        # A missing file holds nothing and needs no protector.
+        if self.path.exists():
+            with self._lock:
+                if engine_id in self._read():
+                    return PRESENT
+        # An unusable variable counts as absent: get() would refuse it.
+        raw = self._env_value(engine_id)
+        return PRESENT if raw and KEY_VALUE.fullmatch(raw) else ABSENT
 
     def get(self, engine_id: str) -> str:
         """The key for *engine_id* (engine code only; never log it). Raises when absent."""
         check_engine_id(engine_id)
         with self._lock:
             keys = self._read()
-            # Absent is an error for engine code: it must not call a cloud API without a key.
-            if engine_id not in keys:
-                raise KeyStoreError(t("keys.error.absent", engine=engine_id))
-            return self._open(engine_id, keys[engine_id])
+            # A stored key wins over the environment.
+            if engine_id in keys:
+                return self._open(engine_id, keys[engine_id])
+        raw = self._env_value(engine_id)
+        # Absent is an error for engine code: it must not call a cloud API without a key.
+        if raw is None:
+            raise KeyStoreError(t("keys.error.absent", engine=engine_id))
+        # The message names the variable only, never its text.
+        if not KEY_VALUE.fullmatch(raw):
+            raise KeyStoreError(t("keys.error.bad_env", engine=engine_id, variable=env_variable(engine_id)))
+        return raw
 
     def set(self, engine_id: str, value: str) -> None:
         """Store or replace the key for *engine_id*."""
@@ -253,14 +334,17 @@ class KeyStore:
     def status_view(self, engine_ids: Iterable[str]) -> list[dict[str, object]]:
         """What a screen may show per engine (task 6): status and allowed actions, never the value.
 
-        Present keys offer ``replace`` and ``delete``; absent keys offer
-        ``set``. Built from ``status`` only, so no value is ever unprotected
+        Stored keys offer ``replace`` and ``delete``; others offer ``set``,
+        including a key present only through the environment, which the
+        hub cannot delete. No value is ever unprotected
         to build it.
         """
         rows = []
+        # A missing file needs no protector, so it is not read at all.
+        stored = set(self.engines()) if self.path.exists() else set()
         for engine_id in engine_ids:
             state = self.status(engine_id)
-            actions = ["replace", "delete"] if state == PRESENT else ["set"]
+            actions = ["replace", "delete"] if engine_id in stored else ["set"]
             rows.append({"engine": engine_id, "status": state, "actions": actions})
         return rows
 
@@ -295,7 +379,8 @@ def default_store() -> KeyStore:
     global _default
     with _default_lock:
         if _default is None:
-            _default = KeyStore(default_path())
+            # The default file ignores the settings folder override, so the setting is read from the hub root.
+            _default = KeyStore(default_path(), settings_root=_hub_root)
         return _default
 
 

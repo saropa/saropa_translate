@@ -1,0 +1,29 @@
+{
+  "schema": "project-config-save.v1",
+  "diff": [
+    {
+      "field": "locales",
+      "before": [
+        "de",
+        "fr"
+      ],
+      "after": [
+        "de",
+        "fr",
+        "ar"
+      ]
+    },
+    {
+      "field": "dnt_terms",
+      "before": [
+        "Saropa"
+      ],
+      "after": [
+        "Saropa",
+        "Fahrenheit"
+      ]
+    }
+  ],
+  "written": ".saropa-translate/config.yaml",
+  "refused": []
+}

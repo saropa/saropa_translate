@@ -1,0 +1,1654 @@
+{
+  "status": "attention",
+  "checkedAt": "2026-11-30T14:00:00.000Z",
+  "stale": false,
+  "totals": {
+    "broken": 9,
+    "warnings": 4,
+    "missing": 48,
+    "unused": 2,
+    "languages": 8
+  },
+  "unusedPending": false,
+  "truncated": false,
+  "languages": [
+    {
+      "locale": "de",
+      "name": "German"
+    },
+    {
+      "locale": "es",
+      "name": "Spanish"
+    },
+    {
+      "locale": "fr",
+      "name": "French"
+    },
+    {
+      "locale": "it",
+      "name": "Italian"
+    },
+    {
+      "locale": "ja",
+      "name": "Japanese"
+    },
+    {
+      "locale": "ko",
+      "name": "Korean"
+    },
+    {
+      "locale": "pt-BR",
+      "name": "Portuguese (Brazil)"
+    },
+    {
+      "locale": "zh",
+      "name": "Chinese"
+    }
+  ],
+  "groups": [
+    {
+      "id": "broken:placeholder_changed",
+      "severity": "broken",
+      "kind": "placeholder_changed",
+      "count": 3
+    },
+    {
+      "id": "broken:plural_broken",
+      "severity": "broken",
+      "kind": "plural_broken",
+      "count": 2
+    },
+    {
+      "id": "broken:markup_broken",
+      "severity": "broken",
+      "kind": "markup_broken",
+      "count": 1
+    },
+    {
+      "id": "broken:garbage",
+      "severity": "broken",
+      "kind": "garbage",
+      "count": 1
+    },
+    {
+      "id": "broken:brand_changed",
+      "severity": "broken",
+      "kind": "brand_changed",
+      "count": 1
+    },
+    {
+      "id": "broken:script_wrong",
+      "severity": "broken",
+      "kind": "script_wrong",
+      "count": 1
+    },
+    {
+      "id": "warning:plural_broken",
+      "severity": "warning",
+      "kind": "plural_broken",
+      "count": 1
+    },
+    {
+      "id": "warning:english_left",
+      "severity": "warning",
+      "kind": "english_left",
+      "count": 2
+    },
+    {
+      "id": "warning:garbage",
+      "severity": "warning",
+      "kind": "garbage",
+      "count": 1
+    },
+    {
+      "id": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "count": 48
+    },
+    {
+      "id": "unused:unused",
+      "severity": "unused",
+      "kind": "unused",
+      "count": 2
+    }
+  ],
+  "rows": [
+    {
+      "id": "p-d68b22b2b420118f",
+      "group": "broken:placeholder_changed",
+      "severity": "broken",
+      "kind": "placeholder_changed",
+      "key": "appTitleCount",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "{count} contacts",
+      "value": "{anzahl} Kontakte",
+      "detail": "brace '{count}': English 1, value 0",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": {
+        "id": "r-cf02e30e93e799a2",
+        "kind": "restore_placeholder_name",
+        "before": "{anzahl} Kontakte",
+        "after": "{count} Kontakte",
+        "highlight": {
+          "before": [
+            [
+              0,
+              8
+            ]
+          ],
+          "after": [
+            [
+              0,
+              7
+            ]
+          ]
+        },
+        "needsReview": false
+      },
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "fix",
+        "edit",
+        "fine",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-07a8a3536d3d47fe",
+      "group": "broken:placeholder_changed",
+      "severity": "broken",
+      "kind": "placeholder_changed",
+      "key": "greetingName",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "Hello {name}",
+      "value": "Hallo",
+      "detail": "brace '{name}': English 1, value 0",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "fine",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-49665fd5d8e4caa7",
+      "group": "broken:placeholder_changed",
+      "severity": "broken",
+      "kind": "placeholder_changed",
+      "key": "appTitleCount",
+      "locale": "fr",
+      "resource": "lib/l10n/app_fr.arb",
+      "english": "{count} contacts",
+      "value": "{anzahl} Kontakte",
+      "detail": "brace '{count}': English 1, value 0",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "fine",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-7690cf30b2fb2895",
+      "group": "broken:plural_broken",
+      "severity": "broken",
+      "kind": "plural_broken",
+      "key": "itemsSelected",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "{count, plural, one{# item selected} other{# items selected}}",
+      "value": "{count, plural, other{# Elemente ausgewählt}}",
+      "detail": "count: de needs one",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": {
+        "id": "r-1eedd2bae29ffd39",
+        "kind": "add_plural_form",
+        "before": "{count, plural, other{# Elemente ausgewählt}}",
+        "after": "{count, plural, one{# Elemente ausgewählt} other{# Elemente ausgewählt}}",
+        "highlight": {
+          "before": [],
+          "after": [
+            [
+              16,
+              43
+            ]
+          ]
+        },
+        "needsReview": true
+      },
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "fix",
+        "edit",
+        "fine",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-2de8a0a9b0ded8bb",
+      "group": "broken:plural_broken",
+      "severity": "broken",
+      "kind": "plural_broken",
+      "key": "itemsSelected",
+      "locale": "ja",
+      "resource": "lib/l10n/app_ja.arb",
+      "english": "{count, plural, one{# item selected} other{# items selected}}",
+      "value": "{count, plural, other{# Elemente ausgewählt}}",
+      "detail": "count: de needs one",
+      "known": true,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "fine",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-95e1947823bf598c",
+      "group": "broken:markup_broken",
+      "severity": "broken",
+      "kind": "markup_broken",
+      "key": "termsAccept",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "Accept the <b>terms</b>",
+      "value": "Akzeptiere die <b>Bedingungen",
+      "detail": "markup_close '</b>': English 1, value 0",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "fine",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-53e425ea32d96edc",
+      "group": "broken:garbage",
+      "severity": "broken",
+      "kind": "garbage",
+      "key": "buttonSave",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "Save",
+      "value": "Translation: Speichern",
+      "detail": "prompt wording in value: 'Translation:'",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "fine",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-cc6898e454a8e98c",
+      "group": "broken:brand_changed",
+      "severity": "broken",
+      "kind": "brand_changed",
+      "key": "aboutSaropa",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "About Saropa Contacts",
+      "value": "Über Saropas Kontakte",
+      "detail": "'Saropa': English 1, value 0",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [
+        "About",
+        "Saropa",
+        "Contacts"
+      ],
+      "actions": [
+        "edit",
+        "fine",
+        "keepText",
+        "keepWord",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-917b931b8e1fe04f",
+      "group": "broken:script_wrong",
+      "severity": "broken",
+      "kind": "script_wrong",
+      "key": "labelHome",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "Home",
+      "value": "Дом",
+      "detail": "Cyrillic letters",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "fine",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-7c6d50e865d1bab9",
+      "group": "warning:plural_broken",
+      "severity": "warning",
+      "kind": "plural_broken",
+      "key": "daysLeft",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "{n, plural, one{# day} other{# days}}",
+      "value": "{n, plural, zero{keine Tage} one{# Tag} other{# Tage}}",
+      "detail": "n: de does not use zero",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "fine",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-395ab343889d3764",
+      "group": "warning:english_left",
+      "severity": "warning",
+      "kind": "english_left",
+      "key": "weatherFahrenheit",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "Fahrenheit",
+      "value": "Fahrenheit",
+      "detail": "value text is identical to English",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [
+        "Fahrenheit"
+      ],
+      "actions": [
+        "edit",
+        "fine",
+        "keepText",
+        "keepWord",
+        "remove"
+      ]
+    },
+    {
+      "id": "p-ffe803dc4b73baca",
+      "group": "warning:english_left",
+      "severity": "warning",
+      "kind": "english_left",
+      "key": "weatherFahrenheit",
+      "locale": "es",
+      "resource": "lib/l10n/app_es.arb",
+      "english": "Fahrenheit",
+      "value": "Fahrenheit",
+      "detail": "value text is identical to English",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [
+        "Fahrenheit"
+      ],
+      "actions": [
+        "edit",
+        "fine",
+        "keepText",
+        "keepWord",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-c2507137c4c90585",
+      "group": "warning:garbage",
+      "severity": "warning",
+      "kind": "garbage",
+      "key": "labelOk",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "OK",
+      "value": "In Ordnung, einverstanden",
+      "detail": "length 12.50 times English 2",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "fine",
+        "remove",
+        "where"
+      ]
+    },
+    {
+      "id": "p-094351ea00edde06",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem1",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "Setting number 1",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText",
+        "where"
+      ]
+    },
+    {
+      "id": "p-41ff1f3070e55fc7",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem2",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "Setting number 2",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-2c704951b37b8ba9",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem3",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "Setting number 3",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-c467897a98248788",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem4",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "Setting number 4",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-554aa72f7de34d9b",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem5",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "Setting number 5",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-0872eb9dc00012a6",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem6",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "english": "Setting number 6",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-7ff7910d20b7157a",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem1",
+      "locale": "es",
+      "resource": "lib/l10n/app_es.arb",
+      "english": "Setting number 1",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText",
+        "where"
+      ]
+    },
+    {
+      "id": "p-48ccbaa5bf8e9a1d",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem2",
+      "locale": "es",
+      "resource": "lib/l10n/app_es.arb",
+      "english": "Setting number 2",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-0723400bdd0b94a3",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem3",
+      "locale": "es",
+      "resource": "lib/l10n/app_es.arb",
+      "english": "Setting number 3",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-0fbc7ed9e2840482",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem4",
+      "locale": "es",
+      "resource": "lib/l10n/app_es.arb",
+      "english": "Setting number 4",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-f4176fec0138ae92",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem5",
+      "locale": "es",
+      "resource": "lib/l10n/app_es.arb",
+      "english": "Setting number 5",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-ab05e733505532a5",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem6",
+      "locale": "es",
+      "resource": "lib/l10n/app_es.arb",
+      "english": "Setting number 6",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-13e0d54c5d70f3e9",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem1",
+      "locale": "fr",
+      "resource": "lib/l10n/app_fr.arb",
+      "english": "Setting number 1",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText",
+        "where"
+      ]
+    },
+    {
+      "id": "p-a4edc0827f094b57",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem2",
+      "locale": "fr",
+      "resource": "lib/l10n/app_fr.arb",
+      "english": "Setting number 2",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-d6a79bdf2a670996",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem3",
+      "locale": "fr",
+      "resource": "lib/l10n/app_fr.arb",
+      "english": "Setting number 3",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-dfa32d52a13ce9e4",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem4",
+      "locale": "fr",
+      "resource": "lib/l10n/app_fr.arb",
+      "english": "Setting number 4",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-ad891388ab518807",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem5",
+      "locale": "fr",
+      "resource": "lib/l10n/app_fr.arb",
+      "english": "Setting number 5",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-df8ef818cfbdf15f",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem6",
+      "locale": "fr",
+      "resource": "lib/l10n/app_fr.arb",
+      "english": "Setting number 6",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-0575e0c042f6f710",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem1",
+      "locale": "it",
+      "resource": "lib/l10n/app_it.arb",
+      "english": "Setting number 1",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText",
+        "where"
+      ]
+    },
+    {
+      "id": "p-7750b22952928796",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem2",
+      "locale": "it",
+      "resource": "lib/l10n/app_it.arb",
+      "english": "Setting number 2",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-c00a7b8cfc579a95",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem3",
+      "locale": "it",
+      "resource": "lib/l10n/app_it.arb",
+      "english": "Setting number 3",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-86f17fe68f135abc",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem4",
+      "locale": "it",
+      "resource": "lib/l10n/app_it.arb",
+      "english": "Setting number 4",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-ceb699ebd68e9ebf",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem5",
+      "locale": "it",
+      "resource": "lib/l10n/app_it.arb",
+      "english": "Setting number 5",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-d3ab11f99670015c",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem6",
+      "locale": "it",
+      "resource": "lib/l10n/app_it.arb",
+      "english": "Setting number 6",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-0524079f94d45b34",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem1",
+      "locale": "ja",
+      "resource": "lib/l10n/app_ja.arb",
+      "english": "Setting number 1",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText",
+        "where"
+      ]
+    },
+    {
+      "id": "p-552fa427b1764464",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem2",
+      "locale": "ja",
+      "resource": "lib/l10n/app_ja.arb",
+      "english": "Setting number 2",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-5118669c0daaeb7f",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem3",
+      "locale": "ja",
+      "resource": "lib/l10n/app_ja.arb",
+      "english": "Setting number 3",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-c7f1972e6d21ca15",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem4",
+      "locale": "ja",
+      "resource": "lib/l10n/app_ja.arb",
+      "english": "Setting number 4",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-e069c574a600edf2",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem5",
+      "locale": "ja",
+      "resource": "lib/l10n/app_ja.arb",
+      "english": "Setting number 5",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-9e130c6641266890",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem6",
+      "locale": "ja",
+      "resource": "lib/l10n/app_ja.arb",
+      "english": "Setting number 6",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-a190b8309870ad3b",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem1",
+      "locale": "ko",
+      "resource": "lib/l10n/app_ko.arb",
+      "english": "Setting number 1",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText",
+        "where"
+      ]
+    },
+    {
+      "id": "p-8ab85475e2b4c53c",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem2",
+      "locale": "ko",
+      "resource": "lib/l10n/app_ko.arb",
+      "english": "Setting number 2",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-ea6e852ab94e2164",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem3",
+      "locale": "ko",
+      "resource": "lib/l10n/app_ko.arb",
+      "english": "Setting number 3",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-7f10e6b570e343fc",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem4",
+      "locale": "ko",
+      "resource": "lib/l10n/app_ko.arb",
+      "english": "Setting number 4",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-99bd4153313aa664",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem5",
+      "locale": "ko",
+      "resource": "lib/l10n/app_ko.arb",
+      "english": "Setting number 5",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-b81b566d42875b3f",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem6",
+      "locale": "ko",
+      "resource": "lib/l10n/app_ko.arb",
+      "english": "Setting number 6",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-a79bc44c112ba6e0",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem1",
+      "locale": "pt-BR",
+      "resource": "lib/l10n/app_pt_BR.arb",
+      "english": "Setting number 1",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText",
+        "where"
+      ]
+    },
+    {
+      "id": "p-189d285d9cef2b96",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem2",
+      "locale": "pt-BR",
+      "resource": "lib/l10n/app_pt_BR.arb",
+      "english": "Setting number 2",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-d55fb08797e0e8b6",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem3",
+      "locale": "pt-BR",
+      "resource": "lib/l10n/app_pt_BR.arb",
+      "english": "Setting number 3",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-05ed4c700f8cb8ff",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem4",
+      "locale": "pt-BR",
+      "resource": "lib/l10n/app_pt_BR.arb",
+      "english": "Setting number 4",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-47ad820f86b61b0e",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem5",
+      "locale": "pt-BR",
+      "resource": "lib/l10n/app_pt_BR.arb",
+      "english": "Setting number 5",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-f50aad385c22620f",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem6",
+      "locale": "pt-BR",
+      "resource": "lib/l10n/app_pt_BR.arb",
+      "english": "Setting number 6",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-20123b281c847cd1",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem1",
+      "locale": "zh",
+      "resource": "lib/l10n/app_zh.arb",
+      "english": "Setting number 1",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [
+        {
+          "label": "lib/views/home_view.dart:42",
+          "ref": "ref2"
+        }
+      ],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText",
+        "where"
+      ]
+    },
+    {
+      "id": "p-8d7bbbbf963236b6",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem2",
+      "locale": "zh",
+      "resource": "lib/l10n/app_zh.arb",
+      "english": "Setting number 2",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-0240b18211c29bf7",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem3",
+      "locale": "zh",
+      "resource": "lib/l10n/app_zh.arb",
+      "english": "Setting number 3",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-51c75d1379c19eff",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem4",
+      "locale": "zh",
+      "resource": "lib/l10n/app_zh.arb",
+      "english": "Setting number 4",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-14e616075b3f6524",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem5",
+      "locale": "zh",
+      "resource": "lib/l10n/app_zh.arb",
+      "english": "Setting number 5",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "p-a11ef5509881997c",
+      "group": "missing:missing",
+      "severity": "missing",
+      "kind": "missing",
+      "key": "settingsItem6",
+      "locale": "zh",
+      "resource": "lib/l10n/app_zh.arb",
+      "english": "Setting number 6",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "edit",
+        "keepText"
+      ]
+    },
+    {
+      "id": "u-92eb2310cdaf445d",
+      "group": "unused:unused",
+      "severity": "unused",
+      "kind": "unused",
+      "key": "oldBanner",
+      "locale": "en",
+      "resource": "lib/l10n/app_en.arb",
+      "english": "",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": false,
+      "words": [],
+      "actions": [
+        "removeUnused"
+      ]
+    },
+    {
+      "id": "u-d5221e4371b7b7f0",
+      "group": "unused:unused",
+      "severity": "unused",
+      "kind": "unused",
+      "key": "status_archived",
+      "locale": "en",
+      "resource": "lib/l10n/app_en.arb",
+      "english": "",
+      "value": null,
+      "detail": "",
+      "known": false,
+      "where": [],
+      "repair": null,
+      "dynamic": true,
+      "words": [],
+      "actions": []
+    }
+  ],
+  "known": 1,
+  "canHideKnown": false,
+  "busy": [
+    "p-d68b22b2b420118f",
+    "p-7690cf30b2fb2895"
+  ],
+  "errors": {},
+  "notice": null,
+  "bad": {
+    "found": 2,
+    "checked": 4200
+  },
+  "qa": {
+    "scope": "project",
+    "rows": [
+      {
+        "id": "my_app_infra_hooks_unset",
+        "title": "Commit checks never run",
+        "project": "my_app",
+        "tool": "detected",
+        "qa": "open",
+        "ref": "ref1",
+        "evidence": [
+          "hooks.hookspath_unset: .githooks/pre-commit"
+        ]
+      }
+    ],
+    "closable": 0
+  },
+  "qaPreview": null,
+  "focus": null,
+  "dev": false,
+  "translation": true
+}

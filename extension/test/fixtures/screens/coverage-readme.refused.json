@@ -1,0 +1,15 @@
+{
+  "schema": "coverage-readme.v1",
+  "project": "my_app",
+  "file": null,
+  "changed": false,
+  "before": null,
+  "after": null,
+  "written": false,
+  "refused": [
+    {
+      "reason_key": "coverage.refused.no_readme",
+      "reason": "This project has no README."
+    }
+  ]
+}

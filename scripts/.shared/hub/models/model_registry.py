@@ -31,6 +31,63 @@ def load_registry(path: Path | None = None) -> list[dict]:
     return copy.deepcopy(data["models"])
 
 
+# Top-level registry fields the engine upgrade check reads (PLAN_engine_upgrade.md
+# B1), with the value used when an older registry file lacks one. One place, so
+# the status page, the old pipeline's picker and the tests agree on them.
+META_DEFAULTS: dict = {
+    "list_date": None,
+    "watch": [],
+    "default_ladder": [],
+    "no_gpu_default": None,
+    "trial_locales": [],
+    "digest_check": {"proven": False, "note": None},
+}
+
+
+def load_meta(path: Path | None = None) -> dict:
+    """Return the registry's top-level upgrade fields (list date, watch list, ladder, digest proof).
+
+    Why separate from ``load_registry``: that returns the model list only, and
+    every existing caller relies on that shape. Missing fields take
+    ``META_DEFAULTS`` so a registry without them still loads (the check then
+    simply has nothing to compare).
+    """
+    data = json.loads((path or REGISTRY_PATH).read_text(encoding="utf-8"))
+    # Same schema guard as load_registry: a bump means fields changed meaning.
+    if data.get("schema") != 1:
+        raise ValueError(f"unsupported registry schema: {data.get('schema')!r}")
+    return {key: copy.deepcopy(data.get(key, default)) for key, default in META_DEFAULTS.items()}
+
+
+def find_version(models: list[dict], tag: str) -> tuple[dict, dict] | tuple[None, None]:
+    """Return ``(model, version)`` for ``tag``, or ``(None, None)`` when no model lists it.
+
+    Case-insensitive like ``find_by_tag``; the version dict carries the
+    upgrade fields (``vram_need_gb``, ``stamp``) the model entry does not.
+    """
+    for model in models:
+        for version in model["versions"]:
+            # Ollama tags are case-insensitive in practice.
+            if version.get("tag") and version["tag"].lower() == tag.lower():
+                return model, version
+    return None, None
+
+
+def vram_need(version: dict | None) -> tuple[float | None, str]:
+    """``(gigabytes, source)`` a version needs on the card; ``(None, "unknown")`` when not known.
+
+    The source is ``measured`` or ``estimate`` so the page can say which; a
+    malformed or missing block is unknown, never zero (zero would "fit").
+    """
+    block = (version or {}).get("vram_need_gb")
+    # Only a mapping with a positive number counts as known.
+    if isinstance(block, dict):
+        value = block.get("value")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return float(value), str(block.get("source") or "estimate")
+    return None, "unknown"
+
+
 def unknown_license() -> dict:
     """License block for a model nothing has been learned about."""
     return {"name": "unknown", "id": None, "commercial_use": "unknown",

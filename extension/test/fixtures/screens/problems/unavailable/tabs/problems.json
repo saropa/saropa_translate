@@ -1,0 +1,55 @@
+{
+  "status": "unavailable",
+  "checkedAt": null,
+  "stale": false,
+  "totals": {
+    "broken": 0,
+    "warnings": 0,
+    "missing": 0,
+    "unused": null,
+    "languages": 0
+  },
+  "unusedPending": false,
+  "truncated": false,
+  "languages": [],
+  "groups": [],
+  "rows": [],
+  "known": 0,
+  "canHideKnown": false,
+  "busy": [],
+  "errors": {},
+  "notice": null,
+  "bad": {
+    "found": 2,
+    "checked": 4200
+  },
+  "qa": {
+    "scope": "project",
+    "rows": [
+      {
+        "id": "my_app_infra_hooks_unset",
+        "title": "Commit checks never run",
+        "project": "my_app",
+        "tool": "detected",
+        "qa": "open",
+        "ref": "ref1",
+        "evidence": [
+          "hooks.hookspath_unset: .githooks/pre-commit"
+        ]
+      }
+    ],
+    "closable": 0
+  },
+  "qaPreview": null,
+  "focus": null,
+  "dev": false,
+  "translation": true,
+  "unavailable": {
+    "title": "No translation files found",
+    "why": "Problems appear here once the folder has translation files.",
+    "action": {
+      "label": "Open Overview",
+      "command": "saropaTranslate.openScreen"
+    }
+  }
+}

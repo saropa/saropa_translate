@@ -1,6 +1,6 @@
 # WS13: VS Code extension: cross-project reporting and configuration
 
-Status: tasks 1-5 and 7 done in the cloud (2026-11-29); task 6 LOCAL (bugs/human/WS13_EXTENSION_SCREENSHOTS.md); private report-only .vsix packaged (`build.py package`; translation features off in `extension/src/features.ts`), not yet checked inside VS Code. Wave 5 for daemon-backed features; the webview host and the read-only reporting
+Status (2026-11-30): tasks 1-5 and 7 were built, and the whole plan is now superseded by `plans/PLAN_extension_ux.md` and the screen rebuild (see the 2026-11-30 status log entry); task 6 is replaced by the rebuild's per-tab visual check, which is not finished; translation features are now on in `extension/src/features.ts`; nothing is verified inside a real VS Code by a recorded owner check. Wave 5 for daemon-backed features; the webview host and the read-only reporting
 pages can start in wave 3 against fixtures. Mode: CLOUD for TypeScript code and unit tests if Node is
 available in the session (not stated; unverified); the real Extension Development Host check is LOCAL.
 Branch: `ws13-extension`. Plan phase 8. Hub plan sections: 6.8, 6.9, 8.2-8.4, 10.3, 10.4, D3, D26, D27.
@@ -150,3 +150,13 @@ A named-pipe transport to the daemon (if WS11 chooses it) is Windows-specific: L
   Unverified: everything inside a real VS Code (LOCAL-VERIFY, bugs/human/WS13_EXTENSION_HOST_CHECKS.md).
 - 2026-11-29: `extension/package-lock.json` tracked; the secret guard skips npm integrity-hash lines in
   files named package-lock.json only (owner approval). `build.py test hub tooling`: 1268 ran, all pass.
+- 2026-11-30: checked against the code (files and git history; tests not run). The screen rebuild
+  (`extension/src/screens/`, `checks/`, `sidebar.ts`, `statusBar.ts`, `notifier.ts`) supersedes:
+  task 1 (status bar: rebuilt), task 2 (webview host and bridge: screen panels), task 3 (read-only
+  fallback: project check), task 4 (configuration actions: the screen tabs), task 5 (toasts:
+  rebuilt notifier), task 6 (screenshots: per-tab visual check and `build.py screens`, still open
+  there) and task 7 (language picker, setup, key scan: Setup and Audit tabs). The old pages
+  (`panel.ts`, `pagePanel.ts`, `pageSpecs.ts`) are still in the tree until the rebuild removes them.
+  `bugs/human/WS13_*.md` describe the old UI. Still open elsewhere: queueing a job with scope and
+  window (open item 5; background runs not ruled, O3), and `build.py test` running `npm test` (open
+  item 7; `build.py package` runs it). Open items 5 and 6 of the first "Open items" list: unverified.

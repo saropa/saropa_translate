@@ -1,0 +1,178 @@
+{
+  "kind": "review",
+  "at": "2026-11-30T14:05:00.000Z",
+  "ok": false,
+  "data": null,
+  "lastGood": {
+    "at": "2026-11-30T12:00:00.000Z",
+    "data": {
+      "attention": {
+        "project": "my_app",
+        "total": 5,
+        "items": [
+          {
+            "resource": "lib/l10n/app_de.arb",
+            "key": "appTitleCount",
+            "locale": "de",
+            "level": "failed",
+            "english": "{count} contacts",
+            "value": "{anzahl} Kontakte",
+            "engine": "qwen",
+            "model": "",
+            "notes": [
+              "qwen_version_unknown"
+            ],
+            "reasons": [
+              "problem",
+              "qwen"
+            ],
+            "entry": null,
+            "oldValue": null
+          },
+          {
+            "resource": "lib/l10n/app_de.arb",
+            "key": "buttonSave",
+            "locale": "de",
+            "level": "translated",
+            "english": "Save",
+            "value": "Speichern",
+            "engine": "qwen",
+            "model": "",
+            "notes": [
+              "qwen_version_unknown"
+            ],
+            "reasons": [
+              "qwen"
+            ],
+            "entry": null,
+            "oldValue": null
+          },
+          {
+            "resource": "lib/l10n/app_fr.arb",
+            "key": "greetingName",
+            "locale": "fr",
+            "level": "outdated",
+            "english": "Welcome back, {name}",
+            "value": "Bonjour {name}",
+            "engine": "hub",
+            "model": "qwen3:8b",
+            "notes": [],
+            "reasons": [
+              "english_changed"
+            ],
+            "entry": null,
+            "oldValue": null
+          },
+          {
+            "resource": "lib/l10n/app_ja.arb",
+            "key": "labelHome",
+            "locale": "ja",
+            "level": "translated",
+            "english": "Home",
+            "value": "ホーム",
+            "engine": "hub",
+            "model": "qwen3.5:9b",
+            "notes": [],
+            "reasons": [
+              "redone"
+            ],
+            "entry": 4,
+            "oldValue": "家"
+          },
+          {
+            "resource": "lib/l10n/app_es.arb",
+            "key": "labelOk",
+            "locale": "es",
+            "level": "translated",
+            "english": "OK",
+            "value": "DE ACUERDO",
+            "engine": "google",
+            "model": "",
+            "notes": [],
+            "reasons": [
+              "google"
+            ],
+            "entry": null,
+            "oldValue": null
+          }
+        ]
+      },
+      "levels": {
+        "counts": {
+          "missing": 1,
+          "failed": 1,
+          "translated": 0,
+          "blind_approved": 1,
+          "native_approved": 1,
+          "blocked": 1,
+          "outdated": 1
+        },
+        "strings": [
+          {
+            "resource": "lib/l10n/app_de.arb",
+            "key": "buttonSave",
+            "locale": "de",
+            "level": "native_approved",
+            "english": "Save",
+            "value": "Speichern",
+            "sourceChanged": false
+          },
+          {
+            "resource": "lib/l10n/app_de.arb",
+            "key": "buttonCancel",
+            "locale": "de",
+            "level": "blind_approved",
+            "english": "Cancel",
+            "value": "Abbrechen",
+            "sourceChanged": false
+          },
+          {
+            "resource": "lib/l10n/app_de.arb",
+            "key": "aboutSaropa",
+            "locale": "de",
+            "level": "blocked",
+            "english": "About Saropa",
+            "value": "Über Saropa",
+            "sourceChanged": false
+          },
+          {
+            "resource": "lib/l10n/app_de.arb",
+            "key": "appTitleCount",
+            "locale": "de",
+            "level": "failed",
+            "english": "{count} contacts",
+            "value": "{anzahl} Kontakte",
+            "sourceChanged": false
+          },
+          {
+            "resource": "lib/l10n/app_fr.arb",
+            "key": "greetingName",
+            "locale": "fr",
+            "level": "outdated",
+            "english": "Welcome back, {name}",
+            "value": "Bonjour {name}",
+            "sourceChanged": true
+          },
+          {
+            "resource": "lib/l10n/app_fr.arb",
+            "key": "labelNew",
+            "locale": "fr",
+            "level": "missing",
+            "english": "New",
+            "value": null,
+            "sourceChanged": null
+          }
+        ]
+      },
+      "approval": {
+        "approved": true,
+        "name": "my_app"
+      },
+      "exportFolder": "D:\\src\\my_app"
+    }
+  },
+  "error": {
+    "line": "The list of texts to review could not be read: the record of earlier redos is damaged.",
+    "log": "D:\\src\\my_app\\reports\\20261130_090500_saropa_translate.log"
+  }
+}

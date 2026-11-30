@@ -1,0 +1,322 @@
+/*
+ * Audit > Problems, screen side (dashboard/js/screens/tabs/problems.js, W2-3): the view model the
+ * controller makes from the contract fixtures, drawn in the fake DOM in screens.html order. Clicks
+ * are checked by the messages the screen sends (contract C-B); nothing runs.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { ProblemsState } from "../../src/screens/tabs/problemsModel";
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD } from "./helpers";
+import { fixture, passed, rig } from "./problemsFixtures";
+
+const NOW = new Date(2026, 10, 30, 14, 5, 0).getTime();
+
+/** Every screen string fragment, merged as the extension merges them. */
+function strings(): Record<string, string> {
+  const dir = path.join(DASHBOARD, "strings");
+  return Object.assign({}, ...fs.readdirSync(dir).filter((f) => f.endsWith(".en.json"))
+    .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"))));
+}
+
+/** The scripts screens.html loads, in its order. */
+function scripts(): string[] {
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  return Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1]));
+}
+
+/** A loaded Audit screen showing Problems, and helpers to drive it. */
+function screen(dev = false) {
+  const win = new FakeWindow();
+  win.useFakeTimers();
+  const doc = win.document;
+  doc.documentElement.setAttribute("lang", "en");
+  const root = doc.createElement("div");
+  root.setAttribute("id", "screen");
+  doc.body.appendChild(root);
+  const posted: Record<string, unknown>[] = [];
+  let saved: unknown = undefined;
+  win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => { posted.push(JSON.parse(JSON.stringify(m))); },
+    getState: () => saved, setState: (s: unknown) => { saved = s; } });
+  runScripts(win, scripts());
+  (win.SaropaKit as { setNow(fn: () => number): void }).setNow(() => NOW);
+  win.advance(0);
+  const send = (msg: Record<string, unknown>) => win.emit("message", JSON.parse(JSON.stringify(msg)));
+  send({ type: "init", section: "audit", active: "problems", dev, features: { translation: true, options: {} }, strings: strings(),
+    tabs: [{ id: "overview", label: "Overview", count: null }, { id: "problems", label: "Problems", count: 9 }, { id: "reports", label: "Reports", count: null }],
+    frame: { project: { name: "my_app", folder: "D:\\my_app" }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
+  let version = 0;
+  const panel = () => root.findAll((el) => el.getAttribute("role") === "tabpanel" && el.getAttribute("data-tab") === "problems")[0];
+  return {
+    win, posted, panel,
+    show(state: ProblemsState | Record<string, unknown>, confirm: unknown = null) {
+      version += 1;
+      send({ type: "tab", tab: "problems", version, state: { ...state, confirm } });
+    },
+    ops: () => posted.filter((m) => m.type === "op"),
+  };
+}
+
+/** The controller's view model from the fixtures. */
+function model(over: Parameters<typeof rig>[0] = {}): ProblemsState {
+  return JSON.parse(JSON.stringify(rig(over).state()));
+}
+
+/** Shown buttons whose text is exactly label. */
+function buttons(node: FakeElement, label: string): FakeElement[] {
+  return node.findAll((el) => el.tagName === "button" && el.textContent === label && shown(el));
+}
+
+/** True when nothing between el and the document hides it. */
+function shown(el: FakeElement): boolean {
+  let at: FakeElement | null = el;
+  while (at) {
+    if (at.hidden) { return false; }
+    at = at.parentNode;
+  }
+  return true;
+}
+
+/** The shown rows' ids (a row sliding out is already gone for the reader). */
+function rowIds(node: FakeElement): string[] {
+  return node.findAll((el) => el.tagName === "li" && el.classList.contains("kit-row") && !el.classList.contains("is-leaving") && shown(el))
+    .map((el) => el.getAttribute("data-id")!);
+}
+
+/** One shown row by id. */
+function row(node: FakeElement, id: string): FakeElement {
+  const found = node.findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === id)[0];
+  assert.ok(found, "no row " + id);
+  return found;
+}
+
+describe("Problems screen: the list", () => {
+  it("shows skeleton rows before the first check, then the grouped list worst first", () => {
+    const s = screen();
+    s.show({ status: "not_checked" });
+    assert.ok(s.panel().findAll((el) => el.classList.contains("kit-skeleton")).length);
+    s.show(model());
+    const text = s.panel().textContent;
+    assert.ok(text.includes("9 broken texts"));
+    assert.ok(text.includes("Placeholder changed"));
+    assert.ok(text.includes("The translation lost or renamed a value the app fills in"));
+    const ids = rowIds(s.panel());
+    assert.equal(ids[0], "p-d68b22b2b420118f");
+    // The known problem is hidden by default and its filter chip says so.
+    assert.ok(!ids.includes("p-2de8a0a9b0ded8bb"));
+    assert.ok(text.includes("1 known problem hidden"));
+    // The safe fix is shown under the translation, with the changed part marked.
+    const fix = row(s.panel(), "p-d68b22b2b420118f");
+    assert.ok(fix.textContent.includes("{count} Kontakte"));
+    assert.ok(fix.findAll((el) => el.tagName === "mark").length >= 2);
+    // Every row has the status look: border class, icon and word.
+    assert.ok(fix.classList.contains("kit-framed") && fix.classList.contains("level-problem"));
+  });
+
+  it("has exactly one primary button, the fix with its count, which asks for the safe fixes", () => {
+    const s = screen();
+    s.show(model());
+    const primary = s.panel().findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
+    assert.equal(primary.length, 1);
+    assert.equal(primary[0].textContent, "Fix 2 Broken Texts");
+    primary[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "fix", args: { ids: ["p-d68b22b2b420118f", "p-7690cf30b2fb2895"] } });
+  });
+
+  it("chips filter by kind of problem, the search narrows, and an empty result offers Clear Filters", () => {
+    const s = screen();
+    s.show(model());
+    const warnings = buttons(s.panel(), "Warnings4")[0] || s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Warnings"))[0];
+    warnings.click();
+    assert.ok(rowIds(s.panel()).every((id) => ["p-7c6d50e865d1bab9", "p-395ab343889d3764", "p-ffe803dc4b73baca", "p-c2507137c4c90585"].includes(id)));
+    const search = s.panel().findAll((el) => el.classList.contains("pr-search"))[0];
+    search.value = "fahrenheit";
+    search.dispatch("input");
+    assert.deepEqual(rowIds(s.panel()), ["p-395ab343889d3764", "p-ffe803dc4b73baca"]);
+    search.value = "nothing like this";
+    search.dispatch("input");
+    assert.deepEqual(rowIds(s.panel()), []);
+    assert.ok(s.panel().textContent.includes("No problems match."));
+    assert.ok(!s.panel().textContent.includes("Nothing broken"), "a search that finds nothing is not a clean result");
+    buttons(s.panel(), "Clear Filters")[0].click();
+    assert.ok(rowIds(s.panel()).length > 4);
+  });
+
+  it("removing the known filter chip shows the known problems", () => {
+    const s = screen();
+    s.show(model());
+    const remove = s.panel().findAll((el) => el.classList.contains("kit-filter-remove") && (el.getAttribute("aria-label") || "").includes("known"))[0];
+    remove.click();
+    assert.ok(rowIds(s.panel()).includes("p-2de8a0a9b0ded8bb"));
+  });
+
+  it("a focus request selects the row, filters to its language and says when the row is gone", () => {
+    const s = screen();
+    const m = model();
+    s.show({ ...m, focus: { problemId: "p-07a8a3536d3d47fe", locale: "de", seq: 1 } });
+    const r = row(s.panel(), "p-07a8a3536d3d47fe");
+    assert.ok(r.classList.contains("is-selected"));
+    assert.ok(s.panel().textContent.includes("German"));
+    assert.ok(!rowIds(s.panel()).includes("p-49665fd5d8e4caa7"), "French rows are filtered out");
+    // The selection's actions replace Fix All; the first that applies is the one primary.
+    assert.ok(s.panel().textContent.includes("1 selected"));
+    const primary = s.panel().findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
+    assert.deepEqual(primary.map((b) => b.textContent), ["Mark 1 as Fine"]);
+    // The same sequence number is not applied twice; a new one for a fixed row says so.
+    s.show({ ...m, focus: { problemId: "p-gone", seq: 2 } });
+    assert.ok(s.panel().textContent.includes("That problem is not on the list any more."));
+  });
+});
+
+describe("Problems screen: row actions", () => {
+  it("Edit opens a field that survives a redraw and Save sends the typed text", () => {
+    const s = screen();
+    const m = model();
+    s.show(m);
+    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Edit")[0].click();
+    const input = row(s.panel(), "p-07a8a3536d3d47fe").findAll((el) => el.tagName === "textarea")[0];
+    assert.equal(input.value, "Hallo");
+    input.value = "Hallo {name}";
+    input.dispatch("input");
+    s.show(m);
+    const again = row(s.panel(), "p-07a8a3536d3d47fe").findAll((el) => el.tagName === "textarea")[0];
+    assert.equal(again.value, "Hallo {name}");
+    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Save Text")[0].click();
+    assert.deepEqual(s.ops().pop()!.args, { id: "p-07a8a3536d3d47fe", value: "Hallo {name}" });
+  });
+
+  it("It's Fine asks why from a list with a default, then sends the reason", () => {
+    const s = screen();
+    s.show(model());
+    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "It's Fine")[0].click();
+    const r = row(s.panel(), "p-07a8a3536d3d47fe");
+    assert.ok(r.textContent.includes("Why is it fine?"));
+    const radios = r.findAll((el) => el.tagName === "input" && el.getAttribute("type") === "radio");
+    assert.equal(radios.length, 4);
+    radios[1].checked = true;
+    radios[1].dispatch("change");
+    buttons(r, "Mark as Fine")[0].click();
+    assert.deepEqual(s.ops().pop()!.args, { ids: ["p-07a8a3536d3d47fe"], reason: "name" });
+  });
+
+  it("the row menu offers Keep in English with the words to pick, never a typed field", () => {
+    const s = screen();
+    s.show(model());
+    const r = row(s.panel(), "p-395ab343889d3764");
+    r.fire("contextmenu", { clientX: 10, clientY: 10 } as never);
+    const items = s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item"));
+    const labels = items.map((el) => el.textContent);
+    assert.ok(labels.includes("Always Keep This Text in English"));
+    items.find((el) => el.textContent === "Always Keep a Word in English")!.click();
+    buttons(row(s.panel(), "p-395ab343889d3764"), "Keep \"Fahrenheit\"")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "keepWord", args: { id: "p-395ab343889d3764", word: "Fahrenheit" } });
+  });
+
+  it("Open in Code opens the place by token; busy and refused rows show their state", () => {
+    const s = screen();
+    const m = model();
+    s.show({ ...m, busy: ["p-d68b22b2b420118f"], errors: { "p-07a8a3536d3d47fe": "The value still loses {name}." } });
+    buttons(row(s.panel(), "p-d68b22b2b420118f"), "Open in Code")[0].click();
+    const open = s.posted.filter((x) => x.type === "openRef").pop() as { ref: string };
+    assert.equal(open.ref, m.rows.find((x) => x.id === "p-d68b22b2b420118f")!.where[0].ref);
+    assert.ok(row(s.panel(), "p-d68b22b2b420118f").classList.contains("is-busy"));
+    const red = row(s.panel(), "p-07a8a3536d3d47fe");
+    assert.ok(red.classList.contains("is-error"));
+    assert.ok(red.textContent.includes("The value still loses {name}."));
+  });
+
+  it("the confirmation bar names the change and its click sends the confirm", () => {
+    const s = screen();
+    s.show(model(), { id: "c1", text: "Write 2 fixes to German? A backup is kept.", action: "Write 2 Fixes" });
+    assert.ok(s.panel().textContent.includes("Write 2 fixes to German? A backup is kept."));
+    buttons(s.panel(), "Write 2 Fixes")[0].click();
+    assert.deepEqual(s.posted.filter((x) => x.type === "confirm").pop(), { type: "confirm", tab: "problems", confirmId: "c1" });
+  });
+
+  it("the notice line offers Undo after It's Fine", () => {
+    const s = screen();
+    s.show({ ...model(), notice: { tone: "ok", text: "1 text marked as fine.", undo: true } });
+    buttons(s.panel(), "Undo")[0].click();
+    assert.equal(s.ops().pop()!.op, "undo");
+  });
+});
+
+describe("Problems screen: other states", () => {
+  it("not available: one card with one way out", () => {
+    const s = screen();
+    s.show(model({ project: null }));
+    buttons(s.panel(), "Open Folder")[0].click();
+    assert.deepEqual(s.posted.filter((x) => x.type === "command").pop(), { type: "command", command: "vscode.openFolder" });
+  });
+
+  it("failed: the failure with Open Log, and the last good rows below marked as such", () => {
+    const s = screen();
+    const good = fixture("project-check.ok.json");
+    s.show(model({ checks: { project: { kind: "project", at: "2026-11-30T14:05:00Z", ok: false, data: null, lastGood: { at: "2026-11-30T13:00:00Z", data: good },
+      error: { line: "The check did not finish.", log: "D:\\my_app\\reports\\x.log" } } } }));
+    const text = s.panel().textContent;
+    assert.ok(text.includes("The check did not finish."));
+    assert.ok(text.includes("Last good check"));
+    assert.ok(rowIds(s.panel()).length > 0);
+    buttons(s.panel(), "Open Log")[0].click();
+    assert.equal(s.posted.filter((x) => x.type === "openRef").length, 1);
+  });
+
+  it("success: a green headline and no list", () => {
+    const s = screen();
+    s.show(model({ checks: { project: passed("project", fixture("project-check.clean.json")), repairs: null } }));
+    assert.ok(s.panel().textContent.includes("Nothing broken"));
+    assert.deepEqual(rowIds(s.panel()), []);
+  });
+
+  it("Reported Bugs: the chip shows the reports with their state and Close Fixed Reports", () => {
+    const s = screen(true);
+    const m = model();
+    m.qa!.rows[0].tool = "resolved";
+    m.qa!.closable = 1;
+    s.show(m);
+    const chip = s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Reported Bugs"))[0];
+    chip.click();
+    const text = s.panel().textContent;
+    assert.ok(text.includes("Commit checks never run"));
+    assert.ok(text.includes("Fixed"));
+    const primary = s.panel().findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
+    assert.deepEqual(primary.map((b) => b.textContent), ["Close 1 Fixed Report"]);
+    primary[0].click();
+    assert.equal(s.ops().pop()!.op, "qaClose");
+    buttons(s.panel(), "Open Report")[0].click();
+    assert.equal((s.posted.filter((x) => x.type === "openRef").pop() as { ref: string }).ref, m.qa!.rows[0].ref);
+  });
+
+  it("the saved bad translations card shows its count before the click", () => {
+    const s = screen();
+    s.show(model());
+    const b = buttons(s.panel(), "Remove 2 Bad Translations")[0];
+    assert.ok(s.panel().textContent.includes("2 of 4,200 translations the old tool saved fail the checks."));
+    b.click();
+    assert.equal(s.ops().pop()!.op, "forgetBad");
+  });
+});
+
+describe("Problems screen strings", () => {
+  it("every string the tab names is in its catalog", () => {
+    const source = fs.readFileSync(path.join(DASHBOARD, "js", "screens", "tabs", "problems.js"), "utf8");
+    const catalog = strings();
+    const literal = [...source.matchAll(/"(problems\.[a-z_.]+[a-z_])"/g)].map((m) => m[1]).filter((k) => !k.endsWith("."));
+    const missing = literal.filter((k) => !(k in catalog) && !(`${k}.one` in catalog && `${k}.other` in catalog));
+    assert.deepEqual(missing, []);
+    // Keys built from a prefix: every value the state can carry has its entry.
+    for (const kind of ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage", "brand_changed", "script_wrong", "missing", "unused"]) {
+      assert.ok(catalog[`problems.kind.${kind}`] && catalog[`problems.meaning.${kind}`], kind);
+    }
+    for (const sev of ["broken", "warning", "missing", "unused"]) {
+      assert.ok(catalog[`problems.severity.${sev}`] && catalog[`problems.head.${sev}.other`], sev);
+    }
+    for (const action of ["fix", "edit", "fine", "removeUnused"]) {
+      assert.ok(catalog[`problems.button.${action}`], action);
+    }
+  });
+});

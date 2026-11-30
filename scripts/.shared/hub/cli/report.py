@@ -16,6 +16,7 @@ from pathlib import Path
 
 from hub import audit as _audit
 from hub import l10n, report, settings
+from hub.engines.gate import _target_paths
 from hub.l10n import t
 from hub.project_config._io import JsonFileError
 from hub.settings import paths
@@ -131,7 +132,10 @@ def run(args) -> int:
     except ValueError as exc:
         _common.err(t("report.cli.bad_input", detail=str(exc)))
         return _common.USAGE
-    written = report.render(doc, args.format, Path(args.out), extras=more, audit_error=error,
+    # Indeterminate: the report is built and written in one step.
+    _common.progress(t("report.cli.progress.build"), step="build")
+    # --out inside a protected project goes to the tool's reports folder instead.
+    written = report.render(doc, args.format, _target_paths().redirect_output(args.out), extras=more, audit_error=error,
                             locale=args.page_locale or l10n.get_localizer().locale)
     for item in written:
         print(t("report.cli.written", file=str(item)))

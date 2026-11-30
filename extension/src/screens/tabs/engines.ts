@@ -1,0 +1,867 @@
+/*
+ * Setup > Engines (plan 7.2 and 8; PLAN_engine_upgrade.md 4, 6, 7 and B8 to B10; WOW 3).
+ *
+ * Owner rulings this tab follows (BUILD_PLAN.md, end):
+ *   - Setup opens with a flowchart of the setup chain: Ollama -> Models -> Project translation files ->
+ *     Ready to translate. Each node has a status (color, border, icon, word), its current version and a
+ *     tappable next step. A broken node marks the nodes after it as waiting.
+ *   - Every model is shown with its version stated plainly ("Qwen 3, 8B"), plus tag, size, installed
+ *     build and date. A newer model is a suggested upgrade beside the current one, never replacing it.
+ *   - Anything out of date shows the exact command line (selectable, Copy), a button that runs that
+ *     same command (inline confirm, progress, log, result) and Re-check, which also runs by itself
+ *     after an update. The command shown and the command run come from one source: the engines JSON.
+ *   - All engines stay on screen together, one row each with its own status; a result updates only its
+ *     own row. NLLB: status only, developer only.
+ *   - Checks run by themselves (no "Check" or "Show" buttons; Re-check on out-of-date items is the one
+ *     exception). The online version lookup runs by itself at most once a day (checks/kinds/engines.ts).
+ *
+ * The controller only shapes check results into a view model and starts runs through the run service;
+ * every word the screen shows is a key of dashboard/strings/engines.en.json. Confirmation texts and run
+ * labels are extension strings (vscode.l10n through ctx.t).
+ *
+ * No vscode import: tested without VS Code.
+ */
+import { EnginesData, CliModelRow, CliCommand, REFRESH_ARGS } from "../../checks/kinds/engines";
+import { KeysData } from "../../checks/kinds/keys";
+import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
+import { StatusLevel } from "../status";
+import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
+
+// ---- the view model sent to the screen -----------------------------------------------------------
+
+/** A button or link on the screen: the op it sends and the string key of its label. */
+export interface ViewAction {
+  op: string;
+  args?: Record<string, unknown>;
+  /** Key in dashboard/strings/engines.en.json. */
+  label: string;
+  params?: Record<string, string | number>;
+  /** What the click does, so the label can say it (style guide 7.4 and 7.5): download, model run, online. */
+  gate?: "download" | "model" | "online" | "write" | "delete";
+}
+
+/** The out-of-date block of a node or row (owner ruling): command with Copy, run button, Re-check. */
+export interface OutOfDate {
+  /** String key of the sentence ("Ollama {latest} is out; this PC has {current}."). */
+  text: string;
+  params: Record<string, string | number>;
+  /** The exact command line; null when this PC has no command for it (then the download page). */
+  command: string | null;
+  run: ViewAction | null;
+  /** The download page when no command can run here. */
+  url: string | null;
+  recheck: ViewAction;
+}
+
+/** One node of the setup flowchart. */
+export interface FlowNode {
+  id: "ollama" | "models" | "files" | "ready";
+  /** "waiting": a node before it is broken, so this one cannot be judged yet. */
+  level: StatusLevel | "waiting";
+  /** String key of the status word, and of the one-line detail with its params. */
+  word: string;
+  detail: string;
+  params: Record<string, string | number>;
+  /** The current version ("Ollama 0.40.16", "Qwen 3, 8B"), or null when none is known. */
+  version: string | null;
+  /** The node's next step; the first one in the chain is the tab's one primary button. */
+  next: ViewAction | null;
+  /** The next step is a page to open (download page) rather than an op. */
+  link: { label: string; url: string } | null;
+  /** The command line behind `next`, selectable with Copy (null when the step runs no command). */
+  command: string | null;
+  outdated: OutOfDate | null;
+  /**
+   * The model in use, for the Model step only (owner ruling: the version is critical, so the step shows
+   * the plain version plus tag, size, installed date and build). Null on the other steps.
+   */
+  model: { tag: string; size: string | null; installedDate: string | null; build: string | null } | null;
+}
+
+/**
+ * Online service names as the services write them. The key list only has lower-case ids ("deepl"),
+ * which read as a typo on screen (visual pass 1); an id not listed gets its first letter capitalized.
+ */
+const SERVICE_NAMES: Record<string, string> = {
+  deepl: "DeepL", google: "Google Translate", azure: "Microsoft Translator", microsoft: "Microsoft Translator",
+  openai: "OpenAI", anthropic: "Anthropic", libre: "LibreTranslate", libretranslate: "LibreTranslate",
+};
+
+/** The display name of an online service id ("deepl" -> "DeepL"). */
+export function serviceName(id: string): string {
+  return SERVICE_NAMES[id.toLowerCase()] || (id ? id.charAt(0).toUpperCase() + id.slice(1) : id);
+}
+
+/** One engine row (Ollama, each online service, NLLB for developers). */
+export interface EngineRow {
+  id: string;
+  name: string;
+  /** "checking" until this row's own check has a result. */
+  level: StatusLevel;
+  word: string;
+  detail: string;
+  params: Record<string, string | number>;
+  /** Online service rows: whether a key is stored, and the key actions. */
+  key: null | { stored: boolean; canSet: boolean; canDelete: boolean };
+  devOnly: boolean;
+}
+
+/** One model row of the table. Measured numbers are null when not tested (shown gray, never 0). */
+export interface ModelRow {
+  tag: string;
+  modelId: string;
+  version: string;
+  level: StatusLevel | null;
+  word: string | null;
+  /** "current", "suggested" (a newer model that fits), "too_big", "older" or "other". */
+  role: "current" | "suggested" | "too_big" | "older" | "other";
+  installed: boolean | null;
+  sizeText: string | null;
+  build: string | null;
+  installedDate: string | null;
+  fits: boolean | null;
+  needGb: number | null;
+  needSource: string;
+  brokenPct: number | null;
+  goodPct: number | null;
+  wrongPct: number | null;
+  sample: number | null;
+  testDate: string | null;
+  license: string | null;
+  inUse: boolean;
+  /** The download command a person can type, for Copy. */
+  command: string | null;
+  /** The row menu: only what applies (kit menu). */
+  actions: ViewAction[];
+}
+
+/** The upgrade card (plan 8): a better measured model fits this PC. */
+export interface UpgradeCard {
+  current: { tag: string; version: string };
+  suggested: { tag: string; version: string; sizeText: string | null; installed: boolean | null; spareMb: number | null };
+  /** Measured numbers of both, or null (not tested). */
+  numbers: { current: ModelRow["goodPct"]; suggested: ModelRow["goodPct"]; currentWrong: number | null; suggestedWrong: number | null; sample: number | null } | null;
+  /** The trial result when one ran: passed of total for both. */
+  trial: { newPassed: number; oldPassed: number; total: number } | null;
+  /** The card's main step: download, try, or make default. */
+  step: ViewAction;
+  /** The download command behind a Download step, for Copy. */
+  command: string | null;
+}
+
+/** After a default change: go back, remove the old model, find texts made by the old one. */
+export interface FollowUps {
+  goBack: ViewAction | null;
+  remove: { action: ViewAction; endsGoBack: boolean }[];
+  oldTexts: number | null;
+}
+
+export interface EnginesView {
+  /** The headline state. */
+  status: "not_checked" | "ok" | "attention" | "problem" | "failed" | "unavailable";
+  checkedAt: string | null;
+  /** Prerequisite card (plan 4.2) when Python or the tool files are missing. */
+  unavailable: null | { reason: PrereqData["state"]; minimum: string };
+  /**
+   * The failure of the engine check, with the last good result still drawn below. `line` is Python's
+   * own words, kept for tests and logs only: the screen shows its plain sentence instead, since the raw
+   * line named "Python" and file names (visual pass 1). `logRef` is the token behind Open Log.
+   */
+  error: null | { line: string; log: string | null; logRef?: string | null; lastGoodAt: string | null };
+  flow: FlowNode[];
+  /** The tab's one primary action (also drawn on its node), or null when all is well. */
+  primary: ViewAction | null;
+  upgrade: UpgradeCard | null;
+  followUps: FollowUps | null;
+  engines: EngineRow[];
+  models: ModelRow[];
+  /** The graphics card and free disk, for the table's caption. */
+  machine: { cardGb: number | null; freeText: string | null; listDate: string | null; listStale: boolean; listAge: number | null };
+  online: { state: "off" | "never" | "checked" | "offline" | "failed"; at: string | null; line: string | null; lookNow: ViewAction | null };
+  /** The project's languages for "Use for One Language" (picker, never a typed field). */
+  languages: { locale: string; name: string }[];
+  keysNote: string | null;
+  dev: boolean;
+}
+
+// ---- reading the checks --------------------------------------------------------------------------
+
+/** The newest data of a check: this run's, else the last good one kept beside a failure. */
+function dataOf<T>(result: CheckResult<T> | null): T | null {
+  if (!result) {
+    return null;
+  }
+  return result.ok ? result.data : result.lastGood?.data ?? null;
+}
+
+/** A share 0..1 as a whole percent with one decimal kept for small numbers (the screen formats it). */
+function pctOf(rate: number | null | undefined): number | null {
+  return rate === null || rate === undefined ? null : Math.round(rate * 1000) / 10;
+}
+
+/** "6.6 GB" for bytes, or null. */
+export function gbText(bytes: number | null | undefined): string | null {
+  return bytes === null || bytes === undefined ? null : `${(bytes / 1e9).toFixed(1)} GB`;
+}
+
+/** An Ollama command step usable by the button: a line and an argv. */
+function usable(step: CliCommand | undefined): step is { line: string; argv: string[] } {
+  return !!step && !!step.line && Array.isArray(step.argv) && step.argv.length > 0;
+}
+
+const RECHECK: ViewAction = { op: "recheck", label: "engines.action.recheck", gate: "online" };
+
+/** The model row the table shows for one CLI row. */
+function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | null): ModelRow {
+  const role: ModelRow["role"] = r.is_default ? "current" : r.too_big ? "too_big" : r.relation === "newer" ? "suggested"
+    : r.relation === "older" ? "older" : "other";
+  let level: StatusLevel | null = null;
+  let word: string | null = null;
+  // The default model's row carries the default's state; a suggested upgrade asks attention.
+  if (r.is_default) {
+    const s = cli.default.state;
+    level = s === "current" ? "ok" : s === "old" || s === "unknown" ? "attention" : "problem";
+    word = `engines.model.state.${s}`;
+  } else if (role === "suggested") {
+    level = "attention";
+    word = "engines.model.state.suggested";
+  }
+  const actions: ViewAction[] = [];
+  const params = { version: r.version, size: r.download_text || "" };
+  // Not on this PC: Download (a download; the click is the go-ahead).
+  if (r.installed === false && !r.too_big) {
+    actions.push({ op: "download", args: { tag: r.tag }, label: r.download_text ? "engines.action.download_size" : "engines.action.download",
+      params, gate: "download" });
+  }
+  // On this PC and not the default: it can become the default (Use This Model) or be removed.
+  if (r.installed && !r.is_default && r.fits !== false && !r.model_id.startsWith("local:")) {
+    actions.push({ op: "makeDefault", args: { tag: r.tag }, label: "engines.action.use", params, gate: "write" });
+  }
+  if (r.installed && !r.model_id.startsWith("local:")) {
+    actions.push({ op: "useForLanguage", args: { tag: r.tag }, label: "engines.action.use_language", params, gate: "write" });
+  }
+  if (r.installed && !r.is_default) {
+    actions.push({ op: "remove", args: { tag: r.tag }, label: "engines.action.remove", params, gate: "delete" });
+  }
+  // A license text the model list points to: downloaded only on this click.
+  if (r.license?.source_url) {
+    actions.push({ op: "license", args: { tag: r.tag }, label: "engines.action.license", params, gate: "online" });
+  }
+  // A suggested upgrade that was set aside with Not Now can be brought back from its row.
+  if (role === "suggested" && dismissed && dismissed === r.tag) {
+    actions.push({ op: "showUpgrade", label: "engines.action.show_upgrade", params });
+  }
+  return {
+    tag: r.tag, modelId: r.model_id, version: r.version, level, word, role,
+    installed: r.installed, sizeText: gbText(r.installed_size_bytes) || r.download_text, build: r.installed_build,
+    installedDate: r.installed_date, fits: r.fits, needGb: r.vram_need_gb, needSource: r.vram_source,
+    brokenPct: pctOf(r.measured?.broken_rate), goodPct: pctOf(r.measured?.good_rate), wrongPct: pctOf(r.measured?.wrong_rate),
+    sample: r.measured?.sample ?? null, testDate: r.measured?.date ?? null,
+    license: r.license?.name ?? null, inUse: r.is_default,
+    command: r.commands?.pull.line ?? `ollama pull ${r.tag}`, actions,
+  };
+}
+
+/** The Ollama node: installed, running, version, up to date. */
+function ollamaNode(data: EnginesData): FlowNode {
+  const cli = data.cli;
+  const cmds = cli.ollama_commands;
+  const url = cmds?.download_url || "https://ollama.com/download";
+  const version = cli.ollama.version;
+  const base = { id: "ollama" as const, version: version ? `Ollama ${version}` : null, outdated: null, link: null, command: null, model: null };
+  if (cli.ollama.state === "not_installed") {
+    // Installed by the command shown when this PC has one (winget, Homebrew, the Linux script); else the page.
+    const install = cmds?.install;
+    return { ...base, level: "problem", word: "engines.node.ollama.missing", detail: "engines.node.ollama.missing_detail", params: {},
+      next: usable(install) ? { op: "ollama", args: { step: "install" }, label: "engines.action.install", gate: "download" } : null,
+      link: usable(install) ? null : { label: "engines.action.get_ollama", url },
+      command: usable(install) ? install.line : null };
+  }
+  if (cli.ollama.state === "not_running") {
+    const start = cmds?.start;
+    return { ...base, level: "problem", word: "engines.node.ollama.stopped", detail: "engines.node.ollama.stopped_detail", params: {},
+      next: usable(start) ? { op: "ollama", args: { step: "start" }, label: "engines.action.start" } : null,
+      command: usable(start) ? start.line : "ollama serve" };
+  }
+  if (cli.ollama.state === "unchecked") {
+    return { ...base, level: "attention", word: "engines.node.ollama.unchecked", detail: "engines.node.ollama.unchecked_detail",
+      params: {}, next: null };
+  }
+  const release = data.onlineResult?.ollama_release || null;
+  // Out of date (online lookup): the command, the run button and Re-check (owner ruling).
+  if (release && release.update_available && release.latest) {
+    const update = cmds?.update;
+    const outdated: OutOfDate = {
+      text: "engines.outdated.ollama", params: { current: version || "", latest: release.latest },
+      command: usable(update) ? update.line : null,
+      run: usable(update) ? { op: "ollama", args: { step: "update" }, label: "engines.action.update_ollama", params: { latest: release.latest }, gate: "download" } : null,
+      url: usable(update) ? null : url, recheck: RECHECK,
+    };
+    return { ...base, level: "attention", word: "engines.node.ollama.outdated", detail: "engines.node.ollama.outdated_detail",
+      params: { latest: release.latest }, next: outdated.run, outdated, command: outdated.command };
+  }
+  // Up to date when the lookup said so; otherwise running, with the lookup state said beside it.
+  const known = release && release.update_available === false;
+  return { ...base, level: "ok", word: "engines.node.ollama.running",
+    detail: known ? "engines.node.ollama.current_detail" : "engines.node.ollama.running_detail", params: {}, next: null };
+}
+
+/** The models node: the default model, its state, a suggested upgrade, a newer build of the same tag. */
+function modelsNode(data: EnginesData, waiting: boolean): FlowNode {
+  const cli = data.cli;
+  const d = cli.default;
+  const row = d.row;
+  // The model in use with its tag, size, installed date and build, so the version is never in doubt.
+  const model = { tag: d.tag, size: gbText(row.installed_size_bytes) || row.download_text || null,
+    installedDate: row.installed ? row.installed_date || null : null, build: row.installed ? row.installed_build || null : null };
+  const base = { id: "models" as const, version: row.version || d.tag, link: null, outdated: null, command: null, model };
+  // Ollama is not usable: the models cannot be judged yet.
+  if (waiting) {
+    return { ...base, level: "waiting", word: "engines.node.waiting", detail: "engines.node.models.waiting_detail", params: {}, next: null };
+  }
+  const params = { version: row.version || d.tag, size: row.download_text || "" };
+  if (d.state === "not_installed") {
+    return { ...base, level: "problem", word: "engines.node.models.missing", detail: "engines.node.models.missing_detail", params,
+      next: { op: "download", args: { tag: d.tag }, label: row.download_text ? "engines.action.download_size" : "engines.action.download", params, gate: "download" },
+      command: row.commands?.pull.line ?? `ollama pull ${d.tag}` };
+  }
+  if (d.state === "too_big") {
+    return { ...base, level: "problem", word: "engines.node.models.too_big", detail: "engines.node.models.too_big_detail",
+      params: { ...params, need: row.vram_need_gb ?? "", card: cli.card.total_gb ?? "" }, next: null };
+  }
+  // A newer build of the same tag (only once the digest check is proven; Python leaves it null until then).
+  const newer = (data.onlineResult?.builds || []).find((b) => b.tag.toLowerCase() === d.tag.toLowerCase() && b.newer_build === true);
+  if (newer) {
+    const outdated: OutOfDate = {
+      text: "engines.outdated.model", params: { version: params.version }, command: row.commands?.pull.line ?? `ollama pull ${d.tag}`,
+      run: { op: "download", args: { tag: d.tag, update: true }, label: "engines.action.update_model", params, gate: "download" },
+      url: null, recheck: RECHECK,
+    };
+    return { ...base, level: "attention", word: "engines.node.models.outdated", detail: "engines.node.models.outdated_detail", params,
+      next: outdated.run, outdated, command: outdated.command };
+  }
+  if (d.state === "old" && d.replacement) {
+    return { ...base, level: "attention", word: "engines.node.models.old", detail: "engines.node.models.old_detail",
+      params: { ...params, suggested: d.replacement.version || d.replacement.tag }, next: null };
+  }
+  if (d.state === "unknown") {
+    return { ...base, level: "attention", word: "engines.node.models.unknown", detail: "engines.node.models.unknown_detail", params, next: null };
+  }
+  return { ...base, level: "ok", word: "engines.node.models.current", detail: "engines.node.models.current_detail", params, next: null };
+}
+
+/** The project's translation files node, from the project check (Audit > Overview's data). */
+function filesNode(project: CheckResult<ProjectCheck> | null, prereq: PrereqData | null): FlowNode {
+  const base = { id: "files" as const, version: null, next: null, link: null, command: null, outdated: null, model: null };
+  // No folder open: the project is the open folder, so the step is to open one (no chooser).
+  if (prereq && prereq.state === "no_folder") {
+    return { ...base, level: "attention", word: "engines.node.files.no_folder", detail: "engines.node.files.no_folder_detail", params: {} };
+  }
+  const data = dataOf(project);
+  if (!data) {
+    return { ...base, level: project && !project.ok ? "problem" : "checking", word: project && !project.ok ? "engines.node.files.failed" : "engines.node.checking",
+      detail: project && !project.ok ? "engines.node.files.failed_detail" : "engines.node.files.checking_detail", params: {} };
+  }
+  const kindKey = `engines.files.kind.${data.project?.kind || "unknown"}`;
+  const params = { kind: kindKey, source: data.source?.locale || "", languages: data.totals?.languages ?? 0 };
+  if (data.state === "no_files" || data.state === "failed") {
+    return { ...base, level: "problem", word: `engines.node.files.${data.state}`, detail: `engines.node.files.${data.state}_detail`, params };
+  }
+  if (data.state === "only_english") {
+    return { ...base, level: "attention", word: "engines.node.files.only_english", detail: "engines.node.files.only_english_detail", params };
+  }
+  return { ...base, level: "ok", word: "engines.node.files.found", detail: "engines.node.files.found_detail", params };
+}
+
+/** Mark nodes after a broken one as waiting (owner ruling); the last node says whether all is ready. */
+function chain(nodes: FlowNode[]): FlowNode[] {
+  let broken = false;
+  const out = nodes.map((n) => {
+    // A node after a broken one cannot be judged: it waits, keeping its version for reference.
+    if (broken && n.level !== "waiting") {
+      const kept = { ...n, level: "waiting" as const, word: "engines.node.waiting", detail: `engines.node.${n.id}.waiting_detail`, params: {},
+        next: null, outdated: null, command: null, link: null };
+      return kept;
+    }
+    if (n.level === "problem" || n.level === "waiting") {
+      broken = true;
+    }
+    return n;
+  });
+  const checking = out.some((n) => n.level === "checking");
+  const ready: FlowNode = broken
+    ? { id: "ready", level: "waiting", word: "engines.node.waiting", detail: "engines.node.ready.waiting_detail", params: {}, version: null,
+      next: null, link: null, command: null, outdated: null, model: null }
+    : checking
+      ? { id: "ready", level: "checking", word: "engines.node.checking", detail: "engines.node.ready.checking_detail", params: {}, version: null,
+        next: null, link: null, command: null, outdated: null, model: null }
+      : { id: "ready", level: "ok", word: "engines.node.ready.ok", detail: "engines.node.ready.ok_detail", params: {}, version: null,
+        next: null, link: null, command: null, outdated: null, model: null };
+  return [...out, ready];
+}
+
+/** The upgrade card, when the default is old and a better model fits (plan 8), unless set aside. */
+function upgradeCard(data: EnginesData, rows: ModelRow[], dismissed: string | null): UpgradeCard | null {
+  const d = data.cli.default;
+  const rep = d.replacement;
+  // Not Now hides the card for this suggestion only; a different suggestion shows again.
+  if (d.state !== "old" || !rep || (dismissed && dismissed === rep.tag)) {
+    return null;
+  }
+  const cur = rows.find((r) => r.tag === d.tag);
+  const sug = rows.find((r) => r.tag === rep.tag);
+  const trial = data.cli.trials?.[rep.tag];
+  const params = { version: rep.version || rep.tag, size: rep.download_text || "" };
+  let step: ViewAction;
+  // The plan's order: download when missing, then try on 20 texts, then make it the default.
+  if (rep.installed === false) {
+    step = { op: "download", args: { tag: rep.tag }, label: rep.download_text ? "engines.action.download_size" : "engines.action.download", params, gate: "download" };
+  } else if (!trial) {
+    step = { op: "trial", args: { tag: rep.tag }, label: "engines.action.trial", params, gate: "model" };
+  } else {
+    step = { op: "makeDefault", args: { tag: rep.tag }, label: "engines.action.make_default", params, gate: "write" };
+  }
+  return {
+    current: { tag: d.tag, version: d.row.version || d.tag },
+    suggested: { tag: rep.tag, version: rep.version || rep.tag, sizeText: rep.download_text, installed: rep.installed, spareMb: rep.spare_mb },
+    numbers: cur && sug && (cur.goodPct !== null || sug.goodPct !== null)
+      ? { current: cur.goodPct, suggested: sug.goodPct, currentWrong: cur.wrongPct, suggestedWrong: sug.wrongPct, sample: sug.sample ?? cur.sample }
+      : null,
+    trial: trial && trial.new && trial.old ? { newPassed: trial.new.passed, oldPassed: trial.old.passed, total: trial.new.total } : null,
+    step,
+    command: rep.installed === false ? rep.commands?.pull.line ?? `ollama pull ${rep.tag}` : null,
+  };
+}
+
+/** Go back, remove the old model and the count of texts the old model made (plan 6 and 7). */
+function followUps(data: EnginesData): FollowUps | null {
+  const cli = data.cli;
+  const prev = cli.rollback?.previous?.version || null;
+  const goBack = cli.rollback?.available && prev
+    ? { op: "goBack", label: "engines.action.go_back", params: { version: versionOf(cli, prev) }, gate: "write" as const } : null;
+  const remove = (cli.removable || []).map((r) => ({
+    action: { op: "remove", args: { tag: r.tag }, label: r.frees_text ? "engines.action.remove_frees" : "engines.action.remove",
+      params: { version: versionOf(cli, r.tag), size: r.frees_text || "" }, gate: "delete" as const },
+    endsGoBack: r.ends_rollback,
+  }));
+  const oldTexts = data.oldStrings ? data.oldStrings.total : null;
+  // Nothing to follow up: no card part at all.
+  if (!goBack && !remove.length && !oldTexts) {
+    return null;
+  }
+  return { goBack, remove, oldTexts };
+}
+
+/** The plain version of a tag from the model rows ("Qwen 3, 8B"), else the tag itself. */
+function versionOf(cli: EnginesData["cli"], tag: string): string {
+  return cli.models.find((m) => m.tag.toLowerCase() === tag.toLowerCase())?.version || tag;
+}
+
+/** The engine rows: Ollama, each online service from the key list, NLLB for developers. */
+function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<KeysData> | null, dev: boolean): { rows: EngineRow[]; note: string | null } {
+  const data = dataOf(engines);
+  const rows: EngineRow[] = [];
+  const cliRows = data?.cli.engines || [];
+  const ollama = cliRows.find((r) => r.id === "ollama");
+  // Each row reads only its own check: an engine check still running leaves this row "checking".
+  if (!data) {
+    rows.push({ id: "ollama", name: "Ollama", level: engines && !engines.ok ? "problem" : "checking",
+      word: engines && !engines.ok ? "engines.engine.failed" : "engines.engine.checking", detail: "engines.engine.ollama.checking", params: {}, key: null, devOnly: false });
+  } else {
+    const state = ollama?.state || (data.cli.ollama.state === "running" ? "ready" : "missing");
+    rows.push({ id: "ollama", name: "Ollama", level: state === "ready" ? "ok" : state === "unknown" ? "attention" : "problem",
+      word: `engines.engine.${state}`, detail: `engines.engine.ollama.${data.cli.ollama.state}`, params: { version: data.cli.ollama.version || "" },
+      key: null, devOnly: false });
+  }
+  const keyData = dataOf(keys);
+  let note: string | null = null;
+  if (!keyData) {
+    rows.push({ id: "services", name: "", level: keys && !keys.ok ? "problem" : "checking",
+      word: keys && !keys.ok ? "engines.engine.failed" : "engines.engine.checking", detail: "engines.engine.services.checking", params: {}, key: null, devOnly: false });
+  } else if (!keyData.available) {
+    note = "engines.keys.unavailable";
+  } else {
+    for (const k of keyData.keys) {
+      // The row id keeps the raw engine id (it goes back on the key command); the name is for people.
+      rows.push({ id: `key:${k.engine}`, name: serviceName(k.engine), level: k.stored ? "ok" : k.needs_key ? "attention" : "ok",
+        word: k.stored ? "engines.engine.key_stored" : "engines.engine.key_missing", detail: k.stored ? "engines.engine.service.stored" : "engines.engine.service.missing",
+        params: { engine: k.engine }, key: { stored: k.stored, canSet: true, canDelete: k.stored }, devOnly: false });
+    }
+  }
+  // NLLB: status only, developer only (owner rule: no new NLLB runs).
+  const nllb = cliRows.find((r) => r.id === "nllb");
+  if (dev && nllb) {
+    rows.push({ id: "nllb", name: "NLLB", level: nllb.state === "ready" ? "ok" : "attention", word: `engines.engine.${nllb.state}`,
+      detail: `engines.engine.nllb.${nllb.state}`, params: {}, key: null, devOnly: true });
+  }
+  return { rows, note };
+}
+
+/** What the controller needs from the context, so the builder is a pure function of its inputs. */
+export interface ViewInput {
+  prereq: CheckResult<PrereqData> | null;
+  engines: CheckResult<EnginesData> | null;
+  keys: CheckResult<KeysData> | null;
+  project: CheckResult<ProjectCheck> | null;
+  dev: boolean;
+  /** The suggestion set aside with Not Now, or null. */
+  dismissed: string | null;
+}
+
+/** The whole view model of the tab. */
+export function buildView(input: ViewInput): EnginesView {
+  const pre = input.prereq?.ok ? input.prereq.data : null;
+  const empty: EnginesView = {
+    status: "not_checked", checkedAt: null, unavailable: null, error: null, flow: [], primary: null, upgrade: null, followUps: null,
+    engines: engineRows(input.engines, input.keys, input.dev).rows, models: [],
+    machine: { cardGb: null, freeText: null, listDate: null, listStale: false, listAge: null },
+    online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
+  };
+  // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
+  if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
+    return { ...empty, status: "unavailable", unavailable: { reason: pre.state, minimum: pre.minimum } };
+  }
+  const data = dataOf(input.engines);
+  const failed = input.engines && !input.engines.ok
+    ? { line: input.engines.error?.line || "", log: input.engines.error?.log || null, lastGoodAt: input.engines.lastGood?.at || null } : null;
+  if (!data) {
+    return { ...empty, status: failed ? "failed" : "not_checked", error: failed };
+  }
+  const cli = data.cli;
+  const models = cli.models.map((r) => modelRow(r, cli, input.dismissed));
+  const oNode = ollamaNode(data);
+  const ollamaUsable = cli.ollama.state === "running";
+  const mNode = modelsNode(data, !ollamaUsable && oNode.level === "problem");
+  const flow = chain([oNode, mNode, filesNode(input.project, pre)]);
+  const upgrade = upgradeCard(data, models, input.dismissed);
+  // One primary: the first node's next step in chain order, else the upgrade card's step.
+  const firstStep = flow.find((n) => n.next && n.level !== "waiting")?.next || null;
+  const primary = firstStep || upgrade?.step || null;
+  const { rows: engines, note } = engineRows(input.engines, input.keys, input.dev);
+  const worst = flow.some((n) => n.level === "problem") ? "problem" : flow.some((n) => n.level === "attention") || upgrade ? "attention" : "ok";
+  const online = onlineState(data);
+  const project = dataOf(input.project);
+  return {
+    status: failed ? "failed" : worst, checkedAt: input.engines?.at || null, unavailable: null, error: failed,
+    flow, primary, upgrade, followUps: followUps(data), engines, models,
+    machine: { cardGb: cli.card.total_gb, freeText: cli.disk.free_text, listDate: cli.model_list.date, listStale: cli.model_list.stale,
+      listAge: cli.model_list.age_days },
+    online, languages: (project?.languages || []).map((l) => ({ locale: l.locale, name: l.name })),
+    keysNote: note, dev: input.dev,
+  };
+}
+
+/** The online lookup's line: off (with a link to look now), never, checked, offline or failed. */
+function onlineState(data: EnginesData): EnginesView["online"] {
+  if (!data.onlineOn && !data.onlineResult) {
+    return { state: "off", at: null, line: null, lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } };
+  }
+  if (data.onlineError) {
+    return { state: "failed", at: null, line: data.onlineError, lookNow: null };
+  }
+  if (!data.onlineResult) {
+    return { state: "never", at: null, line: null, lookNow: null };
+  }
+  return { state: data.onlineResult.offline ? "offline" : "checked", at: data.onlineResult.checked_at, line: null, lookNow: null };
+}
+
+// ---- the controller --------------------------------------------------------------------------------
+
+/** What a confirmation remembers until its click (kept in the extension; only text reaches the screen). */
+type Pending =
+  | { kind: "ollama"; step: "install" | "update" | "start" }
+  | { kind: "download"; tag: string; update: boolean }
+  | { kind: "trial"; tag: string }
+  | { kind: "makeDefault"; tag: string }
+  | { kind: "goBack" }
+  | { kind: "remove"; tag: string }
+  | { kind: "useForLanguage"; tag: string; modelId: string; locale: string }
+  | { kind: "defaultForLanguage"; locale: string }
+  | { kind: "keySet"; engine: string; key: string }
+  | { kind: "keyDelete"; engine: string };
+
+/** The newest engine data from a context. */
+function engineData(ctx: TabContext): EnginesData | null {
+  return dataOf(ctx.check<EnginesData>("engines"));
+}
+
+/** A model row of the status by tag (case-insensitive, as Ollama treats tags). */
+function rowOf(ctx: TabContext, tag: unknown): CliModelRow | null {
+  const data = engineData(ctx);
+  return typeof tag === "string" ? data?.cli.models.find((m) => m.tag.toLowerCase() === tag.toLowerCase()) || null : null;
+}
+
+/** A string argument, or null. */
+function str(args: unknown, name: string): string | null {
+  const v = args && typeof args === "object" ? (args as Record<string, unknown>)[name] : undefined;
+  return typeof v === "string" && v.length > 0 && v.length <= 200 ? v : null;
+}
+
+/** The engine id of a key row: letters, digits, dash and underscore only (it goes on a command line). */
+function engineId(args: unknown): string | null {
+  const v = str(args, "engine");
+  return v && /^[a-z0-9_-]{1,40}$/i.test(v) ? v : null;
+}
+
+/** Look up the newest versions online again, then check the status: Re-check (owner ruling). */
+async function recheck(ctx: TabContext): Promise<void> {
+  await ctx.run({ label: ctx.t("Looking up the newest versions online"), script: "translate", args: REFRESH_ARGS, log: "onFailure" });
+  ctx.requestCheck("engines", "re-check");
+}
+
+/** Run the clicked action; afterwards the engine check runs again so every row shows the new state. */
+async function runPending(p: Pending, ctx: TabContext): Promise<void> {
+  const t = ctx.t;
+  switch (p.kind) {
+    case "ollama": {
+      const labels = { install: t("Installing Ollama"), update: t("Updating Ollama"), start: t("Starting Ollama") };
+      const outcome = await ctx.run({ label: labels[p.step], script: "translate", args: ["engines", "ollama", p.step, "--format", "jsonl"],
+        ownerGo: true, log: "always" });
+      // Re-check runs by itself after an update finishes (owner ruling); a start or install is seen by the status.
+      if (outcome.ok && p.step !== "start") {
+        await recheck(ctx);
+      } else {
+        ctx.requestCheck("engines", `ollama ${p.step}`);
+      }
+      return;
+    }
+    case "download": {
+      const outcome = await ctx.run({ label: t("Downloading {version}", { version: versionLabel(ctx, p.tag) }), script: "translate",
+        args: ["engines", "pull", p.tag, "--format", "jsonl"], ownerGo: true, log: "always" });
+      // An update of a newer build is checked online again at once; a first download needs only the status.
+      if (outcome.ok && p.update) {
+        await recheck(ctx);
+      } else {
+        ctx.requestCheck("engines", "download");
+      }
+      return;
+    }
+    case "trial":
+      await ctx.run({ label: t("Trying {version} on 20 texts", { version: versionLabel(ctx, p.tag) }), script: "translate",
+        args: ["engines", "trial", "--new", p.tag, "--size", "20", "--format", "json"], ownerGo: true, log: "always" });
+      break;
+    case "makeDefault":
+      await ctx.run({ label: t("Making {version} the default", { version: versionLabel(ctx, p.tag) }), script: "translate",
+        args: ["engines", "make-default", p.tag, "--format", "json"], log: "always" });
+      break;
+    case "goBack":
+      await ctx.run({ label: t("Going back to the previous model"), script: "translate", args: ["engines", "go-back", "--format", "json"], log: "always" });
+      break;
+    case "remove":
+      await ctx.run({ label: t("Removing {version} from this PC", { version: versionLabel(ctx, p.tag) }), script: "translate",
+        args: ["engines", "remove", p.tag, "--format", "json"], ownerGo: true, log: "always" });
+      break;
+    case "useForLanguage":
+      await ctx.run({ label: t("Choosing {version} for one language", { version: versionLabel(ctx, p.tag) }), script: "translate",
+        args: ["models", "choose", p.modelId, "--version", p.tag, "--locale", p.locale], log: "always" });
+      break;
+    case "defaultForLanguage":
+      await ctx.run({ label: t("Sending one language back to the default model"), script: "translate",
+        args: ["models", "clear-locale", p.locale], log: "always" });
+      break;
+    case "keySet":
+      // The key travels on stdin only (never on a command line, never logged); W3-1 builds --stdin.
+      await ctx.run({ label: t("Storing the service key"), script: "translate", args: ["keys", "set", p.engine, "--stdin"],
+        stdin: p.key, log: "onFailure" });
+      ctx.requestCheck("keys", "key stored");
+      return;
+    case "keyDelete":
+      await ctx.run({ label: t("Deleting the service key"), script: "translate", args: ["keys", "delete", p.engine], log: "onFailure" });
+      ctx.requestCheck("keys", "key deleted");
+      return;
+  }
+  ctx.requestCheck("engines", p.kind);
+}
+
+/** "Qwen 3.5, 9B" for a tag, from the newest status (the version is always said, owner ruling). */
+function versionLabel(ctx: TabContext, tag: string): string {
+  return rowOf(ctx, tag)?.version || tag;
+}
+
+/** The inline confirmation for an op, or null when the op's arguments do not name something on screen. */
+export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmRequest | null {
+  const t = ctx.t;
+  const data = engineData(ctx);
+  const tag = str(args, "tag");
+  const row = rowOf(ctx, tag);
+  switch (op) {
+    case "ollama": {
+      const step = str(args, "step");
+      const cmds = data?.cli.ollama_commands;
+      // Only a step the status offers, with the command it shows: what is confirmed is what runs.
+      if ((step !== "install" && step !== "update" && step !== "start") || !cmds || !usable(cmds[step])) {
+        return null;
+      }
+      const line = cmds[step].line!;
+      const text = step === "start" ? t("Start Ollama on this PC with {command}? No model is loaded.", { command: line })
+        : step === "install" ? t("Download and install Ollama with {command}?", { command: line })
+          : t("Download and install the newest Ollama with {command}?", { command: line });
+      const action = step === "start" ? t("Start Ollama") : step === "install" ? t("Install Ollama") : t("Update Ollama");
+      return { text, action, data: { kind: "ollama", step } satisfies Pending };
+    }
+    case "download": {
+      if (!row) {
+        return null;
+      }
+      const size = row.download_text || gbText(row.installed_size_bytes) || "";
+      return { text: size ? t("Download {version} ({size}) to this PC?", { version: row.version, size }) : t("Download {version} to this PC?", { version: row.version }),
+        action: t("Download"), data: { kind: "download", tag: row.tag, update: !!(args as { update?: unknown })?.update } satisfies Pending };
+    }
+    case "trial":
+      return row ? { text: t("Try {version} on 20 texts? This runs the model on this PC; nothing is saved to any project.", { version: row.version }),
+        action: t("Try {version}", { version: row.version }), data: { kind: "trial", tag: row.tag } satisfies Pending } : null;
+    case "makeDefault":
+      return row ? { text: t("Make {version} the default model? The current one is remembered, so Go Back can return to it.", { version: row.version }),
+        action: t("Make Default"), data: { kind: "makeDefault", tag: row.tag } satisfies Pending } : null;
+    case "goBack":
+      return data?.cli.rollback?.available ? { text: t("Go back to the previous default model?"), action: t("Go Back"),
+        data: { kind: "goBack" } satisfies Pending } : null;
+    case "remove": {
+      // Never the default (the tool refuses it too).
+      if (!row || row.is_default || !row.installed) {
+        return null;
+      }
+      const ends = (data?.cli.removable || []).some((r) => r.tag === row.tag && r.ends_rollback);
+      const size = gbText(row.installed_size_bytes);
+      const text = ends ? t("Remove {version} from this PC? Go Back will no longer be offered.", { version: row.version })
+        : size ? t("Remove {version} from this PC? This frees {size}.", { version: row.version, size }) : t("Remove {version} from this PC?", { version: row.version });
+      return { text, action: t("Remove Model"), data: { kind: "remove", tag: row.tag } satisfies Pending };
+    }
+    case "useForLanguage": {
+      const locale = str(args, "locale");
+      const lang = locale ? dataOf(ctx.check<ProjectCheck>("project"))?.languages.find((l) => l.locale === locale) : null;
+      // Only a language of this project and a model the model list knows.
+      if (!row || !lang || row.model_id.startsWith("local:")) {
+        return null;
+      }
+      return { text: t("Use {version} for {language}? Other languages keep the default model.", { version: row.version, language: lang.name }), action: t("Use for {language}", { language: lang.name }),
+        data: { kind: "useForLanguage", tag: row.tag, modelId: row.model_id, locale: lang.locale } satisfies Pending };
+    }
+    case "defaultForLanguage": {
+      const locale = str(args, "locale");
+      const lang = locale ? dataOf(ctx.check<ProjectCheck>("project"))?.languages.find((l) => l.locale === locale) : null;
+      return lang ? { text: t("Send {language} back to the default model?", { language: lang.name }), action: t("Use the Default"),
+        data: { kind: "defaultForLanguage", locale: lang.locale } satisfies Pending } : null;
+    }
+    case "keySet": {
+      const engine = engineId(args);
+      const key = args && typeof args === "object" ? (args as { key?: unknown }).key : null;
+      // An empty or oversized value is not a key; nothing is asked.
+      if (!engine || typeof key !== "string" || !key.trim() || key.length > 4096) {
+        return null;
+      }
+      return { text: t("Store the service key for {service} on this PC? It is never shown again.", { service: serviceName(engine) }), action: t("Store Service Key"),
+        data: { kind: "keySet", engine, key: key.trim() } satisfies Pending };
+    }
+    case "keyDelete": {
+      const engine = engineId(args);
+      return engine ? { text: t("Delete the stored service key for {service}?", { service: serviceName(engine) }), action: t("Delete Key"),
+        data: { kind: "keyDelete", engine } satisfies Pending } : null;
+    }
+  }
+  return null;
+}
+
+/** Every control of the tab, by inventory id (owner first principle R34). */
+export const CONTROLS: ControlSpec[] = [
+  { fn: "engines.ollama", label: "Install, Update or Start Ollama", gate: "download" },
+  { fn: "engines.online", label: "Re-check", gate: "read" },
+  { fn: "engines.pull", label: "Download Model", gate: "download" },
+  { fn: "engines.trial", label: "Try on 20 Texts", gate: "model" },
+  { fn: "engines.make_default", label: "Use This Model", gate: "write" },
+  { fn: "engines.go_back", label: "Go Back", gate: "write" },
+  { fn: "engines.remove", label: "Remove From This PC", gate: "delete" },
+  { fn: "models.choose", label: "Use for One Language", gate: "write" },
+  { fn: "models.clear_locale", label: "Use the Default for a Language", gate: "write" },
+  { fn: "models.fetch_license", label: "Get License Text", gate: "download" },
+  { fn: "keys.set", label: "Add or Replace Key", gate: "write" },
+  { fn: "keys.delete", label: "Delete Key", gate: "delete" },
+];
+
+/** The memory key of the suggestion set aside with Not Now. */
+const DISMISSED = "engines.dismissed";
+
+export const controller: TabController = {
+  id: "engines",
+  section: "setup",
+  // The prerequisite first (plan 4A.2); the project check feeds the flowchart's translation-files node.
+  checks: ["prereq", "engines", "keys", "project"],
+  controls: CONTROLS,
+
+  state(ctx) {
+    const view = buildView({
+      prereq: ctx.check<PrereqData>("prereq"), engines: ctx.check<EnginesData>("engines"), keys: ctx.check<KeysData>("keys"),
+      project: ctx.check<ProjectCheck>("project"), dev: ctx.dev,
+      dismissed: typeof ctx.memory[DISMISSED] === "string" ? ctx.memory[DISMISSED] as string : null,
+    });
+    // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
+    if (view.error?.log) {
+      view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
+    }
+    return view;
+  },
+
+  // The number beside the tab: how many setup steps need something (null when none).
+  count(ctx) {
+    const view = controller.state(ctx) as EnginesView;
+    const open = view.flow.filter((n) => n.level === "problem" || n.level === "attention").length + (view.upgrade ? 1 : 0);
+    // A failed check counts as one item even when the last good steps are all fine, so the tab's red
+    // count says something failed (visual pass 1: the failed state had no tab count).
+    return view.status === "failed" ? Math.max(open, 1) : open || null;
+  },
+
+  level(ctx) {
+    const view = controller.state(ctx) as EnginesView;
+    return view.status === "problem" || view.status === "failed" ? "problem" : view.status === "attention" ? "attention" : null;
+  },
+
+  async handle(op, args, ctx) {
+    // Not Now: the card goes away for this suggestion; its row offers it again (plan 8).
+    if (op === "notNow") {
+      const tag = str(args, "tag");
+      ctx.memory[DISMISSED] = tag;
+      ctx.refresh();
+      return;
+    }
+    if (op === "showUpgrade") {
+      delete ctx.memory[DISMISSED];
+      ctx.refresh();
+      return;
+    }
+    // Re-check and Look Online Now: a click that goes online for version numbers only.
+    if (op === "recheck") {
+      await recheck(ctx);
+      return;
+    }
+    // Get License Text: one https download of that text, on this click only.
+    if (op === "license") {
+      const row = rowOf(ctx, str(args, "tag"));
+      const url = row?.license?.source_url;
+      if (row && url && url.startsWith("https://")) {
+        await ctx.run({ label: ctx.t("Getting the license text of {version}", { version: row.version }), script: "translate",
+          args: ["models", "fetch-license", "--model", row.model_id, "--url", url], log: "always" });
+        ctx.requestCheck("engines", "license");
+        return;
+      }
+      ctx.refresh();
+      return;
+    }
+    const request = confirmFor(op, args, ctx);
+    // Every click ends visibly: a confirmation bar, or the state sent again when nothing applies.
+    if (request) {
+      ctx.askConfirm(request);
+    }
+    ctx.refresh();
+  },
+
+  async confirm(_confirmId, ctx) {
+    const pending = ctx.confirmData() as Pending | null;
+    // Only data this controller put there (the host already checked the id).
+    if (!pending || typeof pending !== "object" || typeof (pending as { kind?: unknown }).kind !== "string") {
+      ctx.refresh();
+      return;
+    }
+    ctx.refresh();
+    await runPending(pending, ctx);
+  },
+};

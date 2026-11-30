@@ -45,3 +45,8 @@ Tasks 1-4 can run any time after the owner opens this phase; tasks 5-7 come last
 ## Status log
 
 (Contributor appends dated lines here.)
+
+- 2026-11-30: checked: not started. The owner has not opened the phase; `docs/RELEASE.md` does not
+  exist; no history scan report is recorded; drive-letter paths remain in code (for example
+  `i18n/semantic_check.py`, `i18n/bad_translations.py`). Tasks 1-7 open.
+  `docs/analysis/publish_readiness_survey.md` is a read-only survey, not task work.

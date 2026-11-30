@@ -13,9 +13,17 @@ import { TRANSLATION_COMMANDS, TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from 
 import { dataRoot, repoRoot, sessionFile, suggestedRepo } from "../../src/paths";
 import { EXTENSION, REPO, data } from "./helpers";
 
+/** The generator behind `npm run l10n`: the one reader of t() calls (a plain script, not compiled). */
+const l10n = require(path.join(EXTENSION, "tools", "l10n.js")) as {
+  sourceFiles(dir: string): string[];
+  collect(): Map<string, Set<string>>;
+  bundleText(messages: Iterable<string>): string;
+  messagesIn(fileName: string, text: string): string[];
+};
+
 const API = fs.readFileSync(path.join(REPO, "scripts", ".shared", "daemon", "api.py"), "utf8");
-const SRC = fs.readdirSync(path.join(EXTENSION, "src")).filter((f) => f.endsWith(".ts"))
-  .map((f) => fs.readFileSync(path.join(EXTENSION, "src", f), "utf8")).join("\n");
+// Every source, subfolders included: the screens and checks live in subfolders.
+const SRC = l10n.sourceFiles(path.join(EXTENSION, "src")).map((f) => fs.readFileSync(f, "utf8")).join("\n");
 const BUNDLE = JSON.parse(fs.readFileSync(path.join(EXTENSION, "l10n", "bundle.l10n.json"), "utf8"));
 const NLS = JSON.parse(fs.readFileSync(path.join(EXTENSION, "package.nls.json"), "utf8"));
 const MANIFEST = fs.readFileSync(path.join(EXTENSION, "package.json"), "utf8");
@@ -43,12 +51,42 @@ describe("daemon API copy matches daemon/api.py", () => {
 });
 
 describe("strings (UI rules)", () => {
-  const used = [...SRC.matchAll(/\bt\(\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
+  const used = [...l10n.collect().keys()];
 
   it("every t() text is in l10n/bundle.l10n.json, and the bundle has no stale entry", () => {
     assert.ok(used.length > 50);
     assert.deepEqual(used.filter((k) => !(k in BUNDLE)), []);
     assert.deepEqual(Object.keys(BUNDLE).filter((k) => !used.includes(k)), []);
+  });
+
+  it("the bundle is exactly what npm run l10n writes (English maps to itself, keys sorted)", () => {
+    const file = fs.readFileSync(path.join(EXTENSION, "l10n", "bundle.l10n.json"), "utf8").replace(/\r\n/g, "\n");
+    assert.equal(file, l10n.bundleText(used));
+  });
+
+  it("the generator reads calls, not comments, and joins split messages", () => {
+    const sample = '// t("in a comment")\nt("a" + " b"); vscode.l10n.t("c", { n: 1 }); this.t(`d`); t(name); format("e");';
+    assert.deepEqual(l10n.messagesIn("x.ts", sample), ["a b", "c", "d"]);
+  });
+
+  it("screen string fragments: keys carry their area, none repeats, no first person (contract C-E)", () => {
+    const folder = path.join(REPO, "dashboard", "strings");
+    // The folder comes with the first screen package.
+    const files = fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.endsWith(".en.json")) : [];
+    const seen = new Set(Object.keys(JSON.parse(fs.readFileSync(path.join(REPO, "dashboard", "strings.en.json"), "utf8"))));
+    const bad: string[] = [];
+    for (const file of files) {
+      const area = file.split(".")[0];
+      for (const [key, value] of Object.entries(JSON.parse(fs.readFileSync(path.join(folder, file), "utf8")))) {
+        if (!key.startsWith(area + ".") || seen.has(key) || typeof value !== "string") {
+          bad.push(`${file}: ${key}`);
+        } else if (/\b(I|I'm|I've|me|my|we|our|us)\b/.test(value)) {
+          bad.push(`${file}: ${key} (first person)`);
+        }
+        seen.add(key);
+      }
+    }
+    assert.deepEqual(bad, []);
   });
 
   it("every %key% in the manifest is in package.nls.json, and none is unused", () => {
@@ -92,12 +130,13 @@ describe("paths follow hub/settings/paths.py", () => {
   });
 });
 
-describe("report-only build (features.ts)", () => {
-  it("translation features are off, and the palette hides every translation command behind the key", () => {
-    assert.equal(TRANSLATION_FEATURES, false);
-    // Entries that are never in the palette (the overflow-only project switch) are not translation commands.
+describe("translation features (features.ts)", () => {
+  it("translation features are on (owner ruling), and the palette hides every translation command behind the key", () => {
+    assert.equal(TRANSLATION_FEATURES, true);
+    // Only the entries behind the translation key count: other palette rules ("never", or a screen
+    // command's own condition) are not about translation.
     const hidden = (JSON.parse(MANIFEST).contributes.menus.commandPalette as { command: string; when: string }[])
-      .filter((h) => h.when !== "false");
+      .filter((h) => h.when.includes(TRANSLATION_CONTEXT));
     assert.deepEqual(hidden.map((h) => h.command), TRANSLATION_COMMANDS.map((n) => "saropaTranslate." + n));
     assert.deepEqual([...new Set(hidden.map((h) => h.when))], [TRANSLATION_CONTEXT]);
   });

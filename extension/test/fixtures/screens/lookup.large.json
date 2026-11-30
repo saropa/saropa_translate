@@ -1,0 +1,156 @@
+{
+  "id": 4,
+  "ok": true,
+  "key": "privacyNote",
+  "english": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+  "values": [
+    {
+      "locale": "ar",
+      "name": "Arabic",
+      "value": "جهات الاتصال محفوظة على هذا الجهاز. جهات الاتصال محفوظة على هذا الجهاز. جهات الاتصال محفوظة على هذا الجهاز. جهات الاتصال محفوظة على هذا الجهاز. ",
+      "problems": []
+    },
+    {
+      "locale": "bn",
+      "name": "Bangla",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "de",
+      "name": "German",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "es",
+      "name": "Spanish",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "fa",
+      "name": "Persian",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "fil",
+      "name": "Filipino",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "fr",
+      "name": "French",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "he",
+      "name": "Hebrew",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "hi",
+      "name": "Hindi",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "id",
+      "name": "Indonesian",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "it",
+      "name": "Italian",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "ja",
+      "name": "Japanese",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "ko",
+      "name": "Korean",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "nl",
+      "name": "Dutch",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "pl",
+      "name": "Polish",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "pt-BR",
+      "name": "Portuguese (Brazil)",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "ru",
+      "name": "Russian",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "sw",
+      "name": "Swahili",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "th",
+      "name": "Thai",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "tr",
+      "name": "Turkish",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "uk",
+      "name": "Ukrainian",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "ur",
+      "name": "Urdu",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "vi",
+      "name": "Vietnamese",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    },
+    {
+      "locale": "zh-TW",
+      "name": "Chinese (Traditional)",
+      "value": "Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. Your contacts are kept on this device and are never sent anywhere without your permission. ",
+      "problems": []
+    }
+  ],
+  "defined_in": {
+    "file": "lib/l10n/app_en.arb",
+    "line": 2301
+  }
+}

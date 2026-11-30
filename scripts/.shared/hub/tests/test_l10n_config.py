@@ -36,6 +36,8 @@ CONFIG = REPO / ".saropa-translate" / "config.yaml"
 OTHER_SETS = {"dashboard/strings.en.json": "web_json",
               "extension/package.nls.json": "vscode_nls",
               "extension/l10n/bundle.l10n.json": "vscode_l10n_bundle"}
+# Per-area dashboard catalogs (contract C-E): every one found must be listed too.
+FRAGMENTS = sorted(p.relative_to(REPO).as_posix() for p in (REPO / "dashboard" / "strings").glob("*.en.json"))
 
 
 def _english_areas() -> list[str]:
@@ -85,6 +87,17 @@ class ConfigShapeTests(unittest.TestCase):
                 self.assertIn((source, adapter), listed)
 
 
+    def test_every_dashboard_fragment_is_a_resource(self):
+        """A screen's own string file is translated only when the config names it."""
+        listed = {r.cfg["source"]: (r.adapter, r.cfg["pattern"]) for r in self.config.resources}
+        self.assertTrue(FRAGMENTS)
+        for source in FRAGMENTS:
+            with self.subTest(source=source):
+                # The pattern must give <area>.<tag>.json, the name the loaders read.
+                pattern = source.replace(".en.json", ".{file_tag}.json")
+                self.assertEqual(listed.get(source), ("web_json", pattern))
+
+
 class AuditOnOwnCatalogsTests(unittest.TestCase):
     """``audit`` runs on a temp copy of this repository's config and catalogs."""
 
@@ -98,7 +111,7 @@ class AuditOnOwnCatalogsTests(unittest.TestCase):
         shutil.copytree(DEFAULT_ROOT / "en", target)
         self.locales = target.parent
         # The other catalog sets the config lists (dashboard, extension), when they exist.
-        self.others = [s for s in OTHER_SETS if (REPO / s).is_file()]
+        self.others = [s for s in OTHER_SETS if (REPO / s).is_file()] + FRAGMENTS
         for source in self.others:
             (self.root / source).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / source, self.root / source)

@@ -40,6 +40,10 @@ from . import signals as sg
 QUNS = {1: sg.NOTIFY_NOT_PRESENT, 2: sg.NOTIFY_BUSY, 3: sg.NOTIFY_D3D_FULLSCREEN, 4: sg.NOTIFY_PRESENTATION,
         5: sg.NOTIFY_ACCEPTS, 6: sg.NOTIFY_QUIET_TIME, 7: sg.NOTIFY_APP}
 # SetThreadExecutionState flags (winbase.h).
+# Shortest span between two PDH collections for a rate counter such as
+# % Processor Time. Shorter spans read 0 or 100 percent, or fail, because
+# Windows updates idle time on its clock tick (measured on the owner's PC).
+MIN_PDH_INTERVAL_S = 1.0
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
 # Images whose GPU memory is ours: the daemon itself and the Ollama server it owns.
@@ -226,10 +230,17 @@ class Win32KeepAwake:
 class Win32Native:
     """The raw Windows calls (LOCAL-VERIFY: signatures checked against the SDK on the owner's PC)."""
 
-    def __init__(self):
-        """Load the libraries; refuses off Windows so a misuse fails at once."""
+    def __init__(self, monotonic=time.monotonic, sleep=time.sleep):
+        """Load the libraries; refuses off Windows so a misuse fails at once.
+
+        *monotonic* and *sleep* are injectable so a test can check the PDH
+        interval without waiting.
+        """
         if sys.platform != "win32":
             raise OSError("Win32Native needs Windows")
+        self._mono, self._sleep = monotonic, sleep
+        # Time of the last PDH collection; None until the query is primed.
+        self._pdh_at: float | None = None
         import ctypes  # noqa: PLC0415
         from ctypes import wintypes  # noqa: PLC0415
         self.ctypes, self.wt = ctypes, wintypes
@@ -316,17 +327,36 @@ class Win32Native:
             # Rate counters need two collections; the first one primes them.
             pdh.PdhCollectQueryData(query)
             self._pdh = (pdh, query, cpu, gpu)
+            # When the priming collection ran, so the next one can keep its distance.
+            self._pdh_at = self._mono()
         return self._pdh
 
+    def _collect_rate(self, pdh, query) -> None:
+        """Collect the query, first waiting until MIN_PDH_INTERVAL_S has passed since the last collection.
+
+        Fix: the one-shot ``daemon signals`` primed the counter and collected
+        again milliseconds later. Windows updates processor idle time on its
+        clock tick, so a span that short reads 0 or 100 percent (or fails);
+        on the owner's idle PC it gave other_cpu_pct 99.5 while Windows said
+        6 to 8. ``daemon serve`` reads seconds apart and never waits here.
+        """
+        if self._pdh_at is not None:
+            gap = MIN_PDH_INTERVAL_S - (self._mono() - self._pdh_at)
+            # Only the first reading after priming (or a burst of reads) waits.
+            if gap > 0:
+                self._sleep(gap)
+        pdh.PdhCollectQueryData(query)
+        self._pdh_at = self._mono()
+
     def cpu_total_pct(self) -> float:
-        """Total CPU percent since the previous collection."""
+        """Total CPU percent since the previous collection (at least MIN_PDH_INTERVAL_S ago)."""
         ct, wt = self.ctypes, self.wt
         pdh, query, cpu, _ = self._pdh_query()
 
         class FMT(ct.Structure):
             _fields_ = [("CStatus", wt.DWORD), ("doubleValue", ct.c_double)]
 
-        pdh.PdhCollectQueryData(query)
+        self._collect_rate(pdh, query)
         value = FMT()
         PDH_FMT_DOUBLE = 0x00000200
         if pdh.PdhGetFormattedCounterValue(cpu, PDH_FMT_DOUBLE, None, ct.byref(value)) != 0:

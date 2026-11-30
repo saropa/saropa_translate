@@ -83,6 +83,18 @@ RESERVED_KEYS = ("corruption", "engines", "placeholder_modes", "plural_rules", "
 REGISTER_RULE_KEYS = ("value", "locales", "key", "resource")
 # Resource keys WS07 reads itself; the rest belong to the adapter.
 RESOURCE_KEYS = ("name", "adapter", "locales", "profile")
+# The languages a screen offers to add (``projconf show``: ``available``), tag to
+# English name. Here so a person picks from a list and never types a tag. The
+# prompt has its own table (``hub.prompts.languages``): it names scripts for a
+# model, these are names for a person.
+LANGUAGE_NAMES = {
+    "ar": "Arabic", "bn": "Bangla", "de": "German", "es": "Spanish", "fa": "Persian",
+    "fil": "Filipino", "fr": "French", "he": "Hebrew", "hi": "Hindi", "id": "Indonesian",
+    "it": "Italian", "ja": "Japanese", "ko": "Korean", "ko-KR": "Korean (South Korea)",
+    "nl": "Dutch", "pl": "Polish", "pt": "Portuguese", "pt-BR": "Portuguese (Brazil)",
+    "ru": "Russian", "sw": "Swahili", "th": "Thai", "tr": "Turkish", "uk": "Ukrainian",
+    "ur": "Urdu", "vi": "Vietnamese", "zh": "Chinese", "zh-TW": "Chinese (Traditional)",
+}
 # A locale tag as the hub writes it: language, then optional subtags.
 LOCALE_TAG = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
 # Project and resource names: file stems and C5 identifiers.

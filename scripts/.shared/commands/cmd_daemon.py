@@ -5,6 +5,7 @@ Usage:
     py -3 scripts/translate.py daemon serve [--port N] [--no-browser]   # run it; opens the dashboard
     py -3 scripts/translate.py daemon open                              # a new dashboard link
     py -3 scripts/translate.py daemon status                            # the status file as JSON
+    py -3 scripts/translate.py daemon status --json                     # whether it runs, plus that file
     py -3 scripts/translate.py daemon signals                           # each Windows signal, once (read only)
 
 ``serve`` runs until Ctrl+C. It serves the dashboard on 127.0.0.1 only
@@ -47,7 +48,8 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=0, help=t("daemon.cli.opt.port"))
     serve.add_argument("--no-browser", action="store_true", help=t("daemon.cli.opt.no_browser"))
     sub.add_parser("open", help=t("daemon.cli.open.help"))
-    sub.add_parser("status", help=t("daemon.cli.status.help"))
+    status = sub.add_parser("status", help=t("daemon.cli.status.help"))
+    status.add_argument("--json", action="store_true", help=t("daemon.cli.opt.json"))
     sub.add_parser("signals", help=t("daemon.cli.signals.help"))
     return parser
 
@@ -120,6 +122,29 @@ def _status(root: Path) -> int:
     return OK
 
 
+def _status_json(root: Path) -> int:
+    """``daemon-status.v1``: whether a helper runs now, and the status file it last wrote. Starts nothing."""
+    folder = service.daemon_folder(root)
+    # The lock file names the holder; the start time check rules out a reused process id.
+    holder = locks.read_holder(folder / locks.LOCK_FILE)
+    running = holder is not None and holder.alive()
+    path = folder / service.STATUS
+    status = None
+    # No file yet is a normal state (the helper never ran); a damaged one is not "no status".
+    if path.exists():
+        try:
+            status = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            status = None
+        if not isinstance(status, dict):
+            print(t("daemon.cli.status_damaged", path=str(path)), file=sys.stderr)
+            return FAILED
+    # l10n-ignore: machine output (JSON)
+    print(json.dumps({"schema": "daemon-status.v1", "running": running, "status": status}, indent=2,
+                     ensure_ascii=False))
+    return OK
+
+
 def _signals() -> int:
     """Task 4 check: read every signal once and print it (read only; changes nothing)."""
     reader = signals_windows.default_signals(daemon_clock.SystemClock())
@@ -143,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         return _open(root)
     if args.action == "signals":
         return _signals()
-    return _status(root)
+    return _status_json(root) if args.json else _status(root)
 
 
 if __name__ == "__main__":

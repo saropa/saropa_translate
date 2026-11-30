@@ -1,0 +1,15 @@
+[
+  {
+    "item_id": "models.selected",
+    "state": "ok",
+    "detail": "setup.models.installed",
+    "params": {
+      "tag": "qwen3:8b"
+    },
+    "preview": [],
+    "instructions": [],
+    "needs_admin": false,
+    "download_bytes": null,
+    "fix_kind": null
+  }
+]

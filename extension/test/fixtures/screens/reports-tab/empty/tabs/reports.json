@@ -1,0 +1,56 @@
+{
+  "status": "ready",
+  "prereq": null,
+  "release": {
+    "state": "ready",
+    "checkedAt": "2026-11-29T14:03:11.000Z",
+    "languages": 8,
+    "warnings": 0,
+    "unusedPending": false,
+    "blockers": [],
+    "error": null,
+    "logRef": null,
+    "lastGood": null
+  },
+  "export": {
+    "format": "html",
+    "ready": true,
+    "canBrowse": false,
+    "dev": false,
+    "note": null,
+    "allNote": null
+  },
+  "files": {
+    "state": "ready",
+    "rows": [],
+    "total": 0,
+    "folder": "D:\\src\\my_app\\reports",
+    "error": null,
+    "logRef": null,
+    "where": "project"
+  },
+  "guard": {
+    "state": "absent",
+    "refused": [],
+    "preview": {
+      "action": "install",
+      "file": ".git/hooks/pre-commit",
+      "lines": [
+        "# saropa-translate commit check",
+        "sh .git/hooks/saropa-translate-check || exit 1"
+      ],
+      "chains_existing": true
+    },
+    "note": null
+  },
+  "readme": {
+    "state": "outdated",
+    "file": "README.md",
+    "before": null,
+    "after": "| Language | Complete |\n|---|---|\n| German | 96.0% |",
+    "refused": [],
+    "note": null
+  },
+  "pending": null,
+  "confirm": null
+}

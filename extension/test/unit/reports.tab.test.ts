@@ -1,0 +1,309 @@
+/*
+ * Audit > Reports: the controller (release readiness, export, commit check, README table) with a fake
+ * context, and the screen script in the fake DOM with the screenshot fixtures of every state.
+ *
+ * Isolation (repo rule 2): no process or browser is started and no project is read; the runs and the
+ * opener are fakes, and only repository fixtures are read.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { CheckKind, CheckResult, ProjectCheck, ReportsData } from "../../src/checks/types";
+import { inventoryEntry } from "../../src/inventory";
+import { RunOutcome, RunRequest } from "../../src/screens/runService";
+import { ConfirmRequest, TabContext } from "../../src/screens/tab";
+import { CONTROLS, ReportsView, browserCommand, makeController } from "../../src/screens/tabs/reports";
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD, FIXTURES, t } from "./helpers";
+
+const SCREENS = path.join(FIXTURES, "screens");
+const PROJECT = path.resolve("my_app");
+const TOOL_REPORTS = path.resolve("tool", "reports");
+const AT = "2026-11-29T14:03:11.000Z";
+
+/** A contract fixture, fresh each call. */
+const fixture = <T>(name: string): T => JSON.parse(fs.readFileSync(path.join(SCREENS, `${name}.json`), "utf8")) as T;
+
+/** A passed check result. */
+const ok = <T>(kind: CheckKind, data: T): CheckResult<T> => ({ kind, at: AT, ok: true, data, lastGood: null });
+
+/** The project check of a fixture, with the audit file a real check names. */
+const projectCheck = (name = "ok"): ProjectCheck =>
+  ({ ...fixture<ProjectCheck>(`project-check.${name}`), audit_file: path.resolve("data", "audit.json") });
+
+/** Reports data with one web report and one run log, the commit check off and the table out of date. */
+function reportsData(over: Partial<ReportsData> = {}): ReportsData {
+  return {
+    folder: path.join(PROJECT, "reports"), toolReports: TOOL_REPORTS, total: 2,
+    files: [
+      { name: "report.html", path: path.join(PROJECT, "reports", "report.html"), type: "web", at: AT, outcome: null, label: null },
+      { name: "20261129_140311_saropa_translate.log", path: path.join(PROJECT, "reports", "20261129_140311_saropa_translate.log"),
+        type: "log", at: AT, outcome: "done", label: "Writing the report" },
+    ],
+    guard: fixture("guard.absent"), guardChange: fixture("guard.preview"), readme: fixture("coverage-readme.preview"), ...over,
+  };
+}
+
+/** A fake context that records runs, confirmations and rechecks. */
+function rig(checks: Partial<Record<CheckKind, CheckResult>> = {}, outcomes: Partial<RunOutcome>[] = []) {
+  const results: Partial<Record<CheckKind, CheckResult>> = {
+    project: ok("project", projectCheck()), reports: ok("reports", reportsData()), ...checks,
+  };
+  const runs: Omit<RunRequest, "tab" | "click">[] = [];
+  const asked: ConfirmRequest[] = [];
+  const rechecks: CheckKind[] = [];
+  const opened: string[] = [];
+  let data: unknown = null;
+  const ctx = {
+    t, tab: "reports" as const, project: { name: "my_app", folder: PROJECT }, dev: false, translation: true,
+    option: () => false,
+    check: <T>(kind: CheckKind) => (results[kind] as CheckResult<T> | undefined) || null,
+    requestCheck: (kind: CheckKind) => { rechecks.push(kind); },
+    run: (request: Omit<RunRequest, "tab" | "click">) => {
+      runs.push(request);
+      return Promise.resolve({ ok: true, code: 0, reason: "exit", json: null, log: null, summary: "Finished.", ...outcomes.shift() } as RunOutcome);
+    },
+    askConfirm: (request: ConfirmRequest) => { asked.push(request); return `c${asked.length}`; },
+    confirmData: () => data,
+    clicked: false,
+    ref: (file: string) => `ref:${path.basename(file)}`,
+    refresh: () => undefined,
+    memory: {} as Record<string, unknown>,
+  };
+  const controller = makeController(async (file) => { opened.push(file); });
+  return {
+    ctx: ctx as unknown as TabContext, runs, asked, rechecks, opened, controller, results,
+    view: () => controller.state(ctx as unknown as TabContext) as ReportsView,
+    op: (op: string, args: unknown = null) => controller.handle(op, args, ctx as unknown as TabContext),
+    /** The click on the bar of the newest question. */
+    click: async () => {
+      data = asked[asked.length - 1].data;
+      await controller.confirm!(`c${asked.length}`, ctx as unknown as TabContext);
+      data = null;
+    },
+  };
+}
+
+describe("reports: view model", () => {
+  it("lists the blockers of a release, and says ready when there are none", () => {
+    const blocked = rig().view();
+    assert.equal(blocked.release.state, "blocked");
+    assert.ok(blocked.release.blockers.length > 0);
+    assert.equal(blocked.export.ready, true);
+    assert.equal(blocked.export.format, "html");
+    const clean = rig({ project: ok("project", projectCheck("clean")) }).view();
+    assert.equal(clean.release.state, "ready");
+    assert.deepEqual(clean.release.blockers, []);
+  });
+
+  it("never reads a failed project check as clean, and keeps the last good readiness", () => {
+    const good = projectCheck("clean");
+    const view = rig({ project: { kind: "project", at: AT, ok: false, data: null, lastGood: { at: AT, data: good },
+      error: { line: "The check stopped.", log: path.resolve("x.log") } } }).view();
+    assert.equal(view.release.state, "failed");
+    assert.equal(view.release.logRef, "ref:x.log");
+    assert.equal(view.release.lastGood?.state, "ready");
+    const failed = rig({ project: ok("project", projectCheck("failed")) }).view();
+    assert.equal(failed.release.state, "failed");
+    assert.equal(failed.export.ready, false);
+  });
+
+  it("keeps each part's own answer when another part has none", () => {
+    const view = rig({ reports: ok("reports", reportsData({ guard: null, guardChange: null })) }).view();
+    assert.equal(view.guard.state, "unknown");
+    assert.equal(view.readme.state, "outdated");
+    assert.equal(view.release.state, "blocked");
+    assert.equal(view.files.rows.length, 2);
+    // Only editor-opened files get a token; the web report opens by name.
+    assert.equal(view.files.rows[0].ref, null);
+    assert.ok(view.files.rows[1].ref);
+  });
+
+  it("is loading before the first check and unavailable without a folder", () => {
+    const none = rig({ project: undefined, reports: undefined }).view();
+    assert.equal(none.release.state, "loading");
+    assert.equal(none.files.state, "loading");
+    const r = rig();
+    (r.ctx as { project: unknown }).project = null;
+    assert.equal(r.view().status, "unavailable");
+    assert.equal(r.view().prereq, "no_folder");
+  });
+
+  it("every control names an inventory row", () => {
+    for (const control of CONTROLS) {
+      assert.ok(inventoryEntry(control.fn), control.fn);
+    }
+  });
+});
+
+describe("reports: export and browser", () => {
+  it("writes this project's check into its reports folder in the chosen format", async () => {
+    const r = rig();
+    await r.op("export", { format: "csv" });
+    assert.deepEqual(r.runs[0].args, ["report", "--audit", path.resolve("data", "audit.json"), "--projects", "my_app",
+      "--format", "csv", "--out", path.join(PROJECT, "reports")]);
+    assert.ok(!r.runs[0].ownerGo);
+    assert.equal(r.view().export.note?.code, "saved");
+    assert.equal(r.view().export.format, "csv");
+    assert.deepEqual(r.rechecks, ["reports"]);
+  });
+
+  it("shows a refused start and a failed run, and ignores an unknown format", async () => {
+    const r = rig({}, [{ ok: false, reason: "busy", summary: "Another run is under way." }, { ok: false, code: 1 }]);
+    await r.op("export", { format: "exe" });
+    assert.equal(r.runs[0].args[6], "html");
+    assert.deepEqual(r.view().export.note, { code: "refused", text: "Another run is under way." });
+    await r.op("export");
+    assert.equal(r.view().export.note?.code, "failed");
+  });
+
+  it("opens only a listed report, never a path from the screen", async () => {
+    const r = rig();
+    await r.op("browse", { id: "report.html" });
+    assert.deepEqual(r.opened, [path.join(PROJECT, "reports", "report.html")]);
+    await r.op("browse", { id: path.resolve("secret.html") });
+    await r.op("browse", { id: "all" });
+    assert.equal(r.opened.length, 1);
+  });
+
+  it("uses an opener without a shell on every system", () => {
+    assert.deepEqual(browserCommand("a b.html", "win32"), ["rundll32", ["url.dll,FileProtocolHandler", "a b.html"]]);
+    assert.deepEqual(browserCommand("a.html", "darwin"), ["open", ["a.html"]]);
+    assert.deepEqual(browserCommand("a.html", "linux"), ["xdg-open", ["a.html"]]);
+  });
+
+  it("writes the all-projects report only for a developer, into the tool's folder", async () => {
+    const r = rig();
+    await r.op("exportAll");
+    assert.equal(r.runs.length, 0);
+    (r.ctx as { dev: boolean }).dev = true;
+    await r.op("exportAll");
+    assert.deepEqual(r.runs[0].args, ["scan"]);
+    assert.deepEqual(r.runs[1].args, ["report", "--projects", "all", "--format", "html", "--out", TOOL_REPORTS]);
+    await r.op("browse", { id: "all" });
+    assert.deepEqual(r.opened, [path.join(TOOL_REPORTS, "report.html")]);
+  });
+});
+
+describe("reports: writes into the project ask first", () => {
+  it("adds the commit check only after the confirm click", async () => {
+    const r = rig();
+    await r.op("guardInstall");
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.asked[0].action, "Add Commit Check");
+    assert.ok(r.asked[0].text.includes(".git/hooks/pre-commit"));
+    assert.equal(r.view().pending, "guard_install");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["guard", PROJECT, "install", "--json"]);
+    assert.equal(r.runs[0].writesProject, true);
+    assert.equal(r.view().guard.note?.code, "installed");
+  });
+
+  it("asks nothing when the tool would refuse, and shows the reasons before any click", async () => {
+    const r = rig({ reports: ok("reports", reportsData({ guardChange: fixture("guard.refused"), readme: fixture("coverage-readme.refused") })) });
+    await r.op("guardInstall");
+    await r.op("readme");
+    assert.equal(r.asked.length, 0);
+    assert.equal(r.view().guard.refused[0].reason_key, "guard.refused.not_approved");
+    assert.equal(r.view().readme.state, "refused");
+  });
+
+  it("writes the README table after the click and reports a refusal in the card", async () => {
+    const r = rig({}, [{ ok: false, code: 1, json: fixture("coverage-readme.refused") }]);
+    await r.op("readme");
+    assert.equal(r.asked[0].action, "Write Progress Table");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["coverage_report", "--readme", "--project", PROJECT, "--json"]);
+    assert.equal(r.view().readme.note?.code, "refused");
+  });
+});
+
+// ---- the screen script ---------------------------------------------------------------
+
+/** Load screens.html's scripts, open Audit at Reports and send one view model. */
+function screen(state: unknown) {
+  const win = new FakeWindow();
+  win.useFakeTimers();
+  const doc = win.document;
+  doc.documentElement.setAttribute("lang", "en");
+  const root = doc.createElement("div");
+  root.setAttribute("id", "screen");
+  doc.body.appendChild(root);
+  const posted: Record<string, unknown>[] = [];
+  win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => { posted.push(JSON.parse(JSON.stringify(m))); },
+    getState: () => undefined, setState: () => undefined });
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
+  win.advance(0);
+  const strings = Object.assign({}, ...["kit", "reports"].map((a) =>
+    JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
+  const send = (m: Record<string, unknown>) => win.emit("message", JSON.parse(JSON.stringify(m)));
+  send({ type: "init", section: "audit", active: "reports", dev: false, features: {}, strings,
+    tabs: [{ id: "overview", label: "Overview", count: null }, { id: "reports", label: "Reports", count: null }],
+    frame: { project: { name: "my_app", folder: PROJECT }, checkedAt: AT, rechecking: null, run: null, tabs: [] } });
+  send({ type: "tab", tab: "reports", state, version: 1 });
+  win.advance(0);
+  /** Buttons under no hidden element. */
+  const buttons = () => root.findAll((n) => n.tagName === "button").filter((n) => {
+    for (let at: FakeElement | null = n; at; at = at.parentNode) {
+      if (at.hidden) { return false; }
+    }
+    return true;
+  });
+  return { win, root, posted, buttons, send, primaries: () => buttons().filter((b) => b.classList.contains("btn-primary")),
+    button: (label: string) => buttons().find((b) => b.textContent === label) };
+}
+
+const STATES = ["not-checked", "rechecking", "running", "ready", "blocked", "failed", "unavailable", "empty",
+  "refused", "confirm-guard", "confirm-readme"];
+
+describe("reports: screen", () => {
+  it("draws every screenshot state with at most one primary button and no missing string", () => {
+    for (const state of STATES) {
+      const doc = JSON.parse(fs.readFileSync(path.join(SCREENS, "reports-tab", state, "tabs", "reports.json"), "utf8"));
+      const s = screen(doc);
+      assert.ok(s.primaries().length <= 1, `${state}: ${s.primaries().length} primary buttons`);
+      assert.ok(!/reports\.[a-z_]+\./.test(s.root.textContent), `${state}: a string key is shown`);
+      assert.deepEqual(s.win.warnings, [], state);
+      // The fixture has the shape the controller makes today.
+      const live = rig().view() as unknown as Record<string, unknown>;
+      assert.deepEqual(Object.keys(doc).filter((k) => k !== "confirm").sort(), Object.keys(live).sort(), state);
+    }
+  });
+
+  it("makes the fix the primary button while blocked, and Export Report when ready", () => {
+    const s = screen({ ...rig().view(), confirm: null });
+    assert.deepEqual(s.primaries().map((x) => x.textContent), [s.primaries()[0].textContent]);
+    assert.match(s.primaries()[0].textContent, /^Fix \d+ Broken Texts?$/);
+    s.primaries()[0].click();
+    s.button("Export Report")!.click();
+    s.button("Check Before Every Commit")!.click();
+    s.button("Update README Progress Table")!.click();
+    const sent = s.posted.filter((m) => m.type === "op").map((m) => m.op);
+    assert.deepEqual(sent, ["fix", "export", "guardInstall", "readme"]);
+    const clean = screen({ ...rig({ project: ok("project", projectCheck("clean")) }).view(), confirm: null });
+    assert.deepEqual(clean.primaries().map((x) => x.textContent), ["Export Report"]);
+  });
+
+  it("opens Problems for broken texts and checks again after a failure", async () => {
+    const r = rig();
+    const went: unknown[] = [];
+    (r.ctx as { open?: (tab: string, focus?: unknown) => void }).open = (tab, focus) => { went.push([tab, focus]); };
+    await r.op("fix");
+    assert.deepEqual(went, [["problems", { severity: "broken" }]]);
+    await r.op("recheck");
+    assert.deepEqual(r.rechecks, ["project"]);
+  });
+
+  it("moves the primary button to the confirm bar while a question is open", () => {
+    const r = rig();
+    void r.op("guardInstall");
+    const s = screen({ ...r.view(), confirm: { id: "c1", text: "Add the commit check?", action: "Add Commit Check" } });
+    assert.deepEqual(s.primaries().map((b) => b.textContent), ["Add Commit Check"]);
+    assert.ok(s.root.textContent.includes("saropa-translate-check"));
+    s.primaries()[0].click();
+    assert.deepEqual(s.posted.find((m) => m.type === "confirm"), { type: "confirm", tab: "reports", confirmId: "c1" });
+  });
+});

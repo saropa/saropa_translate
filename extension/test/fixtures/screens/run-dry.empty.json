@@ -1,0 +1,10 @@
+{
+  "schema": "run-dry.v1",
+  "project": "my_app",
+  "estimate": {
+    "strings": 0,
+    "locales": {},
+    "skipped": {}
+  },
+  "requests": []
+}

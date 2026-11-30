@@ -1,0 +1,25 @@
+{
+  "project": {
+    "name": "my_app",
+    "folder": "D:\\src\\my_app"
+  },
+  "checkedAt": "2026-11-30T14:00:00.000Z",
+  "rechecking": null,
+  "run": {
+    "id": "r2",
+    "tab": "problems",
+    "label": "Writing 2 fixes",
+    "phase": "failed",
+    "startedAt": "2026-11-30T14:06:00.000Z",
+    "endedAt": "2026-11-30T14:06:02.000Z",
+    "summary": "The run did not finish.",
+    "log": "D:\\src\\my_app\\reports\\20261130_140600_saropa_translate.log"
+  },
+  "tabs": [
+    {
+      "id": "problems",
+      "count": 9,
+      "level": "problem"
+    }
+  ]
+}

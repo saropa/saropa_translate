@@ -46,6 +46,8 @@ if str(_I18N_DIR) not in sys.path:
     sys.path.insert(0, str(_I18N_DIR))
 import target_paths  # noqa: E402
 
+from hub.l10n import t  # noqa: E402
+
 # Bumped when the JSON layout changes, so old reports stay readable.
 REPORT_VERSION = 1
 
@@ -352,14 +354,14 @@ def refusal_reason(path: Path | str) -> str | None:
     p = Path(path).resolve()
     # The probe needs an existing folder; it never creates the candidate.
     if not p.is_dir():
-        return "not an existing folder"
+        return t("storage.refused.not_folder")
     # saropa_lints and SAROPA_TRANSLATE_PROTECTED roots are never written.
     if target_paths.is_protected(p):
-        return "inside a protected project (target_paths.is_protected)"
+        return t("storage.refused.protected")
     foreign = _foreign_git_root(p)
     # Any other project's repository is off limits too.
     if foreign is not None:
-        return f"inside another project (git repository at {foreign})"
+        return t("storage.refused.other_project", root=str(foreign))
     return None
 
 
@@ -370,8 +372,8 @@ def free_space_reason(info: DriveInfo, size_mib: int) -> str | None:
         return None
     need = size_mib * CHUNK + FREE_HEADROOM_BYTES
     if info.free_bytes < need:
-        return (f"not enough free space ({_gib(info.free_bytes):.2f} GiB free, "
-                f"{_gib(need):.2f} GiB needed for the test)")
+        # Numbers are formatted here so every language shows the same precision.
+        return t("storage.refused.no_space", free=f"{_gib(info.free_bytes):.2f}", need=f"{_gib(need):.2f}")
     return None
 
 
@@ -642,7 +644,7 @@ def _cached_note(entry: dict, phase: str) -> str:
     """Short label for how a read number was obtained."""
     cached = _num(entry, phase, "possibly_cached")
     # True means the OS cache could not be bypassed for this folder.
-    return "possibly cached" if cached else "OS cache bypassed"
+    return t("storage.read.possibly_cached") if cached else t("storage.read.cache_bypassed")
 
 
 def recommend(entries: list[dict], model_gib: float = DEFAULT_MODEL_GIB,
@@ -670,21 +672,22 @@ def recommend(entries: list[dict], model_gib: float = DEFAULT_MODEL_GIB,
             continue
         # Engine role needs a sequential read number and room for the models.
         if seq is None:
-            excluded["engines"].append({"folder": folder, "reason": "no sequential read result"})
+            excluded["engines"].append({"folder": folder, "reason": t("storage.reason.no_seq_read")})
         elif free is not None and free < model_gib * 1024 ** 3:
             excluded["engines"].append(
-                {"folder": folder, "reason": f"{_gib(free):.1f} GiB free, needs {model_gib:g} GiB"})
+                {"folder": folder,
+                 "reason": t("storage.reason.too_full", free=f"{_gib(free):.1f}", need=f"{model_gib:g}")})
         else:
             engines.append(e)
         # Cache role: network is unsafe for database locking, always excluded.
         if drive.get("drive_type") == "network":
-            excluded["cache"].append(
-                {"folder": folder, "reason": "network share: SQLite-type locking is unsafe"})
+            excluded["cache"].append({"folder": folder, "reason": t("storage.reason.network")})
         elif fs_p50 is None:
-            excluded["cache"].append({"folder": folder, "reason": "no fsync result"})
+            excluded["cache"].append({"folder": folder, "reason": t("storage.reason.no_fsync")})
         elif free is not None and free < cache_gib * 1024 ** 3:
             excluded["cache"].append(
-                {"folder": folder, "reason": f"{_gib(free):.1f} GiB free, needs {cache_gib:g} GiB"})
+                {"folder": folder,
+                 "reason": t("storage.reason.too_full", free=f"{_gib(free):.1f}", need=f"{cache_gib:g}")})
         else:
             cache.append(e)
 
@@ -694,13 +697,12 @@ def recommend(entries: list[dict], model_gib: float = DEFAULT_MODEL_GIB,
         best = min(engines, key=lambda e: (
             _TYPE_RANK.get(e["drive"].get("drive_type"), 2), -_num(e, "seq_read", "mb_per_s")))
         d = best["drive"]
-        out["engines"] = {"folder": best["folder"], "reason": (
-            f"fastest sequential read of {len(engines)} eligible "
-            f"({_num(best, 'seq_read', 'mb_per_s')} MB/s, {_cached_note(best, 'seq_read')}); "
-            f"{d.get('drive_type')} {d.get('media')} drive, "
-            f"{_free_text(d)} (needs {model_gib:g} GiB)")}
+        out["engines"] = {"folder": best["folder"], "reason": t(
+            "storage.reason.engines", count=len(engines), speed=_num(best, "seq_read", "mb_per_s"),
+            cached=_cached_note(best, "seq_read"), drive_type=d.get("drive_type"), media=d.get("media"),
+            free=_free_text(d), need=f"{model_gib:g}")}
     else:
-        out["engines"] = {"folder": None, "reason": "no measured folder qualifies (see excluded)"}
+        out["engines"] = {"folder": None, "reason": t("storage.reason.no_engines")}
 
     # Cache: removable and non-journaled rank below, then the fastest commits.
     if cache:
@@ -717,24 +719,26 @@ def recommend(entries: list[dict], model_gib: float = DEFAULT_MODEL_GIB,
         notes = []
         # Say plainly when the winner still carries a durability drawback.
         if d.get("drive_type") == "removable":
-            notes.append("removable drive: it can be unplugged mid-write")
+            notes.append(t("storage.reason.removable"))
         if str(d.get("filesystem", "")).upper() in _NON_JOURNALED:
-            notes.append(f"{d.get('filesystem')} has no journal")
-        out["cache"] = {"folder": best["folder"], "reason": (
-            f"lowest commit latency of {len(cache)} eligible local folders "
-            f"(fsync p50 {_num(best, 'fsync', 'p50_ms')} ms, random 4K read p50 "
-            f"{_num(best, 'random_read', 'p50_ms')} ms, {_cached_note(best, 'random_read')}); "
-            f"{d.get('drive_type')} {d.get('media')} drive, {d.get('filesystem')}, "
-            f"{_free_text(d)}" + ("; warning: " + "; ".join(notes) if notes else ""))}
+            notes.append(t("storage.reason.no_journal", filesystem=d.get("filesystem")))
+        reason = t("storage.reason.cache", count=len(cache), fsync=_num(best, "fsync", "p50_ms"),
+                   random=_num(best, "random_read", "p50_ms"), cached=_cached_note(best, "random_read"),
+                   drive_type=d.get("drive_type"), media=d.get("media"), filesystem=d.get("filesystem"),
+                   free=_free_text(d))
+        # Drawbacks of the winner are appended only when there are any.
+        if notes:
+            reason += "; " + t("storage.reason.warning", notes="; ".join(notes))
+        out["cache"] = {"folder": best["folder"], "reason": reason}
     else:
-        out["cache"] = {"folder": None, "reason": "no measured local folder qualifies (see excluded)"}
+        out["cache"] = {"folder": None, "reason": t("storage.reason.no_cache")}
     return out
 
 
 def _free_text(drive: dict) -> str:
     """Free space phrase, or 'free space unknown'."""
     free = drive.get("free_bytes")
-    return "free space unknown" if free is None else f"{_gib(free):.1f} GiB free"
+    return t("storage.free.unknown") if free is None else t("storage.free.value", free=f"{_gib(free):.1f}")
 
 
 # ---------------------------------------------------------------------------
@@ -758,13 +762,18 @@ def _table(headers: list[str], rows: list[list[str]]) -> str:
     return "\n".join(lines)
 
 
+def _headers(*columns: str) -> list[str]:
+    """Column titles from the catalog (``storage.col.<name>``), in the order given."""
+    return [t(f"storage.col.{column}") for column in columns]
+
+
 def drives_table(drives: list[DriveInfo]) -> str:
     """Table of drives for --list and the report header."""
     rows = [[d.root, d.drive_type, d.media, d.bus, d.filesystem,
              "-" if d.free_bytes is None else f"{_gib(d.free_bytes):.1f}",
              "-" if d.total_bytes is None else f"{_gib(d.total_bytes):.1f}",
              d.product or "-"] for d in drives]
-    return _table(["Root", "Type", "Media", "Bus", "FS", "Free GiB", "Total GiB", "Product"], rows)
+    return _table(_headers("root", "type", "media", "bus", "fs", "free", "total", "product"), rows)
 
 
 def results_table(entries: list[dict]) -> str:
@@ -781,8 +790,8 @@ def results_table(entries: list[dict]) -> str:
             _fmt(_num(e, "fsync", "p50_ms")),
             e.get("skipped") or (e.get("measure") or {}).get("error") or "",
         ])
-    return _table(["Folder", "Type", "Media", "FS", "SeqW MB/s", "SeqR MB/s",
-                   "Rand4K p50 ms", "fsync p50 ms", "Note"], rows)
+    return _table(_headers("folder", "type", "media", "fs", "seq_write", "seq_read", "random", "fsync",
+                           "note"), rows)
 
 
 def _platform_text() -> str:
@@ -804,9 +813,9 @@ def _platform_text() -> str:
 
 
 def default_report_path() -> Path:
-    """reports/storage_profile_<timestamp>.json in this repo (git-ignored)."""
+    """storage_profile_<timestamp>.json in the tool's reports folder (see data_paths)."""
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return target_paths.REPO_ROOT / "reports" / f"storage_profile_{stamp}.json"
+    return target_paths.TOOL_REPORTS / f"storage_profile_{stamp}.json"
 
 
 def save_report(report: dict, path: Path) -> Path:
@@ -1001,29 +1010,25 @@ def _parser() -> argparse.ArgumentParser:
         # The command as typed through scripts/translate.py (the old
         # scripts/profile_storage.py entry point was folded into it).
         prog="translate.py profile_storage",
-        description="Measure candidate folders and recommend where to keep engine "
-                    "models and where to keep the cache / translation memory. "
-                    "Moves nothing, changes no setting.")
-    p.add_argument("folders", nargs="*", help="candidate folders to measure")
-    p.add_argument("--list", action="store_true",
-                   help="list drives and exit; writes nothing")
-    p.add_argument("--dry-run", action="store_true",
-                   help="show checks and the planned test per folder; writes nothing")
+        description=t("storage.help.description"))
+    p.add_argument("folders", nargs="*", help=t("storage.help.folders"))
+    p.add_argument("--list", action="store_true", help=t("storage.help.list"))
+    p.add_argument("--dry-run", action="store_true", help=t("storage.help.dry_run"))
     p.add_argument("--size-mib", type=int, default=DEFAULT_SIZE_MIB,
-                   help=f"sequential test file size (default {DEFAULT_SIZE_MIB}, max {MAX_SIZE_MIB})")
+                   help=t("storage.help.size_mib", default=DEFAULT_SIZE_MIB, max=MAX_SIZE_MIB))
     p.add_argument("--max-seconds", type=float, default=DEFAULT_MAX_SECONDS,
-                   help=f"time budget per folder (default {DEFAULT_MAX_SECONDS:g}, "
-                        f"max {MAX_MAX_SECONDS:g})")
+                   help=t("storage.help.max_seconds", default=f"{DEFAULT_MAX_SECONDS:g}",
+                          max=f"{MAX_MAX_SECONDS:g}"))
     p.add_argument("--random-reads", type=int, default=DEFAULT_RANDOM_READS,
-                   help=f"random 4 KiB reads (default {DEFAULT_RANDOM_READS})")
+                   help=t("storage.help.random_reads", default=DEFAULT_RANDOM_READS))
     p.add_argument("--fsync-writes", type=int, default=DEFAULT_FSYNC_WRITES,
-                   help=f"4 KiB write+fsync commits (default {DEFAULT_FSYNC_WRITES})")
+                   help=t("storage.help.fsync_writes", default=DEFAULT_FSYNC_WRITES))
     p.add_argument("--model-gib", type=float, default=DEFAULT_MODEL_GIB,
-                   help=f"free space the engine folder needs (default {DEFAULT_MODEL_GIB:g})")
+                   help=t("storage.help.model_gib", default=f"{DEFAULT_MODEL_GIB:g}"))
     p.add_argument("--cache-gib", type=float, default=DEFAULT_CACHE_GIB,
-                   help=f"free space the cache folder needs (default {DEFAULT_CACHE_GIB:g})")
-    p.add_argument("--out", type=Path, default=None,
-                   help="JSON report path (default reports/storage_profile_<time>.json)")
+                   help=t("storage.help.cache_gib", default=f"{DEFAULT_CACHE_GIB:g}"))
+    p.add_argument("--out", type=Path, default=None, help=t("storage.help.out"))
+    p.add_argument("--json", action="store_true", help=t("storage.opt.json"))
     return p
 
 
@@ -1033,11 +1038,16 @@ def main(argv: list[str] | None = None) -> int:
     size_mib = max(1, min(args.size_mib, MAX_SIZE_MIB))
     max_seconds = max(0.1, min(args.max_seconds, MAX_MAX_SECONDS))
 
+    # --json is the report of a real test: a drive list or a dry run has none to print.
+    if args.json and (args.list or args.dry_run or not args.folders):
+        print(t("storage.json_needs_folders"), file=sys.stderr)
+        return 2
+
     # --list, or no folders at all: show drives only, never measure or save.
     if args.list or not args.folders:
         print(drives_table(list_drives()))
         if not args.folders and not args.list:
-            print("\nNo folders given. Pass one or more candidate folders to measure them.")
+            print("\n" + t("storage.no_folders"))
             return 2
         return 0
 
@@ -1051,39 +1061,43 @@ def main(argv: list[str] | None = None) -> int:
         if skip:
             entry["skipped"] = skip
         elif not args.dry_run:
-            print(f"[profile] measuring {folder} ({size_mib} MiB, <= {max_seconds:g} s) ...",
-                  flush=True)
+            # stdout holds only the document in JSON mode.
+            if not args.json:
+                print(t("storage.measuring", folder=str(folder), size=size_mib, seconds=f"{max_seconds:g}"),
+                      flush=True)
             entry["measure"] = measure(folder, size_mib, max_seconds, args.random_reads,
                                        args.fsync_writes, info.sector_bytes)
             # Loud warning if the probe folder could not be removed.
             if not entry["measure"].get("cleanup_ok", False):
-                print(f"[profile] WARNING: could not remove {entry['measure']['probe_folder']}",
+                print(t("storage.cleanup_failed", folder=entry["measure"]["probe_folder"]),
                       file=sys.stderr)
         entries.append(entry)
 
     # Dry run: report the plan and stop before any file is created.
     if args.dry_run:
         for e in entries:
-            plan = e.get("skipped") or (
-                f"would write {size_mib} MiB plus {args.fsync_writes} x 4 KiB in a new "
-                f"{PROBE_PREFIX}* folder, read it back, then remove it (<= {max_seconds:g} s)")
+            plan = e.get("skipped") or t("storage.dry_run.plan", size=size_mib, writes=args.fsync_writes,
+                                         prefix=PROBE_PREFIX, seconds=f"{max_seconds:g}")
             d = e["drive"]
             print(f"{e['folder']}\n  {d['drive_type']} {d['media']} {d['filesystem']}, "
                   f"{_free_text(d)}\n  {plan}")
-        print("\nDry run: nothing written.")
+        print("\n" + t("storage.dry_run.done"))
         return 0
 
     rec = recommend(entries, args.model_gib, args.cache_gib)
-    print()
-    print(results_table(entries))
-    print("\n* possibly cached: the OS file cache could not be bypassed for this read.")
-    print(f"\nEngines (model files): {rec['engines']['folder'] or 'none'}\n"
-          f"  {rec['engines']['reason']}")
-    print(f"Cache / translation memory: {rec['cache']['folder'] or 'none'}\n"
-          f"  {rec['cache']['reason']}")
-    for role, items in rec["excluded"].items():
-        for item in items:
-            print(f"  excluded for {role}: {item['folder']}: {item['reason']}")
+    # The tables are the text form of the report; JSON mode prints the report itself.
+    if not args.json:
+        print()
+        print(results_table(entries))
+        # Blank lines and indents are layout, so they stay out of the catalog values.
+        print("\n" + t("storage.cached_footnote"))
+        print("\n" + t("storage.pick.engines", folder=rec["engines"]["folder"] or t("storage.pick.none"))
+              + f"\n  {rec['engines']['reason']}")
+        print(t("storage.pick.cache", folder=rec["cache"]["folder"] or t("storage.pick.none"))
+              + f"\n  {rec['cache']['reason']}")
+        for role, items in rec["excluded"].items():
+            for item in items:
+                print("  " + t("storage.excluded", role=role, folder=item["folder"], reason=item["reason"]))
 
     report = {
         "version": REPORT_VERSION,
@@ -1095,9 +1109,13 @@ def main(argv: list[str] | None = None) -> int:
         "drives": [asdict(d) for d in list_drives()],
         "candidates": entries,
         "recommendation": rec,
-        "notes": ["Unbuffered reads bypass the OS cache, not the drive's own cache; "
-                  "a test file smaller than that cache can still read faster than the media."],
+        "notes": [t("storage.note.drive_cache")],
     }
-    path = save_report(report, args.out or default_report_path())
-    print(f"\nReport: {path}")
+    # --out inside a protected project goes to the tool's reports folder instead.
+    path = save_report(report, target_paths.redirect_output(args.out or default_report_path()))
+    if args.json:
+        # Added to the printed copy only: the saved file keeps the version 1 layout.
+        print(json.dumps({**report, "saved_to": str(path.resolve())}, indent=2, ensure_ascii=False))
+        return 0
+    print("\n" + t("storage.saved", path=str(path)))
     return 0

@@ -155,3 +155,8 @@ calls themselves; the owner can override any of them, and none blocks work.
   `signals` and `gpu_lock`: a queued job waits with `engine` until WS10 provides the run parts, so
   no model is started yet. Evidence: `scripts/build.py full` exit 0. Windows checks: parts B and C
   of `bugs/human/WS11_DAEMON_ON_WINDOWS.md`.
+- 2026-11-30: status checked against the code (files and git history; tests not run). Tasks 1-8 and
+  10: modules under `scripts/.shared/daemon/`, their tests and `translate.py daemon
+  serve|open|status|signals` present. Tasks 4 and 5 stay LOCAL-VERIFY and task 9 LOCAL: no result is
+  recorded in the repository. Open item 8: journal compaction or rotation is not built
+  (`daemon/journal.py`). Overnight and background runs from the extension are not ruled (O3).

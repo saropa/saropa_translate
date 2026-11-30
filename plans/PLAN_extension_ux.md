@@ -1,6 +1,15 @@
 # Saropa Translate in VS Code: user experience plan
 
-**Status: DRAFT, awaiting owner approval. Nothing here is built until the owner approves it.**
+**Status (2026-11-30): in build, not on `main`.** The owner's rulings of 2026-11-29 (O1, O2, O7; no
+Project tab; Overview as the dashboard; Setup flowchart) override this text where they differ. Built
+on `build/integ` (Waves 1 and 2: screen host, check scheduler, run service, UI kit, all nine tabs less
+Project, the Python commands `health`, `repair`, `render`, `lookup`, `projconf`, `guard`, `engines`,
+the hover and the screenshot tool), tested with fakes and unit tests only. Unmerged: the per-tab visual
+pass (`build/v-overview`, `v-problems`, `v-reports-review`, `v-run-frame`, `v-setup`, `build/visual`),
+the click path for typed-yes commands (`build/w3-1`) and the walkthrough (`build/w3-3`). Not started:
+folding the old checks into the project check (W3-2), removing the old pages and the strict inventory
+test (step 14, W4-1), the release build with screenshots for the owner (W4-Z). The work breakdown
+and rulings are in `d:\tmp\st_wt\BUILD_PLAN.md` (outside the repository).
 Written 2026-11-29 against `origin/main` at `464f8e5`. Companion documents:
 [docs/UI_STYLE_GUIDE.md](../docs/UI_STYLE_GUIDE.md) (the checkable rules and the 10/10 score sheet) and
 [PLAN_wow_features.md](PLAN_wow_features.md) (the ranked list of standout features).
@@ -39,7 +48,7 @@ The new design turns it around:
    benchmark's internal steps, appear only when "Show tool developer functions" is ticked.
 
 The base structure stays as the owner ruled: a sidebar with three sections (Setup, Audit, Run), and
-three editor screens with three tabs each.
+three editor screens with two or three tabs each (Setup has two).
 
 ---
 
@@ -141,8 +150,8 @@ the user never needs a "check again" button after installing something.
 | Python too old | Python 3.11 or newer is needed | Found Python 3.9 at C:\...\python.exe. | **Get Python** | Use a different Python |
 | Tool files not found (only while the tool is not bundled; see choice C1) | Saropa's tool files are not on this PC | They come with the full install. | **Locate Tool Files** | none |
 | No folder open | Open your app's folder | Saropa checks the project open in this window. | **Open Folder** (VS Code's own command) | none |
-| No translation files found | No translation files found | Searched for Flutter .arb, VS Code extension and web JSON files in this folder. | **Show Supported Formats** | Point to Translation Files (Setup > Project) |
-| Only English present | Only English found | 1,380 texts in English, no other language yet. | **Add Languages** (Setup > Project, language checklist) | none |
+| No translation files found | No translation files found | Searched for Flutter .arb, VS Code extension and web JSON files in this folder. | **Show Supported Formats** | Point to Translation Files (here, on Overview) |
+| Only English present | Only English found | 1,380 texts in English, no other language yet. | **Add Languages** (Audit > Overview, language list) | none |
 | Check failed | The check did not finish | One line from the error, then "Full log: reports\2026-11-29_14-03-11_saropa_translate.log". | **Open Log** | none (the header's Refresh icon rechecks) |
 | Everything clean | All 8 languages are complete and clean | Checked 1,380 texts just now. | **Check Before Every Commit** (offers the commit guard, section 5.7) | See Progress Over Time |
 
@@ -331,7 +340,6 @@ with checkable options, an overflow menu.
 ```
 SAROPA TRANSLATE                         [...]
 v SETUP                            [gear][...]
-    [folder]   Project
     [server]   Engines          (!)
     [gear]     Settings
 v AUDIT                     162 [gear][...]
@@ -361,7 +369,7 @@ Gear (checkable options) and overflow menu per section:
 
 | Section | Gear options (default) | Overflow menu |
 |---|---|---|
-| Setup | Show tool developer functions (off; on when the open folder is Saropa Translate itself) · Look online for newer models when Engines opens (off) · Show only what needs attention (off) | Refresh · Open Log Folder · Open the Tool's Data Folder |
+| Setup | Show tool developer functions (off; on when the open folder is Saropa Translate itself) · Look online once a day for newer versions (on) · Show only what needs attention (off) | Refresh · Open Log Folder · Open the Tool's Data Folder |
 | Audit | Include the project settings check (on) · Show the problem count (on) · Count warnings as problems (off) | Refresh · Open Report in Browser · Open Log Folder |
 | Run | Show a notification when a run ends while the screen is hidden (on) · Ask before every file change (off) · Allow translation runs in the background when the PC is idle (off) | Stop Current Run · Open Last Log · Get Started (the optional walkthrough, choice C4) |
 
@@ -395,38 +403,18 @@ Every screen shares one frame:
   (skeleton rows, not a spinner on white), **running**, **success**, **needs attention**, **failed**,
   **not available** (with why and the fix).
 
-### 7.1 Setup > Project
+### 7.1 The open project has no tab
 
-**Purpose:** what the tool found in this project, and the few things it cannot detect.
+Setup is about the tooling only (engines, tool and PC settings): its tabs are Engines and Settings.
+The open folder is the project and needs no page. Each project choice sits where it is used:
 
-**On opening, without a click:** the project name and folder; the kind of project detected ("Flutter
-app"); where the English text is and where each language file is; the language list as a checklist
-(found on disk, plus any listed in the project's settings, with disagreements marked); words the
-project keeps in English; texts that stay English on purpose.
-
-**Primary action:** **Save to Project**, shown only when something differs from the project's saved
-settings (for example the tool found Korean files the settings do not list). It shows the change as
-a short before-and-after first. Writing into the project follows the owner's approval rules.
-
-**Secondary:** Add Language (picker with language names, not codes, codes shown small) · Remove
-Language · Point to Translation Files (only when detection found none) · Keep This Word in English.
-
-**Developer only (gear option):** the tool's own Check and Test, Check Only, Test Only, Make Install
-File, and the list of every project this PC has checked.
-
-```
-Project                                                    [Save to Project]
-  my_app · D:\src\my_app · Flutter app
-  English text   lib/l10n/app_en.arb  · 1,380 texts
-  Languages      [x] German  [x] Spanish  [x] French  [x] Italian
-                 [x] Japanese [x] Korean  [x] Portuguese [x] Chinese
-                 (!) Found on disk but not in settings: Arabic   [Add]
-  Kept in English  Saropa, Fahrenheit                     [Add Word]
-```
-
-States: no folder (card from 4.2); no translation files (card); detection found two possible English
-files (both shown as a choice, the likelier one preselected); saved (green tick and "Saved to
-.saropa-translate\config.yaml").
+| Choice | Where |
+|---|---|
+| Add or remove a language (picker with language names, codes shown small) | Audit > Overview, beside the language list; languages found on disk but not in the settings are marked there |
+| Keep a word or a text in English | Audit > Problems, a row action |
+| Point to the translation files | Audit > Overview, only when detection finds none (VS Code file picker) |
+| Save to Project (preview, then write; the owner's approval rules) | A bar that appears only after a change |
+| The tool's own build and tests, the list of checked projects, write approval | Setup > Settings, developer only |
 
 ### 7.2 Setup > Engines
 
@@ -684,9 +672,8 @@ mapping by command is in Appendix A; this is the summary by screen.
 
 | Screen and tab | What it covers |
 |---|---|
-| Setup > Project | Detected project facts and settings; save settings to the project; (developer) the tool's own build and tests, the list of checked projects, project write approval |
 | Setup > Engines | Engine and model status, model table with licenses and measured quality, model choice per language, license download, service keys, model upgrade; (developer) old NLLB status, quality import, license reading from files |
-| Setup > Settings | Shared settings and their history, PC facts and setup check with fixes, drive speed; (developer) background helper status and signals |
+| Setup > Settings | Shared settings and their history, PC facts and setup check with fixes, drive speed; (developer) background helper status and signals, the tool's own build and tests, the list of checked projects, project write approval |
 | Audit > Overview | The project check (runs by itself), progress over time, project settings notes; (developer) check every project |
 | Audit > Problems | Every problem list, fixes, edits, removals, unused texts, known-problems list, old saved translations, reported bugs; meaning check (explicit model click) |
 | Audit > Reports | Exported reports, release check, README progress table, commit check |
@@ -764,7 +751,7 @@ and the score sheet with the step.
 | 6 | Safe mechanical fixes for broken placeholders (new code, preview first; see the wow plan) | Before-and-after rows on a real project; the check after writing |
 | 7 | Setup > Engines, automatic part: checklist, model table from the PC and the measured results, the upgrade card's place | The tab on the owner's PC, opened with no click |
 | 8 | Engines actions: Use This Model, per-language choice, keys, license download; the upgrade itself as PLAN_engine_upgrade.md builds it | Choosing a model and setting a key on the owner's PC |
-| 9 | Setup > Project and Settings with real controls and change history | Adding a language; changing a limit; the history entry |
+| 9 | Setup > Settings with real controls and change history; the project's language choices on Audit > Overview | Adding a language; changing a limit; the history entry |
 | 10 | Run > Review list with chips, redo, keep, restore, approve (code partly built) | Reviewing ten texts made by an old engine |
 | 11 | Run > Translate with the engine checklist, counts and the explicit run button (stays off until the owner turns translation runs on) | The off state now; a small run later, on the owner's word |
 | 12 | Audit > Reports: release check, export, README table, commit check | The release check on a real project |
@@ -931,11 +918,11 @@ of `scripts/translate.py` and `scripts/build.py` at `464f8e5`.
 | `daemon serve` | Run (gear) | starts with "Allow translation runs in the background" |
 | `daemon open` | Audit (overflow) | Open Report in Browser (live when the helper runs) |
 | `projects add` | none | auto on the first check (tool data folder only) |
-| `projects list` | Setup > Project | dev |
-| `projects approve`, `revoke` | Setup > Project, Run > Review | Approve Writes to This Project (owner only) |
+| `projects list` | Setup > Settings | dev |
+| `projects approve`, `revoke` | Setup > Settings, Run > Review | Approve Writes to This Project (owner only) |
 | `bench_run` (`--dry-run`, real) | Run > Benchmark | Preview Requests; Run Comparison |
 | `bench_blind_export`, `bench_report`, `bench_rescore` | Run > Benchmark | Make Judging Sheets; Write Report; Score Again |
-| `build full`, `check`, `test`, `package` | Setup > Project | dev |
+| `build full`, `check`, `test`, `package` | Setup > Settings | dev |
 
 ## Appendix B: code references
 

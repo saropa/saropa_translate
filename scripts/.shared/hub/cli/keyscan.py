@@ -16,7 +16,9 @@ key command, so this one is ``keyscan`` (recorded as a WS23 open item).
 
 ``scan`` and ``remove --preview`` only read. ``remove`` asks for a typed
 "yes" at an interactive terminal and refuses piped input (same rule as WS22
-``setup fix``). Where a confirmed removal goes:
+``setup fix``); a run started by the extension's confirm button carries that
+"yes" already (owner ruling O1, ``_common.click_confirmed``). Where a
+confirmed removal goes:
 
 * this repository, or a registered project with ``migration_approved``:
   each locale value is removed through the C6 write path (``commit_value``,
@@ -180,7 +182,7 @@ def _confirmed() -> bool:
 
 
 def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
-    """Preview, then (confirmed) carry out the removal or print its change set."""
+    """Preview, then (typed or clicked yes) carry out the removal or print its change set."""
     result = scan_config(target.root, config)
     cfg = _resource(resource_cfgs(config), args.resource)
     preview = preview_removal(target.root, cfg, args.keys, result)
@@ -197,23 +199,26 @@ def _remove(args, target: _common.Target, config, hub_root: Path) -> int:
     # The preview only reads; it ends here.
     if args.preview:
         return _common.OK
-    # Piped input is a script or agent, which cannot confirm a removal.
-    if not sys.stdin.isatty():
-        _common.err(t("keyscan.remove.not_interactive"))
-        return _common.FAILED
-    # Anything but "yes" cancels.
-    if not _confirmed():
-        print(t("keyscan.remove.canceled"))
-        return _common.FAILED
+    # The click on the confirm button is the "yes"; which one it was is recorded with the removal.
+    confirmed_by = "click" if _common.click_confirmed() else "cli"
+    if confirmed_by == "cli":
+        # Piped input is a script or agent, which cannot confirm a removal.
+        if not sys.stdin.isatty():
+            _common.err(t("keyscan.remove.not_interactive"))
+            return _common.FAILED
+        # Anything but "yes" cancels.
+        if not _confirmed():
+            print(t("keyscan.remove.canceled"))
+            return _common.FAILED
     where = target_of(target, hub_root)
     # Not approved: the change set is the whole outcome; nothing is written.
     if where == TARGET_OTHER:
-        outcome = apply_removal(preview, project=target.name, target=where, confirmed_by="cli")
+        outcome = apply_removal(preview, project=target.name, target=where, confirmed_by=confirmed_by)
         print(t("keyscan.remove.changeset"))
         print()
         sys.stdout.write(outcome.as_markdown(t))
         return _common.OK
-    return _write(args, target, preview, where)
+    return _write(args, target, preview, where, confirmed_by)
 
 
 def new_run_id() -> str:
@@ -222,13 +227,13 @@ def new_run_id() -> str:
     return f"keyscan-{stamp}-{uuid.uuid4().hex[:8]}"
 
 
-def _write(args, target: _common.Target, preview, where: str) -> int:
+def _write(args, target: _common.Target, preview, where: str, confirmed_by: str) -> int:
     """Remove the locale values through C6 in one run, then re-verify the run."""
-    project = ProjectRef.load(target.root, target.name, args.backup_root)
+    project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
     run_id = new_run_id()
     reason = args.reason or t("keyscan.remove.default_reason")
     try:
-        outcome = apply_removal(preview, project=target.name, target=where, confirmed_by="cli",
+        outcome = apply_removal(preview, project=target.name, target=where, confirmed_by=confirmed_by,
                                 writer=c6_writer(project, run_id, reason))
     except BackupError as exc:
         # No backup, no write (WS09 invariant 4).

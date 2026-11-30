@@ -24,13 +24,17 @@ ACTOR = "cli"
 def configure(parser) -> None:
     """The three actions."""
     actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
-    actions.add_parser("show", help=t("cli.settings.show.help"))
+    show = actions.add_parser("show", help=t("cli.settings.show.help"))
     change = actions.add_parser("set", help=t("cli.settings.set.help"))
     change.add_argument("scope", help=t("cli.settings.opt.scope"))
     change.add_argument("path", help=t("cli.settings.opt.path"))
     change.add_argument("value", help=t("cli.settings.opt.value"))
     change.add_argument("--reason", default="", help=t("cli.settings.opt.reason"))
-    actions.add_parser("history", help=t("cli.settings.history.help"))
+    history = actions.add_parser("history", help=t("cli.settings.history.help"))
+    # Both already print JSON. The screens pass --json to every read (docs/contracts/settings.v1.md),
+    # so it is accepted here and changes nothing.
+    for reader in (show, history):
+        reader.add_argument("--json", action="store_true", help=t("cli.settings.opt.json"))
 
 
 def _value(text: str) -> object:

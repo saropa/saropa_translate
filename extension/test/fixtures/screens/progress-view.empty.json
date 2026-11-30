@@ -1,0 +1,14 @@
+{
+  "schema": "progress-view.v1",
+  "projects": [
+    {
+      "name": "my_app",
+      "locales": [],
+      "points": [],
+      "current": {
+        "all": {}
+      }
+    }
+  ],
+  "unreadable_audits": 0
+}

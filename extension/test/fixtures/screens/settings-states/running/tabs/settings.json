@@ -1,0 +1,260 @@
+{
+  "status": "ready",
+  "notice": null,
+  "confirmAt": null,
+  "settings": {
+    "phase": "ready",
+    "checkedAt": "2026-11-30T18:00:00Z",
+    "groups": {
+      "languages": {
+        "selected": [
+          "de",
+          "es",
+          "fr",
+          "it",
+          "ja",
+          "ko",
+          "pt-BR",
+          "zh"
+        ],
+        "available": [
+          "ar",
+          "bg",
+          "bn",
+          "ca",
+          "cs",
+          "da",
+          "el",
+          "et",
+          "fa",
+          "fi",
+          "fil",
+          "he",
+          "hi",
+          "hr",
+          "hu",
+          "id",
+          "lt",
+          "lv",
+          "ms",
+          "nb",
+          "nl",
+          "pl",
+          "pt",
+          "ro",
+          "ru",
+          "sk",
+          "sl",
+          "sr",
+          "sv",
+          "sw",
+          "ta",
+          "th",
+          "tr",
+          "uk",
+          "ur",
+          "vi",
+          "zh-TW"
+        ]
+      },
+      "words": [
+        "Saropa",
+        "Ollama"
+      ],
+      "schedule": {
+        "overnight": true,
+        "start": "23:00",
+        "stop": "06:30",
+        "days": [
+          "mon",
+          "tue",
+          "wed"
+        ],
+        "allDays": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri",
+          "sat",
+          "sun"
+        ],
+        "hours": 5,
+        "hourChoices": [
+          1,
+          2,
+          4,
+          5,
+          6,
+          8,
+          10
+        ]
+      },
+      "limits": {
+        "texts": 500,
+        "textChoices": [
+          100,
+          500,
+          1000,
+          5000,
+          20000
+        ],
+        "failures": 20,
+        "failureChoices": [
+          1,
+          3,
+          5,
+          10,
+          20
+        ]
+      },
+      "folders": [
+        {
+          "role": "models",
+          "chosen": 0,
+          "choices": [
+            {
+              "folder": "D:\\models",
+              "read": 2400
+            }
+          ]
+        },
+        {
+          "role": "cache",
+          "chosen": 0,
+          "choices": [
+            {
+              "folder": "C:\\cache",
+              "read": null
+            },
+            {
+              "folder": "D:\\models",
+              "read": 2400
+            }
+          ]
+        },
+        {
+          "role": "tm",
+          "chosen": -1,
+          "choices": []
+        }
+      ],
+      "canTest": true,
+      "speeds": [
+        {
+          "folder": "D:\\models",
+          "read": 2400,
+          "write": 1100,
+          "skipped": null,
+          "share": 100
+        }
+      ]
+    },
+    "changes": [],
+    "history": [
+      {
+        "when": "2026-11-29T14:03:11Z",
+        "who": "cli",
+        "scope": "project:my_app",
+        "path": "settings.do_not_translate",
+        "from": [],
+        "to": [
+          "Fahrenheit"
+        ],
+        "reason": "unit name"
+      },
+      {
+        "when": "2026-11-28T09:12:40Z",
+        "who": "extension",
+        "scope": "shared",
+        "path": "shared.limits.max_strings",
+        "from": null,
+        "to": 500,
+        "reason": ""
+      }
+    ]
+  },
+  "pc": {
+    "phase": "ready",
+    "checkedAt": "2026-11-30T18:00:00Z",
+    "facts": {
+      "graphics": {
+        "name": "Example GPU 8GB",
+        "memoryBytes": 8589934592,
+        "freeBytes": 7400000000
+      },
+      "memory": {
+        "totalBytes": 34359738368,
+        "freeBytes": 21000000000
+      },
+      "python": "3.14.0",
+      "ollama": {
+        "installed": true,
+        "version": "0.40.16"
+      },
+      "drives": [
+        {
+          "path": "D:\\models",
+          "freeBytes": 41000000000
+        }
+      ]
+    },
+    "setup": {
+      "open": [
+        {
+          "id": "models.missing:qwen3.5:9b",
+          "state": "fixable",
+          "level": "problem",
+          "detail": "setup.models.missing",
+          "params": {
+            "tag": "qwen3.5:9b",
+            "version": "Qwen 3.5, 9B",
+            "size": "6.6 GB"
+          },
+          "preview": [
+            "Download Qwen 3.5, 9B, 6.6 GB"
+          ],
+          "instructions": [],
+          "fixable": true,
+          "admin": false,
+          "downloadBytes": 6600000000,
+          "recheck": false
+        },
+        {
+          "id": "ollama.network_exposed",
+          "state": "instructions",
+          "level": "attention",
+          "detail": "setup.ollama.network_exposed",
+          "params": {},
+          "preview": [],
+          "instructions": [
+            "Turn off \"Expose Ollama to the network\" in the Ollama app."
+          ],
+          "fixable": false,
+          "admin": false,
+          "downloadBytes": null,
+          "recheck": false
+        },
+        {
+          "id": "models.selected",
+          "state": "unknown",
+          "level": "attention",
+          "detail": "setup.models.unknown",
+          "params": {
+            "tag": "qwen3:8b",
+            "version": "Qwen 3, 8B"
+          },
+          "preview": [],
+          "instructions": [],
+          "fixable": false,
+          "admin": false,
+          "downloadBytes": null,
+          "recheck": false
+        }
+      ],
+      "fine": []
+    }
+  },
+  "dev": null,
+  "confirm": null
+}

@@ -1,0 +1,648 @@
+/*
+ * Setup > Engines (plan 7.2 and 8; owner rulings of 2026-11-29). Draws the view model of
+ * extension/src/screens/tabs/engines.ts:
+ *
+ *   1. the setup flowchart: Ollama -> Models -> Translation files -> Ready to translate, under a headline
+ *      with the overall status and check time. Each node has the shared status (color, border, icon,
+ *      word), its current version and one sentence; a node with something to do points to its step
+ *      panel right under the chart, which holds the exact command (selectable, Copy), the button that
+ *      runs that same command, and Re-check when out of date;
+ *   2. the upgrade card (a better measured model fits this PC) with Not Now, and the follow-ups after a
+ *      default change (Go Back, Remove the old model, texts the old model made);
+ *   3. every engine, one row each with its own status (a result updates only its own row);
+ *   4. the model table: version stated plainly, tag, size, build, date, fit, measured numbers ("not
+ *      tested" in gray, never 0), license, in use; a "..." menu per row with what applies.
+ *
+ * Nothing here checks anything: the tab fills itself from the automatic checks. The only manual check
+ * is Re-check on an out-of-date item (owner ruling). Exactly one primary button: the view's `primary`.
+ *
+ * Updates move only what changed: each part is keyed and redrawn only when its own data changed, so
+ * one engine's new result never redraws another's row.
+ */
+(function (root) {
+  "use strict";
+
+  const kit = root.SaropaKit;
+  const el = kit.el;
+  // How long "Copied" stays on a Copy button before it reads "Copy" again.
+  const COPIED_MS = 1600;
+
+  /** JSON of a value, to tell whether a part's data changed since it was drawn. */
+  function sig(value) {
+    return JSON.stringify(value === undefined ? null : value);
+  }
+
+  /** True when two actions are the same step (the primary is drawn where it lives, once). */
+  function same(a, b) {
+    return Boolean(a && b) && a.op === b.op && sig(a.args) === sig(b.args);
+  }
+
+  /** The label of an action: its string with its params, then what the click does (style guide 7.4, 7.5). */
+  function actionLabel(ctx, action) {
+    return ctx.t(action.label, action.params || {});
+  }
+
+  /** A button for an action: primary when it is the tab's one primary step, else secondary or a link. */
+  function actionButton(ctx, view, action, kind) {
+    const isPrimary = same(action, view.primary);
+    const gateTitle = action.gate ? ctx.t("engines.gate." + action.gate) : null;
+    return kit.button({
+      label: actionLabel(ctx, action), kind: isPrimary ? "primary" : (kind || "secondary"), title: gateTitle,
+      icon: action.gate === "download" ? "cloud-download" : action.gate === "model" ? "play" : action.gate === "online" ? "globe" : null,
+      onClick: function () { ctx.op(action.op, action.args || null); }
+    });
+  }
+
+  /**
+   * A command line a person can select, with Copy. The text is selectable as plain code; Copy uses the
+   * clipboard and says "Copied" briefly; where the clipboard is refused, the text is selected instead.
+   */
+  function commandBox(ctx, line) {
+    const code = el("code", { class: "engines-command-text", text: line });
+    const copy = kit.button({ label: ctx.t("engines.copy"), icon: "copy", busyOnClick: false, ariaLabel: ctx.t("engines.copy_aria", { command: line }),
+      onClick: function () {
+        const done = function () {
+          copy.querySelector(".btn-label").textContent = ctx.t("engines.copied");
+          kit.later(COPIED_MS, function () { copy.querySelector(".btn-label").textContent = ctx.t("engines.copy"); });
+        };
+        const select = function () {
+          // No clipboard (refused in this webview): select the text so Ctrl+C copies it.
+          const doc = root.document;
+          if (doc.createRange && root.getSelection) {
+            const range = doc.createRange();
+            range.selectNodeContents(code);
+            const selection = root.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+        };
+        const clip = root.navigator && root.navigator.clipboard;
+        if (clip && typeof clip.writeText === "function") {
+          clip.writeText(line).then(done, select);
+        } else {
+          select();
+        }
+      } });
+    return el("div", { class: "engines-command" }, [code, copy]);
+  }
+
+  /** A link that opens a page in the browser (VS Code opens https links from a webview outside it). */
+  function pageLink(ctx, label, url) {
+    return el("a", { class: "engines-link", href: url, title: url }, [kit.icon("link-external"), el("span", { text: ctx.t(label) })]);
+  }
+
+  /** The status badge of a level, with "waiting" as a neutral word (a step before it is broken). */
+  function levelBadge(ctx, level, word) {
+    if (level === "waiting") {
+      return el("span", { class: "kit-status engines-waiting" }, [kit.icon("circle-outline"), el("span", { class: "kit-status-word", text: ctx.t(word) })]);
+    }
+    return kit.status({ level: level, word: word ? ctx.t(word) : undefined }).node;
+  }
+
+  // ------------------------------------------------------------------ the flowchart
+
+  /** The out-of-date block: the sentence, the command with Copy, the run button, Re-check. */
+  function outdatedBlock(ctx, view, o) {
+    return el("div", { class: "engines-outdated", role: "group", "aria-label": ctx.t(o.text, o.params) }, [
+      el("p", { class: "engines-outdated-text" }, [kit.icon("arrow-circle-up"), el("span", { text: ctx.t(o.text, o.params) })]),
+      o.command ? commandBox(ctx, o.command) : null,
+      el("div", { class: "kit-actions" }, [
+        o.run ? actionButton(ctx, view, o.run) : null,
+        o.url ? pageLink(ctx, "engines.action.get_ollama", o.url) : null,
+        actionButton(ctx, view, o.recheck, "link")
+      ])
+    ]);
+  }
+
+  /** True when a step has something to do: an out-of-date block, a next step or a page to open. */
+  function hasStep(node) {
+    return node.level !== "waiting" && Boolean(node.outdated || node.next || node.link);
+  }
+
+  /** A date as "Nov 2, 2026" in the screen's language; null for a missing or unreadable date. */
+  function shortDate(iso) {
+    const ms = iso ? Date.parse(iso) : NaN;
+    if (isNaN(ms)) { return null; }
+    return new Date(ms).toLocaleDateString(root.document.documentElement.getAttribute("lang") || "en", { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  /**
+   * The Model step's facts under the version: tag and size, then installed date and build (owner ruling:
+   * the model version is critical, so the step states everything that tells two builds apart).
+   */
+  function modelFacts(ctx, m) {
+    const date = shortDate(m.installedDate);
+    const first = [m.tag, m.size].filter(Boolean).join(" · ");
+    const second = [date ? ctx.t("engines.node.installed", { date: date }) : null,
+      m.build ? ctx.t("engines.table.build", { build: m.build.slice(0, 12) }) : null].filter(Boolean).join(" · ");
+    return [first ? el("p", { class: "engines-node-fact engines-tag", text: first }) : null,
+      second ? el("p", { class: "engines-node-fact", text: second }) : null];
+  }
+
+  /**
+   * One node of the setup chain: number and title, the status on its own line, the version large, then
+   * one short sentence. The node's commands and buttons sit in the step panel under the chart, so the
+   * four nodes stay short and equal and the chain reads at a glance (visual pass 1: a long winget line
+   * inside the first node made it three times taller than the others).
+   */
+  function flowNode(ctx, view, node) {
+    const title = ctx.t("engines.node." + node.id + ".title");
+    const body = [
+      el("div", { class: "engines-node-head" }, [el("h3", { class: "engines-node-title", text: title }), levelBadge(ctx, node.level, node.word)]),
+      node.version ? el("p", { class: "engines-node-version", text: node.version }) : null,
+      node.model ? modelFacts(ctx, node.model) : null,
+      el("p", { class: "engines-node-detail", text: ctx.t(node.detail, translateParams(ctx, node.params)) }),
+      // A pointer to the panel below, so the eye goes from the colored step to what to do about it.
+      hasStep(node) ? el("p", { class: "engines-node-pointer" }, [kit.icon("arrow-down"), el("span", { text: ctx.t("engines.flow.step_below") })]) : null
+    ];
+    const card = el("li", { class: "engines-node", dataset: { id: node.id } }, body);
+    if (node.level !== "waiting") { kit.statusFrame(card, node.level); } else { card.classList.add("is-waiting"); }
+    return card;
+  }
+
+  /**
+   * The step panel of one node, full width under the chart: the out-of-date block (sentence, command
+   * with Copy, run button, Re-check), or the next step's command and button. Full width lets a long
+   * command sit on one or two lines instead of six.
+   */
+  function stepPanel(ctx, view, node) {
+    const title = ctx.t("engines.node." + node.id + ".title");
+    const body = [el("h2", { class: "kit-headline-title" }, [el("span", { text: ctx.t("engines.step.title", { title: title }) }),
+      levelBadge(ctx, node.level, node.word)])];
+    if (node.outdated) {
+      body.push(outdatedBlock(ctx, view, node.outdated));
+    } else {
+      // A plain next step: its command (when it runs one) above the button, so the user sees what runs.
+      if (node.command && node.next) { body.push(commandBox(ctx, node.command)); }
+      body.push(el("div", { class: "kit-actions" }, [
+        node.next ? actionButton(ctx, view, node.next) : null,
+        node.link ? pageLink(ctx, node.link.label, node.link.url) : null
+      ]));
+    }
+    const panel = el("section", { class: "kit-card engines-step", dataset: { id: node.id }, "aria-label": ctx.t("engines.step.title", { title: title }) }, body);
+    return kit.statusFrame(panel, node.level);
+  }
+
+  /** A language code as its name in the screen's language ("en" -> "English"); the code when unknown. */
+  function languageName(code) {
+    try {
+      const lang = root.document.documentElement.getAttribute("lang") || "en";
+      return new Intl.DisplayNames([lang], { type: "language" }).of(String(code).replace("_", "-")) || code;
+    } catch (_err) {
+      // A tag Intl does not know is shown as written.
+      return code;
+    }
+  }
+
+  /**
+   * Params whose value is itself a string key (the kind of translation files) are translated first; the
+   * source language is shown by name (visual pass 1: "the source is en" used the code).
+   */
+  function translateParams(ctx, params) {
+    const out = {};
+    Object.keys(params || {}).forEach(function (name) {
+      const value = params[name];
+      if (name === "source" && typeof value === "string" && value) {
+        out[name] = languageName(value);
+        return;
+      }
+      out[name] = typeof value === "string" && value.indexOf("engines.") === 0 ? ctx.t(value) : (typeof value === "number" ? kit.number(value) : value);
+    });
+    return out;
+  }
+
+  /**
+   * The chart's headline: the overall status with its word and the check time, so the first line of
+   * the tab says whether setup is done (criterion 2: a status report with the time).
+   */
+  function flowHead(ctx, view) {
+    const failed = view.status === "failed";
+    const level = failed ? "problem" : view.status === "problem" ? "problem" : view.status === "attention" ? "attention" : "ok";
+    const title = failed ? ctx.t("engines.flow.failed") : ctx.t("engines.flow." + (level === "ok" ? "ok" : level));
+    return el("div", { class: "engines-flow-head" }, [
+      el("h2", { class: "engines-section-title" }, [el("span", { text: title }), failed ? null : kit.status({ level: level }).node]),
+      view.checkedAt && !failed ? el("p", { class: "kit-muted engines-flow-time" }, kit.relTime(view.checkedAt, "kit.header.checked")) : null
+    ]);
+  }
+
+  /**
+   * The first check's placeholder in the tab's own shape: the four setup steps, each "Checking". The
+   * kit's gray skeleton rows were nearly invisible in dark themes (visual pass 1) and did not show
+   * the chart that is coming; these steps carry their names, so the user sees the chain at once.
+   */
+  function flowPlaceholder(ctx) {
+    const ids = ["ollama", "models", "files", "ready"];
+    return el("ol", { class: "engines-flow engines-flow-first", "aria-hidden": "true" }, ids.map(function (id) {
+      return kit.statusFrame(el("li", { class: "engines-node" }, [
+        el("div", { class: "engines-node-head" }, [el("h3", { class: "engines-node-title", text: ctx.t("engines.node." + id + ".title") }),
+          kit.status({ level: "checking" }).node])]), "checking");
+    }));
+  }
+
+  /** The first-check block: the kit's words and spinner, with the four steps in place of gray rows. */
+  function firstCheckView(ctx) {
+    const block = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
+    block.node.classList.add("engines-first");
+    block.node.appendChild(flowPlaceholder(ctx));
+    return block;
+  }
+
+  // ------------------------------------------------------------------ the upgrade card
+
+  /** A measured share for a sentence: "65%", or the gray "not tested" (never 0). */
+  function share(ctx, value) {
+    return value === null || value === undefined ? ctx.t("engines.not_tested") : kit.pct(value);
+  }
+
+  /** The upgrade card: current and suggested side by side, measured numbers, one step, Not Now (plan 8). */
+  function upgradeCard(ctx, view, card) {
+    const pair = el("div", { class: "engines-upgrade-pair" }, [
+      el("div", { class: "engines-upgrade-model" }, [el("span", { class: "engines-small", text: ctx.t("engines.upgrade.current") }),
+        el("strong", { text: card.current.version }), el("span", { class: "engines-tag", text: card.current.tag })]),
+      kit.icon("arrow-right", { class: "engines-upgrade-arrow" }),
+      el("div", { class: "engines-upgrade-model" }, [el("span", { class: "engines-small", text: ctx.t("engines.upgrade.suggested") }),
+        el("strong", { text: card.suggested.version }), el("span", { class: "engines-tag", text: card.suggested.tag })])
+    ]);
+    const facts = [];
+    if (card.numbers) {
+      facts.push(el("p", { text: ctx.t("engines.upgrade.numbers", {
+        suggested: share(ctx, card.numbers.suggested), current: share(ctx, card.numbers.current),
+        sample: kit.number(card.numbers.sample) }) }));
+    }
+    if (card.suggested.installed === false && card.suggested.sizeText) {
+      facts.push(el("p", { text: ctx.t("engines.upgrade.download_size", { size: card.suggested.sizeText }) }));
+    } else if (card.suggested.installed) {
+      facts.push(el("p", { text: ctx.t("engines.upgrade.installed") }));
+    }
+    if (card.trial) {
+      facts.push(el("p", { text: ctx.t("engines.upgrade.trial", { new: kit.number(card.trial.newPassed), old: kit.number(card.trial.oldPassed),
+        total: kit.number(card.trial.total), version: card.suggested.version, current: card.current.version }) }));
+    }
+    const node = el("section", { class: "kit-card engines-upgrade", "aria-label": ctx.t("engines.upgrade.title") }, [
+      el("h2", { class: "kit-headline-title" }, [kit.icon("sparkle"), el("span", { text: ctx.t("engines.upgrade.title") }),
+        kit.status({ level: "attention", word: ctx.t("engines.upgrade.word") }).node]),
+      pair,
+      facts,
+      card.command ? commandBox(ctx, card.command) : null,
+      el("div", { class: "kit-actions" }, [
+        actionButton(ctx, view, card.step),
+        kit.button({ label: ctx.t("engines.action.not_now"), kind: "link", busyOnClick: false,
+          onClick: function () { ctx.op("notNow", { tag: card.suggested.tag }); } })
+      ])
+    ]);
+    return kit.statusFrame(node, "attention");
+  }
+
+  /** After a default change: Go Back, Remove the old model, and how many texts the old model made. */
+  function followUps(ctx, view, f) {
+    const parts = [];
+    if (f.oldTexts) {
+      parts.push(el("p", {}, [el("span", { text: kit.tp("engines.follow.old_texts", f.oldTexts) }), " ",
+        kit.button({ label: ctx.t("engines.follow.open_review"), kind: "link", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen"); } })]));
+    }
+    const actions = [];
+    if (f.goBack) { actions.push(actionButton(ctx, view, f.goBack)); }
+    f.remove.forEach(function (r) {
+      actions.push(el("span", { class: "engines-remove" }, [actionButton(ctx, view, r.action),
+        r.endsGoBack ? el("span", { class: "engines-small", text: ctx.t("engines.follow.ends_go_back") }) : null]));
+    });
+    if (actions.length) { parts.push(el("div", { class: "kit-actions" }, actions)); }
+    return el("section", { class: "kit-card engines-follow", "aria-label": ctx.t("engines.follow.title") }, [
+      el("h2", { class: "kit-headline-title" }, [kit.icon("history"), el("span", { text: ctx.t("engines.follow.title") })]), parts]);
+  }
+
+  // ------------------------------------------------------------------ engines
+
+  /** The inline key field of an online service row: a password field that is cleared once sent. */
+  function keyControls(ctx, row) {
+    const engine = row.id.slice(4);
+    const input = el("input", { type: "password", class: "engines-key-input", autocomplete: "off", spellcheck: "false",
+      "aria-label": ctx.t("engines.key.field", { service: engine }), placeholder: ctx.t("engines.key.placeholder") });
+    const store = kit.button({ label: ctx.t("engines.action.key_set"), onClick: function () {
+      const value = input.value;
+      // The field is emptied at once: the key must not stay in the page.
+      input.value = "";
+      ctx.op("keySet", { engine: engine, key: value });
+    } });
+    const form = el("div", { class: "engines-key", hidden: true }, [input, store]);
+    const open = kit.button({ label: ctx.t("engines.action.key_open"), kind: "link", busyOnClick: false,
+      onClick: function () { form.hidden = !form.hidden; if (!form.hidden) { input.focus(); } } });
+    return el("div", { class: "engines-key-actions" }, [
+      el("div", { class: "kit-actions" }, [open, row.key.canDelete ? kit.button({ label: ctx.t("engines.action.key_delete"), kind: "link",
+        onClick: function () { ctx.op("keyDelete", { engine: engine }); } }) : null]),
+      form]);
+  }
+
+  /** One engine row's content. */
+  function engineContent(ctx, row) {
+    const name = row.id === "services" ? ctx.t("engines.engine.services") : row.id.indexOf("key:") === 0 ? ctx.t("engines.engine.service_name", { service: row.name }) : row.name;
+    return el("div", { class: "engines-engine" }, [
+      el("strong", { text: name }),
+      el("span", { class: "engines-engine-detail", text: ctx.t(row.detail, row.params || {}) }),
+      row.devOnly ? el("span", { class: "engines-small", text: ctx.t("engines.engine.dev_only") }) : null,
+      row.key ? keyControls(ctx, row) : null
+    ]);
+  }
+
+  // ------------------------------------------------------------------ models
+
+  /** "on this PC" facts: size, build and date, or "not on this PC". */
+  function onPc(ctx, m) {
+    if (m.installed === null) { return ctx.t("engines.table.unknown"); }
+    if (!m.installed) { return m.sizeText ? ctx.t("engines.table.not_installed_size", { size: m.sizeText }) : ctx.t("engines.table.not_installed"); }
+    const parts = [m.sizeText || ctx.t("engines.table.installed")];
+    if (m.build) { parts.push(ctx.t("engines.table.build", { build: m.build })); }
+    if (m.installedDate) { parts.push(new Date(m.installedDate).toLocaleDateString(root.document.documentElement.getAttribute("lang") || "en", { month: "short", day: "numeric", year: "numeric" })); }
+    return parts.join(" · ");
+  }
+
+  /** "fits: yes, needs 6.6 GB (measured)" and the other cases. */
+  function fit(ctx, m) {
+    if (m.fits === null) { return ctx.t("engines.table.fit_unknown"); }
+    const need = m.needGb === null ? "" : ctx.t("engines.table.need", { gb: String(m.needGb), source: ctx.t("engines.need." + m.needSource) });
+    return (m.fits ? ctx.t("engines.table.fits") : ctx.t("engines.table.too_big")) + (need ? " · " + need : "");
+  }
+
+  /** One measured number, gray "not tested" when absent. */
+  function measure(ctx, value, label) {
+    const absent = value === null || value === undefined;
+    return el("span", { class: kit.names("engines-measure", absent && "is-untested") }, [
+      el("span", { class: "engines-small", text: ctx.t(label) }), el("span", { text: absent ? ctx.t("engines.not_tested") : kit.pct(value) })]);
+  }
+
+  /** One model row's content (a table row that stacks under 600 px). */
+  function modelContent(ctx, m, menuFor) {
+    const tags = [];
+    if (m.role === "current") { tags.push(ctx.t("engines.table.role.current")); }
+    if (m.role === "suggested") { tags.push(ctx.t("engines.table.role.suggested")); }
+    if (m.role === "too_big") { tags.push(ctx.t("engines.table.role.too_big")); }
+    const box = el("div", { class: kit.names("engines-model", m.role === "too_big" && "is-dim") }, [
+      el("div", { class: "engines-model-name" }, [el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
+        tags.map(function (tag) { return el("span", { class: "engines-role", text: tag }); })]),
+      el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.on_pc") }), el("span", { text: onPc(ctx, m) })]),
+      el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.fit") }), el("span", { text: fit(ctx, m) })]),
+      measure(ctx, m.brokenPct, "engines.table.broken"),
+      measure(ctx, m.goodPct, "engines.table.good"),
+      el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.license") }),
+        el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
+      m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null
+    ]);
+    const menu = menuFor(m);
+    if (menu) {
+      box.appendChild(menu.button);
+      menu.attach(box);
+    }
+    return box;
+  }
+
+  // ------------------------------------------------------------------ the tab
+
+  /** The tab implementation registered with the host. */
+  function create() {
+    const parts = {};
+    let holder = null;
+    let first = null;
+    let lastView = null;
+    let models = null;
+    let engines = null;
+    const menus = {};
+    const drawn = {};
+    let picker = null;
+
+    const contents = {};
+
+    /**
+     * A row's content node, made again only when the row's own data changed. The list puts the same
+     * node back on every update, so a half-typed service key or an open menu survives another row's
+     * new result (owner ruling: one result never replaces another's).
+     */
+    function cached(id, data, make) {
+      const key = sig(data);
+      if (!contents[id] || contents[id].key !== key) { contents[id] = { key: key, node: make() }; }
+      return contents[id].node;
+    }
+
+    /** A part's holder, made once and kept in order. */
+    function part(name, tag) {
+      // The "engines-part-" prefix keeps a part's class apart from its content's classes: with the
+      // plain "engines-" prefix the "flow" part got the flowchart's own grid class, so the title and
+      // the step list became two cramped grid columns and the four steps were crushed to slivers.
+      if (!parts[name]) { parts[name] = el(tag || "div", { class: "engines-part engines-part-" + name }); }
+      return parts[name];
+    }
+
+    /** Redraw a part only when its own data changed (one result never redraws another's part). */
+    function redraw(name, data, draw) {
+      const key = sig(data);
+      if (drawn[name] === key) { return; }
+      drawn[name] = key;
+      const node = part(name);
+      node.replaceChildren();
+      const content = data === null || data === undefined ? null : draw(data);
+      if (content) { kit.append(node, content); }
+      node.hidden = !content;
+    }
+
+    /** The row menu of a model: what applies to it, plus Copy Download Command (kit context menu). */
+    function menuFor(ctx) {
+      return function (m) {
+        const items = m.actions.map(function (a, i) { return { id: String(i), label: actionLabel(ctx, a), icon: a.gate === "download" ? "cloud-download" : null }; });
+        items.push({ id: "copy", label: ctx.t("engines.action.copy_command"), icon: "copy" });
+        let menu = menus[m.tag];
+        // One menu per model, made once; kit.menu takes onSelect at creation, so it routes to the newest handler.
+        if (!menu) {
+          const route = {};
+          menu = kit.menu({ label: ctx.t("engines.table.menu", { version: m.version }), items: [],
+            onSelect: function (id) { if (route.select) { route.select(id); } } });
+          menu.route = route;
+          menus[m.tag] = menu;
+        }
+        menu.update(items);
+        // The choice reads this row's newest actions, not the ones the menu was made with.
+        menu.route.select = function (id) {
+          if (id === "copy") {
+            if (root.navigator && root.navigator.clipboard) { root.navigator.clipboard.writeText(m.command).then(null, function () {}); }
+            return;
+          }
+          const action = m.actions[Number(id)];
+          if (!action) { return; }
+          // "Use for One Language" opens the inline language picker instead of asking a question.
+          if (action.op === "useForLanguage") { openPicker(ctx, m); return; }
+          ctx.op(action.op, action.args || null);
+        };
+        return menu;
+      };
+    }
+
+    /** The inline language picker of "Use for One Language" (a list, never a typed field). */
+    function openPicker(ctx, m) {
+      picker = { tag: m.tag, version: m.version };
+      drawPicker(ctx);
+    }
+
+    /** Draw or hide the picker from the current languages. */
+    function drawPicker(ctx) {
+      const node = part("picker");
+      node.replaceChildren();
+      const langs = (lastView && lastView.languages) || [];
+      if (!picker) { node.hidden = true; return; }
+      node.hidden = false;
+      if (!langs.length) {
+        kit.append(node, el("p", { class: "kit-muted", text: ctx.t("engines.picker.no_languages") }));
+        return;
+      }
+      const select = el("select", { class: "engines-select", "aria-label": ctx.t("engines.picker.label") },
+        langs.map(function (l) { return el("option", { value: l.locale, text: l.name + " (" + l.locale + ")" }); }));
+      const use = kit.button({ label: ctx.t("engines.picker.use", { version: picker.version }), onClick: function () {
+        ctx.op("useForLanguage", { tag: picker.tag, locale: select.value });
+      } });
+      const back = kit.button({ label: ctx.t("engines.picker.default"), kind: "link", onClick: function () {
+        ctx.op("defaultForLanguage", { locale: select.value });
+      } });
+      const close = kit.iconButton("close", ctx.t("engines.picker.close"), function () { picker = null; drawPicker(ctx); });
+      kit.append(node, el("div", { class: "kit-card engines-picker-card", role: "group", "aria-label": ctx.t("engines.picker.title", { version: picker.version }) }, [
+        el("div", { class: "engines-node-head" }, [el("h3", { class: "engines-node-title", text: ctx.t("engines.picker.title", { version: picker.version }) }), close]),
+        select, el("div", { class: "kit-actions" }, [use, back])]));
+      kit.nextFrame(function () { select.focus(); });
+    }
+
+    /** The prerequisite card (plan 4.2): Python or the tool files missing. */
+    function unavailableCard(ctx, u) {
+      const key = "engines.unavailable." + u.reason;
+      return kit.statusFrame(el("div", { class: "kit-card kit-unavailable" }, [
+        el("h2", { class: "kit-headline-title" }, [kit.icon("circle-slash", { tone: "missing" }), el("span", { text: ctx.t(key + ".title") }),
+          kit.status({ level: "problem" }).node]),
+        el("p", { text: ctx.t(key + ".why", { minimum: u.minimum }) }),
+        u.reason === "no_python" || u.reason === "old_python" ? pageLink(ctx, "engines.unavailable.get_python", "https://www.python.org/downloads/") : null
+      ]), "problem");
+    }
+
+    /** Draw the whole view by parts. */
+    function draw(state, ctx) {
+      // While a confirmation is open its action is the one primary button (style guide: one per tab),
+      // so the step that asked for it is drawn as a secondary button until the bar closes.
+      const view = state.confirm ? Object.assign({}, state, { primary: null }) : state;
+      lastView = view;
+      holder.classList.toggle("is-dev", Boolean(view.dev));
+      // The inline confirmation sits on top, where the click that asked for it can see it.
+      redraw("confirm", view.confirm || null, function (c) { return ctx.confirmBar({ id: c.id, text: c.text, label: c.action }); });
+      // Without Python nothing else can be shown: the card alone (plan 4.2).
+      const blocked = view.status === "unavailable";
+      parts["engines-list"].hidden = blocked;
+      parts["models-list"].hidden = blocked;
+      if (blocked) {
+        redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
+        ["error", "flow", "steps", "upgrade", "follow", "keysNote", "list", "online", "picker"].forEach(function (name) { redraw(name, null); });
+        return;
+      }
+      redraw("unavailable", null);
+      // A failed check: the failure on top; the last good result stays drawn below it (plan 4A.3).
+      // The line is the screen's own plain sentence, never Python's raw words (visual pass 1 showed
+      // "Python" and a file name), and Open Log opens the log the path names.
+      redraw("error", view.error, function (e) {
+        return [kit.failure({ line: ctx.t("engines.failed"), fix: ctx.t("engines.failed_fix"), log: e.log,
+          onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null }),
+          e.lastGoodAt && view.flow.length ? el("p", { class: "kit-last-good-label" }, kit.relTime(e.lastGoodAt, "kit.state.last_good")) : null];
+      });
+      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, at: view.checkedAt } : null, function () {
+        return [flowHead(ctx, view),
+          el("ol", { class: "engines-flow", "aria-label": ctx.t("engines.flow.title") }, view.flow.map(function (n) { return flowNode(ctx, view, n); }))];
+      });
+      // The step panels under the chart: one per step with something to do, in chain order.
+      const steps = view.flow.filter(hasStep);
+      redraw("steps", steps.length ? { steps: steps, primary: view.primary } : null, function () {
+        return steps.map(function (n) { return stepPanel(ctx, view, n); });
+      });
+      redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary } : null, function (d) { return upgradeCard(ctx, view, d.card); });
+      redraw("follow", view.followUps, function (f) { return followUps(ctx, view, f); });
+      // Engines: one keyed list; a row changes only when its own data does (kit groupedList).
+      engines.update([{ id: "engines", title: ctx.t("engines.engines.title"), count: view.engines.length,
+        rows: view.engines.filter(function (r) { return !r.devOnly || view.dev; }).map(function (r) {
+          return { id: r.id, level: r.level, word: ctx.t(r.word), label: r.name, content: cached("engine:" + r.id, r, function () { return engineContent(ctx, r); }) };
+        }) }]);
+      redraw("keysNote", view.keysNote, function (key) { return el("p", { class: "kit-muted", text: ctx.t(key) }); });
+      // Models: one keyed list too, with the machine facts as the group's detail line.
+      const facts = view.machine.cardGb === null ? ctx.t("engines.machine.card_unknown") : ctx.t("engines.machine.card", { gb: String(view.machine.cardGb) });
+      const disk = view.machine.freeText ? ctx.t("engines.machine.disk", { free: view.machine.freeText }) : "";
+      models.update(view.models.length ? [{ id: "models", title: ctx.t("engines.models.title"), count: view.models.length,
+        detail: [facts, disk].filter(Boolean).join(" · "), tone: null,
+        rows: view.models.map(function (m) {
+          return { id: m.tag, level: m.level, word: m.word ? ctx.t(m.word) : undefined, label: m.version,
+            content: cached("model:" + m.tag, m, function () { return modelContent(ctx, m, menuFor(ctx)); }) };
+        }) }] : []);
+      redraw("list", view.machine.listDate ? view.machine : null, function (mach) {
+        return el("p", { class: kit.names("kit-muted", mach.listStale && "engines-stale") }, mach.listStale && mach.listAge !== null
+          ? ctx.t("engines.list.stale", { days: kit.number(mach.listAge) }) : ctx.t("engines.list.dated", { date: mach.listDate }));
+      });
+      redraw("online", view.online, function (o) {
+        const words = {
+          off: ctx.t("engines.online.off"), never: ctx.t("engines.online.never"), offline: ctx.t("engines.online.offline"),
+          failed: ctx.t("engines.online.failed")
+        };
+        return el("p", { class: "engines-online" }, [kit.icon("globe"),
+          o.state === "checked" ? kit.relTime(o.at, "engines.online.checked") : el("span", { text: words[o.state] || "" }),
+          o.lookNow ? kit.button({ label: ctx.t(o.lookNow.label), kind: "link", onClick: function () { ctx.op(o.lookNow.op, null); } }) : null]);
+      });
+      if (picker) { drawPicker(ctx); }
+    }
+
+    return {
+      /** Called once: the parts in their fixed order, and the first-check skeleton until data arrives. */
+      mount: function (node, ctx) {
+        // A new init mounts this same object again: start from nothing, so no old signature skips a draw.
+        [parts, drawn, contents, menus].forEach(function (store) { Object.keys(store).forEach(function (k) { delete store[k]; }); });
+        picker = null;
+        lastView = null;
+        holder = el("div", { class: "kit-tab engines-tab" });
+        node.appendChild(holder);
+        engines = kit.groupedList({ label: ctx.t("engines.engines.title") });
+        models = kit.groupedList({ label: ctx.t("engines.models.title") });
+        // "steps" follows "flow" at once: each step panel sits right under the chart that points to it.
+        ["confirm", "unavailable", "error", "flow", "steps", "upgrade", "follow"].forEach(function (name) { holder.appendChild(part(name)); });
+        holder.appendChild(part("engines-list"));
+        parts["engines-list"].appendChild(engines.node);
+        holder.appendChild(part("keysNote"));
+        holder.appendChild(part("models-list"));
+        parts["models-list"].appendChild(models.node);
+        ["picker", "list", "online"].forEach(function (name) { holder.appendChild(part(name)); });
+        Object.keys(parts).forEach(function (name) { if (name !== "engines-list" && name !== "models-list") { parts[name].hidden = true; } });
+        first = firstCheckView(ctx);
+        holder.insertBefore(first.node, holder.firstChild);
+      },
+      /** A new view model: the first check's skeleton gives way to the parts, which move only where changed. */
+      update: function (state, ctx) {
+        const view = state || {};
+        const waiting = view.status === "not_checked" || !view.status;
+        // Back to "not checked yet" (another folder opened): the skeleton returns over hidden parts.
+        if (waiting && !first) {
+          Object.keys(parts).forEach(function (name) { parts[name].hidden = true; drawn[name] = undefined; });
+          first = firstCheckView(ctx);
+          holder.insertBefore(first.node, holder.firstChild);
+          return;
+        }
+        if (first) {
+          first.node.hidden = !waiting;
+          if (!waiting) { first.node.remove(); first = null; }
+        }
+        // Still the first check: the skeleton stays until a result arrives.
+        if (waiting) {
+          return;
+        }
+        draw(view, ctx);
+      },
+      /** The first-check words follow the frame's progress while nothing is drawn yet. */
+      frame: function (frameState) {
+        if (first) { first.update(frameState && frameState.rechecking); }
+      },
+      destroy: function () {
+        Object.keys(menus).forEach(function (k) { menus[k].destroy(); });
+        if (holder) { holder.remove(); }
+      }
+    };
+  }
+
+  root.SaropaScreen.register("engines", create());
+  // Exposed for the unit tests only.
+  root.SaropaEnginesTab = { create: create };
+})(typeof window !== "undefined" ? window : globalThis);

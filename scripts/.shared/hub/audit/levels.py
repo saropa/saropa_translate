@@ -22,6 +22,11 @@ the newest history record of the string that carries one
 approve and outdate records carry it; a string whose history has no
 English hash (written before that, or never recorded) is counted as
 "source not known", never guessed as changed or unchanged.
+
+``preview`` (``levels preview``, PLAN_stricter_check_preview) lists the
+stored values that the named hard checks fail and says what the stricter
+rules would do to each. It only reads: its verdicts come from the same
+validator context and owner-accepted exclusions as the catalog gate.
 """
 from __future__ import annotations
 
@@ -33,10 +38,22 @@ from pathlib import Path
 
 from hub import adapters
 from hub.adapters import base
+from hub.l10n import t
+from hub.memory import _jsonl
 from hub.memory import levels as lv
+from hub.memory import provenance as prov
 from hub.memory._common import StringId, value_hash
+from hub.memory.known_bad import KnownBadStore
+from hub.memory.protected import ProtectedStore
 from hub.project_config import ProjectConfig
-from hub.validate import HARD, VALIDATOR_VERSION, ValidateContext, validate
+from hub.validate import (
+    HARD,
+    HARD_CHECK_VERSIONS,
+    HARD_IDS,
+    VALIDATOR_VERSION,
+    ValidateContext,
+    validate,
+)
 from hub.validate.levels import LEVELS
 
 from .run import AuditError
@@ -54,6 +71,8 @@ ACTOR_KIND = "owner"
 ACTOR_NAME = "cli"
 # Detection actor (C12 row "translated or approved -> outdated": audit or scan).
 SCAN_ACTOR = "scan"
+# What the stricter rules would do to a string (preview), in report order.
+EFFECTS = ("gate", "baselined", "level", "kept", "protected")
 OUTDATE_SOURCES = ("translated", "blind_approved", "native_approved")
 
 
@@ -290,9 +309,11 @@ class Outcome:
     refused: list[tuple[Row, str]] = field(default_factory=list)
 
 
-def apply(the_plan: Plan, project, *, reason: str | None, store: lv.LevelStore | None = None) -> Outcome:
+def apply(the_plan: Plan, project, *, reason: str | None, store: lv.LevelStore | None = None,
+          action_id: str | None = None) -> Outcome:
     """Carry out a plan through WS09; every record of one call shares one ``action_id`` (C12 bulk row).
 
+    *action_id* lets one action over several projects share one id.
     *project* is a WS09 ``ProjectRef`` (its ``backup_root`` is where
     ``clear`` backs files up before the first removal). ``clear`` removes each value
     through ``commit_value`` (backup, atomic write, history); the others
@@ -313,7 +334,7 @@ def apply(the_plan: Plan, project, *, reason: str | None, store: lv.LevelStore |
     if not isinstance(project, ProjectRef):
         raise TypeError("apply needs a hub.write.commit.ProjectRef")
     store = store or lv.LevelStore.for_project(project.root)
-    out = Outcome(action_id=uuid.uuid4().hex)
+    out = Outcome(action_id=action_id or uuid.uuid4().hex)
     if the_plan.action == "clear":
         run_id = f"levels-clear-{out.action_id[:12]}"
         owner = Provenance(tier="manual", engine=None, model=None, model_digest=None, prompt_version=None,
@@ -374,9 +395,10 @@ def detect_outdated(rows: Iterable[Row]) -> tuple[list[Row], int]:
     return changed, unknown
 
 
-def mark_outdated(rows: Iterable[Row], store: lv.LevelStore) -> Outcome:
+def mark_outdated(rows: Iterable[Row], store: lv.LevelStore, *, action_id: str | None = None) -> Outcome:
     """Append one ``outdate`` record (actor ``scan``, old and new English hash) per row."""
-    out = Outcome(action_id=uuid.uuid4().hex)
+    # A run over several projects passes one id so its records stay one action.
+    out = Outcome(action_id=action_id or uuid.uuid4().hex)
     for row in rows:
         try:
             store.transition(row.sid, lv.OUTDATE, SCAN_ACTOR, "levels detect", action_id=out.action_id,
@@ -386,3 +408,161 @@ def mark_outdated(rows: Iterable[Row], store: lv.LevelStore) -> Outcome:
         except lv.TransitionRefused as exc:
             out.refused.append((row, str(exc)))
     return out
+
+
+def preview_checks(since: str | None = None, checks: Iterable[str] = ()) -> tuple[str, ...]:
+    """The hard check ids a preview reports, in registry order; ValueError for a bad id or version.
+
+    Named checks and the checks newer than *since* are combined. With
+    neither, *since* is one below the current validator version. The result
+    may be empty: no hard check changed after that version.
+    """
+    named = set(checks)
+    bad = sorted(named - set(HARD_IDS))
+    # A soft check never fails the gate, so previewing it would mislead.
+    if bad:
+        raise ValueError(t("cli.levels.error.check", checks=", ".join(bad)))
+    current = int(VALIDATOR_VERSION)
+    if since is None and not named:
+        since = str(current - 1)
+    if since is not None:
+        known = [str(v) for v in range(1, current + 1)]
+        # A mistyped version would silently select the wrong set of checks.
+        if since not in known:
+            raise ValueError(t("cli.levels.error.since", version=since, known=", ".join(known)))
+        named |= {cid for cid, added in HARD_CHECK_VERSIONS.items() if int(added) > int(since)}
+    return tuple(cid for cid in HARD_IDS if cid in named)
+
+
+@dataclass(frozen=True)
+class PreviewRow:
+    """One stored value a previewed check fails, and what the stricter rules would do to it.
+
+    Fields:
+        resource, key, locale: the string's identity.
+        level, recorded: as ``levels list`` shows them.
+        tier: provenance tier of the value, empty when none is recorded.
+        checks: previewed hard check ids the value fails (owner-accepted ones left out).
+        details: one validator line per finding.
+        effects: members of ``EFFECTS``, in that order.
+    """
+
+    resource: str
+    key: str
+    locale: str
+    level: str
+    recorded: bool
+    tier: str
+    checks: tuple[str, ...]
+    details: tuple[str, ...]
+    effects: tuple[str, ...]
+
+
+def preview(root: Path, config: ProjectConfig, checks: Iterable[str], *, locales: Iterable[str] = (),
+            resources: Iterable[str] = ()) -> tuple[list[PreviewRow], int]:
+    """``(rows, locale files read)`` for one project; writes nothing.
+
+    The stores and the baseline are read first, so a damaged one stops the
+    preview even when no string would have needed it. Raises AuditError for
+    an unreadable catalog, StoreReadError or BaselineError for the rest.
+    *locales* and *resources* (path or config name) narrow the files read.
+    """
+    # The gate's own context and baseline, loaded here so that importing
+    # this module does not load the write path.
+    from hub.write import baseline as bl  # noqa: PLC0415
+    from hub.write.commit import ProjectRef, validate_context  # noqa: PLC0415
+
+    root = Path(root)
+    wanted, only_locales, only_resources = set(checks), set(locales), set(resources)
+    project = ProjectRef(config.name, root, config)
+    levels = lv.LevelStore.for_project(root)
+    protected = ProtectedStore.for_project(root)
+    known_bad = KnownBadStore.for_project(root)
+    # Damage must surface now: a store read only on demand could be skipped.
+    by_string: dict[StringId, list[dict]] = {}
+    for rec in levels.records():
+        by_string.setdefault(StringId.of(rec), []).append(rec)
+    protected.records()
+    known_bad.records()
+    baseline = bl.load(bl.baseline_path(root))
+    # Provenance is one file per locale: read each once, not once per string.
+    tiers: dict[str, dict[tuple[StringId, str], str]] = {}
+    out: list[PreviewRow] = []
+    read = 0
+    for resource in config.resources:
+        adapter = adapters.get(resource.adapter)
+        try:
+            refs = adapter.discover(root, resource.cfg)
+        except base.AdapterError as exc:
+            raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
+        for source in (r for r in refs if r.is_source):
+            for ref in (r for r in refs if not r.is_source):
+                if only_locales and ref.locale not in only_locales:
+                    continue
+                if only_resources and ref.path not in only_resources and resource.name not in only_resources:
+                    continue
+                try:
+                    entries = adapter.read(root, ref, source)
+                except base.MissingResourceError as exc:
+                    # A locale file that does not exist stores no translation.
+                    # A missing English file is different: nothing can be judged.
+                    if not (root / source.path).is_file():
+                        raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
+                    continue
+                except base.AdapterError as exc:
+                    raise AuditError(f"{config.name}/{resource.name}: {exc}") from exc
+                read += 1
+                if ref.locale not in tiers:
+                    tiers[ref.locale] = _tiers(root, ref.locale)
+                for entry in entries:
+                    # No stored value: nothing a check could fail.
+                    if entry.value is None:
+                        continue
+                    sid = StringId(ref.path, entry.key, ref.locale)
+                    ctx = validate_context(project, resource, entry, ref.locale, known_bad.values_for(sid))
+                    accepted = protected.accepted_findings(sid, entry.value)
+                    found = [f for f in validate(entry.english, entry.value, ctx)
+                             if f.severity == HARD and f.check_id in wanted and f.check_id not in accepted]
+                    if not found:
+                        continue
+                    items = [bl.Item(ref.path, entry.key, ref.locale, entry.value, f) for f in found]
+                    # Level and "recorded" come from the same function as `levels list`.
+                    row = _row(config, resource, ref, entry, by_string)
+                    protection = protected.protection(sid)
+                    tier = (protection.tier if protection
+                            else tiers[ref.locale].get((sid, value_hash(entry.value)), ""))
+                    # The gate fails on any one finding the baseline does not hold.
+                    effects = {"gate" if bl.new_items(items, baseline) else "baselined"}
+                    if row.recorded:
+                        effects.add("kept")
+                    elif row.level == "failed":
+                        effects.add("level")
+                    # Human values are never invalidated automatically (plan 8.2).
+                    if protection is not None or tier in prov.HUMAN_TIERS:
+                        effects.add("protected")
+                    out.append(PreviewRow(
+                        ref.path, entry.key, ref.locale, row.level, row.recorded, tier,
+                        tuple(dict.fromkeys(f.check_id for f in found)),
+                        tuple(f"{f.check_id}: {f.detail}" for f in found),
+                        tuple(e for e in EFFECTS if e in effects)))
+    return sorted(out, key=lambda r: (r.resource, r.key, r.locale)), read
+
+
+def _tiers(root: Path, locale: str) -> dict[tuple[StringId, str], str]:
+    """Provenance tier of each (string, value hash) of one locale; the latest record wins."""
+    records = _jsonl.read_records(prov.locale_file(root, locale))
+    return {(StringId.of(r), r.get("value_hash")): r.get("tier", "") for r in _jsonl.ordered(records)}
+
+
+def preview_totals(rows: Iterable[PreviewRow], checks: Iterable[str]) -> dict[str, dict[str, int]]:
+    """Strings per check, per locale and per effect (every previewed check and effect listed, 0 included)."""
+    by_check = dict.fromkeys(checks, 0)
+    by_locale: dict[str, int] = {}
+    by_effect = dict.fromkeys(EFFECTS, 0)
+    for row in rows:
+        for cid in row.checks:
+            by_check[cid] += 1
+        by_locale[row.locale] = by_locale.get(row.locale, 0) + 1
+        for effect in row.effects:
+            by_effect[effect] += 1
+    return {"check": by_check, "locale": dict(sorted(by_locale.items())), "effect": by_effect}

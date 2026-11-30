@@ -1,0 +1,29 @@
+{
+  "id": 1,
+  "ok": true,
+  "forms": [
+    {
+      "category": "one",
+      "sample": "1",
+      "text": "1 Kontakt für Alex",
+      "status": "ok"
+    },
+    {
+      "category": "other",
+      "sample": "2",
+      "text": "2 Kontakte für Alex",
+      "status": "ok"
+    }
+  ],
+  "placeholders": [
+    {
+      "name": "count",
+      "status": "ok"
+    },
+    {
+      "name": "name",
+      "status": "ok"
+    }
+  ],
+  "findings": []
+}

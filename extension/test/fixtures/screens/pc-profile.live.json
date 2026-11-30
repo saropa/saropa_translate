@@ -1,0 +1,24 @@
+{
+  "live": {
+    "vram": [
+      {
+        "kind": "vram",
+        "target": "Example GPU 8GB",
+        "free": 7400000000,
+        "total": 8589934592,
+        "measured": "2026-11-29T14:03:11Z",
+        "source": "live",
+        "error": null
+      }
+    ],
+    "ram": {
+      "kind": "ram",
+      "target": "system",
+      "free": 21000000000,
+      "total": 34000000000,
+      "measured": "2026-11-29T14:03:11Z",
+      "source": "live",
+      "error": null
+    }
+  }
+}

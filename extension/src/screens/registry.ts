@@ -1,0 +1,68 @@
+/*
+ * The tab registry: every tab controller, its label and its screen. The one place that lists them,
+ * so the screens, the sidebar (W2-1) and the inventory test (W1-C: the union of TABS[*].controls)
+ * agree.
+ *
+ * No vscode import.
+ */
+import { Translate } from "../types";
+import { SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId } from "./protocol";
+import { TabController } from "./tab";
+import { controller as benchmark } from "./tabs/benchmark";
+import { controller as engines } from "./tabs/engines";
+import { controller as overview } from "./tabs/overview";
+import { controller as problems } from "./tabs/problems";
+import { controller as reports } from "./tabs/reports";
+import { controller as review } from "./tabs/review";
+import { controller as settings } from "./tabs/settings";
+import { controller as translate } from "./tabs/translate";
+
+/** Every tab controller, in TAB_IDS order. */
+export const TABS: readonly TabController[] = [engines, settings, overview, problems, reports, translate, review, benchmark];
+
+/** The controller of a tab. */
+export function controllerOf(tab: TabId): TabController {
+  // TABS covers TAB_IDS (a test checks it), so the lookup always succeeds.
+  return TABS.find((c) => c.id === tab)!;
+}
+
+/** The one-word tab labels (style guide 3.1: tabs are one noun). */
+export function tabLabel(tab: TabId, t: Translate): string {
+  const labels: Record<TabId, string> = {
+    engines: t("Engines"), settings: t("Settings"),
+    overview: t("Overview"), problems: t("Problems"), reports: t("Reports"),
+    translate: t("Translate"), review: t("Review"), benchmark: t("Benchmark"),
+  };
+  return labels[tab];
+}
+
+/** The screen titles ("Saropa · Audit" is the editor tab; the header adds the project). */
+export function sectionLabel(section: SectionId, t: Translate): string {
+  const labels: Record<SectionId, string> = { setup: t("Setup"), audit: t("Audit"), run: t("Run") };
+  return labels[section];
+}
+
+/** The first tab of a screen, opened when nothing else is asked for. */
+export function firstTab(section: SectionId): TabId {
+  return SECTION_TABS[section][0];
+}
+
+/** Self-check used by the tests: every id has one controller in the right screen. */
+export function registryProblems(): string[] {
+  const problems: string[] = [];
+  for (const id of TAB_IDS) {
+    const found = TABS.filter((c) => c.id === id);
+    if (found.length !== 1) {
+      problems.push(`${id}: ${found.length} controllers`);
+    }
+  }
+  for (const section of SECTION_IDS) {
+    for (const id of SECTION_TABS[section]) {
+      const c = TABS.find((x) => x.id === id);
+      if (c && c.section !== section) {
+        problems.push(`${id}: section ${c.section}, expected ${section}`);
+      }
+    }
+  }
+  return problems;
+}

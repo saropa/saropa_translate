@@ -1,0 +1,12 @@
+[
+  {
+    "engine": "deepl",
+    "stored": true,
+    "needs_key": true
+  },
+  {
+    "engine": "google",
+    "stored": false,
+    "needs_key": true
+  }
+]

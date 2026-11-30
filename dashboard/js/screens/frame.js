@@ -1,0 +1,331 @@
+/*
+ * The frame every editor screen shares (plan 7): the header, the tabs and the run bar, above the
+ * tab panels. Built once per screen and then updated in place; a tab switch only hides one panel
+ * and shows another, so nothing on the page is redrawn.
+ *
+ *   Saropa Translate · Audit                       my_app · Checked 2 min ago  (refresh)
+ *   [ Overview ]  Problems 162   Reports
+ *   (spinner) Checking German · 3 of 8  [=====-----] 38%  Elapsed 0:41        [Stop]
+ *
+ *   const frame = SaropaFrame.create(node, {section, tabs, active, frame,
+ *     onSwitch(tab), onRefresh(), onStop(runId), onOpenLog(runId)});
+ *   frame.panel(tab)     the panel node a tab mounts into
+ *   frame.activate(tab)  show a tab (also on its click and arrow keys)
+ *   frame.setFrame(f)    header freshness, tab counts, run bar
+ *   frame.destroy()
+ *
+ * The project shown is the folder open in the window; it is text, never a control (plan 4, 7).
+ */
+(function (root) {
+  "use strict";
+
+  const t = root.SaropaI18n.t;
+  const kit = root.SaropaKit;
+  const el = kit.el;
+  // The relative times in the header and tabs are rewritten on this tick ("just now" -> "1 min ago").
+  const TIME_TICK_MS = 30 * 1000;
+  // The run bar's elapsed time moves each second while a run is going.
+  const RUN_TICK_MS = 1000;
+
+  /** Build the frame into container; see the usage note at the top. */
+  function create(container, options) {
+    const o = options || {};
+    const tabs = {};
+    let order = [];
+    let active = null;
+    let current = null;
+    let dismissed = null;
+    let lastPhase = null;
+    let runTimer = null;
+    let refreshing = false;
+
+    // ------------------------------------------------------------ header
+    const freshness = el("span", { class: "screen-fresh" });
+    const project = el("span", { class: "screen-project" });
+    const refresh = kit.iconButton("refresh", t("kit.header.refresh"), function () {
+      // The icon turns at once (the click is seen) and stops when the next frame says the check began or ended.
+      refreshing = true;
+      refresh.classList.add("is-busy");
+      refresh.setAttribute("aria-busy", "true");
+      if (o.onRefresh) { o.onRefresh(); }
+    }, { class: "screen-refresh" });
+    const title = el("h1", { class: "screen-title" }, [
+      el("span", { class: "screen-brand", text: t("kit.brand") }),
+      el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }),
+      el("span", { class: "screen-section", text: t("kit.section." + o.section) })
+    ]);
+    const where = el("div", { class: "screen-where" }, [project, el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }), freshness, refresh]);
+    const tablist = el("div", { class: "screen-tabs", role: "tablist", "aria-label": t("kit.tabs.label", { section: t("kit.section." + o.section) }) });
+    const header = el("header", { class: "screen-head" }, [el("div", { class: "screen-head-row" }, [title, where]), tablist]);
+
+    // ------------------------------------------------------------ run bar
+    const runIcon = el("span", { class: "run-icon" });
+    const runLabel = el("span", { class: "run-label" });
+    const runItem = el("span", { class: "run-item" });
+    const runBar = kit.bar();
+    const runElapsed = el("span", { class: "run-elapsed" });
+    const runLog = el("span", { class: "run-log", hidden: true });
+    const runStop = kit.button({ label: t("kit.run.stop"), icon: "debug-stop", busyOnClick: false, onClick: function () {
+      if (!current || !current.run) { return; }
+      // "Stopping..." shows at once; the run's end turns the bar into its summary.
+      runStop.disabled = true;
+      runStop.querySelectorAll(".btn-label")[0].textContent = t("kit.run.stopping");
+      if (o.onStop) { o.onStop(current.run.id); }
+    } });
+    const runOpenLog = kit.button({ label: t("kit.run.open_log"), icon: "go-to-file", busyOnClick: false, onClick: function () {
+      if (current && current.run && o.onOpenLog) { o.onOpenLog(current.run.id); }
+    } });
+    const runDismiss = kit.iconButton("close", t("kit.run.dismiss"), function () {
+      // The summary goes away for this run only; the next run shows the bar again.
+      dismissed = current && current.run ? current.run.id : null;
+      runBox.hidden = true;
+    }, { class: "run-dismiss" });
+    const runBox = el("div", { class: "run-bar", hidden: true }, [
+      el("div", { class: "run-main" }, [runIcon, el("div", { class: "run-words" }, [runLabel, runItem])]),
+      el("div", { class: "run-progress" }, [runBar.node, runElapsed]),
+      runLog,
+      el("div", { class: "run-actions" }, [runStop, runOpenLog, runDismiss])
+    ]);
+    // Phase changes (started, finished) are announced once; progress ticks are not (too chatty).
+    const live = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
+
+    const body = el("main", { class: "screen-body" });
+    const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, runBox, body, live]);
+    container.replaceChildren(screen);
+
+    // ------------------------------------------------------------ tabs
+
+    /** Make one tab button and its panel (once per tab id). */
+    function makeTab(spec) {
+      const counter = kit.count(spec.count);
+      const label = el("span", { class: "screen-tab-label", text: spec.label });
+      const button = el("button", { type: "button", role: "tab", class: "screen-tab", id: "tab-" + spec.id,
+        "aria-controls": "panel-" + spec.id, "aria-selected": "false", tabindex: "-1", dataset: { tab: spec.id } },
+        [label, el("span", { class: "screen-tab-badge" }, counter.node)]);
+      button.addEventListener("click", function () { activate(spec.id, true); });
+      button.addEventListener("keydown", function (event) {
+        const moved = kit.roveKeys(event, tablist, "button.screen-tab");
+        // Tabs follow focus (the WAI tabs pattern): moving with the arrows also opens the tab.
+        if (moved) { activate(moved.getAttribute("data-tab"), true); }
+      });
+      const panel = el("section", { class: "screen-panel", role: "tabpanel", id: "panel-" + spec.id,
+        "aria-labelledby": "tab-" + spec.id, tabindex: "0", hidden: true, dataset: { tab: spec.id } });
+      body.appendChild(panel);
+      tablist.appendChild(button);
+      return { id: spec.id, button: button, label: label, counter: counter, panel: panel, mark: null };
+    }
+
+    /** Set one tab's count: a badge only for a number above zero (a number that asks for attention). */
+    function setCount(tab, value, level) {
+      const has = typeof value === "number" && value > 0;
+      tab.counter.set(has ? value : null);
+      tab.button.classList.toggle("has-count", has);
+      tab.counter.node.parentNode.hidden = !has;
+      // The count carries its status: border, icon, and the word read out and shown as a tooltip
+      // (a visible word would crowd the tab row). A number that asks for attention is "attention".
+      const badge = tab.counter.node.parentNode;
+      const state = has ? kit.level(level) || "attention" : null;
+      kit.statusFrame(badge, state);
+      if (tab.mark) { tab.mark.remove(); tab.mark = null; }
+      if (state) {
+        tab.mark = kit.icon(state === "problem" ? "error" : state === "ok" ? "pass" : state === "checking" ? "loading" : "warning");
+        badge.insertBefore(tab.mark, tab.counter.node);
+      }
+      const word = state ? t("kit.status." + state) : "";
+      tab.button.setAttribute("title", word);
+      tab.button.setAttribute("aria-label", has
+        ? kit.tp("kit.tabs.with_count", value, { label: tab.label.textContent }) + (state === "attention" ? "" : ", " + word)
+        : tab.label.textContent);
+    }
+
+    /** Add, relabel and order the tabs from init. */
+    function setTabs(list) {
+      order = (list || []).map(function (spec) {
+        const tab = tabs[spec.id] || (tabs[spec.id] = makeTab(spec));
+        tab.label.textContent = spec.label;
+        setCount(tab, spec.count, spec.level);
+        tablist.appendChild(tab.button);
+        return spec.id;
+      });
+    }
+
+    /**
+     * Show a tab: the button is selected and the only Tab stop of the row; its panel shows; the
+     * others hide (their content stays, so going back is instant). byUser tells the host to send
+     * switchTab; an activate message from the extension does not echo back.
+     */
+    function activate(id, byUser) {
+      if (!tabs[id]) { return; }
+      const changed = active !== id;
+      active = id;
+      order.forEach(function (other) {
+        const tab = tabs[other];
+        const on = other === id;
+        tab.button.setAttribute("aria-selected", String(on));
+        tab.button.setAttribute("tabindex", on ? "0" : "-1");
+        tab.button.classList.toggle("is-active", on);
+        tab.panel.hidden = !on;
+      });
+      if (o.onActivate) { o.onActivate(id, Boolean(byUser) && changed); }
+    }
+
+    // ------------------------------------------------------------ freshness
+
+    /** The header's freshness words: checking (with step and counts), checked when, or not yet. */
+    function paintFreshness(f) {
+      freshness.replaceChildren();
+      const busy = f && f.rechecking;
+      const first = !f || !f.checkedAt;
+      if (busy) {
+        const step = busy.label || "";
+        const counted = busy.total !== undefined && busy.total !== null;
+        const key = (first ? "kit.header.checking_first" : "kit.header.checking_again") + (counted ? "_count" : "");
+        freshness.appendChild(el("span", { class: "screen-checking" }, [kit.spinner(),
+          el("span", { text: t(key, { step: step, done: kit.number(busy.done || 0), total: kit.number(busy.total) }) })]));
+      }
+      if (!first) {
+        // While rechecking the last result's time still shows, so the reader knows what is on screen.
+        freshness.appendChild(kit.relTime(f.checkedAt, "kit.header.checked"));
+      } else if (!busy) {
+        freshness.appendChild(el("span", { class: "screen-muted", text: t("kit.header.not_checked") }));
+      }
+    }
+
+    /** The project's folder name, with the full folder as its tooltip; "No folder open" when none. */
+    function paintProject(f) {
+      const p = f && f.project;
+      project.textContent = p && p.name ? p.name : t("kit.header.no_project");
+      if (p && p.folder) { project.setAttribute("title", p.folder); } else { project.removeAttribute("title"); }
+      project.classList.toggle("screen-muted", !(p && p.name));
+    }
+
+    // ------------------------------------------------------------ run bar
+
+    /** The status level of a run phase: checking while it runs, then ok, problem or (stopped) attention. */
+    function phaseLevel(phase) {
+      return { running: "checking", done: "ok", failed: "problem" }[phase] || "attention";
+    }
+
+    /** Words for a run: the step while it runs; the summary (or a plain default) when it ends. */
+    function runWords(run) {
+      if (run.phase === "running") {
+        return run.step || run.label || "";
+      }
+      return run.summary || t("kit.run.phase." + run.phase, { label: run.label || "" });
+    }
+
+    /** Draw the run bar from frame.run; hidden when there is no run or its summary was dismissed. */
+    function paintRun(run) {
+      if (!run || dismissed === run.id) {
+        runBox.hidden = true;
+        stopRunTimer();
+        return;
+      }
+      runBox.hidden = false;
+      runBox.className = kit.names("run-bar", "phase-" + run.phase);
+      kit.statusFrame(runBox, phaseLevel(run.phase));
+      const running = run.phase === "running";
+      if (lastPhase !== run.id + ":" + run.phase) {
+        // While running the word says so; ended, it says how it went.
+        runIcon.replaceChildren(kit.status({ level: phaseLevel(run.phase),
+          word: run.phase === "running" ? t("kit.status.running") : undefined }).node);
+        kit.statusFrame(runBox, phaseLevel(run.phase));
+        live.textContent = running ? t("kit.run.started", { label: run.label || "" }) : runWords(run);
+        // A new run resets the Stop button the last run may have left as "Stopping...".
+        runStop.disabled = false;
+        runStop.querySelectorAll(".btn-label")[0].textContent = t("kit.run.stop");
+        lastPhase = run.id + ":" + run.phase;
+      }
+      runLabel.textContent = runWords(run);
+      // The current item ("German: appTitleCount") shows the run is alive.
+      runItem.textContent = running && run.item ? run.item : "";
+      runItem.hidden = !runItem.textContent;
+      runBar.node.hidden = !running;
+      if (running) {
+        runBar.update({ done: run.done, total: run.total, percent: run.percent });
+      }
+      paintElapsed();
+      runLog.replaceChildren();
+      if (!running && run.log) {
+        kit.append(runLog, [el("span", { text: t("kit.run.log_label") }), el("code", { class: "kit-path", text: run.log })]);
+      }
+      runLog.hidden = running || !run.log;
+      runStop.hidden = !running;
+      runOpenLog.hidden = running || !run.log;
+      runDismiss.hidden = running;
+      if (running) { startRunTimer(); } else { stopRunTimer(); }
+    }
+
+    /** Elapsed time since the run started (never time left). */
+    function paintElapsed() {
+      const run = current && current.run;
+      const value = run ? kit.elapsed(run.startedAt, run.phase === "running" ? null : run.endedAt) : null;
+      runElapsed.textContent = value ? t("kit.run.elapsed", { time: value }) : "";
+      runElapsed.hidden = !value;
+    }
+
+    /** Tick the elapsed time each second while a run goes. */
+    function startRunTimer() {
+      if (runTimer === null && typeof root.setInterval === "function") {
+        runTimer = root.setInterval(paintElapsed, RUN_TICK_MS);
+      }
+    }
+
+    /** Stop the elapsed tick (the run ended or the bar hid). */
+    function stopRunTimer() {
+      if (runTimer !== null) {
+        root.clearInterval(runTimer);
+        runTimer = null;
+      }
+    }
+
+    /** Apply a frame message: project, freshness, counts and the run bar. */
+    function setFrame(f) {
+      const before = current;
+      current = f || null;
+      paintProject(current);
+      paintFreshness(current);
+      ((current && current.tabs) || []).forEach(function (c) {
+        if (tabs[c.id]) { setCount(tabs[c.id], c.count, c.level); }
+      });
+      // A check that began, or a new check time, ends the Refresh icon's busy look.
+      const moved = !before || (current && (current.rechecking || current.checkedAt !== before.checkedAt));
+      if (refreshing && moved) {
+        refreshing = false;
+        refresh.classList.remove("is-busy");
+        refresh.removeAttribute("aria-busy");
+      }
+      // A check that just finished is said once to a screen reader.
+      if (before && before.rechecking && current && !current.rechecking && current.checkedAt) {
+        live.textContent = t("kit.header.check_done");
+      }
+      paintRun(current && current.run);
+    }
+
+    // The relative times on the whole screen move on by themselves.
+    const timeTimer = typeof root.setInterval === "function"
+      ? root.setInterval(function () { kit.refreshTimes(screen); }, TIME_TICK_MS) : null;
+
+    setTabs(o.tabs);
+    setFrame(o.frame);
+    activate(o.active && tabs[o.active] ? o.active : order[0], false);
+
+    return {
+      node: screen,
+      panel: function (id) { return tabs[id] ? tabs[id].panel : null; },
+      activate: activate,
+      active: function () { return active; },
+      setFrame: setFrame,
+      setTabs: setTabs,
+      frame: function () { return current; },
+      /** Stop the timers and empty the container (before a new init). */
+      destroy: function () {
+        stopRunTimer();
+        if (timeTimer !== null) { root.clearInterval(timeTimer); }
+        container.replaceChildren();
+      }
+    };
+  }
+
+  root.SaropaFrame = { create: create };
+})(typeof window !== "undefined" ? window : globalThis);

@@ -64,5 +64,6 @@
   "report.cli.bad_input": "An input file cannot be used: {detail}",
   "report.cli.opt.profile": "A PC profile (profile.json, C14) for the PC profile page.",
   "report.cli.opt.setup": "The output of setup check --json for the setup page.",
-  "report.cli.opt.jobs": "A jobs.v1 status file for the jobs page."
+  "report.cli.opt.jobs": "A jobs.v1 status file for the jobs page.",
+  "report.cli.progress.build": "Building the report"
 }

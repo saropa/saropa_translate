@@ -193,7 +193,11 @@ describe("no raw output, no modal, no terminal, branded", () => {
     const audit = page(t, "overview").cards[0].actions.find((a) => a.id === "audit.run")!;
     const run = decide(audit, "audit", {}, { project: "p", settingsDir: "", options: {} }, new PreviewState(), t, true);
     assert.ok(run.kind === "run" && !run.confirm);
-    const sources = fs.readdirSync(path.join(EXTENSION, "src")).map((f) => fs.readFileSync(path.join(EXTENSION, "src", f), "utf8")).join("\n");
+    // Fix (W1-A): src/ now has folders (screens/, checks/, services/), which readFileSync refused;
+    // the walk reads every .ts file at any depth, so the guard covers the new code too.
+    const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []);
+    const sources = walk(path.join(EXTENSION, "src")).map((f) => fs.readFileSync(f, "utf8")).join("\n");
     assert.ok(!/modal:\s*true|createTerminal|createOutputChannel/.test(sources));
     assert.equal(sources.match(/createStatusBarItem/g)?.length, 1);
   });

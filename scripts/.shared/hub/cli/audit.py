@@ -12,6 +12,7 @@ from pathlib import Path
 
 from hub import audit as _audit
 from hub import configcheck, progress, project_config
+from hub.engines.gate import _target_paths
 from hub.l10n import t
 from hub.settings import paths, registry
 
@@ -45,6 +46,10 @@ def project_block(target: _common.Target, *, locales=None, doctor: bool = False)
     # Doctor findings join the audit under config_findings (WS06 plan).
     if doctor:
         block["config_findings"] += doctor_findings(target.root, config.name)
+        # Which rules actually ran, so the QA engine can tell a rule that ran
+        # clean from one that was skipped or never run (no evidence is never
+        # a pass). Only written with --doctor: without it no WS06 rule ran.
+        block["config_checks"] = configcheck.checked_rules(target.root)
     return block
 
 
@@ -87,6 +92,8 @@ def emit(doc: dict, args, root: Path) -> Path | None:
         _common.print_json(doc)
         return None
     out = Path(args.out) if args.out else paths.audits_folder(root) / _audit.audit_file_name(doc["generated_at"])
+    # --out inside a protected project goes to the tool's reports folder instead.
+    out = _target_paths().redirect_output(out)
     _audit.c5.write(out, doc)
     return out
 
@@ -123,6 +130,8 @@ def run(args) -> int:
     except (LookupError, registry.RegistryError) as exc:
         _common.err(str(exc))
         return _common.USAGE
+    # One indeterminate line: audit_project reads every language in one call and reports no steps.
+    _common.progress(t("audit.progress.read"), step="read_locale")
     try:
         block = project_block(target, doctor=args.doctor)
     except project_config.ConfigError as exc:

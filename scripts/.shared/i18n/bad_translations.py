@@ -14,6 +14,11 @@ that need a human glance, so they are reported but never auto-purged.
 Measured failure classes this targets (see project_i18n_mt_engine memory): NLLB bare
 "ZZ" sentinel leaks, "⁇" for em-dash, hallucinated continuations on short labels,
 Qwen word-sense errors on domain terms (via the blocklist).
+
+``--check|--purge --project PATH [--json]`` looks at the old tool's *saved
+translations* (its cache) of one project's English texts, not at the
+project's files; see docs/contracts/bad-translations.v1.md. ``--purge``
+removes the bad ones from the cache only (manual values are never removed).
 """
 from __future__ import annotations
 
@@ -23,6 +28,7 @@ import re
 import sys
 import unicodedata
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -329,17 +335,141 @@ def scan_shipped(ext: Path) -> dict[str, list[dict]]:
     return found
 
 
+# The cache namespaces of the old pipeline (the same three prune_bad_cache_entries walks).
+_CACHE_ENGINES = ("qwen", "nllb", "google")
+
+
+def _plain_reason(reason: str) -> str:
+    """A detector id such as ``prompt-leak`` as words a person can read."""
+    from hub.l10n import t  # lazy: the old target mode must not need the hub
+
+    # Detector ids carry details after ":" ("loop:..."); the part before names the kind.
+    kind = reason.split(":", 1)[0].replace("-", "_")
+    return t(f"bad_translations.reason.{kind}")
+
+
+def check_cache(project, *, purge: bool = False) -> dict:
+    """The ``bad-translations.v1`` document: saved translations of the project's texts.
+
+    The cache is keyed by (language, English), so only the project's own
+    texts are looked up. Another project with the same English in the same
+    language shares the entry, as it always has.
+    """
+    import mt_fallback  # lazy: heavy module
+    import project_mode
+
+    # Collect every (language, English); the old tool wrote either spelling of the tag.
+    wanted: dict[tuple[str, str], tuple[str, ...]] = {}
+    for item in project_mode.locale_files(project):
+        tags = tuple(dict.fromkeys((item.ref.locale, item.ref.file_tag)))
+        for entry in item.entries:
+            if entry.english.strip():
+                wanted[(item.ref.locale, entry.english)] = tags
+    judged = judge_saved(wanted)
+    # Save only when something goes, so a clean purge leaves the files and their backups alone.
+    if purge and judged.doomed:
+        for key in judged.doomed:
+            judged.cache.pop(key, None)
+            mt_fallback._provenance.pop(key, None)
+        mt_fallback.save_mt_cache(judged.cache)
+        mt_fallback.save_provenance()
+    found = len(judged.doomed)
+    return {"schema": "bad-translations.v1", "project": project.name, "checked": judged.checked, "found": found,
+            "purged": found if purge else 0, "bad": judged.bad, "bad_truncated": found > len(judged.bad)}
+
+
+@dataclass
+class Judged:
+    """What :func:`judge_saved` found."""
+
+    checked: int            # saved translations looked at
+    bad: list[dict]         # the listed rows (capped)
+    doomed: list[str]       # cache keys of every bad one
+    cache: dict[str, str]   # the loaded cache, for a purge to save
+
+
+def judge_saved(wanted: dict[tuple[str, str], tuple[str, ...]]) -> Judged:
+    """Judge the saved translations of ``(language, English) -> tag spellings``; writes nothing.
+
+    One judge for ``--check``/``--purge`` and for the project check, so their counts agree.
+    """
+    import mt_fallback  # lazy: heavy module
+    import project_mode
+
+    # Both loads fail loudly on a damaged file, so a purge never saves over it.
+    cache = mt_fallback.load_mt_cache()
+    mt_fallback.load_provenance()
+    provenance = mt_fallback._provenance
+    blocklist = load_blocklist()
+    bad: list[dict] = []
+    doomed: list[str] = []
+    seen: set[str] = set()
+    for (locale, english), tags in wanted.items():
+        for tag in tags:
+            for engine in _CACHE_ENGINES:
+                key = mt_fallback._cache_key(tag, english, engine)
+                value = cache.get(key)
+                if value is None or key in seen:
+                    continue
+                seen.add(key)
+                # A value a person set by hand is theirs: not judged, never removed.
+                if provenance.get(key) == "manual":
+                    continue
+                hard = [r for s, r in detect(english, value, project_mode.base_language(locale), blocklist)
+                        if s == "hard"]
+                if not hard:
+                    continue
+                doomed.append(key)
+                if len(bad) < project_mode.LIST_CAP:
+                    bad.append({"locale": locale, "english": english, "value": value,
+                                "reason": _plain_reason(hard[0])})
+    return Judged(len(seen), bad, doomed, cache)
+
+
+def run_project(args) -> int:
+    """``--project``: check (or purge) saved translations; exit 0 when it ran, 2 when it cannot."""
+    import mt_fallback
+    import project_mode
+
+    try:
+        doc = check_cache(project_mode.open_project(args.project, args.settings_dir), purge=args.purge)
+    except (project_mode.ProjectError, mt_fallback.CacheLoadError, OSError, ValueError) as exc:
+        return project_mode.fail(f"bad_translations: {exc}")
+    if args.json:
+        project_mode.print_json(doc)
+    else:
+        for row in doc["bad"]:
+            project_mode.say(f"  [{row['locale']}] {row['reason']}: {row['value'][:80]!r}")
+        project_mode.say(f"saved translations: {doc['checked']} checked, {doc['found']} bad, "
+                         f"{doc['purged']} removed")
+    return project_mode.OK
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", action="store_true", help="exit 1 if any HARD flag ships")
     ap.add_argument("--purge", action="store_true",
                     help="delete HARD-flagged entries from the MT cache (next generate refills)")
     ap.add_argument("--out", default=r"D:\tmp\bad_translations.json", help="candidates JSON")
-    ap.add_argument("--ext", default=str(EXT))
+    # None, not the default folder, so an explicit --ext beside --project can be refused.
+    ap.add_argument("--ext")
+    ap.add_argument("--project", help="check a project's saved translations: folder or registered name")
+    ap.add_argument("--settings-dir", help="the tool's data folder (for --project)")
+    ap.add_argument("--json", action="store_true", help="print the result as JSON (with --project)")
     args = ap.parse_args(argv)
 
+    if args.project:
+        if args.ext:
+            ap.error("use --project or --ext, not both")
+        # --check promises to write nothing, so it cannot be combined with --purge.
+        if args.check and args.purge:
+            ap.error("use --check or --purge, not both")
+        return run_project(args)
+    if args.json:
+        ap.error("--json needs --project")
+
     # Refuse an unset or protected target and output path up front.
-    ext = target_paths.require_target("bad_translations", args.ext)
+    ext = target_paths.require_target("bad_translations", args.ext or str(EXT))
     if args.out and not args.check:
         target_paths.require_writable(args.out, "bad_translations --out")
     found = scan_shipped(ext)

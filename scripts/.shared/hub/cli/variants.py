@@ -5,6 +5,7 @@ Commands (``scripts/translate.py variants ...``)::
     variants <project>                      # write en-GB, en-AU, ... for every configured variant locale
     variants <project> --locale en-GB       # one locale (repeatable)
     variants <project> --dry-run            # report only, write nothing
+    variants <project> --dry-run --json     # the same as one variants-dry.v1 document
 
 A variant locale is any tag in the project's ``locales`` that the rule
 file covers (en-GB, en-AU, en-NZ, en-IE, en-CA). No model runs: the values
@@ -40,6 +41,8 @@ HELP = "variants.help"
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = _common.OK, _common.FAILED, _common.USAGE
 # How many stale, missing or refused rows to print before summarizing the rest.
 SHOW_MAX = 20
+# The most changes listed in the variants-dry.v1 document (docs/contracts/variants-dry.v1.md).
+JSON_CHANGES_MAX = 200
 
 
 def configure(parser) -> None:
@@ -47,6 +50,7 @@ def configure(parser) -> None:
     parser.add_argument("project", help=t("variants.opt.project"))
     parser.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("variants.opt.locale"))
     parser.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("variants.opt.dry_run"))
+    parser.add_argument("--json", action="store_true", help=t("variants.opt.json"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("variants.opt.backup_root"))
 
@@ -71,21 +75,49 @@ def _rows(rows, key: str) -> None:
         _say(t("variants.more", count=len(rows) - SHOW_MAX))
 
 
+def _document(project: ProjectRef, plan) -> dict:
+    """The ``variants-dry.v1`` document: what a real run would write."""
+    return {"schema": "variants-dry.v1", "project": project.name, "locales": list(plan.locales),
+            "writes": len(plan.writes), "unchanged": plan.unchanged, "same_as_us": plan.same_as_us,
+            "kept_us": plan.kept_us,
+            "changes": [{"resource": w.ref.path, "key": w.key, "locale": w.locale, "previous": w.previous,
+                         "value": w.value} for w in plan.writes[:JSON_CHANGES_MAX]],
+            # "writes" is the exact count; this says the list was cut.
+            "changes_truncated": len(plan.writes) > JSON_CHANGES_MAX,
+            "would_create": [{"resource": p, "locale": loc} for p, loc in plan.missing_files],
+            "stale": [{"resource": p, "key": k, "locale": loc} for p, k, loc in plan.stale],
+            "errors": [{"resource": p, "key": k, "locale": loc, "detail": d} for p, k, loc, d in plan.errors]}
+
+
+def _write_progress(done: int, total: int) -> None:
+    """One ``write`` progress line (contract C-A); silent unless a screen asked."""
+    _common.progress(t("variants.progress.write"), done=done, total=total, step="write")
+
+
 def run(args) -> int:
     """Run ``variants``; returns the exit code."""
+    # The document describes a preview; a real run keeps its text output.
+    if args.json and not args.dry_run:
+        _common.err(t("variants.json_needs_dry_run"))
+        return EXIT_USAGE
     # A tag the rules do not cover would silently do nothing.
     unknown = [tag for tag in args.locale if not english.is_rule_locale(tag)]
     if unknown:
         _common.err(t("variants.unknown_locale", tags=", ".join(unknown),
                       known=", ".join(english.load_rules().locales)))
         return EXIT_USAGE
+    _common.progress(t("variants.progress.plan"), step="plan")
     try:
         target = _common.resolve_project(args.project, _common.hub_root(args))
-        project = ProjectRef.load(target.root, target.name, args.backup_root)
+        project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
         plan = plan_variants(project, args.locale)
     except (LookupError, registry.RegistryError, ConfigError, OSError, ValueError, RuntimeError) as exc:
         _common.err(t("write.config.error", error=str(exc)))
         return EXIT_USAGE
+    # Before the "none configured" text: the document says that with an empty list.
+    if args.json:
+        _common.print_json(_document(project, plan))
+        return EXIT_OK
     # Nothing configured: say how to turn a variant on.
     if not plan.locales:
         _say(t("variants.none_configured"))
@@ -108,8 +140,17 @@ def run(args) -> int:
         _say(t("variants.dry_run", writes=len(plan.writes)))
         return EXIT_FAILED if failed else EXIT_OK
     run_id = new_run_id()
+    total = len(plan.writes)
+    done = []
+    _write_progress(0, total)
+
+    def wrote(item) -> None:
+        """Count one handled value (written or refused) and report it."""
+        done.append(item)
+        _write_progress(len(done), total)
+
     try:
-        result = apply_plan(project, plan, run_id)
+        result = apply_plan(project, plan, run_id, on_item=wrote)
     except BackupError as exc:
         # No backup, no write (invariant 4): typically LOCALAPPDATA unset off Windows.
         _common.err(t("write.set.backup_error", error=str(exc)))

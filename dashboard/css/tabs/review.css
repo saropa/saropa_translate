@@ -1,0 +1,234 @@
+/*
+ * Run > Review tab styles (W2-6). Colors only through the tokens in css/tokens.css; no raw color
+ * values (a test checks every file in this folder). Spacing on the 4 px grid (style guide 5.3); at
+ * 380 px the rows stack and nothing scrolls sideways.
+ */
+
+.review-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* The failure card, "Last good check" and the headline need air between them. */
+.review-top {
+  display: grid;
+  gap: 8px;
+}
+
+/* The approval line sits inside the headline card; only its own padding is dropped. */
+.review-top .review-approval {
+  padding: 8px 0 0;
+}
+
+/* The approval line and the notice: one line with its own button (never a pop-up). */
+.review-approval,
+.review-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+}
+
+.review-approval-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  flex: 1 1 280px;
+}
+
+.review-notice-text {
+  flex: 1 1 240px;
+}
+
+.review-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.review-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The model picker: VS Code's own dropdown look through the input tokens. */
+.review-model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.review-model-label {
+  color: var(--screen-muted);
+}
+
+.review-model-select {
+  min-width: 0;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  color: var(--input-fg);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+}
+
+.review-model-select:focus {
+  outline: 1px solid var(--screen-focus);
+  outline-offset: -1px;
+}
+
+/* One row: language and maker on top, then the texts, the ID small and gray, then the buttons. */
+.review-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.review-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.review-chip-hint {
+  margin: 0;
+}
+
+.review-id,
+.review-made {
+  color: var(--screen-muted);
+  font-size: 12px;
+}
+
+.review-made {
+  margin-left: auto;
+}
+
+.review-id {
+  margin: 0;
+  font-family: var(--vscode-editor-font-family);
+  overflow-wrap: anywhere;
+}
+
+.review-english,
+.review-value,
+.review-old,
+.review-new {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+}
+
+.review-tag {
+  flex: 0 0 88px;
+  color: var(--screen-muted);
+}
+
+.review-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Old and new side by side (plan 5.4), stacked when the screen is narrow. */
+.review-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 16px;
+}
+
+.review-old .review-text {
+  color: var(--screen-muted);
+  text-decoration: line-through;
+}
+
+.review-new .review-text {
+  font-weight: 600;
+}
+
+.review-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* The inline editor (plan 5.5 Edit). */
+.review-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-edit-box {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  color: var(--input-fg);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  resize: vertical;
+}
+
+.review-edit-box:focus {
+  outline: 1px solid var(--screen-focus);
+  outline-offset: -1px;
+}
+
+.review-edit-warn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--state-warn);
+}
+
+.review-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--screen-border);
+}
+
+.review-hidden,
+.review-last-good {
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .review-compare {
+    grid-template-columns: 1fr;
+  }
+
+  .review-made {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+
+  .review-tag {
+    flex-basis: 72px;
+  }
+}

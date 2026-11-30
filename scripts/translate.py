@@ -108,6 +108,12 @@ COMMANDS: tuple[Command, ...] = (
             "checks"),
     Command("doctor", "hub", "doctor",
             "Config check of a project (WS06 rules); exits 1 on any finding", "none (read only)", "checks"),
+    # The screens' one project check and their preview helper (contracts in docs/contracts/).
+    Command("health", "hub", "health",
+            "One check of a project: broken, missing and unused text as one result",
+            "none; no model; writes only the tool's data folder", "checks"),
+    Command("render", "hub", "render",
+            "A translation with sample values for every plural form", "none (read only)", "checks"),
     # --- engines: engine status, the model table and where engines are stored.
     Command("qwen_status", "i18n", "qwen_engine",
             "Read-only Qwen/Ollama status and orphan report; starts and pulls nothing", "none", "engines"),
@@ -119,6 +125,14 @@ COMMANDS: tuple[Command, ...] = (
             "none; runs no model", "engines"),
     Command("profile_storage", "storage", "hub.storage",
             "Profile candidate folders; recommend where engines and the cache go", "none; moves nothing",
+            "engines"),
+    # PLAN_engine_upgrade.md: notice an old default model and upgrade it. status,
+    # online and old-strings only read (online asks ollama.com with public tag
+    # names); make-default and go-back write the model table choice; pull,
+    # trial and remove need the owner's go-ahead for that run.
+    Command("engines", "hub", "engines",
+            "Engine upgrade: status, online check, pull, trial, make-default, go-back, remove, old-strings",
+            "pull, trial and remove: owner go-ahead; make-default/go-back write the model choice; the rest read only",
             "engines"),
     # --- benchmarks: the E1 benchmark and its offline tools.
     Command("bench_run", "file", "cmd_bench_run.py",
@@ -155,7 +169,7 @@ COMMANDS: tuple[Command, ...] = (
     # hub.cli subcommand module, placed in the group that fits what it does;
     # the dispatch test fails when a workstream adds a module to hub/cli/
     # without a row here. Hub rows are read only except
-    # settings set (hub settings files), set, run and redo run/restore (catalog
+    # settings set (hub settings files), set, run, restore --apply and redo run/restore (catalog
     # values through commit_value), keyscan remove (after a typed yes, WS23),
     # levels --apply, variants, projects add/approve/revoke (the registry) and
     # setup fix (changes the PC only
@@ -175,7 +189,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("scan", "hub", "scan",
             "On-demand scan of a project's values", "none; no model, no daemon", "projects"),
     Command("findings", "hub", "findings",
-            "List findings from the last audit (md, csv or json)", "none (read only)", "projects"),
+            "List audit findings and the QA queue; qa-close closes reports whose checks pass",
+            "qa-close writes bugs/qa_queue/qa_status.json only; never a report or a project", "projects"),
     # WS08: reports from an audit file; writes report files into --out only.
     Command("report", "hub", "report",
             "Report from an audit file: html, md, csv or json", "none; writes into --out only", "projects"),
@@ -186,8 +201,13 @@ COMMANDS: tuple[Command, ...] = (
     # --apply writes level history (and clear removes values through
     # commit_value) in registered projects whose migration is approved.
     Command("levels", "hub", "levels",
-            "Quality level per string: list, queue, clear, approve, reject, block, unblock, detect",
+            "Quality level per string: list, queue, clear, approve, reject, block, unblock, detect, preview",
             "dry run unless --apply; --apply needs an approved project", "projects"),
+    Command("projconf", "hub", "projconf",
+            "Translation settings of a project: show, change, save",
+            "change writes the tool's data folder; save --apply needs an approved project", "projects"),
+    Command("lookup", "hub", "lookup",
+            "One text in every language of a project, for hover in code", "none (read only)", "projects"),
     # --- writes: commands that write translated values.
     # WS10: translate through the model (the plan's "run"); the disabled legacy
     # port that held the name is retired. "translate" stays as an alias. --dry-run
@@ -208,6 +228,11 @@ COMMANDS: tuple[Command, ...] = (
     Command("set", "hub", "set",
             "Write one value by hand through commit_value; damaged values are refused",
             "writes one catalog value, with a backup", "writes"),
+    # WS09 item 13 (plan 8.5): undo a run from its backup, through hub.write.
+    Command("restore", "hub", "restore",
+            "Undo a run: old values back from its backup; list, preview, then --apply",
+            "--apply writes through commit_value, with a backup, into an approved project; the rest read only",
+            "writes"),
     # Manual override files (plan 7.6) come in as "manual" values through C6.
     Command("import_overrides", "hub", "import_overrides",
             "Import a manual override file as manual values; --dry-run writes nothing",
@@ -221,6 +246,12 @@ COMMANDS: tuple[Command, ...] = (
     Command("variants", "hub", "variants",
             "Make the English variant locales from US English by spelling rules; --dry-run reports only",
             "writes variant values through commit_value, with a backup; no model", "writes"),
+    Command("repair", "hub", "repair",
+            "Safe repairs of broken translations: --preview, then --apply",
+            "--apply writes through commit_value, with a backup, into an approved project; no model", "writes"),
+    Command("guard", "hub", "guard",
+            "The check before every commit of a project: status, install, remove",
+            "install and remove write a git hook in an approved project", "writes"),
     # --- hub: hub-wide settings and the background daemon.
     Command("settings", "hub", "settings",
             "Hub settings: show, set, history (C15)", "set writes hub settings files only", "hub"),

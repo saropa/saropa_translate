@@ -1,0 +1,397 @@
+/*
+ * Contract C-C (check scheduler) and C-D (JSON outputs): the types every check kind, tab controller
+ * and sidebar reader shares. One result type per schema; the schema files are docs/contracts/*.md.
+ *
+ * Owner rule (plan 4A): read-only checks run by themselves; they never contact the network, never
+ * write into the project (a failure log under reports\ is the one exception, choice C6), never load a
+ * model and never carry the owner go-ahead.
+ *
+ * No vscode import.
+ */
+import { ProgressEvent } from "../progressLine";
+
+/** Every check kind (C-C). Each has a file checks/kinds/<kind>.ts. */
+export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf", "engines", "keys", "pc", "settings",
+  "review", "flutter", "reports", "bench"] as const;
+export type CheckKind = typeof CHECK_KINDS[number];
+
+/** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */
+export interface Disposable {
+  dispose(): void;
+}
+
+/** One finished check. A failed one keeps the last good data beside the failure. */
+export interface CheckResult<T = unknown> {
+  kind: CheckKind;
+  /** ISO time the check finished. */
+  at: string;
+  ok: boolean;
+  /** The data of this run; null when it failed. */
+  data: T | null;
+  /** The newest successful result, kept while a recheck fails (plan 4A.3 "Last good check"). */
+  lastGood: { at: string; data: T } | null;
+  /** One plain line and, when one was written, the failure log (choice C6). */
+  error?: { line: string; log?: string };
+}
+
+/** What a read-only CLI call gave. */
+export interface CliResult {
+  code: number | null;
+  stdout: string;
+  /** stderr without the progress lines. */
+  stderr: string;
+  /** stdout parsed as JSON, or null when it was not JSON. */
+  json: unknown;
+  /** Why it ended: a normal exit, a start failure, the time limit or a cancel. */
+  reason: "exit" | "spawn" | "timeout" | "cancel";
+}
+
+/** The project a check works on: the folder open in the window (never chosen). */
+export interface ProjectRef {
+  name: string;
+  folder: string;
+}
+
+/** What a check's run() is given. */
+export interface CheckContext {
+  /** The open project, or null with no folder open (kinds with needsFolder are not run then). */
+  project: ProjectRef | null;
+  /** The tool's own folder (holds scripts/translate.py), or null when it is not found. */
+  repo: string | null;
+  /** The tool's data folder (results, history, ui-cache). */
+  data: string;
+  /** The Python command as argv parts (["py", "-3"]). */
+  python: string[];
+  /**
+   * Run scripts/translate.py with these arguments: read only, no owner go-ahead, progress lines on.
+   * Progress lines reach the scheduler's onProgress for this kind.
+   */
+  cli(args: string[]): Promise<CliResult>;
+  /** Run the Python command itself with these arguments (the prerequisite check needs it before the tool). */
+  exec(args: string[]): Promise<CliResult>;
+  /** A file check that needs no child (the tool files). */
+  exists(file: string): boolean;
+  /** Report progress from a kind that does its own work. */
+  progress(event: ProgressEvent): void;
+  /** The result this kind gave last time (for incremental checks, C13). */
+  previous: CheckResult | null;
+}
+
+/** When a kind runs by itself, besides its tabs opening (each tab controller lists its kinds). */
+export interface CheckTriggers {
+  /** Once when the extension starts, after start-up settles. */
+  startup?: boolean;
+  /** When the VS Code window regains focus (plan 4.2: no "check again" button after an install). */
+  focus?: boolean;
+  /** Glob patterns, relative to the project folder, whose changes rerun the kind (debounced). */
+  files?: readonly string[];
+  /** Other kinds whose successful end reruns this one (plan 4A.2 step 3). */
+  after?: CheckKind[];
+  /** Rerun this often while a screen that shows the kind is visible. */
+  everyMs?: number;
+  /** A cached result older than this counts as stale when a tab opens. */
+  maxAgeMs?: number;
+}
+
+/** One check kind (checks/kinds/<kind>.ts exports `kind`). */
+export interface CheckDefinition<T = unknown> {
+  kind: CheckKind;
+  run(ctx: CheckContext): Promise<T>;
+  triggers: CheckTriggers;
+  /** True when the kind reads the project and cannot run with no folder open. */
+  needsFolder?: boolean;
+}
+
+/**
+ * Thrown by a kind whose run is not built yet (Wave 2 builds it). The scheduler stores no result and
+ * writes no log for it, so a screen shows "not checked yet" rather than a false failure.
+ */
+export class NotBuiltError extends Error {
+  constructor(readonly kind: CheckKind) {
+    super(`check ${kind} is not built yet`);
+    this.name = "NotBuiltError";
+  }
+}
+
+/** A stub kind: declared triggers, a run that says it is not built. */
+export function stubKind<T = unknown>(kind: CheckKind, triggers: CheckTriggers, needsFolder = true): CheckDefinition<T> {
+  return { kind, triggers, needsFolder, run: () => Promise.reject(new NotBuiltError(kind)) };
+}
+
+/**
+ * Thrown by a kind whose CLI answered but not as the contract says. Its message is the one plain
+ * line shown on the screen.
+ */
+export class CheckFailed extends Error {
+  constructor(line: string, readonly output = "") {
+    super(line);
+    this.name = "CheckFailed";
+  }
+}
+
+// ---- prerequisite check (built in W1-A) ------------------------------------------------
+
+/** What the prerequisite check found, in plan 4.2 card order. */
+export interface PrereqData {
+  /** The first missing piece, or "ok". */
+  state: "ok" | "no_tool" | "no_python" | "old_python" | "no_folder";
+  python: { found: boolean; version: string | null; path: string | null; ok: boolean; command: string[] };
+  tool: { found: boolean; folder: string | null };
+  folder: { open: boolean; path: string | null };
+  /** The lowest Python version accepted. */
+  minimum: string;
+}
+
+// ---- C-D result types (one per schema) ------------------------------------------------
+
+/** The fixed problem kinds (C-D). */
+export type ProblemKind = "placeholder_changed" | "plural_broken" | "markup_broken" | "english_left" | "garbage" | "brand_changed"
+  | "script_wrong" | "missing" | "unused";
+export type ProblemSeverity = "broken" | "warning" | "missing" | "unused";
+
+/** project-check.v1 (`translate.py health <folder> --json`). */
+export interface ProjectCheck {
+  schema: "project-check.v1";
+  generated_at: string;
+  project: { name: string; folder: string; kind: "flutter" | "vscode_extension" | "web_json" | "unknown"; registered: boolean };
+  state: "ok" | "no_files" | "only_english" | "failed";
+  source: { locale: string; files: { resource: string; texts: number }[] };
+  totals: { languages: number; texts: number; broken: number; warnings: number; missing: number; unused: number; unused_pending: boolean };
+  languages: { locale: string; name: string; total: number; clean: number; warnings: number; broken: number; missing: number;
+    english_fallback: number; clean_pct: string }[];
+  groups: { kind: ProblemKind; severity: ProblemSeverity; count: number; checks: string[] }[];
+  problems: { id: string; kind: ProblemKind; severity: ProblemSeverity; resource: string; key: string; locale: string; english: string;
+    value: string; detail: string; known: boolean; where: { file: string; line: number }[];
+    /** Set only on warnings that just the old checks (verify_locales, garbage scan) found. */
+    found_by?: string[];
+    /** Whether `repair` has a safe repair for this row, and its id. */
+    fix?: { available: boolean; id: string | null } }[];
+  problems_truncated: boolean;
+  unused: { key: string; resource: string; dynamic: boolean }[];
+  settings_notes: { rule_id: string; severity: string; detail: string; evidence: string }[];
+  release: { ready: boolean; blockers: { kind: string; count: number }[] };
+  since_last: { at: string; changes: { locale: string; kind: string; delta: number }[] } | null;
+  incremental: { reread: number; reused: number };
+  audit_file: string;
+  /** Keys a language file holds that no English file has (`count` exact, `items` capped). */
+  extra_keys?: { count: number; items: { resource: string; locale: string; key: string }[] };
+  /** The old tool's saved translations of these texts, and how many are bad; null when unreadable. */
+  saved_translations?: { checked: number; found: number } | null;
+}
+
+/** repair.v1 (`translate.py repair <project> --preview --json`). */
+export interface RepairPreview {
+  repairs: { id: string; problem_id: string; kind: "restore_placeholder_name" | "restore_lost_placeholder" | "add_plural_form";
+    resource: string; key: string; locale: string; before: string; after: string;
+    highlight: { before: [number, number][]; after: [number, number][] }; needs_review: boolean; revalidated: boolean }[];
+  skipped: { problem_id: string; reason_key: string }[];
+}
+
+/** repair-apply.v1 (`translate.py repair --apply --select FILE`). */
+export interface RepairApply {
+  written: number;
+  refused: { id: string; reason: string }[];
+  backup: string;
+}
+
+/** One render service reply (`translate.py render --serve`). */
+export interface RenderReply {
+  id: string;
+  ok: boolean;
+  forms: { category: string; sample: string; text: string; status: "ok" | "missing" | "wrong" }[];
+  placeholders: { name: string; status: "ok" | "lost" | "renamed" | "extra" }[];
+  findings: unknown[];
+}
+
+/** One lookup service reply (`translate.py lookup --serve`). */
+export interface LookupReply {
+  id: string;
+  ok: boolean;
+  key: string;
+  english: string;
+  values: { locale: string; value: string; problems: unknown[] }[];
+  defined_in: { file: string; line: number };
+}
+
+/** One set of translation files the project check found (project-config.v1 `detected.resources[]`). */
+export interface DetectedResource {
+  name: string;
+  /** The tool's reader for the files ("arb", "vscode_nls"). */
+  adapter: string;
+  /** The English file, project-relative. */
+  source: string;
+  /** Where each language's file is, with {file_tag} for the language. */
+  pattern: string;
+  locales: string[];
+}
+
+/** A `{reason_key, reason}` refusal (contract common rules). */
+export interface Refusal {
+  reason_key: string;
+  reason: string;
+}
+
+/** One changed field of a settings save preview (project-config-save.v1 `diff[]`). */
+export interface ConfigDiff {
+  field: "file" | "locales" | "dnt_terms" | "english_only" | "source" | string;
+  before: string[];
+  after: string[];
+}
+
+/**
+ * project-config.v1 (`translate.py projconf <folder> show --json`).
+ *
+ * Fix (owner ruling, W2-2): `detected.resources` was typed as string[] and `names`, `available` and
+ * `error` were missing, while the contract and the CLI give objects and those three fields.
+ */
+export interface ProjectConfig {
+  schema?: "project-config.v1";
+  /** Set only when a settings file exists and cannot be read. */
+  error: Refusal | null;
+  saved: { exists: boolean; file: string | null; in_hub: boolean };
+  detected: { locales: string[]; resources: DetectedResource[]; candidates: { file: string; likely: boolean }[] };
+  config: { locales: string[]; dnt_terms: string[]; english_only: string[] };
+  /** Language tag to English name, for every tag in the document. */
+  names: Record<string, string>;
+  /** Every language that can be added, sorted by name. */
+  available: { locale: string; name: string }[];
+  disagreements: { kind: "on_disk_not_listed" | "listed_not_on_disk" | string; locale: string }[];
+  approved: boolean;
+  /**
+   * Added by the projconf check kind (not by `projconf show`): what Save to Project would write, from
+   * `projconf save --preview --json`, when the tool holds its own copy; null otherwise.
+   */
+  save_preview?: { diff: ConfigDiff[]; refused: Refusal[] } | null;
+}
+
+/** project-config-save.v1 (`translate.py projconf <folder> save --preview|--apply --json`). */
+export interface ProjectConfigSave {
+  schema?: "project-config-save.v1";
+  diff: ConfigDiff[];
+  written: string | null;
+  refused: Refusal[];
+}
+
+/** project-config-change.v1 (`translate.py projconf <folder> change --op OP --value V --json`). */
+export interface ProjectConfigChange {
+  schema?: "project-config-change.v1";
+  applied: boolean;
+  op: string;
+  value: string;
+  refused: Refusal[];
+  view: ProjectConfig;
+}
+
+/** progress-view.v1 (`translate.py status progress <name> --json`): history points per project. */
+export interface ProgressView {
+  schema: "progress-view.v1";
+  projects: { name: string; locales: string[]; points: { time: string; source: string; locales: Record<string, unknown> }[];
+    current: Record<string, unknown> }[];
+  unreadable_audits: number;
+}
+
+/** bad-translations.v1 (`translate.py bad_translations --check --project PATH --json`). */
+export interface BadTranslations {
+  schema: "bad-translations.v1";
+  project: string;
+  checked: number;
+  found: number;
+  purged: number;
+  bad: { locale: string; english: string; value: string; reason: string }[];
+  bad_truncated: boolean;
+}
+
+/**
+ * What the `history` check kind gives (Audit > Overview): the progress history of the project and the
+ * bad saved translations, both worked out after the project check. `bad` is null when that part could
+ * not be read; a failure there never hides the history.
+ */
+export interface OverviewHistory {
+  /** The name the history is kept under (the project check's project name). */
+  name: string;
+  progress: ProgressView | null;
+  bad: BadTranslations | null;
+}
+
+/** One reason a write is refused: a stable id and the sentence the tool wrote for it. */
+export interface Refusal {
+  reason_key: string;
+  reason: string;
+}
+
+/** guard.v1 (`translate.py guard <folder> status|install|remove [--preview] --json`). */
+export interface GuardStatus {
+  schema: "guard.v1";
+  /** The check is in the hook after the call (unchanged for status and previews). */
+  installed: boolean;
+  /** Project-relative hook file; null when there is no repository. */
+  hook: string | null;
+  /** Only for a preview: what would be added or removed; null otherwise or when there is nothing to do. */
+  preview: { action: "install" | "remove"; file: string; lines: string[]; chains_existing: boolean } | null;
+  refused: Refusal[];
+}
+
+/** coverage-readme.v1 (`translate.py coverage_report --readme --project PATH [--preview] --json`). */
+export interface CoverageReadme {
+  schema: "coverage-readme.v1";
+  project: string;
+  /** Project-relative README; null when there is none. */
+  file: string | null;
+  /** The table differs from what the file holds. */
+  changed: boolean;
+  /** The table block now (null with no table yet) and after (null when refused for lack of a README). */
+  before: string | null;
+  after: string | null;
+  written: boolean;
+  refused: Refusal[];
+}
+
+/** One exported report or log in the project's reports folder (check kind "reports"). */
+export interface ReportFile {
+  /** The file name; also the id the screen names it by (never a path). */
+  name: string;
+  /** The full path; stays in the extension. */
+  path: string;
+  type: "web" | "table" | "doc" | "data" | "log";
+  /** ISO time the file was last written. */
+  at: string;
+  /** How a run's log ended; null for a report or a log that does not say. */
+  outcome: "done" | "failed" | "stopped" | "check_failed" | null;
+  /** The run's own label from the first line of its log, else null. */
+  label: string | null;
+}
+
+/** The data of check kind "reports": the past files, the commit check and the README table. */
+export interface ReportsData {
+  /** Where the project's reports and logs are (the tool's folder for a protected project). */
+  folder: string;
+  /** The tool's own reports folder (the all-projects report goes there), or null without the tool. */
+  toolReports: string | null;
+  /** Newest first, at most the screen's limit. */
+  files: ReportFile[];
+  /** How many report and log files there are in all. */
+  total: number;
+  /** The commit check; null when it could not be read. */
+  guard: GuardStatus | null;
+  /** The preview of the one change the commit check button would make (install or remove). */
+  guardChange: GuardStatus | null;
+  /** The preview of the README progress table; null when it could not be read. */
+  readme: CoverageReadme | null;
+}
+
+/** `keys list --json`: per engine, whether a key is stored (never the key). */
+export type KeysList = { engine: string; stored: boolean; needs_key: boolean }[];
+
+/** engines-status.v1 (the engine agent's shape; W2-8 adapts checks/kinds/engines.ts to it). */
+export interface EnginesStatus {
+  schema: "engines-status.v1";
+  ollama: { installed: boolean; running: boolean; version: string | null };
+  gpu: { vram_gb: number | null };
+  default: { model: string; state: "current" | "old" | "not_installed" | "too_big"; replaced_by: string | null; evidence: unknown[] };
+  models: { tag: string; name: string; size_gb: number; installed: boolean; fits: boolean; vram_need_gb: number | null;
+    need_source: string; license: string; quality: unknown; in_use: boolean; state: string }[];
+  list_date: string;
+  list_age_days: number;
+  online: null | Record<string, unknown>;
+  redo_count: number;
+}

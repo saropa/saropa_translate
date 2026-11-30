@@ -1,5 +1,6 @@
 {
-  "keys.usage": "Usage: translate.py keys list | set ENGINE | delete ENGINE  [--file PATH]\nA key is typed at a hidden prompt; it is never accepted on the command line.",
+  "keys.usage": "Usage: translate.py keys list [--json] | set ENGINE | delete ENGINE  [--file PATH]\nA key is typed at a hidden prompt; it is never accepted on the command line.",
+  "keys.stdin_needs_click": "Refused: --stdin is for the confirm button in the editor. Run 'translate.py keys set ENGINE' and type the key at the hidden prompt.",
   "keys.refused_argument": "Refused: a key is never accepted on the command line (it would stay in the shell history and the process list). Run 'translate.py keys set ENGINE' and type the key at the hidden prompt.",
   "keys.unknown_command": "Unknown command. Choose list, set or delete.",
   "keys.missing_engine": "Name the engine, for example: translate.py keys set deepl",
@@ -29,6 +30,7 @@
   "keys.error.protect": "The key for {engine} could not be protected.",
   "keys.error.unprotect": "The key for {engine} could not be opened (another Windows user or PC, or a damaged entry).",
   "keys.error.absent": "No key is stored for {engine}.",
+  "keys.error.bad_env": "The environment variable {variable} does not hold a usable key for {engine}: 8 to 4096 printable characters without spaces or quotes.",
   "keys.cloud.refused": "Project {project} has not allowed cloud engines, so no strings were sent. Turn on 'allow cloud engines' in the project settings to use one.",
   "keys.cloud.disclosure": "Cloud engines send this project's strings to an outside service. Turn this on only if that is allowed for this project."
 }

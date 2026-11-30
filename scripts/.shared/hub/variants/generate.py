@@ -29,7 +29,7 @@ Rules the plan follows, and why:
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from hub.adapters import base as adapter_base
@@ -120,18 +120,26 @@ def rule_provenance() -> Provenance:
                       prompt_version=rules_version(), validator_version=VALIDATOR_VERSION, actor="engine")
 
 
+def rule_made_locales(config) -> tuple[str, ...]:
+    """The locales of a project config that the spelling rules make, in config order.
+
+    Takes the config alone so ``doctor`` can name them without a write-path
+    ``ProjectRef``.
+    """
+    # Off by config: no locale is rule-made.
+    if not config.english_variants.enabled:
+        return ()
+    return tuple(t for t in config.locales if english.is_rule_locale(t))
+
+
 def variant_locales(project: ProjectRef, only: Sequence[str] = ()) -> tuple[str, ...]:
     """The project's rule-made locales, in config order; *only* narrows them (any casing).
 
     Empty when ``english_variants.enabled`` is false, so the engines handle
     those locales instead.
     """
-    # Off by config: no locale is rule-made.
-    if not project.config.english_variants.enabled:
-        return ()
     wanted = {t.replace("_", "-").lower() for t in only}
-    return tuple(t for t in project.config.locales
-                 if english.is_rule_locale(t) and (not wanted or t.lower() in wanted))
+    return tuple(t for t in rule_made_locales(project.config) if not wanted or t.lower() in wanted)
 
 
 def plan_variants(project: ProjectRef, only: Sequence[str] = ()) -> VariantPlan:
@@ -195,11 +203,14 @@ def _note_stale(entry, ref, plan: VariantPlan) -> None:
         plan.stale.append((ref.path, entry.key, ref.locale))
 
 
-def apply_plan(project: ProjectRef, plan: VariantPlan, run_id: str) -> ApplyResult:
+def apply_plan(project: ProjectRef, plan: VariantPlan, run_id: str,
+               on_item: Callable[[PlannedWrite], None] | None = None) -> ApplyResult:
     """Write every planned value through ``commit_value``; refusals are collected, not raised.
 
     The caller ends the run with ``hub.write.commit.end_run(run_id)`` so the
     run-end re-verify (WS09 task 4) checks every value written here.
+    *on_item* is called once per planned value, refused ones included, so a
+    caller can show done of total.
     """
     result = ApplyResult()
     provenance = rule_provenance()
@@ -209,9 +220,12 @@ def apply_plan(project: ProjectRef, plan: VariantPlan, run_id: str) -> ApplyResu
         except RefusedWrite as exc:
             # A protected, approved or blocked string, or a hard finding: keep going.
             result.refused.append((w.ref.path, w.key, w.locale, ", ".join(exc.reasons) or str(exc)))
-            continue
-        if done.changed:
-            result.written += 1
+        else:
+            # An unchanged value is handled but not counted as written.
+            result.written += int(done.changed)
+        # Outside the try: a refused value is still one handled value of the total.
+        if on_item is not None:
+            on_item(w)
     return result
 
 

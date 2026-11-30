@@ -1,0 +1,234 @@
+/*
+ * Check kind "engines": the engine and model status, `translate.py engines status --format json`
+ * (docs/ENGINES_CLI.md, which wins over the guessed contract shape), plus the online version lookup.
+ *
+ * Owner rulings this kind follows:
+ *   - Checks run by themselves in the background: `engines status` only reads a running Ollama on this
+ *     PC (version and installed models) and needs no go-ahead.
+ *   - O7: the online lookup of the newest versions runs by itself at most once a day (version numbers
+ *     only; never a download). `engines online` keeps its own one-day cache, so calling it on every
+ *     check asks the internet at most once a day. The gear option setup.onlineModelCheck (default on)
+ *     turns it off.
+ *   - One check's result never hides another's: the online lookup and the old-text count are parts of
+ *     this result with their own error, so a failed lookup leaves the local status standing.
+ *
+ * The result keeps the fields of EnginesStatus (checks/types.ts) that other readers (the sidebar, Run >
+ * Translate) were written against, adapted here only (contract C-D note), and adds the full CLI
+ * documents for the Engines tab.
+ *
+ * No vscode import.
+ */
+import { CheckContext, CheckDefinition, CheckFailed, EnginesStatus } from "../types";
+
+// ---- the CLI documents (docs/ENGINES_CLI.md), only the fields the screens read ----------------
+
+/** One step of the Ollama commands: the line shown (with Copy) and what the button runs. */
+export interface CliCommand {
+  line: string | null;
+  argv: string[] | null;
+}
+
+/** One model row of `engines status`. */
+export interface CliModelRow {
+  tag: string;
+  model_id: string;
+  name: string | null;
+  family: string | null;
+  relation: "default" | "newer" | "older" | "other";
+  /** The version as a person says it ("Qwen 3, 8B"); shown wherever the model is (owner ruling). */
+  version: string;
+  installed_build: string | null;
+  installed_date: string | null;
+  is_default: boolean;
+  installed: boolean | null;
+  installed_size_bytes: number | null;
+  digest: string | null;
+  download_bytes: number | null;
+  download_text: string | null;
+  vram_need_gb: number | null;
+  vram_source: "measured" | "estimate" | "unknown";
+  fits: boolean | null;
+  spare_mb: number | null;
+  disk_ok: boolean | null;
+  too_big: boolean;
+  offer: "try" | "download" | "none";
+  status: string | null;
+  /** Added by hub/engines/commands.py: what a person types, and the action the button runs. */
+  commands?: { pull: { line: string; run: string[] }; remove: { line: string; run: string[] } };
+  license?: { name: string | null; source_url: string | null; verification: string | null } | null;
+  /** The newest measured test, or null: "not tested" (gray, never 0). */
+  measured?: { good_rate: number | null; wrong_rate: number | null; broken_rate: number | null; sample: number | null;
+    date: string | null; label: string | null; judge: string | null; tests: number } | null;
+}
+
+/** One engine row of `engines status` (Ollama, and NLLB for developers). */
+export interface CliEngineRow {
+  id: string;
+  name: string;
+  where: "local" | "cloud";
+  dev_only: boolean;
+  state: "ready" | "attention" | "missing" | "unknown";
+  detail: string | null;
+  version: string | null;
+}
+
+/** `engines status --format json` (engines-status.v1 as built). */
+export interface CliStatus {
+  schema: "engines-status.v1";
+  checked_at: string;
+  checked_at_text: string;
+  ollama: { state: "running" | "not_running" | "not_installed" | "unchecked"; version: string | null; reason: string | null };
+  card: { total_gb: number | null; name: string | null; detail: string | null };
+  disk: { store: string | null; free_bytes: number | null; free_text: string | null };
+  model_list: { date: string | null; age_days: number | null; warn_after_days: number; stale: boolean };
+  default: {
+    tag: string; source: string; note: string | null;
+    state: "current" | "old" | "not_installed" | "too_big" | "unknown";
+    family: string | null; row: CliModelRow; replacement: CliModelRow | null;
+    quality: unknown; replacement_quality: unknown;
+  };
+  hub_runner: { engine_setting: string | null; selection: string | null; model: string | null };
+  models: CliModelRow[];
+  rollback: { available: boolean; previous: { version?: string; auto?: boolean } | null; previous_installed: boolean | null };
+  removable: { tag: string; frees_bytes: number | null; frees_text: string | null; ends_rollback: boolean }[];
+  trials: Record<string, { old?: { tag: string; passed: number; total: number }; new?: { tag: string; passed: number; total: number };
+    strings?: number; ran_at?: string }>;
+  digest_check: { proven?: boolean; note?: string };
+  ollama_commands?: { platform: string; download_url: string; install: CliCommand; update: CliCommand; start: CliCommand };
+  ollama_install?: { executable: string | null; install_dir: string | null };
+  engines?: CliEngineRow[];
+  lines: string[];
+}
+
+/** `engines online --format json` (engines-online.v1). */
+export interface CliOnline {
+  schema: "engines-online.v1";
+  checked_at: string;
+  from_cache: boolean;
+  offline: boolean;
+  builds: { tag: string; same: boolean | null; newer_build: boolean | null; skipped: string | null; error: string | null }[];
+  ollama_release?: { latest: string | null; installed: string | null; update_available: boolean | null; error: string | null } | null;
+  watch: { tag: string; released: boolean | null }[];
+}
+
+/** `engines old-strings --format json` (engines-old-strings.v1), only what the page shows. */
+export interface CliOldStrings {
+  schema: "engines-old-strings.v1";
+  default: string;
+  total: number;
+}
+
+/** What the engines kind stores: the legacy shape plus the documents the Engines tab draws from. */
+export interface EnginesData extends EnginesStatus {
+  cli: CliStatus;
+  /** The newest online lookup (from Python's one-day cache), or null when it is off or never ran. */
+  onlineResult: CliOnline | null;
+  /** Why the online lookup gave nothing this time (one line), or null. Never fails the whole check. */
+  onlineError: string | null;
+  /** False when the gear option turned the online lookup off. */
+  onlineOn: boolean;
+  /** Texts made by an older model, after a default change; null when not counted. */
+  oldStrings: CliOldStrings | null;
+}
+
+/** The gear option that turns the automatic online lookup on or off (C-F; owner ruling O7: on by default). */
+export const ONLINE_OPTION = "setup.onlineModelCheck";
+
+/** The arguments of each call, one place each (the tests and the controller use them too). */
+export const STATUS_ARGS = ["engines", "status", "--format", "json"];
+export const ONLINE_ARGS = ["engines", "online", "--format", "json"];
+export const REFRESH_ARGS = ["engines", "online", "--format", "json", "--refresh"];
+
+/**
+ * The gear option as the check context offers it. CheckContext (checks/types.ts) does not carry the
+ * options yet; until the host adds `option`, the owner's default (on) applies.
+ */
+export function onlineWanted(ctx: CheckContext): boolean {
+  const option = (ctx as CheckContext & { option?: (key: string) => boolean }).option;
+  // No option reader: the ruled default, on.
+  return typeof option === "function" ? option(ONLINE_OPTION) !== false : true;
+}
+
+/** True when a parsed document has the schema it should. */
+function hasSchema(doc: unknown, schema: string): boolean {
+  return !!doc && typeof doc === "object" && (doc as { schema?: unknown }).schema === schema;
+}
+
+/** The first line of a child's error output, for the screen (never a stack trace). */
+function firstLine(text: string, fallback: string): string {
+  const line = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+  return line ? line.slice(0, 300) : fallback;
+}
+
+/** The legacy EnginesStatus fields, from the built CLI document (contract C-D: adapted here only). */
+export function legacyView(cli: CliStatus, online: CliOnline | null, oldStrings: CliOldStrings | null): EnginesStatus {
+  const state = cli.default.state === "unknown" ? "current" : cli.default.state;
+  return {
+    schema: "engines-status.v1",
+    ollama: {
+      installed: cli.ollama.state !== "not_installed",
+      running: cli.ollama.state === "running",
+      version: cli.ollama.version,
+    },
+    gpu: { vram_gb: cli.card.total_gb },
+    default: { model: cli.default.tag, state, replaced_by: cli.default.replacement?.tag || null, evidence: [] },
+    models: cli.models.map((r) => ({
+      tag: r.tag,
+      name: r.version || r.name || r.tag,
+      size_gb: (r.installed_size_bytes ?? r.download_bytes ?? null) === null ? 0 : Number(r.installed_size_bytes ?? r.download_bytes) / 1e9,
+      installed: r.installed === true,
+      fits: r.fits === true,
+      vram_need_gb: r.vram_need_gb,
+      need_source: r.vram_source,
+      license: r.license?.name || "",
+      quality: r.measured ?? null,
+      in_use: r.is_default,
+      state: r.is_default ? state : r.too_big ? "too_big" : r.installed === false ? "not_installed" : "current",
+    })),
+    list_date: cli.model_list.date || "",
+    list_age_days: cli.model_list.age_days ?? 0,
+    online: online as unknown as Record<string, unknown> | null,
+    redo_count: oldStrings ? oldStrings.total : 0,
+  };
+}
+
+/** The check: the status (required), then the online lookup and the old-text count (each on its own). */
+export async function runEngines(ctx: CheckContext): Promise<EnginesData> {
+  const status = await ctx.cli(STATUS_ARGS);
+  // The status is the check: without it there is nothing to show, so it fails the check.
+  if (status.reason !== "exit" || status.code !== 0 || !hasSchema(status.json, "engines-status.v1")) {
+    throw new CheckFailed(firstLine(status.stderr, "The engine check gave no result."), status.stdout + status.stderr);
+  }
+  const cli = status.json as CliStatus;
+  const onlineOn = onlineWanted(ctx);
+  let onlineResult: CliOnline | null = null;
+  let onlineError: string | null = null;
+  if (onlineOn) {
+    const online = await ctx.cli(ONLINE_ARGS);
+    // A failed lookup is kept apart: the local status above stays current (ENGINES_CLI.md "offline").
+    if (online.reason === "exit" && online.code === 0 && hasSchema(online.json, "engines-online.v1")) {
+      onlineResult = online.json as CliOnline;
+    } else {
+      onlineError = firstLine(online.stderr, "The online lookup gave no result.");
+    }
+  }
+  let oldStrings: CliOldStrings | null = null;
+  // Counted only after a default change (Go back is offered then), for the open project only (B9).
+  if (cli.rollback?.available && ctx.project) {
+    const old = await ctx.cli(["engines", "old-strings", "--project", ctx.project.name, "--format", "json"]);
+    // A count that fails is simply not shown; it never hides the status.
+    if (old.reason === "exit" && old.code === 0 && hasSchema(old.json, "engines-old-strings.v1")) {
+      oldStrings = old.json as CliOldStrings;
+    }
+  }
+  return { ...legacyView(cli, onlineResult, oldStrings), cli, onlineResult, onlineError, onlineOn, oldStrings };
+}
+
+export const kind: CheckDefinition<EnginesData> = {
+  kind: "engines",
+  run: runEngines,
+  // Start-up, window focus (an Ollama just installed or started is noticed without a button) and every
+  // 10 minutes while a screen shows it (plan 4A.1). The engine check reads no project file.
+  triggers: { startup: true, focus: true, everyMs: 10 * 60 * 1000, maxAgeMs: 5 * 60 * 1000 },
+  needsFolder: false,
+};

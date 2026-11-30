@@ -45,7 +45,10 @@ FINDING_FIELDS = ("resource", "key", "locale", "check_id", "severity", "english"
 # Config findings follow C8 (WS06) without the project, which is the parent.
 CONFIG_FINDING_FIELDS = ("rule_id", "severity", "evidence", "detail")
 # Optional keys a producer may add; consumers ignore what they do not know.
-OPTIONAL_PROJECT_FIELDS = ("key_scan",)
+# ``config_checks``: ids of the WS06 rules that ran over the project (written
+# by ``audit --doctor``); the QA engine needs it to tell "ran and found
+# nothing" from "never ran", since only the first may close a report.
+OPTIONAL_PROJECT_FIELDS = ("key_scan", "config_checks")
 _STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 # Absolute path shapes: POSIX root, drive letter, UNC share.
 _ABSOLUTE = re.compile(r"^(?:/|[A-Za-z]:[\\/]|\\\\)")
@@ -132,6 +135,12 @@ def _project(project: object, where: str, names: set[str], problems: list[str]) 
         config = []
     for i, item in enumerate(config):
         _config_finding(item, f"{where}.config_findings[{i}]", problems)
+    # Optional, but when present it is evidence the QA engine closes reports
+    # on, so a malformed list must fail here rather than read as "ran".
+    if "config_checks" in project:
+        checks = project["config_checks"]
+        if not isinstance(checks, list) or not all(isinstance(c, str) and c for c in checks):
+            problems.append(f"{where}.config_checks: must be a list of rule ids")
 
 
 def _locale(row: object, where: str, counted: dict, problems: list[str]) -> None:
