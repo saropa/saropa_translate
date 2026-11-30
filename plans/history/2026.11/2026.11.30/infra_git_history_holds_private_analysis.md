@@ -1,8 +1,12 @@
 # BUG: Git history holds an ignored analysis document with other-project details
 
-**Status: Open**
+**Status: Closed** (2026-11-30)
 
-<!-- Status values: Open → Investigating → Fix Ready → Closed -->
+Resolved by publishing a cleaned history: the public `saropa/saropa_translate` has one branch
+(`main`) and no tags before the release, and `git log origin/main -- docs/analysis/l10n_errors_cross_project_2026.11.30.md`
+returns nothing. The old history stays only in the private archive repository. The local branches
+that still held `e8b8de8` were removed after their commits were cherry-picked onto the new `main`.
+
 
 Created: 2026-11-30
 Area: Tooling
@@ -52,7 +56,8 @@ Rewrite `main` to drop the file from all history, then force-push. This needs th
 
 ## Changes Made
 
-None.
+`main` was rebuilt without the file and pushed to a new public repository; the old repository was
+made private and renamed. No force-push to the public repository.
 
 ---
 
