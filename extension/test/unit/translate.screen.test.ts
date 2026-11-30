@@ -64,7 +64,7 @@ const EXPECTED: Record<string, string | null> = {
   not_checked: null, rechecking: "Translate 114 Texts", ready: "Translate 114 Texts", preview: "Translate 114 Texts",
   better_model: "Translate 114 Texts", engine_missing: "Open Engines", translation_off: "Translate 114 Texts",
   running: null, finished_held: "Review 12 Held Back", stopped: "Translate 114 Texts", nothing_to_do: null,
-  failed: null, not_available: "Open Overview",
+  failed: "Open Log", not_available: "Open Overview", confirm: "Translate 114 Texts",
 };
 
 describe("translate screen states", () => {
@@ -107,8 +107,10 @@ describe("translate screen states", () => {
     assert.deepEqual(held.posted[held.posted.length - 1], { type: "switchTab", tab: "review" });
   });
 
-  it("the checklist buttons ask for the Engines tab", () => {
+  it("the checklist has one button, which asks for the Engines tab", () => {
     const l = show("engine_missing");
+    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engines").length, 1);
+    assert.doesNotMatch(l.panel.textContent, /not reported/);
     button(l.panel, "Open Engines").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
   });

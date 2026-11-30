@@ -8,6 +8,11 @@
 .translate-body > div:empty { display: none; }
 
 .translate-card { display: grid; gap: 8px; }
+/* Fix: the kit card shrinks its children to their content, which wrapped a checklist line's words
+   onto a second row; these cards use their full width. */
+.kit-card.translate-card { justify-items: stretch; }
+/* With nothing waiting, the file updates come before the (all done, all locked) language list. */
+.translate-body.is-done .translate-languages { order: 1; }
 .translate-card-head, .translate-check, .translate-better {
   display: flex;
   flex-wrap: wrap;

@@ -43,6 +43,11 @@ export interface RunRequest {
   /** The run writes into the project: pause the watch, recheck at the end. */
   writesProject?: boolean;
   log: "always" | "onFailure";
+  /**
+   * The words for a progress line's item, when the tool names it by a code ("de" reads "German").
+   * Absent: the item shows as the tool sent it.
+   */
+  itemName?: (item: string) => string;
 }
 
 /** Why a run ended, or why it never started. */
@@ -237,7 +242,9 @@ export class RunService {
     this.deps.onChange(section, { ...state });
     let lastSent = 0;
     const progress = new ProgressStream((event) => {
-      state.step = event.item ? `${event.label}: ${event.item}` : event.label;
+      // The screen shows names, never the tool's codes (style guide 3.1: languages by name).
+      const item = event.item && request.itemName ? request.itemName(event.item) : event.item;
+      state.step = item ? `${event.label}: ${item}` : event.label;
       state.done = event.done;
       state.total = event.total;
       state.percent = percentOf(event);

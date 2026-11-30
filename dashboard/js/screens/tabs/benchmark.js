@@ -1,9 +1,10 @@
 /*
  * Run > Benchmark (plan 7.9): the screen side of extension/src/screens/tabs/benchmark.ts.
  *
- * Top to bottom: what to compare (size, models, the request count) with the one primary button, the
- * inline confirmation, then the last results as two bars per model with the gate verdict, and the
- * tools that work on those results. Developer choices are one closed block.
+ * Top to bottom: what to compare (size, the chosen models, the request count) with the one primary
+ * button, the inline confirmation, then the last results as two bars per model with the gate verdict.
+ * The full model list, the exact model tags and the tools that work on results are folded away, so the
+ * last results are in view when the tab opens. Developer choices are one closed block.
  *
  * Rules kept here: text goes in with textContent only (kit.el); the results bars are kept between
  * updates so a new value moves instead of redrawing; while the confirmation bar is open or a run is
@@ -44,13 +45,55 @@
       { month: "short", day: "numeric", year: "numeric" });
   }
 
-  /** The version line under a model's name: its tag, and its size and install state when known. */
-  function versionLine(model, ctx) {
-    const parts = [model.tag];
-    if (model.bytes) {
-      parts.push(ctx.t("benchmark.model.size", { size: (model.bytes / 1e9).toFixed(1) }));
+  /** A model's size when known. Its tag is not shown here (style guide 3.3); see the model details. */
+  function sizeLine(model, ctx) {
+    return model.bytes ? el("span", { class: "bench-variant",
+      text: ctx.t("benchmark.model.size", { size: (model.bytes / 1e9).toFixed(1) }) }) : null;
+  }
+
+  // Which folds the user opened; a redraw builds new nodes, which must not close them again.
+  let opened = {};
+
+  /** A closed section with its summary line; stays as the user left it across redraws. */
+  function fold(name, label, children) {
+    const summary = el("summary", { text: label, dataset: { key: "fold-" + name } });
+    const node = el("details", { class: "bench-fold" }, [summary, children]);
+    node.open = Boolean(opened[name]);
+    node.addEventListener("toggle", function () { opened[name] = node.open; });
+    return node;
+  }
+
+  /** "Qwen 3.5, 9B (Usual settings)": two contestants can be one model with different settings. */
+  function fullName(model, ctx) {
+    return ctx.t("benchmark.model.named", { name: model.name, variant: ctx.t("benchmark.variant." + model.id) });
+  }
+
+  // The tool's gate reasons, each to its plain sentence; {value} is the measured number.
+  const REASONS = [
+    [/^hard failures after retry: FAIL \((.+)\)$/, "broken"],
+    [/^ICU breaks: FAIL \((.+)\)$/, "plurals"],
+    [/^prompt leaks: FAIL \((.+)\)$/, "leaks"],
+    [/^W rate: FAIL \((.+)\)$/, "wrong"],
+    [/^blind W rate: not judged$/, "not_judged"],
+    [/^GPU fit: not measured$/, "fit_unknown"],
+    [/^GPU fit: FAIL/, "fit"],
+    [/^spare VRAM: not measured$/, "spare_unknown"],
+    [/^spare VRAM: FAIL \((.+)\)$/, "spare"],
+    [/^median latency: FAIL \((.+) s\)$/, "slow"],
+    [/^latency: not measured$/, "speed_unknown"],
+    [/^locale (.+): FAIL/, "language"]
+  ];
+
+  /** A gate reason in plain words; one the screen does not know points to the report. */
+  function plainReason(reason, ctx) {
+    for (let i = 0; i < REASONS.length; i += 1) {
+      const found = REASONS[i][0].exec(String(reason));
+      if (found) {
+        const value = REASONS[i][1] === "language" ? languageName(found[1]) : found[1] || "";
+        return ctx.t("benchmark.reason." + REASONS[i][1], { value: value });
+      }
     }
-    return el("span", { class: "bench-tag", text: parts.filter(Boolean).join(" · ") });
+    return ctx.t("benchmark.reason.other");
   }
 
   /** A labelled checkbox or radio button that reports its new value. */
@@ -80,21 +123,33 @@
         return choice("radio", "bench-size", "size-" + size, state.size === size, locked,
           el("span", { text: t("benchmark.size." + size) }), function () { ctx.op("size", { value: size }); });
       })]);
-    const models = el("fieldset", { class: "bench-set" }, [el("legend", { text: t("benchmark.models.title") }),
+    const chosen = state.models.filter(function (m) { return m.selected; });
+    const missing = chosen.filter(function (m) { return m.installed === false; });
+    const list = el("fieldset", { class: "bench-set" }, [el("legend", { text: t("benchmark.models.title") }),
       state.modelsListed ? null : el("p", { class: "kit-muted", text: t("benchmark.models.unlisted") }),
       state.models.map(function (m) {
         // Two contestants can be one model with different settings; the second line tells them apart.
         const label = el("span", { class: "bench-model-label" }, [
           el("span", { class: "bench-model-name", text: m.name }),
           el("span", { class: "bench-variant", text: t("benchmark.variant." + m.id) }),
-          versionLine(m, ctx),
+          sizeLine(m, ctx),
           m.installed === false ? kit.status({ level: "attention", word: t("benchmark.model.not_installed") }).node : null,
           m.installed === true ? kit.status({ level: "ok", word: t("benchmark.model.installed") }).node : null
         ]);
         return choice("checkbox", "bench-model", "model-" + m.id, m.selected, locked, label,
           function (on) { ctx.op("model", { id: m.id, on: on }); });
       })]);
-    return el("div", { class: "bench-choices" }, [sizes, models]);
+    // The exact tag of each model, for readers who need it (owner ruling: version, tag and size).
+    const tags = fold("tags", t("benchmark.models.details"), el("ul", { class: "bench-tags" },
+      state.models.filter(function (m) { return m.tag; }).map(function (m) {
+        return el("li", {}, [el("span", { text: fullName(m, ctx) }), el("span", { class: "bench-tag", text: m.tag })]);
+      })));
+    return el("div", { class: "bench-choices" }, [sizes,
+      chosen.length ? el("p", { class: "bench-chosen", text: t("benchmark.models.chosen",
+        { models: chosen.map(function (m) { return fullName(m, ctx); }).join("; ") }) }) : null,
+      missing.length ? el("p", { class: "bench-missing" }, [kit.status({ level: "attention", word: t("benchmark.model.not_installed") }).node,
+        el("span", { text: missing.map(function (m) { return m.name; }).join("; ") })]) : null,
+      fold("models", t("benchmark.models.change"), [list, tags])]);
   }
 
   /** The developer block: every other comparison choice. */
@@ -158,7 +213,6 @@
   /** One model's block of the chart, made once and then updated. */
   function resultRow(ctx) {
     const name = el("h3", { class: "bench-result-name" });
-    const tag = el("span", { class: "bench-tag" });
     const variant = el("span", { class: "bench-variant" });
     const verdict = kit.status({});
     const broken = barRow("broken", ctx);
@@ -166,12 +220,11 @@
     const meta = el("p", { class: "kit-muted bench-meta" });
     const why = el("details", { class: "bench-why" });
     const node = el("li", { class: "bench-result", role: "group" }, [
-      el("div", { class: "bench-result-head" }, [name, variant, tag, verdict.node]), broken.node, good.node, meta, why]);
+      el("div", { class: "bench-result-head" }, [name, variant, verdict.node]), broken.node, good.node, meta, why]);
     return {
       node: node,
       update: function (m) {
         name.textContent = m.name;
-        tag.textContent = m.tag;
         variant.textContent = ctx.t("benchmark.variant." + m.id);
         const level = VERDICT_LEVELS[m.verdict] || "attention";
         const word = ctx.t("benchmark.verdict." + (VERDICT_LEVELS[m.verdict] ? m.verdict : "incomplete"));
@@ -181,10 +234,10 @@
         good.update(m.good);
         meta.textContent = ctx.t("benchmark.result.meta",
           { date: day(m.date, ctx), sample: kit.number(m.sample), judged: kit.number(m.judged) });
-        // The reasons are the tool's own words, kept behind a disclosure.
-        why.hidden = !(m.reasons || []).length;
+        // Behind a disclosure: why it did not pass, in plain words, and the exact model tag.
         why.replaceChildren(el("summary", { text: ctx.t("benchmark.result.why") }),
-          el("ul", {}, (m.reasons || []).map(function (r) { return el("li", { text: r }); })));
+          el("ul", {}, (m.reasons || []).map(function (r) { return el("li", { text: plainReason(r, ctx) }); })),
+          el("p", { class: "bench-tag", text: m.tag }));
         node.setAttribute("aria-label", ctx.t("benchmark.result.aria", {
           model: m.name, verdict: word,
           broken: typeof m.broken === "number" ? share(m.broken, ctx) : ctx.t("kit.not_tested"),
@@ -201,7 +254,7 @@
       return el("th", { scope: "col", text: t("benchmark.table." + k) });
     });
     const rows = models.map(function (m) {
-      return el("tr", {}, [m.name + " (" + m.tag + ")",
+      return el("tr", {}, [fullName(m, ctx),
         typeof m.broken === "number" ? share(m.broken, ctx) : t("kit.not_tested"),
         typeof m.good === "number" ? share(m.good, ctx) : t("kit.not_tested"),
         kit.number(m.sample), t("benchmark.verdict." + (VERDICT_LEVELS[m.verdict] ? m.verdict : "incomplete"))
@@ -231,6 +284,8 @@
     };
     rows = {};
     drawn = {};
+    // A tab built again starts with everything folded.
+    opened = {};
     holder.replaceChildren.apply(holder, Object.keys(parts).map(function (k) { return parts[k]; }));
   }
 
@@ -274,7 +329,7 @@
         el("p", { class: "bench-count", role: "status", text: count }),
         state.translation ? null : el("p", { class: "kit-muted", text: t("benchmark.off") }),
         el("div", { class: "kit-actions" }, [run,
-          kit.button({ label: t("benchmark.action.preview"), disabled: locked || !state.selected,
+          kit.button({ label: t("benchmark.action.preview"), kind: "link", disabled: locked || !state.selected,
             onClick: function () { ctx.op("preview"); } })])
       ];
     });
@@ -293,8 +348,9 @@
     return [
       el("p", { class: "kit-muted", text: !result.sheets ? t("benchmark.sheets.none")
         : result.judged ? t("benchmark.sheets.judged", { count: kit.number(result.judged) }) : t("benchmark.sheets.empty") }),
-      el("div", { class: "kit-actions bench-tools" }, [act("sheets"), act("report"), act("rescore"), act("send"),
-        open(result.sheetRef, "benchmark.open.sheet"), open(result.reportRef, "benchmark.open.report")])
+      fold("judge", t("benchmark.tools.title"),
+        el("div", { class: "kit-actions bench-tools" }, [act("sheets"), act("report"), act("rescore"), act("send"),
+          open(result.sheetRef, "benchmark.open.sheet"), open(result.reportRef, "benchmark.open.report")]))
     ];
   }
 
@@ -356,12 +412,19 @@
     if (state.status !== "ready") {
       parts = null;
       if (state.status === "unavailable") {
+        // One button to fix it (style guide 4): the settings name the Python and the tool folder.
         holder.replaceChildren(kit.unavailable({ title: t("benchmark.unavailable.title"),
-          why: t("benchmark.unavailable." + state.prereq) }));
+          why: t("benchmark.unavailable." + state.prereq), action: { label: t("benchmark.unavailable.settings"),
+            onClick: function () { ctx.command("workbench.action.openSettings"); } } }));
       } else if (state.status === "failed") {
         const f = state.failure || {};
         holder.replaceChildren(kit.failure({ line: f.line, log: f.log,
           onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }));
+        // With nothing else to show, opening the log is the tab's one next step.
+        Array.prototype.slice.call(holder.querySelectorAll("button")).forEach(function (b) {
+          b.classList.remove("btn-secondary");
+          b.classList.add("btn-primary");
+        });
       } else {
         holder.replaceChildren(kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node);
       }

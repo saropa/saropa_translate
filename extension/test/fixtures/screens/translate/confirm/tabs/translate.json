@@ -1,0 +1,119 @@
+{
+  "status": "ready",
+  "unavailable": null,
+  "error": null,
+  "checkedAt": "2026-11-29T14:03:11Z",
+  "translation": true,
+  "engine": {
+    "level": "ok",
+    "models": [
+      {
+        "tag": "qwen3:8b",
+        "name": "Qwen 3 8B",
+        "size_gb": 5.2,
+        "installed": true,
+        "build": null,
+        "date": null
+      }
+    ],
+    "items": [],
+    "better": null
+  },
+  "languages": [
+    {
+      "locale": "fr",
+      "name": "French",
+      "missing": 0,
+      "changed": 0,
+      "broken": 0,
+      "total": 0,
+      "ticked": false,
+      "model": null
+    },
+    {
+      "locale": "de",
+      "name": "German",
+      "missing": 51,
+      "changed": 4,
+      "broken": 0,
+      "total": 55,
+      "ticked": true,
+      "model": "qwen3:8b"
+    },
+    {
+      "locale": "ja",
+      "name": "Japanese",
+      "missing": 51,
+      "changed": 0,
+      "broken": 2,
+      "total": 53,
+      "ticked": true,
+      "model": "qwen3:8b"
+    },
+    {
+      "locale": "pt-BR",
+      "name": "Portuguese (Brazil)",
+      "missing": 6,
+      "changed": 0,
+      "broken": 0,
+      "total": 6,
+      "ticked": true,
+      "model": "qwen3:8b"
+    }
+  ],
+  "total": 114,
+  "selected": {
+    "texts": 114,
+    "languages": 3
+  },
+  "preview": {
+    "open": false,
+    "rows": [],
+    "more": 0
+  },
+  "running": null,
+  "result": null,
+  "regional": {
+    "locales": [
+      "en-GB"
+    ],
+    "writes": 2,
+    "create": [
+      "en-GB"
+    ],
+    "changes": [
+      {
+        "locale": "en-GB",
+        "previous": "Color",
+        "value": "Colour"
+      }
+    ],
+    "errors": 0,
+    "names": {
+      "de": "German",
+      "ja": "Japanese",
+      "fr": "French",
+      "pt-BR": "Portuguese (Brazil)"
+    }
+  },
+  "regionalError": null,
+  "manifest": {
+    "stale": true,
+    "differences": [
+      {
+        "id": "texts",
+        "name": ""
+      },
+      {
+        "id": "language",
+        "name": "German"
+      }
+    ]
+  },
+  "manifestError": null,
+  "confirm": {
+    "id": "fx",
+    "text": "Translate 114 texts in 3 languages with Qwen 3 8B (qwen3:8b)? The files in this project are changed. A backup is kept.",
+    "action": "Translate 114 Texts"
+  }
+}
