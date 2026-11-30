@@ -1,0 +1,413 @@
+/*
+ * The check scheduler (contract C-C, plan 4A.2 to 4A.4). It decides when each read-only check runs,
+ * keeps its result (memory and the data-folder cache) and tells screens and the sidebar about
+ * progress and results.
+ *
+ * Rules it enforces:
+ *   - order: the prerequisite check (Python, tool files, open folder) runs first; no other kind runs
+ *     until it passed, because without Python nothing can run (the screen shows the card instead);
+ *   - one run of each kind at a time; a trigger while it runs marks it to run once more at the end,
+ *     so triggers never stack up;
+ *   - file changes are debounced (watch.ts) and only rerun kinds whose patterns match;
+ *   - a kind whose `after` lists another reruns when that one succeeds (history after project);
+ *   - a failed run keeps the last good data beside the failure line;
+ *   - a result made for a project that is no longer open is thrown away;
+ *   - fixture mode (screenshots) freezes it: nothing runs and every result comes from files.
+ *
+ * No vscode import: the extension injects the context, cache, timers and file watcher.
+ */
+import { ChildProcess, SpawnOptions } from "child_process";
+
+import { ProgressEvent, ProgressStream } from "../progressLine";
+import { CheckCache } from "./cache";
+import { CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, Disposable, NotBuiltError, PrereqData } from "./types";
+import { FileWatch, Timers, matchesAny } from "./watch";
+
+/** Output kept from one check child; a check prints a JSON document, rarely more than a few megabytes. */
+const MAX_CHECK_OUTPUT = 50_000_000;
+
+/**
+ * Run one read-only check child: no shell, no stdin, stdout kept whole for the JSON, stderr read for
+ * progress lines. The caller builds the environment (without the owner go-ahead). Never rejects.
+ */
+export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOptions) => ChildProcess, file: string, args: string[],
+                              o: { cwd: string; env: Record<string, string>; timeoutMs: number; progress(event: ProgressEvent): void }): Promise<CliResult> {
+  return new Promise((resolve) => {
+    let stdout = "";
+    let settled = false;
+    let timedOut = false;
+    const stream = new ProgressStream(o.progress);
+    let child: ChildProcess;
+    const finish = (code: number | null, reason: CliResult["reason"], error = "") => {
+      // close and error can both arrive; only the first end counts.
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      stream.end();
+      const stderr = stream.otherLines().concat(error ? [error] : []).join("\n");
+      let json: unknown = null;
+      try {
+        json = stdout.trim() ? JSON.parse(stdout) : null;
+      } catch {
+        // Not JSON: the kind decides what that means (usually a failed check with the stderr line).
+        json = null;
+      }
+      resolve({ code, stdout, stderr, json, reason });
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child?.kill();
+      finish(null, "timeout");
+    }, o.timeoutMs);
+    try {
+      child = spawn(file, args, { cwd: o.cwd, env: o.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (err) {
+      finish(null, "spawn", String((err as Error)?.message || err));
+      return;
+    }
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => { stdout = (stdout + chunk).slice(-MAX_CHECK_OUTPUT); });
+    child.stderr?.on("data", (chunk: string) => stream.push(String(chunk)));
+    child.on("error", (err) => finish(null, "spawn", err.message));
+    child.on("close", (code) => finish(typeof code === "number" ? code : null, timedOut ? "timeout" : "exit"));
+  });
+}
+
+/** What the scheduler needs from its host. */
+export interface SchedulerDeps {
+  definitions: readonly CheckDefinition[];
+  /** Build the context one run of a kind gets; `progress` is where its progress lines go. */
+  context(kind: CheckKind, progress: (event: ProgressEvent) => void, previous: CheckResult | null): CheckContext;
+  /** The data-folder cache, or null (tests may run without one). */
+  cache: CheckCache | null;
+  timers: Timers;
+  now(): Date;
+  /** The open project folder, for the file watch. */
+  folder(): string | null;
+  /** Write the log of a failed automatic check (choice C6) and return its path; undefined when none was written. */
+  failureLog?(kind: CheckKind, text: string): string | undefined;
+  /** A diagnostic line for the developer console. */
+  log?(line: string): void;
+  /** Fixture mode: these results are served and nothing ever runs. */
+  frozen?: ReadonlyMap<CheckKind, CheckResult> | null;
+  /** The debounce delay; the default is plan 4A.4's 2 seconds. */
+  debounceMs?: number;
+}
+
+type ProgressCallback = (kind: CheckKind, event: ProgressEvent | null) => void;
+type ResultCallback = (result: CheckResult) => void;
+
+/** True when the prerequisite result lets other kinds run (Python and the tool files are there). */
+export function prereqReady(result: CheckResult | null): boolean {
+  const data = result?.ok ? (result.data as PrereqData | null) : null;
+  return !!data && data.python.ok && data.tool.found;
+}
+
+export class Scheduler {
+  private readonly defs = new Map<CheckKind, CheckDefinition>();
+  private readonly results = new Map<CheckKind, CheckResult>();
+  private readonly running = new Set<CheckKind>();
+  private readonly rerun = new Set<CheckKind>();
+  /** Kinds asked for before the prerequisite check passed; they run when it does. */
+  private readonly waiting = new Set<CheckKind>();
+  private readonly current = new Map<CheckKind, ProgressEvent>();
+  private readonly progressCbs = new Set<ProgressCallback>();
+  private readonly resultCbs = new Set<ResultCallback>();
+  /** Repeating timers of kinds with everyMs, while a screen shows them. */
+  private readonly repeats = new Map<CheckKind, unknown>();
+  /** Bumped when the project changes, so results of the old project are dropped. */
+  private generation = 0;
+  /** Time of the newest file change seen (ms), for the staleness rule of plan 4A.1. */
+  private lastChangeAt = 0;
+  readonly watch: FileWatch;
+
+  constructor(private readonly deps: SchedulerDeps) {
+    for (const def of deps.definitions) {
+      this.defs.set(def.kind, def);
+    }
+    this.watch = new FileWatch(deps.timers, deps.folder, (rel) => this.filesChanged(rel), deps.debounceMs);
+  }
+
+  /** True in fixture mode. */
+  get frozen(): boolean {
+    return !!this.deps.frozen;
+  }
+
+  // ---- reading ---------------------------------------------------------------------
+
+  /** The newest result of a kind: memory, else the cache, else null. */
+  get<T = unknown>(kind: CheckKind): CheckResult<T> | null {
+    if (this.deps.frozen) {
+      return (this.deps.frozen.get(kind) as CheckResult<T> | undefined) || null;
+    }
+    let result = this.results.get(kind);
+    // The cache is read once per kind and project; after that memory is newer.
+    if (!result && this.deps.cache) {
+      const cached = this.deps.cache.read(kind);
+      if (cached) {
+        this.results.set(kind, cached);
+        result = cached;
+      }
+    }
+    return (result as CheckResult<T> | undefined) || null;
+  }
+
+  /** True while a kind runs. */
+  isRunning(kind: CheckKind): boolean {
+    return this.running.has(kind);
+  }
+
+  /** The newest progress of a running kind, or null. */
+  progress(kind: CheckKind): ProgressEvent | null {
+    return this.current.get(kind) || null;
+  }
+
+  /** Listen for progress; null means the kind stopped running. */
+  onProgress(cb: ProgressCallback): Disposable {
+    this.progressCbs.add(cb);
+    return { dispose: () => this.progressCbs.delete(cb) };
+  }
+
+  /** Listen for finished checks. */
+  onResult(cb: ResultCallback): Disposable {
+    this.resultCbs.add(cb);
+    return { dispose: () => this.resultCbs.delete(cb) };
+  }
+
+  /** Pause the file watch while a run writes into the project (plan 4A.4). */
+  suspendWatch(): Disposable {
+    return this.watch.suspend();
+  }
+
+  // ---- triggers --------------------------------------------------------------------
+
+  /** Run a kind now, or once more after its current run. `reason` is for the developer console. */
+  request(kind: CheckKind, reason: string): void {
+    // Fixture mode never runs anything: the screenshots must show exactly the files.
+    if (this.deps.frozen) {
+      return;
+    }
+    const def = this.defs.get(kind);
+    if (!def) {
+      return;
+    }
+    // Coalescing: one more run at the end, however many triggers arrive meanwhile.
+    if (this.running.has(kind)) {
+      this.rerun.add(kind);
+      return;
+    }
+    if (kind !== "prereq") {
+      const pre = this.get("prereq");
+      if (!prereqReady(pre)) {
+        // Without a passed prerequisite check, the kind waits for it; a missing one is started.
+        this.waiting.add(kind);
+        if (!pre && !this.running.has("prereq")) {
+          this.request("prereq", `before ${kind}`);
+        }
+        return;
+      }
+      const data = pre!.data as PrereqData;
+      // A kind that reads the project has nothing to read with no folder open.
+      if (def.needsFolder && !data.folder.open) {
+        return;
+      }
+    }
+    this.deps.log?.(`check ${kind}: ${reason}`);
+    void this.run(def);
+  }
+
+  /** Run a kind only when its cached result is stale (a tab opened). */
+  requestIfStale(kind: CheckKind, reason: string): void {
+    if (this.isStale(kind)) {
+      this.request(kind, reason);
+    }
+  }
+
+  /**
+   * Stale means: no result, a failed result, a file change since the result for a kind that watches
+   * files, or older than the kind's maxAgeMs.
+   */
+  isStale(kind: CheckKind): boolean {
+    const def = this.defs.get(kind);
+    const result = this.get(kind);
+    if (!def || !result || !result.ok) {
+      return true;
+    }
+    const at = Date.parse(result.at);
+    if (def.triggers.files?.length && at < this.lastChangeAt) {
+      return true;
+    }
+    return def.triggers.maxAgeMs !== undefined && this.deps.now().getTime() - at > def.triggers.maxAgeMs;
+  }
+
+  /** Extension start: every kind marked startup (after start-up settled; the caller waits). */
+  start(): void {
+    this.byTrigger((d) => !!d.triggers.startup, "startup");
+  }
+
+  /** The window regained focus: kinds marked focus rerun (a just-installed Python is noticed). */
+  focus(): void {
+    this.byTrigger((d) => !!d.triggers.focus, "focus");
+  }
+
+  /**
+   * The kinds a visible screen shows. Kinds with everyMs repeat while visible and stop when not,
+   * so a hidden window costs nothing (plan 4A.1: engines every 10 minutes while a screen is visible).
+   */
+  setVisible(kinds: readonly CheckKind[]): void {
+    const want = new Set(kinds.filter((k) => this.defs.get(k)?.triggers.everyMs));
+    for (const [kind, handle] of [...this.repeats]) {
+      if (!want.has(kind)) {
+        this.deps.timers.clearTimeout(handle);
+        this.repeats.delete(kind);
+      }
+    }
+    for (const kind of want) {
+      if (!this.repeats.has(kind)) {
+        this.repeat(kind);
+      }
+    }
+  }
+
+  /** Another folder is the project: drop every result, wait and rerun of the old one. */
+  projectChanged(): void {
+    this.generation += 1;
+    this.results.clear();
+    this.rerun.clear();
+    this.waiting.clear();
+    this.current.clear();
+    this.running.clear();
+    this.lastChangeAt = 0;
+    this.watch.reset();
+    // The prerequisite check covers the open folder, so it runs again for the new one.
+    this.request("prereq", "project changed");
+  }
+
+  dispose(): void {
+    this.setVisible([]);
+    this.watch.dispose();
+    this.progressCbs.clear();
+    this.resultCbs.clear();
+  }
+
+  // ---- internals -------------------------------------------------------------------
+
+  private byTrigger(pick: (d: CheckDefinition) => boolean, reason: string): void {
+    for (const def of this.defs.values()) {
+      if (pick(def)) {
+        this.request(def.kind, reason);
+      }
+    }
+  }
+
+  /** A debounced batch of changed files (relative paths). */
+  private filesChanged(rel: string[]): void {
+    this.lastChangeAt = this.deps.now().getTime();
+    for (const def of this.defs.values()) {
+      if (def.triggers.files?.length && rel.some((f) => matchesAny(f, def.triggers.files!))) {
+        this.request(def.kind, `files changed (${rel.length})`);
+      }
+    }
+  }
+
+  private repeat(kind: CheckKind): void {
+    const ms = this.defs.get(kind)!.triggers.everyMs!;
+    this.repeats.set(kind, this.deps.timers.setTimeout(() => {
+      // The timer may have been cleared between firing and running.
+      if (!this.repeats.has(kind)) {
+        return;
+      }
+      this.request(kind, "repeat");
+      this.repeat(kind);
+    }, ms));
+  }
+
+  private emitProgress(kind: CheckKind, event: ProgressEvent | null): void {
+    if (event) {
+      this.current.set(kind, event);
+    } else {
+      this.current.delete(kind);
+    }
+    for (const cb of this.progressCbs) {
+      try {
+        cb(kind, event);
+      } catch {
+        // One broken listener must not stop the others or the check.
+      }
+    }
+  }
+
+  private emitResult(result: CheckResult): void {
+    for (const cb of this.resultCbs) {
+      try {
+        cb(result);
+      } catch {
+        // As above: a listener's failure is its own.
+      }
+    }
+  }
+
+  /** One run of one kind. Never rejects. */
+  private async run(def: CheckDefinition): Promise<void> {
+    const kind = def.kind;
+    const generation = this.generation;
+    this.running.add(kind);
+    const previous = this.get(kind);
+    let result: CheckResult | null = null;
+    try {
+      const ctx = this.deps.context(kind, (event) => {
+        // Progress of an old project's run would describe the wrong folder.
+        if (generation === this.generation) {
+          this.emitProgress(kind, event);
+        }
+      }, previous);
+      const data = await def.run(ctx);
+      result = { kind, at: this.deps.now().toISOString(), ok: true, data, lastGood: null };
+    } catch (err) {
+      // A kind not built yet stores nothing, so the screen says "not checked yet", not "failed".
+      if (!(err instanceof NotBuiltError)) {
+        const line = String((err as Error)?.message || err).split("\n")[0];
+        const output = err instanceof CheckFailed ? err.output : String((err as Error)?.stack || err);
+        const log = this.deps.failureLog?.(kind, `${line}\n\n${output}`);
+        const good = previous?.ok ? { at: previous.at, data: previous.data } : previous?.lastGood || null;
+        result = { kind, at: this.deps.now().toISOString(), ok: false, data: null, lastGood: good as CheckResult["lastGood"],
+          error: log ? { line, log } : { line } };
+        this.deps.log?.(`check ${kind} failed: ${line}`);
+      }
+    }
+    // The project changed while this ran: its result and any rerun belong to the old folder.
+    if (generation !== this.generation) {
+      return;
+    }
+    this.running.delete(kind);
+    this.emitProgress(kind, null);
+    if (result) {
+      this.results.set(kind, result);
+      this.deps.cache?.write(result);
+      this.emitResult(result);
+    }
+    if (result?.ok) {
+      this.afterSuccess(kind);
+    }
+    if (this.rerun.delete(kind)) {
+      this.request(kind, "rerun after trigger during run");
+    }
+  }
+
+  /** Kinds that follow a success: those listing it in `after`, and those waiting for the prerequisite. */
+  private afterSuccess(kind: CheckKind): void {
+    if (kind === "prereq" && prereqReady(this.get("prereq"))) {
+      const waiting = [...this.waiting];
+      this.waiting.clear();
+      waiting.forEach((k) => this.request(k, "prerequisites ready"));
+    }
+    for (const def of this.defs.values()) {
+      if (def.triggers.after?.includes(kind)) {
+        this.request(def.kind, `after ${kind}`);
+      }
+    }
+  }
+}

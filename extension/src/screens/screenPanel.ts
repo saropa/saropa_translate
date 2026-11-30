@@ -1,0 +1,444 @@
+/*
+ * The screen host: three webview panels (Setup, Audit, Run), one per screen, each reused and never
+ * duplicated (style guide 2.1). It sends each screen its frame and the view model of its tabs, and
+ * turns what the user did into controller calls, runs, checks and file opens.
+ *
+ * Why the screen is not redrawn from HTML on every change (as pageRender.ts does): setting
+ * webview.html again kills rolling counts, filling rings, rows sliding out and the 100 ms click
+ * feedback. The screen's JavaScript (dashboard/js/screens/) is loaded once and updated by messages.
+ *
+ * Rules:
+ *   - the project is the open folder; nothing here lets the user choose it;
+ *   - opening a tab rechecks its stale check kinds by itself (plan 4A); Refresh forces them;
+ *   - the owner go-ahead can only come from a confirm click whose id this host issued;
+ *   - the screen never sends a path (openRef tokens, Open Log by run id) or an arbitrary command;
+ *   - every op ends in something visible: new tab state, a confirm bar, or a line on the run bar.
+ *
+ * No vscode import: the panel itself is behind PanelFactory (extension.ts makes the real one), so
+ * the tests drive the host with fake panels.
+ */
+import { Scheduler } from "../checks/scheduler";
+import { CheckKind, ProjectRef } from "../checks/types";
+import { Translate } from "../types";
+import { ConfirmStore, RefStore } from "./confirm";
+import { Fixtures } from "./fixtures";
+import { Frame, FromScreen, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, parseFromScreen, sectionOf } from "./protocol";
+import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
+import { RunService } from "./runService";
+import { ServiceRouter } from "./services";
+import { TabContext, TabController } from "./tab";
+
+/** One open webview panel, as the host sees it. */
+export interface PanelHandle {
+  post(message: ToScreen): void;
+  reveal(): void;
+  readonly visible: boolean;
+  dispose(): void;
+}
+
+/** Makes the webview panel of a screen (extension.ts: vscode.window.createWebviewPanel). */
+export interface PanelFactory {
+  create(section: SectionId, title: string, events: {
+    message(raw: unknown): void;
+    disposed(): void;
+    visibility(visible: boolean): void;
+  }): PanelHandle;
+}
+
+/** What the host needs from the extension. */
+export interface ScreenHostDeps {
+  t: Translate;
+  factory: PanelFactory;
+  scheduler: Scheduler;
+  runs: RunService;
+  services: ServiceRouter;
+  project(): ProjectRef | null;
+  /** Developer functions shown (C-F setup.developerFunctions, or the open folder is the tool). */
+  dev(): boolean;
+  translation: boolean;
+  /** The C-F gear options by key. */
+  options(): Record<string, boolean>;
+  /** The merged screen strings for the display language. */
+  strings(): Record<string, string>;
+  lang: string;
+  openFile(file: string, line?: number): void | Promise<void>;
+  executeCommand(command: string): void | PromiseLike<unknown>;
+  newId(): string;
+  fixtures: Fixtures | null;
+  log(line: string): void;
+  /** The controller of a tab; registry.controllerOf unless a test puts its own in. */
+  controllers?: (tab: TabId) => TabController;
+}
+
+/** One screen's panel and the tab it shows. */
+interface Screen {
+  section: SectionId;
+  handle: PanelHandle;
+  active: TabId;
+  /** True once the screen said ready; messages before that would be lost. */
+  ready: boolean;
+}
+
+export class ScreenHost {
+  private readonly screens = new Map<SectionId, Screen>();
+  private readonly versions = new Map<TabId, number>();
+  private readonly memory = new Map<TabId, Record<string, unknown>>();
+  readonly confirms: ConfirmStore;
+  readonly refs: RefStore;
+  private readonly subscriptions: { dispose(): void }[] = [];
+
+  constructor(private readonly deps: ScreenHostDeps) {
+    this.confirms = new ConfirmStore(deps.newId);
+    this.refs = new RefStore(deps.newId);
+    // A finished check changes counts and the header everywhere, and the tabs that show it.
+    this.subscriptions.push(deps.scheduler.onResult((result) => this.checkChanged(result.kind)));
+    // Progress only changes the "Checking again" line of screens that show the kind.
+    this.subscriptions.push(deps.scheduler.onProgress((kind) => this.progressChanged(kind)));
+  }
+
+  // ---- outside calls ---------------------------------------------------------------
+
+  /** Open a screen at a tab (a sidebar entry, a command, a link). A screen id opens its current tab. */
+  open(target: SectionId | TabId): void {
+    const section = isTabId(target) ? sectionOf(target) : target;
+    const screen = this.screens.get(section);
+    const tab = isTabId(target) ? target : screen?.active || firstTab(section);
+    if (screen) {
+      screen.handle.reveal();
+      if (screen.active !== tab) {
+        this.switchTo(screen, tab);
+      }
+      return;
+    }
+    const handle = this.deps.factory.create(section, this.title(section), {
+      message: (raw) => void this.message(section, raw),
+      disposed: () => this.closed(section),
+      visibility: () => this.updateVisible(),
+    });
+    this.screens.set(section, { section, handle, active: tab, ready: false });
+  }
+
+  /** Recheck what a screen shows (the header's Refresh icon, or the command). No section: every open screen. */
+  refresh(section?: SectionId): void {
+    for (const screen of this.screens.values()) {
+      if (!section || screen.section === section) {
+        this.forceChecks(screen.active);
+      }
+    }
+  }
+
+  /** Stop the run of a screen (the command); no section stops every running one. True when one stopped. */
+  stopRun(section?: SectionId): boolean {
+    let stopped = false;
+    for (const s of section ? [section] : (["setup", "audit", "run"] as SectionId[])) {
+      const run = this.deps.runs.state(s);
+      if (run?.phase === "running") {
+        stopped = this.deps.runs.stop(run.id) || stopped;
+      }
+    }
+    return stopped;
+  }
+
+  /** The run service changed a screen's run bar; the frame carries it. */
+  runChanged(section: SectionId): void {
+    this.sendFrame(section);
+  }
+
+  /** Another folder is the project: drop questions, tokens and memory of the old one, redraw. */
+  projectChanged(): void {
+    this.confirms.clear();
+    this.refs.clear();
+    this.memory.clear();
+    for (const screen of this.screens.values()) {
+      this.sendFrame(screen.section);
+      this.sendTab(screen.active);
+    }
+  }
+
+  /** An option or the developer flag changed: screens start again with init. */
+  optionsChanged(): void {
+    for (const screen of this.screens.values()) {
+      this.sendInit(screen);
+    }
+  }
+
+  /** The sections with an open panel (for tests and the status bar). */
+  openSections(): SectionId[] {
+    return [...this.screens.keys()];
+  }
+
+  /** The tab a screen shows, or null when it is not open. */
+  activeTab(section: SectionId): TabId | null {
+    return this.screens.get(section)?.active || null;
+  }
+
+  dispose(): void {
+    this.subscriptions.forEach((s) => s.dispose());
+    for (const screen of [...this.screens.values()]) {
+      screen.handle.dispose();
+    }
+    this.screens.clear();
+  }
+
+  // ---- messages from a screen --------------------------------------------------------
+
+  /** One message from a screen's webview. Malformed messages are dropped. */
+  async message(section: SectionId, raw: unknown): Promise<void> {
+    const screen = this.screens.get(section);
+    const m = parseFromScreen(raw);
+    if (!screen || !m) {
+      return;
+    }
+    // A message naming a tab of another screen is not from this screen's own controls.
+    if ("tab" in m && sectionOf(m.tab) !== section) {
+      return;
+    }
+    try {
+      await this.dispatch(screen, m);
+    } catch (err) {
+      // Whatever failed, the click gets a visible line instead of nothing.
+      const line = String((err as Error)?.message || err).split("\n")[0];
+      this.deps.log(`screen ${section}: ${m.type} failed: ${line}`);
+      const tab = "tab" in m ? m.tab : screen.active;
+      this.deps.runs.report(tab, this.deps.t("Action"), this.deps.t("The action did not finish: {reason}", { reason: line }));
+      this.sendTab(tab);
+    }
+  }
+
+  private async dispatch(screen: Screen, m: FromScreen): Promise<void> {
+    switch (m.type) {
+      case "ready":
+        screen.ready = true;
+        this.sendInit(screen);
+        this.tabOpened(screen.active);
+        return;
+      case "switchTab":
+        this.switchTo(screen, m.tab);
+        return;
+      case "refresh":
+        this.forceChecks(screen.active);
+        return;
+      case "stop":
+        this.deps.runs.stop(m.runId);
+        return;
+      case "openLog": {
+        const log = this.deps.runs.logOf(m.runId);
+        if (log) {
+          await this.deps.openFile(log);
+        }
+        return;
+      }
+      case "openRef": {
+        const ref = this.refs.resolve(m.ref);
+        // An unknown token is a forged or stale message; nothing opens.
+        if (ref) {
+          await this.deps.openFile(ref.file, ref.line);
+        }
+        return;
+      }
+      case "op":
+        await this.controller(m.tab).handle(m.op, m.args, this.ctx(m.tab, false, null));
+        return;
+      case "confirm": {
+        const request = this.confirms.take(m.tab, m.confirmId);
+        const controller = this.controller(m.tab);
+        // Only the open id of this tab counts; anything else just redraws the tab (the bar goes away).
+        if (!request || !controller.confirm) {
+          this.sendTab(m.tab);
+          return;
+        }
+        this.sendTab(m.tab);
+        await controller.confirm(m.confirmId, this.ctx(m.tab, true, request.data));
+        return;
+      }
+      case "cancelConfirm":
+        this.confirms.cancel(m.tab, m.confirmId);
+        this.sendTab(m.tab);
+        return;
+      case "service": {
+        const reply = await this.deps.services.call(m.id, m.name, m.request);
+        screen.handle.post(reply);
+        return;
+      }
+      case "command":
+        await this.deps.executeCommand(m.command);
+        return;
+    }
+  }
+
+  // ---- sending ---------------------------------------------------------------------
+
+  private title(section: SectionId): string {
+    return this.deps.t("Saropa · {section}", { section: sectionLabel(section, this.deps.t) });
+  }
+
+  /** The frame of a screen: project, freshness, recheck line, run bar, tab counts. */
+  frame(section: SectionId): Frame {
+    const screen = this.screens.get(section);
+    const active = screen?.active || firstTab(section);
+    const checks = this.controller(active).checks;
+    const main = checks.find((k) => k !== "prereq") || "prereq";
+    const result = this.deps.scheduler.get(main);
+    const checkedAt = result ? (result.ok ? result.at : result.lastGood?.at || null) : null;
+    const runningKind = checks.find((k) => this.deps.scheduler.isRunning(k));
+    let rechecking: Frame["rechecking"] = null;
+    if (runningKind) {
+      const p = this.deps.scheduler.progress(runningKind);
+      rechecking = p ? { label: p.label, done: p.done, total: p.total } : { label: this.deps.t("Checking") };
+    }
+    const frame: Frame = {
+      project: this.deps.project(),
+      checkedAt,
+      rechecking,
+      run: this.deps.runs.state(section),
+      tabs: SECTION_TABS[section].map((id) => ({ id, count: this.count(id) })),
+    };
+    // Fixture mode lays its own frame over the live one, for screenshots of any state.
+    return this.deps.fixtures ? { ...frame, ...this.deps.fixtures.frame } as Frame : frame;
+  }
+
+  private count(tab: TabId): number | null {
+    try {
+      return this.controller(tab).count(this.ctx(tab, false, null));
+    } catch {
+      // A count that cannot be worked out is shown as none, never as 0.
+      return null;
+    }
+  }
+
+  private sendInit(screen: Screen): void {
+    if (!screen.ready) {
+      return;
+    }
+    const t = this.deps.t;
+    screen.handle.post({
+      type: "init", section: screen.section, active: screen.active, frame: this.frame(screen.section), dev: this.deps.dev(),
+      tabs: SECTION_TABS[screen.section].map((id) => ({ id, label: tabLabel(id, t), count: this.count(id) })),
+      features: { translation: this.deps.translation, options: this.deps.options() },
+      strings: this.deps.strings(), lang: this.deps.lang,
+    });
+    this.sendTab(screen.active);
+  }
+
+  private sendFrame(section: SectionId): void {
+    const screen = this.screens.get(section);
+    if (screen?.ready) {
+      screen.handle.post({ type: "frame", frame: this.frame(section) });
+    }
+  }
+
+  /** Send a tab's view model to its screen, when that screen is open and ready. */
+  sendTab(tab: TabId): void {
+    const screen = this.screens.get(sectionOf(tab));
+    if (!screen?.ready) {
+      return;
+    }
+    let state: unknown;
+    if (this.deps.fixtures?.tabs.has(tab)) {
+      state = this.deps.fixtures.tabs.get(tab);
+    } else {
+      state = this.controller(tab).state(this.ctx(tab, false, null));
+    }
+    // The reserved key `confirm` carries the inline bar; the controller's data stays in the store.
+    if (state && typeof state === "object" && !Array.isArray(state)) {
+      state = { ...(state as Record<string, unknown>), confirm: this.confirms.view(tab) };
+    }
+    const version = (this.versions.get(tab) || 0) + 1;
+    this.versions.set(tab, version);
+    screen.handle.post({ type: "tab", tab, state, version });
+  }
+
+  // ---- internals -------------------------------------------------------------------
+
+  /** The controller of a tab (the registry's, or a test's). */
+  private controller(tab: TabId): TabController {
+    return (this.deps.controllers || controllerOf)(tab);
+  }
+
+  /** The context of one controller call. `clicked` is true only for a redeemed confirm. */
+  private ctx(tab: TabId, clicked: boolean, confirmData: unknown): TabContext {
+    const memory = this.memory.get(tab) || {};
+    this.memory.set(tab, memory);
+    const options = this.deps.options();
+    return {
+      t: this.deps.t,
+      tab,
+      project: this.deps.project(),
+      dev: this.deps.dev(),
+      translation: this.deps.translation,
+      option: (key) => !!options[key],
+      check: (kind) => this.deps.scheduler.get(kind),
+      requestCheck: (kind, reason) => this.deps.scheduler.request(kind, reason),
+      // The host fills in tab and click; a controller cannot claim a click it did not get.
+      run: (request) => this.deps.runs.start({ ...request, tab, click: clicked }),
+      askConfirm: (request) => {
+        const id = this.confirms.issue(tab, request);
+        this.sendTab(tab);
+        return id;
+      },
+      confirmData: () => (clicked ? confirmData : null),
+      clicked,
+      ref: (file, line) => this.refs.issue(file, line),
+      refresh: () => this.sendTab(tab),
+      memory,
+    };
+  }
+
+  private switchTo(screen: Screen, tab: TabId): void {
+    screen.active = tab;
+    if (screen.ready) {
+      screen.handle.post({ type: "activate", tab });
+      this.sendFrame(screen.section);
+      this.sendTab(tab);
+    }
+    this.tabOpened(tab);
+  }
+
+  /** A tab became visible: recheck what is stale (no "Check" button; plan 4A). */
+  private tabOpened(tab: TabId): void {
+    for (const kind of this.controller(tab).checks) {
+      this.deps.scheduler.requestIfStale(kind, `open ${tab}`);
+    }
+    this.updateVisible();
+  }
+
+  private forceChecks(tab: TabId): void {
+    for (const kind of this.controller(tab).checks) {
+      this.deps.scheduler.request(kind, "refresh");
+    }
+  }
+
+  /** Tell the scheduler which kinds visible screens show (repeating checks run only then). */
+  private updateVisible(): void {
+    const kinds = new Set<CheckKind>();
+    for (const screen of this.screens.values()) {
+      if (screen.handle.visible) {
+        this.controller(screen.active).checks.forEach((k) => kinds.add(k));
+      }
+    }
+    this.deps.scheduler.setVisible([...kinds]);
+  }
+
+  private checkChanged(kind: CheckKind): void {
+    for (const screen of this.screens.values()) {
+      // Counts on the tab strip may come from any tab of the screen, so the frame always goes.
+      this.sendFrame(screen.section);
+      if (this.controller(screen.active).checks.includes(kind)) {
+        this.sendTab(screen.active);
+      }
+    }
+  }
+
+  private progressChanged(kind: CheckKind): void {
+    for (const screen of this.screens.values()) {
+      if (this.controller(screen.active).checks.includes(kind)) {
+        this.sendFrame(screen.section);
+      }
+    }
+  }
+
+  private closed(section: SectionId): void {
+    this.screens.delete(section);
+    this.updateVisible();
+  }
+}

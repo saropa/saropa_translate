@@ -1,0 +1,21 @@
+/*
+ * Every check kind, in CHECK_KINDS order. The scheduler gets this list; a test checks that it covers
+ * CHECK_KINDS exactly, so a new kind cannot be declared and forgotten.
+ */
+import { CheckDefinition } from "../types";
+import { kind as bench } from "./bench";
+import { kind as engines } from "./engines";
+import { kind as flutter } from "./flutter";
+import { kind as history } from "./history";
+import { kind as keys } from "./keys";
+import { kind as pc } from "./pc";
+import { kind as prereq } from "./prereq";
+import { kind as projconf } from "./projconf";
+import { kind as project } from "./project";
+import { kind as repairs } from "./repairs";
+import { kind as reports } from "./reports";
+import { kind as review } from "./review";
+import { kind as settings } from "./settings";
+
+export const KINDS: readonly CheckDefinition[] = [prereq, project, history, repairs, projconf, engines, keys, pc, settings,
+  review, flutter, reports, bench] as CheckDefinition[];

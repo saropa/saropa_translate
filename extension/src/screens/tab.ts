@@ -1,0 +1,138 @@
+/*
+ * Contract C-C: one controller per tab. The controller is the extension side of a tab: which checks
+ * it shows, which controls it offers, its view model, and what each op does. All translation logic
+ * stays in Python behind JSON; a controller only reads check results, starts runs through the run
+ * service and shapes the result for the screen.
+ *
+ * No vscode import: controllers are tested without VS Code.
+ */
+import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
+import { Translate } from "../types";
+import { RunOutcome, RunRequest } from "./runService";
+import { SectionId, TabId } from "./protocol";
+
+/**
+ * One control a tab offers, named by its inventory id (W1-C inventory.ts), so a test can show that
+ * every CLI function is reachable from a control (owner first principle R34).
+ */
+export interface ControlSpec {
+  /** Inventory id, for example "levels.approve". */
+  fn: string;
+  label: string;
+  /**
+   * What the click does: "auto" runs by itself (a check), "read" opens or shows, "write" changes a
+   * file, "delete" removes, "download" fetches, "model" runs a model, "dev" is developer only.
+   */
+  gate: "auto" | "read" | "write" | "delete" | "download" | "model" | "dev";
+}
+
+/** What an inline confirmation asks (style guide 7.3: preview before change). */
+export interface ConfirmRequest {
+  /** The question, naming what changes and the backup kept ("Write 12 fixes to German? A backup is kept."). */
+  text: string;
+  /** The action's own label for the confirm button ("Write 12 Fixes"). */
+  action: string;
+  /** Anything the controller wants back when the click arrives (kept in the extension, never sent). */
+  data?: unknown;
+}
+
+/** What a controller is given for one call. */
+export interface TabContext {
+  t: Translate;
+  tab: TabId;
+  /** The open project, or null with no folder open (never chosen by the user). */
+  project: ProjectRef | null;
+  /** Developer functions shown (Setup gear option, or the open folder is the tool itself). */
+  dev: boolean;
+  /** Translation features on (features.ts; owner ruling O2). */
+  translation: boolean;
+  /** A C-F gear option by key. */
+  option(key: string): boolean;
+  /** The newest result of a check kind, or null. */
+  check<T = unknown>(kind: CheckKind): CheckResult<T> | null;
+  /** Ask for a check to run again (after a write the controller knows changed its data). */
+  requestCheck(kind: CheckKind, reason: string): void;
+  /**
+   * Start a run through the run service. `tab` and `click` are filled in by the host: `click` is true
+   * only inside confirm(), so a controller cannot hand on the owner go-ahead without the click.
+   */
+  run(request: Omit<RunRequest, "tab" | "click">): Promise<RunOutcome>;
+  /**
+   * Show the inline confirmation bar and return its id. The click arrives as confirm(id); Cancel
+   * clears it. Only one confirmation per tab is open at a time; a new one replaces the old.
+   */
+  askConfirm(request: ConfirmRequest): string;
+  /** The data passed to askConfirm for this id, inside confirm(); null elsewhere. */
+  confirmData(): unknown;
+  /** True only inside confirm(): this call came from the user's click on the confirm button. */
+  readonly clicked: boolean;
+  /** A token for a file the screen may ask to open (openRef); the screen never sees the path. */
+  ref(file: string, line?: number): string;
+  /** Send this tab's state again (the controller's data changed outside a check). */
+  refresh(): void;
+  /** State the controller keeps across calls and while the screen is closed. Cleared on project change. */
+  memory: Record<string, unknown>;
+}
+
+/**
+ * The view model of a stub tab (W1-A). Wave 2 replaces each stub with the real tab; until then the
+ * tab shows "not checked yet", "checked" or "failed" from its first check kind, and the prerequisite
+ * result so the screen can show the plan 4.2 card instead of spinners.
+ */
+export interface StubState {
+  /** A recheck under way is shown by the frame (rechecking), not here. */
+  status: "not_checked" | "checked" | "failed" | "not_available";
+  checkedAt: string | null;
+  /** The prerequisite state ("ok", "no_python", ...), or null before the first prerequisite check. */
+  prereq: string | null;
+  /** The failure line of the first check, when it failed. */
+  error: string | null;
+}
+
+/** The stub state of a tab from its check results. */
+export function stubState(ctx: TabContext, checks: readonly CheckKind[]): StubState {
+  const pre = ctx.check<{ state: string }>("prereq");
+  const prereq = pre?.ok && pre.data ? pre.data.state : null;
+  const kind = checks.find((k) => k !== "prereq");
+  const result = kind ? ctx.check(kind) : pre;
+  // A missing prerequisite wins: nothing else can run until it is fixed.
+  if (prereq && prereq !== "ok") {
+    return { status: "not_available", checkedAt: pre!.at, prereq, error: null };
+  }
+  if (!result) {
+    return { status: "not_checked", checkedAt: null, prereq, error: null };
+  }
+  return result.ok ? { status: "checked", checkedAt: result.at, prereq, error: null }
+    : { status: "failed", checkedAt: result.lastGood?.at || null, prereq, error: result.error?.line || null };
+}
+
+/**
+ * A stub controller: declares its section and checks, offers no controls, and answers every op by
+ * sending its state again (so a click still gets a visible outcome).
+ */
+export function stubTab(id: TabId, section: SectionId, checks: CheckKind[]): TabController {
+  return {
+    id, section, checks, controls: [],
+    state: (ctx) => stubState(ctx, checks),
+    count: () => null,
+    handle: async (_op, _args, ctx) => ctx.refresh(),
+  };
+}
+
+/** One tab's controller (contract C-C). */
+export interface TabController {
+  id: TabId;
+  section: SectionId;
+  /** The check kinds the tab shows; each is rechecked when the tab opens and its result is stale. */
+  checks: CheckKind[];
+  /** Every control the tab offers (the inventory union test reads these). */
+  controls: ControlSpec[];
+  /** The tab's whole view model, as plain JSON. The host adds the reserved key `confirm`. */
+  state(ctx: TabContext): unknown;
+  /** The number shown beside the tab name, or null for none. */
+  count(ctx: TabContext): number | null;
+  /** One op from the screen. Must leave a visible outcome (a run, a state change or a confirm bar). */
+  handle(op: string, args: unknown, ctx: TabContext): Promise<void>;
+  /** The click on this tab's confirm bar, already checked by the host to be the one it issued. */
+  confirm?(confirmId: string, ctx: TabContext): Promise<void>;
+}
