@@ -2,10 +2,11 @@
  * Setup > Engines (plan 7.2 and 8; owner rulings of 2026-11-29). Draws the view model of
  * extension/src/screens/tabs/engines.ts:
  *
- *   1. the setup flowchart: Ollama -> Models -> Translation files -> Ready to translate. Each node has
- *      the shared status (color, border, icon, word), its current version, and its next step; an
- *      out-of-date node shows the exact command (selectable, Copy), a button that runs that same
- *      command, and Re-check;
+ *   1. the setup flowchart: Ollama -> Models -> Translation files -> Ready to translate, under a headline
+ *      with the overall status and check time. Each node has the shared status (color, border, icon,
+ *      word), its current version and one sentence; a node with something to do points to its step
+ *      panel right under the chart, which holds the exact command (selectable, Copy), the button that
+ *      runs that same command, and Re-check when out of date;
  *   2. the upgrade card (a better measured model fits this PC) with Not Now, and the follow-ups after a
  *      default change (Go Back, Remove the old model, texts the old model made);
  *   3. every engine, one row each with its own status (a result updates only its own row);
@@ -113,39 +114,137 @@
     ]);
   }
 
-  /** One node of the setup chain. */
+  /** True when a step has something to do: an out-of-date block, a next step or a page to open. */
+  function hasStep(node) {
+    return node.level !== "waiting" && Boolean(node.outdated || node.next || node.link);
+  }
+
+  /** A date as "Nov 2, 2026" in the screen's language; null for a missing or unreadable date. */
+  function shortDate(iso) {
+    const ms = iso ? Date.parse(iso) : NaN;
+    if (isNaN(ms)) { return null; }
+    return new Date(ms).toLocaleDateString(root.document.documentElement.getAttribute("lang") || "en", { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  /**
+   * The Model step's facts under the version: tag and size, then installed date and build (owner ruling:
+   * the model version is critical, so the step states everything that tells two builds apart).
+   */
+  function modelFacts(ctx, m) {
+    const date = shortDate(m.installedDate);
+    const first = [m.tag, m.size].filter(Boolean).join(" · ");
+    const second = [date ? ctx.t("engines.node.installed", { date: date }) : null,
+      m.build ? ctx.t("engines.table.build", { build: m.build.slice(0, 12) }) : null].filter(Boolean).join(" · ");
+    return [first ? el("p", { class: "engines-node-fact engines-tag", text: first }) : null,
+      second ? el("p", { class: "engines-node-fact", text: second }) : null];
+  }
+
+  /**
+   * One node of the setup chain: number and title, the status on its own line, the version large, then
+   * one short sentence. The node's commands and buttons sit in the step panel under the chart, so the
+   * four nodes stay short and equal and the chain reads at a glance (visual pass 1: a long winget line
+   * inside the first node made it three times taller than the others).
+   */
   function flowNode(ctx, view, node) {
     const title = ctx.t("engines.node." + node.id + ".title");
     const body = [
       el("div", { class: "engines-node-head" }, [el("h3", { class: "engines-node-title", text: title }), levelBadge(ctx, node.level, node.word)]),
       node.version ? el("p", { class: "engines-node-version", text: node.version }) : null,
-      el("p", { class: "engines-node-detail", text: ctx.t(node.detail, translateParams(ctx, node.params)) })
+      node.model ? modelFacts(ctx, node.model) : null,
+      el("p", { class: "engines-node-detail", text: ctx.t(node.detail, translateParams(ctx, node.params)) }),
+      // A pointer to the panel below, so the eye goes from the colored step to what to do about it.
+      hasStep(node) ? el("p", { class: "engines-node-pointer" }, [kit.icon("arrow-down"), el("span", { text: ctx.t("engines.flow.step_below") })]) : null
     ];
-    if (node.outdated) {
-      body.push(outdatedBlock(ctx, view, node.outdated));
-    } else {
-      // A plain next step: its command (when it runs one) above the button, so the user sees what runs.
-      if (node.command && node.next) { body.push(commandBox(ctx, node.command)); }
-      if (node.next || node.link) {
-        body.push(el("div", { class: "kit-actions" }, [
-          node.next ? actionButton(ctx, view, node.next) : null,
-          node.link ? pageLink(ctx, node.link.label, node.link.url) : null
-        ]));
-      }
-    }
     const card = el("li", { class: "engines-node", dataset: { id: node.id } }, body);
     if (node.level !== "waiting") { kit.statusFrame(card, node.level); } else { card.classList.add("is-waiting"); }
     return card;
   }
 
-  /** Params whose value is itself a string key (the kind of translation files) are translated first. */
+  /**
+   * The step panel of one node, full width under the chart: the out-of-date block (sentence, command
+   * with Copy, run button, Re-check), or the next step's command and button. Full width lets a long
+   * command sit on one or two lines instead of six.
+   */
+  function stepPanel(ctx, view, node) {
+    const title = ctx.t("engines.node." + node.id + ".title");
+    const body = [el("h2", { class: "kit-headline-title" }, [el("span", { text: ctx.t("engines.step.title", { title: title }) }),
+      levelBadge(ctx, node.level, node.word)])];
+    if (node.outdated) {
+      body.push(outdatedBlock(ctx, view, node.outdated));
+    } else {
+      // A plain next step: its command (when it runs one) above the button, so the user sees what runs.
+      if (node.command && node.next) { body.push(commandBox(ctx, node.command)); }
+      body.push(el("div", { class: "kit-actions" }, [
+        node.next ? actionButton(ctx, view, node.next) : null,
+        node.link ? pageLink(ctx, node.link.label, node.link.url) : null
+      ]));
+    }
+    const panel = el("section", { class: "kit-card engines-step", dataset: { id: node.id }, "aria-label": ctx.t("engines.step.title", { title: title }) }, body);
+    return kit.statusFrame(panel, node.level);
+  }
+
+  /** A language code as its name in the screen's language ("en" -> "English"); the code when unknown. */
+  function languageName(code) {
+    try {
+      const lang = root.document.documentElement.getAttribute("lang") || "en";
+      return new Intl.DisplayNames([lang], { type: "language" }).of(String(code).replace("_", "-")) || code;
+    } catch (_err) {
+      // A tag Intl does not know is shown as written.
+      return code;
+    }
+  }
+
+  /**
+   * Params whose value is itself a string key (the kind of translation files) are translated first; the
+   * source language is shown by name (visual pass 1: "the source is en" used the code).
+   */
   function translateParams(ctx, params) {
     const out = {};
     Object.keys(params || {}).forEach(function (name) {
       const value = params[name];
+      if (name === "source" && typeof value === "string" && value) {
+        out[name] = languageName(value);
+        return;
+      }
       out[name] = typeof value === "string" && value.indexOf("engines.") === 0 ? ctx.t(value) : (typeof value === "number" ? kit.number(value) : value);
     });
     return out;
+  }
+
+  /**
+   * The chart's headline: the overall status with its word and the check time, so the first line of
+   * the tab says whether setup is done (criterion 2: a status report with the time).
+   */
+  function flowHead(ctx, view) {
+    const failed = view.status === "failed";
+    const level = failed ? "problem" : view.status === "problem" ? "problem" : view.status === "attention" ? "attention" : "ok";
+    const title = failed ? ctx.t("engines.flow.failed") : ctx.t("engines.flow." + (level === "ok" ? "ok" : level));
+    return el("div", { class: "engines-flow-head" }, [
+      el("h2", { class: "engines-section-title" }, [el("span", { text: title }), failed ? null : kit.status({ level: level }).node]),
+      view.checkedAt && !failed ? el("p", { class: "kit-muted engines-flow-time" }, kit.relTime(view.checkedAt, "kit.header.checked")) : null
+    ]);
+  }
+
+  /**
+   * The first check's placeholder in the tab's own shape: the four setup steps, each "Checking". The
+   * kit's gray skeleton rows were nearly invisible in dark themes (visual pass 1) and did not show
+   * the chart that is coming; these steps carry their names, so the user sees the chain at once.
+   */
+  function flowPlaceholder(ctx) {
+    const ids = ["ollama", "models", "files", "ready"];
+    return el("ol", { class: "engines-flow engines-flow-first", "aria-hidden": "true" }, ids.map(function (id) {
+      return kit.statusFrame(el("li", { class: "engines-node" }, [
+        el("div", { class: "engines-node-head" }, [el("h3", { class: "engines-node-title", text: ctx.t("engines.node." + id + ".title") }),
+          kit.status({ level: "checking" }).node])]), "checking");
+    }));
+  }
+
+  /** The first-check block: the kit's words and spinner, with the four steps in place of gray rows. */
+  function firstCheckView(ctx) {
+    const block = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
+    block.node.classList.add("engines-first");
+    block.node.appendChild(flowPlaceholder(ctx));
+    return block;
   }
 
   // ------------------------------------------------------------------ the upgrade card
@@ -434,18 +533,26 @@
       parts["models-list"].hidden = blocked;
       if (blocked) {
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
-        ["error", "flow", "upgrade", "follow", "keysNote", "list", "online", "picker"].forEach(function (name) { redraw(name, null); });
+        ["error", "flow", "steps", "upgrade", "follow", "keysNote", "list", "online", "picker"].forEach(function (name) { redraw(name, null); });
         return;
       }
       redraw("unavailable", null);
       // A failed check: the failure on top; the last good result stays drawn below it (plan 4A.3).
+      // The line is the screen's own plain sentence, never Python's raw words (visual pass 1 showed
+      // "Python" and a file name), and Open Log opens the log the path names.
       redraw("error", view.error, function (e) {
-        return [kit.failure({ line: e.line || ctx.t("engines.failed"), fix: ctx.t("engines.failed_fix"), log: e.log }),
+        return [kit.failure({ line: ctx.t("engines.failed"), fix: ctx.t("engines.failed_fix"), log: e.log,
+          onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null }),
           e.lastGoodAt && view.flow.length ? el("p", { class: "kit-last-good-label" }, kit.relTime(e.lastGoodAt, "kit.state.last_good")) : null];
       });
-      redraw("flow", view.flow.length ? { flow: view.flow, primary: view.primary } : null, function () {
-        return [el("h2", { class: "engines-section-title", text: ctx.t("engines.flow.title") }),
+      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, at: view.checkedAt } : null, function () {
+        return [flowHead(ctx, view),
           el("ol", { class: "engines-flow", "aria-label": ctx.t("engines.flow.title") }, view.flow.map(function (n) { return flowNode(ctx, view, n); }))];
+      });
+      // The step panels under the chart: one per step with something to do, in chain order.
+      const steps = view.flow.filter(hasStep);
+      redraw("steps", steps.length ? { steps: steps, primary: view.primary } : null, function () {
+        return steps.map(function (n) { return stepPanel(ctx, view, n); });
       });
       redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary } : null, function (d) { return upgradeCard(ctx, view, d.card); });
       redraw("follow", view.followUps, function (f) { return followUps(ctx, view, f); });
@@ -491,7 +598,8 @@
         node.appendChild(holder);
         engines = kit.groupedList({ label: ctx.t("engines.engines.title") });
         models = kit.groupedList({ label: ctx.t("engines.models.title") });
-        ["confirm", "unavailable", "error", "flow", "upgrade", "follow"].forEach(function (name) { holder.appendChild(part(name)); });
+        // "steps" follows "flow" at once: each step panel sits right under the chart that points to it.
+        ["confirm", "unavailable", "error", "flow", "steps", "upgrade", "follow"].forEach(function (name) { holder.appendChild(part(name)); });
         holder.appendChild(part("engines-list"));
         parts["engines-list"].appendChild(engines.node);
         holder.appendChild(part("keysNote"));
@@ -499,7 +607,7 @@
         parts["models-list"].appendChild(models.node);
         ["picker", "list", "online"].forEach(function (name) { holder.appendChild(part(name)); });
         Object.keys(parts).forEach(function (name) { if (name !== "engines-list" && name !== "models-list") { parts[name].hidden = true; } });
-        first = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
+        first = firstCheckView(ctx);
         holder.insertBefore(first.node, holder.firstChild);
       },
       /** A new view model: the first check's skeleton gives way to the parts, which move only where changed. */
@@ -509,7 +617,7 @@
         // Back to "not checked yet" (another folder opened): the skeleton returns over hidden parts.
         if (waiting && !first) {
           Object.keys(parts).forEach(function (name) { parts[name].hidden = true; drawn[name] = undefined; });
-          first = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
+          first = firstCheckView(ctx);
           holder.insertBefore(first.node, holder.firstChild);
           return;
         }

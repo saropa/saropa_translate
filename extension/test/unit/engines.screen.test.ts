@@ -35,7 +35,8 @@ function stateOf(name: string, extra: Record<string, unknown> = {}): Record<stri
     const doc = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
     checks.set(kind, doc && typeof doc.ok === "boolean" && doc.kind ? doc : { kind, at: new Date(NOW).toISOString(), ok: true, data: doc, lastGood: null });
   }
-  const ctx = { t, dev: false, memory: {}, check: (kind: CheckKind) => checks.get(kind) || null } as unknown as TabContext;
+  // ref stands in for the extension's log token, so the failed state can draw Open Log.
+  const ctx = { t, dev: false, memory: {}, check: (kind: CheckKind) => checks.get(kind) || null, ref: (file: string) => `ref:${file}` } as unknown as TabContext;
   return { ...(controller.state(ctx) as Record<string, unknown>), confirm: null, ...extra };
 }
 
@@ -88,6 +89,10 @@ describe("engines screen: flowchart", () => {
     assert.ok(nodes[0].textContent.includes("Ollama 0.40.16"));
     assert.ok(nodes[1].textContent.includes("Qwen 3.5, 9B"));
     assert.ok(nodes[3].textContent.includes("Ready to translate"));
+    // The model step states tag and size under the version; the source language is named, not coded.
+    assert.ok(nodes[1].textContent.includes("qwen3.5:9b · 6.6 GB"));
+    assert.ok(nodes[2].textContent.includes("English"));
+    assert.equal(byClass(l.screen, "engines-step").length, 0, "nothing to do: no step panel");
     // Every step's status is the shared component, with its word.
     assert.equal(byClass(nodes[0], "kit-status").length, 1);
     assert.equal(primaries(l.screen).length, 0, "nothing to do: no primary button");
@@ -100,14 +105,22 @@ describe("engines screen: flowchart", () => {
     const primary = primaries(l.screen);
     assert.equal(primary.length, 1);
     assert.equal(primary[0].textContent, "Start Ollama");
-    assert.equal(byClass(nodes[0], "engines-command-text").length, 1);
+    // The command sits in the step panel under the chart, not in the node (the nodes stay short).
+    const panels = byClass(l.screen, "engines-step");
+    assert.equal(panels.length, 1);
+    assert.equal(panels[0].dataset?.id, "ollama");
+    assert.equal(byClass(panels[0], "engines-command-text").length, 1);
+    assert.equal(byClass(nodes[0], "engines-command-text").length, 0);
+    assert.equal(byClass(nodes[0], "engines-node-pointer").length, 1);
     primary[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "ollama", args: { step: "start" } });
   });
 
-  it("out of date: the command with Copy, the run button and Re-check on the step", () => {
+  it("out of date: the command with Copy, the run button and Re-check in the step's panel", () => {
     const l = showing("outdated");
-    const node = byClass(l.screen, "engines-node")[0];
+    const node = byClass(l.screen, "engines-step")[0];
+    // "Ollama 0.41.0 is out" is said once, in the panel; the node only says a newer version is out.
+    assert.equal(l.screen.textContent.split("0.41.0 is out").length - 1, 1);
     const block = byClass(node, "engines-outdated");
     assert.equal(block.length, 1);
     assert.match(byClass(block[0], "engines-command-text")[0].textContent, /^winget upgrade --id Ollama\.Ollama/);
@@ -144,6 +157,8 @@ describe("engines screen: models, upgrade and engines", () => {
     const rowOf = (id: string) => l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === id)[0];
     const deepl = rowOf("key:deepl");
     assert.ok(rowOf("ollama") && deepl && rowOf("key:google"));
+    // Services by their own names, not lower-case ids.
+    assert.ok(deepl.textContent.includes("DeepL"));
     l.send({ type: "tab", tab: "engines", state: stateOf("current"), version: 2 });
     assert.equal(rowOf("key:deepl"), deepl, "the service row was not drawn again");
   });
@@ -164,6 +179,10 @@ describe("engines screen: states", () => {
   it("not checked yet: skeleton rows with the first-check words", () => {
     const l = showing("not-checked");
     assert.ok(byClass(l.screen, "kit-skel").length > 0);
+    // The placeholder is the chart's own shape: the four named steps, each checking.
+    const first = byClass(l.screen, "engines-flow-first")[0];
+    assert.equal(byClass(first, "engines-node").length, 4);
+    assert.ok(first.textContent.includes("Ollama"));
   });
 
   it("not available: the Python card with its download link", () => {
@@ -176,6 +195,10 @@ describe("engines screen: states", () => {
     const l = showing("failed");
     assert.ok(byClass(l.screen, "kit-failure").length === 1);
     assert.equal(byClass(l.screen, "engines-node").length, 4);
+    // Plain words only (no "Python" or file names from the raw line), and Open Log for the log path.
+    const failure = byClass(l.screen, "kit-failure")[0];
+    assert.ok(!failure.textContent.includes("model_registry.json"));
+    assert.equal(failure.findAll((el) => el.tagName === "button" && el.textContent === "Open Log").length, 1);
   });
 
   it("an open confirmation shows its bar with the action's own label", () => {

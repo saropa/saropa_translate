@@ -71,6 +71,25 @@ export interface FlowNode {
   /** The command line behind `next`, selectable with Copy (null when the step runs no command). */
   command: string | null;
   outdated: OutOfDate | null;
+  /**
+   * The model in use, for the Model step only (owner ruling: the version is critical, so the step shows
+   * the plain version plus tag, size, installed date and build). Null on the other steps.
+   */
+  model: { tag: string; size: string | null; installedDate: string | null; build: string | null } | null;
+}
+
+/**
+ * Online service names as the services write them. The key list only has lower-case ids ("deepl"),
+ * which read as a typo on screen (visual pass 1); an id not listed gets its first letter capitalized.
+ */
+const SERVICE_NAMES: Record<string, string> = {
+  deepl: "DeepL", google: "Google Translate", azure: "Microsoft Translator", microsoft: "Microsoft Translator",
+  openai: "OpenAI", anthropic: "Anthropic", libre: "LibreTranslate", libretranslate: "LibreTranslate",
+};
+
+/** The display name of an online service id ("deepl" -> "DeepL"). */
+export function serviceName(id: string): string {
+  return SERVICE_NAMES[id.toLowerCase()] || (id ? id.charAt(0).toUpperCase() + id.slice(1) : id);
 }
 
 /** One engine row (Ollama, each online service, NLLB for developers). */
@@ -143,8 +162,12 @@ export interface EnginesView {
   checkedAt: string | null;
   /** Prerequisite card (plan 4.2) when Python or the tool files are missing. */
   unavailable: null | { reason: PrereqData["state"]; minimum: string };
-  /** The failure of the engine check, with the last good result still drawn below. */
-  error: null | { line: string; log: string | null; lastGoodAt: string | null };
+  /**
+   * The failure of the engine check, with the last good result still drawn below. `line` is Python's
+   * own words, kept for tests and logs only: the screen shows its plain sentence instead, since the raw
+   * line named "Python" and file names (visual pass 1). `logRef` is the token behind Open Log.
+   */
+  error: null | { line: string; log: string | null; logRef?: string | null; lastGoodAt: string | null };
   flow: FlowNode[];
   /** The tab's one primary action (also drawn on its node), or null when all is well. */
   primary: ViewAction | null;
@@ -245,7 +268,7 @@ function ollamaNode(data: EnginesData): FlowNode {
   const cmds = cli.ollama_commands;
   const url = cmds?.download_url || "https://ollama.com/download";
   const version = cli.ollama.version;
-  const base = { id: "ollama" as const, version: version ? `Ollama ${version}` : null, outdated: null, link: null, command: null };
+  const base = { id: "ollama" as const, version: version ? `Ollama ${version}` : null, outdated: null, link: null, command: null, model: null };
   if (cli.ollama.state === "not_installed") {
     // Installed by the command shown when this PC has one (winget, Homebrew, the Linux script); else the page.
     const install = cmds?.install;
@@ -288,7 +311,10 @@ function modelsNode(data: EnginesData, waiting: boolean): FlowNode {
   const cli = data.cli;
   const d = cli.default;
   const row = d.row;
-  const base = { id: "models" as const, version: row.version || d.tag, link: null, outdated: null, command: null };
+  // The model in use with its tag, size, installed date and build, so the version is never in doubt.
+  const model = { tag: d.tag, size: gbText(row.installed_size_bytes) || row.download_text || null,
+    installedDate: row.installed ? row.installed_date || null : null, build: row.installed ? row.installed_build || null : null };
+  const base = { id: "models" as const, version: row.version || d.tag, link: null, outdated: null, command: null, model };
   // Ollama is not usable: the models cannot be judged yet.
   if (waiting) {
     return { ...base, level: "waiting", word: "engines.node.waiting", detail: "engines.node.models.waiting_detail", params: {}, next: null };
@@ -326,7 +352,7 @@ function modelsNode(data: EnginesData, waiting: boolean): FlowNode {
 
 /** The project's translation files node, from the project check (Audit > Overview's data). */
 function filesNode(project: CheckResult<ProjectCheck> | null, prereq: PrereqData | null): FlowNode {
-  const base = { id: "files" as const, version: null, next: null, link: null, command: null, outdated: null };
+  const base = { id: "files" as const, version: null, next: null, link: null, command: null, outdated: null, model: null };
   // No folder open: the project is the open folder, so the step is to open one (no chooser).
   if (prereq && prereq.state === "no_folder") {
     return { ...base, level: "attention", word: "engines.node.files.no_folder", detail: "engines.node.files.no_folder_detail", params: {} };
@@ -365,12 +391,12 @@ function chain(nodes: FlowNode[]): FlowNode[] {
   const checking = out.some((n) => n.level === "checking");
   const ready: FlowNode = broken
     ? { id: "ready", level: "waiting", word: "engines.node.waiting", detail: "engines.node.ready.waiting_detail", params: {}, version: null,
-      next: null, link: null, command: null, outdated: null }
+      next: null, link: null, command: null, outdated: null, model: null }
     : checking
       ? { id: "ready", level: "checking", word: "engines.node.checking", detail: "engines.node.ready.checking_detail", params: {}, version: null,
-        next: null, link: null, command: null, outdated: null }
+        next: null, link: null, command: null, outdated: null, model: null }
       : { id: "ready", level: "ok", word: "engines.node.ready.ok", detail: "engines.node.ready.ok_detail", params: {}, version: null,
-        next: null, link: null, command: null, outdated: null };
+        next: null, link: null, command: null, outdated: null, model: null };
   return [...out, ready];
 }
 
@@ -456,7 +482,8 @@ function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<
     note = "engines.keys.unavailable";
   } else {
     for (const k of keyData.keys) {
-      rows.push({ id: `key:${k.engine}`, name: k.engine, level: k.stored ? "ok" : k.needs_key ? "attention" : "ok",
+      // The row id keeps the raw engine id (it goes back on the key command); the name is for people.
+      rows.push({ id: `key:${k.engine}`, name: serviceName(k.engine), level: k.stored ? "ok" : k.needs_key ? "attention" : "ok",
         word: k.stored ? "engines.engine.key_stored" : "engines.engine.key_missing", detail: k.stored ? "engines.engine.service.stored" : "engines.engine.service.missing",
         params: { engine: k.engine }, key: { stored: k.stored, canSet: true, canDelete: k.stored }, devOnly: false });
     }
@@ -723,12 +750,12 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
       if (!engine || typeof key !== "string" || !key.trim() || key.length > 4096) {
         return null;
       }
-      return { text: t("Store the service key for {service} on this PC? It is never shown again.", { service: engine }), action: t("Store Service Key"),
+      return { text: t("Store the service key for {service} on this PC? It is never shown again.", { service: serviceName(engine) }), action: t("Store Service Key"),
         data: { kind: "keySet", engine, key: key.trim() } satisfies Pending };
     }
     case "keyDelete": {
       const engine = engineId(args);
-      return engine ? { text: t("Delete the stored service key for {service}?", { service: engine }), action: t("Delete Key"),
+      return engine ? { text: t("Delete the stored service key for {service}?", { service: serviceName(engine) }), action: t("Delete Key"),
         data: { kind: "keyDelete", engine } satisfies Pending } : null;
     }
   }
@@ -762,18 +789,25 @@ export const controller: TabController = {
   controls: CONTROLS,
 
   state(ctx) {
-    return buildView({
+    const view = buildView({
       prereq: ctx.check<PrereqData>("prereq"), engines: ctx.check<EnginesData>("engines"), keys: ctx.check<KeysData>("keys"),
       project: ctx.check<ProjectCheck>("project"), dev: ctx.dev,
       dismissed: typeof ctx.memory[DISMISSED] === "string" ? ctx.memory[DISMISSED] as string : null,
     });
+    // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
+    if (view.error?.log) {
+      view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
+    }
+    return view;
   },
 
   // The number beside the tab: how many setup steps need something (null when none).
   count(ctx) {
     const view = controller.state(ctx) as EnginesView;
     const open = view.flow.filter((n) => n.level === "problem" || n.level === "attention").length + (view.upgrade ? 1 : 0);
-    return open || null;
+    // A failed check counts as one item even when the last good steps are all fine, so the tab's red
+    // count says something failed (visual pass 1: the failed state had no tab count).
+    return view.status === "failed" ? Math.max(open, 1) : open || null;
   },
 
   level(ctx) {

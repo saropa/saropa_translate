@@ -13,6 +13,7 @@
  *
  * No vscode import.
  */
+import { EnginesData } from "../../checks/kinds/engines";
 import { PcData, SetupItemData } from "../../checks/kinds/pc";
 import { HistoryRecord, SettingsData } from "../../checks/kinds/settings";
 import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
@@ -196,16 +197,41 @@ function edit(ctx: TabContext, data: SettingsData, path: string, value: unknown)
   memory.notice = null;
 }
 
-/** One setup item as the screen draws it. */
-function setupRow(item: SetupItemData) {
+/**
+ * The plain version of a model tag ("qwen3.5:9b" -> "Qwen 3.5, 9B") from the engine check's model list,
+ * when the Engines tab beside this one has read it; null otherwise. Read only, never scheduled from here.
+ */
+function versionOf(ctx: TabContext, tag: string): string | null {
+  const models = shown(ctx.check<EnginesData>("engines"))?.cli?.models || [];
+  return models.find((m) => m.tag.toLowerCase() === tag.toLowerCase())?.version || null;
+}
+
+/**
+ * One setup item as the screen draws it. A model is named by its plain version, with the tag as the
+ * fallback (owner ruling: the model version is stated plainly everywhere; visual pass 1 showed tags).
+ */
+function setupRow(item: SetupItemData, ctx: TabContext) {
   const level: StatusLevel = item.state === "ok" ? "ok" : SERIOUS.has(item.detail) ? "problem" : "attention";
+  const params: Record<string, unknown> = { ...(item.params || {}) };
+  const tag = typeof params.tag === "string" ? params.tag : null;
+  const version = tag ? versionOf(ctx, tag) : null;
+  // {version} is always filled when a tag is known, so the screen's sentence never shows a blank.
+  if (tag) {
+    params.version = version || tag;
+  }
+  // The model sentences end in "({size})": filled from the download size when the tool left it out,
+  // so a raw placeholder never reaches the screen.
+  if (params.size === undefined && item.download_bytes) {
+    params.size = `${(item.download_bytes / 1e9).toFixed(1)} GB`;
+  }
   return {
     id: item.item_id,
     state: item.state,
     level,
     detail: item.detail,
-    params: item.params || {},
-    preview: item.preview || [],
+    params,
+    // Python's preview lines name the tag; the version replaces it where one is known.
+    preview: (item.preview || []).map((line) => (tag && version ? line.split(tag).join(version) : line)),
     instructions: item.instructions || [],
     // An administrator-only change is never run from here: instructions with Copy instead.
     fixable: item.state === "fixable" && !item.needs_admin,
@@ -354,8 +380,8 @@ function state(ctx: TabContext) {
       ...part(ctx, "pc", ctx.t("This PC could not be checked.")),
       facts: pcData ? facts(pcData) : null,
       setup: setup ? {
-        open: setup.filter((i) => i.state !== "ok").map(setupRow),
-        fine: setup.filter((i) => i.state === "ok").map(setupRow),
+        open: setup.filter((i) => i.state !== "ok").map((i) => setupRow(i, ctx)),
+        fine: setup.filter((i) => i.state === "ok").map((i) => setupRow(i, ctx)),
       } : null,
     },
     dev: developer(ctx),

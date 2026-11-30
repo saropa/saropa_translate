@@ -20,6 +20,10 @@
   const SETTINGS_GROUPS = ["languages", "words", "schedule", "limits", "folders"];
 
   let holder = null;
+  // The headline above everything (status, next step, check time).
+  let head = null;
+  // The section order last put in the page, so sections move only when it changes.
+  let placed = null;
   let top = null;
   let search = null;
   let searchBox = null;
@@ -109,6 +113,21 @@
     return el("div", { class: "set-copy" }, [el("code", { class: "kit-path", text: text }), button]);
   }
 
+  /**
+   * The clickable line of an open-and-close part: a codicon chevron that turns when open, then the
+   * words. The browser's own text triangle is hidden by CSS (visual pass 1: text triangles are not
+   * VS Code's look). cls adds a class (the section title's larger type).
+   */
+  function toggle(text, cls) {
+    return el("summary", { class: kit.names("set-toggle", cls) }, [kit.icon("chevron-right", { class: "set-chevron" }), el("span", { text: text })]);
+  }
+
+  /** A setup item in plain words: the tool sends a message id and values, the words are the screen's own. */
+  function sentence(item) {
+    const key = "settings.item." + item.detail;
+    return i18n.has(key) ? t(key, item.params) : t("settings.setup.other", { id: item.id });
+  }
+
   // ------------------------------------------------------------ the sections' content
 
   const draw = {
@@ -142,7 +161,17 @@
       el("div", { class: "set-row" }, [input, kit.button({ label: t("settings.words.add"), icon: "add", busyOnClick: false, onClick: addWord })])];
     },
 
-    schedule: function (g) {
+    /**
+     * Overnight runs are not ruled yet (owner ruling O3), so the section says runs start only by hand,
+     * in one line, instead of offering a window that does nothing (visual pass 1). scheduleControls
+     * below stays for the day the ruling comes.
+     */
+    schedule: function () {
+      return [el("p", { class: "set-off" }, [kit.icon("circle-slash"), el("span", { text: t("settings.schedule.off") })])];
+    },
+
+    /** The overnight window controls; unused until overnight runs are ruled (O3). */
+    scheduleControls: function (g) {
       const s = g.schedule;
       const send = function (change) {
         edit("shared.schedule.overnight", Object.assign({ start: s.start, stop_by: s.stop, days: s.days }, change));
@@ -236,20 +265,22 @@
       })))];
     },
 
-    setup: function (pc) {
+    /**
+     * The setup list. The tab headline above everything already says how many items are open and when
+     * it was checked, so this section starts straight with the items. primaryOk: no save bar or
+     * confirmation holds the primary, so the first fix is the tab's one primary button.
+     */
+    setup: function (pc, primaryOk) {
       const s = pc.setup;
       if (!s) { return [el("p", { class: "kit-muted", text: t("settings.setup.unavailable") })]; }
-      // The tool sends a message id and values; the words are the screen's own, in plain language.
-      const sentence = function (item) {
-        const key = "settings.item." + item.detail;
-        return i18n.has(key) ? t(key, item.params) : t("settings.setup.other", { id: item.id });
-      };
-      const serious = s.open.some(function (i) { return i.level === "problem"; });
-      const head = kit.headline({ tone: s.open.length ? (serious ? "bad" : "warn") : "ok",
-        title: s.open.length ? kit.tp("settings.setup.attention", s.open.length) : t("settings.setup.ready"),
-        checkedAt: pc.checkedAt });
+      let primaryUsed = !primaryOk;
+      const head = s.open.length ? null : kit.statusFrame(el("p", { class: "set-notice" },
+        [kit.status({ level: "ok", compact: true }).node, el("span", { text: t("settings.setup.ready") })]), "ok");
       const rows = s.open.map(function (item) {
         const size = item.downloadBytes ? (item.downloadBytes / 1e9).toFixed(1) : null;
+        // Only the first fixable item gets the primary look; the rest stay secondary (one primary per tab).
+        const isPrimary = item.fixable && !primaryUsed;
+        if (isPrimary) { primaryUsed = true; }
         return kit.statusFrame(el("li", { class: "set-item", dataset: { id: item.id } }, [
           el("div", { class: "set-item-head" }, [el("span", { text: sentence(item) }),
             kit.status({ level: item.level, word: item.state === "unknown" ? t("settings.setup.unknown_word") : undefined }).node]),
@@ -259,13 +290,14 @@
             : item.instructions.map(copyLine),
           el("div", { class: "set-row" }, [
             item.fixable ? kit.button({ label: size ? t("settings.setup.download", { size: size }) : t("settings.setup.fix"),
+              kind: isPrimary ? "primary" : "secondary",
               icon: size ? "cloud-download" : "wrench", onClick: function () { context.op("fix", { id: item.id }); } }) : null,
             item.recheck ? kit.button({ label: t("settings.setup.recheck"), icon: "refresh",
               onClick: function () { context.op("recheck"); } }) : null
           ])
         ]), item.level);
       });
-      const fine = s.fine.length ? el("details", { class: "set-more" }, [el("summary", { text: kit.tp("settings.setup.fine", s.fine.length) }),
+      const fine = s.fine.length ? el("details", { class: "set-more" }, [toggle(kit.tp("settings.setup.fine", s.fine.length)),
         el("ul", { class: "set-lines" }, s.fine.map(function (i) { return el("li", { text: sentence(i) }); }))]) : null;
       return [head, rows.length ? el("ul", { class: "set-list" }, rows) : null, fine];
     },
@@ -290,7 +322,7 @@
           ? t("settings.dev.helper_running", { state: dev.helper.state || t("kit.unknown"), jobs: dev.helper.jobs })
           : t("settings.dev.helper_stopped") }),
         kit.status({ level: dev.helper.running ? "ok" : "attention", compact: true }).node]) : unknown();
-      const signals = dev.signals ? el("details", { class: "set-more" }, [el("summary", { text: t("settings.dev.signals") }),
+      const signals = dev.signals ? el("details", { class: "set-more" }, [toggle(t("settings.dev.signals")),
         el("ul", { class: "set-lines" }, dev.signals.map(function (s) { return el("li", { text: s.name + ": " + s.value }); }))]) : unknown();
       const projects = !dev.projects ? unknown() : !dev.projects.length
         ? el("p", { class: "kit-muted", text: t("settings.dev.projects_none") })
@@ -316,10 +348,10 @@
 
   /** What stands above a part's content while its check has no data yet, or has failed. */
   function partNotes(part, hasData) {
+    // The failure card itself stands at the top of the tab (paintHead); the section only marks its
+    // values as the last good ones, so one failure is not shown twice.
     if (part.phase === "failed") {
-      return [kit.failure({ line: part.line, log: part.log,
-        onOpenLog: part.logRef ? function () { context.openRef(part.logRef); } : null }),
-        hasData && part.lastGood ? el("p", { class: "kit-last-good-label" }, kit.relTime(part.lastGood, "settings.last_good")) : null];
+      return [hasData && part.lastGood ? el("p", { class: "kit-last-good-label" }, kit.relTime(part.lastGood, "settings.last_good")) : null];
     }
     return hasData ? [] : [kit.firstCheck("list").node];
   }
@@ -350,7 +382,7 @@
     const body = el("div", { class: "set-body" });
     const confirm = el("div", { class: "set-confirm" });
     const node = el("details", { class: "set-section", dataset: { section: id } },
-      [el("summary", { class: "set-title", text: t(TITLES[id]) }), confirm, body]);
+      [toggle(t(TITLES[id]), "set-title"), confirm, body]);
     const open = openSections[id] === undefined ? id !== "history" && id !== "dev" : openSections[id];
     if (open) { node.setAttribute("open", ""); }
     node.addEventListener("toggle", function () {
@@ -406,11 +438,57 @@
     section.confirm.appendChild(context.confirmBar({ id: c.id, text: c.text, label: c.action }));
   }
 
-  /** Put the search box, save bar and sections into the tab (once, or again after the unavailable card). */
+  /**
+   * The tab's headline: status, one line on what to do, and the check time (visual pass 1: the tab had
+   * no status, headline or check time). Left out while unsaved changes exist, since the save bar right
+   * under it then says the same count and holds Save Changes, and while nothing has been read yet,
+   * since the first-check rows speak then.
+   */
+  function paintHead(state) {
+    head.replaceChildren();
+    const settings = state.settings || {};
+    const pc = state.pc || {};
+    if ((settings.changes || []).length || (settings.phase === "loading" && pc.phase === "loading")) { return; }
+    const open = (pc.setup && pc.setup.open) || [];
+    const serious = open.some(function (i) { return i.level === "problem"; });
+    // A failed part: its own failure card (plain line, the fix, log path, Open Log) is the headline, so
+    // what failed and its log are on top, not in a section below the fold.
+    const failedParts = [settings, pc].filter(function (p) { return p.phase === "failed"; });
+    if (failedParts.length) {
+      failedParts.forEach(function (p) {
+        head.appendChild(kit.failure({ line: p.line, fix: t("settings.head.failed_detail"), log: p.log,
+          onOpenLog: p.logRef ? function () { context.openRef(p.logRef); } : null }));
+      });
+      return;
+    }
+    let spec;
+    if (open.length) {
+      spec = { tone: serious ? "bad" : "warn", title: kit.tp("settings.setup.attention", open.length), detail: t("settings.head.fix") };
+    } else {
+      spec = { tone: "ok", title: t("settings.head.ok"), detail: t("kit.state.nothing") };
+    }
+    spec.checkedAt = settings.checkedAt || pc.checkedAt || null;
+    head.appendChild(kit.headline(spec));
+  }
+
+  /**
+   * Put the sections in order. With setup items open, the setup list comes first, so its fix (the
+   * tab's primary) is visible without scrolling; otherwise the usual order. Nodes move only when the
+   * order changes, so an open section or a half-typed word is kept.
+   */
+  function placeSections(order) {
+    const key = order.join(",");
+    if (placed === key) { return; }
+    placed = key;
+    order.forEach(function (id) { holder.insertBefore(sections[id].node, nothing); });
+  }
+
+  /** Put the headline, search box, save bar and sections into the tab (once, or again after the unavailable card). */
   function frameUp() {
-    holder.replaceChildren(searchBox, top);
+    holder.replaceChildren(head, top, searchBox);
     ORDER.forEach(function (id) { holder.appendChild(sections[id].node); });
     holder.appendChild(nothing);
+    placed = ORDER.join(",");
     built = true;
   }
 
@@ -427,7 +505,10 @@
       return;
     }
     if (!built) { frameUp(); }
+    paintHead(state);
     paintSave(state);
+    const openItems = state.pc && state.pc.setup ? state.pc.setup.open.length : 0;
+    placeSections(openItems ? ["setup"].concat(ORDER.filter(function (id) { return id !== "setup"; })) : ORDER);
     const settings = state.settings;
     SETTINGS_GROUPS.forEach(function (id) {
       const data = settings.groups;
@@ -448,7 +529,9 @@
     paint("pc", { phase: pc.phase, facts: pc.facts }, function () {
       return partNotes(pc, Boolean(pc.facts)).concat(pc.facts ? draw.pc(pc.facts) : []);
     });
-    paint("setup", pc.facts ? { setup: pc.setup, at: pc.checkedAt || null } : null, function () { return draw.setup(pc); });
+    // The first fix is the tab's primary only when no save bar or confirmation holds the primary.
+    const primaryOk = !(settings.changes || []).length && !state.confirm;
+    paint("setup", pc.facts ? { setup: pc.setup, at: pc.checkedAt || null, primaryOk: primaryOk } : null, function () { return draw.setup(pc, primaryOk); });
     paint("history", settings.groups ? { history: settings.history } : null, function () { return draw.history(settings.history); });
     paint("dev", state.dev || null, function () { return draw.dev(state.dev); });
     paintConfirm(state);
@@ -467,6 +550,8 @@
       search.addEventListener("input", function () { if (built) { filter(); } });
       searchBox = el("div", {}, search);
       top = el("div", { class: "set-top" });
+      head = el("div", { class: "set-head" });
+      placed = null;
       nothing = el("p", { class: "kit-muted", hidden: true, text: t("settings.none_found") });
       ORDER.forEach(function (id) { sections[id] = makeSection(id); });
       node.appendChild(holder);

@@ -11,7 +11,29 @@
   background: var(--screen-card);
   padding: 8px 16px;
 }
-.set-title { font-size: 14px; font-weight: 600; cursor: pointer; padding: 4px 0; }
+.set-title { font-size: 14px; font-weight: 600; padding: 4px 0; }
+/*
+ * Open-and-close lines use a codicon chevron that turns a quarter when open; the browser's text
+ * triangle is hidden (visual pass 1: text triangles are not VS Code's look).
+ */
+.set-toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; }
+.set-toggle::-webkit-details-marker { display: none; }
+.set-toggle::marker { content: ""; }
+.set-chevron { transition: transform 150ms ease-out; }
+details[open] > .set-toggle > .set-chevron { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .set-chevron { transition: none; } }
+body.vscode-reduce-motion .set-chevron { transition: none; }
+/*
+ * First check inside a section: the checking line spans the section (it was cut to "Checking for the
+ * first time..." by the start-aligned body), and the kit's gray rows are hidden because they were
+ * nearly invisible in dark themes and left a tall empty box (visual pass 1).
+ */
+.set-body > .kit-first { justify-self: stretch; width: 100%; }
+.set-body > .kit-first .kit-skeleton { display: none; }
+/* No headline yet (first check, or the save bar speaks): no empty gap above the search box. */
+.set-head:empty { display: none; }
+/* A section that is switched off says so in one line, with its icon in the muted color. */
+.set-off { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--screen-muted); }
 .set-body { display: grid; gap: 12px; padding: 8px 0; justify-items: start; }
 .set-body > * { max-width: 100%; }
 .set-body h3 { font-size: 13px; margin: 4px 0 0; }
