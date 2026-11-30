@@ -1,0 +1,45 @@
+{
+  "schema": "engines-status.v1",
+  "ollama": {
+    "state": "running",
+    "version": "0.40.16",
+    "reason": null
+  },
+  "default": {
+    "tag": "qwen3.5:9b",
+    "source": "selection",
+    "state": "current",
+    "family": "qwen3.5"
+  },
+  "models": [
+    {
+      "tag": "qwen3.5:9b",
+      "model_id": "qwen3.5",
+      "name": "Qwen3.5",
+      "relation": "default",
+      "is_default": true,
+      "installed": true,
+      "installed_size_bytes": 6600000000,
+      "download_text": "6.6 GB"
+    },
+    {
+      "tag": "qwen3:8b",
+      "model_id": "qwen3",
+      "name": "Qwen3",
+      "relation": "older",
+      "is_default": false,
+      "installed": true,
+      "installed_size_bytes": 5200000000,
+      "download_text": "5.2 GB"
+    },
+    {
+      "tag": "qwen3.5:27b",
+      "model_id": "qwen3.5",
+      "name": "Qwen3.5",
+      "relation": "newer",
+      "is_default": false,
+      "installed": false,
+      "download_text": "17 GB"
+    }
+  ]
+}

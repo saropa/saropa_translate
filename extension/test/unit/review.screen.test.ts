@@ -1,0 +1,235 @@
+/*
+ * Run > Review, the screen side (dashboard/js/screens/tabs/review.js): drawn in the fake DOM from the
+ * controller's own view model, so the two halves are tested together. Also draws every screen-state
+ * fixture folder (extension/test/fixtures/screens/review/<state>, used for screenshots in fixture mode)
+ * and checks that each one draws without a missing string, a failed update or two primary buttons.
+ *
+ * Isolation (repo rule 2): fixtures only; nothing runs.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { CheckKind, CheckResult } from "../../src/checks/types";
+import { FIXTURE_ENV, loadFixtures } from "../../src/screens/fixtures";
+import { TabContext } from "../../src/screens/tab";
+import { controller } from "../../src/screens/tabs/review";
+import * as m from "../../src/screens/tabs/reviewModel";
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD, FIXTURES, t } from "./helpers";
+
+const NOW = new Date(2026, 10, 30, 9, 10, 0).getTime();
+const FOLDER = "D:\\src\\my_app";
+const STATES = path.join(FIXTURES, "screens", "review");
+const fixture = (name: string): unknown => JSON.parse(fs.readFileSync(path.join(FIXTURES, "screens", name), "utf8"));
+
+/** The kit's and this tab's English catalogs, merged as the extension sends them. */
+function strings(): Record<string, string> {
+  const read = (f: string) => JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", f), "utf8"));
+  return { ...read("kit.en.json"), ...read("review.en.json") };
+}
+
+/** A read-only tab context over fixed check results (the controller's state() needs nothing else). */
+function viewOf(checks: Partial<Record<CheckKind, CheckResult>>, memory: Record<string, unknown> = {}, translation = true): unknown {
+  const ctx: TabContext = {
+    t, tab: "review", project: { name: "my_app", folder: FOLDER }, dev: false, translation, option: () => false,
+    check: <T>(kind: CheckKind) => (checks[kind] as CheckResult<T> | undefined) || null,
+    requestCheck: () => undefined, run: () => Promise.reject(new Error("no runs in screen tests")),
+    askConfirm: () => "c", confirmData: () => null, clicked: false, ref: (f) => `ref:${path.basename(f)}`, refresh: () => undefined,
+    memory,
+  };
+  return controller.state(ctx);
+}
+
+const ok = <T>(kind: CheckKind, data: T): CheckResult<T> => ({ kind, at: new Date(NOW - 120000).toISOString(), ok: true, data, lastGood: null });
+const READY = {
+  prereq: ok("prereq", { state: "ok" }),
+  engines: ok("engines", { default: { tag: "qwen3.5:9b" }, models: [{ tag: "qwen3.5:9b", installed: true, installed_size_bytes: 6.6e9 },
+    { tag: "qwen3:8b", installed: true, installed_size_bytes: 5.2e9 }] }),
+  review: ok("review", { attention: m.parseAttention(fixture("redo-attention.ok.json"))!, levels: m.parseLevels(fixture("levels-list.ok.json")),
+    approval: { approved: true, name: "my_app" }, exportFolder: FOLDER } as m.ReviewCheck),
+};
+
+/** The Run screen with the Review tab open, after init. */
+function load() {
+  const win = new FakeWindow();
+  win.useFakeTimers();
+  const doc = win.document;
+  doc.documentElement.setAttribute("lang", "en");
+  const screen = doc.createElement("div");
+  screen.setAttribute("id", "screen");
+  doc.body.appendChild(screen);
+  const posted: Record<string, unknown>[] = [];
+  let uiState: unknown;
+  win.acquireVsCodeApi = () => ({ postMessage: (msg: unknown) => { posted.push(JSON.parse(JSON.stringify(msg))); },
+    getState: () => uiState, setState: (s: unknown) => { uiState = s; } });
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((x) => path.join(DASHBOARD, x[1])));
+  (win.SaropaKit as { setNow(f: () => number): void }).setNow(() => NOW);
+  win.advance(0);
+  const send = (msg: Record<string, unknown>) => win.emit("message", JSON.parse(JSON.stringify(msg)));
+  send({ type: "init", section: "run", active: "review", dev: false, features: { translation: true }, strings: strings(),
+    tabs: [{ id: "translate", label: "Translate", count: null }, { id: "review", label: "Review", count: 5 }, { id: "benchmark", label: "Benchmark", count: null }],
+    frame: { project: { name: "my_app", folder: FOLDER }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
+  let version = 0;
+  const tab = (state: unknown, confirm: unknown = null) => {
+    version += 1;
+    send({ type: "tab", tab: "review", version, state: { ...(state as object), confirm } });
+  };
+  return { win, screen, posted, tab, ops: () => posted.filter((p) => p.type === "op") };
+}
+
+const byClass = (root: FakeElement, name: string) => root.findAll((el) => el.classList.contains(name));
+const shown = (el: FakeElement) => {
+  for (let at: FakeElement | null = el; at; at = at.parentNode) {
+    if (at.hidden) { return false; }
+  }
+  return true;
+};
+const buttons = (root: FakeElement, label: string) => root.findAll((el) => el.tagName === "button" && el.textContent === label && shown(el));
+const primaries = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
+
+describe("review screen", () => {
+  it("draws the chips with counts, opens on the largest group, and has one primary button", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const chips = byClass(s.screen, "kit-chip");
+    assert.deepEqual(chips.map((c) => c.textContent), ["Held back1", "English changed1", "Made by an old engine2", "Redone, not accepted1",
+      "Approved2", "Locked1"]);
+    assert.equal(chips[2].getAttribute("aria-pressed"), "true");
+    const primary = primaries(s.screen);
+    assert.equal(primary.length, 1);
+    assert.equal(primary[0].textContent, "Redo 2 Texts");
+    assert.ok(s.screen.textContent.includes("4 texts need a look"));
+    assert.ok(s.screen.textContent.includes("Made by Qwen, version unknown"));
+    assert.deepEqual(s.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
+  });
+
+  it("the model picker opens on the current default and the redo sends the choice", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const select = byClass(s.screen, "review-model-select")[0];
+    assert.ok(shown(select));
+    const options = select.findAll((el) => el.tagName === "option");
+    assert.deepEqual(options.map((o) => o.textContent), ["Qwen 3.5, 9B (qwen3.5:9b, 6.6 GB), current default", "Qwen 3, 8B (qwen3:8b, 5.2 GB)"]);
+    assert.equal(select.value, "qwen3.5:9b");
+    select.value = "qwen3:8b";
+    select.dispatch("change");
+    primaries(s.screen)[0].click();
+    const op = s.ops().pop()!;
+    assert.equal(op.op, "redo");
+    assert.deepEqual(op.args, { chip: "old_engine", ids: [], model: "qwen3:8b" });
+  });
+
+  it("a chip switches the list, the button and the picker; redone texts show old and new", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    byClass(s.screen, "kit-chip")[3].click();
+    assert.equal(primaries(s.screen)[0].textContent, "Keep 1 New Text");
+    assert.ok(!shown(byClass(s.screen, "review-model")[0]));
+    const compare = byClass(s.screen, "review-compare");
+    assert.equal(compare.length, 1);
+    assert.ok(compare[0].textContent.includes("家"));
+    assert.ok(compare[0].textContent.includes("ホーム"));
+    buttons(s.screen, "Restore Old")[0].click();
+    assert.equal(s.ops().pop()!.op, "restore");
+    byClass(s.screen, "kit-chip")[5].click();
+    assert.equal(primaries(s.screen)[0].textContent, "Unlock 1 Text");
+  });
+
+  it("ticking a row names the count and shows the bulk buttons", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const box = s.screen.findAll((el) => el.tagName === "input" && el.classList.contains("kit-row-box"))[0];
+    box.checked = true;
+    box.dispatch("change");
+    assert.equal(primaries(s.screen)[0].textContent, "Redo 1 Text");
+    assert.equal(buttons(s.screen, "Approve 1").length, 1);
+    buttons(s.screen, "Keep 1")[0].click();
+    const op = s.ops().pop()!;
+    assert.equal(op.op, "keep");
+    assert.equal((op.args as { ids: string[] }).ids.length, 1);
+  });
+
+  it("Edit opens an editor in the row that warns about a lost placeholder, then saves", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    byClass(s.screen, "kit-chip")[0].click();
+    // Rows of the old chip slide out first.
+    s.win.advance(1000);
+    buttons(s.screen, "Edit")[0].click();
+    const box = byClass(s.screen, "review-edit-box")[0];
+    assert.equal(box.value, "{anzahl} Kontakte");
+    const warn = byClass(s.screen, "review-edit-warn")[0];
+    assert.ok(shown(warn));
+    assert.ok(warn.textContent.includes("{count}"));
+    box.value = "{count} Kontakte";
+    box.dispatch("input");
+    assert.ok(!shown(warn));
+    // A state arriving while editing keeps the editor and its text.
+    s.tab(viewOf(READY));
+    assert.equal(byClass(s.screen, "review-edit-box")[0].value, "{count} Kontakte");
+    buttons(s.screen, "Save Text")[0].click();
+    const op = s.ops().pop()!;
+    assert.equal(op.op, "edit");
+    assert.equal((op.args as { value: string }).value, "{count} Kontakte");
+  });
+
+  it("the confirmation bar, the approval line and a notice with its file", () => {
+    const s = load();
+    const notApproved = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck), approval: { approved: false, name: "my_app" } }) };
+    s.tab(viewOf(notApproved, { notice: { tone: "ok", text: "Saved 3 texts.", ref: "tok1", refLabel: "Open File" } }),
+      { id: "c9", text: "Redo 3 texts in German with Qwen 3, 8B?", action: "Redo 3 Texts" });
+    assert.ok(shown(byClass(s.screen, "review-approval")[0]));
+    buttons(s.screen, "Approve Writes to This Project")[0].click();
+    assert.equal(s.ops().pop()!.op, "approveProject");
+    buttons(s.screen, "Open File")[0].click();
+    assert.deepEqual(s.posted.pop(), { type: "openRef", ref: "tok1" });
+    const bar = byClass(s.screen, "kit-confirm")[0];
+    assert.ok(bar.textContent.includes("Redo 3 texts in German"));
+    s.win.advance(0);
+    buttons(bar, "Redo 3 Texts")[0].click();
+    assert.deepEqual(s.posted.pop(), { type: "confirm", tab: "review", confirmId: "c9" });
+  });
+
+  it("not checked yet shows skeleton rows; not available says why and how to fix it", () => {
+    const s = load();
+    s.tab(viewOf({ prereq: READY.prereq }));
+    assert.ok(byClass(s.screen, "kit-skel").length > 0);
+    s.tab(viewOf({ prereq: ok("prereq", { state: "no_folder" }) }));
+    assert.ok(s.screen.textContent.includes("No folder is open"));
+    buttons(s.screen, "Open Folder")[0].click();
+    assert.deepEqual(s.posted.pop(), { type: "command", command: "vscode.openFolder" });
+  });
+
+  it("nothing waiting says so and offers no action", () => {
+    const s = load();
+    const empty = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck), attention: m.parseAttention(fixture("redo-attention.empty.json"))! }) };
+    s.tab(viewOf(empty));
+    assert.ok(s.screen.textContent.includes("Nothing waiting"));
+    // The Approved chip is shown so earlier decisions can be looked at and undone.
+    assert.equal(primaries(s.screen)[0].textContent, "Lock 2 Texts");
+  });
+});
+
+describe("review screen-state fixtures", () => {
+  const states = fs.readdirSync(STATES);
+
+  it("covers the seven states plus the review-specific ones", () => {
+    for (const name of ["not-checked", "unavailable", "attention", "rechecking", "running", "success", "failed", "large", "not-approved"]) {
+      assert.ok(states.includes(name), `missing fixture state ${name}`);
+    }
+  });
+
+  for (const name of states) {
+    it(`${name} draws cleanly`, () => {
+      const dir = path.join(STATES, name);
+      const fx = loadFixtures({ [FIXTURE_ENV]: dir }, (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null), new Date(NOW))!;
+      const s = load();
+      s.tab(viewOf(Object.fromEntries(fx.checks)));
+      assert.deepEqual(s.win.warnings, []);
+      assert.ok(primaries(s.screen).length <= 1);
+    });
+  }
+});
