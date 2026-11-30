@@ -120,18 +120,26 @@ def rule_provenance() -> Provenance:
                       prompt_version=rules_version(), validator_version=VALIDATOR_VERSION, actor="engine")
 
 
+def rule_made_locales(config) -> tuple[str, ...]:
+    """The locales of a project config that the spelling rules make, in config order.
+
+    Takes the config alone so ``doctor`` can name them without a write-path
+    ``ProjectRef``.
+    """
+    # Off by config: no locale is rule-made.
+    if not config.english_variants.enabled:
+        return ()
+    return tuple(t for t in config.locales if english.is_rule_locale(t))
+
+
 def variant_locales(project: ProjectRef, only: Sequence[str] = ()) -> tuple[str, ...]:
     """The project's rule-made locales, in config order; *only* narrows them (any casing).
 
     Empty when ``english_variants.enabled`` is false, so the engines handle
     those locales instead.
     """
-    # Off by config: no locale is rule-made.
-    if not project.config.english_variants.enabled:
-        return ()
     wanted = {t.replace("_", "-").lower() for t in only}
-    return tuple(t for t in project.config.locales
-                 if english.is_rule_locale(t) and (not wanted or t.lower() in wanted))
+    return tuple(t for t in rule_made_locales(project.config) if not wanted or t.lower() in wanted)
 
 
 def plan_variants(project: ProjectRef, only: Sequence[str] = ()) -> VariantPlan:

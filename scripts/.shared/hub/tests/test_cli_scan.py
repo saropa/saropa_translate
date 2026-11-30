@@ -136,6 +136,35 @@ class DoctorTests(_HubFolder):
         self.assertEqual(code, 0)
         self.assertIn("no configuration findings", out)
 
+    def _variant_project(self, tmp: str, **extra) -> None:
+        """A minimal project config with two English variants and French."""
+        folder = Path(tmp) / ".saropa-translate"
+        folder.mkdir()
+        (Path(tmp) / "en.json").write_text('{"a": "Color"}', encoding="utf-8")
+        config = {"schema": "project-config.v1", "name": "variants", "locales": ["en-GB", "fr", "en-AU"],
+                  "resources": [{"name": "app", "adapter": "vscode_en_json", "source": "en.json",
+                                 "pattern": "{file_tag}.json"}], **extra}
+        (folder / "config.yaml").write_text(json.dumps(config), encoding="utf-8")
+
+    def test_names_rule_made_locales(self):
+        """The text output names the rule-made locales, never the others."""
+        with tempfile.TemporaryDirectory() as tmp:
+            self._variant_project(tmp)
+            _, out, _ = self.cli("doctor", "--config", tmp)
+        line = next(x for x in out.splitlines() if "rule-made" in x)
+        self.assertTrue(line.endswith("en-GB, en-AU"), line)
+
+    def test_rule_made_line_absent_when_disabled_or_json(self):
+        """Disabled variants go to the engines; --json stays the C5 list."""
+        with tempfile.TemporaryDirectory() as tmp:
+            self._variant_project(tmp, english_variants={"enabled": False})
+            _, out, _ = self.cli("doctor", "--config", tmp)
+        self.assertNotIn("rule-made", out)
+        with tempfile.TemporaryDirectory() as tmp:
+            self._variant_project(tmp)
+            _, out, _ = self.cli("doctor", "--config", tmp, "--json")
+        self.assertIsInstance(json.loads(out), list)
+
     def test_missing_root_exits_1(self):
         """A registered folder that is gone is an error, never "clean"."""
         code, _, err = self.cli("doctor", "--config", "gone")
