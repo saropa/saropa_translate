@@ -1038,8 +1038,8 @@ def main(argv: list[str] | None = None) -> int:
     size_mib = max(1, min(args.size_mib, MAX_SIZE_MIB))
     max_seconds = max(0.1, min(args.max_seconds, MAX_MAX_SECONDS))
 
-    # --json is the report of a real test: a drive list or a dry run has none to print.
-    if args.json and (args.list or args.dry_run or not args.folders):
+    # --json is the document of a test or of its dry run: both need folders, and a drive list has none.
+    if args.json and (args.list or not args.folders):
         print(t("storage.json_needs_folders"), file=sys.stderr)
         return 2
 
@@ -1075,6 +1075,14 @@ def main(argv: list[str] | None = None) -> int:
 
     # Dry run: report the plan and stop before any file is created.
     if args.dry_run:
+        # The screen reads the size and the skipped folders from this before it asks to write.
+        # Not a report: nothing was measured, so it is never saved or validated as one.
+        if args.json:
+            print(json.dumps({"version": REPORT_VERSION, "dry_run": True,
+                              "settings": {"size_mib": size_mib, "max_seconds": max_seconds,
+                                           "fsync_writes": args.fsync_writes},
+                              "candidates": entries}))
+            return 0
         for e in entries:
             plan = e.get("skipped") or t("storage.dry_run.plan", size=size_mib, writes=args.fsync_writes,
                                          prefix=PROBE_PREFIX, seconds=f"{max_seconds:g}")

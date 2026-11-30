@@ -24,6 +24,14 @@ Candidate: `folder`, `drive`, and exactly one of `skipped` (reason text) or `mea
 `recommendation`: `engines` and `cache`, each `{folder (string or null), reason}`, and `excluded`:
 `{engines: [{folder, reason}], cache: [...]}`.
 
+## Dry run
+
+`translate.py profile_storage <folder> [<folder> ...] --dry-run --json`
+
+Writes nothing and saves nothing. Top level: `version` (1), `dry_run` (true), `settings`
+(`size_mib`, `max_seconds`, `fsync_writes`), `candidates` (`folder`, `drive`, and `skipped` when the
+folder would not be written). Test Drive Speed runs it before it asks.
+
 ## Fixtures
 
-`profile-storage.ok.json`, `profile-storage.skipped.json`.
+`profile-storage.ok.json`, `profile-storage.skipped.json`, `profile-storage.preview.json`.

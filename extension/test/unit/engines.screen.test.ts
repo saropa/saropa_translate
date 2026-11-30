@@ -216,3 +216,14 @@ describe("engines screen: states", () => {
     assert.ok(line.textContent.includes("Look Online Now"));
   });
 });
+
+describe("engines screen: model licenses", () => {
+  it("offers Read Model Licenses and words the result with plural forms", () => {
+    const l = showing("current", { licenses: { recorded: 3, needPerson: 1 } });
+    const button = l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Read Model Licenses");
+    assert.equal(button.length, 1);
+    button[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "learn", args: null });
+    assert.ok(l.screen.textContent.includes("Licenses recorded for 3 models. 1 needs a person to read it."));
+  });
+});

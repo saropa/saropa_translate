@@ -161,7 +161,7 @@ interface Tab {
 }
 
 /** Functions no screen offers. Adding one here needs a reason; wiring one removes it. */
-const MISSING = ["models.learn", "profile_storage.dry_run"];
+const MISSING: string[] = [];
 
 describe("screen controls (registry.TABS)", () => {
   const tabs = Object.values(loadRegistry().TABS as object) as Tab[];

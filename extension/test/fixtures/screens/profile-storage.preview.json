@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "dry_run": true,
+  "settings": {
+    "size_mib": 64,
+    "max_seconds": 20.0,
+    "fsync_writes": 30
+  },
+  "candidates": [
+    {
+      "folder": "D:\\models",
+      "drive": {
+        "root": "D:\\",
+        "drive_type": "fixed",
+        "media": "ssd",
+        "bus": "nvme",
+        "product": "Example Drive",
+        "filesystem": "NTFS",
+        "total_bytes": 1000000000000,
+        "free_bytes": 400000000000,
+        "sector_bytes": 4096
+      }
+    },
+    {
+      "folder": "\\\\nas\\share",
+      "drive": {
+        "root": "\\\\nas\\share",
+        "drive_type": "network",
+        "media": "unknown",
+        "bus": "unknown",
+        "product": "Example Drive",
+        "filesystem": "NTFS",
+        "total_bytes": 1000000000000,
+        "free_bytes": null,
+        "sector_bytes": 4096
+      },
+      "skipped": "network folder"
+    }
+  ]
+}

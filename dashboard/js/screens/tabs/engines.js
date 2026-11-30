@@ -533,7 +533,7 @@
       parts["models-list"].hidden = blocked;
       if (blocked) {
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
-        ["error", "flow", "steps", "upgrade", "follow", "keysNote", "list", "online", "picker"].forEach(function (name) { redraw(name, null); });
+        ["error", "flow", "steps", "upgrade", "follow", "keysNote", "licenses", "list", "online", "picker"].forEach(function (name) { redraw(name, null); });
         return;
       }
       redraw("unavailable", null);
@@ -571,6 +571,15 @@
           return { id: m.tag, level: m.level, word: m.word ? ctx.t(m.word) : undefined, label: m.version,
             content: cached("model:" + m.tag, m, function () { return modelContent(ctx, m, menuFor(ctx)); }) };
         }) }] : []);
+      // Read Model Licenses and what the last click recorded, under the models card.
+      redraw("licenses", view.readLicenses ? { action: view.readLicenses, result: view.licenses } : null, function (d) {
+        const r = d.result;
+        // Two counted sentences, so each takes its own plural form; a refused start shows its own words.
+        const line = !r ? null : r.note ? r.note
+          : kit.tp("engines.licenses.recorded", r.recorded) + " " + kit.tp("engines.licenses.need_person", r.needPerson);
+        return [el("div", { class: "kit-actions" }, [actionButton(ctx, view, d.action)]),
+          line ? el("p", { class: "kit-muted", role: "status", text: line }) : null];
+      });
       redraw("list", view.machine.listDate ? view.machine : null, function (mach) {
         return el("p", { class: kit.names("kit-muted", mach.listStale && "engines-stale") }, mach.listStale && mach.listAge !== null
           ? ctx.t("engines.list.stale", { days: kit.number(mach.listAge) }) : ctx.t("engines.list.dated", { date: mach.listDate }));
@@ -605,7 +614,7 @@
         holder.appendChild(part("keysNote"));
         holder.appendChild(part("models-list"));
         parts["models-list"].appendChild(models.node);
-        ["picker", "list", "online"].forEach(function (name) { holder.appendChild(part(name)); });
+        ["picker", "licenses", "list", "online"].forEach(function (name) { holder.appendChild(part(name)); });
         Object.keys(parts).forEach(function (name) { if (name !== "engines-list" && name !== "models-list") { parts[name].hidden = true; } });
         first = firstCheckView(ctx);
         holder.insertBefore(first.node, holder.firstChild);

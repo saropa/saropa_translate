@@ -9,6 +9,12 @@
   whose changes are not approved yet. Both now show Allow Changes in the headline (it asks inline
   first) and leave out the buttons that would write the project until it is allowed. Previews, links,
   exports and removing bad saved translations stay. A project the tool never changes says so.
+- Added Read Model Licenses to Setup > Engines, shown once a model is downloaded. It reads the files
+  on this PC and says how many models were recorded and how many need a person to read the license.
+
+- Changed Test Drive Speed on Setup > Settings to check the folders first and ask before it writes,
+  naming the test file size, the number of folders and any folder it skips. It now also says when a
+  test file may be left behind.
 
 - Fixed translate.json and the "Open finding" agent tool opening the wrong line for some texts (an
   ARB text named first in a description, a nested name used twice, a name written with escapes). The

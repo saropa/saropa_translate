@@ -156,6 +156,9 @@ export interface FollowUps {
   oldTexts: number | null;
 }
 
+/** The result line under Read Model Licenses: the two counts, or the words of a refused start. */
+export type LicenseResult = { recorded: number; needPerson: number } | { note: string };
+
 export interface EnginesView {
   /** The headline state. */
   status: "not_checked" | "ok" | "attention" | "problem" | "failed" | "unavailable";
@@ -175,6 +178,10 @@ export interface EnginesView {
   followUps: FollowUps | null;
   engines: EngineRow[];
   models: ModelRow[];
+  /** Read Model Licenses on the models card; null until a model is downloaded. */
+  readLicenses: ViewAction | null;
+  /** What the last Read Model Licenses click recorded, or why it never started; null before a click. */
+  licenses: LicenseResult | null;
   /** The graphics card and free disk, for the table's caption. */
   machine: { cardGb: number | null; freeText: string | null; listDate: string | null; listStale: boolean; listAge: number | null };
   online: { state: "off" | "never" | "checked" | "offline" | "failed"; at: string | null; line: string | null; lookNow: ViewAction | null };
@@ -210,6 +217,9 @@ function usable(step: CliCommand | undefined): step is { line: string; argv: str
 }
 
 const RECHECK: ViewAction = { op: "recheck", label: "engines.action.recheck", gate: "online" };
+
+/** Writes only the tool's own data and uses no network, so the click needs no confirmation. */
+const READ_LICENSES: ViewAction = { op: "learn", label: "engines.action.read_licenses", gate: "write" };
 
 /** The model row the table shows for one CLI row. */
 function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | null): ModelRow {
@@ -506,6 +516,8 @@ export interface ViewInput {
   dev: boolean;
   /** The suggestion set aside with Not Now, or null. */
   dismissed: string | null;
+  /** The last license reading, kept by the controller. */
+  licenses?: LicenseResult | null;
 }
 
 /** The whole view model of the tab. */
@@ -516,6 +528,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev).rows, models: [],
     machine: { cardGb: null, freeText: null, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
+    readLicenses: null, licenses: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -548,6 +561,9 @@ export function buildView(input: ViewInput): EnginesView {
       listAge: cli.model_list.age_days },
     online, languages: (project?.languages || []).map((l) => ({ locale: l.locale, name: l.name })),
     keysNote: note, dev: input.dev,
+    // Licenses are read from downloaded model files, so with none there is nothing to read.
+    readLicenses: cli.models.some((m) => m.installed === true) ? READ_LICENSES : null,
+    licenses: input.licenses || null,
   };
 }
 
@@ -678,6 +694,31 @@ function versionLabel(ctx: TabContext, tag: string): string {
   return rowOf(ctx, tag)?.version || tag;
 }
 
+/**
+ * Read the licenses of the downloaded models (models learn): local files only. The result stays on the
+ * models card, and the engine check runs again so each row shows what was recorded.
+ */
+async function readLicenses(ctx: TabContext): Promise<void> {
+  // The line of an earlier reading must not stand while a new one runs.
+  delete ctx.memory[LICENSES];
+  ctx.refresh();
+  const outcome = await ctx.run({ label: ctx.t("Reading model licenses"), script: "translate",
+    args: ["models", "learn", "--json"], log: "onFailure" });
+  const doc = outcome.json as { recorded?: unknown; needs_person?: unknown } | null;
+  // A start that was refused shows no run bar of its own, so its words go on the card.
+  if (outcome.reason === "busy" || outcome.reason === "disabled" || outcome.reason === "no_tool") {
+    ctx.memory[LICENSES] = { note: outcome.summary } satisfies LicenseResult;
+    ctx.refresh();
+    return;
+  }
+  // Counts are shown only when the tool sent them; a failure is already on the run bar.
+  if (outcome.ok && typeof doc?.recorded === "number" && typeof doc.needs_person === "number") {
+    ctx.memory[LICENSES] = { recorded: doc.recorded, needPerson: doc.needs_person } satisfies LicenseResult;
+  }
+  ctx.requestCheck("engines", "licenses");
+  ctx.refresh();
+}
+
 /** The inline confirmation for an op, or null when the op's arguments do not name something on screen. */
 export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmRequest | null {
   const t = ctx.t;
@@ -773,6 +814,7 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.remove", label: "Remove From This PC", gate: "delete" },
   { fn: "models.choose", label: "Use for One Language", gate: "write" },
   { fn: "models.clear_locale", label: "Use the Default for a Language", gate: "write" },
+  { fn: "models.learn", label: "Read Model Licenses", gate: "write" },
   { fn: "models.fetch_license", label: "Get License Text", gate: "download" },
   { fn: "keys.set", label: "Add or Replace Key", gate: "write" },
   { fn: "keys.delete", label: "Delete Key", gate: "delete" },
@@ -780,6 +822,8 @@ export const CONTROLS: ControlSpec[] = [
 
 /** The memory key of the suggestion set aside with Not Now. */
 const DISMISSED = "engines.dismissed";
+/** The memory key of the last license reading. */
+const LICENSES = "engines.licenses";
 
 export const controller: TabController = {
   id: "engines",
@@ -793,6 +837,7 @@ export const controller: TabController = {
       prereq: ctx.check<PrereqData>("prereq"), engines: ctx.check<EnginesData>("engines"), keys: ctx.check<KeysData>("keys"),
       project: ctx.check<ProjectCheck>("project"), dev: ctx.dev,
       dismissed: typeof ctx.memory[DISMISSED] === "string" ? ctx.memory[DISMISSED] as string : null,
+      licenses: (ctx.memory[LICENSES] as LicenseResult | undefined) || null,
     });
     // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
     if (view.error?.log) {
@@ -831,6 +876,11 @@ export const controller: TabController = {
     // Re-check and Look Online Now: a click that goes online for version numbers only.
     if (op === "recheck") {
       await recheck(ctx);
+      return;
+    }
+    // Read Model Licenses: only with a downloaded model, the same rule that shows the button.
+    if (op === "learn" && engineData(ctx)?.cli.models.some((m) => m.installed === true)) {
+      await readLicenses(ctx);
       return;
     }
     // Get License Text: one https download of that text, on this click only.

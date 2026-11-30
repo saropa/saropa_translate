@@ -9,8 +9,6 @@ that does not declare it, or when the table below and the inventory disagree.
 
 | Function | Screen | Why | What it needs |
 |---|---|---|---|
-| `models.learn` | Setup > Engines | Gap: the only button was on the removed Engines page | A control on Engines that reads the licenses of downloaded models and says what was recorded |
-| `profile_storage.dry_run` | Setup > Settings | Gap: Test Drive Speed measures without a preview step; the only preview button was on the removed Settings page | A preview shown with Test Drive Speed, or a ruling that none is needed |
 | `nllb_status.setup` | Setup > Engines | Not offered: downloads a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
 | `nllb_status.probe` | Setup > Engines | Not offered: runs a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
 | `levels.reject` | Run > Review | Blocked: what reject records is not decided | The quality-level ruling |

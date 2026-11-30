@@ -182,7 +182,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("models.table", "engines", { by: "engines.status" }),
   auto("models.selection", "engines", { by: "engines.status" }),
   auto("models.quality", "engines", { by: "engines.status" }),
-  without("models.learn", "engines", "missing", "read the licenses of downloaded models: the old Engines page had the only button"),
+  control("models.learn", "engines"),
   control("models.fetch_license", "engines"),
   control("models.choose", "engines"),
   control("models.clear_locale", "engines"),
@@ -211,7 +211,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("setup.check", "settings"),
   control("setup.fix", "settings"),
   auto("profile_storage.list", "settings", { by: "pc_profile.write" }),
-  without("profile_storage.dry_run", "settings", "missing", "preview of a drive test: the old Settings page had the only button"),
+  // Test Drive Speed runs it first and asks with its answer before anything is written.
+  auto("profile_storage.dry_run", "settings", { by: "profile_storage.measure" }),
   control("profile_storage.measure", "settings"),
   auto("settings.show", "settings"),
   control("settings.set", "settings"),

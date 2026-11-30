@@ -82,7 +82,8 @@ interface Memory {
 }
 
 /** What a confirm click does. */
-type Pending = { op: "fix"; id: string } | { op: "approve" | "revoke"; name: string } | { op: "package" } | { op: "screens" };
+type Pending = { op: "fix"; id: string } | { op: "approve" | "revoke"; name: string } | { op: "package" } | { op: "screens" }
+  | { op: "speed"; folders: string[] };
 
 const memoryOf = (ctx: TabContext): Memory => ctx.memory as Memory;
 
@@ -424,20 +425,68 @@ async function save(ctx: TabContext): Promise<void> {
   ctx.refresh();
 }
 
-/** Measure the drive speed of the folders in the lists (writes a test file, so it is a click). */
+/**
+ * Test Drive Speed, first half: the tool's dry run (writes nothing) says how large the test file is and
+ * which folders it will not touch; then the bar asks before anything is written.
+ */
 async function testSpeed(ctx: TabContext): Promise<void> {
   const data = shown(ctx.check<SettingsData>("settings"));
-  const folders = data ? testFolders(data, shown(ctx.check<PcData>("pc")), memoryOf(ctx)) : [];
+  const memory = memoryOf(ctx);
+  const folders = data ? testFolders(data, shown(ctx.check<PcData>("pc")), memory) : [];
   if (!folders.length) {
     ctx.refresh();
     return;
   }
+  memory.notice = null;
+  // `auto`: the preview is the screen's own step; the click that counts is the one on the bar.
+  const outcome = await ctx.run({ label: ctx.t("Checking the folders to test"), script: "translate",
+    args: ["profile_storage", ...folders, "--dry-run", "--json"], auto: true, log: "onFailure" });
+  noteRefusal(ctx, outcome);
+  const preview = outcome.json as { settings?: { size_mib?: unknown }; candidates?: { folder?: unknown; skipped?: unknown }[] } | null;
+  const size = preview?.settings?.size_mib;
+  // Without the preview nothing may be written: the failed run is on the run bar, or the notice says it.
+  if (!outcome.ok || typeof size !== "number" || !Array.isArray(preview?.candidates)) {
+    if (outcome.ok) {
+      memory.notice = ctx.t("The folders could not be checked, so nothing was written.");
+    }
+    ctx.refresh();
+    return;
+  }
+  const testable = preview.candidates.filter((c) => !c.skipped).map((c) => String(c.folder));
+  const skipped = preview.candidates.filter((c) => c.skipped).map((c) => `${String(c.folder)} (${String(c.skipped)})`).join("; ");
+  // Every folder refused: there is nothing to confirm, so say why.
+  if (!testable.length) {
+    memory.notice = ctx.t("No folder can be tested. Skipped: {folders}", { folders: skipped });
+    ctx.refresh();
+    return;
+  }
+  const question = testable.length === 1
+    ? ctx.t("Write a {size} MB test file in 1 folder? It is deleted afterwards.", { size })
+    : ctx.t("Write a {size} MB test file in {n} folders? It is deleted afterwards.", { size, n: testable.length });
+  // Only the folders named as testable are passed on, so the run writes where the question said.
+  ask(ctx, "folders", skipped ? `${question} ${ctx.t("Skipped: {folders}", { folders: skipped })}` : question,
+    ctx.t("Test Drive Speed"), { op: "speed", folders: testable });
+  ctx.refresh();
+}
+
+/** Test Drive Speed, second half: measure the confirmed folders (writes a test file into each). */
+async function measureSpeed(ctx: TabContext, folders: string[]): Promise<void> {
+  const memory = memoryOf(ctx);
   const outcome = await ctx.run({ label: ctx.t("Testing drive speed"), script: "translate",
     args: ["profile_storage", ...folders, "--json"], log: "always" });
   noteRefusal(ctx, outcome);
-  const report = outcome.json as Record<string, unknown> | null;
+  const report = outcome.json as { candidates?: { measure?: { cleanup_ok?: boolean; probe_folder?: string } }[] } | null;
   if (outcome.ok && report && Array.isArray(report.candidates)) {
-    memoryOf(ctx).speed = report;
+    memory.speed = report;
+    // The tool records a test folder it could not remove; the user is the one who can delete it.
+    const left = report.candidates.filter((c) => c.measure?.cleanup_ok === false).map((c) => c.measure!.probe_folder);
+    if (left.length) {
+      memory.notice = ctx.t("A test file could not be deleted. Delete this by hand: {folders}", { folders: left.join("; ") });
+    }
+  }
+  // Stop ends the process before it can clean up, so the promise to delete cannot be kept then.
+  if (outcome.reason === "cancel") {
+    memory.notice = ctx.t("The test was stopped. A folder starting with .saropa_storage_probe_ may be left in a tested folder; delete it by hand.");
   }
   ctx.refresh();
 }
@@ -554,6 +603,9 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
       noteRefusal(ctx, outcome);
       ctx.requestCheck("pc", "fix applied");
     }
+  } else if (pending.op === "speed") {
+    await measureSpeed(ctx, pending.folders);
+    return;
   } else if (ctx.dev && (pending.op === "package" || pending.op === "screens")) {
     await build(ctx, pending.op);
     return;

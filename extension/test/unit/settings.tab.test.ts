@@ -150,13 +150,40 @@ describe("settings controller", () => {
     assert.equal(r.state().settings.changes[0].to, null);
   });
 
-  it("measures only folders it found, on the click", async () => {
-    const r = rig({ outcome: { json: fixture("profile-storage.ok.json") } });
+  it("previews the drive test, then measures only the folders the question named", async () => {
+    const answer = { json: fixture("profile-storage.preview.json") as unknown };
+    const r = rig({ outcome: answer });
     await r.op("testSpeed");
-    assert.equal(r.runs[0].args[0], "profile_storage");
-    assert.equal(r.runs[0].args.at(-1), "--json");
+    assert.deepEqual(r.runs[0].args.slice(-2), ["--dry-run", "--json"]);
     assert.ok(r.runs[0].args.includes("D:\\models"));
+    assert.equal(r.runs.length, 1, "nothing is written before the click");
+    assert.equal(r.asked[0].text,
+      "Write a 64 MB test file in 1 folder? It is deleted afterwards. Skipped: \\\\nas\\share (network folder)");
+    assert.equal(r.state().confirmAt, "folders");
+    await r.click();
+    assert.deepEqual(r.runs[1].args, ["profile_storage", "D:\\models", "--json"]);
+  });
+
+  it("shows the speeds of a confirmed test, and names a test folder left behind", async () => {
+    const report = fixture("profile-storage.ok.json");
+    report.candidates[0].measure.cleanup_ok = false;
+    // One answer serves both runs: it has the preview's size and the report's measurements.
+    const r = rig({ outcome: { json: report } });
+    await r.op("testSpeed");
+    await r.click();
     assert.equal(r.state().settings.groups.speeds[0].share, 100);
+    assert.ok(r.state().notice.includes(report.candidates[0].measure.probe_folder));
+  });
+
+  it("asks nothing when the preview fails or every folder is skipped", async () => {
+    const failed = rig({ outcome: { ok: false, code: 1 } });
+    await failed.op("testSpeed");
+    assert.equal(failed.asked.length, 0);
+    const preview = fixture("profile-storage.preview.json");
+    const none = rig({ outcome: { json: { ...preview, candidates: [preview.candidates[1]] } } });
+    await none.op("testSpeed");
+    assert.equal(none.asked.length, 0);
+    assert.match(none.state().notice, /^No folder can be tested/);
   });
 
   it("a fix runs only from the confirm click; a download hands on the go-ahead", async () => {

@@ -89,6 +89,7 @@
   "models.help.table_json": "print JSON instead of a table",
   "models.help.wide": "do not truncate cells",
   "models.help.learn": "learn licenses from local files",
+  "models.help.learn_json": "print what was recorded as JSON",
   "models.help.models_dir": "Ollama model store (default: OLLAMA_MODELS, else ~/.ollama/models)",
   "models.help.license_file": "classify this local license file instead of scanning the store",
   "models.help.license_model": "model id the --license-file belongs to",

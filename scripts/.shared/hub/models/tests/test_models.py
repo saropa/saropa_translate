@@ -178,6 +178,21 @@ class CliTests(unittest.TestCase):
         self.assertEqual(models["qwen3"]["rank"], 1)
         self.assertTrue(models["qwen3"]["versions"][0]["installed"])
 
+    def test_learn_json_counts_recorded_and_unclear(self):
+        """``--json`` prints only the document, with the models recorded and those needing a person."""
+        store = make_store(self.root, {
+            ("registry.ollama.ai", "library", "alpha", "1b"): APACHE,
+            ("registry.ollama.ai", "library", "beta", "1b"): "Some terms nobody wrote down before.",
+            ("registry.ollama.ai", "library", "bare", "1b"): None,
+        })
+        code, out, err = run_cli("learn", "--json", "--models-dir", str(store), "--settings-dir", str(self.settings))
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        # The model without a license layer is listed as unknown, not recorded.
+        self.assertEqual((doc["recorded"], doc["needs_person"]), (2, 1))
+        self.assertEqual(doc["unknown"], ["bare:1b"])
+        self.assertEqual(len(doc["licenses"]), 2)
+
     def test_learn_mismatch_marks_conflicting(self):
         """A local MIT text for an Apache-stated model is a conflict, not a pass."""
         store = make_store(self.root, {("registry.ollama.ai", "library", "qwen2.5", "7b"): MIT})

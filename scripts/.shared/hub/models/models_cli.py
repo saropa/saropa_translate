@@ -6,7 +6,8 @@ Commands (plan 5.11):
   preference tier and rank; ``--json`` for machine use.
 * ``learn``: read installed Ollama models and their license layers from the
   model store on disk, or read one supplied license file (``--license-file``
-  with ``--model``). Local files only.
+  with ``--model``). Local files only. ``--json`` prints one document with
+  how many models were recorded and how many need a person.
 * ``fetch-license``: the only command that uses the network. It downloads one
   license URL the user names, on that explicit request; nothing else ever
   fetches.
@@ -255,6 +256,25 @@ def _print_evidence(model_id: str, evidence: dict) -> None:
     print(f"  {model_id}: {found['name']} ({strength}{flags}) <- {evidence['source_ref']}")
 
 
+def _learned_row(model_id: str, tag: str | None, evidence: dict) -> dict:
+    """One recorded license in the ``--json`` form: what it is and whether it can stand alone."""
+    found = evidence["classification"]
+    return {"model": model_id, "tag": tag, "license": found["name"], "strong": found["strong"],
+            "flags": list(found["flags"])}
+
+
+def _learn_document(rows: list[dict], unknown: list[str], path: Path) -> dict:
+    """The ``learn --json`` document.
+
+    Counts are per model, not per tag: two downloaded versions of one model are
+    one model to the reader, and it needs a person when any of its texts does.
+    """
+    recorded = {row["model"] for row in rows}
+    needs_person = {row["model"] for row in rows if not row["strong"]}
+    return {"recorded": len(recorded), "needs_person": len(needs_person), "licenses": rows,
+            "unknown": unknown, "path": str(path)}
+
+
 def cmd_learn(args: argparse.Namespace) -> int:
     """Learn licenses from local files: the Ollama store, or one given file."""
     view, folder = _load_view(args)
@@ -276,33 +296,51 @@ def cmd_learn(args: argparse.Namespace) -> int:
             print(t("models.learn.cannot_read", path=str(path), limit=model_local.MAX_LICENSE_BYTES),
                   file=sys.stderr)
             return 1
-        _print_evidence(model["id"], _record(folder, model["id"], "file", str(path.resolve()), text))
+        evidence = _record(folder, model["id"], "file", str(path.resolve()), text)
+        # A screen reads one document; a person reads one line.
+        if args.json:
+            print(json.dumps(_learn_document([_learned_row(model["id"], None, evidence)], [],
+                                             folder / model_settings.LEARNED_FILE)))
+            return 0
+        _print_evidence(model["id"], evidence)
         return 0
 
     store = Path(args.models_dir) if args.models_dir else model_local.default_store()
     installed = model_local.list_installed(store)
-    print(t("models.learn.store", store=str(store)))
+    # In JSON mode stdout holds only the document, so every text line is skipped.
+    say = (lambda line: None) if args.json else print
+    say(t("models.learn.store", store=str(store)))
     # An empty or missing store is reported, and the snapshot is cleared.
     if not installed:
-        print("  " + t("models.learn.no_models"))
+        say("  " + t("models.learn.no_models"))
     snapshot = {}
+    rows, unknown = [], []
     for item in installed:
         snapshot[item["tag"]] = {"size": _human_size(item["size_bytes"]), "manifest": item["manifest"]}
         # Damaged manifests are shown; their license stays unknown.
         if item.get("error"):
-            print(f"  {item['tag']}: {item['error']}")
+            say(f"  {item['tag']}: {item['error']}")
+            unknown.append(item["tag"])
             continue
         model = model_registry.find_by_tag(view, item["tag"])
         model_id = model["id"] if model else model_registry.LOCAL_PREFIX + item["tag"]
         # No license layer: nothing to learn; it stays unknown, not permissive.
         if item["license_text"] is None:
             notes = "; ".join(item.get("warnings", [])) or t("models.learn.no_license_layer")
-            print("  " + t("models.learn.license_unknown", model=model_id, tag=item["tag"], notes=notes))
+            say("  " + t("models.learn.license_unknown", model=model_id, tag=item["tag"], notes=notes))
+            unknown.append(item["tag"])
             continue
         evidence = _record(folder, model_id, "ollama-manifest", item["license_blob"],
                            item["license_text"], tag=item["tag"])
-        _print_evidence(f"{model_id} ({item['tag']})", evidence)
+        rows.append(_learned_row(model_id, item["tag"], evidence))
+        # The text line needs the full evidence, which the JSON row does not carry.
+        if not args.json:
+            _print_evidence(f"{model_id} ({item['tag']})", evidence)
     model_settings.save_installed(folder, snapshot, str(store), _today())
+    # The document replaces the closing line; it names the same file.
+    if args.json:
+        print(json.dumps(_learn_document(rows, unknown, folder / model_settings.LEARNED_FILE)))
+        return 0
     print(t("models.learn.stored", path=str(folder / model_settings.LEARNED_FILE)))
     return 0
 
@@ -520,6 +558,7 @@ def build_parser() -> argparse.ArgumentParser:
     learn.add_argument("--models-dir", help=t("models.help.models_dir"))
     learn.add_argument("--license-file", help=t("models.help.license_file"))
     learn.add_argument("--model", help=t("models.help.license_model"))
+    learn.add_argument("--json", action="store_true", help=t("models.help.learn_json"))
     learn.set_defaults(func=cmd_learn)
 
     fetch = sub.add_parser("fetch-license", parents=[shared],

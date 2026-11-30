@@ -1,6 +1,6 @@
 {
-  "storage.opt.json": "print the report as JSON instead of the tables (needs folders)",
-  "storage.json_needs_folders": "--json needs one or more folders to test, without --list or --dry-run.",
+  "storage.opt.json": "print the report or the dry run as JSON instead of text (needs folders)",
+  "storage.json_needs_folders": "--json needs one or more folders to test, without --list.",
   "storage.refused.not_folder": "not an existing folder",
   "storage.refused.protected": "inside a protected project (target_paths.is_protected)",
   "storage.refused.other_project": "inside another project (git repository at {root})",

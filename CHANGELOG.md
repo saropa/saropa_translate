@@ -4,6 +4,8 @@
 
 - Fixed the extension's Overview and Translate tabs refusing writes into a project whose changes are
   not approved: they now offer Allow Changes first (details in `extension/CHANGELOG.md`).
+- Added `models learn --json`: how many models had a license recorded and how many need a person.
+- Changed `profile_storage --dry-run` to accept `--json` (the test size and the skipped folders).
 - Fixed many false and missed project settings notes in `doctor`.
 - Fixed more `doctor` settings notes: a menu default that starts a translation is now found when a
   helper picks the default or a local wrapper runs the translation, and Chinese that falls back to

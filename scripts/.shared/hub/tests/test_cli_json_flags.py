@@ -362,11 +362,29 @@ class ProfileStorageTests(_Temp):
         self.assertEqual(doc, json.loads(out_file.read_text(encoding="utf-8")))
         self.assertEqual(storage.validate_report(doc), [])
 
-    def test_json_needs_a_real_test(self):
-        """No folders, a drive list or a dry run: exit 2 and an empty stdout."""
-        for argv in (["--json"], ["--json", "--list"], [str(self.tmp), "--json", "--dry-run"]):
+    def test_json_needs_folders(self):
+        """No folders or a drive list: exit 2 and an empty stdout."""
+        for argv in (["--json"], ["--json", "--list"], ["--json", "--dry-run"]):
             code, out, _ = capture(lambda argv=argv: storage.main(argv))
             self.assertEqual((code, out), (2, ""), argv)
+
+    def test_dry_run_document_writes_nothing(self):
+        """``--dry-run --json`` names each folder and the size, and creates no file."""
+        folder, missing, out_file = self.tmp / "probe", self.tmp / "gone", self.tmp / "report.json"
+        folder.mkdir()
+        argv = [str(folder), str(missing), "--dry-run", "--json", "--size-mib", "1", "--out", str(out_file)]
+        code, out, err = capture(lambda: storage.main(argv))
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        preview = fixture("profile-storage.preview.json")
+        self.assertEqual(set(doc), set(preview))
+        self.assertEqual(set(doc["settings"]), set(preview["settings"]))
+        self.assertTrue(doc["dry_run"])
+        self.assertEqual(doc["settings"]["size_mib"], 1)
+        self.assertEqual(["skipped" in c for c in doc["candidates"]], [False, True])
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assertFalse(out_file.exists())
+        self.assertFalse(missing.exists())
 
 
 if __name__ == "__main__":

@@ -425,3 +425,28 @@ describe("engines actions", () => {
     assert.deepEqual(buildView(input), buildView(input));
   });
 });
+
+describe("read model licenses", () => {
+  it("is offered only when a model is downloaded", () => {
+    assert.equal(view("current").readLicenses?.label, "engines.action.read_licenses");
+    assert.equal(view("not-installed").readLicenses, null);
+  });
+
+  it("runs on one click, keeps the counts and checks the engines again", async () => {
+    const c = context("current", { outcome: { json: { recorded: 3, needs_person: 1 } } });
+    await controller.handle("learn", null, c.ctx);
+    assert.deepEqual(c.runs.map((r) => r.args), [["models", "learn", "--json"]]);
+    assert.equal(c.asked.length, 0);
+    assert.deepEqual(c.requested, ["engines"]);
+    assert.deepEqual((controller.state(c.ctx) as EnginesView).licenses, { recorded: 3, needPerson: 1 });
+  });
+
+  it("shows no counts for a failed run, and the words of a refused one", async () => {
+    const failed = context("current", { outcome: { ok: false, code: 1 } });
+    await controller.handle("learn", null, failed.ctx);
+    assert.equal((controller.state(failed.ctx) as EnginesView).licenses, null);
+    const busy = context("current", { outcome: { ok: false, reason: "busy", summary: "Another run is going." } });
+    await controller.handle("learn", null, busy.ctx);
+    assert.deepEqual((controller.state(busy.ctx) as EnginesView).licenses, { note: "Another run is going." });
+  });
+});
