@@ -1098,6 +1098,7 @@ def main(argv: list[str] | None = None) -> int:
         "notes": ["Unbuffered reads bypass the OS cache, not the drive's own cache; "
                   "a test file smaller than that cache can still read faster than the media."],
     }
-    path = save_report(report, args.out or default_report_path())
+    # --out inside a protected project goes to the tool's reports folder instead.
+    path = save_report(report, target_paths.redirect_output(args.out or default_report_path()))
     print(f"\nReport: {path}")
     return 0

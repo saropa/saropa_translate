@@ -85,6 +85,27 @@ def is_protected(path: Path) -> bool:
     return False
 
 
+# Where output meant for a protected project goes instead: the tool's own reports (git-ignored).
+TOOL_REPORTS = REPO_ROOT / "reports"
+# Exit code of this module run as a script when the folder is protected.
+PROTECTED_EXIT = 3
+
+
+def redirect_output(path: Path | str) -> Path:
+    """*path*, or its place in the tool's reports folder when it is inside a protected project.
+
+    For logs and exports: a protected project is read-only, and the person still gets the file.
+    The move is said on stderr so nobody looks for it in the project.
+    """
+    if not is_protected(Path(path)):
+        return Path(path)
+    name = Path(path).resolve().name
+    # A project's own reports folder maps onto the tool's reports folder itself.
+    moved = TOOL_REPORTS if name.lower() in ("reports", *_PROTECTED_NAMES) else TOOL_REPORTS / name
+    sys.stderr.write(f"[saropa_translate] {path} is in a protected project; writing to {moved}\n")
+    return moved
+
+
 def _fail(message: str) -> NoReturn:
     """Exit with a loud, specific message; entry points never continue past this."""
     sys.stderr.write(f"\n[saropa_translate] REFUSED: {message}\n\n")
@@ -159,3 +180,17 @@ def unadapted(entry_point: str, reason: str) -> NoReturn:
     """Loud exit for an entry point whose port from saropa_lints is not finished."""
     _fail(f"{entry_point} is UNADAPTED and disabled: {reason} "
           "See docs/PROVENANCE.md, section 'Unadapted entry points'.")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """``target_paths.py FOLDER``: exit 0 when it may be written, PROTECTED_EXIT when protected."""
+    args = sys.argv[1:] if argv is None else argv
+    # Anything else is a usage error, which the caller must not read as "may be written".
+    if len(args) != 1:
+        sys.stderr.write("usage: target_paths.py FOLDER\n")
+        return 2
+    return PROTECTED_EXIT if is_protected(Path(args[0])) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

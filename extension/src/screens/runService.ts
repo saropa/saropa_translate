@@ -66,8 +66,8 @@ export interface RunServiceDeps {
   t: Translate;
   repo(): string | null;
   python(): string[];
-  /** Where logs go: the project folder, else the tool's data folder. */
-  logRoot(): string;
+  /** Where a tab's logs go (logFile.logRoot): the project, or the tool's own folder. */
+  logRoot(tab: string): string;
   env(): Record<string, string | undefined>;
   now(): Date;
   suspendWatch(): Disposable;
@@ -265,7 +265,7 @@ export class RunService {
           const body = [`${request.label}`, `${request.script} ${request.args.join(" ")}`, `started ${started.toISOString()}`,
             `ended ${reason} ${code ?? ""}`, "", "--- output ---", stdout, "", "--- messages ---", stderr, spawnError].join("\n");
           try {
-            log = (this.deps.writeLog ?? writeLog)(this.deps.logRoot(), body, started, this.deps.env());
+            log = (this.deps.writeLog ?? writeLog)(this.deps.logRoot(request.tab), body, started, this.deps.env());
           } catch {
             // The summary still reaches the screen; a log that could not be written is said there.
             log = null;

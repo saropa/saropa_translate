@@ -32,9 +32,10 @@ def log_dir() -> Path:
     """The log folder: ``SAROPA_TRANSLATE_LOG_DIR`` when set, else the repository's ``reports``."""
     env = os.environ.get(LOG_DIR_ENV, "").strip()
     # The override is how tests and other machines redirect the log.
-    if env:
-        return Path(env)
-    return REPO_ROOT / "reports"
+    folder = Path(env) if env else REPO_ROOT / "reports"
+    # Imported here so loading this module stays cheap. A protected project is never logged into.
+    from hub.engines.gate import _target_paths
+    return _target_paths().redirect_output(folder)
 
 
 def log_path(now: datetime) -> Path:

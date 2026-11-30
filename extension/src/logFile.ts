@@ -1,16 +1,73 @@
 /*
  * The log file of one page run (no vscode import). Owner rule: the page never shows the raw output;
- * it goes to reports/<date_time>_saropa_translate.log in the open project (the hub data folder when
- * no folder is open). Color codes are removed and anything that looks like a key or secret is
- * replaced before a byte is written. The project's .gitignore is never edited.
+ * it goes to reports/<date_time>_saropa_translate.log in the open project. Checks of engines and of
+ * this PC, and everything for a protected (read-only) project, go to the tool's own reports folder
+ * (logRoot). Color codes are removed and anything that looks like a key or secret is replaced
+ * before a byte is written. The project's .gitignore is never edited.
  */
-import { execFile } from "child_process";
+import { execFile, execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 
 import { stripAnsi } from "./runReport";
 
 export const LOG_FOLDER = "reports";
+
+/** Pages, tabs and check kinds that are about the tool or this PC, never about the open project. */
+export const TOOL_LOGS: ReadonlySet<string> = new Set(["projects", "tool", "engines", "settings", "benchmark",
+  "prereq", "keys", "pc", "bench"]);
+
+/** Where a log goes. */
+export interface LogPlace {
+  /** The open project folder, or null. */
+  project: string | null;
+  /** The tool's own folder, or null when it is not located. */
+  tool: string | null;
+  /** The tool's data folder: the fallback without a tool folder. */
+  data: string;
+  isProtected(folder: string): boolean;
+}
+
+/** The folder whose reports/ takes the log of `about` (a page, tab or check kind). */
+export function logRoot(about: string, o: LogPlace): string {
+  const own = o.tool || o.data;
+  return !o.project || TOOL_LOGS.has(about) || o.isProtected(o.project) ? own : o.project;
+}
+
+/** Runs the rule's script; throws on any exit code but 0, as execFileSync does. */
+export type RuleRunner = (file: string, args: string[]) => void;
+const runRule: RuleRunner = (file, args) =>
+  void execFileSync(file, args, { windowsHide: true, timeout: 10_000, stdio: "ignore" });
+
+/** Answers already given, so a project is asked about once. */
+const answers = new Map<string, boolean>();
+
+/**
+ * Whether a folder is a protected project, as Python's target_paths.is_protected decides it (the one
+ * copy of the rule). No tool folder, no Python or any other failure answers true: when unsure,
+ * nothing is written into the project.
+ */
+export function isProtectedFolder(folder: string, tool: string | null, python: string[], run: RuleRunner = runRule): boolean {
+  if (!tool) {
+    return true;
+  }
+  const key = `${tool}\n${folder}`;
+  const known = answers.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  try {
+    run(python[0], [...python.slice(1), "-B", path.join(tool, "scripts", ".shared", "i18n", "target_paths.py"), folder]);
+    answers.set(key, false);
+    return false;
+  } catch (err) {
+    // Exit 3 is the rule's own "protected"; other failures are not remembered, so they are retried.
+    if ((err as { status?: number }).status === 3) {
+      answers.set(key, true);
+    }
+    return true;
+  }
+}
 const REPLACED = "[removed]";
 
 /** Shapes of keys and tokens, wherever they appear. */

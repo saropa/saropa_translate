@@ -12,6 +12,7 @@ from pathlib import Path
 
 from hub import audit as _audit
 from hub import configcheck, progress, project_config
+from hub.engines.gate import _target_paths
 from hub.l10n import t
 from hub.settings import paths, registry
 
@@ -91,6 +92,8 @@ def emit(doc: dict, args, root: Path) -> Path | None:
         _common.print_json(doc)
         return None
     out = Path(args.out) if args.out else paths.audits_folder(root) / _audit.audit_file_name(doc["generated_at"])
+    # --out inside a protected project goes to the tool's reports folder instead.
+    out = _target_paths().redirect_output(out)
     _audit.c5.write(out, doc)
     return out
 

@@ -37,6 +37,8 @@ export interface PageHost {
   /** The data folder override passed to the CLI, or "". */
   settingsDir(): string;
   python(): string[];
+  /** Where a page's logs go (logFile.logRoot): the project, or the tool's own folder. */
+  logRoot(page: string): string;
   /** The project folder of this window; null when no folder is open. */
   folder(): string | null;
   /** How many folders the window has open. */
@@ -337,13 +339,13 @@ export class PagePanels {
   }
 
   /** Write the run's log file and note its path on the card; a failure to write is said, not hidden. */
-  private async keepLog(card: CardState, output: string): Promise<void> {
+  private async keepLog(page: string, card: CardState, output: string): Promise<void> {
     if (!output || !card.result) {
       return;
     }
     const t = this.host.t;
-    const root = this.host.folder() || this.host.data();
     try {
+      const root = this.host.logRoot(page);
       card.result.log = writeLog(root, output, new Date(), process.env);
       this.host.log(card.result.log);
       if (!this.toldIgnore.has(root) && await notIgnored(root, card.result.log)) {
@@ -413,7 +415,7 @@ export class PagePanels {
       card.running = undefined;
       card.summary = undefined;
       card.result = { action: action.id, line, ok };
-      await this.keepLog(card, output);
+      await this.keepLog(view.spec.id, card, output);
       this.render(view);
     };
     if (!repo) {
@@ -487,7 +489,7 @@ export class PagePanels {
     card.summary = summary;
     card.result = { action: action.id, line: summary.headline, ok: summary.tone === "ok" };
     // A start failure has no output; the log then holds the reason.
-    await this.keepLog(card, result.output || result.error || summary.headline);
+    await this.keepLog(view.spec.id, card, result.output || result.error || summary.headline);
     this.render(view);
     if (action.id === "audit.run" && ran) {
       this.host.afterAudit();

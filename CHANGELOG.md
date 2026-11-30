@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed logs being written into a protected (read-only) project: with saropa_lints open, a check wrote into its `reports/`. Logs and `--out` exports aimed there now go to the tool's own `reports/`, decided by `target_paths.is_protected`; engine and PC checks always log in the tool's folder.
 - Added the three editor screens' base: screen host, check scheduler, run service and progress lines in the extension, and the screen frame and UI kit in `dashboard/` (tabs are placeholders).
 - Turned translation features on (`TRANSLATION_FEATURES`): daemon status and job controls, the setup check and the Run Comparison button are offered. A real model run starts only from the user's click.
 - Added VS Code's icon font (`@vscode/codicons`, CC BY 4.0) to the screens and the install file, and fixed `build.py package` refusing the new compiled screen folders.
@@ -201,7 +202,7 @@
 - Fixed `catalog_check --init-baseline` passing without looking at repeated keys or, with `--fail-on-missing`, missing keys: the baseline is written, then they are listed and the command exits 1.
 - Fixed `import_overrides`: an error part-way reports the completed items and restored lines (exit 2); a locale file shared by two English files is written once; locale tags match in any case or separator, and file tags are accepted.
 - Changed the prompt names and the `script.variant` check to share one Traditional Chinese rule; a Chinese tag with a script other than `Hant` is not Traditional in either.
-- Added the private VS Code install file: `build.py package` compiles and tests the extension, writes `extension/saropa-translate-0.1.0.vsix` and refuses it when it holds a file outside the allowlist, a drive path or a secret. This build shows audit reports only: job controls, the live dashboard, notifications and the setup check and fixes are off (`extension/src/features.ts`). The saropa_translate folder is chosen with a folder picker and is no longer taken from an open workspace by itself, and a failed report now shows the command's reason. Corrected stale build status in `README.md`, `plans/README.md` and workstream plans.
+- Added the private VS Code install file: `build.py package` compiles and tests the extension, writes `extension/saropa-translate-0.1.0.vsix` and refuses it when it holds a file outside the allowlist, a drive path or a secret. The saropa_translate folder is chosen with a folder picker and is no longer taken from an open workspace by itself, and a failed report now shows the command's reason. Corrected stale build status in `README.md`, `plans/README.md` and workstream plans.
 - Fixed the catalog gate re-reading the protected-value, known-bad and level files for every string: each store now loads its file once and rereads it when the file changes, whichever process changed it.
 - Fixed `manifest --check`, dry run and real run accepting an ARB file with a duplicated key.
 - Added the extension icon (`extension/media/icon.png`, rendered from the app SVG) and the activity-bar SVG to the VS Code package; no sidebar contribution.

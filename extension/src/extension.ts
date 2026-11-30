@@ -44,7 +44,7 @@ import { Scheduler, runCheckChild } from "./checks/scheduler";
 import { CheckContext, CheckKind, CheckResult, ProjectRef } from "./checks/types";
 import { REAL_TIMERS } from "./checks/watch";
 import { hoverProviders } from "./hover";
-import { writeLog } from "./logFile";
+import { isProtectedFolder, logRoot, writeLog } from "./logFile";
 import { childEnvFor } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { loadFixtures } from "./screens/fixtures";
@@ -127,6 +127,7 @@ class Extension {
     this.pages = new PagePanels({
       t, repo: () => this.repo(), data: () => this.data(), settingsDir: () => this.config().get<string>("dataPath", "").trim(),
       python: () => this.python(), folder: () => this.projectFolder(), projectName: (folder) => this.projectName(folder),
+      logRoot: (page) => this.logRootFor(page),
       openFolders: () => this.openFolders().length, problems: () => this.problemCount,
       option: (key, def) => this.config().get<boolean>(key, def),
       ctxOptions: () => ctxOptions((key, def) => this.config().get<boolean>(key, def)),
@@ -159,7 +160,7 @@ class Extension {
       frozen: fixtures ? fixtures.checks : null,
     });
     this.runs = new RunService({
-      t, repo: () => this.repo(), python: () => this.python(), logRoot: () => this.projectFolder() || this.data(),
+      t, repo: () => this.repo(), python: () => this.python(), logRoot: (tab) => this.logRootFor(tab),
       env: () => process.env, now: () => new Date(), suspendWatch: () => this.scheduler.suspendWatch(),
       requestCheck: (kind, reason) => this.scheduler.request(kind, reason),
       onChange: (section) => this.screens.runChanged(section),
@@ -230,10 +231,18 @@ class Extension {
     };
   }
 
+  /** Where logs about `about` (page, tab or check kind) go; never into a protected project. */
+  private logRootFor(about: string): string {
+    return logRoot(about, {
+      project: this.projectFolder(), tool: this.repo(), data: this.data(),
+      isProtected: (folder) => isProtectedFolder(folder, this.repo(), this.python()),
+    });
+  }
+
   /** The log of a failed automatic check (choice C6): only failures write one. */
   private checkFailureLog(kind: CheckKind, text: string): string | undefined {
     try {
-      return writeLog(this.projectFolder() || this.data(), `check ${kind}\n${text}`, new Date(), process.env);
+      return writeLog(this.logRootFor(kind), `check ${kind}\n${text}`, new Date(), process.env);
     } catch {
       // The failure line still reaches the screen; only the log path is missing.
       return undefined;

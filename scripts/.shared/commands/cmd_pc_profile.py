@@ -38,6 +38,7 @@ _SHARED = Path(__file__).resolve().parents[1]
 if str(_SHARED) not in sys.path:
     sys.path.insert(0, str(_SHARED))
 
+from hub.engines.gate import _target_paths  # noqa: E402
 from hub.pc_profile import collect, gaps, live, loader, schema  # noqa: E402
 
 GIB = 1024 ** 3
@@ -175,6 +176,8 @@ def main(argv: list | None = None) -> int:
     problems = schema.validate(profile)
     # Saved only on request: a plain check leaves no file behind.
     if args.write:
+        # A protected project is never written: the profile goes to the tool's reports folder.
+        path = _target_paths().redirect_output(path)
         loader.save_profile(profile, path)
     if args.json:
         print(json.dumps({"profile": profile, "gaps": found, "schema_problems": problems,
