@@ -137,6 +137,47 @@ class WindowsSignalsTests(unittest.TestCase):
                 sw.Win32Native()
             self.assertIsNone(sw.default_signals(env.fake_clock()))
 
+    @unittest.skipUnless(sys.platform == "win32", "Win32Native loads Windows libraries")
+    def test_cpu_reading_waits_for_a_full_pdh_interval(self):
+        """Bug infra_daemon_signals_other_cpu_near_100: no CPU reading spans less than the minimum interval.
+
+        A collection milliseconds after the priming one read 0 or 100 percent
+        on the owner's PC; the native layer must wait out the rest of
+        MIN_PDH_INTERVAL_S first, and must not wait when readings are far apart.
+        """
+        now = [100.0]
+        slept: list[float] = []
+        collected: list[float] = []
+
+        def sleep(seconds):
+            # Fake time moves only when the code sleeps.
+            slept.append(seconds)
+            now[0] += seconds
+
+        class FakePdh:
+            """PDH stand-in: records collection times, returns 7 percent."""
+
+            def PdhCollectQueryData(self, query):
+                collected.append(now[0])
+                return 0
+
+            def PdhGetFormattedCounterValue(self, counter, fmt, kind, ref):
+                ref._obj.doubleValue = 7.0
+                return 0
+
+        native = sw.Win32Native(monotonic=lambda: now[0], sleep=sleep)
+        # Primed just now (as gpu_process_memory does first in read()).
+        native._pdh = (FakePdh(), None, None, None)
+        native._pdh_at = now[0]
+        now[0] += 0.004
+        self.assertEqual(native.cpu_total_pct(), 7.0)
+        self.assertAlmostEqual(slept[0], sw.MIN_PDH_INTERVAL_S - 0.004)
+        self.assertGreaterEqual(collected[-1] - 100.0, sw.MIN_PDH_INTERVAL_S)
+        # Readings seconds apart (daemon serve) never wait.
+        now[0] += 5.0
+        native.cpu_total_pct()
+        self.assertEqual(len(slept), 1)
+
     def test_keep_awake_flags(self):
         calls = []
 
