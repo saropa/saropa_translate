@@ -13,5 +13,6 @@
   "projconf.refused.protected": "This folder is protected from changes.",
   "projconf.refused.invalid_value": "This value cannot be used.",
   "projconf.refused.unreadable": "The settings file of the project cannot be read.",
-  "projconf.not_built": "This command is not built yet."
+  "projconf.error.not_folder": "Not a folder: {folder}",
+  "projconf.error.write": "The settings could not be written: {detail}"
 }
