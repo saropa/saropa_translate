@@ -67,6 +67,8 @@ export interface ReportsView {
       label: string | null; ref: string | null }[];
     total: number;
     folder: string | null;
+    /** Whose reports folder it is, so the screen can name it without showing a path. */
+    where: "project" | "tool";
     error: string | null;
     logRef: string | null;
   };
@@ -190,7 +192,9 @@ function filesView(ctx: TabContext, data: ReportsData | null): ReportsView["file
   const rows = (data?.files || []).map((f) => ({ id: f.name, name: f.name, type: f.type, at: f.at, outcome: f.outcome,
     // A web report opens in the browser by its name; everything else opens in an editor tab.
     label: f.label, ref: f.type === "web" ? null : ctx.ref(f.path) }));
-  return { state: failed ? "failed" : result ? "ready" : "loading", rows, total: data?.total || 0, folder: data?.folder || null,
+  // A protected project's reports live in the tool's own folder.
+  const where = data?.toolReports && data.folder === data.toolReports ? "tool" : "project";
+  return { state: failed ? "failed" : result ? "ready" : "loading", rows, total: data?.total || 0, folder: data?.folder || null, where,
     error: failed ? result!.error?.line || null : null,
     logRef: failed && result!.error?.log ? ctx.ref(result!.error.log) : null };
 }
@@ -372,6 +376,25 @@ async function browse(ctx: TabContext, id: unknown, open: (file: string) => Prom
   ctx.refresh();
 }
 
+/** Blocker kinds that are work still to do, not damaged text. */
+const SOFT_KINDS = ["missing", "unused"];
+
+/**
+ * Go where a blocked release is fixed: Problems (filtered to broken texts) while text is damaged,
+ * Translate when texts are only missing, else Problems.
+ */
+function fix(ctx: TabContext): void {
+  const { blockers } = releaseView(ctx);
+  // A host without cross-tab opening still answers the click by sending the state again.
+  if (!ctx.open || !blockers.length) {
+    ctx.refresh();
+  } else if (blockers.some((b) => !SOFT_KINDS.includes(b.kind))) {
+    ctx.open("problems", { severity: "broken" });
+  } else {
+    ctx.open(blockers.some((b) => b.kind === "missing") ? "translate" : "problems");
+  }
+}
+
 /** The controller; `open` is replaced by the tests so no browser starts. */
 export function makeController(open: (file: string) => Promise<void> = openInBrowser): TabController {
   return {
@@ -386,7 +409,13 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
     handle: async (op, args, ctx) => {
       const a = (args || {}) as { format?: unknown; id?: unknown };
       const format = formatOf(a.format) || formatOf(ctx.memory.format) || "html";
-      if (op === "export") {
+      if (op === "fix") {
+        fix(ctx);
+      } else if (op === "recheck") {
+        // Offered only after a failed check, whose last good answer is out of date.
+        ctx.requestCheck("project", "check again");
+        ctx.refresh();
+      } else if (op === "export") {
         await exportReport(ctx, format);
       } else if (op === "exportAll") {
         await exportAll(ctx, format);

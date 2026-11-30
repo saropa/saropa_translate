@@ -87,7 +87,8 @@
     "total": 3,
     "folder": "D:\\src\\my_app\\reports",
     "error": null,
-    "logRef": null
+    "logRef": null,
+    "where": "project"
   },
   "guard": {
     "state": "absent",

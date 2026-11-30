@@ -59,8 +59,9 @@
 
   /** "Made by ..." for a row (old records that only say "qwen" read "Qwen, version unknown"). */
   function madeByText(m) {
+    // "Made by unknown" read as an error; a record without a maker says exactly that.
     if (!m) {
-      return t("review.made.by", { who: t("review.made.unknown") });
+      return t("review.made.not_recorded");
     }
     if (m.kind === "qwen_unknown") {
       return t("review.made.by", { who: t("review.made.qwen_unknown") });
@@ -69,7 +70,7 @@
       return t("review.made.by", { who: modelName(m.model) });
     }
     const key = "review.engine." + m.engine;
-    return t("review.made.by", { who: i18n.has(key) ? t(key) : t("review.made.unknown") });
+    return m.engine !== "unknown" && i18n.has(key) ? t("review.made.by", { who: t(key) }) : t("review.made.not_recorded");
   }
 
   /**
@@ -101,13 +102,11 @@
     return { level: "attention", word: t("review.word." + chip) };
   }
 
-  /** The status tone of a chip: red for held-back texts, yellow for others waiting, green for none. */
+  /** The status tone of a chip: red for held-back texts, yellow for others waiting, none otherwise. */
   function chipTone(id, count) {
-    if (ACTION_CHIPS.indexOf(id) < 0) {
+    // An empty group is not a result: a row of green "OK" chips hid which groups held texts.
+    if (ACTION_CHIPS.indexOf(id) < 0 || !count) {
       return null;
-    }
-    if (!count) {
-      return "ok";
     }
     return id === "held_back" ? "bad" : "warn";
   }
@@ -161,7 +160,7 @@
     function build(node) {
       p.holder = el("div", { class: "kit-tab review-tab" });
       p.top = el("div", { class: "review-top" });
-      p.approval = el("div", { class: "kit-card review-approval", hidden: true });
+      p.approval = el("div", { class: "review-approval", hidden: true });
       p.notice = el("div", { class: "review-notice", role: "status", hidden: true });
       p.confirm = el("div", { class: "review-confirm" });
       p.body = el("div", { class: "review-body", hidden: true });
@@ -179,7 +178,8 @@
       p.primary = kit.primary("", function () { primaryClick(); });
       p.bulk = el("div", { class: "review-bulk", role: "group", "aria-label": t("review.bulk.label") });
       p.actions = el("div", { class: "kit-actions review-actions" }, [p.modelBox, p.primary, p.bulk]);
-      p.lastGood = el("p", { class: "kit-last-good-label review-last-good", hidden: true });
+      // One line saying what the group on screen holds, so "Locked" and the rest need no documentation.
+      p.hint = el("p", { class: "kit-muted review-chip-hint" });
       p.hidden = el("p", { class: "kit-muted review-hidden", hidden: true });
       p.emptyText = el("p");
       p.emptyLink = kit.button({ label: "", kind: "link", onClick: function () {
@@ -201,8 +201,8 @@
       p.exportBtn = kit.button({ label: t("review.more.export"), kind: "link", icon: "export",
         onClick: function () { act("export"); } });
       kit.append(p.more, [p.mark, p.importBtn, p.exportBtn]);
-      kit.append(p.body, [p.chips.node, p.actions, p.lastGood, p.hidden, p.list.node, p.more]);
-      kit.append(p.holder, [p.top, p.approval, p.notice, p.confirm, p.body]);
+      kit.append(p.body, [p.chips.node, p.hint, p.actions, p.hidden, p.list.node, p.more]);
+      kit.append(p.holder, [p.top, p.notice, p.confirm, p.body]);
       node.appendChild(p.holder);
     }
 
@@ -234,14 +234,19 @@
       if (state.status !== "ready") {
         return;
       }
+      if (state.lastGood) {
+        p.top.appendChild(el("p", { class: "kit-last-good-label review-last-good" },
+          kit.relTime(state.checkedAt, "kit.state.last_good")));
+      }
       const heldBack = (state.chips.find(function (c) { return c.id === "held_back"; }) || {}).count || 0;
       // A failed recheck already says so in red; the last good list keeps a plain headline.
       const tone = state.lastGood ? "info" : !state.total ? "ok" : heldBack ? "bad" : "warn";
-      p.top.appendChild(state.total
+      p.headline = state.total
         ? kit.headline({ tone: tone, title: tp("review.head.waiting", state.total), detail: t("review.head.how"),
           checkedAt: state.lastGood ? null : state.checkedAt })
         : kit.headline({ tone: tone, title: t("review.head.nothing"), detail: t("review.head.nothing_detail"),
-          checkedAt: state.lastGood ? null : state.checkedAt }));
+          checkedAt: state.lastGood ? null : state.checkedAt });
+      p.top.appendChild(p.headline);
     }
 
     /** The approval line: writes to this project are not approved yet (plan 7.8). */
@@ -253,8 +258,11 @@
       }
       p.approval.replaceChildren(
         el("p", { class: "review-approval-text" }, [kit.status({ level: "attention" }).node, el("span", { text: t("review.approval.text") })]),
-        kit.button({ label: t("review.approval.button"), onClick: function () { ctx.op("approveProject", null); } }));
-      kit.statusFrame(p.approval, "attention");
+        // Until writes are allowed every change is refused, so this is the tab's one primary action.
+        kit.button({ label: t("review.approval.button"), kind: state.confirm ? "secondary" : "primary",
+          onClick: function () { ctx.op("approveProject", null); } }));
+      // Inside the headline card, so the approval does not add a fourth card above the fold.
+      p.headline.appendChild(p.approval);
     }
 
     /** A line that is not a run: a refused start, a saved export, nothing to do. */
@@ -324,7 +332,7 @@
     /** The model picker: installed models, the current default first and selected (handover item 6). */
     function drawModels() {
       // Only a redo loads a model, so the picker shows only where the primary button redoes.
-      const show = state.translation && REDO_CHIPS.indexOf(chip) >= 0 && coverCount() > 0;
+      const show = state.translation && state.approved !== false && REDO_CHIPS.indexOf(chip) >= 0 && coverCount() > 0;
       p.modelBox.hidden = !show;
       const m = state.models || { choices: [], defaultTag: null };
       const choices = m.choices.length ? m.choices : [{ tag: "", name: "", isDefault: true }];
@@ -350,7 +358,12 @@
     function drawActions() {
       const spec = primarySpec();
       // While a question is open its own button is the one primary action (style guide 2: one per tab).
-      p.primary.hidden = !spec || Boolean(state.confirm);
+      // The approval button takes over while writes are not allowed.
+      p.primary.hidden = !spec || Boolean(state.confirm) || state.approved === false;
+      // With nothing waiting, locking or unlocking is optional: the button must not look like a to-do.
+      p.primary.classList.toggle("btn-primary", Boolean(state.total));
+      p.primary.classList.toggle("btn-secondary", !state.total);
+      p.hint.textContent = t("review.hint." + chip);
       if (spec) {
         p.primary.querySelectorAll(".btn-label")[0].textContent = spec.label;
       }
@@ -457,13 +470,12 @@
         el("div", { class: "kit-actions" }, [save, kit.button({ label: t("review.edit.cancel"), kind: "link", onClick: cancel })])]);
     }
 
-    /** One row's content: language, made by, English, the translation (old and new when redone), the ID. */
+    /** One row's content: flag, made by, English, the translation (old and new when redone), the ID. */
     function rowContent(row) {
       const holder = el("div", { class: "review-row" });
       const head = el("div", { class: "review-row-head" }, [
-        kit.flag(row.locale),
-        el("span", { class: "review-lang", text: languageName(row.locale) }),
-        el("span", { class: "review-code", text: row.locale }),
+        // The group header already names the language; the flag keeps the name for screen readers.
+        kit.flag(row.locale, { label: languageName(row.locale) }),
         el("span", { class: "review-made", text: madeByText(row.madeBy) })
       ]);
       const english = el("p", { class: "review-english" }, [el("span", { class: "review-tag", text: t("review.row.english") }),
@@ -573,8 +585,6 @@
           return;
         }
         chooseChip();
-        p.lastGood.hidden = !state.lastGood;
-        p.lastGood.replaceChildren(state.lastGood ? kit.relTime(state.checkedAt, "kit.state.last_good") : "");
         drawList(false);
         drawActions();
       },

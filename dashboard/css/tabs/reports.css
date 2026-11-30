@@ -17,6 +17,9 @@
   border-radius: 2px;
   background: var(--screen-card);
 }
+/* A part of the shared card; the kit's status class draws its colored border. */
+.reports-part { display: grid; gap: 8px; min-width: 0; padding: 8px 12px; }
+.reports-subtitle { margin: 0; font-size: var(--vscode-font-size); font-weight: 600; }
 .reports-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .reports-title { margin: 0; font-size: 14px; font-weight: 600; }
 .reports-card .kit-actions { margin-top: 4px; }
@@ -32,12 +35,9 @@
 }
 
 .reports-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.reports-blockers { display: grid; gap: 8px; justify-items: start; }
-.reports-blockers .reports-list { justify-self: stretch; }
 /* Rows wrap at 380 px: the main column first, then time, status and the action. */
 .reports-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 8px; }
 .reports-row-main { display: flex; flex: 1 1 200px; flex-wrap: wrap; gap: 4px 8px; min-width: 0; overflow-wrap: anywhere; }
-.reports-name { color: var(--screen-muted); }
 
 .reports-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
 .reports-refused { display: grid; gap: 4px; }

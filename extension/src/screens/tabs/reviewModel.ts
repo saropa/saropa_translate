@@ -358,11 +358,11 @@ export function modelParts(tag: string): ModelParts {
   return { tag, name, version: m[2] || "", size: m[3] ? `${m[3]}${m[4].toUpperCase()}` : "" };
 }
 
-/** "Qwen 3.5, 9B", "Qwen 3", or the tag itself. */
+/** "Qwen 3.5 9B", "Qwen 3", or the tag itself (style guide 3.3: name and size, never the tag). */
 export function modelLabel(tag: string): string {
   const p = modelParts(tag);
   const head = p.version ? `${p.name} ${p.version}` : p.name;
-  return p.size ? `${head}, ${p.size}` : head;
+  return p.size ? `${head} ${p.size}` : head;
 }
 
 /** One choice of the redo model picker. */

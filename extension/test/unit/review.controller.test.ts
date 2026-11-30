@@ -222,7 +222,7 @@ describe("review tab: redo", () => {
     assert.equal(selection.length, 2);
     assert.equal(files.removed.length, 1);
     assert.equal(r.confirms.length, 1);
-    assert.match(r.confirms[0].text, /Redo 3 texts in .* with Qwen 3, 8B\?/);
+    assert.match(r.confirms[0].text, /Redo 3 texts in .* with Qwen 3 8B\?/);
     assert.equal(r.confirms[0].action, "Redo 3 Texts");
     await r.click();
     const run = r.runs[1];
@@ -239,7 +239,7 @@ describe("review tab: redo", () => {
     files.texts.set("D:\\logs\\run.log", facts({ models: ["qwen3.5:9b"] }));
     await controller.handle("redo", { chip: "old_engine", ids: [], model: "qwen3.5:9b" }, r.ctx);
     assert.ok(!r.runs[0].args.includes("--model"));
-    assert.match(r.confirms[0].text, /Qwen 3\.5, 9B/);
+    assert.match(r.confirms[0].text, /Qwen 3\.5 9B/);
     await controller.handle("redo", { chip: "old_engine", ids: [], model: "evil:1b" }, r.ctx);
     assert.ok(!r.runs[1].args.includes("--model"));
   });

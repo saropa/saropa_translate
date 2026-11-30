@@ -470,7 +470,7 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
   }
   // A redo the CLI would refuse is not offered: the approval line says how to allow it.
   if (facts && !facts.approved) {
-    notify(ctx, { tone: "attention", text: t("Changes to this project are not approved yet. Use Approve Writes to This Project first.") });
+    notify(ctx, { tone: "attention", text: t("Changes to this project are not approved yet. Use Allow Changes first.") });
     return;
   }
   ctx.askConfirm({ text, action: pl(count, t("Redo 1 Text"), t("Redo {count} Texts", { count })), data: { op: "redo", ids: chosen.map((r) => r.id), model, count } });
@@ -688,7 +688,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         return;
       }
       ctx.askConfirm({ text: t("Allow Saropa Translate to change the translation files of {name}? Every change keeps a backup.", { name }),
-        action: t("Approve Writes"), data: { op: "approveProject", name } });
+        action: t("Allow Changes"), data: { op: "approveProject", name } });
       return;
     }
     case "dismissNotice":
