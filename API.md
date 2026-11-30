@@ -1,0 +1,205 @@
+# Saropa Translate API
+
+For developers and agent builders who want to drive the translation hub from code, a script, an
+editor extension or an LLM agent. As of 2026-11-30.
+
+| Surface | Status | Use it for |
+|---|---|---|
+| [1. Command line](#1-command-line) `scripts/translate.py` | Built | Scripts and shells; every hub feature |
+| [2. Daemon loopback API](#2-daemon-loopback-api) `http://127.0.0.1:<port>/api/` | Built (WS11) | The live dashboard and the VS Code extension: status, report views, actions, job control |
+| [3. Agent API (MCP)](#3-agent-api-mcp) `translate.py mcp` | **Planned** (WS25), not built | Claude Code, Claude desktop, VS Code agents, Codex, Cursor |
+
+Rules that bind every caller are in [section 4](#4-rules-for-every-caller). The design behind each
+surface is in [plans/](plans/README.md): WS07 (CLI), WS11 (daemon), WS13 (extension), WS25 (agents).
+
+## 1. Command line
+
+One entry point: `python scripts/translate.py <command> [args...]`. `translate.py --help` lists every
+command with its gate; `translate.py <command> --help` shows that command's flags. With no command
+on an interactive console, a numbered menu opens. The command table is `COMMANDS` in
+[scripts/translate.py](scripts/translate.py).
+
+Global options (before or after the command name): `--settings-dir DIR` (hub data folder, below)
+and `--ui-locale TAG` (language of messages).
+
+### Machine-readable output
+
+| Command | Flag | Output |
+|---|---|---|
+| `status progress` | `--json` | Audit history per project |
+| `doctor <project>` | `--json` | Config findings (WS06 rules) |
+| `audit <project>` | (always) | Writes the audit JSON `audit.v1` (contract C5) into the hub data folder |
+| `findings ...` | `--format json` (`md`, `csv`) | Findings of the last audit |
+| `report <audit>` | `--format json` (`html`, `md`, `csv`) | Report data `report-data.v1`, written into `--out` |
+| `levels list` | `--format json` | Quality level per string and language (contract C12) |
+| `keyscan <project>` | `--format json` | Two-way key scan (contract C17) |
+| `setup check` | `--json` | Setup items (contract C16) |
+| `run <project> --dry-run` | `--json` | Run estimate and every request; contacts no model |
+
+### Exit codes
+
+`0` done or nothing found, `1` findings or a refused value, `2` usage or config error. A command
+that writes asks for a typed `yes` on an interactive console where its gate says so (`set`,
+`keyscan remove`, `setup fix`, `projects approve`); without a console it refuses.
+
+### Commands that write
+
+Everything else is read only. Catalog values are written only through `commit_value` (contract C6),
+which validates, backs up and records provenance.
+
+| Command | Writes |
+|---|---|
+| `run` (alias `translate`), `redo run` | Translated values; needs the owner's go-ahead (section 4) |
+| `set`, `import_overrides`, `variants`, `keyscan remove`, `levels --apply`, `redo restore`/`keep` | Catalog values or level history, through C6 |
+| `projects add`/`approve`/`revoke` | The hub registry and a first `.saropa-translate/config.yaml` |
+| `settings set` | Hub settings files (contract C15) |
+| `manifest` | `manifest.json` only |
+| `setup fix` | The PC, after a preview and a typed yes |
+
+### Hub data folder
+
+`--settings-dir`, else `SAROPA_TRANSLATE_SETTINGS_DIR`, else `%LOCALAPPDATA%\saropa-translate`, else
+`~/.saropa-translate`. It holds the registry, settings, audits and `daemon/`.
+
+## 2. Daemon loopback API
+
+Started by `translate.py daemon serve`. Code: [scripts/.shared/daemon/api.py](scripts/.shared/daemon/api.py)
+(contract), `server.py` (server), `status.py` (status document). Clients: the dashboard
+(`dashboard/js/data.js`) and the extension (`extension/src/daemonClient.ts`).
+
+### Connecting
+
+- **Loopback only.** The server binds `127.0.0.1` on a port the OS picks. Requests whose `Host` is
+  not `127.0.0.1:<port>` or `localhost:<port>` get 421.
+- **Session file** `<hub data folder>/daemon/session.json`, readable by the current user only:
+  `{"schema": "daemon-session.v1", "url": "http://127.0.0.1:<port>", "port": <port>, "token": "<token>", "started_at": "<stamp>"}`.
+  Refuse a file that names any other host.
+- **Token** in the `X-Saropa-Session` header on every `/api/` request, never in a URL. A wrong or
+  missing token gets 403 and changes nothing.
+- Request bodies are capped at 1 MB.
+
+### Routes
+
+| Method | Route | Answer |
+|---|---|---|
+| GET | `/api/status` | Status document `jobs.v1` (below) |
+| GET | `/api/view/<name>?<params>` | One `report-data.v1` view: `meta`, `overview`, `project`, `language`, `findings`, `levels`, `models`, `config`, `jobs`, `pc`, `setup`, `keyscan` |
+| GET | `/api/strings?locale=<tag>` | The page catalog (UI strings) |
+| POST | `/api/action` | One action (below), JSON body |
+| POST | `/api/open_code` | A one-time code for `/open` (used by `translate.py daemon open`) |
+
+### Status document `jobs.v1`
+
+```json
+{"schema": "jobs.v1", "generated_at": "<stamp>",
+ "daemon": {"state": "idle | waiting | translating | paused | error",
+            "reason": null, "reason_params": {}, "current": null,
+            "model": null, "vram_bytes": null, "last_error": null},
+ "jobs": [{"job_id": "j-...", "project": "contacts", "locales": ["fr"], "state": "...",
+           "priority": 0, "window": "now", "position": 0, "done": 0, "failed": 0,
+           "parked": 0, "total": 0, "started_at": null, "updated_at": null, "eta": null}],
+ "alerts": [{"time": "<stamp>", "severity": "...", "code": "...", "params": {}, "text": "..."}]}
+```
+
+`reason` is a code; show it with the page catalog key `daemon.reason.<code>`.
+
+### Actions
+
+Body: `{"kind": "<kind>", ...fields}`. Never send `owner`: the daemon makes the owner record itself
+after the token check, and refuses a body that carries one.
+
+| Kind | Required fields | Optional |
+|---|---|---|
+| `levels.preview` | `action`, `filters` | |
+| `levels.apply` | `action`, `filters`, `reason` | |
+| `settings.change` | `request` | |
+| `keys.set` | `engine`, `value` (never echoed back) | |
+| `keys.delete` | `engine` | |
+| `setup.apply` | `item_id`, `confirmed_by` (must be `"click"`) | |
+| `keyscan.preview_remove` | `project`, `keys` | |
+| `keyscan.remove` | `project`, `keys` | |
+| `jobs.queue` | `project`, `locales`, `levels` (`missing`, `failed`, `outdated`), `window` (`now`, `idle`, `overnight`) | `keys`, `priority`, `limits` (`max_strings`, `max_gpu_hours`, `max_attempts`), `expires_at` |
+| `jobs.run_now`, `jobs.pause`, `jobs.resume`, `jobs.cancel` | `job_id` | |
+| `jobs.priority` | `job_id`, `priority` (whole number, 0 or more) | |
+| `jobs.reorder` | `job_id`, `position` (whole number, 0 or more) | |
+
+Answer envelope:
+
+```json
+{"ok": true,  "kind": "<kind>", "result": {}}
+{"ok": false, "kind": "<kind>", "error": {"code": "token | invalid | refused | not_found | unavailable", "problems": ["..."]}}
+```
+
+The daemon API is the owner's surface (ruling D27): the dashboard and the extension. It is not the
+agent API; agents use section 3.
+
+## 3. Agent API (MCP)
+
+**Planned, not built.** The design is [plans/workstreams/ws25_llm_access.md](plans/workstreams/ws25_llm_access.md);
+names below may change while it is built. This section will be updated as each task lands.
+
+### Server
+
+`python scripts/translate.py mcp`: a Model Context Protocol server on stdio, started by the agent's
+client. No port, nothing reachable off the PC. Speaks MCP 2025-11-25 and 2026-07-28. Standard
+library only. Each tool returns structured JSON with an output schema, using the same shapes as
+the CLI (C5, C12, C15, C16, C17, `report-data.v1`, `jobs.v1`).
+
+### Tools
+
+| Tier | Tools | Writes |
+|---|---|---|
+| Read | `hub_status`, `list_projects`, `get_view`, `list_findings`, `explain_check`, `doctor`, `setup_check`, `key_scan`, `list_levels`, `list_models`, `jobs_status`, `read_catalog_entry` | Nothing |
+| Preview | `audit_project` (the audit JSON only), `preview_set_value`, `preview_variants`, `estimate_run`, `preview_setup_fix`, `preview_key_removal` | Nothing in any catalog |
+| Act | `start_translation_job`, `set_value`, `make_variants`, `remove_keys`, `apply_setup_fix`, `change_level` | Through C6 or the daemon queue, as the agent access setting allows |
+
+Act tools are marked `destructiveHint`, so the client asks the user before each call.
+
+### Resources and prompts
+
+Resources: `saropa://project/<name>/audit`, `saropa://project/<name>/report`,
+`saropa://project/<name>/catalog/<locale>` (read only). Prompts: `triage_project`,
+`explain_finding`, `prepare_release_check`.
+
+### Agent access setting (ruling D36)
+
+Hub setting `agents.access`, with an optional per-project override:
+
+| Level | Read and preview | Act tools |
+|---|---|---|
+| `off` | No tools listed | No |
+| `read` | Yes | Not listed |
+| `ask` | Yes | Make a proposal; it runs when the user clicks Approve in the extension or dashboard |
+| `user_directed` (default) | Yes | Act when the user asked; the client's approval prompt is the user's direction |
+| `unattended` | Yes | Act without a person, within per-project caps; off until the user picks a project |
+
+An agent job runs in the daemon with its own owner record (actor `agent`, surface `mcp`,
+`confirmed_by: "client_prompt"`, the client's name), passes admission and the daily cap, is labeled
+with the client's name, and can be paused or canceled like any other job. If the user picks "always
+allow" for an act tool in their client, `user_directed` behaves like `unattended` for that client.
+
+### Clients
+
+- **Claude Code:** a plugin in this repository (`integrations/claude/`, marketplace file at the root):
+  `/plugin marketplace add saropa/saropa_translate`. It starts the server and adds skills, slash
+  commands and a hook that blocks hand edits to registered catalogs.
+- **Other agents:** the same skills in the open `SKILL.md` format (`integrations/skills/`), and the
+  server in the client's MCP config.
+- **VS Code:** the extension hands the server to VS Code (`mcpServerDefinitionProviders`) and adds
+  two editor tools: `saropa_openFinding`, `saropa_showPage`.
+- **Claude desktop:** the server in its MCP config; a one-click `.mcpb` bundle later.
+
+## 4. Rules for every caller
+
+1. **The hub is the only writer.** Never edit a catalog file directly; write through `set`,
+   `import_overrides` or the agent API, which go through `commit_value` (C6).
+2. **US English is the source** and is never written. en-GB and other English variants are
+   translations (`variants`).
+3. **Model runs need the go-ahead.** A real run starts only from the owner's terminal with the
+   owner's go-ahead, from a job the owner queues, or from an agent job the agent access setting
+   allows. Never set `SAROPA_TRANSLATE_OWNER_GO` in code, scripts, tests or config. The engine gate
+   refuses any process with agent environment variables (`CLAUDECODE`, `CLAUDE_CODE_*`, ...).
+4. **Never pose as another surface.** Do not read `daemon/session.json` to act as the extension.
+5. **Keys are never shown.** API keys go in through `translate.py keys set` or `keys.set` and never
+   come back in an answer, log or report.
+6. **Loopback only.** Nothing listens off `127.0.0.1`.
