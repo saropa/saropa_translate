@@ -65,5 +65,16 @@
   "engines.old.total": "{count} shipped strings were made by an older model ({globs}).",
   "engines.old.row": "  {project}: {hub} by an older model, {unknown} Qwen, version unknown (old cache)",
   "engines.old.error": "  {project}: not counted ({error})",
-  "engines.error.damaged": "A file could not be read: {detail}"
+  "engines.error.damaged": "A file could not be read: {detail}",
+  "engines.ollama.help": "Install, update or start Ollama with the command the status shows for this PC (owner go-ahead)",
+  "engines.opt.step": "install, update or start",
+  "engines.ollama.no_command": "No install command on this PC. Get Ollama from {url}",
+  "engines.ollama.failed": "{command} failed: {error}",
+  "engines.ollama.install.done": "Ollama installed.",
+  "engines.ollama.update.done": "Ollama updated.",
+  "engines.ollama.start.done": "Ollama started.",
+  "engines.progress.install": "Installing Ollama",
+  "engines.progress.update": "Updating Ollama",
+  "engines.progress.start": "Starting Ollama",
+  "engines.progress.pull": "Downloading {tag}"
 }
