@@ -130,3 +130,6 @@ build CRLF cases in code (`"a\r\nb"`), not in fixture files.
   round-trip; 164 rows match the expected span list exactly, 3 differ on purpose (`markup.004`
   md_bold, `markup.007` domain, `brand.002` pub.dev as domain). Plan 3.12 English column: 20 of 20
   round-trip. Task 6 (90,000 strings) not run: LOCAL.
+- 2026-11-30: checked against code at 347b092. Tasks 1-5: `hub/spans/` and `test_spans_*.py` present;
+  hub suite run on Windows (Python 3.14), every test file passed. Task 6 open: no recorded result
+  (`bugs/human/WS02_FULL_SPAN_ROUND_TRIP.md`).

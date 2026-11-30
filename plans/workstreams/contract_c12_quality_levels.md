@@ -133,3 +133,13 @@ is recorded for it. Point numbers are unchanged because code and plans cite them
 | 9 | Whether native reviewers may block, and whether their actions are limited to their locales | **Open** for the locale limit; review import is not built. Blocking by reviewers is a user choice (picker, default off); as built only the owner blocks | `hub/memory/levels.py` (`BLOCK`) |
 | 10 | Scope of a language action; queueing `translated` strings for an upgrade | Settled (owner guidance R32): current project by default with an "all projects" option in the scope picker; upgrade queueing optional, default off. Built: `levels` takes one project and has `--include-translated`. Not built to this: the live dashboard's project filter starts at "all" and has no upgrade control; the CLI has no "all projects" option | `hub/cli/levels.py`, `hub/report/levels.py`, `dashboard/js/pages.js` (`levelActions`) |
 | 11 | Whether an unchecked imported value counts as `translated` before its first scan | Settled as built: a value with no history is `translated` in the write path; the level list validates it and shows `failed` on a hard finding. `hub/validate/levels.py` `outcome` still marks a clean import as open | `hub/write/commit.py` (`initial`), `hub/audit/levels.py` (`_row`) |
+
+## Status log
+
+- 2026-11-30: checked against the code on `build/plans`, `docs/OPEN_ITEMS.md` and the 2026-11-29 build
+  rulings (suites not re-run). No new ruling on points 1, 2, 3, 6, 8 or 9: they stay open (reject and
+  re-approval are still refused; no `invalidate`). Rulings O1 (inline confirm counts as the typed
+  "yes") and O2 (translation features on) change no point. Point 10: the dashboard filters now default
+  to the current project, which supersedes `starts at "all"` in the table; the dashboard upgrade control
+  and a CLI "all projects" option are still not built. The extension Review tab has Approve, Lock,
+  Unlock and Use English (clear), each on a click; it has no Reject.

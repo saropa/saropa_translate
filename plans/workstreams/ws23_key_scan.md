@@ -122,3 +122,8 @@ that project's extractor (which would run its code and is not allowed without ap
   `commit_value` with owner provenance and a C12 reason; refused values (blocked, protected) are reported
   and the others continue; English sources are listed for a hand edit. Tests: `test_keyscan_remove.py`
   13 (one runs the real `commit_value` on a temp copy), `test_keyscan_cli.py` 16.
+- 2026-11-30: checked against the code on `build/plans` (suites not re-run). Tasks 1-4 are present. Task
+  5 stays open: no recorded run on real projects (`bugs/human/WS23_KEY_SCAN_ON_REAL_PROJECTS.md`).
+  Removing an unused text from the extension waits on the unmerged `build/w3-1` (owner ruling O1; the
+  command still wants a typed "yes"). Writing a change set into a D35 bug file (open item 4) is not
+  built.

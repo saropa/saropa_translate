@@ -129,3 +129,6 @@ None.
   `_golden` 2 (78 in total). `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models`:
   tooling 23, bench 37, hub 302, models 24 ran, all passed (exit 0). `python3 -B scripts/check.py`
   passed. Python 3.13.18, Linux. Task 8 (precision sample) is LOCAL.
+- 2026-11-30: checked against code at 347b092. Tasks 1-7 and 9: `hub/validate/` and
+  `test_validate_*.py` present; hub suite run on Windows (Python 3.14), every test file passed. Task 8
+  open: no precision figures recorded (`bugs/human/WS03_PRECISION_SAMPLE.md`).

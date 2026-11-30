@@ -125,6 +125,11 @@ DPAPI and `%LOCALAPPDATA%` are Windows-only: LOCAL-VERIFY. Tests always pass an 
 
 ## Status log
 
+- 2026-11-30: checked against the code on `build/plans` (suites not re-run). Tasks 1, 3, 4, 5 (hook line
+  is in `.githooks/pre-commit`), 6 and 7 are present. Task 2 DPAPI check stays open: no recorded result.
+  Gap in the extension: the Engines tab calls `keys set <engine> --stdin`, which `cmd_keys.py` does not
+  accept yet; it waits on the unmerged `build/w3-1` (owner ruling O1), so storing a key from the
+  extension is not done. Open item 2 (environment-variable picker) is still not built.
 - 2026-11-29: task 6 checked against merged code: `needs_key` is in `hub/models/model_registry.json`
   (false for every tracked engine), the dashboard shows present or absent with replace and delete
   (`dashboard/js/pages.js`), and `daemon/hub_backend.py` handles `keys.set` and `keys.delete`. This

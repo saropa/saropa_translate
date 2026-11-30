@@ -240,3 +240,12 @@ Drive type and bus detection, registry, ctypes and CIM probes are Windows-only: 
     from NVIDIA headers, and the driver does not list the id by name. LOCAL-VERIFY: the owner sets Prefer
     No Sysmem Fallback in NVIDIA Control Panel and the check must then read `prefer_no_sysmem_fallback`.
   - Unverified: everything macOS, as before.
+- 2026-11-30: checked against the code on `build/plans` (suites not re-run). Tasks 1, 2 and 6-9 are
+  present. Tasks 10 and 11 are built, including the RAM module list and Sysmem Fallback reader; this
+  supersedes "task 10 partly done" under "Latest status". Their LOCAL-VERIFY stays open
+  (`bugs/human/WS18_LIVE_READERS_WINDOWS_CHECK.md`). Tasks 3-5 (LOCAL) stay open: no drive results
+  recorded (`bugs/human/WS18_STORAGE_PROFILE_REAL_DRIVES.md`). "No UI surfaces it yet" under "CLI
+  output for the UI" is out of date: the extension Setup > Settings tab uses `pc_profile` and
+  `profile_storage`. Still open: `hub/pc_profile/gaps.py` `_inside_git_repo` has no absolute-path guard
+  (WS22 open item 7); the `cmd_test.py` `_patterns` docstring still cites the removed
+  `platform.platform()` call.

@@ -131,3 +131,9 @@ None.
   15, applied 15, 4 jobs), model choice (saved), key add and delete (row status updates, value never
   in the page), key removal (1 removed, source file listed), no console warning. Unverified: the same
   clicks on Windows with the real hub folder and DPAPI (LOCAL, bugs/human file above).
+- 2026-11-30: checked against code at 347b092. Tasks 1-4, 4b and 6-11: `hub/report/`,
+  `hub/cli/report.py`, `dashboard/` and `test_report_*.py` present; a text search finds no
+  `fetch(` call in `dashboard/`; hub suite run on Windows (Python 3.14), every test file
+  passed. The browser checks were not repeated (unverified). Open, no recorded result: task 5
+  (`bugs/human/WS08_REPORT_SCREENSHOTS.md`) and the live-action check
+  (`bugs/human/WS08_LIVE_DASHBOARD_ACTIONS.md`).

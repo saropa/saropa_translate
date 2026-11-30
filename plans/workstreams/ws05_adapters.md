@@ -130,3 +130,8 @@ letters on the owner's PC: accept both separators. Both are LOCAL-VERIFY.
   `PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/test.py tooling bench hub models` exit 0: tooling 23,
   bench 34, hub 106 (75 new in `test_adapters_*.py`, 1 skipped Windows-only storage test), models 24;
   `python3 -B scripts/check.py` passed. Task 5 (LOCAL) not started. Branch based on WS01 PR #1.
+- 2026-11-30: checked against code at 347b092. Tasks 1-4 and 6 (cloud half): `hub/adapters/` and
+  `test_adapters_*.py` present; hub suite run on Windows (Python 3.14), every test file passed. Open
+  item 4 is covered: `locale_keys` exists (`adapters/_catalog.py`) and the audit and baseline use it.
+  Open, no recorded result: task 5 and the real-file half of task 6
+  (`bugs/human/WS05_REAL_CATALOG_READ_AND_RENDER.md`).

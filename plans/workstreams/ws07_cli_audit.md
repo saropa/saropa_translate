@@ -1,6 +1,6 @@
 # WS07: CLI, project config and read-only audit
 
-Status: tasks 1-6, 8 and 9 done (task 1: config stays JSON, decided 2026-11-29); 7 LOCAL, in `bugs/human/WS07_AUDIT_COUNTS_AND_SETTINGS_ON_WINDOWS.md`. Wave 3 (skeleton may start in wave 2). Mode: CLOUD; LOCAL for the reproduction
+Status: tasks 1-6, 8 and 9 done (task 1: config stays JSON, decided 2026-11-29); 7 LOCAL, in `bugs/human/WS07_AUDIT_COUNTS_AND_SETTINGS_ON_WINDOWS.md`. QA queue requirement: intake and closing built; fixing reports and checks for unlinked reports not built. Wave 3 (skeleton may start in wave 2). Mode: CLOUD; LOCAL for the reproduction
 of the plan 3.1 counts. Branch: `ws07-cli-audit`. Plan phases 1-3. Hub plan sections: 3.1 (counts to
 reproduce), 6.8 (CLI command list), 8.1 (on-demand scan), 8.4 (findings list), 11 (per-project
 `.saropa-translate/` folder), 9.3 (registry, read only here).
@@ -30,7 +30,7 @@ read-only status is `translate.py status`. Hub auto-commit is off
   `status.py`, `audit.py`, `scan.py`, `findings.py`, `doctor.py`, `settings.py`)
 - `scripts/.shared/hub/project_config/` (config loader and schema)
 - `scripts/.shared/hub/settings/` (contract C15: shared and per-project settings view, change requests,
-  validation, atomic writes, history; defined in `plans/workstreams/ws13_extension.md`)
+  validation, atomic writes, history; defined in `plans/history/2026.11/2026.11.30/ws13_extension.md`)
 - `scripts/.shared/hub/audit/` (orchestration, C5 writer)
 - `scripts/.shared/hub/tests/test_cli_*.py`, `test_audit_*.py`, fixtures under `fixtures/cli/`,
   `fixtures/audit/`
@@ -242,3 +242,11 @@ shows the changes inline, then runs it without `--dry-run`.
 - 2026-11-29: task 1 decided: config and registry files stay JSON content (no PyYAML). Every manual
   or PC item of WS07 is in `bugs/human/WS07_AUDIT_COUNTS_AND_SETTINGS_ON_WINDOWS.md` and
   `bugs/human/HUB_PROJECT_SETUP_PREREQUISITE.md`. No cloud work left.
+- 2026-11-30: checked against code at 347b092. Tasks 1-6, 8 and 9: `hub/cli/`, `hub/audit/`,
+  `hub/project_config/`, `hub/settings/` and their tests present; the commands are rows of
+  `scripts/translate.py`; hub suite run on Windows (Python 3.14), every test file passed. Task 7 open:
+  no reproduced counts recorded. "No cloud work left" above covers the numbered tasks only: under
+  "Requirement: QA queue intake", fixing reports and checks for the `no_check` items are not built.
+  The "QA queue" UI described there now exists in the extension's Problems screen
+  (`extension/src/screens/tabs/problems.ts`: Reported Bugs, Close Fixed Reports); not run in a VS
+  Code host here (unverified).
