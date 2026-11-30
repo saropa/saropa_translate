@@ -7,18 +7,16 @@ the Node tests. This script runs the real ``hub.report.bundle.build`` over the
 synthetic WS08 fixtures (``scripts/.shared/hub/tests/fixtures/report``) and
 writes two files next to the tests:
 
-* ``test/fixtures/report-static.json``: the read-only bundle (task 3 fallback);
+* ``test/fixtures/report-static.json``: the read-only bundle (the static report);
 * ``test/fixtures/report-live.json``: the same data in live mode (level
-  actions and the per-string list are present only in live mode);
-* ``media/error-bundle.json``: the error-state bundle the extension shows
-  when no report can be read at all (shipped with the extension).
+  actions and the per-string list are present only in live mode).
 
 Run it after a change to the hub report views (from the repository root):
 
     python3 extension/test/make_fixtures.py
 
 It reads only tracked fixtures and the tracked model table; it writes only
-the three files above. No model, network or project is touched.
+the two files above. No model, network or project is touched.
 """
 from __future__ import annotations
 
@@ -30,7 +28,6 @@ REPO = Path(__file__).resolve().parents[2]
 SHARED = REPO / "scripts" / ".shared"
 FIXTURES = SHARED / "hub" / "tests" / "fixtures" / "report"
 OUT = REPO / "extension" / "test" / "fixtures"
-MEDIA = REPO / "extension" / "media"
 # Guarded so running twice in one interpreter does not stack path entries.
 if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
@@ -72,8 +69,6 @@ def main() -> int:
         # The fixture audit has a time; the fixed one only fills a gap so reruns match.
         data["generated_at"] = data["generated_at"] or GENERATED_AT
         write(OUT / f"report-{mode}.json", data)
-    # The error text is filled in by the extension (fallback.errorBundle) with the real reason.
-    write(MEDIA / "error-bundle.json", bundle.build(None, audit_error=""))
     return 0
 
 

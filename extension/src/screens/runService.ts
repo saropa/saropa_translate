@@ -12,8 +12,8 @@
  *     (always, or only on failure as the request says) and the screen gets the summary and path;
  *   - progress lines (contract C-A) on stderr drive the run bar; stdout is kept whole for the JSON.
  *
- * Why not runner.ts startRun: it merges stdout and stderr and cannot write stdin, and this service
- * needs the JSON document on stdout alone and the key set path (W3-1) needs stdin.
+ * stdout and stderr are kept apart, and stdin can be written: this service needs the JSON document
+ * on stdout alone, and the key set path (W3-1) needs stdin.
  *
  * No vscode import: the spawn is injected, so the tests use a fake child.
  */

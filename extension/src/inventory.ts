@@ -5,7 +5,7 @@
  *
  * Pure data, no vscode import. A screen's ControlSpec.fn (screens/tab.ts) is an id from here.
  * test/unit/inventory.test.ts keeps it in step with the two Python entry scripts, so a new command
- * cannot be added without a row. pageSpecs.ts has the old pages' own list until those pages go.
+ * cannot be added without a row, and a row cannot claim a screen that does not offer it.
  *
  * Ids: the command name, then a dot and its action or option when it has several ("levels.approve",
  * "catalog_check.init_baseline"); "build." and the mode for scripts/build.py. Dashes become "_".
@@ -19,25 +19,30 @@ export type InventoryTab = (typeof INVENTORY_TABS)[number];
 /**
  * How the user reaches a function:
  *   control    a button or another control on its tab runs it;
- *   auto       it runs by itself (a check on opening, a list that fills itself);
+ *   auto       it runs by itself (a check on opening, a list that fills itself), or `by` names what
+ *              runs it or shows its answer;
+ *   missing    no screen offers it: a known gap, pinned by the test so the list only shrinks;
  *   none       no control by design (see the note);
  *   unoffered  deliberately not offered (owner rule);
  *   blocked    waits on an owner ruling.
  */
-export type Reach = "control" | "auto" | "none" | "unoffered" | "blocked";
+export type Reach = "control" | "auto" | "missing" | "none" | "unoffered" | "blocked";
 
 /** One command-line function. */
 export interface InventoryEntry {
   id: string;
   /** The tab it belongs to; null when no tab shows it. */
   tab: InventoryTab | null;
-  /** Other tabs that offer it too. */
+  /** Other tabs that offer it too (each of them declares a control for it). */
   also?: readonly InventoryTab[];
   reach: Reach;
   /** Shown only with the "Show tool developer functions" option. */
   dev?: true;
-  /** The command, mode or action is added by a later work package, so it may not exist yet. */
-  pending?: true;
+  /**
+   * For an `auto` row no tab declares: the row whose control covers it, or the source file under src/
+   * that runs it.
+   */
+  by?: string;
   /** Why there is no control, or what holds it back. */
   note?: string;
 }
@@ -48,7 +53,7 @@ const control = (id: string, tab: InventoryTab, extra: Extra = {}): InventoryEnt
   ({ id, tab, reach: "control", ...extra });
 const auto = (id: string, tab: InventoryTab | null, extra: Extra = {}): InventoryEntry =>
   ({ id, tab, reach: "auto", ...extra });
-const without = (id: string, tab: InventoryTab | null, reach: "none" | "unoffered" | "blocked", note: string,
+const without = (id: string, tab: InventoryTab | null, reach: "missing" | "none" | "unoffered" | "blocked", note: string,
                  extra: Extra = {}): InventoryEntry => ({ id, tab, reach, note, ...extra });
 
 const NLLB_RULE = "no new NLLB runs (owner rule)";
@@ -56,48 +61,49 @@ const NLLB_RULE = "no new NLLB runs (owner rule)";
 export const INVENTORY: readonly InventoryEntry[] = [
   // ---- Audit > Overview: the project check and progress ----
   auto("health", "overview"),
-  auto("audit", "overview"),
-  auto("status", "overview"),
+  auto("audit", "overview", { by: "health" }),
+  auto("status", "overview", { by: "projects.list" }),
   auto("status.progress", "overview"),
   auto("doctor", "overview"),
-  auto("scan", "overview"),
+  auto("scan", "overview", { by: "scan.all" }),
   control("scan.all", "overview", { dev: true }),
-  auto("coverage_report.show", "overview"),
-  auto("catalog_check.check", "overview"),
+  auto("coverage_report.show", "overview", { by: "health" }),
+  auto("catalog_check.check", "overview", { by: "health" }),
   without("projects.add", "overview", "none", "runs by itself on the first check; writes the tool's data folder only"),
   // Opens the live report from the section's overflow menu.
   control("daemon.open", "overview"),
 
   // ---- Audit > Problems ----
-  auto("findings.list", "problems"),
+  auto("findings.list", "problems", { by: "health" }),
   control("findings.qa", "problems", { dev: true }),
   // Sits with the Reported Bugs chip (owner ruling), so developer only like the list itself.
   control("findings.qa_close", "problems", { dev: true }),
-  auto("keyscan.scan", "problems"),
+  auto("keyscan.scan", "problems", { by: "health" }),
   control("keyscan.remove", "problems"),
-  auto("verify_locales", "problems"),
-  auto("check_locale_garbage", "problems"),
-  auto("bad_translations.check", "problems"),
-  control("bad_translations.purge", "problems"),
+  auto("verify_locales", "problems", { by: "health" }),
+  auto("check_locale_garbage", "problems", { by: "health" }),
+  auto("bad_translations.check", "problems", { also: ["overview"] }),
+  control("bad_translations.purge", "problems", { also: ["overview"] }),
   control("semantic_check", "problems", { dev: true }),
   control("catalog_check.init_baseline", "problems"),
-  auto("catalog_check.shrink_baseline", "problems"),
+  // Runs after a fix, so the known list drops what was fixed.
+  auto("catalog_check.shrink_baseline", "problems", { by: "screens/tabs/problemsModel.ts" }),
   control("set.value", "problems", { also: ["review"] }),
-  control("set.remove", "problems", { also: ["review"] }),
+  control("set.remove", "problems"),
   control("set.accept_finding", "problems"),
-  control("set.unaccept_finding", "problems", { pending: true }),
+  control("set.unaccept_finding", "problems"),
   // The short-label warnings: one, or the whole group, and the undo.
   control("findings.accept", "problems"),
   control("findings.unaccept", "problems"),
-  auto("repair.preview", "problems"),
-  control("repair.apply", "problems"),
+  auto("repair.preview", "problems", { also: ["overview"] }),
+  control("repair.apply", "problems", { also: ["overview"] }),
   // The live preview under an edit field asks this long-running process.
-  auto("render.serve", "problems", { also: ["review"] }),
+  auto("render.serve", "problems", { also: ["review"], by: "services/render.ts" }),
   // The hover in source files asks this one; it has no tab.
-  auto("lookup.serve", null),
+  auto("lookup.serve", null, { by: "services/lookup.ts" }),
 
   // ---- Audit > Reports ----
-  control("report", "reports"),
+  control("report", "reports", { also: ["overview"] }),
   control("report.all", "reports", { dev: true }),
   control("coverage_report.readme", "reports"),
   control("catalog_check.staged", "reports"),
@@ -107,7 +113,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
 
   // ---- Run > Translate ----
   control("run.dry_run", "translate"),
-  control("run.real", "translate", { note: "a real run: only the user's click gives the go-ahead" }),
+  control("run.real", "translate", { also: ["overview"], note: "a real run: only the user's click gives the go-ahead" }),
   control("variants", "translate"),
   auto("manifest.check", "translate"),
   auto("manifest.dry_run", "translate"),
@@ -129,13 +135,13 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("levels.preview", "review"),
   // The Projects picker: the list, preview and level changes then run with --all-projects.
   control("levels.all_projects", "review"),
-  auto("redo.find", "review"),
+  auto("redo.find", "review", { by: "redo.attention" }),
   auto("redo.attention", "review"),
   // Read only, so it runs by itself and warns developers when the old generator would undo texts.
   auto("redo.check", "review", { dev: true }),
   control("redo.preview", "review"),
   control("redo.run", "review", { note: "a real run: only the user's click gives the go-ahead" }),
-  auto("redo.review", "review"),
+  auto("redo.review", "review", { by: "redo.attention" }),
   control("redo.keep", "review"),
   control("redo.restore", "review"),
   control("redo.dismiss", "review"),
@@ -149,6 +155,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("bench_blind_export", "benchmark"),
   control("bench_report", "benchmark"),
   control("bench_rescore", "benchmark"),
+  control("models.quality_import", "benchmark"),
 
   // ---- The open project's settings, where they are used (there is no Project tab) ----
   auto("projconf.show", "overview"),
@@ -158,7 +165,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // ---- Setup > Settings, developer only ----
   control("projects.list", "settings", { dev: true }),
   control("projects.approve", "settings", { also: ["review"], dev: true }),
-  control("projects.revoke", "settings", { also: ["review"], dev: true }),
+  control("projects.revoke", "settings", { dev: true }),
   control("build.full", "settings", { dev: true }),
   control("build.check", "settings", { dev: true }),
   control("build.test", "settings", { dev: true }),
@@ -166,19 +173,18 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("build.screens", "settings", { dev: true }),
 
   // ---- Setup > Engines ----
-  auto("qwen_status", "engines"),
-  auto("nllb_status.status", "engines", { dev: true }),
+  auto("qwen_status", "engines", { by: "engines.status" }),
+  auto("nllb_status.status", "engines", { dev: true, by: "engines.status" }),
   without("nllb_status.setup", "engines", "unoffered", NLLB_RULE),
   without("nllb_status.probe", "engines", "unoffered", NLLB_RULE),
-  auto("models.table", "engines"),
-  auto("models.selection", "engines"),
-  auto("models.quality", "engines"),
-  auto("models.learn", "engines"),
+  auto("models.table", "engines", { by: "engines.status" }),
+  auto("models.selection", "engines", { by: "engines.status" }),
+  auto("models.quality", "engines", { by: "engines.status" }),
+  without("models.learn", "engines", "missing", "read the licenses of downloaded models: the old Engines page had the only button"),
   control("models.fetch_license", "engines"),
   control("models.choose", "engines"),
   control("models.clear_locale", "engines"),
-  control("models.quality_import", "engines", { also: ["benchmark"] }),
-  auto("keys.list", "engines"),
+  auto("keys.list", "engines", { by: "checks/kinds/keys.ts" }),
   control("keys.set", "engines"),
   control("keys.delete", "engines"),
   // One row per action of docs/ENGINES_CLI.md, in its order.
@@ -191,19 +197,19 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("engines.go_back", "engines"),
   control("engines.remove", "engines"),
   // Read only: counts the texts made by an older model.
-  auto("engines.old_strings", "engines", { also: ["review"] }),
+  auto("engines.old_strings", "engines", { by: "checks/kinds/engines.ts" }),
   // Install, update or start Ollama with the command the status shows (owner ruling: a button runs it).
   control("engines.ollama", "engines"),
 
   // ---- Setup > Settings ----
   auto("pc_profile.check", "settings"),
-  auto("pc_profile.show", "settings"),
+  auto("pc_profile.show", "settings", { by: "pc_profile.write" }),
   auto("pc_profile.write", "settings"),
   auto("pc_profile.live", "settings"),
-  auto("setup.check", "settings", { also: ["engines"] }),
-  control("setup.fix", "settings", { also: ["engines"] }),
-  auto("profile_storage.list", "settings"),
-  auto("profile_storage.dry_run", "settings"),
+  auto("setup.check", "settings"),
+  control("setup.fix", "settings"),
+  auto("profile_storage.list", "settings", { by: "pc_profile.write" }),
+  without("profile_storage.dry_run", "settings", "missing", "preview of a drive test: the old Settings page had the only button"),
   control("profile_storage.measure", "settings"),
   auto("settings.show", "settings"),
   control("settings.set", "settings"),

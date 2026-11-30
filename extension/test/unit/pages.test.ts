@@ -1,12 +1,12 @@
 /*
- * The shared WS08 pages inside the webview host (WS13 tasks 2, 3, 4 and 7), run in a fake DOM with
- * the real media/webviewTransport.js and the real Bridge.
+ * The shared WS08 dashboard pages (WS13 tasks 2, 3, 4 and 7), run in a fake DOM with
+ * test/webviewTransport.js and the real Bridge.
  */
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { Bridge } from "../../src/bridge";
-import { FileBackend } from "../../src/fallback";
+import { FileBackend } from "./fileBackend";
 import { FakeElement, settle } from "./fakeDom";
 import { MockLiveBackend, PageHarness, bundle, data, pageCatalog, text } from "./helpers";
 

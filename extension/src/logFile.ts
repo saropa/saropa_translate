@@ -1,19 +1,23 @@
 /*
- * The log file of one page run (no vscode import). Owner rule: the page never shows the raw output;
+ * The log file of one run (no vscode import). Owner rule: a screen never shows the raw output;
  * it goes to reports/<date_time>_saropa_translate.log in the open project. Checks of engines and of
  * this PC, and everything for a protected (read-only) project, go to the tool's own reports folder
  * (logRoot). Color codes are removed and anything that looks like a key or secret is replaced
  * before a byte is written. The project's .gitignore is never edited.
  */
-import { execFile, execFileSync } from "child_process";
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 
-import { stripAnsi } from "./runReport";
-
 export const LOG_FOLDER = "reports";
 
-/** Pages, tabs and check kinds that are about the tool or this PC, never about the open project. */
+/** Remove console color and cursor codes, so a log reads as plain text. */
+export function stripAnsi(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\u001b\][^\u0007]*\u0007|\u001b\[[0-?]*[ -/]*[@-~]|\u001b./g, "");
+}
+
+/** Tabs and check kinds that are about the tool or this PC, never about the open project. */
 export const TOOL_LOGS: ReadonlySet<string> = new Set(["projects", "tool", "engines", "settings", "benchmark",
   "prereq", "keys", "pc", "bench"]);
 
@@ -121,13 +125,4 @@ export function writeLog(root: string, output: string, now: Date, env: Record<st
       }
     }
   }
-}
-
-/** True only when git says the file is not ignored; no repository or no git answers false. */
-export function notIgnored(root: string, file: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    execFile("git", ["-C", root, "check-ignore", "-q", file], { windowsHide: true, timeout: 10_000 },
-      // Exit 1 is "not ignored"; 0 is ignored; 128 is not a repository.
-      (err) => resolve((err as { code?: unknown } | null)?.code === 1));
-  });
 }

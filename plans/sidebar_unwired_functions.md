@@ -1,58 +1,32 @@
-# Sidebar: CLI functions not wired yet
+# Command-line functions the screens do not offer
 
-Owner rule R34: every function of `scripts/translate.py` and `scripts/build.py` must be reachable
-from the VS Code UI. The sidebar (Setup, Audit, Run) wires most of them; the rows below are not
-wired yet. Each one is listed on its page under "Not in this version" as plain text, never as a
-button. The inventory lives in `extension/src/pageSpecs.ts` (`FUNCTIONS`); the unit test
-`extension/test/unit/sidebar.test.ts` fails when a row here and the inventory disagree.
+Owner rule R34: every function of `scripts/translate.py` and `scripts/build.py` is reachable from
+the VS Code UI. The list of functions and how each is reached is `extension/src/inventory.ts`;
+`extension/test/unit/inventory.test.ts` fails when a command has no row, when a row claims a screen
+that does not declare it, or when the table below and the inventory disagree.
 
-| Function | Page | Why not wired | What wiring needs |
+## Functions with no control
+
+| Function | Screen | Why | What it needs |
 |---|---|---|---|
-| `verify_locales` | problems | Reads its target from `SAROPA_TRANSLATE_TARGET`, which the extension never sets | A project argument on the command, then a button on Problems |
-| `check_locale_garbage` | problems | Same target variable | A project argument, then a button on Problems |
-| `bad_translations.check` | problems | Same target variable | A project argument, then a button on Problems |
-| `bad_translations.purge` | problems | Same target variable; deletes saved translations | A project argument and a preview, then a delete-confirmed button |
-| `coverage_report.show` | overview | Same target variable | A project argument, then a button on Overview |
-| `coverage_report.readme` | translate | Same target variable; rewrites a README | A project argument and a preview, then a write button on Translate |
-| `semantic_check` | problems | Runs a model (bge-m3) | The new Problems screen, then a model-run button with its modal |
-| `nllb_status.setup` | engines | Downloads a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
-| `nllb_status.probe` | engines | Runs a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
-| `bench_run.real` | benchmark | Runs models; its button shows on the old Benchmark page now that translation features are on | The new Benchmark screen |
-| `levels.reject` | review | Not decided yet in the quality-level rules (C12) | The decision on what reject records |
-| `run.dry_run` | translate | No button on the old pages | A preview button on the new Translate screen |
-| `run.real` | translate | Runs a model; no button on the old pages | A model-run button on the new Translate screen |
-| `daemon.serve` | settings | Starts the background helper that runs jobs | The daemon start design (D1, D27) |
-| `daemon.open` | settings | Needs the running background helper | A button (the open-in-browser command exists) |
-| `redo.attention` | review | The new Review page (a list with filter chips, inline Edit, Keep, Redo, bulk select, inline confirmations, summary and log path) is built in `extension/src/reviewModel.ts`, `reviewRender.ts` and `reviewPanel.ts` but not connected to the sidebar or compiled and tested yet | Connect `ReviewPanel` in `pagePanel.ts` (page id `review`) on top of the shared runner and log file, add its strings to the bundle, unit tests for the model and markup |
-| `redo.find` | review | Same: the Review list's More menu runs it (Save Engine List) | The Review list connected |
-| `redo.check` | review | Same: the Review list's More menu runs it (Check Old Generator) | The Review list connected |
-| `redo.preview` | review | Same: the Review list runs it before a model redo, for the inline confirmation's count and model | The Review list connected |
-| `redo.run` | review | Runs a model. The Review list's Redo runs it after its inline confirmation, which alone gives the go-ahead to that child | The Review list connected |
-| `redo.review` | review | Same: redone rows show old and new in the list | The Review list connected |
-| `redo.keep` | review | Same: Keep New on a redone row | The Review list connected |
-| `redo.restore` | review | Same: Restore Old on a redone row, after its inline confirmation | The Review list connected |
-| `redo.dismiss` | review | Same: Keep on any other row | The Review list connected |
-| `projects.approve` | projects | The inline approval (shown when a redo needs it) is built in `reviewPanel.ts`, not connected | The Review list connected, and an approval control on Projects |
-| `projects.revoke` | projects | No control yet | A control on Projects next to the approval |
-| `health` | overview | Stub command; the new screens are not built yet | The project check, then Audit > Overview |
-| `repair` | problems | The command is built; the new screens are not built yet | The repair engine, then Audit > Problems |
-| `render` | problems | The command is built; the new screens are not built yet | The live preview under an edit field |
-| `lookup` | problems | The command is built; the new screens are not built yet | The hover in source files |
-| `projconf` | project | The command is built; the new screens are not built yet | The command, then Setup > Project |
-| `guard` | reports | The command is built; the new screens are not built yet | The command, then Audit > Reports |
-| `engines` | engines | Waits for the new Engines screen | Setup > Engines (docs/ENGINES_CLI.md) |
-| `findings.qa_close` | problems | Waits for the new Problems screen | The Reported Bugs chip on Audit > Problems |
-| `build.screens` | tool | Opens its own VS Code window to capture the screens; no button yet | A developer button on Setup > Settings |
-| `restore` | review | The command is built (put values back from a run's backup); no button on a screen yet | A Restore From Backup control on Run > Review: preview first, then an inline confirm |
-| `levels.preview` | review | The command is built (list stored translations a stricter check fails, one project or `--all-projects`); no button on a screen yet | A control on Run > Review, read only, with a switch for every project |
+| `models.learn` | Setup > Engines | Gap: the only button was on the removed Engines page | A control on Engines that reads the licenses of downloaded models and says what was recorded |
+| `profile_storage.dry_run` | Setup > Settings | Gap: Test Drive Speed measures without a preview step; the only preview button was on the removed Settings page | A preview shown with Test Drive Speed, or a ruling that none is needed |
+| `nllb_status.setup` | Setup > Engines | Not offered: downloads a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
+| `nllb_status.probe` | Setup > Engines | Not offered: runs a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
+| `levels.reject` | Run > Review | Blocked: what reject records is not decided | The quality-level ruling |
+| `daemon.serve` | Run > Translate | Blocked: starts the background helper | The background-run ruling (O3) |
 
-The rows above are about the old sidebar pages. The screens now offer `restore`, `levels preview`
-and `build.screens`; the live inventory is `extension/src/inventory.ts`.
+## Choices the removed pages had and no screen has
 
-## Awaiting placement: progress charts
+These are not whole functions, so the inventory has no row for them.
 
-Not rows of the table above: `status progress` is a sub-command of `status`, which the inventory in
-`extension/src/pageSpecs.ts` already counts, so no sidebar page was edited.
-
-- CLI `translate.py status progress <project> --json` awaits the page rebuild: an inventory row and the data call for Audit > Overview.
-- Block `dashboard/js/progress.js` + `dashboard/css/progress.css` awaits placement on Audit > Overview (usage note at the top of the script).
+| Choice | Where it can be done now |
+|---|---|
+| Change one translation or delete it by typing any text ID | Only a row listed on Problems or Review can be edited; Remove Translation is on Problems only |
+| A setting for one project only (`settings set project:<name>`) | Project languages and kept-English words are on Overview and Problems; other per-project settings: command line, or the live page in the browser |
+| Display language of the tool, and the background helper's job list | The live page in the browser (Open report in browser, while the helper runs) |
+| Model table filters by use and country; scan filters by language and scope | Command line |
+| Drive test file size, longest time per folder, results file | Command line |
+| Own folders for the Flutter text list; own backup folder for a write | Command line |
+| Step-by-step progress, failed test names and the file to open after a developer build | The log file of the run |
+| A note that git does not ignore the `reports` folder | Nowhere |

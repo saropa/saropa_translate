@@ -3,7 +3,7 @@
  * report and envelope fixes jump into Saropa Translate. Their ids are a protocol and are never
  * renamed:
  *
- *   saropaTranslate.openDashboard                          (no arguments)
+ *   saropaTranslate.openDashboard                          (no arguments; opens Audit > Overview)
  *   saropaTranslate.openFinding  {project, key, locale?, problemId?}
  *   saropaTranslate.openProject  {folder}
  *   saropaTranslate.openPage     {page, project?, locale?}  (or a page id, as the sidebar passes it)

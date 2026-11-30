@@ -3,7 +3,7 @@
  * duplicated (style guide 2.1). It sends each screen its frame and the view model of its tabs, and
  * turns what the user did into controller calls, runs, checks and file opens.
  *
- * Why the screen is not redrawn from HTML on every change (as pageRender.ts does): setting
+ * Why the screen is not redrawn from HTML on every change: setting
  * webview.html again kills rolling counts, filling rings, rows sliding out and the 100 ms click
  * feedback. The screen's JavaScript (dashboard/js/screens/) is loaded once and updated by messages.
  *

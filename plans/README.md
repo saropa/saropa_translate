@@ -19,7 +19,7 @@ Before any work: [docs/CONTRIBUTOR_RULES.md](../docs/CONTRIBUTOR_RULES.md) (bind
 | [PLAN_extension_ux.md](PLAN_extension_ux.md) | The VS Code extension rebuilt around new users. Waves 1-2 built on `build/integ`, not on `main`; visual pass, click path and walkthrough on unmerged branches; old-page removal and release build not started |
 | [PLAN_wow_features.md](PLAN_wow_features.md) | Standout features. 1-7, 9, 11, 12 built with the rebuild; 8 waits on O3, 10 on the translation memory |
 | [PLAN_engine_upgrade.md](PLAN_engine_upgrade.md) | Notice and upgrade an old engine model. B1-B3, B5-B10 built (not on `main`); B4 manual hash proof, D7 and the first real trial open |
-| [sidebar_unwired_functions.md](sidebar_unwired_functions.md) | CLI functions with no UI control. Describes the old pages and is stale for the new screens; its sidebar unit test reads it, so it is rewritten with the old-page removal (W4-1), not before |
+| [sidebar_unwired_functions.md](sidebar_unwired_functions.md) | Command-line functions no screen offers, and choices the removed pages had; a test keeps the table in step with the inventory. |
 | [PLAN_stricter_check_preview.md](PLAN_stricter_check_preview.md) | Not built (no `levels preview` in `hub/cli/levels.py`): read-only list of stored translations a stricter check would fail |
 | [followup_ordinal_spelling_dictionary.md](followup_ordinal_spelling_dictionary.md) | Follow-up task: how each language writes ordinals, for the prompt; built for 12 locales (merged into `build/integ`), 12 wait for a source the owner accepts |
 | `deferred/`, `guides/` | Copied from saropa_lints |

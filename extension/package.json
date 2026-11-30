@@ -336,20 +336,10 @@
           "default": false,
           "markdownDescription": "%config.setup.developerFunctions%"
         },
-        "saropaTranslate.setup.onlyMissing": {
-          "type": "boolean",
-          "default": false,
-          "markdownDescription": "%config.setup.onlyMissing%"
-        },
         "saropaTranslate.audit.includeSettingsCheck": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "%config.audit.includeSettingsCheck%"
-        },
-        "saropaTranslate.audit.openProblems": {
-          "type": "boolean",
-          "default": false,
-          "markdownDescription": "%config.audit.openProblems%"
         },
         "saropaTranslate.audit.problemBadge": {
           "type": "boolean",

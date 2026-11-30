@@ -12,7 +12,7 @@
  *     event after a quiet window shows at once, later ones are folded into one summary at the end;
  *   - rate-limited: at most saropaTranslate.toast.maxPerHour (default 3) toasts in any rolling hour;
  *     events over the cap wait for the next allowed summary (nothing depends on a toast, plan 8.4:
- *     every alert stays on the Jobs page and every finding on the Findings page);
+ *     every alert stays on the live page in the browser and every finding on Audit > Problems);
  *   - severity filter: saropaTranslate.toast.minSeverity (default hard) for findings and daemon alerts;
  *   - buttons: Show findings, Snooze 24 h, Pause automatic actions.
  * Job events (success, failure, progress at 25/50/75%) are WS13's routine call on the open 6.9 detail
@@ -249,7 +249,7 @@ export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Tran
       out.push({ source: "job", severity: "info", text: t("Translation finished: {project} ({locales}), {done} of {total}.",
         { ...where, done: job.done, total: job.total }) });
     } else if (prev.state !== job.state && job.state === "failed") {
-      out.push({ source: "job", severity: "hard", text: t("Translation failed: {project} ({locales}). See the Jobs page.", where) });
+      out.push({ source: "job", severity: "hard", text: t("Translation failed: {project} ({locales}). Open the report in the browser to see the job.", where) });
     } else if (job.state === "running") {
       const crossed = MILESTONES.filter((m) => percent(prev) < m && percent(job) >= m);
       // One event per poll at most, naming the highest milestone passed.
