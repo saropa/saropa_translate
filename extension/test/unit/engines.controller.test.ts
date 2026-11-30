@@ -15,7 +15,7 @@ import { describe, it } from "node:test";
 
 import { EnginesData, ONLINE_ARGS, REFRESH_ARGS, STATUS_ARGS, legacyView, runEngines } from "../../src/checks/kinds/engines";
 import { KEYS_ARGS, runKeys } from "../../src/checks/kinds/keys";
-import { CheckContext, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
+import { CheckContext, CheckFailed, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
 import { EnginesView, buildView, controller } from "../../src/screens/tabs/engines";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
@@ -118,13 +118,16 @@ describe("engines check kind", () => {
     const data = fixtureData("current");
     const { ctx } = checkCtx({ [STATUS_ARGS.join(" ")]: { json: data.cli }, [ONLINE_ARGS.join(" ")]: { code: 1, stderr: "no connection\nmore" } });
     const got = await runEngines(ctx);
-    assert.equal(got.onlineError, "no connection");
+    // The screen line is fixed; the command's words are kept for the log.
+    assert.equal(got.onlineError, "The online lookup gave no result.");
+    assert.ok(got.onlineDetail?.includes("no connection\nmore"));
     assert.equal(got.cli.ollama.state, "running");
   });
 
   it("a status that fails is the check's failure, with one plain line", async () => {
     const { ctx } = checkCtx({ [STATUS_ARGS.join(" ")]: { code: 1, stderr: "A file could not be read: x\nTraceback" } });
-    await assert.rejects(runEngines(ctx), /A file could not be read: x$/);
+    await assert.rejects(runEngines(ctx), (e: Error) => e instanceof CheckFailed
+      && e.message === "The engine check gave no result." && e.output.includes("A file could not be read: x"));
   });
 
   it("counts texts made by an older model only after a default change, for the open project", async () => {
@@ -159,7 +162,8 @@ describe("keys check kind", () => {
 
   it("anything else fails with one line", async () => {
     const { ctx } = checkCtx({ [KEYS_ARGS.join(" ")]: { code: 2, stderr: "usage: keys" } });
-    await assert.rejects(runKeys(ctx), /usage: keys/);
+    await assert.rejects(runKeys(ctx), (e: Error) => e instanceof CheckFailed
+      && e.message === "The key list gave no result." && e.output.includes("usage: keys"));
   });
 });
 

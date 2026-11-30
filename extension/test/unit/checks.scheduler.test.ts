@@ -223,8 +223,10 @@ describe("check scheduler (contract C-C)", () => {
     assert.equal(r.ok, false);
     assert.equal(r.data, null);
     assert.deepEqual(r.lastGood?.data, { broken: 3 });
-    assert.deepEqual(r.error, { line: "KeyError: de", log: "reports/project.log" });
+    // Not a CheckFailed: its words are code wording, so the screen gets the fixed line.
+    assert.deepEqual(r.error, { line: "The check did not finish.", log: "reports/project.log" });
     assert.equal(logs.length, 1);
+    assert.ok(logs[0].includes("KeyError: de"), "the raw error reaches the log");
     assert.equal(history.runs, 1, "a failed check does not start its followers");
     assert.ok(results.some((x) => x.kind === "project" && !x.ok));
   });

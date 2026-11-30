@@ -7,7 +7,6 @@
  * Save to Project would write (`projconf save --preview --json`, which writes nothing), so the save
  * bar can appear after a change, even after VS Code was restarted.
  */
-import { firstLine } from "./project";
 import { CheckContext, CheckDefinition, CheckFailed, ProjectConfig, ProjectConfigSave } from "../types";
 
 /** Read the show answer. Exit 1 still prints the document (an unreadable settings file: `error` set). */
@@ -16,7 +15,8 @@ export function parseConfig(json: unknown, code: number | null, stderr: string):
   const shaped = !!doc && typeof doc === "object" && !!doc.detected && !!doc.config && !!doc.saved;
   // Exit 2 (not a folder) prints nothing; any other shape is not this contract.
   if ((code !== 0 && code !== 1) || !shaped) {
-    throw new CheckFailed(firstLine(stderr) || "The project settings could not be read.", stderr);
+    // A fixed line for the screen; the command's error text goes to the failure log.
+    throw new CheckFailed("The project settings could not be read.", stderr);
   }
   // Older answers may lack the lists the screen walks; empty lists keep the screen simple.
   return { ...doc!, names: doc!.names || {}, available: doc!.available || [], disagreements: doc!.disagreements || [],

@@ -71,7 +71,9 @@ describe("check kind: project", () => {
     assert.throws(() => parseHealth(answer(1, text("project-check.failed.json"))),
       (e: Error) => e instanceof CheckFailed && e.message === "A translation file cannot be read.");
     assert.throws(() => parseHealth(answer(2, "", "error: D:\\nope is not a folder\nmore")),
-      (e: Error) => e.message === "error: D:\\nope is not a folder");
+      // The error output is for the failure log; the screen line is fixed.
+      (e: Error) => e instanceof CheckFailed && e.message === "The project check gave no result."
+        && e.output.includes("is not a folder"));
     assert.throws(() => parseHealth(answer(0, "{\"schema\":\"other\"}")), CheckFailed);
     assert.throws(() => parseHealth(answer(null, "", "", "timeout")), /took too long/);
   });
@@ -109,7 +111,8 @@ describe("check kind: history", () => {
     const doc = await runHistory(ctxWith({ status: answer(0, text("progress-view.empty.json")), bad_translations: answer(2, "", "unreadable") }));
     assert.equal(doc.bad, null);
     assert.equal(parseBad({ schema: "other" }, 0), null);
-    await assert.rejects(runHistory(ctxWith({ status: answer(1, "", "the history cannot be read") })), /cannot be read/);
+    await assert.rejects(runHistory(ctxWith({ status: answer(1, "", "the history cannot be read") })), (e: Error) => e instanceof CheckFailed
+      && e.message === "The progress history could not be read." && e.output === "the history cannot be read");
     assert.throws(() => parseProgress(null, 0, ""), CheckFailed);
   });
 
@@ -141,6 +144,7 @@ describe("check kind: projconf", () => {
   it("an unreadable settings file still gives the document; a usage error fails", () => {
     const doc = parseConfig(JSON.parse(text("project-config.failed.json")), 1, "");
     assert.ok(doc.error);
-    assert.throws(() => parseConfig(null, 2, "error: not a folder"), /not a folder/);
+    assert.throws(() => parseConfig(null, 2, "error: not a folder"), (e: Error) => e instanceof CheckFailed
+      && e.message === "The project settings could not be read." && e.output === "error: not a folder");
   });
 });

@@ -123,8 +123,12 @@ export interface EnginesData extends EnginesStatus {
   cli: CliStatus;
   /** The newest online lookup (from Python's one-day cache), or null when it is off or never ran. */
   onlineResult: CliOnline | null;
-  /** Why the online lookup gave nothing this time (one line), or null. Never fails the whole check. */
+  /** The fixed line saying the online lookup gave nothing this time, or null. Never fails the whole check. */
   onlineError: string | null;
+  /** The lookup's own error output, never shown; kept so an unchanged failure writes no second log. */
+  onlineDetail?: string;
+  /** The failure log of the lookup; absent when none was written. */
+  onlineLog?: string;
   /** False when the gear option turned the online lookup off. */
   onlineOn: boolean;
   /** Texts made by an older model, after a default change; null when not counted. */
@@ -152,12 +156,6 @@ export function onlineWanted(ctx: CheckContext): boolean {
 /** True when a parsed document has the schema it should. */
 function hasSchema(doc: unknown, schema: string): boolean {
   return !!doc && typeof doc === "object" && (doc as { schema?: unknown }).schema === schema;
-}
-
-/** The first line of a child's error output, for the screen (never a stack trace). */
-function firstLine(text: string, fallback: string): string {
-  const line = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
-  return line ? line.slice(0, 300) : fallback;
 }
 
 /** The legacy EnginesStatus fields, from the built CLI document (contract C-D: adapted here only). */
@@ -197,19 +195,27 @@ export async function runEngines(ctx: CheckContext): Promise<EnginesData> {
   const status = await ctx.cli(STATUS_ARGS);
   // The status is the check: without it there is nothing to show, so it fails the check.
   if (status.reason !== "exit" || status.code !== 0 || !hasSchema(status.json, "engines-status.v1")) {
-    throw new CheckFailed(firstLine(status.stderr, "The engine check gave no result."), status.stdout + status.stderr);
+    // A fixed line for the screen; both streams go to the failure log.
+    throw new CheckFailed("The engine check gave no result.", status.stdout + status.stderr);
   }
   const cli = status.json as CliStatus;
   const onlineOn = onlineWanted(ctx);
   let onlineResult: CliOnline | null = null;
   let onlineError: string | null = null;
+  let onlineDetail: string | undefined;
+  let onlineLog: string | undefined;
   if (onlineOn) {
     const online = await ctx.cli(ONLINE_ARGS);
     // A failed lookup is kept apart: the local status above stays current (ENGINES_CLI.md "offline").
     if (online.reason === "exit" && online.code === 0 && hasSchema(online.json, "engines-online.v1")) {
       onlineResult = online.json as CliOnline;
     } else {
-      onlineError = firstLine(online.stderr, "The online lookup gave no result.");
+      onlineError = "The online lookup gave no result.";
+      onlineDetail = `exit ${online.code ?? online.reason}\n--- stdout ---\n${online.stdout}\n--- stderr ---\n${online.stderr}`;
+      // This check repeats every few minutes: the same failure keeps the log already written.
+      const before = ctx.previous?.ok ? (ctx.previous.data as EnginesData | null) : null;
+      onlineLog = before?.onlineDetail === onlineDetail && before.onlineLog ? before.onlineLog
+        : ctx.failureLog?.(`online lookup: ${onlineError}\n${onlineDetail}`);
     }
   }
   let oldStrings: CliOldStrings | null = null;
@@ -221,7 +227,7 @@ export async function runEngines(ctx: CheckContext): Promise<EnginesData> {
       oldStrings = old.json as CliOldStrings;
     }
   }
-  return { ...legacyView(cli, onlineResult, oldStrings), cli, onlineResult, onlineError, onlineOn, oldStrings };
+  return { ...legacyView(cli, onlineResult, oldStrings), cli, onlineResult, onlineError, onlineDetail, onlineLog, onlineOn, oldStrings };
 }
 
 export const kind: CheckDefinition<EnginesData> = {

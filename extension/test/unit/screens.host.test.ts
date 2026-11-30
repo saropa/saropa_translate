@@ -305,7 +305,8 @@ describe("screen host", () => {
     await p.send({ type: "op", tab: "problems", op: "boom", args: null });
     const run = of(p.posted, "frame").pop()!.frame.run!;
     assert.equal(run.phase, "failed");
-    assert.equal(run.summary, "The action did not finish: exploded");
+    // The thrown error's own words stay in the extension log.
+    assert.equal(run.summary, "The action did not finish.");
   });
 
   it("cancel closes the bar; openRef opens only issued tokens; services answer by id", async () => {
@@ -426,9 +427,25 @@ describe("run service (contract C-C)", () => {
     spawn.last.child.err("Traceback (most recent call last):\n  File \"x\"\nValueError: no key store\n").close(2);
     const out = await bad;
     assert.equal(out.ok, false);
-    assert.equal(out.summary, "The run did not finish: ValueError: no key store");
+    // The error line is in the log only; the run bar points at the log.
+    assert.equal(out.summary, "The run did not finish. Open the log for details.");
+    assert.ok(logs[0].includes("ValueError: no key store"));
     assert.equal(logs.length, 1);
     assert.ok(!logs[0].includes("sk-secret-value"));
+  });
+
+  it("a failure never quotes the system, and offers the log only when one was written", async () => {
+    // A log that cannot be written: nothing to open, so the line must not offer it.
+    const unwritten = service({ writeLog: () => { throw new Error("disk full"); } });
+    const failed = unwritten.s.start({ tab: "engines", label: "K", script: "translate", args: [], log: "onFailure" });
+    unwritten.spawn.last.child.err("ValueError: no key store\n").close(2);
+    assert.equal((await failed).summary, "The run did not finish. The log file could not be written.");
+    // Python itself cannot be started: Setup is named, the system error goes to the log.
+    const broken = service({ spawn: () => { throw new Error("spawn py ENOENT"); } });
+    const out = await broken.s.start({ tab: "engines", label: "K", script: "translate", args: [], log: "onFailure" });
+    assert.equal(out.reason, "spawn");
+    assert.equal(out.summary, "Python could not be started. Check Setup.");
+    assert.ok(broken.logs[0].includes("spawn py ENOENT"));
   });
 
   it("hands the click signal only to a typed-yes command started by the confirm click", async () => {

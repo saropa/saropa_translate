@@ -39,8 +39,8 @@ export async function runKeys(ctx: CheckContext): Promise<KeysData> {
     const line = result.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || null;
     return { available: false, keys: [], line };
   }
-  throw new CheckFailed(result.stderr.split(/\r?\n/).find((l) => l.trim())?.trim().slice(0, 300) || "The key list gave no result.",
-    result.stdout + result.stderr);
+  // A fixed line for the screen; both streams go to the failure log.
+  throw new CheckFailed("The key list gave no result.", result.stdout + result.stderr);
 }
 
 export const kind: CheckDefinition<KeysData> = {

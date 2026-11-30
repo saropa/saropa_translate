@@ -653,11 +653,13 @@ class Extension {
         await vscode.env.openExternal(vscode.Uri.file(path.join(out, "report.html")));
         return;
       }
-      problem = (result.stderr || "").trim().split("\n").pop() || "";
+      problem = (result.stderr || "").trim();
     } catch (err) {
-      problem = String((err as Error)?.message || err).split("\n")[0];
+      problem = String((err as Error)?.message || err);
     }
-    void vscode.window.showWarningMessage(t("The report could not be written. {problem}", { problem }));
+    // The command's error text goes to the extension log only; the notice is a fixed sentence.
+    this.log.appendLine(`${new Date().toISOString()} report: ${problem.slice(-2000)}`);
+    void vscode.window.showWarningMessage(t("The report could not be written."));
   }
 
   // ---- project of this window ----------------------------------------------------
@@ -1409,7 +1411,8 @@ class Extension {
     }
     if (!items) {
       this.log.appendLine(`${new Date().toISOString()} setup check: ${output.trim().slice(0, 500)}`);
-      void vscode.window.showWarningMessage(t("The translation setup could not be checked. {detail}", { detail: output.trim().split("\n")[0] || "" }));
+      // The output is in the extension log (line above), never in the notice.
+      void vscode.window.showWarningMessage(t("The translation setup could not be checked."));
       return null;
     }
     this.setupItems = items;

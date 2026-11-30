@@ -369,7 +369,10 @@ export class Scheduler {
     } catch (err) {
       // A kind not built yet stores nothing, so the screen says "not checked yet", not "failed".
       if (!(err instanceof NotBuiltError)) {
-        const line = String((err as Error)?.message || err).split("\n")[0];
+        const raw = String((err as Error)?.message || err).split("\n")[0];
+        // Only a CheckFailed message is written for people; any other error is code wording, which
+        // goes to the failure log (inside `output`) and the developer console, not the screen.
+        const line = err instanceof CheckFailed ? raw : "The check did not finish.";
         const output = err instanceof CheckFailed ? err.output : String((err as Error)?.stack || err);
         const log = this.deps.failureLog?.(kind, `${line}\n\n${output}`);
         const good = previous?.ok ? { at: previous.at, data: previous.data } : previous?.lastGood || null;
@@ -380,7 +383,7 @@ export class Scheduler {
         if (err instanceof CheckFailed && err.partial !== undefined) {
           result.partial = err.partial;
         }
-        this.deps.log?.(`check ${kind} failed: ${line}`);
+        this.deps.log?.(`check ${kind} failed: ${raw}`);
       }
     }
     // The project changed while this ran: its result and any rerun belong to the old folder.

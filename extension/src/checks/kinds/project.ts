@@ -40,14 +40,10 @@ export function healthArgs(folder: string): string[] {
   return ["health", folder, "--json", "--incremental", "--doctor"];
 }
 
-/** The first plain line of a child's error text, for the failure card (never a stack trace). */
-export function firstLine(text: string): string {
-  return (text || "").split(/\r?\n/).map((l) => l.trim()).find((l) => l.length > 0) || "";
-}
-
 /**
  * Read one health answer. A document in another shape, or no document at all, is a failure with one
- * plain line; a document with state "failed" is a failure with the tool's own line, so the scheduler
+ * plain line (never the child's error output, which goes to the failure log only); a document with
+ * state "failed" is a failure with the tool's own line, so the scheduler
  * keeps the last good result beside it (plan 4A.3) instead of showing zero counts as clean.
  */
 export function parseHealth(result: CliResult): ProjectCheck {
@@ -59,12 +55,13 @@ export function parseHealth(result: CliResult): ProjectCheck {
       : "The project check could not start.", output);
   }
   if (!doc || typeof doc !== "object" || doc.schema !== "project-check.v1" || !STATES.includes(doc.state)) {
-    // Exit 2 prints nothing on stdout: the reason is on stderr.
-    throw new CheckFailed(firstLine(result.stderr) || "The project check gave no result.", output);
+    // Exit 2 prints nothing on stdout: the reason is on stderr, which `output` takes to the log.
+    throw new CheckFailed("The project check gave no result.", output);
   }
   if (doc.state === "failed") {
     // The failed document rides along: its settings notes were made even though a file did not load.
-    throw new CheckFailed(doc.error?.line || firstLine(result.stderr) || "The project check did not finish.", output, doc);
+    // The document's own line is written for people; without one a fixed line stands in, not stderr.
+    throw new CheckFailed(doc.error?.line || "The project check did not finish.", output, doc);
   }
   return doc;
 }

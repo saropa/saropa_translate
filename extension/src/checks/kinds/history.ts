@@ -13,7 +13,6 @@
 import * as fs from "fs";
 
 import { registeredName } from "../../project";
-import { firstLine } from "./project";
 import { BadTranslations, CheckContext, CheckDefinition, CheckFailed, OverviewHistory, ProgressView } from "../types";
 
 /** Read a file's text, or null when it does not exist or cannot be read. */
@@ -41,7 +40,8 @@ export function parseProgress(json: unknown, code: number | null, stderr: string
   const doc = json as ProgressView | null;
   // Exit 1 is a damaged history file (nothing on stdout): say so, never show an empty history.
   if (code !== 0 || !doc || doc.schema !== "progress-view.v1" || !Array.isArray(doc.projects)) {
-    throw new CheckFailed(firstLine(stderr) || "The progress history could not be read.", stderr);
+    // A fixed line for the screen; the command's error text goes to the failure log.
+    throw new CheckFailed("The progress history could not be read.", stderr);
   }
   return doc;
 }

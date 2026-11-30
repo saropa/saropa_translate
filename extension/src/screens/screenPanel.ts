@@ -236,7 +236,8 @@ export class ScreenHost {
       const line = String((err as Error)?.message || err).split("\n")[0];
       this.deps.log(`screen ${section}: ${m.type} failed: ${line}`);
       const tab = "tab" in m ? m.tab : screen.active;
-      this.deps.runs.report(tab, this.deps.t("Action"), this.deps.t("The action did not finish: {reason}", { reason: line }));
+      // The error text is code wording, so it stays in the extension log above; the screen says what happened.
+      this.deps.runs.report(tab, this.deps.t("Action"), this.deps.t("The action did not finish."));
       this.sendTab(tab);
     }
   }

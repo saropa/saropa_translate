@@ -94,6 +94,8 @@ export interface BenchRun {
   report: BenchReport | null;
   /** One plain line when this folder's numbers could not be read; the other folders still show. */
   error: string | null;
+  /** The command's error output behind `error`; for the log only, never sent to the screen. */
+  errorDetail?: string;
   /** The failure log of that folder; absent when none was written. */
   errorLog?: string;
 }
@@ -256,12 +258,14 @@ async function readReport(ctx: CheckContext, files: BenchFiles, run: BenchRun): 
   if (result.reason === "exit" && result.code === 0 && doc?.schema === "bench-report.v1" && Array.isArray(doc.models)) {
     return { ...run, report: doc };
   }
-  const line = result.stderr.trim().split("\n").pop() || "bench_report";
+  // The screen gets a fixed line; the command's error output goes to the log.
+  const line = "The numbers of this comparison could not be read.";
+  const detail = result.stderr;
   // One log per unreadable folder: a recheck with the same answer keeps the log already written.
   const before = ctx.previous?.ok ? (ctx.previous.data as BenchData | null)?.runs.find((r) => r.name === run.name) : undefined;
-  const errorLog = before?.error === line && before.errorLog ? before.errorLog
-    : ctx.failureLog?.(`comparison results ${run.name}: ${line}\n--- stderr ---\n${result.stderr}`);
-  return { ...run, error: line, errorLog };
+  const errorLog = before?.errorDetail === detail && before.errorLog ? before.errorLog
+    : ctx.failureLog?.(`comparison results ${run.name}: ${line}\n--- stderr ---\n${detail}`);
+  return { ...run, error: line, errorDetail: detail, errorLog };
 }
 
 /** Build the kind over a set of file reads and a clock (the real ones in the extension). */
@@ -293,7 +297,7 @@ export function benchKind(files: BenchFiles, now: () => number): CheckDefinition
       }
       // Nothing readable at all means the tool did not answer; one bad folder among others does not.
       if (!plans.small && !plans.full && !runs.some((r) => r.report)) {
-        throw new CheckFailed("The comparison details could not be read.", runs.map((r) => r.error || "").join("\n"));
+        throw new CheckFailed("The comparison details could not be read.", runs.map((r) => r.errorDetail || "").join("\n"));
       }
       const setDir = repo ? path.join(repo, "bench", "sets") : "";
       const sets = setDir ? files.files(setDir).filter((f) => f.endsWith(".jsonl")).sort().map((f) => path.join(setDir, f)) : [];

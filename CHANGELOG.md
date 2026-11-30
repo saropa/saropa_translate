@@ -32,6 +32,9 @@
   tag and GitHub release. `dry-run` (the default without a console) writes and uploads nothing;
   `full` runs without questions. Progress shows done of total, the start time and the elapsed time.
   A missing sign-in stops the run before any change, and token values are never printed.
+- Fixed the screens and notifications showing raw command output (error lines, system messages). A
+  failed run, check, comparison read, online lookup or report now says one fixed sentence; the raw
+  text goes to the log file or the extension log.
 
 ## [0.2.0] - 2026-11-30
 

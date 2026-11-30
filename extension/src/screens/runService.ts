@@ -23,7 +23,7 @@ import * as path from "path";
 import { CheckKind, Disposable } from "../checks/types";
 import { writeLog } from "../logFile";
 import { childEnvFor } from "../pageGate";
-import { PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, percentOf, reasonLine } from "../progressLine";
+import { PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, percentOf } from "../progressLine";
 import { Translate } from "../types";
 import { RunState, SectionId, TabId, sectionOf } from "./protocol";
 
@@ -281,7 +281,6 @@ export class RunService {
         const reason: RunReason = stopReason ?? (spawnError ? "spawn" : "exit");
         const json = parseJson(stdout);
         const ok = reason === "exit" && code === 0;
-        const summary = this.summary(reason, code, json, progress.otherLines(), spawnError);
         // The log holds everything the screen does not show; stdin is never in it.
         let log: string | null = null;
         if (request.log === "always" || !ok) {
@@ -295,6 +294,8 @@ export class RunService {
           }
         }
         live.log = log;
+        // Worded after the log is written: it may point at the log only when there is one.
+        const summary = this.summary(reason, code, json, log !== null);
         state.phase = reason === "cancel" ? "stopped" : ok ? "done" : "failed";
         state.endedAt = this.deps.now().toISOString();
         state.summary = log === null && (request.log === "always" || !ok) ? `${summary} ${t("The log file could not be written.")}` : summary;
@@ -356,8 +357,11 @@ export class RunService {
     });
   }
 
-  /** The one plain line for the run bar (style guide 3.2: what happened, then the fix). */
-  private summary(reason: RunReason, code: number | null, json: unknown, lines: string[], spawnError: string): string {
+  /**
+   * The one plain line for the run bar (style guide 3.2: what happened, then the fix). It never quotes
+   * the child's error output or the system's start error; both are in the log only.
+   */
+  private summary(reason: RunReason, code: number | null, json: unknown, logged: boolean): string {
     const t = this.deps.t;
     const own = json && typeof json === "object" && typeof (json as { summary?: unknown }).summary === "string"
       ? (json as { summary: string }).summary : "";
@@ -368,7 +372,8 @@ export class RunService {
       return t("Stopped: the run did not end within the time limit.");
     }
     if (reason === "spawn") {
-      return t("Python could not be started: {reason}", { reason: spawnError });
+      // The system's own words ("spawn py ENOENT") say nothing to a person; Setup shows what is wrong.
+      return t("Python could not be started. Check Setup.");
     }
     // The command's own summary, when it gives one, says it best.
     if (own) {
@@ -377,8 +382,8 @@ export class RunService {
     if (code === 0) {
       return t("Finished.");
     }
-    const line = reasonLine(lines);
-    return line ? t("The run did not finish: {reason}", { reason: line }) : t("The run did not finish.");
+    // Only a written log is offered: pointing at a missing one would send the person nowhere.
+    return logged ? `${t("The run did not finish.")} ${t("Open the log for details.")}` : t("The run did not finish.");
   }
 
   /** Keep only the newest finished run per screen, so memory does not grow with every run. */
