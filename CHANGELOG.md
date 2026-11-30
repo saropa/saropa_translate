@@ -2,24 +2,25 @@
 
 ## Unreleased
 
-- Changed `engines pull`, `trial`, `remove` and `ollama` to give a `summary` in `--format json` and
-  `jsonl` output when refused or failed, naming agent variables or a stopped Ollama and the fix.
+### Fixed
+
 - Fixed the extension's Allow Changes needing two clicks and being refused as an agent session when
   the owner clicked it; it is now one click, with a one-click Disallow Changes once allowed (details
   in `extension/CHANGELOG.md`). The Python approval guard is unchanged.
 
+### Updated
+
+- Changed `engines pull`, `trial`, `remove` and `ollama` to give a `summary` in `--format json` and
+  `jsonl` output when refused or failed, naming agent variables or a stopped Ollama and the fix.
+
+---
+
 ## [0.2.2] - 2026-11-30
+
+### Fixed
 
 - Fixed the 0.2.1 extension package missing `out/src/siblings` (it did not activate); details in
   `extension/CHANGELOG.md`.
-- Added two guards to `build.py package`, so `publish.py` stops before any upload when either fails:
-  every relative `require` in the built .vsix must resolve inside it, and the .vsix is installed into
-  a throwaway VS Code profile (temporary `--user-data-dir` and `--extensions-dir`), started once and
-  refused when it does not activate, a command it lists is not registered, or a screen tab does not
-  open. `publish.py` preflight now needs VS Code's `code` command on PATH.
-- Changed `run --dry-run --json` to count the strings of a language with no model chosen (model
-  `null`) and name those languages in the new `no_model` field, instead of refusing the whole count.
-  A real run still refuses. The MCP `estimate_run` tool gives the same count.
 - Fixed the no-model refusal naming `translate.py models select`, which does not exist; it now names
   `translate.py models choose <model> --version <tag>`.
 - Fixed `manifest` failing with "no app_*.arb files with strings in l10n" for a Flutter app whose
@@ -27,12 +28,33 @@
   file come from `l10n.yaml` when `assets/l10n` holds no ARB files (the contacts layout is unchanged).
 - Fixed `qwen_status` stopping with UnicodeEncodeError when its output is piped on Windows.
 
+### Updated
+
+- Changed `run --dry-run --json` to count the strings of a language with no model chosen (model
+  `null`) and name those languages in the new `no_model` field, instead of refusing the whole count.
+  A real run still refuses. The MCP `estimate_run` tool gives the same count.
+
+### Internal
+
+- Added two guards to `build.py package`, so `publish.py` stops before any upload when either fails:
+  every relative `require` in the built .vsix must resolve inside it, and the .vsix is installed into
+  a throwaway VS Code profile (temporary `--user-data-dir` and `--extensions-dir`), started once and
+  refused when it does not activate, a command it lists is not registered, or a screen tab does not
+  open. `publish.py` preflight now needs VS Code's `code` command on PATH.
+
 ## [0.2.1] - 2026-11-30
+
+### Added
+
+- Added `models learn --json`: how many models had a license recorded and how many need a person.
+- Added the file and line of each finding to `health --json` (problems, unused texts, extra keys) and
+  `catalog_check --format json`, found by the reader of each translation file; the line is null when
+  the text is not in the file. The first check after updating reads every file once.
+
+### Fixed
 
 - Fixed the extension's Overview and Translate tabs refusing writes into a project whose changes are
   not approved: they now offer Allow Changes first (details in `extension/CHANGELOG.md`).
-- Added `models learn --json`: how many models had a license recorded and how many need a person.
-- Changed `profile_storage --dry-run` to accept `--json` (the test size and the skipped folders).
 - Fixed many false and missed project settings notes in `doctor`.
 - Fixed more `doctor` settings notes: a menu default that starts a translation is now found when a
   helper picks the default or a local wrapper runs the translation, and Chinese that falls back to
@@ -46,13 +68,20 @@
   manifest is kept with every project language, also in an `extension/` subfolder; settings that leave
   it out get a note and `projconf change --op add-resource`; `run` creates the missing locale files
   with their first checked translation (`--dry-run` lists them).
-- Added the file and line of each finding to `health --json` (problems, unused texts, extra keys) and
-  `catalog_check --format json`, found by the reader of each translation file; the line is null when
-  the text is not in the file. The first check after updating reads every file once.
 - Fixed `health` skipping the unused-text scan for projects with only English. Those projects now get
   their unused texts in `--json` (with the uncertain ones apart and not counted) and in the text summary,
   each with its English file and line and the next step: delete it by hand. That state still writes
   nothing, and `keyscan remove` there changes no file.
+- Fixed the screens and notifications showing raw command output (error lines, system messages). A
+  failed run, check, comparison read, online lookup or report now says one fixed sentence; the raw
+  text goes to the log file or the extension log.
+
+### Updated
+
+- Changed `profile_storage --dry-run` to accept `--json` (the test size and the skipped folders).
+
+### Internal
+
 - Fixed `build.py package` refusing the extension package over a drive path in a code comment in
   `pc_profile/model_store.py`; the comment now uses an accepted example path.
 - Fixed the no-language-lists-in-code test flagging the shell/PowerShell file families and the
@@ -63,9 +92,6 @@
   tag and GitHub release. `dry-run` (the default without a console) writes and uploads nothing;
   `full` runs without questions. Progress shows done of total, the start time and the elapsed time.
   A missing sign-in stops the run before any change, and token values are never printed.
-- Fixed the screens and notifications showing raw command output (error lines, system messages). A
-  failed run, check, comparison read, online lookup or report now says one fixed sentence; the raw
-  text goes to the log file or the extension log.
 
 ## [0.2.0] - 2026-11-30
 
@@ -74,8 +100,6 @@
 - Added `translate.py mcp`, a server that lets AI agents (Claude Code, Claude desktop, VS Code agents, Codex, Cursor) read, preview and act on your projects, plus a Claude Code plugin and VS Code agent tools.
 - Added the setting `shared.agents.access` (per project `settings.agents`): `off`, `read`, `ask`, `user_directed` (default) or `unattended`, which needs `max_strings`, `max_gpu_hours` and `window`. Agents never overwrite approved, protected or blocked strings.
 - Under `ask`, agent requests wait for you to approve or reject them, on the dashboard's Jobs page or with "Saropa Translate: Review agent proposals".
-- The VS Code extension now requires VS Code 1.101 or later.
-- Rebuilt the VS Code extension's screens (Setup, Audit, Run), with status colors, notifications, live plural previews and a hover in Dart and TypeScript that shows every language of a text.
 - Added an optional Get Started walkthrough in the Run menu.
 - Added to the screens: running Review across every project, restoring from a backup, and "Fails a newer check".
 - Added Saropa Suite integration: an extension API, deep-link commands, links with the other Saropa extensions, and Audit > Problems entries for text that Saropa Lints finds written in code.
@@ -83,10 +107,8 @@
 - Added `API.md`, describing the command line and local API.
 - Added the commands `translate.py health`, `repair`, `render`, `lookup`, `projconf`, `guard`, `restore`, `engines` and `levels preview`, and `--all-projects` for `levels`.
 - Added JSON output and progress lines to more commands.
-- Suspicious short label warnings are now one group that you can mark as fine or dismiss (also `translate.py findings accept|unaccept`).
 - Added `translate.py findings qa-close` and more configuration checks.
 - Engine keys can optionally come from `SAROPA_TRANSLATE_KEY_<ENGINE>` environment variables (setting `shared.keys_from_env`, off by default).
-- Prompts now give written ordinal forms (such as French `1er`) for more languages.
 
 ### Fixed
 
@@ -101,8 +123,12 @@
 - Fixed Review actions on the open folder being refused.
 - Fixed commands such as `redo attention` refusing a project that `health` had found.
 
-### Changed
+### Updated
 
+- The VS Code extension now requires VS Code 1.101 or later.
+- Rebuilt the VS Code extension's screens (Setup, Audit, Run), with status colors, notifications, live plural previews and a hover in Dart and TypeScript that shows every language of a text.
+- Suspicious short label warnings are now one group that you can mark as fine or dismiss (also `translate.py findings accept|unaccept`).
+- Prompts now give written ordinal forms (such as French `1er`) for more languages.
 - Translation features are now on: job controls, setup check and Run Comparison are offered. A model run starts only from your click.
 - Removed the old extension pages and the dashboard panel inside VS Code; `Open dashboard` and `Show findings` now open the new screens.
 - Removed the settings `saropaTranslate.setup.onlyMissing` and `saropaTranslate.audit.openProblems`.
@@ -152,7 +178,7 @@
 - Fixed `bad_translations.py --purge` replacing the only good cache backup with a damaged cache.
 - Fixed the upgrade mode reusing old NLLB and Google translations instead of re-translating them.
 
-### Changed
+### Updated
 
 - A translation cache or provenance file that cannot be read now stops with an error instead of being treated as empty and overwritten.
 - A translation that loses or renames a placeholder is now rejected and the English kept.
