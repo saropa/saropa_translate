@@ -266,6 +266,21 @@ describe("settings screen", () => {
     assert.deepEqual(details.filter((k) => !own[`settings.item.${k}`]), []);
   });
 
+  it("a leftover model folder naming a project says to remove the setting, never to move the folder", () => {
+    // The item the tool sends for a stale Machine variable (build/bugfix): administrator-only instructions.
+    const item = { item_id: "env.ollama_models", state: "instructions", detail: "setup.env.models_in_project_unused",
+      params: { path: "D:\\work\\app", scope: "machine" }, needs_admin: true, preview: [],
+      instructions: ["Remove only the variable."] };
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
+    const drawn = screen(r.state());
+    const words = drawn.root.textContent;
+    // The path is filled in, the advice is to remove the setting, and no Fix button is offered.
+    assert.ok(words.includes("A leftover model folder setting points at the project D:\\work\\app"), words);
+    assert.ok(words.includes("leave the folder alone"));
+    assert.equal(drawn.buttons("Apply Fix").length, 0);
+    assert.deepEqual(drawn.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
+  });
+
   it("draws every screenshot fixture", () => {
     const base = path.join(SCREENS, "settings-states");
     for (const name of fs.readdirSync(base)) {
