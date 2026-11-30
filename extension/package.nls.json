@@ -73,5 +73,9 @@
   "walkthrough.translate.media": "media/walkthrough/translate.md",
   "walkthrough.review.title": "Review the results",
   "walkthrough.review.description": "Approve a translation or have it redone.\n[Open Review](command:saropaTranslate.openScreen?%5B%22review%22%5D)",
-  "walkthrough.review.media": "media/walkthrough/review.md"
+  "walkthrough.review.media": "media/walkthrough/review.md",
+  "command.openFinding": "Open a Translation Problem",
+  "command.openProject": "Open a Translation Project",
+  "command.prepareRun": "Prepare a Translation Run",
+  "config.writeEnvelope": "After each project check, write the broken texts to `.saropa/diagnostics/translate.json` in the project, so other Saropa extensions (Capture, Lints, Drift Advisor) can show them. Never written into a protected project."
 }

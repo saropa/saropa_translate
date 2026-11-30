@@ -8,6 +8,7 @@
  *
  * No vscode import.
  */
+import { NotInCatalog } from "../envelope";
 import { ProgressEvent } from "../progressLine";
 
 /** Every check kind (C-C). Each has a file checks/kinds/<kind>.ts. */
@@ -178,6 +179,11 @@ export interface ProjectCheck {
   extra_keys?: { count: number; items: { resource: string; locale: string; key: string }[] };
   /** The old tool's saved translations of these texts, and how many are bad; null when unreadable. */
   saved_translations?: { checked: number; found: number } | null;
+  /**
+   * Not in project-check.v1: the extension adds it (WS26) from Saropa Lints' envelope, the texts
+   * written in code that belong in a catalog. Absent when Lints found none.
+   */
+  not_in_catalog?: NotInCatalog[];
 }
 
 /** repair.v1 (`translate.py repair <project> --preview --json`). */

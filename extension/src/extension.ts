@@ -63,6 +63,8 @@ import { ServiceRouter } from "./screens/services";
 import { LookupContext, LookupService } from "./services/lookup";
 import { RenderService } from "./services/render";
 import { buildScreenHtml, makeNonce } from "./webviewHtml";
+import { SaropaTranslateApi } from "./suiteApi";
+import { SuiteHost } from "./suiteHost";
 
 /** Longest a read-only check child may run before it is stopped (a hang must not block its kind forever). */
 const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
@@ -121,6 +123,8 @@ class Extension {
   private readonly screens: ScreenHost;
   /** The open screen panels, to know whether the user can see a result (no notification then). */
   private readonly panels = new Map<SectionId, { readonly visible: boolean }>();
+  /** The Saropa Suite side (WS26): the exported API, deep links, the envelope and the siblings. */
+  readonly suite: SuiteHost;
   /** Shows every notification, one at a time (plan 4A.6). */
   private readonly notices: NoticeGate;
   private readonly runEnds = new RunEnds();
@@ -212,6 +216,25 @@ class Extension {
         return picked?.[0]?.fsPath ?? null;
       },
     });
+    this.suite = new SuiteHost({
+      context, t, log: (line) => this.log.appendLine(line), data: () => this.data(), repo: () => this.repo(),
+      python: () => this.python(), openFolders: () => this.openFolders(), projectFolder: () => this.projectFolder(),
+      hasFiles: (folder) => this.hasFiles(folder), projectName: (folder) => this.projectName(folder),
+      setProject: (folder) => this.setProject(folder), openScreen: (tab, focus) => this.openScreen(tab, focus),
+      openPage: (id) => this.openPage(id),
+      // The poll's newest answer; a sibling asking between polls gets a fresh one.
+      status: async () => (TRANSLATION_FEATURES ? this.client.status().catch(() => null) : null),
+      prereq: () => this.scheduler.get("prereq"),
+    });
+  }
+
+  /** Make an open folder this window's project (a deep link names it); redraw when that changes it. */
+  private setProject(folder: string): void {
+    const before = this.projectFolder();
+    this.activeFolder = folder;
+    if (this.projectFolder() !== before) {
+      this.projectChanged();
+    }
   }
 
   // ---- screens and checks (W1-A) ---------------------------------------------------
@@ -488,6 +511,7 @@ class Extension {
   /** A run changed: the screen's run bar, the sidebar, and a notification when it ends unseen (C11). */
   private runChanged(section: SectionId, run: RunState): void {
     this.screens.runChanged(section);
+    this.suite.runChanged(run);
     this.queueView();
     // runEnds is asked every time, so a run seen running is recognized when it ends.
     if (!this.runEnds.ended(run) || this.screenVisible(section) || !this.gearOptions()["run.notifyOnEnd"]) {
@@ -916,7 +940,9 @@ class Extension {
     register("saropaTranslate.confirmRepoFolder", () => this.confirmRepoFolder());
     register("saropaTranslate.cancelRepoFolder", () => this.cancelRepoFolder());
     // The sidebar: pages, the optional project switch, each section's gear and its overflow actions.
-    register("saropaTranslate.openPage", (id?: unknown) => this.openPage(id));
+    // Also a public deep link (WS26): {page, project?, locale?} from a sibling; a page id from the sidebar.
+    register("saropaTranslate.openPage", (id?: unknown) => this.suite.openPage(id));
+    this.suite.registerCommands((id, fn) => this.context.subscriptions.push(vscode.commands.registerCommand(id, fn)));
     register("saropaTranslate.setupOptions", () => this.sectionOptions("setup"));
     register("saropaTranslate.auditOptions", () => this.sectionOptions("audit"));
     register("saropaTranslate.runOptions", () => this.sectionOptions("run"));
@@ -981,6 +1007,7 @@ class Extension {
     // Counts, icons, badge and status bar follow every check, whether or not a screen is open.
     const results = this.scheduler.onResult((result) => {
       this.recordTool(result);
+      this.suite.checkDone(result, this.projectFolder());
       this.noticeNewBroken(result);
       this.queueView();
     });
@@ -990,8 +1017,13 @@ class Extension {
       // A Python installed meanwhile is noticed when the window comes back (plan 4.2, no "check again" button).
       vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.scheduler.focus(); } }),
       ...hoverProviders(),
-      { dispose: () => { this.screens.dispose(); this.runs.dispose(); this.scheduler.dispose(); } });
-    const timer = setTimeout(() => this.scheduler.start(), STARTUP_DELAY_MS);
+      { dispose: () => { this.screens.dispose(); this.runs.dispose(); this.scheduler.dispose(); } },
+      { dispose: () => this.suite.dispose() });
+    // Siblings are joined after start-up settles too: none of it is needed for the first drawing.
+    const timer = setTimeout(() => {
+      this.scheduler.start();
+      this.suite.connectSiblings();
+    }, STARTUP_DELAY_MS);
     this.context.subscriptions.push({ dispose: () => clearTimeout(timer) });
   }
 
@@ -1071,6 +1103,7 @@ class Extension {
       this.showToast(this.limiter.offer(event));
     }
     this.lastStatus = doc;
+    this.suite.statusChanged(doc);
     const model = statusModel(doc, failure, t, this.reasons());
     this.queueView();
     // Going live or offline changes what the pages may do: reload an open panel in the new mode.
@@ -1431,10 +1464,14 @@ class Extension {
 
 let current: Extension | null = null;
 
-/** VS Code entry: start the status bar, the poll, the commands and the setup check. */
-export function activate(context: vscode.ExtensionContext): void {
+/**
+ * VS Code entry: start the status bar, the poll, the commands and the setup check. Returns the Saropa
+ * Suite API (WS26), which other extensions get as this extension's `exports`.
+ */
+export function activate(context: vscode.ExtensionContext): SaropaTranslateApi {
   current = new Extension(context);
   current.start();
+  return current.suite.api;
 }
 
 /** VS Code exit: timers and items are disposed through the context subscriptions. */

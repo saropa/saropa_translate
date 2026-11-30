@@ -193,7 +193,8 @@ allow" for an act tool in their client, `user_directed` behaves like `unattended
 
 ## 4. Saropa Suite API
 
-**Planned, not built.** Design: [plans/workstreams/ws26_saropa_suite_api.md](plans/workstreams/ws26_saropa_suite_api.md).
+Built in the VS Code extension (`extension/src/suiteApi.ts`, `suiteDays.ts`, `deepLinks.ts`, `envelope.ts`,
+`suiteHost.ts`, `siblings/`). Design: [plans/workstreams/ws26_saropa_suite_api.md](plans/workstreams/ws26_saropa_suite_api.md).
 It follows the conventions the other Saropa extensions already share, so Saropa Workspace's daily
 report, Saropa Capture, Saropa Lints, Saropa Drift and Saropa Chats can use it the same way they use
 each other.
@@ -214,38 +215,52 @@ before calling it.
 
 | Member | Returns |
 |---|---|
-| `getDailySummary(date)` | The Suite daily summary for `YYYY-MM-DD`: `{tool: 'saropa-translate', date, headline, counts, trouble[], openCommand}`, or `undefined` on a day with no data. `counts`: `strings`, `missing`, `failed`, `outdated`, `translated`, `approved`, `jobsDone`, `gpuMinutes` |
-| `getStatus()` | Daemon state, current job, queue length |
-| `listProjects()` | Registered projects, their locales and coverage |
-| `getProjectSummary(folder)` | One project by workspace folder, or `undefined` |
-| `getFindings(folder, filter?)` | Findings of the last audit |
-| `coverageForFile(file)` | Per-locale counts for a catalog file, or `undefined` |
-| `onDidChangeStatus` | Event when the daemon status changes |
+| `getDailySummary(date)` | The Suite daily summary for `YYYY-MM-DD` (local day): `{tool: 'saropa-translate', date, headline, counts, trouble[], openCommand}`, or `undefined` on a day with no data or a malformed date. `counts`: `strings`, `missing`, `failed` (broken texts), `outdated` (English changed since approval), `translated`, `approved`, `jobsDone` (runs and daemon jobs that finished), `gpuMinutes` (minutes of model runs and jobs). `trouble[]` (at most 10, `{label, detail?, command, args}`): a setup gap that blocks runs (today only), failed runs and jobs, broken texts per project and language. `openCommand`: `saropaTranslate.openDashboard` |
+| `getStatus()` | `{state, reason, current: {project, locale} \| null, queue, model, jobs[]}`; `state` is `offline` when no daemon answers |
+| `listProjects()` | Registered projects and open folders with translation files: `{name, folder, registered, checkedAt, source, texts, broken, warnings, missing, languages[]}` from the last project check |
+| `getProjectSummary(folder)` | One project by its folder, adding `releaseReady`, `blockers`, `unused`, `approved`, `outdated`; `undefined` for an unknown folder |
+| `getFindings(folder, filter?)` | Findings of the last project check, then texts Saropa Lints found in code (`kind: 'not_in_catalog'`), each with its deep link. `filter`: `severity[]`, `kind[]`, `locale`, `limit` (at most 1000). Broken findings carry `editedBy` (the Claude Code session that last edited the file) when Saropa Chats knows it |
+| `coverageForFile(file)` | `{file, project, locale, isSource, languages[]}` for a catalog file: the source file lists every language, a language file its own; `undefined` for any other file |
+| `onDidChangeStatus` | Event with the new `getStatus()` value when a poll sees a change |
+
+The daily summary comes from a small day journal in the extension's own storage (62 days): the last
+project check and review counts of each project per day, and the runs and daemon jobs that ended.
 
 No member writes or starts a run. To ask for a run, use `saropaTranslate.prepareRun`, which opens
 the run preview for a person to confirm.
 
 ### Deep-link commands (never renamed)
 
-`saropaTranslate.openDashboard`, `saropaTranslate.openFinding {project, key, locale?}`,
-`saropaTranslate.openProject {folder}`, `saropaTranslate.openPage {page, project?}`,
-`saropaTranslate.prepareRun {folder, locales?}`. The ones that take arguments are hidden from the
-command palette.
+`saropaTranslate.openDashboard`, `saropaTranslate.openFinding {project, key, locale?, problemId?}`,
+`saropaTranslate.openProject {folder}`, `saropaTranslate.openPage {page, project?, locale?}`,
+`saropaTranslate.prepareRun {folder, locales?}`. `project` is a folder path or a project name (the
+envelope names projects, never paths); it must be open in the window, otherwise a message offers to
+open its folder. `page` is a screen tab (`overview`, `problems`, `reports`, `translate`, `review`,
+`engines`, `settings`, `benchmark`). `openFinding`, `openProject` and `prepareRun` are hidden from the
+command palette; `openPage` with no argument still offers its page picker.
 
 ### Saropa Diagnostic Envelope
 
-After each audit, `<project>/.saropa/diagnostics/translate.json` in the shared envelope format
-(`schemaVersion` 1, `source: "translate"`, category `i18n`, workspace-relative paths, `fix.command`
-`saropaTranslate.openFinding`). Turn it off with `saropaTranslate.writeEnvelope`. Translate also
-reads `lints.json` to list hardcoded strings that belong in a catalog.
+After each project check, `<project>/.saropa/diagnostics/translate.json` in the shared envelope format
+(`schemaVersion` 1, `source: "translate"`, category `i18n`, severity `error`, `ruleId` the problem
+kind, workspace-relative `location` with the key's line, `fix.command` `saropaTranslate.openFinding`
+with `[{project, key, locale, problemId}]`). One entry per broken text, at most 500. The file is
+written only when its entries change, never created for a clean project, never written into a
+protected project; turn it off with `saropaTranslate.writeEnvelope`. Translate also reads
+`lints.json` (rules `avoid_hardcoded_strings_in_ui`, `avoid_hardcoded_locale_strings`,
+`avoid_hardcoded_app_name`) and shows those texts in Audit > Problems as "Not in a translation file
+yet". Siblings show translate's entries once their envelope copies list `translate` and `i18n`.
 
 ### With each sibling
 
-- **Capture:** an integration provider adds a session header line and turns missing-translation log
-  lines into signals that open the finding.
-- **Workspace:** a Release Board group `saropaTranslate.languages`, and a section in the Suite daily
-  report.
-- **Chats:** a catalog edited by hand names the Claude Code session that edited it.
+- **Capture** (`apiVersion` 2): an integration provider `saropaTranslate` adds a session header line
+  (clean share, languages, last check) and, at session end, the missing-translation keys the log named
+  as meta `saropa-translate` and a sidecar `<log>.translate.json`, each with the `openFinding` link.
+- **Workspace** (`apiVersion` 1): a Release Board group `saropaTranslate.languages` (project and
+  language pairs with broken or missing texts, worst first, at most 20), and a section in the Suite
+  daily report once its `SUITE_TOOLS` lists `saropa.saropa-translate`.
+- **Chats** (`apiVersion` 1): broken texts name the Claude Code session that last edited their file,
+  with its `claude --resume` command, in `getFindings` and in the envelope.
 - **Lints, Drift:** the shared envelope.
 
 ## 5. Rules for every caller

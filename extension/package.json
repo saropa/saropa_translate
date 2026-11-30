@@ -182,6 +182,21 @@
         "command": "saropaTranslate.getStarted",
         "title": "%command.getStarted%",
         "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.openFinding",
+        "title": "%command.openFinding%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.openProject",
+        "title": "%command.openProject%",
+        "category": "Saropa Translate"
+      },
+      {
+        "command": "saropaTranslate.prepareRun",
+        "title": "%command.prepareRun%",
+        "category": "Saropa Translate"
       }
     ],
     "walkthroughs": [
@@ -370,6 +385,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "%config.notifyNewProblems%"
+        },
+        "saropaTranslate.writeEnvelope": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.writeEnvelope%"
         }
       }
     },
@@ -377,6 +397,18 @@
       "commandPalette": [
         {
           "command": "saropaTranslate.refreshSetup",
+          "when": "false"
+        },
+        {
+          "command": "saropaTranslate.openFinding",
+          "when": "false"
+        },
+        {
+          "command": "saropaTranslate.openProject",
+          "when": "false"
+        },
+        {
+          "command": "saropaTranslate.prepareRun",
           "when": "false"
         },
         {

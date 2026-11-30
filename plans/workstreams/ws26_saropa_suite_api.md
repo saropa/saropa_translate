@@ -1,6 +1,6 @@
 # WS26: Saropa Suite API (cross-compatible with Capture, Workspace, Lints, Drift, Chats)
 
-Status: PROPOSAL (2026-11-30), nothing built. Mode: CLOUD (Node) for the extension side; sibling
+Status: tasks 1-5 done (2026-11-30); task 6 LOCAL. Mode: CLOUD (Node) for the extension side; sibling
 changes happen in their own repositories. Requested by the owner on 2026-11-30: be cross-compatible
 with and fully integrated into the other Saropa extensions, with an "extra" Saropa-focused API like
 the other tools have. Sits beside WS25 (the agent API): WS25 is for LLM agents, WS26 is for sibling
@@ -105,12 +105,19 @@ pack entry for Translate, which waits for publishing; see the status log.
 | saropa-log-capture, saropa_lints | Mirror the envelope addition in their local copies (`saropa-diagnostic-envelope.ts` and the Lints equivalent), or their parsers drop translate's diagnostics |
 | saropa_workspace | Add `{id: "saropa.saropa-translate", name: "Saropa Translate"}` to `SUITE_TOOLS` in `commands/dailyReport.ts`; add suite recipes (Open the translation dashboard, Run an audit) |
 | saropa-suite | Add `saropa.saropa-translate` to `extensionPack` and a README section, when the extension is published (WS19) |
+| saropa-log-capture | Read the provider's sidecar `<log>.translate.json` (or meta `saropa-translate`) and show the missing keys as signals linking to `saropaTranslate.openFinding` |
 | saropa-log-capture or saropa-suite | Observed while reading: Capture's manifest names `saropa-log-capture` while the Suite pack lists `saropa.saropa-capture` and Workspace polls `saropa.saropa-log-capture`. One of them is out of date; worth a check in that repository |
 
 ## Owns
 
-- `extension/src/suiteApi.ts`, `extension/src/envelope.ts`, `extension/src/siblings/` (Capture
-  provider, Workspace board group, Chats lookup), their tests under `extension/test/unit/`
+- `extension/src/suiteApi.ts`, `extension/src/suiteDays.ts` (day journal and daily summary),
+  `extension/src/deepLinks.ts`, `extension/src/envelope.ts`, `extension/src/suiteHost.ts` (the vscode
+  wiring), `extension/src/siblings/` (Capture provider, Workspace board group, Chats lookup), their
+  tests in `extension/test/unit/suite.test.ts`
+- Small joins in files of other workstreams: `extension/src/extension.ts` (activate returns the API,
+  events to the host), `extension/src/checks/kinds/project.ts` and `checks/types.ts` (the
+  `not_in_catalog` field from lints.json), `extension/src/screens/tabs/problemsModel.ts` and
+  `dashboard/strings/problems.en.json` (the "Not in a translation file yet" group)
 - `extension/package.json` rows for the deep-link commands and `saropaTranslate.writeEnvelope`;
   the extension catalogs for every new string (WS21 rule)
 - `API.md` section "Saropa Suite API"; `changelog.d/ws26.md`; `bugs/human/WS26_*.md`
@@ -119,10 +126,10 @@ pack entry for Translate, which waits for publishing; see the status log.
 
 | # | Task | Tag | Acceptance and tests |
 |---|---|---|---|
-| 1 | `SaropaTranslateApi` from `activate()` with `getDailySummary` and the read members | CLOUD (Node) | [ ] fake daemon client: summary for a day with data, `undefined` without; `apiVersion` 1; no member writes; no token in any answer |
-| 2 | Deep-link commands | CLOUD (Node) | [ ] each opens the right page with a fake panel; argument commands hidden from the palette; `prepareRun` never queues |
-| 3 | Envelope producer and tolerant consumer | CLOUD (Node) | [ ] round trip against the Capture envelope fixture shape; workspace-relative paths only; setting off writes nothing; higher `schemaVersion` skipped |
-| 4 | Capture provider, Workspace board group, Chats lookup | CLOUD (Node) | [ ] each against a fake sibling export; absent sibling changes nothing |
+| 1 | `SaropaTranslateApi` from `activate()` with `getDailySummary` and the read members | CLOUD (Node) | [x] fake daemon client: summary for a day with data, `undefined` without; `apiVersion` 1; no member writes; no token in any answer |
+| 2 | Deep-link commands | CLOUD (Node) | [x] each opens the right page with a fake panel; argument commands hidden from the palette; `prepareRun` never queues |
+| 3 | Envelope producer and tolerant consumer | CLOUD (Node) | [x] round trip against the Capture envelope fixture shape; workspace-relative paths only; setting off writes nothing; higher `schemaVersion` skipped |
+| 4 | Capture provider, Workspace board group, Chats lookup | CLOUD (Node) | [x] each against a fake sibling export; absent sibling changes nothing |
 | 5 | Sibling changes (table above) | other repos | [x] one PR per repository (Drift #83, Capture #125, Lints #424, Workspace #72, Suite #1); [ ] Suite `extensionPack` entry after WS19 publish |
 | 6 | Real Suite on the owner's PC | LOCAL | [ ] `bugs/human/WS26_SUITE_INTEGRATION.md`: Workspace daily report shows a Translate section, Capture shows the header line and signals, Lints hardcoded strings appear in the key scan |
 
@@ -143,6 +150,39 @@ siblings show translate's diagnostics, but writing the file does not wait for it
   `extension/src/recipes/suiteRecipes.ts`, `plans/deferred/DEFERRED_AGENT_DIRECT_CONNECTION.md`
 - saropa/saropa-suite `README.md`, `package.json`
 
+## Built (tasks 1-4), and what differs from the design above
+
+- **Daily summary source.** The hub keeps no per-day record, so the extension keeps a day journal in
+  its global storage (`suite-days.json`, 62 days): last project check and review counts per project
+  per local day, and runs and daemon jobs that ended. `gpuMinutes` is the minutes of model runs
+  started from the screens (translate, benchmark, review tabs) plus daemon jobs from first seen running
+  to done (estimate: the poll interval bounds the error).
+- **Trouble items** use `saropaTranslate.openPage {page, project, locale}`; `openPage` gained the
+  object form beside its old page-id string.
+- **"Catalogs edited by hand"** has no project-check.v1 kind, so the Chats lookup runs for every
+  broken text (the findings a hand edit causes), in `getFindings` and in the envelope detail.
+- **Workspace board items** cannot carry a command (Workspace keeps only https links), so each item
+  names the project and language in plain text.
+- **Capture** contributions are header, meta and sidecar; the missing-translation keys go to meta
+  `saropa-translate` and a sidecar. Showing them as Capture signals is a Capture change (task 5 row
+  added below).
+- **Lints consumer** shows the strings in Audit > Problems as their own warning group
+  (`not_in_catalog`), not in a separate key scan; `getFindings` returns them too. It keeps Lints'
+  hardcoded-string rules (the three named in API.md, or any `i18n` rule with "hardcoded" in its id):
+  the other `i18n` findings of the Localization pack are about code, not about a text missing from a
+  catalog.
+- **Capture id**: only `saropa.saropa-log-capture` (the Suite's `saropa.saropa-capture` was an
+  unpublished duplicate, per the task 5 log).
+- **Envelope** entries name the project, not its folder (no absolute path in the file);
+  `openFinding` resolves a name or a path against the folders open in the window.
+
+## Open items found
+
+- Task 5 gains one row: saropa-log-capture, read `<log>.translate.json` (or meta `saropa-translate`) and
+  show the keys as signals linking to `saropaTranslate.openFinding`.
+- `extension/test/unit/review.controller.test.ts` "Import Corrections" fails on Linux on main as well
+  (a Windows path in the expected text); not touched here.
+
 ## Status log
 
 - 2026-11-30: proposal written after reading the six sibling repositories.
@@ -155,3 +195,5 @@ siblings show translate's diagnostics, but writing the file does not wait for it
   was the Suite's. `saropa.saropa-capture` is an accidental duplicate listing that was unpublished (Capture
   bug 127); Capture's real ID is `saropa.saropa-log-capture`. Owner checks:
   `bugs/human/WS26_SIBLING_REPOS_ON_REAL_PC.md`.
+- 2026-11-30: tasks 1-4 built in the extension; 31 unit tests in `suite.test.ts`; PC checks in
+  `bugs/human/WS26_SUITE_INTEGRATION.md`.

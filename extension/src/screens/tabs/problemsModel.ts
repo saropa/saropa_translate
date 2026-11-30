@@ -26,9 +26,16 @@ export type RowAction = "fix" | "edit" | "fine" | "keepText" | "keepWord" | "rem
 /** The severities in their fixed order, worst first (contract: groups and rows follow it). */
 export const SEVERITIES: readonly (ProblemSeverity)[] = ["broken", "warning", "missing", "unused"];
 
-/** The kinds in their fixed order (project-check.v1 "Kinds"). */
-export const KINDS: readonly ProblemKind[] = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage",
-  "short_label", "brand_changed", "script_wrong", "missing", "unused"];
+/**
+ * A row's kind: the check's kinds, plus "not_in_catalog" for a text Saropa Lints found written in code
+ * instead of a catalog (WS26, read from its lints.json envelope; not a project-check.v1 kind).
+ */
+export type RowKind = ProblemKind | "not_in_catalog";
+export const NOT_IN_CATALOG = "not_in_catalog";
+
+/** The kinds in their fixed order (project-check.v1 "Kinds"), then the Lints kind. */
+export const KINDS: readonly RowKind[] = ["placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage",
+  "short_label", "brand_changed", "script_wrong", "missing", "unused", NOT_IN_CATALOG];
 
 /** Kinds whose rows may be a word or text that should stay English (WOW 7). */
 const KEEP_KINDS: readonly ProblemKind[] = ["english_left", "brand_changed"];
@@ -77,7 +84,7 @@ export interface RowView {
   id: string;
   group: string;
   severity: ProblemSeverity;
-  kind: ProblemKind;
+  kind: RowKind;
   key: string;
   locale: string;
   resource: string;
@@ -100,7 +107,7 @@ export interface RowView {
 export interface GroupView {
   id: string;
   severity: ProblemSeverity;
-  kind: ProblemKind;
+  kind: RowKind;
   /** The exact count (rows may be fewer when the check left some out). */
   count: number;
 }
@@ -297,6 +304,15 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       repair: null, dynamic: !!u.dynamic, words: [], actions: u.dynamic ? [] : ["removeUnused"],
     });
   }
+  // Texts Saropa Lints found in code: a warning each, whose one action opens the line.
+  for (const l of check.not_in_catalog || []) {
+    const where = l.line ? [{ label: `${l.file}:${l.line}`, ref: ref(l.file, l.line) }] : [{ label: l.file, ref: ref(l.file) }];
+    rows.push({
+      id: l.id, group: groupId("warning", NOT_IN_CATALOG), severity: "warning", kind: NOT_IN_CATALOG, key: where[0].label,
+      locale: check.source?.locale || "en", resource: l.file, english: l.title, value: null, detail: l.detail || l.ruleId,
+      known: false, where, repair: null, dynamic: false, words: [], actions: ["where"],
+    });
+  }
   return rows;
 }
 
@@ -304,6 +320,11 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
 export function buildGroups(check: ProjectCheck): GroupView[] {
   const groups: GroupView[] = (check.groups || []).filter((g) => g.severity !== "unused")
     .map((g) => ({ id: groupId(g.severity, g.kind), severity: g.severity, kind: g.kind, count: g.count }));
+  const lints = (check.not_in_catalog || []).length;
+  if (lints) {
+    // After the check's own warnings, before unused: still a text to fix, but found by another tool.
+    groups.push({ id: groupId("warning", NOT_IN_CATALOG), severity: "warning", kind: NOT_IN_CATALOG, count: lints });
+  }
   const unused = (check.unused || []).length;
   if (unused) {
     // The exact count is totals.unused; the list holds every unused text (it is never cut short).

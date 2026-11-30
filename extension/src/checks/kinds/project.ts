@@ -5,6 +5,9 @@
  * (contract project-check.v1): never into the project, never a model, never the network. It is the
  * result Overview, Problems, Reports and the sidebar counts all read.
  */
+import * as fs from "fs";
+
+import { LINTS_FILE, envelopeFile, readLintsStrings } from "../../envelope";
 import { CheckContext, CheckDefinition, CheckFailed, CliResult, ProjectCheck } from "../types";
 
 /**
@@ -20,6 +23,8 @@ export const TRANSLATION_FILES: readonly string[] = [
   "package.nls*.json",
   "l10n.yaml",
   ".saropa-translate/**",
+  // Saropa Lints' envelope (WS26): its hardcoded strings show beside the check's own problems.
+  ".saropa/diagnostics/lints.json",
 ];
 
 /** The states project-check.v1 names; anything else is not this contract. */
@@ -63,19 +68,36 @@ export function parseHealth(result: CliResult): ProjectCheck {
   return doc;
 }
 
-/** The check itself. */
-export async function runProject(ctx: CheckContext): Promise<ProjectCheck> {
+/** Read a file's text, or null when it does not exist or cannot be read. */
+function readOrNull(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    // No Saropa Lints in this project: the normal case.
+    return null;
+  }
+}
+
+/**
+ * The check itself, plus the texts Saropa Lints found written in code (WS26 design 5), read from its
+ * envelope in the project. The field is the extension's own, beside the contract's; a missing or
+ * unreadable lints.json leaves it empty.
+ */
+export async function runProject(ctx: CheckContext, read: (file: string) => string | null = readOrNull): Promise<ProjectCheck> {
   // needsFolder keeps the scheduler from calling this without a project; the guard is for direct callers.
   if (!ctx.project) {
     throw new CheckFailed("No folder is open.");
   }
-  return parseHealth(await ctx.cli(healthArgs(ctx.project.folder)));
+  const doc = parseHealth(await ctx.cli(healthArgs(ctx.project.folder)));
+  const lints = readLintsStrings(read(envelopeFile(ctx.project.folder, LINTS_FILE)));
+  // Set only when Lints found some, so a project without Saropa Lints keeps the contract's exact shape.
+  return lints.length ? { ...doc, not_in_catalog: lints } : doc;
 }
 
 // Start-up and a saved translation or settings file rerun it (plan 4A.1, choice C5).
 export const kind: CheckDefinition<ProjectCheck> = {
   kind: "project",
-  run: runProject,
+  run: (ctx) => runProject(ctx),
   triggers: { startup: true, files: TRANSLATION_FILES },
   needsFolder: true,
 };
