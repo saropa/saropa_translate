@@ -33,3 +33,9 @@ Same as the plan: **measured** (read from a file, log or command on this PC), **
 cites: per-project inventories, the history report, the benchmark review, background and model
 notes, and copies of the damaged saropa_lints cache. Links into it from these docs work only
 on this machine. The handover prompt lives in `docs\handover\` (also git-ignored).
+
+Also local-only (git-ignored because they describe private projects): the hub plan
+(`plans/PLAN_translation_hub.md`), the script inventory, the damage counts, the configuration
+audit, the QA queue (`bugs/qa_queue/`) and the owner's PC checks (`bugs/human/`). Rows 3, 6, 7
+and 12 above, and references to "the plan" or "plan <section>" across the docs, point at these
+files; in a public clone they are absent.

@@ -8,6 +8,10 @@ task, and the hub plan sections to read for depth.
 
 Before any work: [docs/CONTRIBUTOR_RULES.md](../docs/CONTRIBUTOR_RULES.md) (binding).
 
+Local-only: the hub plan, `SCRIPT_INVENTORY.md`, the WS16 and WS24 plans, `bugs/qa_queue/` and
+`bugs/human/` describe private projects or the owner's PC and are git-ignored. Their links below
+work only on the owner's disk.
+
 ## Other files in this folder
 
 | File | What |

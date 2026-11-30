@@ -245,6 +245,9 @@ class DataRuleTests(_Project):
 class RegistryTests(unittest.TestCase):
     """The new rules are registered and each links a real report in the queue."""
 
+    # The QA queue is local-only (git-ignored: its reports are about private
+    # projects), so a public clone skips this link check; the owner's disk runs it.
+    @unittest.skipUnless((_SHARED.parents[1] / "bugs" / "qa_queue").is_dir(), "local-only QA queue not present")
     def test_every_rule_links_a_report(self):
         """A misspelled project or identifier in audit_refs would silently link nothing."""
         ids = {r.rule_id for r in all_rules()}

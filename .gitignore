@@ -26,6 +26,25 @@ handovers/
 # Local-only research notes, cache backups and benchmark data
 research/
 
+# ---------------------------------------------------------------------------
+# Private material: stays on the owner's disk, never published.
+# These files describe other Saropa projects that are not public (their
+# catalogs, bugs and internals) or this PC's own setup. The QA engine still
+# reads bugs/qa_queue/ from disk at this path, so the folder is ignored in
+# place rather than moved. Tests that read any of these skip when absent.
+# ---------------------------------------------------------------------------
+/bugs/qa_queue/
+/bugs/human/
+/docs/CONFIG_AUDIT_2026-11-29.md
+/docs/DAMAGED_CATALOG_COUNTS.md
+/docs/analysis/benchmark_round1_failure_diagnosis.md
+/plans/PLAN_translation_hub.md
+/plans/SCRIPT_INVENTORY.md
+/plans/workstreams/ws16_owner_local.md
+/plans/workstreams/ws24_english_variants.md
+/plans/history/2026.11/2026.11.29/bench_checks_false_positive_icu_blocks_reordered.md
+/plans/history/2026.11/2026.11.30/infra_setup_check_store_advice_risks_data_loss.md
+
 # Generated reports and run output (audit reports, coverage, candidates)
 /report/
 reports/

@@ -43,7 +43,12 @@ import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
 INCIDENTS = _hub_env.REPO / "tests" / "incidents"
+# The hub plan and the QA queue are local-only (git-ignored: they describe
+# private projects). A public clone has neither, so the checks that read them
+# skip there instead of failing; on the owner's disk they still run.
 PLAN = _hub_env.REPO / "plans" / "PLAN_translation_hub.md"
+QA_QUEUE = "bugs/qa_queue/"
+QUEUE_PRESENT = (_hub_env.REPO / QA_QUEUE).is_dir()
 
 KEYS = ("incident", "invariant", "summary", "setup", "expect", "outcome", "sources", "related_incidents")
 # What a consumer test asserts, one token per kind of guarantee.
@@ -159,6 +164,9 @@ class SchemaTests(unittest.TestCase):
                 for source in obj["sources"]:
                     self.assertTrue(source.startswith(("plans/history/", "bugs/")), source)
                     self.assertTrue(source.endswith(".md"), source)
+                    # A queue report can only be checked where the local-only queue exists.
+                    if source.startswith(QA_QUEUE) and not QUEUE_PRESENT:
+                        continue
                     self.assertTrue((_hub_env.REPO / source).is_file(), source)
 
 
@@ -169,6 +177,8 @@ class CoverageTests(unittest.TestCase):
         """Invariants 1-12 each appear exactly once."""
         self.assertEqual(sorted(o["invariant"] for *_, o in FIXTURES), list(range(1, 13)))
 
+    # The plan is local-only; without it there is nothing to compare against.
+    @unittest.skipUnless(PLAN.is_file(), "local-only hub plan not present")
     def test_ids_match_plan(self):
         """The incident and related ids are the ones plan 11.1 gives for that invariant.
 
