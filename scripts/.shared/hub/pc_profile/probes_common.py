@@ -20,6 +20,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+def read_sysmem_policy() -> dict:
+    """NVIDIA Sysmem Fallback policy from the driver (read-only NVAPI)."""
+    # Imported here: only a Windows run with a real context needs NVAPI.
+    from hub.pc_profile.nvidia_drs import read_sysmem_fallback
+    return read_sysmem_fallback()
+
+
 # A runner takes argv and a timeout and returns (exit code, stdout text).
 Runner = Callable[[list, float], tuple]
 
@@ -70,6 +77,8 @@ class Context:
     now: Callable[[], str] = field(default=lambda: datetime.now().astimezone()
                                    .isoformat(timespec="seconds"))
     which: Callable[[str], str | None] = shutil.which
+    # Injectable because it calls the NVIDIA driver, which tests must not do.
+    sysmem_policy: Callable[[], dict] = read_sysmem_policy
     # Python facts are injectable so tests do not depend on the interpreter.
     python: dict = field(default_factory=lambda: {
         "executable": sys.executable, "version": platform.python_version()})

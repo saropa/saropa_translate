@@ -23,7 +23,8 @@ import sqlite3  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 
-from hub.pc_profile import collect, loader, model_store, probes_common, probes_windows, schema  # noqa: E402
+from hub.pc_profile import (collect, loader, model_store, nvidia_drs, probes_common,  # noqa: E402
+                            probes_windows, schema)
 from hub.pc_profile.probes_common import Context  # noqa: E402
 
 FIX = _hub_env.fixture_dir("pcprofile")
@@ -197,7 +198,7 @@ class WindowsLogicTests(unittest.TestCase):
             ctx = Context(platform_name="windows", env={"LOCALAPPDATA": t, "SAROPA_X": "1",
                                                         "USERNAME": "someone"},
                           home=Path(t), runner=fake_runner({}), now=lambda: NOW,
-                          which=lambda n: None)
+                          which=lambda n: None, sysmem_policy=lambda: {"sysmem_fallback": None})
             parts = probes_windows.collect(ctx, reg)
         env = parts["environment"]
         self.assertEqual(env["user"], {"OLLAMA_MODELS": "X:\\Store"})
@@ -205,6 +206,60 @@ class WindowsLogicTests(unittest.TestCase):
         self.assertEqual(env["process"], {"SAROPA_X": "1"})
         self.assertEqual(parts["gpu"]["devices"], [])
         self.assertIn("nvidia-smi unavailable", parts["gpu"]["note"])
+        # No PowerShell answer: the memory totals stay, the module list says why.
+        self.assertEqual(parts["ram"]["modules"], [])
+        self.assertIn("powershell failed", parts["ram"]["modules_error"])
+
+    def test_ram_modules(self):
+        """CIM JSON becomes module rows; pwsh is preferred; 0 MHz stays unknown."""
+        out = json.dumps([{"Capacity": 8 * 1024 ** 3, "Speed": 3200, "ConfiguredClockSpeed": 0}])
+        runner = fake_runner({("pwsh", "-NoProfile", "-NonInteractive"): (0, out)})
+        ctx = Context(platform_name="windows", env={}, home=Path("h"), runner=runner,
+                      which=lambda n: n)
+        self.assertEqual(probes_windows.ram_modules(ctx), {"modules": [
+            {"bytes": 8 * 1024 ** 3, "speed_mhz": 3200, "configured_mhz": None}]})
+        ctx.runner = fake_runner({("pwsh", "-NoProfile", "-NonInteractive"): (0, "banner")})
+        self.assertIn("JSONDecodeError", probes_windows.ram_modules(ctx)["modules_error"])
+
+    def test_sysmem_policy_values(self):
+        """Global value and differing program values; nothing stored is the driver default."""
+        closed = []
+
+        def session(stored, programs):
+            """Factory for a fake driver session."""
+            class Fake:
+                """Canned values; records close."""
+
+                def global_value(self):
+                    """The canned global value."""
+                    return stored
+
+                def program_value(self, name):
+                    """The canned program value."""
+                    return programs.get(name)
+
+                def close(self):
+                    """Record that the session was released."""
+                    closed.append(True)
+            return Fake
+
+        read = nvidia_drs.read_sysmem_fallback
+        self.assertEqual(read(session(None, {})),
+                         {"sysmem_fallback": "driver_default", "sysmem_fallback_programs": {}})
+        self.assertEqual(read(session(1, {"ollama.exe": 2, "llama-server.exe": 1})),
+                         {"sysmem_fallback": "prefer_no_sysmem_fallback",
+                          "sysmem_fallback_programs": {"ollama.exe": "prefer_sysmem_fallback"}})
+        self.assertEqual(read(session(7, {}))["sysmem_fallback"], "unknown_7")
+        self.assertEqual(len(closed), 3)
+
+    def test_sysmem_policy_failure_is_unknown(self):
+        """No driver library: None plus the reason, never an exception."""
+        def broken():
+            """Behave like a PC without nvapi64.dll."""
+            raise OSError("no dll")
+        result = nvidia_drs.read_sysmem_fallback(broken)
+        self.assertIsNone(result["sysmem_fallback"])
+        self.assertIn("no dll", result["sysmem_fallback_error"])
 
 
 class CommonTests(unittest.TestCase):

@@ -141,6 +141,20 @@ setting to hand to the owner, never applied by the hub). Gap rules found on the 
 | 10 | Windows probes (registry, ctypes, `nvidia-smi`, CIM, Ollama app settings), each section failing alone | CLOUD (written, import-guarded), LOCAL-VERIFY | Owner runs `translate.py pc_profile --write` and `--gaps`; output reviewed; no owner value enters a tracked file |
 | 11 | Live readers for free VRAM, RAM and disk for WS11 and WS10 | CLOUD (interface and fake), LOCAL-VERIFY | Consumers never read these from the stored profile |
 
+## CLI output for the UI
+
+Everything below is `translate.py pc_profile`. No UI surfaces it yet (sidebar and dashboard are another
+stream's).
+
+| Output | Fields | Notes |
+|---|---|---|
+| `--live` | one text line per GPU and one for RAM: `VRAM <name>: X GiB free of Y GiB`, or `unknown (<reason>)` | exit 0, or 1 when a reading failed; refuses `--write`, `--show`, `--gaps` (exit 2) |
+| `--live --json` | `live.vram[]` and `live.ram`: `kind`, `target`, `free`, `total` (bytes or null), `measured`, `source`, `error` | measured on each call; never the stored profile |
+| `--json`: `profile.ram` | `modules[]`: `bytes`, `speed_mhz` (rated), `configured_mhz` (running), each int or null; `modules_error` on failure | Windows only; absent on macOS |
+| `--json`: `profile.gpu` | `sysmem_fallback`: `driver_default`, `prefer_no_sysmem_fallback`, `prefer_sysmem_fallback`, `unknown_<n>` or null; `sysmem_fallback_programs`: program to policy, only where `ollama.exe` or `llama-server.exe` differs; `sysmem_fallback_error` | Windows with an NVIDIA GPU only |
+| text summary | new `Fallback:` and `Modules:` lines | |
+| gaps | `gpu.sysmem_fallback` now fires from the real reading | judged on what the two Ollama programs get |
+
 ## Windows-specific notes
 
 Drive type and bus detection, registry, ctypes and CIM probes are Windows-only: LOCAL-VERIFY.
@@ -216,3 +230,13 @@ Drive type and bus detection, registry, ctypes and CIM probes are Windows-only: 
   - WS20 `test_random_token_caught` made deterministic (seeded draws, measured miss rate allowed).
   - LOCAL-VERIFY: `bugs/human/WS18_LIVE_READERS_WINDOWS_CHECK.md` (real GPU, RAM and the PR #23
     platform text).
+
+- 2026-11-29: Windows remainder of tasks 10 and 11. RAM module list (`Get-CimInstance
+  Win32_PhysicalMemory` through `pwsh`, else `powershell`), Sysmem Fallback reader
+  (`pc_profile/nvidia_drs.py`, NVAPI driver settings, no admin, never writes) and `pc_profile --live` over
+  the task 11 readers. One read-only run on the owner's PC: `--live` returned VRAM and RAM, the module list
+  was filled and the policy read as `driver_default` (nothing stored).
+  - Unverified: setting id `0x10ECECC9` and values 0, 1, 2 come from nvidiaProfileInspector issue 166, not
+    from NVIDIA headers, and the driver does not list the id by name. LOCAL-VERIFY: the owner sets Prefer
+    No Sysmem Fallback in NVIDIA Control Panel and the check must then read `prefer_no_sysmem_fallback`.
+  - Unverified: everything macOS, as before.

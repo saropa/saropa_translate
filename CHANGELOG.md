@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added to the PC setup check: the Windows RAM module list, a read-only reader for the NVIDIA Sysmem Fallback policy (global and Ollama program profiles; the setting id is community documented and unverified) and `translate.py pc_profile --live` for free GPU memory and RAM.
 - Fixed the benchmark harness: `bench_run` now defaults to a small comparison (A and B, de, 40 strings each; `--size full` for the matrix), prints request counts before starting, shows done of total, percent and time elapsed with no time estimate, resumes into the same `--out` without duplicate rows, survives a single request timeout, reports HTTP errors without tracebacks, defaults to one timing slot and no longer labels multi-slot rows as plain throughput.
 - Added the soft validator check `icu.categories_extra`: a plural or ordinal form the locale does not use is noted, not failed; a missing required form still fails. `VALIDATOR_VERSION` is now 4.
 - Added color and motion to the dashboard and VS Code web view pages: result tiles, per-language coverage meters, job panels with a progress bar (done of total, percent, time elapsed), step tracker and activity log, success, warning, failed and working states, and page transitions; the live jobs page now refreshes itself. Themes follow VS Code light, dark and both high-contrast kinds, motion stops for reduced-motion users, and the job time estimate is no longer shown. Shared components are in `dashboard/js/components.js` and `dashboard/css/components.css`.

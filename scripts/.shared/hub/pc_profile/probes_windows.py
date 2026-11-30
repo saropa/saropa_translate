@@ -2,12 +2,14 @@
 
 Sources: registry (CPU name, Ollama uninstall entry, user and machine
 environment), ``GlobalMemoryStatusEx`` and ``GetPhysicallyInstalledSystemMemory``
-via ctypes, ``nvidia-smi`` query (read-only), and the Ollama app files under
-``%LOCALAPPDATA%\\Ollama``. ``ollama.exe`` is never run. The registry reader
+via ctypes, ``nvidia-smi`` query (read-only), the RAM module list from CIM
+through PowerShell, the NVIDIA Sysmem Fallback policy through NVAPI
+(``nvidia_drs``) and the Ollama app files under ``%LOCALAPPDATA%\\Ollama``. ``ollama.exe`` is never run. The registry reader
 is injectable so the logic is tested off Windows.
 """
 from __future__ import annotations
 
+import json
 import os
 import platform
 from pathlib import Path
@@ -21,6 +23,10 @@ USER_ENV_KEY = "Environment"
 MACHINE_ENV_KEY = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 NVIDIA_QUERY = ["nvidia-smi", "--query-gpu=name,driver_version,memory.total,memory.free",
                 "--format=csv,noheader,nounits"]
+# One CIM read of the installed memory sticks. -InputObject @(...) keeps a
+# single stick a JSON array instead of a bare object.
+RAM_MODULES_SCRIPT = ("ConvertTo-Json -Compress -InputObject @(Get-CimInstance "
+                      "Win32_PhysicalMemory | Select-Object Capacity,Speed,ConfiguredClockSpeed)")
 
 
 class WinRegistry:
@@ -113,6 +119,35 @@ def parse_nvidia_smi(text: str) -> list:
     return devices
 
 
+def parse_ram_modules(text: str) -> list:
+    """One ``{bytes, speed_mhz, configured_mhz}`` row per memory module."""
+    rows = json.loads(text)
+    if not isinstance(rows, list):
+        raise ValueError("module list is not a JSON array")
+
+    def number(value):
+        """A positive integer, else unknown (virtual machines report 0 or null)."""
+        return value if isinstance(value, int) and value > 0 else None
+
+    # Speed is the rated speed; ConfiguredClockSpeed is what the board runs it at.
+    return [{"bytes": number(r.get("Capacity")), "speed_mhz": number(r.get("Speed")),
+             "configured_mhz": number(r.get("ConfiguredClockSpeed"))} for r in rows]
+
+
+def ram_modules(ctx: Context) -> dict:
+    """RAM module list; a failure is ``modules_error`` so the totals survive."""
+    # PowerShell 7 when present, else the Windows PowerShell every PC has.
+    shell = "pwsh" if ctx.which("pwsh") else "powershell"
+    code, out = ctx.run([shell, "-NoProfile", "-NonInteractive", "-Command", RAM_MODULES_SCRIPT])
+    if code != 0:
+        return {"modules": [], "modules_error": f"{shell} failed: {out.strip()[:200]}"}
+    try:
+        return {"modules": parse_ram_modules(out)}
+    except (ValueError, AttributeError) as exc:
+        # Unreadable output (a policy banner, a warning): keep the reason.
+        return {"modules": [], "modules_error": f"{type(exc).__name__}: {exc}"}
+
+
 def find_ollama_install(reg, env: dict) -> dict:
     """Ollama version and folder from the per-user uninstall entry; not run."""
     for sub in reg.subkeys(HKCU, UNINSTALL_KEY):
@@ -153,9 +188,13 @@ def collect(ctx: Context, reg=None) -> dict:
         if code != 0:
             return {"devices": [], "note": f"nvidia-smi unavailable: {out.strip()[:200]}",
                     "sysmem_fallback": None}
-        # Sysmem Fallback policy is stored by the NVIDIA driver profile and has
-        # no admin-free reader yet: recorded as unknown (gap rule skips it).
-        return {"devices": parse_nvidia_smi(out), "sysmem_fallback": None}
+        # The policy is read only when an NVIDIA GPU answered; its own failure
+        # leaves it unknown (the gap rule skips it) and keeps the devices.
+        return {"devices": parse_nvidia_smi(out), **ctx.sysmem_policy()}
+
+    def ram() -> dict:
+        """Memory totals from kernel32, then the module list from CIM."""
+        return {**_memory(), **ram_modules(ctx)}
 
     def environment() -> dict:
         """Filtered variables per scope, so conflicting values stay visible."""
@@ -165,8 +204,9 @@ def collect(ctx: Context, reg=None) -> dict:
 
     return {
         "system": section(ctx, f"platform.platform(); registry HKLM\\{CPU_KEY}", system),
-        "gpu": section(ctx, " ".join(NVIDIA_QUERY), gpu),
-        "ram": section(ctx, "GlobalMemoryStatusEx; GetPhysicallyInstalledSystemMemory", _memory),
+        "gpu": section(ctx, " ".join(NVIDIA_QUERY) + "; NVAPI driver settings (read-only)", gpu),
+        "ram": section(ctx, "GlobalMemoryStatusEx; GetPhysicallyInstalledSystemMemory; "
+                            "Get-CimInstance Win32_PhysicalMemory", ram),
         "ollama": section(ctx, f"registry HKCU\\{UNINSTALL_KEY} (not run)",
                           lambda: find_ollama_install(reg, ctx.env)),
         "ollama_settings_paths": {"db": local / "Ollama" / "db.sqlite",

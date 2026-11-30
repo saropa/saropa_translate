@@ -144,6 +144,13 @@ class GapTests(unittest.TestCase):
         """Unknown policy is silent; a read non-preferred value is a gap."""
         self.assertIn("gpu.sysmem_fallback", self.mutate(
             lambda p: p["gpu"].update(sysmem_fallback="driver_default")))
+        preferred, other = "prefer_no_sysmem_fallback", "prefer_sysmem_fallback"
+        # An Ollama program profile overrides the global value in both directions.
+        self.assertIn("gpu.sysmem_fallback", self.mutate(lambda p: p["gpu"].update(
+            sysmem_fallback=preferred, sysmem_fallback_programs={"ollama.exe": other})))
+        self.assertNotIn("gpu.sysmem_fallback", self.mutate(lambda p: p["gpu"].update(
+            sysmem_fallback=other, sysmem_fallback_programs={
+                "ollama.exe": preferred, "llama-server.exe": preferred})))
 
     def test_ram_disk_python_tools(self):
         """Low RAM, low store disk, old Python, missing nvidia-smi on Windows only."""

@@ -103,6 +103,10 @@ so.
 9. The CLI module waits for the WS07 dispatcher (`hub/cli/__init__.py`); it exposes `main(argv)` and
    runs directly meanwhile (`python scripts/.shared/hub/cli/setup.py check`).
 
+10. C16 types are in `hub/setup/items.py` (task 1); the WS18 Sysmem Fallback reader (2026-11-29) needs no
+    C16 change: `gpu.sysmem_fallback` stays an instructions item. New PC check output for the screens is
+    listed in the WS18 plan, "CLI output for the UI".
+
 ## Prerequisites compared with the old translation scripts
 
 Owner request (2026-11-29): the hub manages prerequisites at least as fully as the original scripts

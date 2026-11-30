@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from hub.pc_profile.nvidia_drs import OLLAMA_PROGRAMS, PREFER_NO_FALLBACK
+
 # Context the hub sends per request (plan 5.6): the default above it wastes VRAM.
 HUB_CONTEXT = 4096
 # "Far above": more than four times the hub's context.
@@ -187,8 +189,12 @@ def find_gaps(profile: dict, expected_models: list | None = None) -> list:
                          "This is an Intel Mac: Ollama runs models on the CPU only.",
                          "Use small models, or run the hub on an Apple Silicon Mac or a PC "
                          "with an NVIDIA GPU."))
-    # D10: only reported when the policy could be read.
-    if gpu.get("sysmem_fallback") not in (None, "prefer_no_sysmem_fallback"):
+    # D10: only reported when the policy could be read. What counts is what the
+    # Ollama programs get: their own profile value, else the global one.
+    policy = gpu.get("sysmem_fallback")
+    overrides = gpu.get("sysmem_fallback_programs") or {}
+    effective = {overrides.get(name, policy) for name in OLLAMA_PROGRAMS}
+    if policy is not None and effective != {PREFER_NO_FALLBACK}:
         gaps.append(_gap("gpu.sysmem_fallback", "warning", "gpu.sysmem_fallback",
                          "NVIDIA Sysmem Fallback lets models spill into system RAM, which is slow.",
                          "NVIDIA Control Panel > Manage 3D settings > CUDA - Sysmem Fallback "
