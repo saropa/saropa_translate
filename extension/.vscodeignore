@@ -18,6 +18,21 @@
 !out/src/screens/**/*.js
 !out/src/checks/**/*.js
 !out/src/services/**/*.js
+# The Python tool, copied into tool/ only while build.py package runs. The copy step has
+# already left out caches, tests, research, bugs and reports.
+!tool/scripts/**/*.py
+!tool/scripts/**/*.json
+!tool/scripts/**/*.js
+!tool/scripts/**/*.css
+!tool/scripts/**/*.html
+!tool/scripts/**/*.svg
+!tool/dashboard/**/*.py
+!tool/dashboard/**/*.json
+!tool/dashboard/**/*.js
+!tool/dashboard/**/*.css
+!tool/dashboard/**/*.html
+!tool/dashboard/**/*.svg
+!tool/bench/sets/round1.jsonl
 # VS Code's icon font for the screens (@vscode/codicons, CC BY 4.0), with its license.
 !node_modules/@vscode/codicons/dist/codicon.css
 !node_modules/@vscode/codicons/dist/codicon.ttf
