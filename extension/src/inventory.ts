@@ -11,8 +11,8 @@
  * "catalog_check.init_baseline"); "build." and the mode for scripts/build.py. Dashes become "_".
  */
 
-/** The nine screen tabs (the same ids as TabId in screens/protocol.ts). */
-export const INVENTORY_TABS = ["project", "engines", "settings", "overview", "problems", "reports",
+/** The screen tabs (the same ids as TabId in screens/protocol.ts). */
+export const INVENTORY_TABS = ["engines", "settings", "overview", "problems", "reports",
   "translate", "review", "benchmark"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
@@ -140,17 +140,19 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("bench_report", "benchmark"),
   control("bench_rescore", "benchmark"),
 
-  // ---- Setup > Project ----
-  auto("projconf.show", "project"),
-  control("projconf.change", "project", { also: ["problems"] }),
-  control("projconf.save", "project"),
-  control("projects.list", "project", { dev: true }),
-  control("projects.approve", "project", { also: ["review"] }),
-  control("projects.revoke", "project", { also: ["review"] }),
-  control("build.full", "project", { dev: true }),
-  control("build.check", "project", { dev: true }),
-  control("build.test", "project", { dev: true }),
-  control("build.package", "project", { dev: true }),
+  // ---- The open project's settings, where they are used (there is no Project tab) ----
+  auto("projconf.show", "overview"),
+  control("projconf.change", "overview", { also: ["problems"] }),
+  control("projconf.save", "overview"),
+
+  // ---- Setup > Settings, developer only ----
+  control("projects.list", "settings", { dev: true }),
+  control("projects.approve", "settings", { also: ["review"], dev: true }),
+  control("projects.revoke", "settings", { also: ["review"], dev: true }),
+  control("build.full", "settings", { dev: true }),
+  control("build.check", "settings", { dev: true }),
+  control("build.test", "settings", { dev: true }),
+  control("build.package", "settings", { dev: true }),
   without("build.screens", null, "none", "the screenshot tool for building the screens", { dev: true, pending: true }),
 
   // ---- Setup > Engines ----

@@ -2,7 +2,7 @@
  * Check kind "projconf": the project settings, `translate.py projconf <folder> show --json` (project-config.v1).
  *
  * Stub (W1-A): the triggers are declared so the scheduler and the screens are wired; the run says it
- * is not built yet, so screens show "not checked yet". W2-7 with W2-16 builds the run.
+ * is not built yet, so screens show "not checked yet". W2-2 (Audit > Overview) with W2-16 builds the run.
  */
 import { CheckDefinition, stubKind } from "../types";
 

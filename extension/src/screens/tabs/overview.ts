@@ -7,4 +7,4 @@
 import { TabController, stubTab } from "../tab";
 
 // The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
-export const controller: TabController = stubTab("overview", "audit", ["prereq", "project", "history"]);
+export const controller: TabController = stubTab("overview", "audit", ["prereq", "project", "history", "projconf"]);

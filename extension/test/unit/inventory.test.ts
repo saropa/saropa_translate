@@ -36,7 +36,7 @@ function subcommands(source: string): string[] {
 }
 
 describe("inventory matches the entry scripts", () => {
-  it("ids are unique, and every tab named is one of the nine", () => {
+  it("ids are unique, and every tab named is a screen tab", () => {
     assert.equal(IDS.size, INVENTORY.length);
     for (const e of INVENTORY) {
       for (const tab of [e.tab, ...(e.also || [])]) {

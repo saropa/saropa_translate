@@ -3,7 +3,7 @@
  * dashboard/js/screens/host.js (the screen side cannot import TypeScript), so every change here is a
  * contract change and must be reported.
  *
- * Three screens, one webview panel each (Setup, Audit, Run), each with three tabs. The extension holds
+ * Three screens, one webview panel each (Setup, Audit, Run), each with its tabs. The extension holds
  * one controller per tab; the screen only draws the view model it is sent and sends back what the user
  * did. The screen never sends a file path or a command line: paths reach it only as opaque tokens
  * (openRef) and commands only from an allow-list.
@@ -12,16 +12,16 @@
  */
 
 /** Every tab, in sidebar order. */
-export const TAB_IDS = ["project", "engines", "settings", "overview", "problems", "reports", "translate", "review", "benchmark"] as const;
+export const TAB_IDS = ["engines", "settings", "overview", "problems", "reports", "translate", "review", "benchmark"] as const;
 export type TabId = typeof TAB_IDS[number];
 
 /** The three screens. */
 export const SECTION_IDS = ["setup", "audit", "run"] as const;
 export type SectionId = typeof SECTION_IDS[number];
 
-/** Which tabs each screen holds, in display order (owner ruling: three screens of three tabs). */
+/** Which tabs each screen holds, in display order (owner ruling: Setup is about the tooling only; the open folder needs no page). */
 export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
-  setup: ["project", "engines", "settings"],
+  setup: ["engines", "settings"],
   audit: ["overview", "problems", "reports"],
   run: ["translate", "review", "benchmark"],
 };

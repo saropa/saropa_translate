@@ -696,7 +696,7 @@ describe("files: strings and guards", () => {
     assert.ok(!/<style\b|\sstyle=|\son[a-z]+=/i.test(html), "inline style or handler");
     const refs = Array.from(html.matchAll(/(?:href|src)="([^"]+)"/g)).map((m) => m[1]);
     for (const ref of refs) { assert.ok(fs.existsSync(path.join(DASHBOARD, ref)), ref + " does not exist"); }
-    for (const tab of ["project", "engines", "settings", "overview", "problems", "reports", "translate", "review", "benchmark"]) {
+    for (const tab of ["engines", "settings", "overview", "problems", "reports", "translate", "review", "benchmark"]) {
       assert.ok(refs.includes("js/screens/tabs/" + tab + ".js") && refs.includes("css/tabs/" + tab + ".css"), tab);
     }
     assert.equal(refs[refs.indexOf("css/tokens.css")], "css/tokens.css");

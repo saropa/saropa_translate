@@ -44,6 +44,7 @@ names what the plan does not yet settle. Build state per workstream: `plans/READ
 | R36 | **The sidebar has three sections, Setup, Audit, Run, with icon plus short plain-word labels and no sentences** | Not in the hub plan yet | |
 | R37 | **The project is always the project open in the current VS Code window** | Not in the hub plan yet | |
 | R38 | **No command-line jargon in UI labels** | Not in the hub plan yet | |
+| R39 | **Setup is about the tooling only (engines, tool and PC settings): tabs Engines and Settings. There is no Project tab or sidebar entry; the open folder is the project and needs no page** | `plans/PLAN_extension_ux.md` 7.1 | |
 
 ## Not stated by the owner but carried by the plan
 
