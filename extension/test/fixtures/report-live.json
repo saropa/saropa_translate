@@ -1937,6 +1937,14 @@
       {
        "quant": "Q4",
        "tag": "qwen3:8b"
+      },
+      {
+       "quant": "Q4",
+       "tag": "qwen3:14b"
+      },
+      {
+       "quant": "Q4",
+       "tag": "qwen3:4b"
       }
      ]
     },
@@ -1969,6 +1977,38 @@
       {
        "quant": "Q4",
        "tag": "gemma4:12b"
+      }
+     ]
+    },
+    {
+     "engine": "ollama",
+     "hidden": 0,
+     "locales": [],
+     "model_id": "qwen3.6",
+     "name": "Qwen3.6",
+     "records": [],
+     "status": "not tested",
+     "status_id": "not_tested",
+     "versions": [
+      {
+       "quant": "",
+       "tag": "qwen3.6:27b"
+      }
+     ]
+    },
+    {
+     "engine": "ollama",
+     "hidden": 0,
+     "locales": [],
+     "model_id": "qwen3.8",
+     "name": "Qwen3.8",
+     "records": [],
+     "status": "not tested",
+     "status_id": "not_tested",
+     "versions": [
+      {
+       "quant": "",
+       "tag": "qwen3.8:27b"
       }
      ]
     },

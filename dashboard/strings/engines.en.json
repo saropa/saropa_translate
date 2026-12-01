@@ -219,8 +219,6 @@
   "engines.unavailable.no_tool.why": "The Saropa Translate tool files are not on this PC. Reinstall the extension.",
   "engines.unavailable.get_python": "Get Python",
   "engines.settings.info": "What {name} does",
-  "engines.settings.on": "On",
-  "engines.settings.off": "Off",
   "engines.settings.saving": "Saving…",
   "engines.settings.fixed": "This fixed model replaces the table below: {version}.",
   "engines.settings.use_table": "Use the Table Instead",

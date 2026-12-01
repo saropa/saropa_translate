@@ -112,8 +112,6 @@
   "translate.list.button": "Update Flutter Text List",
   "translate.list.failed": "The Flutter text list could not be checked.",
   "translate.settings.info": "What {name} does",
-  "translate.settings.on": "On",
-  "translate.settings.off": "Off",
   "translate.settings.saving": "Saving…",
   "translate.settings.not_set": "Not set",
   "translate.settings.pick_for": "Choice for {language}",
