@@ -10,7 +10,8 @@
  *   - Anything out of date shows the exact command line (selectable, Copy), a button that runs that
  *     same command (inline confirm, progress, log, result) and Re-check, which also runs by itself
  *     after an update. The command shown and the command run come from one source: the engines JSON.
- *   - All engines stay on screen together, one row each with its own status; a result updates only its
+ *   - Ollama's status is shown on its step card only. The other engines (online services, and NLLB for
+ *     developers) stay on screen together, one row each with its own status; a result updates only its
  *     own row. NLLB: status only, developer only.
  *   - Checks run by themselves (no "Check" or "Show" buttons; Re-check on out-of-date items is the one
  *     exception). The online version lookup runs by itself at most once a day (checks/kinds/engines.ts).
@@ -94,7 +95,7 @@ export function serviceName(id: string): string {
   return SERVICE_NAMES[id.toLowerCase()] || (id ? id.charAt(0).toUpperCase() + id.slice(1) : id);
 }
 
-/** One engine row (Ollama, each online service, NLLB for developers). */
+/** One engine row (each online service, NLLB for developers). Ollama has no row: its step card says it. */
 export interface EngineRow {
   id: string;
   name: string;
@@ -489,23 +490,14 @@ function versionOf(cli: EnginesData["cli"], tag: string): string {
   return cli.models.find((m) => m.tag.toLowerCase() === tag.toLowerCase())?.version || tag;
 }
 
-/** The engine rows: Ollama, each online service from the key list, NLLB for developers. */
+/**
+ * The engine rows: each online service from the key list, NLLB for developers. Ollama gets no row
+ * (owner ruling): the same status stood twice on the tab, here and on its step card.
+ */
 function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<KeysData> | null, dev: boolean): { rows: EngineRow[]; note: string | null } {
   const data = dataOf(engines);
   const rows: EngineRow[] = [];
   const cliRows = data?.cli.engines || [];
-  const ollama = cliRows.find((r) => r.id === "ollama");
-  // Each row reads only its own check: an engine check still running leaves this row "checking".
-  if (!data) {
-    rows.push({ id: "ollama", name: "Ollama", level: engines && !engines.ok ? "problem" : "checking",
-      word: engines && !engines.ok ? "engines.engine.failed" : "engines.engine.checking", detail: "engines.engine.ollama.checking", params: {}, key: null, devOnly: false });
-  } else {
-    const state = ollama?.state || (data.cli.ollama.state === "running" ? "ready" : "missing");
-    // Missing or stopped is fixable from the chart above: yellow, never red.
-    rows.push({ id: "ollama", name: "Ollama", level: state === "ready" ? "ok" : setupLevel(`ollama.${state}`),
-      word: `engines.engine.${state}`, detail: `engines.engine.ollama.${data.cli.ollama.state}`, params: { version: data.cli.ollama.version || "" },
-      key: null, devOnly: false });
-  }
   const keyData = dataOf(keys);
   let note: string | null = null;
   if (!keyData) {

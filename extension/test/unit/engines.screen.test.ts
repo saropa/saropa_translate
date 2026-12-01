@@ -160,7 +160,7 @@ describe("engines screen: models, upgrade and engines", () => {
     const l = showing("outdated");
     const rowOf = (id: string) => l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === id)[0];
     const deepl = rowOf("key:deepl");
-    assert.ok(rowOf("ollama") && deepl && rowOf("key:google"));
+    assert.ok(deepl && rowOf("key:google"));
     // Services by their own names, not lower-case ids.
     assert.ok(deepl.textContent.includes("DeepL"));
     l.send({ type: "tab", tab: "engines", state: stateOf("current"), version: 2 });
@@ -229,6 +229,27 @@ describe("engines screen: model licenses", () => {
     button[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "learn", args: null });
     assert.ok(l.screen.textContent.includes("Licenses recorded for 3 models. 1 needs a person to read it."));
+  });
+});
+
+describe("engines screen: the Engines section", () => {
+  /** The part that holds the Engines section. */
+  const section = (l: ReturnType<typeof showing>) => byClass(l.screen, "engines-part-engines-list")[0];
+
+  it("lists and counts the services only, never Ollama", () => {
+    const l = showing("current");
+    assert.deepEqual(byClass(section(l), "kit-row").map((el) => el.getAttribute("data-id")), ["key:deepl", "key:google"]);
+    assert.ok(byClass(section(l), "kit-group-head")[0].textContent.includes("2"));
+    assert.equal(section(l).hidden, false);
+  });
+
+  it("with no row at all it is hidden, and the keys note still says why", () => {
+    const l = showing("offline-off");
+    assert.equal(section(l).hidden, true);
+    assert.ok(l.screen.textContent.includes("Service keys are not available on this system yet."));
+    // Rows arriving later bring the section back.
+    l.send({ type: "tab", tab: "engines", state: stateOf("current"), version: 2 });
+    assert.equal(section(l).hidden, false);
   });
 });
 

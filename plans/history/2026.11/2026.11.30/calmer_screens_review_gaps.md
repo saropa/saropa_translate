@@ -62,4 +62,4 @@ No model, translation, Ollama command or download was run.
 - `npm test` in `extension/`: 862 tests, 862 passed. `npx tsc -p . --noEmit`: exit 0. `pytest scripts/.shared/hub/tests/test_clicked_markers.py`: 2 passed.
 - `extension/CHANGELOG.md` is a generated, git-ignored copy, so only the root changelog has entries.
 - Unverified: the button was not seen in VS Code; its showing after a section is opened or closed by hand relies on the browser's MutationObserver, which the fake DOM does not have.
-
+- Later owner ruling: the Ollama row left the closed Engines section, so its status shows on the step card only, and `setup.probe_failed` is red. `setup.keys.unreadable` stays yellow. This replaces the `setup.probe_failed` statement above.

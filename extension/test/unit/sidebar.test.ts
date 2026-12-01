@@ -31,6 +31,9 @@ describe("setup severity", () => {
     for (const code of ["ollama.missing", "ollama.stopped", "models.not_installed", "models.too_big"]) {
       assert.equal(setupLevel(code), "attention", code);
     }
+    // A setup check that broke is a failure; keys that could not be read stay a warning.
+    assert.equal(setupLevel("setup.probe_failed"), "problem");
+    assert.equal(setupLevel("setup.keys.unreadable"), "attention");
     // A code nobody classified is never shown as a mere warning.
     assert.equal(setupLevel("setup.brand_new.failure"), "problem");
   });
@@ -59,8 +62,6 @@ describe("setup severity", () => {
     // "ok" needs no level, and an unopened folder is not a stop on the Engines tab.
     const unavailable = union(types, /interface PrereqData \{[\s\S]*?state: ([^;]+);/)
       .filter((s) => s !== "ok" && s !== "no_folder").map((s) => `unavailable.${s}`);
-    const engine = union(kinds, /interface CliEngineRow \{[\s\S]*?state: ([^;]+);/)
-      .filter((s) => s !== "ready").map((s) => `ollama.${s}`);
     // A default model that is "current", "old" or "unknown" gets its level without setupLevel.
     const model = union(kinds, /default: \{[\s\S]*?state: ([^;]+);/)
       .filter((s) => !["current", "old", "unknown"].includes(s)).map((s) => `models.${s}`);
@@ -70,10 +71,10 @@ describe("setup severity", () => {
     const literal = (calls.match(/setupLevel\("[a-z_.]+"\)/g) || []).map((s) => s.slice(12, -2));
 
     // The two project-file states built as `files.${data.state}`.
-    const codes = [...new Set([...details.filter((c) => !fineOnly.includes(c)), ...unavailable, ...engine, ...model,
+    const codes = [...new Set([...details.filter((c) => !fineOnly.includes(c)), ...unavailable, ...model,
       ...literal, "files.no_files", "files.failed"])];
     // Guards against a pattern that silently stopped matching.
-    assert.ok(details.length > 30 && unavailable.length && engine.length && model.length && literal.length);
+    assert.ok(details.length > 30 && unavailable.length && model.length && literal.length);
     for (const code of codes) {
       assert.equal(Number(SETUP_FAILURES.has(code)) + Number(SETUP_WARNINGS.has(code)), 1, `${code} is not classified once`);
     }

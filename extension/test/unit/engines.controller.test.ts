@@ -234,7 +234,8 @@ describe("engines view: the setup flowchart", () => {
   it("before any check: not checked yet, engine rows already present with their own spinners", () => {
     const v = view("not-checked");
     assert.equal(v.status, "not_checked");
-    assert.deepEqual(v.engines.map((e) => e.level), ["checking", "checking"]);
+    // Only the services row waits here; Ollama has no row of its own.
+    assert.deepEqual(v.engines.map((e) => [e.id, e.level]), [["services", "checking"]]);
   });
 
   it("no Python: the not-available card, nothing else", () => {
@@ -317,23 +318,27 @@ describe("engines view: models and the upgrade", () => {
 });
 
 describe("engines view: every engine on screen", () => {
-  it("Ollama and each online service have their own row; NLLB only for developers", () => {
-    assert.deepEqual(view("current").engines.map((e) => e.id), ["ollama", "key:deepl", "key:google"]);
-    assert.deepEqual(view("current", true).engines.map((e) => e.id), ["ollama", "key:deepl", "key:google", "nllb"]);
+  it("each online service has its own row, NLLB only for developers, and Ollama only its step card", () => {
+    assert.deepEqual(view("current").engines.map((e) => e.id), ["key:deepl", "key:google"]);
+    assert.deepEqual(view("current", true).engines.map((e) => e.id), ["key:deepl", "key:google", "nllb"]);
+    // Ollama's status still has its one place, the first step of the chart.
+    assert.equal(view("current").flow[0].id, "ollama");
   });
 
   it("a failed engine check does not hide the service rows", () => {
     const c = context("current");
     c.checks.set("engines", { kind: "engines", at: AT, ok: false, data: null, lastGood: null, error: { line: "x" } });
     const v = controller.state(c.ctx) as EnginesView;
-    assert.equal(v.engines[0].level, "problem");
-    assert.equal(v.engines[1].id, "key:deepl");
+    assert.equal(v.engines[0].id, "key:deepl");
+    // The failure itself is still said: the tab's status and its failure line.
+    assert.equal(v.status, "failed");
+    assert.equal(v.error?.line, "x");
   });
 
   it("keys not available on this system: a note, no key rows", () => {
     const v = view("offline-off");
     assert.equal(v.keysNote, "engines.keys.unavailable");
-    assert.deepEqual(v.engines.map((e) => e.id), ["ollama"]);
+    assert.deepEqual(v.engines, []);
     assert.equal(v.online.state, "off");
     assert.equal(v.online.lookNow?.op, "recheck");
   });

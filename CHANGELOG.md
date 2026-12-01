@@ -53,6 +53,8 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
 
 ### Fixed
 
+- Fixed a Setup check that could not finish ("Setup check failed") showing as a yellow warning:
+  it now shows red.
 - Fixed a list group staying closed when a second refusal had the same reason as the first: each new
   refusal opens it again.
 - Fixed a setup state that nobody had classified showing as a yellow warning: it now shows red.
@@ -120,6 +122,8 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
 
 ### Updated
 
+- Ollama's status is now shown only on its step card on Setup > Engines: its second row in the
+  Engines section is gone, and that section is hidden when it has nothing to list.
 - Changed the Setup model list: models too big for the graphics card, and models not on this PC with
   no known fit or test result, are in closed "Too big for this card" and "Other models" groups that
   show their counts. The model in use and the suggested one stay in view.

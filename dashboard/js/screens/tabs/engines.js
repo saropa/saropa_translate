@@ -9,7 +9,8 @@
  *      Re-check when out of date;
  *   2. the upgrade card (a better measured model fits this PC) with Not Now, and the follow-ups after a
  *      default change (Go Back, Remove the old model, texts the old model made);
- *   3. every engine, one row each with its own status (a result updates only its own row);
+ *   3. the other engines (online services; NLLB for developers), one row each with its own status (a
+ *      result updates only its own row). Ollama's status is on its step card only;
  *   4. the model table: version stated plainly, tag, size, build, date, fit, measured numbers ("not
  *      tested" in gray, never 0), license, in use; a "..." menu per row with what applies.
  *
@@ -578,12 +579,16 @@
       redraw("follow", view.followUps, function (f) { return followUps(ctx, view, f); });
       // Engines: one keyed list; a row changes only when its own data does (kit groupedList). The
       // chart above already says what matters, so the list starts closed under its worst status.
+      // Ollama has no row here, so the count and the status cover only the rows that are listed.
       const shownEngines = view.engines.filter(function (r) { return !r.devOnly || view.dev; });
-      engines.update([{ id: "engines", title: ctx.t("engines.engines.title"), count: shownEngines.length, collapsed: true,
+      // With no row at all (no service keys on this system) the section is left out, so no header says
+      // zero; the keys note below still says why.
+      parts["engines-list"].hidden = blocked || !shownEngines.length;
+      engines.update(shownEngines.length ? [{ id: "engines", title: ctx.t("engines.engines.title"), count: shownEngines.length, collapsed: true,
         tone: worstLevel(shownEngines),
         rows: shownEngines.map(function (r) {
           return { id: r.id, level: r.level, word: ctx.t(r.word), label: r.name, content: cached("engine:" + r.id, r, function () { return engineContent(ctx, r); }) };
-        }) }]);
+        }) }] : []);
       redraw("keysNote", view.keysNote, function (key) { return el("p", { class: "kit-muted", text: ctx.t(key) }); });
       // Models: one keyed list too, with the machine facts as the group's detail line.
       const facts = view.machine.cardGb === null ? ctx.t("engines.machine.card_unknown") : ctx.t("engines.machine.card", { gb: String(view.machine.cardGb) });

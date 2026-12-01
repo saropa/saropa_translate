@@ -22,6 +22,8 @@ export const SETUP_FAILURES: ReadonlySet<string> = new Set([
   "unavailable.no_tool",
   // A downloaded model with a damaged or missing file.
   "setup.models.blob_missing",
+  // A part of the setup check itself broke, so that part's state is not known at all.
+  "setup.probe_failed",
 ]);
 
 /**
@@ -31,7 +33,7 @@ export const SETUP_FAILURES: ReadonlySet<string> = new Set([
  */
 export const SETUP_WARNINGS: ReadonlySet<string> = new Set([
   // Named by the extension (Engines tab and sidebar).
-  "ollama.missing", "ollama.stopped", "ollama.attention", "ollama.unknown",
+  "ollama.missing", "ollama.stopped",
   "models.not_installed", "models.too_big", "files.no_files",
   "unavailable.no_python", "unavailable.old_python",
   // Details of `setup check` (hub/setup).
@@ -44,7 +46,7 @@ export const SETUP_WARNINGS: ReadonlySet<string> = new Set([
   "setup.env.models_differ", "setup.env.models_in_project", "setup.env.models_in_project_unused",
   "setup.gpu.sysmem_fallback", "setup.keys.absent", "setup.keys.unreadable", "setup.keys.unknown",
   "setup.storage.engines_differ", "setup.storage.cache_differ", "setup.update.available",
-  "setup.probe_failed", "setup.gap.other",
+  "setup.gap.other",
 ]);
 
 /**
