@@ -652,6 +652,7 @@
   "{first} and {last}": "{first} and {last}",
   "{first} and {second}": "{first} and {second}",
   "{folder} is already protected.": "{folder} is already protected.",
+  "{folder} is already the Ollama model folder.": "{folder} is already the Ollama model folder.",
   "{folder} is inside saropa_lints, which is always protected.": "{folder} is inside saropa_lints, which is always protected.",
   "{kind} in {language}: {key}": "{kind} in {language}: {key}",
   "{language} was added. Save to the project to keep it.": "{language} was added. Save to the project to keep it.",

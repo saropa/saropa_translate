@@ -154,6 +154,8 @@ describe("unused Ollama files", () => {
     assert.deepEqual(v.use, { folder: STRAY, steps, command: `setx OLLAMA_MODELS "${STRAY}"` });
     assert.equal(v.result?.stores[1].chosen, true);
     assert.ok(h.runs.every((r) => !r.ownerGo));
+    // Setup > Settings reads the same saved folder, so it is re-checked and shows the one value (B61).
+    assert.ok(h.checks.includes("settings"));
   });
 
   it("offers no Delete or Move while a download may be running, and says why", async () => {

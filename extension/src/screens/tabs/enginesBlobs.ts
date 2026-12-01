@@ -344,6 +344,9 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
       if (outcome.ok && doc?.folder && Array.isArray(doc.steps) && doc.command && m.scan) {
         m.use = { folder: doc.folder, steps: doc.steps, command: doc.command };
         m.scan = { ...m.scan, configured_folder: doc.folder };
+        // Setup > Settings "Ollama model folder" (B61) reads the same saved value, so it is re-read now and
+        // both places show the one folder instead of a stale copy.
+        ctx.requestCheck("settings", "Ollama model folder recorded");
       } else {
         settle(ctx, m, outcome);
       }
