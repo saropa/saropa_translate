@@ -318,7 +318,11 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
     totals: { broken: data.totals.broken, warnings: data.totals.warnings, missing: data.totals.missing, unused: data.totals.unused,
       languages: data.totals.languages },
     unusedPending: !!data.totals.unused_pending, truncated: !!data.problems_truncated,
-    languages: (data.languages || []).map((l) => ({ locale: l.locale, name: l.name })),
+    // Each language carries its exact missing count from the check (never cut short like the rows), less
+    // the missing rows already written, so the Missing view can say "French: 4,660 not translated" even
+    // when only the first 500 rows were listed.
+    languages: (data.languages || []).map((l) => ({ locale: l.locale, name: l.name,
+      missing: Math.max(0, (l.missing || 0) - all.filter((r) => gone.has(r.id) && r.severity === "missing" && r.locale === l.locale).length) })),
     groups, rows, known,
     // Hide Known Problems writes the first known list; once one exists the tool refuses a second.
     canHideKnown: known === 0 && rows.some((r) => r.severity === "broken" || r.kind === LABEL_KIND),
@@ -990,6 +994,26 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       // approve stays true, so the notice keeps Allow Changes with a fresh token to click instead.
       setNotice(ctx, "warn", approvalOpLine(ctx), null, true);
       return;
+    case "translateMissing": {
+      // "Translate These" on a language of the Missing view. Nothing runs here: the click only opens
+      // Run > Translate, where the owner picks languages and confirms the run (the go-ahead rule).
+      // The locale is checked against the languages that still have missing texts, so the screen
+      // cannot send an arbitrary value on as a focus.
+      const locale = record(args).locale;
+      const known = problemsState(ctx).languages.find((l) => l.locale === locale && l.missing > 0);
+      if (!known) {
+        // The screen showed a language that is done by now (a stale list): the line names its fix, a new check.
+        setNotice(ctx, "warn", t("That language has nothing left to translate. Use Check Again to update the list."));
+        return;
+      }
+      if (ctx.open) {
+        ctx.open("translate", { locale: known.locale });
+        return;
+      }
+      // A host without cross-tab opening still gives the click a visible outcome with the way there.
+      setNotice(ctx, "warn", t("Open Run, then Translate, to translate {language}.", { language: known.name }));
+      return;
+    }
     case "undo":
       await doUndo(ctx);
       return;
@@ -1056,6 +1080,9 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "dismissLabels":
       case "hideKnown":
         return "actions";
+      case "translateMissing":
+        // A refused open says why inside the Missing view, beside the button that was clicked.
+        return "missing";
       case "openIssue":
         // A row without an issue says so in its own row.
         return ids.length === 1 ? "row:" + ids[0] : null;

@@ -149,3 +149,26 @@
   display: inline-flex;
   flex-wrap: wrap;
 }
+
+/* The Missing view: a next-step line, then one line per language with its count and Translate These.
+   Each language line carries the one status border; its texts below are plain one-line rows (no box
+   inside a box). */
+.pr-missing { display: grid; gap: 8px; min-width: 0; }
+.pr-miss-title { margin: 0; font-size: 14px; font-weight: 600; }
+.pr-miss-next { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; }
+.pr-miss-langs { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pr-miss-lang { display: grid; gap: 6px; min-width: 0; padding: 6px 8px; }
+.pr-miss-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.pr-miss-count { flex: 1 1 160px; min-width: 0; font-weight: 600; }
+.pr-miss-head .btn.is-open .codicon { transform: rotate(90deg); }
+.pr-miss-area { display: grid; gap: 4px; min-width: 0; }
+.pr-miss-cap { margin: 0; }
+.pr-miss-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--screen-border); }
+.pr-miss-row { display: grid; gap: 4px; min-width: 0; padding: 2px 0; border-bottom: 1px solid var(--screen-border); }
+.pr-miss-row.is-selected { background: var(--screen-selected); }
+/* One line: the ID, the English cut with an ellipsis (the full text is its tooltip), then Edit and the menu. */
+.pr-miss-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pr-miss-line .pr-id { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-miss-en { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-miss-error { margin: 0; color: var(--screen-fg); }
+.pr-miss-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }

@@ -44,6 +44,7 @@ This version makes the release script wait for the Open VSX publish and report w
 - The two US spelling lists on Overview (texts and phrases that keep US spelling) take a whole list at once: paste one entry per line or separated by commas, or use Import from file for a .txt or .csv, and one click adds everything deduplicated and says "Added 240, 12 already there".
 - Long US spelling lists show a count, a filter box and one page of 50 with Show more instead of every row.
 - Setup: a step card whose own check is older than the screen's "Checked" time now shows "Checked 2 min ago" (the Files card reads the project check); a card as fresh as the header shows nothing.
+- Problems: untranslated texts are grouped by language ("French: 4,660 not translated") with a Translate These button that opens Run > Translate, a next-step line with Check Again, and each language's texts as one-line rows (ID, English, Edit) shown 50 at a time.
 
 ### Fixed
 
@@ -58,6 +59,8 @@ This version makes the release script wait for the Open VSX publish and report w
 - The language lists no longer drift: the 45 target locales live once in `hub.locale_tags.TARGET_LOCALES`, the project language picker (`LANGUAGE_NAMES`) now offers all 45 and drops the duplicate `ko-KR`, Qwen accepts all 45 (it refused `pt-BR`, `zh-TW` and 19 more), and the flag table has a row for every locale (no flag where none ships) with `zh-Hant` resolved in code.
 - Settings and Engines switches and lists no longer jump back to the old value when a save ends, which made every setting look unclicked and need a second click; the clicked value now stands until the settings are read again, and a refused save still shows the real value
 - An optional model upgrade is no longer drawn as a warning: the "A better model fits this PC" card has a neutral frame and no yellow "Upgrade" badge, the suggested model row and the "Upgrade suggested" step are neutral, the Translate screen's better-model hint is neutral, and the offer no longer raises the Engines tab to "Needs attention" or adds to its count (only unfinished steps do).
+- Problems: closing the "Not translated yet" group no longer freezes the screen; untranslated texts are built only when their language is opened, and closing one only hides its short list.
+- Problems: the "Only the first 500 of each kind are listed" line no longer shows for untranslated texts; each language says how many are listed and that Translate These covers all of them.
 
 ### Updated
 

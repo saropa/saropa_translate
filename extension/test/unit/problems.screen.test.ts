@@ -346,6 +346,126 @@ describe("Problems screen strings", () => {
   });
 });
 
+/**
+ * A view model with many missing texts in one language, as a large project gives: the check counted
+ * `count` but listed only `listed` rows (the 500 cap), and says so with `truncated`.
+ */
+function manyMissing(listed: number, count: number): { state: ProblemsState; locale: string } {
+  const m = model();
+  const proto = m.rows.find((r) => r.severity === "missing")!;
+  const locale = proto.locale;
+  for (let i = 0; i < listed; i++) {
+    m.rows.push({ ...proto, id: "m-many-" + i, key: "manyKey" + i, english: "Text number " + i });
+  }
+  m.languages = m.languages.map((l) => l.locale === locale ? { ...l, missing: count } : l);
+  m.truncated = true;
+  return { state: m, locale };
+}
+
+/** The Missing view's line of one language. */
+function missingLine(node: FakeElement, locale: string): FakeElement {
+  const found = node.findAll((el) => el.classList.contains("pr-miss-lang") && el.getAttribute("data-locale") === locale)[0];
+  assert.ok(found, "no Missing line for " + locale);
+  return found;
+}
+
+/** The built compact rows under one language line (built, shown or not). */
+function missingRows(line: FakeElement): FakeElement[] {
+  return line.findAll((el) => el.tagName === "li" && el.classList.contains("pr-miss-row"));
+}
+
+describe("Problems screen: the Missing view", () => {
+  it("groups the missing texts by language, with a next step and Translate These on each line", () => {
+    const s = screen();
+    const m = model();
+    s.show(m);
+    // No missing text is a card of the grouped list any more.
+    const missingIds = m.rows.filter((r) => r.severity === "missing").map((r) => r.id);
+    assert.ok(missingIds.length > 0);
+    openGroups(s.panel());
+    assert.ok(!rowIds(s.panel()).some((id) => missingIds.includes(id)));
+    const text = s.panel().textContent;
+    assert.ok(text.includes("Translate each language below, then check again to see what is left."));
+    // One line per language with missing texts, its exact count from the check.
+    const langs = m.languages.filter((l) => l.missing > 0);
+    for (const l of langs) {
+      assert.ok(missingLine(s.panel(), l.locale).textContent.includes(`${l.name}: ${l.missing} not translated`), l.locale);
+    }
+    // Translate These sends the language to the extension, which opens Run > Translate; nothing runs here.
+    const first = missingLine(s.panel(), langs[0].locale);
+    buttons(first, "Translate These")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "translateMissing", args: { locale: langs[0].locale } });
+    // Check Again asks for a new check.
+    buttons(s.panel(), "Check Again")[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "refresh" });
+  });
+
+  it("the Missing chip shows the Missing view alone, never \"No problems match\" above it", () => {
+    const s = screen();
+    s.show(model());
+    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Missing"))[0].click();
+    assert.ok(!shown(s.panel().findAll((el) => el.classList.contains("kit-list"))[0]));
+    assert.ok(!s.panel().textContent.includes("No problems match") || !shown(s.panel().findAll((el) => el.classList.contains("kit-list"))[0]));
+    assert.ok(shown(s.panel().findAll((el) => el.classList.contains("pr-missing"))[0]));
+  });
+
+  it("with thousands missing: the count is exact, texts are built only when opened, a page at a time", () => {
+    const s = screen();
+    const { state, locale } = manyMissing(500, 4660);
+    s.show(state);
+    const line = missingLine(s.panel(), locale);
+    assert.ok(line.textContent.includes(": 4,660 not translated"));
+    // Closed by default, and closed means not built: no row nodes exist yet.
+    assert.equal(missingRows(line).length, 0);
+    // The old dead-end line about the 500 cap is gone for the Missing kind.
+    assert.ok(!s.panel().textContent.includes("Only the first 500 of each kind are listed"));
+    buttons(line, "Show Texts")[0].click();
+    const opened = missingRows(missingLine(s.panel(), locale));
+    assert.equal(opened.filter(shown).length, 50);
+    // The cap says in plain words what covers the rest (the fixture's own missing texts are listed too).
+    const listed = state.rows.filter((r) => r.severity === "missing" && r.locale === locale).length;
+    assert.ok(missingLine(s.panel(), locale).textContent.includes(`${listed} of 4,660 are listed here. Translate These covers all 4,660.`));
+    // Each row is one line: its ID, its English and a small Edit, with no language or badge repeated.
+    const first = state.rows.find((r) => r.severity === "missing" && r.locale === locale)!;
+    const one = opened[0];
+    assert.ok(one.textContent.includes(first.key) && one.textContent.includes(first.english));
+    assert.equal(buttons(one, "Edit").length, 1);
+    assert.ok(!one.textContent.includes("Missing"));
+    buttons(missingLine(s.panel(), locale), "Show 50 More")[0].click();
+    assert.equal(missingRows(missingLine(s.panel(), locale)).filter(shown).length, 100);
+    // Edit opens the inline field in that row.
+    buttons(one, "Edit")[0].click();
+    assert.ok(s.panel().findAll((el) => el.classList.contains("pr-edit-input")).length === 1);
+  });
+
+  it("closing a language is instant: the rows are hidden in place, never rebuilt, and nothing is sent", () => {
+    const s = screen();
+    const { state, locale } = manyMissing(500, 4660);
+    s.show(state);
+    buttons(missingLine(s.panel(), locale), "Show Texts")[0].click();
+    const line = missingLine(s.panel(), locale);
+    const before = missingRows(line);
+    const area = line.findAll((el) => el.classList.contains("pr-miss-area"))[0];
+    const sent = s.posted.length;
+    const toggle = buttons(line, "Hide Texts")[0];
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    toggle.click();
+    // Fix: closing hid a list group holding every listed text as a full card and froze the screen.
+    // Now only this language's small area takes "hidden"; the same row nodes stay, none is rebuilt.
+    assert.equal(area.hidden, true);
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(toggle.textContent, "Show Texts");
+    const after = missingRows(line);
+    assert.equal(after.length, before.length);
+    assert.ok(after.every((el, i) => el === before[i]));
+    assert.equal(s.posted.length, sent);
+    // Opening again shows the same rows at once.
+    toggle.click();
+    assert.equal(area.hidden, false);
+    assert.ok(missingRows(line).every((el, i) => el === before[i]));
+  });
+});
+
 describe("Problems screen: suspicious short labels", () => {
   it("shows one closed group with a Dismiss All button that opens to the texts", () => {
     const s = screen();
