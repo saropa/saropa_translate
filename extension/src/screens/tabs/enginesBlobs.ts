@@ -6,9 +6,11 @@
  *   - Per store: the folder size and its actions. The store in use offers Delete, Move and Keep for its unused
  *     blobs only; any other store offers Move, Delete, Ignore and "Use this folder for Ollama" for its model
  *     folders. Installed models nothing uses go through the existing remove command, never by file.
- *   - Delete and Move ask inline, in this part, with the size said once. The confirming button carries a
- *     one-click token (the same mechanism as the approval buttons), so only a real click runs the change and the
- *     command receives what was shown. Nothing here starts or restarts Ollama or runs a model.
+ *   - Every change button confirms IN PLACE: the first click turns that same button into the confirm label
+ *     (one string key, SURE_KEY); the second click runs it; Escape or a click elsewhere puts the label back. There
+ *     is no separate confirm block and no Cancel link. Delete, Move and Remove carry a one-click token (the same
+ *     mechanism as the approval buttons), so only a real click runs the change and the command receives what was
+ *     asked. Nothing here starts or restarts Ollama or runs a model.
  *   - Results and failures stay in this part (never a top banner); the run bar shows progress while it runs.
  *
  * Every word the screen shows is a key of dashboard/strings/engines.en.json; run labels go through ctx.t.
@@ -25,8 +27,14 @@ import { TabContext } from "../tab";
  */
 export interface TrashPlan { mode: "trash" | "permanent"; reason: string; free_bytes: number | null }
 
+/**
+ * Which disk holds a store, as data the page words: a Windows drive letter, a mounted macOS volume name, the macOS
+ * startup disk, or nothing (other platforms). The words come from strings, never from the tool.
+ */
+export interface Where { kind: "drive" | "volume" | "boot" | "none"; name: string }
+
 /** One store from `engines blobs --scan --format json`. */
-interface ScanStore { path: string; drive: string; bytes: number; blob_count: number; active: boolean; holds_program: boolean; in_project: boolean; trash?: TrashPlan }
+interface ScanStore { path: string; drive: string; where?: Where; created?: string | null; updated?: string | null; bytes: number; blob_count: number; active: boolean; holds_program: boolean; in_project: boolean; trash?: TrashPlan }
 
 /** The scan document, only the fields this part reads. */
 export interface BlobsScan {
@@ -57,6 +65,8 @@ export interface BlobsButton {
   params?: Record<string, string | number>;
   /** Present on a confirming button: the screen sends it back as a confirm from a real click. */
   token?: string | null;
+  /** True when this button is waiting for its second click (its label is SURE_KEY). */
+  armed?: boolean;
 }
 
 /** A sentence: a string key with its words. */
@@ -82,7 +92,13 @@ export interface BlobsFile {
 /** One store row. */
 export interface BlobsStoreRow {
   path: string;
-  drive: string;
+  /** Disk label data (drive letter, volume name or startup disk). */
+  where: Where;
+  /** Local ISO days (YYYY-MM-DD) the folder was created and last changed; null when the disk would not say. */
+  created: string | null;
+  updated: string | null;
+  /** The sentence of an armed action of this row (permanent delete, move destination), or null. */
+  note: Say | null;
   sizeText: string;
   count: number;
   active: boolean;
@@ -111,8 +127,12 @@ export interface BlobsView {
     /** The unused-blobs actions (for the store in use). */
     actions: BlobsButton[];
   };
-  /** The open two-step question, with its confirming button and Cancel. */
-  ask: null | { say: Say; confirm: BlobsButton; cancel: BlobsButton; alt: BlobsButton | null };
+  /**
+   * The armed action, if any. The armed button itself sits in `actions`, a store row or a model row (its label is
+   * SURE_KEY); `say` is the one sentence that goes with it (null when the button says it all) and `path` names the
+   * store row that carries it (null: the sentence belongs under the part's own actions).
+   */
+  ask: null | { say: Say | null; path: string | null };
   /** After "Use this folder": the steps and the command to copy. */
   use: null | { folder: string; steps: string[]; command: string };
   level: StatusLevel;
@@ -121,7 +141,7 @@ export interface BlobsView {
 // ---- kept between clicks ---------------------------------------------------------------------------------------------
 
 /** `permanent` and `reason` are fixed when a Delete is asked: the Recycle Bin could not take it, and why. */
-type Ask = { what: "delete" | "move"; path: string | null; dest: string | null; permanent?: boolean; reason?: string } | { what: "model"; tag: string };
+type Ask = { what: "delete" | "move" | "ignore" | "use"; path: string | null; dest: string | null; permanent?: boolean; reason?: string } | { what: "model"; tag: string };
 /** The reasons the page has a sentence for (strings: engines.blobs.ask_delete_permanent.<reason>). */
 const PERMANENT_REASONS = ["platform", "not_fixed", "disabled", "too_big", "unknown"];
 interface Memory {
@@ -133,6 +153,8 @@ interface Memory {
 }
 
 const KEY = "engines.blobs";
+/** The one label an armed button shows (wording lives in this one string key, never copied per button). */
+export const SURE_KEY = "engines.blobs.sure";
 /** The one-click key of the confirming button. */
 const DO_KEY = "engines.blobs.do";
 /** Most unused blobs listed; the rest are counted. */
@@ -185,22 +207,38 @@ export function blobsView(ctx: TabContext): BlobsView {
     { op: "blobsAsk", args: { kind: "move" }, label: "engines.blobs.move" },
     { op: "blobsKeep", label: "engines.blobs.keep" },
   ] : scan.orphan_count > 0 ? [{ op: "blobsKeep", label: "engines.blobs.keep" }] : [];
+  const ask = validAsk(m, scan);
+  // The token is made only for an ask that changes files (Delete, Move, Remove), once per view.
+  const armedToken = ask && (ask.what === "delete" || ask.what === "move" || ask.what === "model") && ctx.oneClick
+    ? ctx.oneClick(DO_KEY, { kind: "blobs", ask } as BlobsPending) : null;
+  /** The button as shown: the clicked one becomes the in-place confirmation, every other stays as it was. */
+  const arm = (b: BlobsButton): BlobsButton => {
+    if (!ask || !isTarget(b, ask)) {
+      return b;
+    }
+    // Ignore and Use run through their own ops (nothing is deleted); the rest go through the token.
+    return ask.what === "ignore" || ask.what === "use"
+      ? { op: ask.what === "ignore" ? "blobsIgnore" : "blobsUse", args: { path: ask.path }, label: SURE_KEY, armed: true }
+      : { op: "blobsDo", label: SURE_KEY, token: armedToken, armed: true };
+  };
   const stores = scan.stores.map((s): BlobsStoreRow => ({
-    path: s.path, drive: s.drive, sizeText: sizeText(s.bytes), count: s.blob_count, active: s.active, program: s.holds_program,
+    path: s.path, where: s.where || { kind: "none", name: "" }, created: s.created || null, updated: s.updated || null,
+    sizeText: sizeText(s.bytes), count: s.blob_count, active: s.active, program: s.holds_program,
     chosen: !!scan.configured_folder && scan.configured_folder.toLowerCase() === s.path.toLowerCase(),
+    note: ask && ask.what !== "model" && ask.path && ask.path.toLowerCase() === s.path.toLowerCase() ? askNote(ask, scan) : null,
     // The store in use has no whole-folder actions (its unused blobs have their own, above); a project folder has none.
-    actions: s.active || s.in_project ? [] : [
+    actions: (s.active || s.in_project ? [] : [
       { op: "blobsAsk", args: { kind: "move", path: s.path }, label: "engines.blobs.store_move" },
       { op: "blobsAsk", args: { kind: "delete", path: s.path }, label: "engines.blobs.store_delete" },
-      { op: "blobsIgnore", args: { path: s.path }, label: "engines.blobs.ignore" },
-      { op: "blobsUse", args: { path: s.path }, label: "engines.blobs.use" },
-    ],
+      { op: "blobsAsk", args: { kind: "ignore", path: s.path }, label: "engines.blobs.ignore" },
+      { op: "blobsAsk", args: { kind: "use", path: s.path }, label: "engines.blobs.use" },
+    ]).map(arm),
   }));
-  const ask = askView(ctx, m, scan);
   // One warning marker for the whole part: an unfinished download or an unreadable manifest, or a failed action.
   const level: StatusLevel = scan.blocked || (m.outcome && !m.outcome.ok) ? "attention" : "ok";
   return {
-    ...base, ask, level,
+    ...base, level,
+    ask: ask ? { say: askNote(ask, scan), path: ask.what === "model" ? null : ask.path } : null,
     result: {
       unused: scan.orphan_count > 0 ? {
         say: { key: "engines.blobs.unused", params: { count: scan.orphan_count, size: sizeText(scan.orphan_bytes) } },
@@ -212,44 +250,54 @@ export function blobsView(ctx: TabContext): BlobsView {
       } : null,
       blocked: scan.blocked ? { key: `engines.blobs.blocked.${scan.blocked}` } : null,
       partial: scan.partial_count ? { key: "engines.blobs.partial", params: { count: scan.partial_count } } : null,
-      stores, actions,
+      stores, actions: actions.map(arm),
       models: scan.unused_models.map((u) => ({ tag: u.tag, sizeText: sizeText(u.bytes),
-        remove: { op: "blobsAsk", args: { kind: "model", tag: u.tag }, label: "engines.blobs.remove_model", params: { tag: u.tag } } })),
+        remove: arm({ op: "blobsAsk", args: { kind: "model", tag: u.tag }, label: "engines.blobs.remove_model", params: { tag: u.tag } }) })),
       cut: scan.search_cut,
     },
   };
 }
 
-/** The open question for the remembered ask, with the size said once; null when none or when it no longer applies. */
-function askView(ctx: TabContext, m: Memory, scan: BlobsScan): BlobsView["ask"] {
+/** True when button *b* is the one that armed *ask* (same action on the same target). */
+function isTarget(b: BlobsButton, ask: Ask): boolean {
+  if (b.op !== "blobsAsk") {
+    return false;
+  }
+  const a = (b.args || {}) as Record<string, unknown>;
+  if (ask.what === "model") {
+    return a.kind === "model" && a.tag === ask.tag;
+  }
+  // A missing path is the part's own (unused blobs) action; paths compare case-insensitively like storeOf.
+  const same = (a.path ? String(a.path).toLowerCase() : null) === (ask.path ? ask.path.toLowerCase() : null);
+  return a.kind === ask.what && same;
+}
+
+/** The remembered ask when it still applies to this scan (the store or model is still listed), else null. */
+function validAsk(m: Memory, scan: BlobsScan): Ask | null {
   const ask = m.ask;
   if (!ask) {
     return null;
   }
-  const cancel: BlobsButton = { op: "blobsCancel", label: "engines.blobs.cancel" };
-  const token = (data: BlobsPending): string | null => (ctx.oneClick ? ctx.oneClick(DO_KEY, data) : null);
   if (ask.what === "model") {
-    const model = scan.unused_models.find((u) => u.tag === ask.tag);
-    return model ? { say: { key: "engines.blobs.ask_model", params: { tag: model.tag, size: sizeText(model.bytes) } },
-      confirm: { op: "blobsDo", label: "engines.blobs.remove_confirm", token: token({ kind: "blobs", ask }) }, cancel, alt: null } : null;
+    return scan.unused_models.some((u) => u.tag === ask.tag) ? ask : null;
   }
-  const store = ask.path ? storeOf(scan, ask.path) : null;
-  // The size of what changes: the store's model folders, or the unused blobs of the store in use.
-  const size = sizeText(ask.path ? store?.bytes : scan.orphan_bytes);
-  if (ask.path && !store) {
+  return ask.path && !storeOf(scan, ask.path) ? null : ask;
+}
+
+/**
+ * The one sentence that goes with an armed button, or null when the button says it all. Only what the button
+ * cannot say: that Delete would be permanent and why, and where Move sends the files.
+ */
+function askNote(ask: Ask, scan: BlobsScan): Say | null {
+  if (ask.what === "model" || ask.what === "ignore" || ask.what === "use") {
     return null;
   }
-  const confirmButton = (label: string): BlobsButton => ({ op: "blobsDo", label, token: token({ kind: "blobs", ask }) });
-  if (ask.what === "delete" && ask.permanent) {
-    // The Recycle Bin cannot take this: say plainly that Delete would be permanent and why, and offer Move to Folder.
+  const size = sizeText(ask.path ? storeOf(scan, ask.path)?.bytes : scan.orphan_bytes);
+  if (ask.what === "delete") {
     const reason = PERMANENT_REASONS.includes(ask.reason || "") ? ask.reason : "unknown";
-    return { say: { key: `engines.blobs.ask_delete_permanent.${reason}`, params: { size } },
-      confirm: confirmButton("engines.blobs.delete_confirm"), cancel,
-      alt: { op: "blobsAsk", args: ask.path ? { kind: "move", path: ask.path } : { kind: "move" }, label: "engines.blobs.move" } };
+    return ask.permanent ? { key: `engines.blobs.ask_delete_permanent.${reason}`, params: { size } } : null;
   }
-  return ask.what === "delete"
-    ? { say: { key: "engines.blobs.ask_delete", params: { size } }, confirm: confirmButton("engines.blobs.trash_confirm"), cancel, alt: null }
-    : { say: { key: "engines.blobs.ask_move", params: { size, folder: ask.dest || "" } }, confirm: confirmButton("engines.blobs.move_confirm"), cancel, alt: null };
+  return { key: "engines.blobs.ask_move", params: { size, folder: ask.dest || "" } };
 }
 
 // ---- the clicks ------------------------------------------------------------------------------------------------------
@@ -277,6 +325,11 @@ function settle(ctx: TabContext, m: Memory, outcome: Awaited<ReturnType<TabConte
 export async function runBlobsPending(p: BlobsPending, ctx: TabContext): Promise<void> {
   const m = mem(ctx);
   const ask = p.ask;
+  // Ignore and Use never travel through a token (they delete nothing); only Delete, Move and Remove do.
+  if (ask.what === "ignore" || ask.what === "use") {
+    ctx.refresh();
+    return;
+  }
   // Only something this scan listed can run: a model the scan named, or a store it found.
   if (ask.what === "model" ? !m.scan?.unused_models.some((u) => u.tag === ask.tag) : !!ask.path && !storeOf(m.scan, ask.path)) {
     ctx.refresh();
@@ -351,6 +404,9 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
     if (kind === "model") {
       const tag = text(args, "tag");
       m.ask = tag && m.scan?.unused_models.some((u) => u.tag === tag) ? { what: "model", tag } : null;
+    } else if ((kind === "ignore" || kind === "use") && path && storeOf(m.scan, path)) {
+      // Arms the row's own button; the second click (blobsIgnore / blobsUse) does the work.
+      m.ask = { what: kind, path, dest: null };
     } else if ((kind === "delete" || kind === "move") && m.scan && (!path || storeOf(m.scan, path))) {
       if (kind === "move") {
         // The folder is chosen in VS Code's own picker, opened by this click; cancelling asks nothing.
@@ -368,11 +424,16 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
   }
   if (op === "blobsIgnore") {
     const path = text(args, "path");
-    if (storeOf(m.scan, path) && path) {
+    // Runs only as the second click of an armed Ignore on this very folder; a stray op does nothing.
+    const armed = m.ask?.what === "ignore" && m.ask.path === path;
+    m.ask = null;
+    if (armed && storeOf(m.scan, path) && path) {
       const outcome = await ctx.run({ label: t("Hiding a folder from the list"), script: "translate",
         args: ["engines", "blobs", "--ignore", path, "--format", "json"], log: "onFailure", resultInTab: true });
       if (outcome.ok && m.scan) {
         m.scan = { ...m.scan, stores: m.scan.stores.filter((s) => s.path.toLowerCase() !== path.toLowerCase()) };
+        // No silent action: the row vanishes, so the result is said in the part.
+        settle(ctx, m, outcome);
       } else {
         settle(ctx, m, outcome);
       }
@@ -382,7 +443,10 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
   }
   if (op === "blobsUse") {
     const path = text(args, "path");
-    if (storeOf(m.scan, path) && path) {
+    // Same rule as Ignore: only the second click of an armed Use on this folder runs.
+    const armed = m.ask?.what === "use" && m.ask.path === path;
+    m.ask = null;
+    if (armed && storeOf(m.scan, path) && path) {
       const outcome = await ctx.run({ label: t("Recording the Ollama model folder"), script: "translate",
         args: ["engines", "blobs", "--use", path, "--format", "json"], log: "onFailure", resultInTab: true });
       const doc = outcome.json as { folder?: string; steps?: string[]; command?: string } | null;

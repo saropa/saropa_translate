@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { TabContext } from "../../src/screens/tab";
-import { BlobsScan, BlobsView, blobsView, handleBlobsOp, isBlobsPending, runBlobsPending } from "../../src/screens/tabs/enginesBlobs";
+import { BlobsScan, BlobsView, SURE_KEY, blobsView, handleBlobsOp, isBlobsPending, runBlobsPending } from "../../src/screens/tabs/enginesBlobs";
 import { t } from "./helpers";
 
 const ACTIVE = "F:\\Ollama";
@@ -27,7 +27,7 @@ function scan(over: Partial<BlobsScan> = {}): BlobsScan {
     orphan_count: 2, orphan_bytes: 9_300_000_000, partial_count: 0, unreadable: [], blocked: "",
     stores: [
       { path: ACTIVE, drive: "F:", bytes: 11_800_000_000, blob_count: 14, active: true, holds_program: false, in_project: false, trash: BIN },
-      { path: STRAY, drive: "D:", bytes: 4_700_000_000, blob_count: 5, active: false, holds_program: false, in_project: false, trash: BIN },
+      { path: STRAY, drive: "D:", where: { kind: "drive", name: "D:" }, created: "2026-03-04", updated: "2026-11-20", bytes: 4_700_000_000, blob_count: 5, active: false, holds_program: false, in_project: false, trash: BIN },
     ],
     trash: BIN,
     search_cut: false, configured_folder: null, unused_models: [{ tag: "old:1b", bytes: 1_000_000_000 }], ...over,
@@ -97,8 +97,11 @@ describe("unused Ollama files", () => {
     await scanned(h);
     await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
     const v = blobsView(h.ctx);
-    assert.deepEqual(v.ask?.say, { key: "engines.blobs.ask_delete", params: { size: "9.3 GB" } });
-    assert.ok(v.ask?.confirm.token);
+    // The clicked Delete itself becomes the confirm button; no separate question block exists.
+    const armed = v.result!.actions.find((a) => a.armed)!;
+    assert.equal(armed.label, SURE_KEY);
+    assert.ok(armed.token);
+    assert.deepEqual(v.result!.actions.map((a) => a.label), [SURE_KEY, "engines.blobs.move", "engines.blobs.keep"]);
     assert.equal(h.runs.length, 1);
   });
 
@@ -123,7 +126,6 @@ describe("unused Ollama files", () => {
     await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
     const ask = blobsView(h.ctx).ask!;
     assert.deepEqual(ask.say, { key: "engines.blobs.ask_delete_permanent.too_big", params: { size: "9.3 GB" } });
-    assert.deepEqual(ask.alt, { op: "blobsAsk", args: { kind: "move" }, label: "engines.blobs.move" });
     await runBlobsPending({ kind: "blobs", ask: { what: "delete", path: null, dest: null, permanent: true, reason: "too_big" } }, h.ctx);
     assert.deepEqual(h.runs[1].args, ["engines", "blobs", "--delete", "--permanent", "--format", "json"]);
     // A scan that carries no plan at all is treated as permanent too (unknown), never as a bin that has room.
@@ -157,7 +159,10 @@ describe("unused Ollama files", () => {
     const h = harness((args) => (args.includes("--delete") ? { json: { summary: "Freed 4.7 GB" } } : scanAnswer()(args)));
     await scanned(h);
     await handleBlobsOp("blobsAsk", { kind: "delete", path: STRAY }, h.ctx);
-    assert.deepEqual(blobsView(h.ctx).ask?.say, { key: "engines.blobs.ask_delete", params: { size: "4.7 GB" } });
+    // The armed button is the stray store's own Delete; it reads the confirm label and carries the token.
+    const row = blobsView(h.ctx).result!.stores[1];
+    assert.deepEqual(row.actions.map((a) => a.label), ["engines.blobs.store_move", SURE_KEY, "engines.blobs.ignore", "engines.blobs.use"]);
+    assert.ok(row.actions[1].token);
     await handleBlobsOp("blobsAsk", { kind: "delete", path: "C:\\Windows" }, h.ctx);
     assert.equal(blobsView(h.ctx).ask, null);
     await runBlobsPending({ kind: "blobs", ask: { what: "delete", path: "C:\\Windows", dest: null } }, h.ctx);
@@ -170,7 +175,7 @@ describe("unused Ollama files", () => {
     const h = harness(scanAnswer());
     await scanned(h);
     await handleBlobsOp("blobsAsk", { kind: "model", tag: "old:1b" }, h.ctx);
-    assert.deepEqual(blobsView(h.ctx).ask?.say, { key: "engines.blobs.ask_model", params: { tag: "old:1b", size: "1.0 GB" } });
+    assert.equal(blobsView(h.ctx).result!.models[0].remove.label, SURE_KEY);
     await runBlobsPending({ kind: "blobs", ask: { what: "model", tag: "old:1b" } }, h.ctx);
     assert.deepEqual(h.runs[1].args, ["engines", "remove", "old:1b", "--format", "json"]);
     assert.equal(h.runs[1].ownerGo, true);
@@ -180,6 +185,11 @@ describe("unused Ollama files", () => {
   it("hides an ignored store after the tool remembers it", async () => {
     const h = harness(scanAnswer());
     await scanned(h);
+    // A stray Ignore without the first click runs nothing.
+    await handleBlobsOp("blobsIgnore", { path: STRAY }, h.ctx);
+    assert.equal(h.runs.length, 1);
+    await handleBlobsOp("blobsAsk", { kind: "ignore", path: STRAY }, h.ctx);
+    assert.equal(blobsView(h.ctx).result!.stores[1].actions[2].label, SURE_KEY);
     await handleBlobsOp("blobsIgnore", { path: STRAY }, h.ctx);
     assert.deepEqual(h.runs[1].args, ["engines", "blobs", "--ignore", STRAY, "--format", "json"]);
     assert.deepEqual(blobsView(h.ctx).result?.stores.map((s) => s.path), [ACTIVE]);
@@ -189,6 +199,7 @@ describe("unused Ollama files", () => {
     const steps = ["Set it.", "Move models.", "Restart Ollama."];
     const h = harness((args) => (args.includes("--use") ? { json: { folder: STRAY, steps, command: `setx OLLAMA_MODELS "${STRAY}"` } } : scanAnswer()(args)));
     await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "use", path: STRAY }, h.ctx);
     await handleBlobsOp("blobsUse", { path: STRAY }, h.ctx);
     const v = blobsView(h.ctx);
     assert.deepEqual(v.use, { folder: STRAY, steps, command: `setx OLLAMA_MODELS "${STRAY}"` });
@@ -218,6 +229,18 @@ describe("unused Ollama files", () => {
     await handleBlobsOp("blobsKeep", null, h.ctx);
     assert.equal(blobsView(h.ctx).result, null);
     assert.equal(h.runs.length, 2);
+  });
+
+  it("another button or Cancel puts the armed label back, and a row carries its dates and disk", async () => {
+    const h = harness(scanAnswer());
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "delete", path: STRAY }, h.ctx);
+    await handleBlobsOp("blobsAsk", { kind: "ignore", path: STRAY }, h.ctx);
+    const row = blobsView(h.ctx).result!.stores[1];
+    assert.deepEqual(row.actions.map((a) => a.label), ["engines.blobs.store_move", "engines.blobs.store_delete", SURE_KEY, "engines.blobs.use"]);
+    assert.deepEqual([row.created, row.updated, row.where], ["2026-03-04", "2026-11-20", { kind: "drive", name: "D:" }]);
+    await handleBlobsOp("blobsCancel", null, h.ctx);
+    assert.ok(blobsView(h.ctx).result!.stores[1].actions.every((a) => !a.armed));
   });
 
   it("recognizes only its own confirm data", () => {
