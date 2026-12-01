@@ -39,7 +39,6 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.2.5] - Unreleased
 This version shows each Setup action's progress, errors and questions inside the step that owns it, adds a way to find and clear Ollama files that nothing uses, and changes how releases reach Open VSX. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-5)
-
 ### Added
 
 - Run > Translate has a Background helper card with Start Background Helper and Stop Background Helper. Run Now, Pause, Resume and Stop for background jobs need the helper, and nothing in the screens could start it before. Start only launches the helper and never gives the go-ahead for a model run. Stop ends only a helper this window started.
@@ -81,6 +80,7 @@ This version shows each Setup action's progress, errors and questions inside the
 - The extension's README shows, under Getting started, a screenshot of Setup before it is finished, with a model download in progress.
 - Setup cards state each fact once: the model name appears only as the heading, the Download button is a plain verb, and sentences that repeated the heading or the status badge are gone (Ollama shows the version number alone; the Models list drops the "too big" chip its group already says).
 - Settings switches no longer show an On or Off word beside the name (the switch itself shows the state), and "Saved." is a small line with a check icon next to the switch that fades after a few seconds, not a boxed badge inside the panel.
+- The build's test step no longer fails on the Issues page: its dashboard strings file is now listed in the translation config, the issues document builds its project block without a literal that the language-list guard mistook for the Indonesian tag, and hub tests find the read-only gate module whatever the test order.
 
 ### Internal
 

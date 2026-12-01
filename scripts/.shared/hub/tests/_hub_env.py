@@ -44,6 +44,14 @@ FIXTURES = SHARED / "hub" / "tests" / "fixtures"
 if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
 
+# Tests import ``target_paths`` (the read-only gate) flat. Only hub.storage put the
+# i18n folder on sys.path, so a test that reached ``import target_paths`` before
+# any module imported hub.storage (test order under the parallel runner) failed
+# with ModuleNotFoundError. Adding the folder here makes the import order-proof.
+_I18N_DIR = SHARED / "i18n"
+if str(_I18N_DIR) not in sys.path:
+    sys.path.insert(0, str(_I18N_DIR))
+
 
 class _NoSocket(socket.socket):
     """Every construction fails: hub tests must never open a socket."""
