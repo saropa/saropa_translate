@@ -125,10 +125,20 @@ class RowTests(unittest.TestCase):
         self.assertEqual((got["sample"], got["date"], got["tests"]), (160, "2026-11-29", 2))
 
     def test_engine_rows_keep_each_engine(self):
-        """Ollama and NLLB each have a row and their own state; NLLB is developer only."""
-        rows = commands.engine_rows({"ollama": {"state": "not_running", "version": None}}, {"state": "installed"})
+        """Ollama and NLLB each have a row and their own state; NLLB is developer only and never "ready" from files alone."""
+        rows = commands.engine_rows({"ollama": {"state": "not_running", "version": None}}, {"state": "found"})
         self.assertEqual([(r["id"], r["state"], r["dev_only"]) for r in rows],
-                         [("ollama", "attention", False), ("nllb", "ready", True)])
+                         [("ollama", "attention", False), ("nllb", "found", True)])
+
+    def test_nllb_rows_carry_the_variant_read_from_the_folder(self):
+        """The row's version is the variant in plain words, with revision and folder, so the page shows each fact once."""
+        model = {"label": "NLLB-200 3.3B, CTranslate2 float16", "revision_short": "32092a96"}
+        rows = commands.engine_rows({"ollama": {}}, {"state": "found", "folder": "D:/m", "source": "default", "model": model})
+        nllb = rows[1]
+        self.assertEqual((nllb["version"], nllb["revision"], nllb["folder"]),
+                         ("NLLB-200 3.3B, CTranslate2 float16", "32092a96", "D:/m"))
+        missing = commands.engine_rows({"ollama": {}}, {"state": "not_found", "folder": "D:/m", "model": None})[1]
+        self.assertEqual((missing["state"], missing["version"]), ("missing", None))
 
     def test_nllb_row_reports_its_folder(self):
         """The row carries the folder its state was read from, so the page can show the stored path."""
@@ -138,12 +148,14 @@ class RowTests(unittest.TestCase):
         self.assertIsNone(rows[1]["folder"])
 
     def test_nllb_is_read_from_disk_only(self):
-        """The model folder decides; without the variable the state is unknown, never guessed."""
-        self.assertEqual(commands.nllb_state({})["state"], "unknown")
+        """The folder decides (variable, saved choice, default); no folder or an empty one is "not found", never guessed."""
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(commands.nllb_state({"SAROPA_NLLB_MODEL_DIR": tmp})["state"], "not_installed")
-            (Path(tmp) / commands.NLLB_CACHE_DIR).mkdir()
-            self.assertEqual(commands.nllb_state({"SAROPA_NLLB_MODEL_DIR": tmp})["state"], "installed")
+            empty = Path(tmp) / "none"
+            cache = Path(tmp) / "cache"
+            # The default is injected so a test never reads this PC's real folder.
+            self.assertEqual(commands.nllb_state({}, cache_dir=cache, default=empty)["state"], "not_found")
+            self.assertEqual(commands.nllb_state({"SAROPA_NLLB_MODEL_DIR": tmp}, cache_dir=cache,
+                                                 default=empty)["state"], "not_found")
 
     def test_only_the_default_tag_is_the_default(self):
         """Other sizes of the default's family are not "in use" (they were all flagged as the default)."""
@@ -168,7 +180,7 @@ class RowTests(unittest.TestCase):
             raise ValueError("damaged")
 
         commands.enrich(status, [{"id": "qwen3", "license": {"name": "Apache 2.0", "source_url": None}}],
-                        quality=broken, plat="linux", which=which_of(), environ={}, nllb={"state": "unknown"})
+                        quality=broken, plat="linux", which=which_of(), environ={}, nllb={"state": "not_found"})
         row = status["models"][0]
         self.assertIsNone(row["measured"])
         self.assertEqual(row["license"]["name"], "Apache 2.0")

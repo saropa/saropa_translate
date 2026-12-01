@@ -25,6 +25,10 @@ const KNOWN = new Set<string>([
   "screens.css|.kit-status", "screens.css|.kit-status .codicon",
   "screens.css|.kit-framed.level-ok", "screens.css|.kit-framed.level-attention",
   "screens.css|.kit-framed.level-problem", "screens.css|.kit-framed.level-checking",
+  // The neutral frame (old NLLB found, never run here) uses the quiet "checking" color: a plain fact, not a warning.
+  "screens.css|.kit-framed.level-neutral",
+  // The one-line result of Set Model Folder on the NLLB row: a text line colored by its outcome, not a marker box.
+  "tabs/engines.css|.engines-engine-note",
   "screens.css|body.vscode-high-contrast .kit-framed.kit-framed",
   "screens.css|.codicon.tone-warn", "screens.css|.codicon.tone-bad",
   "screens.css|.kit-confirm",

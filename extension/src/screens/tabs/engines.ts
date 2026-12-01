@@ -114,20 +114,34 @@ export interface EngineRow {
   id: string;
   name: string;
   /**
-   * "checking" until this row's own check has a result. Null is the neutral "not in use": no badge,
-   * no border, and the row never counts toward the tab's badge or "Needs attention" (legacy engines).
+   * "checking" until this row's own check has a result. "neutral" is a plain fact that is neither good
+   * nor a warning (old NLLB: files found, never run here). Null is the neutral "not in use": no badge, no
+   * border. Neither neutral form ever counts toward the tab's badge or "Needs attention".
    */
-  level: StatusLevel | null;
+  level: StatusLevel | "neutral" | null;
   word: string;
   detail: string;
   params: Record<string, string | number>;
   /** Online service rows: whether a key is stored, and the key actions. */
   key: null | { stored: boolean; canSet: boolean; canDelete: boolean };
   devOnly: boolean;
-  /** Inline actions of the row (a legacy engine: set its folder, hide it). Absent when there are none. */
+  /** Inline actions of the row besides the folder picker (a legacy engine: hide it). Absent when there are none. */
   actions?: ViewAction[];
-  /** The folder the row was pointed at, shown so the stored path is visible; null when none. */
-  folder?: string | null;
+  /**
+   * The model or variant in use, shown as the row's title in place of the name (like a Qwen row shows
+   * its version): "NLLB-200 3.3B, CTranslate2 float16". Null when none is known.
+   */
+  variant: string | null;
+  /** The short revision beside the variant (the Hugging Face hash), null when none. */
+  revision: string | null;
+  /** String key of the version line for a row with no model version of its own (an online service). */
+  versionNote: string | null;
+  /** The model folder in use (NLLB), shown once on the row; null for rows with no folder. */
+  folder: string | null;
+  /** The row offers Set Model Folder (NLLB, developer view). It stores a path; it runs nothing. */
+  pickFolder: boolean;
+  /** The result of the last Set Model Folder click, shown on the row; null when none. */
+  note: { level: StatusLevel; line: string } | null;
 }
 
 /** An engine the owner hid, kept in a short list so it can be shown again. */
@@ -578,6 +592,9 @@ function followUps(data: EnginesData): FollowUps | null {
   return { goBack, remove, oldTexts };
 }
 
+/** The model fields of a row with no model of its own. */
+const NO_MODEL = { variant: null, revision: null, versionNote: null, folder: null, pickFolder: false, note: null } as const;
+
 /** The plain version of a tag from the model rows ("Qwen 3, 8B"), else the tag itself. */
 function versionOf(cli: EnginesData["cli"], tag: string): string {
   return cli.models.find((m) => m.tag.toLowerCase() === tag.toLowerCase())?.version || tag;
@@ -588,7 +605,8 @@ function versionOf(cli: EnginesData["cli"], tag: string): string {
  * (owner ruling): the same status stood twice on the tab, here and on its step card.
  */
 function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<KeysData> | null, dev: boolean,
-  nllbHidden = false): { rows: EngineRow[]; hidden: HiddenEngine[]; note: string | null } {
+  nllbHidden = false,
+  nllbNote: EngineRow["note"] = null): { rows: EngineRow[]; hidden: HiddenEngine[]; note: string | null } {
   const data = dataOf(engines);
   const rows: EngineRow[] = [];
   const hidden: HiddenEngine[] = [];
@@ -597,7 +615,8 @@ function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<
   let note: string | null = null;
   if (!keyData) {
     rows.push({ id: "services", name: "", level: keys && !keys.ok ? "problem" : "checking",
-      word: keys && !keys.ok ? "engines.engine.failed" : "engines.engine.checking", detail: "engines.engine.services.checking", params: {}, key: null, devOnly: false });
+      word: keys && !keys.ok ? "engines.engine.failed" : "engines.engine.checking", detail: "engines.engine.services.checking", params: {}, key: null, devOnly: false,
+      ...NO_MODEL });
   } else if (!keyData.available) {
     note = "engines.keys.unavailable";
   } else {
@@ -605,21 +624,27 @@ function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<
       // The row id keeps the raw engine id (it goes back on the key command); the name is for people.
       rows.push({ id: `key:${k.engine}`, name: serviceName(k.engine), level: k.stored ? "ok" : k.needs_key ? "attention" : "ok",
         word: k.stored ? "engines.engine.key_stored" : "engines.engine.key_missing", detail: k.stored ? "engines.engine.service.stored" : "engines.engine.service.missing",
-        params: { engine: k.engine }, key: { stored: k.stored, canSet: true, canDelete: k.stored }, devOnly: false });
+        params: { engine: k.engine }, key: { stored: k.stored, canSet: true, canDelete: k.stored }, devOnly: false,
+        // An online service publishes no model version to this tool; the row says so instead of leaving the fact out.
+        ...NO_MODEL, versionNote: "engines.engine.service.version" });
     }
   }
-  // NLLB: legacy, status only, developer only (owner rule: no new NLLB runs). Fix: an unset model folder
-  // showed a permanent yellow "Needs attention" the owner could not clear. A legacy engine is never a
-  // warning: the row is neutral ("Not in use", level null, so it is outside every count), and it
-  // carries its own inline actions: set its folder, or hide it (reversible from the list below).
+  // NLLB: legacy, status only, developer only (owner rule: no new NLLB runs). Files found are a neutral fact
+  // ("Found, not tested"): nothing has run the model here, so green would overstate it. Any other state is
+  // the neutral "Not in use". Neither is ever a warning (an unset folder once showed a permanent yellow the
+  // owner could not clear), so the row is outside every count. Its own controls: Set Model Folder (always
+  // offered, a wrong default folder is fixed from the same row) and Hide This Engine (reversible below).
   const nllb = cliRows.find((r) => r.id === "nllb");
   if (dev && nllb) {
     if (nllbHidden) {
       hidden.push({ id: "nllb", name: "NLLB", show: { op: "nllbShow", label: "engines.action.show_engine" } });
     } else {
-      rows.push({ id: "nllb", name: "NLLB", level: null, word: "engines.engine.not_in_use",
-        detail: `engines.engine.nllb.${nllb.state}`, params: {}, key: null, devOnly: true, folder: nllb.folder || null,
-        actions: [{ op: "nllbFolder", label: "engines.action.set_model_folder" }, { op: "nllbHide", label: "engines.action.hide_engine" }] });
+      const found = nllb.state === "found";
+      rows.push({ id: "nllb", name: "NLLB", level: found ? "neutral" : null, word: found ? "engines.engine.found" : "engines.engine.not_in_use",
+        detail: `engines.engine.nllb.${nllb.state}`, params: {}, key: null, devOnly: true,
+        variant: nllb.version || null, revision: nllb.revision || null, versionNote: null, folder: nllb.folder || null,
+        pickFolder: true, note: nllbNote,
+        actions: [{ op: "nllbHide", label: "engines.action.hide_engine" }] });
     }
   }
   return { rows, hidden, note };
@@ -640,6 +665,8 @@ export interface ViewInput {
   baselineTag?: string | null;
   /** True when the owner hid the legacy NLLB row (a saved setting, so it survives restarts). */
   nllbHidden?: boolean;
+  /** The result line of the last Set Model Folder click, kept by the controller. */
+  nllbNote?: EngineRow["note"];
 }
 
 /** The whole view model of the tab. */
@@ -647,7 +674,7 @@ export function buildView(input: ViewInput): EnginesView {
   const pre = input.prereq?.ok ? input.prereq.data : null;
   const empty: EnginesView = {
     status: "not_checked", blocked: false, checkedAt: null, unavailable: null, error: null, flow: [], primary: null, upgrade: null, followUps: null,
-    engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden).rows, hiddenEngines: [], models: [],
+    engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
     readLicenses: null, licenses: null, settings: null, baseline: null,
@@ -672,7 +699,7 @@ export function buildView(input: ViewInput): EnginesView {
   // One primary: the first node's next step in chain order, else the upgrade card's step.
   const firstStep = flow.find((n) => n.next && n.level !== "waiting")?.next || null;
   const primary = firstStep || upgrade?.step || null;
-  const { rows: engines, hidden: hiddenEngines, note } = engineRows(input.engines, input.keys, input.dev, input.nllbHidden);
+  const { rows: engines, hidden: hiddenEngines, note } = engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote);
   // Low disk space is an attention state of its own (diskfolder).
   const worst = flow.some((n) => n.level === "problem") ? "problem" : flow.some((n) => n.level === "attention") || upgrade || cli.disk.low === true ? "attention" : "ok";
   const online = onlineState(data);
@@ -966,6 +993,7 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
 /** Every control of the tab, by inventory id (owner first principle R34). */
 export const CONTROLS: ControlSpec[] = [
   { fn: "engines.ollama", label: "Install, Update or Start Ollama", gate: "download" },
+  { fn: "engines.nllb_folder", label: "Set Model Folder", gate: "write" },
   { fn: "engines.online", label: "Re-check", gate: "read" },
   { fn: "engines.pull", label: "Download Model", gate: "download" },
   { fn: "engines.trial", label: "Try on 20 Texts", gate: "model" },
@@ -985,16 +1013,64 @@ export const CONTROLS: ControlSpec[] = [
 /** The memory key of the suggestion set aside with Not Now. */
 const DISMISSED = "engines.dismissed";
 /**
- * Saved VS Code settings (keys without "saropaTranslate."): the legacy NLLB model folder (which the
- * extension hands to the tool as SAROPA_NLLB_MODEL_DIR, a path only; nothing runs) and whether the NLLB
- * row is hidden. Saved settings, not tab memory, so both survive restarts.
+ * Saved VS Code setting (key without "saropaTranslate."): whether the NLLB row is hidden. A saved
+ * setting, not tab memory, so it survives restarts. The NLLB folder is stored by the tool itself
+ * (`engines nllb-folder`), not as a VS Code setting.
  */
-export const NLLB_DIR_SETTING = "nllbModelDir";
 export const NLLB_HIDDEN_SETTING = "nllbHidden";
 /** The memory key of the last license reading. */
 const LICENSES = "engines.licenses";
 /** The memory key of the comparison model a failed trial lacked. */
 const BASELINE = "engines.baseline";
+
+/** The memory key of the last Set Model Folder result line (shown on the NLLB row). */
+const NLLB_NOTE = "engines.nllbNote";
+
+/** An absolute folder path (drive letter, root slash or UNC): a picker result is checked before it goes on a command line. */
+const ABSOLUTE_PATH = /^(?:[a-zA-Z]:[\\/]|\/|\\\\)/;
+
+/**
+ * Set Model Folder (old NLLB, developer view): VS Code's folder picker on this click only, then the tool
+ * stores the path. Nothing is loaded or downloaded and no model runs, so no go-ahead applies. Every
+ * outcome (no picker, cancelled, refused, stored) leaves one visible line on the row.
+ */
+async function pickNllbFolder(ctx: TabContext): Promise<void> {
+  const say = (level: StatusLevel, line: string) => {
+    ctx.memory[NLLB_NOTE] = { level, line };
+    ctx.refresh();
+  };
+  // The row is only drawn in the developer view; a click from anywhere else changes nothing.
+  if (!ctx.dev) {
+    ctx.refresh();
+    return;
+  }
+  if (!ctx.pickFile) {
+    say("attention", ctx.t("The folder picker is not available here."));
+    return;
+  }
+  const current = engineData(ctx)?.cli.engines?.find((e) => e.id === "nllb")?.folder || undefined;
+  const chosen = await ctx.pickFile({ title: ctx.t("Choose the folder that holds the NLLB model"), action: ctx.t("Use This Folder"),
+    folders: true, folder: current });
+  if (!chosen) {
+    // Cancelled: the click still ends in a visible line.
+    say("checking", ctx.t("No folder chosen. Nothing changed."));
+    return;
+  }
+  if (!ABSOLUTE_PATH.test(chosen)) {
+    say("problem", ctx.t("Choose a folder by its full path."));
+    return;
+  }
+  delete ctx.memory[NLLB_NOTE];
+  const outcome = await ctx.run({ label: ctx.t("Storing the NLLB model folder"), script: "translate",
+    args: ["engines", "nllb-folder", chosen, "--format", "json"], log: "onFailure", resultInTab: true });
+  if (outcome.ok) {
+    // The status check reads the folder again and the row shows what is in it.
+    ctx.requestCheck("engines", "nllb folder");
+    ctx.refresh();
+  } else {
+    say("problem", ctx.t("Not stored. {reason}", { reason: outcome.message || outcome.summary }));
+  }
+}
 
 export const controller: TabController = {
   id: "engines",
@@ -1012,6 +1088,7 @@ export const controller: TabController = {
       licenses: (ctx.memory[LICENSES] as LicenseResult | undefined) || null,
       baselineTag: typeof ctx.memory[BASELINE] === "string" ? ctx.memory[BASELINE] as string : null,
       nllbHidden: ctx.setting?.(NLLB_HIDDEN_SETTING) === true,
+      nllbNote: (ctx.memory[NLLB_NOTE] as EngineRow["note"] | undefined) || null,
     });
     // The settings beside the models, from the tool's settings catalog (settings UI plan step 7).
     view.settings = settingsView(ctx, ctx.check<SettingsData>("settings"), ctx.check<EnginesData>("engines"),
@@ -1088,23 +1165,10 @@ export const controller: TabController = {
       ctx.refresh();
       return;
     }
-    // The legacy NLLB row: hide it, show it again, or point it at its model folder. Each saves a VS Code
-    // setting (a path or a flag only; no model, download or run) and ends with a visible redraw.
+    // The legacy NLLB row: hide it or show it again. Saves a VS Code flag only (no model, download or run)
+    // and ends with a visible redraw. Its model folder goes through pickNllbFolder below.
     if (op === "nllbHide" || op === "nllbShow") {
       await ctx.updateSetting?.(NLLB_HIDDEN_SETTING, op === "nllbHide" ? true : undefined);
-      ctx.refresh();
-      return;
-    }
-    if (op === "nllbFolder") {
-      const picked = ctx.pickFile
-        ? await ctx.pickFile({ title: ctx.t("Choose the NLLB model folder"), action: ctx.t("Use This Folder"), folders: true,
-          folder: typeof ctx.setting?.(NLLB_DIR_SETTING) === "string" ? ctx.setting?.(NLLB_DIR_SETTING) as string : undefined })
-        : null;
-      if (picked) {
-        await ctx.updateSetting?.(NLLB_DIR_SETTING, picked);
-        // The tool reads the folder when the check runs, so the row shows the new state after this check.
-        ctx.requestCheck("engines", "nllb folder");
-      }
       ctx.refresh();
       return;
     }
@@ -1129,6 +1193,11 @@ export const controller: TabController = {
         return;
       }
       ctx.refresh();
+      return;
+    }
+    // Set Model Folder on the old NLLB row: the picker, then the path is stored (no model run).
+    if (op === "nllbFolder") {
+      await pickNllbFolder(ctx);
       return;
     }
     // The settings beside the models (enginesSettings.ts) save from their own clicks.

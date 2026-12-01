@@ -316,12 +316,6 @@ class Extension {
     const python = this.python();
     // Both conditions false: a check never hands on the owner go-ahead (contract C-C).
     const env: Record<string, string> = { ...childEnvFor(this.childBase(), false, false), [PROGRESS_ENV]: PROGRESS_VALUE, PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
-    // The legacy NLLB model folder the owner chose on Setup > Engines: handed to the read-only status
-    // check as the variable the tool already reads. A path only; nothing is run or downloaded.
-    const nllbDir = this.config().get<string>("nllbModelDir", "").trim();
-    if (nllbDir) {
-      env.SAROPA_NLLB_MODEL_DIR = nllbDir;
-    }
     const cwd = repo || this.projectFolder() || os.homedir();
     const child = (args: string[]) => runCheckChild(spawn, python[0], [...python.slice(1), ...args], { cwd, env, timeoutMs: CHECK_TIMEOUT_MS, progress });
     this.log.appendLine(`check ${kind}: context for ${this.projectFolder() || "no folder"}`);
@@ -1266,10 +1260,6 @@ class Extension {
     // Another tool, data folder or Python: check them again, which also rewrites tool.json.
     if (["repoPath", "dataPath", "pythonPath"].some((key) => e.affectsConfiguration(`${SECTION}.${key}`))) {
       this.scheduler.request("prereq", "settings changed");
-    }
-    // A new NLLB folder changes that row's status: read it again.
-    if (e.affectsConfiguration(`${SECTION}.nllbModelDir`)) {
-      this.scheduler.request("engines", "nllb folder changed");
     }
     // The screens read the gear options and the developer flag at init, so they start again.
     this.screens.optionsChanged();

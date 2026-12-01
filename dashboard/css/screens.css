@@ -915,6 +915,8 @@ body.vscode-high-contrast .screen-tab.is-active { border-bottom-width: 2px; }
 .level-attention { --status-color: var(--status-attention); }
 .level-problem { --status-color: var(--status-problem); }
 .level-checking { --status-color: var(--status-checking); }
+/* Neutral fact (found, never run): the checking color without the spinner; never a warning. */
+.level-neutral { --status-color: var(--status-checking); }
 .kit-status {
   display: inline-flex;
   flex: none;
@@ -931,7 +933,7 @@ body.vscode-high-contrast .screen-tab.is-active { border-bottom-width: 2px; }
 }
 .kit-status .codicon { color: var(--status-color); }
 .kit-status.is-compact { padding: 0 3px; }
-.kit-framed.level-ok, .kit-framed.level-attention, .kit-framed.level-problem, .kit-framed.level-checking {
+.kit-framed.level-ok, .kit-framed.level-attention, .kit-framed.level-problem, .kit-framed.level-checking, .kit-framed.level-neutral {
   border: 1px solid var(--status-color);
   border-left-width: 3px;
 }

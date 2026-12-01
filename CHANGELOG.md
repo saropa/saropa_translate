@@ -73,8 +73,11 @@ This version shows each Setup action's progress, errors and questions inside the
 ### Fixed
 
 - Setup > Engines no longer shows a permanent yellow "Needs attention" for the old NLLB engine. A legacy
-  engine is shown as "Not in use", is not counted, and offers Set Model Folder and Hide This Engine
+  engine is shown as "Not in use" (or "Found, not tested" when its model is found), is not counted, and offers Set Model Folder and Hide This Engine
   (a hidden engine can be shown again from a link under the list).
+- Setup > Engines (developer view) finds the old NLLB model in a Hugging Face cache folder, such as `D:\tools\meta_nllb`. The NLLB row names the variant read from the folder ("NLLB-200 3.3B, CTranslate2 float16"), the short revision and the folder, and says "Found, not tested" in a neutral state that never counts toward Needs attention. Before, the row said the model folder was not set and showed "Not known", because the tool looked for a different model folder name and ignored the engine's default folder and saved choice.
+- The NLLB row has a Set Model Folder button. It opens the folder picker and stores the path only; it runs, loads and downloads nothing. The row offers no Run or Test button.
+- Every row in the Engines list states its version: Qwen rows show the tag, the NLLB row its variant and revision, and online service rows say that the service chooses its own version.
 - Every yellow step on Setup > Engines now has a control in its own card that clears it (Re-check,
   Open Folder, Open Overview, Choose a Smaller Model, Show the Suggestion). On Setup > Settings every
   open setup item that is not a one-click fix has Re-check, and two notes that nothing on screen could
@@ -91,10 +94,11 @@ This version shows each Setup action's progress, errors and questions inside the
 - `hub.engines.ollama.ModelNotPulled` (a `LoadRefused` subclass) carries the missing tag;
   `translate engines trial` words the refusal by role through `engines.trial.missing_old` and
   `engines.trial.missing_new`.
-- New saved settings `saropaTranslate.nllbModelDir` (a path only, handed to the read-only status check as
-  `SAROPA_NLLB_MODEL_DIR`) and `saropaTranslate.nllbHidden`. The `engines status` NLLB row reports its `folder`.
+- `engines nllb-folder PATH` stores the NLLB model folder in the engine's own config file; `hub.engines.nllb` reads the folder layout (read only); the status carries the NLLB variant, revision and folder; the kit gained a neutral status level (an outline circle).
 - `hub/pc_profile/active_store.py` resolves the model folder; `engines status` JSON `disk` gains
   `store_source` and `low` (under 10 GB free, or under the pending download).
+- `docs/analysis/nllb_ollama_fallback.md` records why Ollama cannot serve the CTranslate2 NLLB model and the closest real options. No fallback is offered in the UI.
+- `saropaTranslate.nllbHidden` is a saved setting (a flag only); the NLLB model folder is stored by the tool itself (`engines nllb-folder`), not as a VS Code setting.
 - Open VSX is published by a GitHub Actions workflow (`.github/workflows/release.yml`) with trusted
   publishing, from the `.vsix` on the GitHub release. `publish.py` no longer needs `OVSX_PAT` once the
   workflow is committed, and reports Open VSX as handled by GitHub Actions, not as published.

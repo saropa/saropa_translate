@@ -361,12 +361,6 @@
           "default": true,
           "markdownDescription": "%config.setup.checkUpdates%"
         },
-        "saropaTranslate.nllbModelDir": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "markdownDescription": "%config.nllbModelDir%"
-        },
         "saropaTranslate.nllbHidden": {
           "type": "boolean",
           "default": false,
