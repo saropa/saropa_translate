@@ -1525,6 +1525,129 @@ def open_vsx_follow_up(plan: Plan) -> str:
             f"Once release {plan.tag} has {plan.vsix.name}: gh workflow run release.yml -f tag={plan.tag}")
 
 
+# How long and how often the release is watched after the GitHub release starts the workflow.
+WATCH_CAP_SECONDS = 600
+WATCH_INTERVAL_SECONDS = 30
+
+
+def _gh_json(args: list[str], runner: Callable) -> object | None:
+    """Run ``gh`` with *args* and return its parsed JSON; None on any failure.
+
+    One place for the failure handling so every poll treats a hiccup (network, rate limit,
+    bad output) as "no answer this time" and the loop simply asks again.
+    """
+    try:
+        result = runner(["gh", *args])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    try:
+        return json.loads(result.stdout or "")
+    except ValueError:
+        return None
+
+
+def _failed_step(view: object) -> str:
+    """``job / step`` of the first failed step in a ``gh run view --json jobs`` answer, else ``""``."""
+    jobs = view.get("jobs") if isinstance(view, dict) else None
+    for job in jobs if isinstance(jobs, list) else []:
+        if not isinstance(job, dict) or job.get("conclusion") != "failure":
+            continue
+        # Name the step when gh lists one; a job that failed before any step still names the job.
+        for step in job.get("steps") or []:
+            if isinstance(step, dict) and step.get("conclusion") == "failure":
+                return f"{job.get('name', '?')} / {step.get('name', '?')}"
+        return str(job.get("name", "?"))
+    return ""
+
+
+def _mss(seconds: float) -> str:
+    """Elapsed time as m:ss (``3:05``) for the watch's progress lines."""
+    seconds = int(seconds)
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def watch_release_run(plan: Plan, *, runner: Callable | None = None, sleep: Callable = time.sleep,
+                      clock_fn: Callable[[], float] = time.monotonic, opener: Callable = urllib.request.urlopen,
+                      out: Callable[[str], None] = print, cap: int = WATCH_CAP_SECONDS,
+                      interval: int = WATCH_INTERVAL_SECONDS) -> str:
+    """Watch the release.yml run for ``plan.tag`` and return the final Open VSX status line.
+
+    Polls ``gh run list`` / ``gh run view`` every *interval* seconds for at most *cap* seconds,
+    printing ``check N of M`` with the elapsed m:ss each time. Never blocks past the cap, and
+    Ctrl+C ends the watch cleanly with a status line. Every dependency is a parameter so tests
+    run with no gh, no network and no real sleeping. When gh is missing or not signed in, the
+    old pointer line is returned unchanged.
+    """
+    pointer = open_vsx_follow_up(plan)
+    if runner is None:
+        # Captured text output; stdin closed and prompts off so a hidden question cannot hang the watch.
+        def runner(args: list[str]) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(args, cwd=str(REPO), env={**child_env(), "GH_PROMPT_DISABLED": "1"},
+                                  check=False, text=True, encoding="utf-8", errors="replace",
+                                  capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+    # gh missing or signed out: nothing can be watched, so say why and keep the pointer.
+    try:
+        auth = runner(["gh", "auth", "status"])
+    except FileNotFoundError:
+        return f"GitHub CLI (gh) is not installed, so the Open VSX run was not watched. {pointer}"
+    except (OSError, subprocess.SubprocessError):
+        return f"GitHub CLI (gh) could not be run, so the Open VSX run was not watched. {pointer}"
+    if auth.returncode != 0:
+        return f"GitHub CLI (gh) is not signed in (gh auth login), so the Open VSX run was not watched. {pointer}"
+
+    total = max(1, cap // interval)
+    started = clock_fn()
+    out(f"[publish] Watching {RELEASE_WORKFLOW} for {plan.tag} (up to {_mss(cap)}; Ctrl+C stops the watch).")
+    run_id: object = None
+    run_url = WORKFLOW_URL
+    try:
+        for check in range(1, total + 1):
+            listing = _gh_json(["run", "list", "--workflow", "release.yml", "--limit", "20", "--json",
+                                "databaseId,headBranch,status,conclusion,url"], runner)
+            # A release-event run carries the tag as its head branch; other runs are not ours.
+            mine = [r for r in listing if isinstance(r, dict) and r.get("headBranch") == plan.tag]                 if isinstance(listing, list) else []
+            state = "run not started yet"
+            if mine:
+                run_id, run_url = mine[0].get("databaseId"), mine[0].get("url") or WORKFLOW_URL
+                view = _gh_json(["run", "view", str(run_id), "--json", "status,conclusion,url,jobs"], runner)
+                if isinstance(view, dict):
+                    run_url = view.get("url") or run_url
+                    if view.get("status") == "completed":
+                        if view.get("conclusion") == "success":
+                            return _confirmed_line(plan, run_url, opener)
+                        failed = _failed_step(view)
+                        return (f"Open VSX NOT confirmed: the release run {view.get('conclusion') or 'failed'}"
+                                + (f" at {failed}" if failed else "") + f". Run: {run_url} "
+                                f"Fix the cause, then: gh run rerun {run_id} --failed")
+                    state = f"run {view.get('status') or 'in progress'}"
+            out(f"[publish] Open VSX check {check} of {total}, {_mss(clock_fn() - started)} elapsed "
+                f"(at {clock()}): {state}")
+            # No sleep after the last check: the cap is reached right then.
+            if check < total:
+                sleep(interval)
+    except KeyboardInterrupt:
+        # Ctrl+C ends the watch, not the verdict: the workflow keeps running on GitHub.
+        return f"Open VSX watch stopped by Ctrl+C; the run may still finish. {run_url}"
+    if run_id is None:
+        return (f"Open VSX NOT confirmed: no release.yml run for {plan.tag} started within {_mss(cap)}. "
+                f"Check {WORKFLOW_URL} or start it: gh workflow run release.yml -f tag={plan.tag}")
+    return f"Open VSX NOT confirmed: the release run is still running after {_mss(cap)}. Run: {run_url}"
+
+
+def _confirmed_line(plan: Plan, run_url: str, opener: Callable) -> str:
+    """The success line; adds the Open VSX listing check (one cheap GET) to say what it found."""
+    listed = open_vsx_has_version(plan.publisher, plan.name, plan.version, opener)
+    # The run passed, so a failed or unknown listing read is reported, not treated as a failure.
+    if listed is True:
+        return f"Open VSX confirmed: the release run succeeded and {plan.version} is listed. {run_url}"
+    if listed is False:
+        return (f"Open VSX: the release run succeeded but {plan.version} is not listed yet; "
+                f"recheck open-vsx.org shortly. {run_url}")
+    return f"Open VSX confirmed by the release run (the listing could not be read). {run_url}"
+
+
 def cd_command(folder: Path | str, windows: bool | None = None) -> str:
     """The command that changes into *folder*, for this platform's shell.
 

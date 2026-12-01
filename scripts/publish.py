@@ -380,6 +380,9 @@ def _release_verdict(run: console.Run, plan: flow.Plan) -> int:
     done = [name for name in _PUBLIC_STEPS if run.status.get(name) == "PASS"]
     # Said with either verdict: Open VSX is decided by the workflow, not by this run.
     follow_up = flow.open_vsx_follow_up(plan)
+    # A new release started the workflow: watch it (capped) instead of leaving the owner to check.
+    if plan.open_vsx_by_actions and plan.release_created:
+        follow_up = flow.watch_release_run(plan)
     # Clean run: every step passed or was deliberately skipped by flag.
     if not run.ignored:
         run.summary(f"RELEASED {plan.tag}", True, dry_run=False)
