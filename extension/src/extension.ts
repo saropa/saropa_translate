@@ -38,7 +38,7 @@ import { JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotic
 import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo, repoRoot,
   sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
-import { barItem, catalogReasons, statusModel } from "./statusBar";
+import { barItem, catalogReasons, paintBar, statusModel, Trend } from "./statusBar";
 import { DirEntry, TOOL_RECORD, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "./project";
 import { Sidebar } from "./sidebar";
 import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHROUGH_ID, clockTime, goodData,
@@ -106,6 +106,10 @@ class Extension {
   private readonly client: DaemonClient;
   private readonly limiter: ToastLimiter;
   private lastStatus: StatusDoc | null = null;
+  /** Problem count of the check before, for the status bar tooltip's trend line. */
+  // Workspace state keeps it across window reloads; read through lambdas because context is not set yet here.
+  private readonly trend = new Trend({ get: (key) => this.context.workspaceState.get(key),
+    update: (key, value) => this.context.workspaceState.update(key, value) });
   private liveBridge: Bridge | null = null;
   private setupItems: SetupItem[] | null = null;
   private timers: NodeJS.Timeout[] = [];
@@ -500,22 +504,27 @@ class Extension {
     const project = this.scheduler.get("project");
     const totals = folder ? projectTotals(project) : null;
     const checked = goodData(project)?.at;
+    // The same two numbers the bar reports: broken text, plus warnings when they count as problems.
+    const broken = totals?.broken || 0;
+    const countWarnings = !!options["audit.warningsAsProblems"];
+    const warnings = countWarnings ? totals?.warnings || 0 : 0;
+    const change = this.trend.observe(this.projectFolder(), checked, totals ? broken + warnings : null, countWarnings);
+    // Read after observe so the latest check is the chart's last bar.
+    const history = this.trend.history(this.projectFolder());
     const item = barItem({
       folder, toolFound: this.repo() !== null, run,
       daemon: this.lastStatus ? statusModel(this.lastStatus, null, t, this.reasons()) : null,
       // The prerequisite check reruns on every window focus; showing it would flicker.
       checking: CHECK_KINDS.some((k) => k !== "prereq" && this.scheduler.isRunning(k)),
       blocked: prereqReason(this.scheduler.get("prereq"), t), failed: folder && !!project && !project.ok,
-      broken: totals?.broken || 0, warnings: options["audit.warningsAsProblems"] ? totals?.warnings || 0 : 0,
+      broken, warnings, change, history,
       checked: checked ? time(checked) : "", number,
     }, t);
     if (!item) {
       this.bar.hide();
       return;
     }
-    this.bar.text = item.text;
-    this.bar.tooltip = item.tooltip;
-    this.bar.color = new vscode.ThemeColor(item.color);
+    paintBar(this.bar, item, (id) => new vscode.ThemeColor(id));
     this.bar.command = item.click === "statusMenu" ? "saropaTranslate.statusMenu"
       : item.click === "locateTool" ? "saropaTranslate.chooseRepoFolder"
         : { command: "saropaTranslate.openScreen", title: t("Overview"), arguments: ["overview"] };

@@ -2,8 +2,7 @@
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { BarInput, barItem, catalogReasons, progress, statusModel } from "../../src/statusBar";
-import { STATUS_ICONS } from "../../src/screens/status";
+import { BarInput, barItem, catalogReasons, paintBar, progress, sparkline, statusModel, Trend } from "../../src/statusBar";
 import { DaemonBlock, HubError, StatusDoc } from "../../src/types";
 import { t } from "./helpers";
 
@@ -86,33 +85,116 @@ describe("the one status bar item (plan 4A.7)", () => {
   });
 
   it("spins while a check runs, and shows broken text after one, in the matching color", () => {
-    assert.equal(barItem(quiet({ checking: true, broken: 3 }), t)!.text, "$(loading~spin) Saropa: checking");
+    // Icon only on the bar; the words live in the tooltip's first line.
+    const checking = barItem(quiet({ checking: true, broken: 3 }), t)!;
+    assert.equal(checking.text, "$(loading~spin)");
+    assert.ok(checking.tooltip.startsWith("Saropa: checking\n"));
+    assert.equal(checking.background, null);
     const broken = barItem(quiet({ broken: 1620, checked: "2:03 PM" }), t)!;
-    assert.equal(broken.text, "$(error) Saropa: 1,620 broken");
-    assert.equal(broken.color, STATUS_ICONS.problem.color);
+    assert.equal(broken.text, "$(error)");
+    assert.equal(broken.background, "statusBarItem.errorBackground");
     assert.equal(broken.click, "overview");
-    assert.ok(broken.tooltip.startsWith("Problem\n"));
+    assert.ok(broken.tooltip.startsWith("Saropa: 1,620 broken\nProblem\n"));
     assert.ok(broken.tooltip.endsWith("Checked 2:03 PM"));
   });
 
   it("counted warnings read as problems; warnings alone are yellow", () => {
-    assert.equal(barItem(quiet({ broken: 1, warnings: 2 }), t)!.text, "$(error) Saropa: 3 problems");
+    const mixed = barItem(quiet({ broken: 1, warnings: 2 }), t)!;
+    assert.equal(mixed.text, "$(error)");
+    assert.ok(mixed.tooltip.startsWith("Saropa: 3 problems"));
     const warned = barItem(quiet({ warnings: 2 }), t)!;
     assert.equal(warned.level, "attention");
-    assert.equal(warned.color, STATUS_ICONS.attention.color);
+    assert.equal(warned.background, "statusBarItem.warningBackground");
   });
 
   it("a run comes first, with done of total", () => {
     const run = barItem(quiet({ run: { label: "Writing fixes", done: 2, total: 8 }, broken: 5 }), t)!;
-    assert.equal(run.text, "$(loading~spin) Saropa: Writing fixes 2 of 8");
+    assert.equal(run.text, "$(loading~spin)");
+    assert.ok(run.tooltip.startsWith("Saropa: Writing fixes 2 of 8\n"));
   });
 
   it("says what is in the way: the tool, the setup, a failed check, a busy helper", () => {
     assert.equal(barItem(quiet({ toolFound: false }), t)!.click, "locateTool");
-    assert.equal(barItem(quiet({ blocked: "Python is needed." }), t)!.text, "$(warning) Saropa: setup needed");
-    assert.equal(barItem(quiet({ failed: true }), t)!.text, "$(error) Saropa: check failed");
+    const setup = barItem(quiet({ blocked: "Python is needed." }), t)!;
+    assert.equal(setup.text, "$(warning)");
+    assert.ok(setup.tooltip.startsWith("Saropa: setup needed"));
+    const failed = barItem(quiet({ failed: true }), t)!;
+    assert.equal(failed.text, "$(error)");
+    assert.ok(failed.tooltip.startsWith("Saropa: check failed"));
     const helper = barItem(quiet({ daemon: statusModel(doc({ state: "paused" }), null, t, REASONS) }), t)!;
     assert.equal(helper.click, "statusMenu");
     assert.equal(helper.level, "attention");
+  });
+});
+
+describe("status bar painting", () => {
+  // A quiet project; each case overrides what it needs.
+  const input = (over: Partial<BarInput>): BarInput => ({ folder: true, toolFound: true, run: null, daemon: null,
+    checking: false, blocked: null, failed: false, broken: 0, warnings: 0, checked: "", number: String, ...over });
+
+  it("clears the red background once the state recovers", () => {
+    const bar: { text: string; tooltip?: unknown; color?: unknown; backgroundColor?: string } = { text: "" };
+    paintBar(bar, barItem(input({ broken: 1 }), t)!, (id) => id);
+    assert.equal(bar.backgroundColor, "statusBarItem.errorBackground");
+    paintBar(bar, barItem(input({ checking: true }), t)!, (id) => id);
+    assert.equal(bar.backgroundColor, undefined);
+    assert.equal(bar.color, "statusBar.foreground");
+  });
+
+  it("falls back to the level icon when a daemon line has no leading icon", () => {
+    const daemon = { state: "paused" as const, text: "Saropa: paused", tooltip: "why", alert: null };
+    const item = barItem(input({ daemon }), t)!;
+    assert.equal(item.text, "$(warning)");
+    assert.equal(item.tooltip, "Saropa: paused\nwhy");
+  });
+});
+
+describe("status bar trend", () => {
+  // A stand-in for workspace state; sharing the map between two Trends is a window reload.
+  const store = (map = new Map<string, unknown>()) => ({ get: (k: string) => map.get(k),
+    update: (k: string, v: unknown) => map.set(k, v) });
+
+  it("compares each new check with the one before, per project", () => {
+    const trend = new Trend(store());
+    assert.equal(trend.observe("a", "1", 10, false), null);
+    assert.equal(trend.observe("a", "2", 7, false), -3);
+    // A repaint of the same check keeps the same answer.
+    assert.equal(trend.observe("a", "2", 7, false), -3);
+    assert.equal(trend.observe("b", "3", 50, false), null);
+    assert.equal(trend.observe("a", "4", null, false), null);
+    assert.equal(trend.observe("a", "5", 7, false), 0);
+  });
+
+  it("restarts when the warnings rule changes", () => {
+    const trend = new Trend(store());
+    trend.observe("a", "1", 10, false);
+    assert.equal(trend.observe("a", "1", 25, true), null);
+    assert.equal(trend.observe("a", "2", 20, true), -5);
+  });
+
+  it("survives a window reload", () => {
+    const map = new Map<string, unknown>();
+    new Trend(store(map)).observe("a", "1", 10, false);
+    assert.equal(new Trend(store(map)).observe("a", "2", 12, false), 2);
+  });
+
+  it("keeps the last eight counts and draws them", () => {
+    const trend = new Trend(store());
+    for (let i = 1; i <= 10; i++) {
+      trend.observe("a", String(i), i, false);
+    }
+    assert.deepEqual(trend.history("a"), [3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.deepEqual(trend.history("b"), []);
+    assert.equal(sparkline([0, 7, 14]), "▁▅█");
+    assert.equal(sparkline([0, 0]), "▁▁");
+  });
+
+  it("says the change in the tooltip", () => {
+    const input = (change: number | null): BarInput => ({ folder: true, toolFound: true, run: null, daemon: null,
+      checking: false, blocked: null, failed: false, broken: 4, warnings: 0, checked: "", change, number: String });
+    assert.ok(barItem(input(2), t)!.tooltip.endsWith("2 more than at the check before"));
+    assert.ok(barItem(input(-3), t)!.tooltip.endsWith("3 fewer than at the check before"));
+    assert.ok(barItem(input(0), t)!.tooltip.endsWith("Same as at the check before"));
+    assert.ok(!barItem(input(null), t)!.tooltip.includes("check before"));
   });
 });

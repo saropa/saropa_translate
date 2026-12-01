@@ -116,7 +116,109 @@ export interface BarInput {
   warnings: number;
   /** When the project was last checked, already formatted, or "". */
   checked: string;
+  /** Problems now minus problems at the check before, or null when there is nothing to compare. */
+  change?: number | null;
+  /** Problem counts of the recent checks, oldest first, for the tooltip's chart. */
+  history?: number[];
   number(value: number): string;
+}
+
+/**
+ * Foreground of the icon. Warning and error use the status bar's own paired foreground (set with the
+ * background below) so contrast is guaranteed by the theme; the shared level colors (editorError etc.)
+ * are tuned for editor backgrounds, not the status bar.
+ */
+function barColor(level: StatusLevel): string {
+  return level === "problem" ? "statusBarItem.errorForeground" : level === "attention" ? "statusBarItem.warningForeground" : "statusBar.foreground";
+}
+
+/** Background that carries the color change; null leaves the bar's normal background. */
+function barBackground(level: StatusLevel): string | null {
+  return level === "problem" ? "statusBarItem.errorBackground" : level === "attention" ? "statusBarItem.warningBackground" : null;
+}
+
+/** The tooltip's trend line, or "" when there is no earlier check of this project. */
+function trendLine(input: BarInput, t: Translate): string {
+  const change = input.change;
+  if (change === undefined || change === null) {
+    return "";
+  }
+  if (change === 0) {
+    return t("Same as at the check before");
+  }
+  return change > 0 ? t("{count} more than at the check before", { count: input.number(change) })
+    : t("{count} fewer than at the check before", { count: input.number(-change) });
+}
+
+/** How many checks the chart covers; more would make the tooltip line wrap. */
+const HISTORY = 8;
+const BARS = "▁▂▃▄▅▆▇█";
+
+/** One block character per count, scaled from zero so a small change does not look like a cliff. */
+export function sparkline(counts: number[]): string {
+  const top = Math.max(1, ...counts);
+  return counts.map((c) => BARS[Math.round((c / top) * (BARS.length - 1))]).join("");
+}
+
+/** The tooltip's chart line, or "" until there are two checks to draw. */
+function chartLine(input: BarInput, t: Translate): string {
+  const counts = input.history || [];
+  return counts.length < 2 ? "" : t("Recent checks: {chart}", { chart: sparkline(counts) });
+}
+
+/** What is remembered of a project's latest check. */
+interface TrendEntry {
+  at: string;
+  count: number;
+  change: number | null;
+  /** Whether warnings were counted; counts made under different rules are never compared. */
+  warnings: boolean;
+  /** Recent counts, oldest first, latest last. */
+  history: number[];
+}
+
+/** Where the entries are kept: the shape of VS Code's Memento, without importing vscode. */
+export interface TrendStore {
+  get(key: string): unknown;
+  update(key: string, value: unknown): unknown;
+}
+
+/**
+ * Remembers the problem count of the check before, per project folder, for the trend line. The bar is
+ * repainted many times per check, so the count only shifts when the check time or the counting rule
+ * changes. Kept in the given store, so it survives a window reload.
+ */
+export class Trend {
+  constructor(private readonly store: TrendStore) {}
+
+  private static key(folder: string): string {
+    return "trend:" + folder;
+  }
+
+  /** The recent counts of a project, oldest first; empty when none are stored. */
+  history(folder: string | null): number[] {
+    return (folder && (this.store.get(Trend.key(folder)) as TrendEntry | undefined)?.history) || [];
+  }
+
+  /** The change for this project's latest check; null for its first one or when nothing was checked. */
+  observe(folder: string | null, at: string | undefined, count: number | null, warnings: boolean): number | null {
+    // A failed or empty check has no count; comparing with it would read as everything fixed.
+    if (!folder || !at || count === null) {
+      return null;
+    }
+    const key = Trend.key(folder);
+    const last = this.store.get(key) as TrendEntry | undefined;
+    const sameRule = last?.warnings === warnings;
+    if (last && sameRule && last.at === at) {
+      return last.change;
+    }
+    // Toggling the warnings option restarts the comparison: the jump would be the rule, not the work.
+    const change = last && sameRule ? count - last.count : null;
+    // An entry saved before the chart existed has no history; a rule change starts a new one.
+    const history = [...((sameRule && last?.history) || []), count].slice(-HISTORY);
+    this.store.update(key, { at, count, change, warnings, history } satisfies TrendEntry);
+    return change;
+  }
 }
 
 /** The item to show. */
@@ -125,6 +227,8 @@ export interface BarItem {
   tooltip: string;
   /** Theme color id of the status level. */
   color: string;
+  /** Status bar background theme color id, or null for the default. Only the warning and error ids are allowed by VS Code. */
+  background: string | null;
   level: StatusLevel;
   /** What a click does: open Overview, the daemon's job menu, or the tool folder picker. */
   click: "overview" | "statusMenu" | "locateTool";
@@ -133,11 +237,14 @@ export interface BarItem {
 /** The one status bar item, or null when there is nothing running and nothing to attend to. */
 export function barItem(input: BarInput, t: Translate): BarItem | null {
   // The icon and color come from the shared status map; the tooltip says the word (style guide 5.4).
+  // The bar shows only the icon: words on a colored status bar had poor contrast. The label moves to
+  // the tooltip's first line so no information is lost.
   const item = (level: StatusLevel, label: string, detail: string, click: BarItem["click"] = "overview"): BarItem => {
     return {
-      level, click, color: STATUS_ICONS[level].color,
-      text: `$(${STATUS_ICONS[level].icon}) ${label}`,
-      tooltip: [levelWord(level, t), detail, input.checked ? t("Checked {time}", { time: input.checked }) : ""].filter(Boolean).join("\n"),
+      level, click, color: barColor(level), background: barBackground(level),
+      text: `$(${STATUS_ICONS[level].icon})`,
+      tooltip: [label, levelWord(level, t), detail, trendLine(input, t), chartLine(input, t),
+        input.checked ? t("Checked {time}", { time: input.checked }) : ""].filter(Boolean).join("\n"),
     };
   };
   // Something the user started comes first.
@@ -156,7 +263,12 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
   const daemon = input.daemon;
   if (daemon && daemon.state !== "idle" && daemon.state !== "offline") {
     const level: StatusLevel = daemon.state === "error" ? "problem" : daemon.state === "translating" ? "checking" : "attention";
-    return { level, click: "statusMenu", color: STATUS_ICONS[level].color, text: daemon.text, tooltip: daemon.tooltip };
+    // Icon only, like every other state; the daemon's words go to the tooltip. The leading $(icon) is
+    // matched, not split on a space: a line without one would otherwise put its first word on the bar.
+    const lead = /^\$\([^)]+\)/.exec(daemon.text)?.[0];
+    const words = daemon.text.slice(lead?.length || 0).trim();
+    return { level, click: "statusMenu", color: barColor(level), background: barBackground(level),
+      text: lead || `$(${STATUS_ICONS[level].icon})`, tooltip: `${words}\n${daemon.tooltip}` };
   }
   if (input.checking) {
     return item("checking", t("Saropa: checking"), t("Click to open Overview."));
@@ -181,6 +293,19 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
   }
   // All clean: the item disappears (plan 4A.7).
   return null;
+}
+
+/**
+ * Copy an item onto the VS Code status bar item. Every field is written on every update, so the
+ * background is cleared after recovery instead of staying red or yellow. The theme color
+ * constructor is passed in, which keeps this module free of vscode and testable.
+ */
+export function paintBar<C>(bar: { text: string; tooltip?: unknown; color?: unknown; backgroundColor?: C },
+  item: BarItem, themeColor: (id: string) => C): void {
+  bar.text = item.text;
+  bar.tooltip = item.tooltip;
+  bar.color = themeColor(item.color);
+  bar.backgroundColor = item.background ? themeColor(item.background) : undefined;
 }
 
 /** Fill {name} placeholders; unknown names stay visible (the same rule as dashboard/js/i18n.js). */
