@@ -8,6 +8,7 @@ LOCAL-VERIFY: only the owner's Windows PC can confirm it.
 from __future__ import annotations
 
 import datetime as _dt
+import http.client
 import os
 import shutil
 import subprocess
@@ -36,7 +37,19 @@ class SubprocessRunner:
         return subprocess.run(argv, check=False).returncode  # noqa: S603 - argv built by hub.setup.tools
 
     def spawn(self, argv: list[str]) -> None:
-        """Start *argv* detached from this console; raise OSError when it cannot start."""
+        """Start *argv* detached from this console; raise OSError when it cannot start.
+
+        Refused (``NoGoAhead``) in an agent session: the only program spawned
+        is the Ollama server, which an agent may not start. The status probe
+        needs no go-ahead, so a stopped server shows as fixable there too and
+        the refusal has to sit where the process would start.
+        """
+        # Loaded on use, like the other engine imports of this module.
+        from hub.engines.gate import NoGoAhead, agent_variables  # noqa: PLC0415
+
+        found = agent_variables(os.environ)
+        if found:
+            raise NoGoAhead(f"agent environment variables are present ({', '.join(found)})")
         kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
                         "stderr": subprocess.DEVNULL, "close_fds": True}
         # Windows: no console window and no tie to this console's Ctrl+C.
@@ -130,23 +143,37 @@ class OllamaPull:
         _client(self.surface, self.environ, self.transport).pull(tag)
 
 
-def ollama_probe(surface: str = "cli", *, environ: Mapping[str, str] | None = None,
-                 transport=None) -> Callable[[], bool | None]:
+def ollama_probe(*, transport=None) -> Callable[[], bool | None]:
     """A live "is the server up" probe for ``SetupContext.ollama_up``.
 
-    Returns True or False from WS10 ``is_up`` (GET /api/version on
-    127.0.0.1), or None when the go-ahead does not hold (an agent session),
-    which the check shows as "could not be checked".
+    Returns True or False from one GET /api/version on 127.0.0.1, or None when
+    the answer does not settle it: too slow, or not as Ollama answers.
+
+    No go-ahead (owner ruling: status reads need none, checks run by
+    themselves): ``OllamaReader`` can only read. Fix: the probe used the
+    go-ahead client, so the extension's automatic check reported "could not be
+    checked" whenever another extension had put an agent variable into the
+    environment VS Code hands to every child.
     """
     def probe() -> bool | None:
-        """One GET /api/version, behind the go-ahead."""
-        from hub.engines.gate import NoGoAhead  # noqa: PLC0415
+        """One GET /api/version through the read-only client."""
+        # Loaded on use, like the other engine imports of this module.
+        from hub.engines.ollama import (  # noqa: PLC0415
+            OllamaError,
+            OllamaReader,
+            OllamaUnavailable,
+        )
 
         try:
-            return _client(surface, environ, transport).is_up()
-        except NoGoAhead:
-            # No person's go-ahead: say unknown instead of guessing.
+            OllamaReader(transport=transport).version()
+        except OllamaUnavailable as exc:
+            # A timeout is a busy server, not a stopped one: offering Start would run a second server.
+            return None if exc.timeout else False
+        except (OllamaError, http.client.HTTPException):
+            # Another program holds the port (not Ollama, or not even HTTP): unknown, so no
+            # Start Ollama fix is offered and the rest of the check still runs.
             return None
+        return True
 
     return probe
 

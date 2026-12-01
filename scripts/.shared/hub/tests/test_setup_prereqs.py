@@ -21,9 +21,12 @@ import _isolation  # noqa: E402,F401
 sys.path.insert(0, str(_TESTS))
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
+import http.client  # noqa: E402
 import json  # noqa: E402
+import os  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 
 from hub.l10n import Localizer  # noqa: E402
 from hub.setup import FIXABLE, INSTRUCTIONS, OK, UNKNOWN, SetupContext, apply, check_all, find_item, read_log  # noqa: E402
@@ -360,12 +363,35 @@ class Ws10BindingTests(unittest.TestCase):
             live.OllamaPull("cli", environ=self.CLEAN, transport=send).pull("x:1b")
 
     def test_probe(self):
-        """Up, down, and no go-ahead (unknown)."""
+        """Up, down, not Ollama (unknown), and an agent variable does not hide the status."""
+        from hub.engines.ollama import OllamaUnavailable
         up, _ = self.transport({"/api/version": (200, {"version": "0.13.0"})})
         down, _ = self.transport({})
-        self.assertIs(live.ollama_probe(environ=self.CLEAN, transport=up)(), True)
-        self.assertIs(live.ollama_probe(environ=self.CLEAN, transport=down)(), False)
-        self.assertIsNone(live.ollama_probe(environ={"CLAUDECODE": "1"}, transport=up)())
+        other, _ = self.transport({"/api/version": (404, {})})
+        self.assertIs(live.ollama_probe(transport=up)(), True)
+        self.assertIs(live.ollama_probe(transport=down)(), False)
+        self.assertIsNone(live.ollama_probe(transport=other)())
+        # Too slow is not "stopped", and a non-HTTP answer does not crash the check.
+        for error in (OllamaUnavailable("slow", timeout=True), http.client.BadStatusLine("x")):
+            self.assertIsNone(live.ollama_probe(transport=mock.Mock(side_effect=error))())
+        # A status read needs no go-ahead (owner ruling), whatever the environment carries.
+        with mock.patch.dict(os.environ, {"CLAUDE_AGENT_SDK_VERSION": "1"}):
+            self.assertIs(live.ollama_probe(transport=up)(), True)
+
+    def test_agent_session_never_starts_the_server(self):
+        """The spawn is refused with an agent variable and runs without one (nothing real starts)."""
+        from hub.engines.gate import NoGoAhead, agent_variables
+
+        with mock.patch.dict(os.environ), mock.patch.object(live.subprocess, "Popen") as popen:
+            # The suite itself may run inside an agent session, so start from a clean environment.
+            for name in agent_variables(os.environ):
+                os.environ.pop(name)
+            live.SubprocessRunner().spawn(["ollama", "serve"])
+            self.assertEqual(popen.call_count, 1)
+            os.environ["CLAUDECODE"] = "1"
+            with self.assertRaises(NoGoAhead):
+                live.SubprocessRunner().spawn(["ollama", "serve"])
+            self.assertEqual(popen.call_count, 1)
 
     def test_probe_unknown_makes_item_unknown(self):
         """A probe answering None leaves ollama.running unknown."""

@@ -104,6 +104,8 @@ export interface TabContext {
    * when the host has no picker.
    */
   pickFile?(request: PickFileRequest): Promise<string | null>;
+  /** One line for the extension's own log (a failed action and why). Absent in tests that ignore it. */
+  log?(line: string): void;
 }
 
 /** What the file picker shows (TabContext.pickFile). */

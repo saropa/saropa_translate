@@ -104,6 +104,8 @@
   "setup.cli.download_size": "Download size: {size}.",
   "setup.cli.confirm": "Type yes to apply this fix: ",
   "setup.cli.not_confirmed": "Not applied.",
+  "setup.cli.click_refused": "Not applied. The click was refused: AI agent variables are set ({names}). Restart VS Code outside an agent session.",
+  "setup.cli.changed": "Not applied. {item_id} would now change something else than what was shown. Check the setup again.",
   "setup.cli.needs_terminal": "setup fix asks for a typed confirmation, so it needs an interactive terminal. Use --preview to see the changes.",
   "setup.cli.admin": "needs administrator rights",
   "setup.preview.run": "Run: {command}",

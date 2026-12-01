@@ -20,6 +20,10 @@ Exit `0` when no item needs action, `1` otherwise (document printed), `2` unread
 
 The text for `detail` is `hub/l10n/locales/en/setup.json`.
 
+`setup fix <item_id> [--expect TEXT]` applies one fix after a confirmation. With `--expect`, it is refused
+unless TEXT equals the item's `preview` lines joined with one space (what a screen showed the person).
+A refused or failed clicked fix also writes its reason to stderr.
+
 ## Fixtures
 
 `setup-check.ok.json`, `setup-check.items.json`.

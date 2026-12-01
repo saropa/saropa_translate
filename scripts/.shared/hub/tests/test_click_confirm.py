@@ -174,10 +174,41 @@ class SetupFixClickTests(ClickCase):
         """An agent that sets the variable still needs a terminal."""
         self.click()
         os.environ["CLAUDECODE"] = "1"
-        code, out = self.run_fix()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, out = self.run_fix()
         self.assertEqual(code, 1)
         self.assertIn("interactive terminal", out)
+        # The refusal names its cause, so the screen can say why.
+        self.assertIn("click was refused", err.getvalue())
+        self.assertIn("CLAUDECODE", err.getvalue())
         self.assertFalse(self.folder.exists())
+
+    def test_expected_change_must_match(self):
+        """--expect refuses a change other than the one shown, and applies the one that matches."""
+        self.click()
+        with contextlib.redirect_stderr(io.StringIO()):
+            code, out = self.run_fix("--expect", "Create folder somewhere else.")
+        self.assertEqual(code, 1)
+        self.assertIn("something else", out)
+        self.assertFalse(self.folder.exists())
+        _, preview = self.run_fix("--preview")
+        shown = " ".join(line.strip() for line in preview.splitlines()[1:])
+        self.click()
+        code, out = self.run_fix("--expect", shown)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.folder.is_dir())
+
+    def test_clicked_refusal_reaches_stderr(self):
+        """A clicked fix that does nothing says why on stderr, where the screen reads the reason."""
+        (self.tmp / "root" / "backups").mkdir(parents=True)
+        self.click()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, out = self.run_fix()
+        self.assertEqual(code, 1)
+        self.assertIn("no fix the hub can apply", out)
+        self.assertIn("no fix the hub can apply", err.getvalue())
 
 
 class RemoveAndApproveClickTests(ClickCase):

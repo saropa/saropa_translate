@@ -4,7 +4,7 @@ Commands::
 
     setup check [--profile PATH] [--settings PATH] [--json]
     setup fix <item_id> --preview [--profile PATH] [--settings PATH]
-    setup fix <item_id> [--profile PATH] [--settings PATH]
+    setup fix <item_id> [--expect TEXT] [--profile PATH] [--settings PATH]
 
 Why a typed confirmation: ``setup fix`` is the CLI form of the screen's
 button, so it asks for "yes" on an interactive terminal and refuses when
@@ -26,8 +26,9 @@ winget for newer Ollama and Python versions. Fixes act through: C15 change
 requests (settings), ``WindowsEnvWriter`` (user variables), winget
 (installs and upgrades) and a detached start of the Ollama app (server).
 Model downloads and the server probe go through the WS10 Ollama client
-(``hub.engines.ollama``), whose go-ahead is the person at this console
-(R30). Every live piece is LOCAL-VERIFY.
+(``hub.engines.ollama``), whose go-ahead for a download is the person at
+this console (R30); asking whether the server is up is a status read and
+needs none. Every live piece is LOCAL-VERIFY.
 """
 from __future__ import annotations
 
@@ -42,6 +43,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from hub.cli import _common  # noqa: E402
+from hub.engines.gate import agent_variables  # noqa: E402
 from hub.keystore import key_status  # noqa: E402
 from hub.l10n import get_localizer  # noqa: E402
 from hub.settings import SettingsError  # noqa: E402
@@ -104,21 +106,17 @@ def _registry() -> list[dict]:
 
 
 def default_context(settings: dict, *, root: Path | None = None, from_hub: bool = False,
-                    updates: bool = False, interactive: bool | None = None,
-                    surface: str = "cli") -> SetupContext:
+                    updates: bool = False, surface: str = "cli") -> SetupContext:
     """The context for a real run: what this install can actually change.
 
     *from_hub*: the settings came from the hub settings library (C15), so a
     setting fix writes a C15 change request. *updates*: the user asked to
     look up newer versions (winget's online source is contacted only then).
-    *interactive*: a person is at this console (default: stdin is a
-    terminal). Only then does the check ask the Ollama server whether it is
-    up, through the WS10 client and its go-ahead; otherwise that line is
-    "could not be checked". Model downloads always use the WS10 client,
-    built at the moment of the confirmed pull. *surface* is where that person
-    is: ``cli`` (this console) or ``extension`` (a confirm click).
+    The Ollama server is always asked whether it is up (a read-only status
+    check). Model downloads use the WS10 client, built at the moment of the
+    confirmed pull; *surface* is where the person confirming it is: ``cli``
+    (this console) or ``extension`` (a confirm click).
     """
-    person = sys.stdin.isatty() if interactive is None else interactive
     logs = ((settings.get("paths") or {}).get("logs")
             or ((settings.get("paths") or {}).get("root")
                 and str(Path(settings["paths"]["root"]) / "logs")))
@@ -130,7 +128,7 @@ def default_context(settings: dict, *, root: Path | None = None, from_hub: bool 
                         command_runner=live.SubprocessRunner(), which=live.which,
                         upgrade_available=live.winget_upgrade_available if updates else None,
                         pull_client=live.OllamaPull(surface),
-                        ollama_up=live.ollama_probe(surface) if person else None,
+                        ollama_up=live.ollama_probe(),
                         log_path=Path(logs) / LOG_FILE if logs else None,
                         registry=_registry())
 
@@ -155,6 +153,8 @@ def configure(p: argparse.ArgumentParser) -> None:
         else:
             s.add_argument("item_id")
             s.add_argument("--preview", action="store_true")
+            # The change a screen showed the person; a different one is refused.
+            s.add_argument("--expect", default=None)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -198,25 +198,40 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
     loc = (context.localizer if context else get_localizer())
     report = _load_json(args.storage_report) if args.storage_report else None
     from_hub = not args.settings
+    applying = getattr(args, ACTION_DEST) == "fix" and not args.preview
+    # Read before click_confirmed, which uses the signal up whether or not it accepts it.
+    signalled = applying and bool(os.environ.get(_common.CLICK_ENV))
+
+    def refuse(line: str) -> int:
+        """Print why nothing was done; a clicked run also gets it on stderr, which the screen reads."""
+        out.write(line + "\n")
+        # Fix: the screen shows the last stderr line as the reason, and these went to stdout only.
+        if signalled:
+            sys.stderr.write(line + "\n")
+        return EXIT_FAIL
+
     try:
         # The hub settings library is the source unless a settings file is named.
         settings = _load_json(args.settings) if args.settings else c15.settings_from_hub(args.root, report)
     except SettingsError as exc:
-        out.write(loc.t("setup.cli.settings_error", error=str(exc)) + "\n")
-        return EXIT_FAIL
+        return refuse(loc.t("setup.cli.settings_error", error=str(exc)))
     # The check needs a stored profile (WS18 writes it).
     if profile is None:
-        out.write(loc.t("setup.cli.no_profile") + "\n")
-        return EXIT_FAIL
+        return refuse(loc.t("setup.cli.no_profile"))
     # A settings file that is not an object would make every check unknown.
     if settings is None:
-        out.write(loc.t("setup.cli.bad_json", name=str(args.settings)) + "\n")
-        return EXIT_FAIL
+        return refuse(loc.t("setup.cli.bad_json", name=str(args.settings)))
     # Only a real fix can use the click: check and --preview never confirm anything.
-    clicked = getattr(args, ACTION_DEST) == "fix" and not args.preview and _common.click_confirmed()
-    # A click is a person too: the server is probed and a download is recorded as clicked.
+    clicked = applying and _common.click_confirmed()
+    # Fix: a click refused for agent variables fell through to the typed prompt, which read the
+    # closed stdin and printed only "Not applied.". Say why, on stderr, where the screen reads it.
+    if signalled and not clicked:
+        names = ", ".join(agent_variables(os.environ))
+        # An unrecognized signal value has no variable to name; the typed prompt still guards it.
+        if names:
+            sys.stderr.write(loc.t("setup.cli.click_refused", names=names) + "\n")
+    # A clicked download is recorded as clicked on the extension's surface.
     ctx = context or default_context(settings, root=args.root, from_hub=from_hub, updates=args.updates,
-                                     interactive=True if clicked else None,
                                      surface="extension" if clicked else "cli")
     items = check_all(profile, settings, ctx)
 
@@ -235,8 +250,11 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
     item = find_item(items, args.item_id)
     # Only a fixable item has changes to show or apply.
     if item is None or item.state != FIXABLE:
-        out.write(ctx.t("setup.cli.no_preview", item_id=args.item_id) + "\n")
-        return EXIT_FAIL
+        return refuse(ctx.t("setup.cli.no_preview", item_id=args.item_id))
+    # The settings may have moved since the screen listed the change: do only what was confirmed.
+    expect = getattr(args, "expect", None)
+    if expect is not None and expect != " ".join(item.preview):
+        return refuse(ctx.t("setup.cli.changed", item_id=item.item_id))
     out.write(ctx.t("setup.cli.preview_header", item_id=item.item_id) + "\n")
     for line in item.preview:
         out.write(f"    {line}\n")
@@ -260,8 +278,11 @@ def _execute(args: argparse.Namespace, *, stdin=None, stdout=None,
             out.write(ctx.t("setup.cli.not_confirmed") + "\n")
             return EXIT_FAIL
     result = apply(item.item_id, "click" if clicked else "cli", profile=profile, settings=settings, context=ctx)
+    # A fix that failed says why; a click refused above already put its own line on stderr.
+    if not result.applied:
+        return refuse(ctx.t(result.reason, **result.params))
     out.write(ctx.t(result.reason, **result.params) + "\n")
-    return EXIT_OK if result.applied else EXIT_FAIL
+    return EXIT_OK
 
 
 if __name__ == "__main__":

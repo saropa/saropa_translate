@@ -34,6 +34,10 @@
   let searching = false;
   let context = null;
   let built = false;
+  // The key of the "create all folders" confirmation (the controller's ALL_FOLDERS).
+  const ALL_FOLDERS = "all folders";
+  // Where each setup row takes its confirmation bar, by item id; rebuilt with the list.
+  let slots = {};
 
   /** The language's name in the screen's language; the code when the browser has none. */
   function languageName(code) {
@@ -123,6 +127,38 @@
   function sentence(item) {
     const key = "settings.item." + item.detail;
     return i18n.has(key) ? t(key, item.params) : t("settings.setup.other", { id: item.id });
+  }
+
+  /** A fix's outcome beside the click: status, words, Open Log when there is a log, and close. */
+  function fixLine(result) {
+    return kit.statusFrame(el("div", { class: "set-result", role: result.level === "problem" ? "alert" : "status" }, [
+      kit.status({ level: result.level, compact: true }).node,
+      el("span", { class: "set-result-text", text: result.line }),
+      result.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { context.openRef(result.logRef); } }) : null,
+      kit.iconButton("close", t("settings.setup.dismiss"), function () { context.op("dismissFix", { id: result.id }); })
+    ]), result.level);
+  }
+
+  /**
+   * A running fix, with its own Stop: the run bar that also has one is scrolled out of view here, and
+   * a run has no time limit.
+   */
+  function runningLine(words, withStop, batch) {
+    const stop = kit.button({ label: t("kit.run.stop"), kind: "link", icon: "debug-stop", busyOnClick: false, onClick: function () {
+      const run = context.run();
+      // "Create all" must hear Stop even between two runs, so the controller is told first.
+      if (batch) {
+        stop.disabled = true;
+        context.op("stopFolders");
+      }
+      // No run on the frame yet (or it just ended): nothing to stop, and the button stays usable.
+      if (!run || run.phase !== "running") { return; }
+      stop.disabled = true;
+      context.send({ type: "stop", runId: run.id });
+    } });
+    return el("span", { class: "set-running", role: "status" }, [kit.spinner(),
+      el("span", { text: words || t("settings.setup.applying") }), withStop === false ? null : stop]);
   }
 
   // ------------------------------------------------------------ the sections' content
@@ -266,9 +302,12 @@
      * The setup list. The tab headline above everything already says how many items are open and when
      * it was checked, so this section starts straight with the items. primaryOk: no save bar or
      * confirmation holds the primary, so the first fix is the tab's one primary button.
+     * fix: {fixing: item id or null, result: the last fix's outcome or null, folderRun: "create all"
+     * progress or null, folderResults: its outcome per folder}.
      */
-    setup: function (pc, primaryOk) {
+    setup: function (pc, primaryOk, fix) {
       const s = pc.setup;
+      slots = {};
       if (!s) { return [el("p", { class: "kit-muted", text: t("settings.setup.unavailable") })]; }
       let primaryUsed = !primaryOk;
       const head = s.open.length ? null : kit.statusFrame(el("p", { class: "set-notice" },
@@ -278,6 +317,9 @@
         // Only the first fixable item gets the primary look; the rest stay secondary (one primary per tab).
         const isPrimary = item.fixable && !primaryUsed;
         if (isPrimary) { primaryUsed = true; }
+        const running = fix.fixing === item.id;
+        // The confirmation for this row's fix goes here, beside the button that asked.
+        slots[item.id] = el("div", { class: "set-item-confirm" });
         return kit.statusFrame(el("li", { class: "set-item", dataset: { id: item.id } }, [
           el("div", { class: "set-item-head" }, [el("span", { text: sentence(item) }),
             kit.status({ level: item.level, word: item.state === "unknown" ? t("settings.setup.unknown_word") : undefined }).node]),
@@ -291,17 +333,36 @@
             // copy does not have; the button opens the tab where the model is chosen.
             item.choose ? kit.button({ label: t("settings.setup.choose_model"), icon: "settings-gear", busyOnClick: false,
               onClick: function () { context.send({ type: "command", command: "saropaTranslate.openScreen", args: "engines" }); } }) : null,
-            item.fixable ? kit.button({ label: size ? t("settings.setup.download", { size: size }) : t("settings.setup.fix"),
-              kind: isPrimary ? "primary" : "secondary",
+            // While its fix runs the row shows the run in place of the button.
+            // During "create all" the one Stop is beside the count above the list.
+            running ? runningLine(null, !fix.folderRun) : null,
+            item.fixable && !running ? kit.button({ label: size ? t("settings.setup.download", { size: size }) : t("settings.setup.fix"),
+              // One fix at a time: the other rows wait for the running one.
+              kind: isPrimary ? "primary" : "secondary", disabled: Boolean(fix.fixing),
               icon: size ? "cloud-download" : "wrench", onClick: function () { context.op("fix", { id: item.id }); } }) : null,
             item.recheck ? kit.button({ label: t("settings.setup.recheck"), icon: "refresh",
               onClick: function () { context.op("recheck"); } }) : null
-          ])
+          ]),
+          fix.result && fix.result.id === item.id ? fixLine(fix.result) : null,
+          slots[item.id]
         ]), item.level);
       });
       const fine = s.fine.length ? more("settings.setup.fine", kit.tp("settings.setup.fine", s.fine.length), null,
         s.fine.map(function (i) { return el("li", { text: sentence(i) }); })) : null;
-      return [head, rows.length ? el("ul", { class: "set-list" }, rows) : null, fine];
+      // A fixed item leaves the open list, so its outcome then stands above the list.
+      const listed = function (id) { return s.open.some(function (i) { return i.id === id; }); };
+      const gone = fix.result && !listed(fix.result.id) ? fixLine(fix.result) : null;
+      // A recheck can drop the row while its fix still runs; the progress and Stop must not go with it.
+      const orphan = fix.fixing && !fix.folderRun && !listed(fix.fixing) ? runningLine() : null;
+      // Two or more missing folders: one button for all of them, its question, count and outcomes.
+      slots[ALL_FOLDERS] = el("div", { class: "set-item-confirm" });
+      const folders = s.open.filter(function (i) { return i.folder; }).length;
+      const all = fix.folderRun
+        ? runningLine(t("settings.setup.creating", { done: fix.folderRun.done, total: fix.folderRun.total }), true, true)
+        : folders > 1 ? el("div", { class: "set-row" }, kit.button({ label: t("settings.setup.create_all"), icon: "new-folder",
+          disabled: Boolean(fix.fixing), onClick: function () { context.op("fixFolders"); } })) : null;
+      const outcomes = fix.folderResults.map(fixLine);
+      return [orphan, gone, all, slots[ALL_FOLDERS]].concat(outcomes, [head, rows.length ? el("ul", { class: "set-list" }, rows) : null, fine]);
     },
 
     history: function (records) {
@@ -397,6 +458,11 @@
     return { node: part.node, fold: part, body: body, confirm: confirm };
   }
 
+  /** True while a fix runs or its outcome is on show, so the setup list stays where the click was. */
+  function fixShown(state) {
+    return Boolean(state.fixResult || state.fixing || (state.folderResults || []).length);
+  }
+
   /**
    * Each section's header: how many things it holds and its status, so a closed section never hides a
    * warning or a failed check.
@@ -427,7 +493,8 @@
     const worst = open.some(function (i) { return i.level === "problem"; }) ? "problem" : open.length ? "attention" : "ok";
     put("setup", setup ? open.length : null, pc.phase === "failed" ? "problem" : setup ? worst : "checking");
     // The setup list is the tab's next step only while something in it is open.
-    sections.setup.fold.defaultOpen(open.length > 0);
+    // Fix: fixing the last open item closed and moved the section, hiding the "Done" line.
+    sections.setup.fold.defaultOpen(open.length > 0 || fixShown(state));
     put("history", settings.history ? settings.history.length : null, groups && !settings.history ? "attention" : null);
     const dev = state.dev;
     const devWaits = dev && ((dev.helper && !dev.helper.running)
@@ -477,15 +544,18 @@
     ]), "attention"));
   }
 
-  /** Put the confirmation bar in the section that asked for it. */
+  /** Put the confirmation bar in the section that asked for it; a setup fix's bar goes in its row. */
   function paintConfirm(state) {
     ORDER.forEach(function (id) { sections[id].confirm.replaceChildren(); });
+    Object.keys(slots).forEach(function (id) { slots[id].replaceChildren(); });
     const c = state.confirm;
     if (!c) { return; }
     const section = sections[state.confirmAt] || sections.setup;
     // A question must be seen, so its section opens (not remembered as the user's choice).
     section.fold.reveal();
-    section.confirm.appendChild(context.confirmBar({ id: c.id, text: c.text, label: c.action }));
+    // Fix: the bar stood at the top of the section, away from the Fix button that was clicked.
+    const row = state.confirmAt === "setup" && state.confirmItem ? slots[state.confirmItem] : null;
+    (row || section.confirm).appendChild(context.confirmBar({ id: c.id, text: c.text, label: c.action }));
   }
 
   /**
@@ -557,7 +627,8 @@
     if (!built) { frameUp(); }
     paintHead(state);
     paintSave(state);
-    const openItems = state.pc && state.pc.setup ? state.pc.setup.open.length : 0;
+    // A running or just finished fix keeps the setup list first, where the click was.
+    const openItems = (state.pc && state.pc.setup ? state.pc.setup.open.length : 0) || fixShown(state);
     placeSections(openItems ? ["setup"].concat(ORDER.filter(function (id) { return id !== "setup"; })) : ORDER);
     const settings = state.settings;
     SETTINGS_GROUPS.forEach(function (id) {
@@ -581,7 +652,10 @@
     });
     // The first fix is the tab's primary only when no save bar or confirmation holds the primary.
     const primaryOk = !(settings.changes || []).length && !state.confirm;
-    paint("setup", pc.facts ? { setup: pc.setup, at: pc.checkedAt || null, primaryOk: primaryOk } : null, function () { return draw.setup(pc, primaryOk); });
+    const fix = { fixing: state.fixing || null, result: state.fixResult || null, folderRun: state.folderRun || null,
+      folderResults: state.folderResults || [] };
+    paint("setup", pc.facts ? { setup: pc.setup, at: pc.checkedAt || null, primaryOk: primaryOk, fix: fix } : null,
+      function () { return draw.setup(pc, primaryOk, fix); });
     paint("history", settings.groups ? { history: settings.history } : null, function () { return draw.history(settings.history); });
     paint("dev", state.dev || null, function () { return draw.dev(state.dev); });
     paintSummaries(state);
@@ -594,6 +668,7 @@
       context = ctx;
       signatures = {};
       sections = {};
+      slots = {};
       built = false;
       searching = false;
       holder = el("div", { class: "kit-tab set-tab" });

@@ -15,6 +15,7 @@ import { runPc } from "../../src/checks/kinds/pc";
 import { runSettings } from "../../src/checks/kinds/settings";
 import { CheckContext, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
 import { INVENTORY } from "../../src/inventory";
+import { childEnvFor } from "../../src/pageGate";
 import { RunOutcome } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
 import { cleanValue, controller } from "../../src/screens/tabs/settings";
@@ -206,11 +207,130 @@ describe("settings controller", () => {
     assert.equal(r.runs.length, 0);
     assert.equal(r.asked[0].action, "Download Model, 6.6 GB");
     await r.click();
-    assert.deepEqual(r.runs[0].args, ["setup", "fix", "models.missing:qwen3.5:9b"]);
+    assert.deepEqual(r.runs[0].args.slice(0, 4), ["setup", "fix", "models.missing:qwen3.5:9b", "--expect"]);
     assert.equal(r.runs[0].ownerGo, true);
     // Instructions-only items offer no run.
     await r.op("fix", { id: "ollama.network_exposed" });
     assert.equal(r.asked.length, 1);
+  });
+
+  it("a failed fix says why in its row, with the log, and is written to the extension log", async () => {
+    // What the owner got: the click was refused, and only a run bar off screen said anything.
+    const r = rig({ outcome: { ok: false, code: 1, log: "L.log", summary: "The run did not finish.",
+      message: "Not applied. The click was refused." } });
+    const lines: string[] = [];
+    (r.ctx as Any).log = (line: string) => lines.push(line);
+    const id = "models.missing:qwen3.5:9b";
+    await r.op("fix", { id });
+    assert.equal(r.state().confirmItem, id);
+    await r.click();
+    const s = r.state();
+    assert.equal(s.fixing, null);
+    assert.equal(s.fixResult.id, id);
+    assert.equal(s.fixResult.level, "problem");
+    assert.ok(s.fixResult.line.includes("The click was refused."), s.fixResult.line);
+    assert.equal(s.fixResult.logRef, "ref1");
+    assert.equal(lines.length, 1);
+    assert.deepEqual(r.requested, ["pc"]);
+    const drawn = screen(s);
+    const row = drawn.root.findAll((e) => e.classList.contains("set-item") && e.textContent.includes(s.fixResult.line));
+    assert.equal(row.length, 1);
+    row[0].findAll((e) => e.tagName === "button" && e.textContent === "Open Log")[0].click();
+    assert.deepEqual(drawn.posted.at(-1), { type: "openRef", ref: "ref1" });
+    await r.op("dismissFix", { id });
+    assert.equal(r.state().fixResult, null);
+  });
+
+  it("a fix asks and runs in its row, and a done fix stays visible once the item is gone", async () => {
+    const r = rig();
+    const id = "models.missing:qwen3.5:9b";
+    await r.op("fix", { id });
+    const asking = screen({ ...r.state(), confirm: { id: "c1", text: "Apply this fix?", action: "Download" } });
+    const slot = asking.root.findAll((e) => e.classList.contains("set-item-confirm") && e.textContent.includes("Apply this fix?"));
+    assert.equal(slot.length, 1);
+    assert.ok(screen({ ...r.state(), fixing: id }).root.textContent.includes("Applying the fix"));
+    await r.click();
+    const done = r.state();
+    assert.equal(done.fixResult.level, "ok");
+    const after = screen({ ...done, pc: { ...done.pc, setup: { open: [], fine: [] } } });
+    assert.ok(after.root.textContent.includes(done.fixResult.line));
+    assert.deepEqual(after.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
+  });
+
+  it("only one fix runs at a time, and the running row has its own Stop", async () => {
+    const r = rig();
+    let end: (value: unknown) => void = () => undefined;
+    (r.ctx as Any).run = (request: Any) => { r.runs.push(request); return new Promise((resolve) => { end = resolve; }); };
+    const id = "models.missing:qwen3.5:9b";
+    await r.op("fix", { id });
+    const first = r.click();
+    // A second click while the first runs asks nothing and keeps the first one's progress.
+    await r.op("fix", { id });
+    assert.equal(r.asked.length, 1);
+    assert.equal(r.state().fixing, id);
+    assert.match(r.state().fixResult.line, /^A fix is already running/);
+    const drawn = screen(r.state(), { run: { id: "run1", tab: "settings", label: "x", phase: "running",
+      startedAt: "2026-11-30T18:00:00Z" } });
+    assert.ok(drawn.buttons("Download Model, 6.6 GB").every((b) => b.disabled));
+    const running = drawn.root.findAll((e) => e.classList.contains("set-running"));
+    running[0].findAll((e) => e.tagName === "button")[0].click();
+    assert.deepEqual(drawn.posted.at(-1), { type: "stop", runId: "run1" });
+    end({ ok: false, code: null, reason: "cancel", json: null, log: null, summary: "Stopped." });
+    await first;
+    assert.equal(r.state().fixing, null);
+    assert.deepEqual([r.state().fixResult.level, r.state().fixResult.line], ["attention", "Stopped."]);
+  });
+
+  it("a run that never starts or throws still ends in the row", async () => {
+    const id = "models.missing:qwen3.5:9b";
+    const busy = rig({ outcome: { ok: false, code: null, reason: "busy", log: null, summary: "Another run is under way." } });
+    await busy.op("fix", { id });
+    await busy.click();
+    assert.deepEqual([busy.state().fixResult.level, busy.state().fixResult.line], ["attention", "Another run is under way."]);
+    const thrown = rig();
+    (thrown.ctx as Any).run = () => Promise.reject(new Error("boom"));
+    await thrown.op("fix", { id });
+    await thrown.click();
+    assert.equal(thrown.state().fixing, null);
+    assert.equal(thrown.state().fixResult.level, "problem");
+  });
+
+  it("an outcome line goes once a newer check makes it untrue", async () => {
+    const results: Partial<Record<CheckKind, CheckResult>> = {};
+    const stale = rig({ results });
+    await stale.op("fix", { id: "folders.gone" });
+    assert.ok(stale.state().fixResult);
+    // The rig keeps its own copy of the results, so the newer check is set through the context.
+    const newer = { ...good("pc", pcData()), at: "2026-11-30T19:00:00Z" };
+    (stale.ctx as Any).check = (kind: CheckKind) => (kind === "pc" ? newer : good("settings", settingsData()));
+    assert.equal(stale.state().fixResult, null);
+    const failed = rig({ outcome: { ok: false, code: 1, log: null, summary: "The run did not finish." } });
+    await failed.op("fix", { id: "models.missing:qwen3.5:9b" });
+    await failed.click();
+    assert.ok(failed.state().fixResult);
+    // Done by hand since: the item left the open list.
+    (failed.ctx as Any).check = (kind: CheckKind) => (kind === "pc" ? good("pc", { ...pcData(), setup: [] })
+      : good("settings", settingsData()));
+    assert.equal(failed.state().fixResult, null);
+  });
+
+  it("the setup list stays open and first while the last item's Done line shows", async () => {
+    const r = rig();
+    await r.op("fix", { id: "models.missing:qwen3.5:9b" });
+    await r.click();
+    const done = r.state();
+    const drawn = screen({ ...done, pc: { ...done.pc, setup: { open: [], fine: [] } } });
+    const first = drawn.root.findAll((e) => e.tagName === "details" && e.classList.contains("set-section"))[0];
+    assert.ok(first.textContent.includes(done.fixResult.line));
+    assert.ok(first.hasAttribute("open"));
+  });
+
+  it("a click on a step that is gone says so instead of doing nothing", async () => {
+    const r = rig();
+    await r.op("fix", { id: "folders.gone" });
+    assert.equal(r.asked.length, 0);
+    assert.match(r.state().fixResult.line, /^This step changed/);
+    assert.deepEqual(r.requested, ["pc"]);
   });
 
   it("developer functions are refused without the developer option", async () => {
@@ -369,5 +489,122 @@ describe("settings screen", () => {
       assert.deepEqual(l.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), [], name);
       assert.ok(l.root.textContent.length > 40, name);
     }
+  });
+});
+
+describe("create all missing folders", () => {
+  const folder = (name: string) => ({ item_id: `folders.${name}`, state: "fixable", detail: "setup.folder.missing",
+    params: { path: `T:\\hub\\${name}` }, preview: [`Create folder T:\\hub\\${name}.`], instructions: [], needs_admin: false,
+    download_bytes: null, fix_kind: "create_folder" });
+  const three = () => [folder("settings"), folder("logs"), folder("cache")];
+  const folderRig = (items: Any[] = three()) => rig({ results: { pc: good("pc", { ...pcData(), setup: items }) } });
+
+  it("shows only with two or more missing folders", () => {
+    assert.equal(screen(folderRig([folder("logs")]).state()).buttons("Create All Missing Folders").length, 0);
+    const drawn = screen(folderRig().state());
+    drawn.buttons("Create All Missing Folders")[0].click();
+    assert.deepEqual(drawn.posted.at(-1), { type: "op", tab: "settings", op: "fixFolders", args: null });
+  });
+
+  it("asks once with every path, then runs the CLI fix for each from that click", async () => {
+    const r = folderRig();
+    await r.op("fixFolders");
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.asked.length, 1);
+    assert.equal(r.asked[0].action, "Create 3 Folders");
+    for (const item of three()) {
+      assert.ok(r.asked[0].text.includes(item.preview[0]), item.preview[0]);
+    }
+    const asking = screen({ ...r.state(), confirm: { id: "c1", text: r.asked[0].text, action: r.asked[0].action } });
+    assert.equal(asking.root.findAll((e) => e.classList.contains("set-item-confirm") && e.textContent.includes("Create 3 Folders")).length, 1);
+    const progress: string[] = [];
+    (r.ctx as Any).run = (request: Any) => {
+      r.runs.push(request);
+      const s = r.state();
+      progress.push(`${s.folderRun.done}/${s.folderRun.total} ${s.fixing}`);
+      assert.ok(screen(s).root.textContent.includes(`Creating folder ${s.folderRun.done} of 3`));
+      // The second folder fails; the third must still be tried.
+      const ok = r.runs.length !== 2;
+      return Promise.resolve({ ok, code: ok ? 0 : 1, reason: "exit", json: null, log: ok ? null : "L.log", summary: "The run did not finish." });
+    };
+    await r.click();
+    assert.deepEqual(r.runs.map((x) => x.args), three().map((i) => ["setup", "fix", i.item_id, "--expect", i.preview[0]]));
+    assert.ok(r.runs.every((x) => !x.ownerGo && x.script === "translate"));
+    assert.deepEqual(progress, ["1/3 folders.settings", "2/3 folders.logs", "3/3 folders.cache"]);
+    const done = r.state();
+    assert.equal(done.fixing, null);
+    assert.equal(done.folderRun, null);
+    assert.deepEqual(done.folderResults.map((x: Any) => x.level), ["ok", "problem", "ok"]);
+    assert.ok(done.folderResults[1].line.startsWith("Create folder T:\\hub\\logs."), done.folderResults[1].line);
+    assert.deepEqual(r.requested, ["pc"]);
+    const drawn = screen(done);
+    assert.equal(drawn.root.findAll((e) => e.classList.contains("set-result")).length, 3);
+    assert.deepEqual(drawn.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
+  });
+
+  it("Stop ends the batch, and one fix at a time still holds", async () => {
+    const r = folderRig();
+    await r.op("fixFolders");
+    let end: (value: unknown) => void = () => undefined;
+    (r.ctx as Any).run = (request: Any) => { r.runs.push(request); return new Promise((resolve) => { end = resolve; }); };
+    const running = r.click();
+    await r.op("fix", { id: "folders.cache" });
+    await r.op("fixFolders");
+    assert.equal(r.asked.length, 1);
+    end({ ok: false, code: null, reason: "cancel", json: null, log: null, summary: "Stopped." });
+    await running;
+    assert.equal(r.runs.length, 1);
+    assert.deepEqual(r.state().folderResults.map((x: Any) => x.line.replace(/^.*\. /, "")), ["Stopped.", "Not run.", "Not run."]);
+  });
+
+  it("Stop between two runs starts no further folder, and Dismiss closes one line only", async () => {
+    const r = folderRig();
+    await r.op("fixFolders");
+    // The click lands after the first run ended and before the next: only the flag can stop it.
+    (r.ctx as Any).run = async (request: Any) => {
+      r.runs.push(request);
+      const drawn = screen(r.state());
+      drawn.root.findAll((e) => e.classList.contains("set-running"))[0].findAll((e) => e.tagName === "button")[0].click();
+      assert.deepEqual(drawn.posted.at(-1), { type: "op", tab: "settings", op: "stopFolders", args: null });
+      await r.op("stopFolders");
+      // Closing a line while the batch runs must not break it.
+      await r.op("dismissFix", { id: "folders.settings" });
+      return { ok: true, code: 0, reason: "exit", json: null, log: null, summary: "Finished." };
+    };
+    await r.click();
+    assert.equal(r.runs.length, 1);
+    assert.deepEqual(r.state().folderResults.map((x: Any) => x.id), ["folders.settings", "folders.logs", "folders.cache"]);
+    await r.op("dismissFix", { id: "folders.logs" });
+    assert.deepEqual(r.state().folderResults.map((x: Any) => x.id), ["folders.settings", "folders.cache"]);
+  });
+
+  it("creates parents first and does not run the same folder twice", async () => {
+    const nested = { ...folder("cache"), params: { path: "T:\\hub\\logs\\cache" }, preview: ["Create folder T:\\hub\\logs\\cache."] };
+    const twin = { ...folder("logs"), item_id: "folders.tm" };
+    const r = folderRig([nested, folder("logs"), twin]);
+    await r.op("fixFolders");
+    await r.click();
+    assert.deepEqual(r.runs.map((x) => x.args[2]), ["folders.logs", "folders.cache"]);
+    assert.deepEqual(r.state().folderResults.map((x: Any) => x.level), ["ok", "ok", "ok"]);
+  });
+
+  it("a folder whose change differs from the question is not created", async () => {
+    const r = folderRig();
+    await r.op("fixFolders");
+    const moved = { ...folder("logs"), preview: ["Create folder T:\\elsewhere."] };
+    (r.ctx as Any).check = (kind: CheckKind) => (kind === "pc"
+      ? good("pc", { ...pcData(), setup: [folder("settings"), moved] }) : good("settings", settingsData()));
+    await r.click();
+    assert.deepEqual(r.runs.map((x) => x.args[2]), ["folders.settings"]);
+    assert.equal(r.state().folderResults.length, 3);
+  });
+});
+
+describe("setup fix click environment", () => {
+  // Root cause of "Type yes ... Not applied": another extension's variable reached the clicked child.
+  it("a clicked fix carries the click and not the leaked agent variable", () => {
+    const env = childEnvFor({ CLAUDE_AGENT_SDK_VERSION: "1" }, false, true, ["setup", "fix", "folders.logs"]);
+    assert.equal(env.CLAUDE_AGENT_SDK_VERSION, undefined);
+    assert.equal(env.SAROPA_TRANSLATE_CLICK, "confirmed");
   });
 });

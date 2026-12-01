@@ -74,3 +74,9 @@
 @media (max-width: 480px) {
   .set-fact { grid-template-columns: 1fr; }
 }
+
+/* A fix's progress and outcome stand in its own row, beside the button that was clicked. */
+.set-running { display: inline-flex; align-items: center; gap: 6px; }
+.set-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; }
+.set-result-text { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.set-item-confirm:empty { display: none; }

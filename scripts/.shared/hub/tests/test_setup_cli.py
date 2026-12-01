@@ -166,11 +166,10 @@ class CliTests(unittest.TestCase):
     def test_default_context_capabilities(self):
         """The real context: WS20 key status, WS10 pulls, no settings writer for a file, log under logs."""
         from hub.setup import live
-        ctx = cli.default_context({"paths": {"root": str(self.root)}}, interactive=False)
+        ctx = cli.default_context({"paths": {"root": str(self.root)}})
         self.assertIsInstance(ctx.pull_client, live.OllamaPull)
-        # No person at the console: the server is not asked.
-        self.assertIsNone(ctx.ollama_up)
-        self.assertIsNotNone(cli.default_context({}, interactive=True).ollama_up)
+        # The server status is a read-only check: always asked, with no person needed.
+        self.assertIsNotNone(ctx.ollama_up)
         self.assertIsNone(ctx.settings_writer)
         self.assertEqual(ctx.log_path, self.root / "logs" / "setup_fixes.jsonl")
         self.assertIsNone(cli.default_context({}).log_path)

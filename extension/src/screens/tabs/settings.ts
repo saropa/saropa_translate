@@ -9,6 +9,7 @@
  *   - a settings change is held as a draft until Save Changes, which shows what changes;
  *   - a fix, an approval, a removal of approval and the install file ask inline first; that click is
  *     the owner's typed "yes" (owner ruling O1);
+ *   - a fix asks, runs and reports in its own setup row, so nothing happens off screen;
  *   - the settings part and the PC part come from two checks and never replace each other.
  *
  * No vscode import.
@@ -43,6 +44,10 @@ const OUT_OF_DATE = new Set(["setup.python.old", "setup.update.available"]);
 const CHOOSE_MODEL_DETAIL = "setup.models.none_selected";
 /** Fix kinds that download or start something, so the click hands on the owner go-ahead. */
 const NEEDS_GO = new Set(["download_model", "start_ollama", "run_installer"]);
+/** The fix kind of a missing folder; two or more of them can be created with one confirmation. */
+const FOLDER_FIX = "create_folder";
+/** Where the "create all" confirmation sits (not a setup item id, which never holds a space). */
+const ALL_FOLDERS = "all folders";
 const BUILD_MODES = ["full", "check", "test", "package", "screens"];
 
 /** Every control of the tab, by inventory id (owner rule R34). */
@@ -55,6 +60,8 @@ const controls: ControlSpec[] = [
   { fn: "pc_profile.live", label: "This PC", gate: "auto" },
   { fn: "setup.check", label: "Setup Check", gate: "auto" },
   { fn: "setup.fix", label: "Fix", gate: "write" },
+  // The same command as Fix, once per missing folder.
+  { fn: "setup.fix", label: "Create All Missing Folders", gate: "write" },
   { fn: "profile_storage.measure", label: "Test Drive Speed", gate: "write" },
   { fn: "daemon.status", label: "Background Helper", gate: "dev" },
   { fn: "daemon.signals", label: "Power and Graphics Signals", gate: "dev" },
@@ -81,10 +88,32 @@ interface Memory {
   noticeLog?: { line: string; ref: string } | null;
   /** Which section asked the open confirmation, so the bar appears there. */
   confirmAt?: string;
+  /** The setup item the open confirmation is about, so the bar appears in its row. */
+  confirmItem?: string | null;
+  /** The setup item whose fix is running now. */
+  fixing?: string | null;
+  /** How the last fix ended, shown in the item's row (at the top of the list once the item is gone). */
+  fixResult?: FixLine | null;
+  /** "Create all" progress: the folder being created now, of how many. */
+  folderRun?: { done: number; total: number } | null;
+  /** How each folder of the last "create all" ended. */
+  folderResults?: FixLine[] | null;
+  /** Stop was clicked during "create all": no further folder is started. */
+  stopFolders?: boolean;
+}
+
+/** One fix's outcome line: its item, status, plain words and the log to open. */
+interface FixLine {
+  id: string;
+  level: StatusLevel;
+  line: string;
+  logRef: string | null;
+  /** The setup check this line was written against; a newer one makes it out of date. */
+  until?: string | null;
 }
 
 /** What a confirm click does. */
-type Pending = { op: "fix"; id: string } | { op: "approve" | "revoke"; name: string } | { op: "package" } | { op: "screens" }
+type Pending = { op: "fix"; id: string } | { op: "fixFolders"; folders: { id: string; changes: string }[] } | { op: "approve" | "revoke"; name: string } | { op: "package" } | { op: "screens" }
   | { op: "speed"; folders: string[] };
 
 const memoryOf = (ctx: TabContext): Memory => ctx.memory as Memory;
@@ -244,10 +273,17 @@ function setupRow(item: SetupItemData, ctx: TabContext) {
     instructions: item.detail === CHOOSE_MODEL_DETAIL ? [] : item.instructions || [],
     // An administrator-only change is never run from here: instructions with Copy instead.
     fixable: item.state === "fixable" && !item.needs_admin,
+    // A missing folder the "create all" button covers.
+    folder: isMissingFolder(item),
     admin: !!item.needs_admin,
     downloadBytes: item.download_bytes,
     recheck: OUT_OF_DATE.has(item.detail),
   };
+}
+
+/** A missing folder this screen may create: fixable, not administrator-only. */
+function isMissingFolder(item: SetupItemData): boolean {
+  return item.fix_kind === FOLDER_FIX && item.state === "fixable" && !item.needs_admin;
 }
 
 /** The items of the setup check that need something done. */
@@ -408,6 +444,11 @@ function state(ctx: TabContext) {
     noticeLogRef: !staleApprovalClick(ctx) && memory.noticeLog && memory.noticeLog.line === memory.notice
       ? memory.noticeLog.ref : null,
     confirmAt: memory.confirmAt || null,
+    confirmItem: memory.confirmItem || null,
+    fixing: memory.fixing || null,
+    fixResult: currentLine(ctx, memory.fixResult),
+    folderRun: memory.folderRun || null,
+    folderResults: (memory.folderResults || []).map((line) => currentLine(ctx, line)).filter(Boolean),
     settings: {
       ...part(ctx, "settings", ctx.t("The settings could not be read.")),
       groups: data ? groups(ctx, data) : null,
@@ -431,6 +472,183 @@ function noteRefusal(ctx: TabContext, outcome: RunOutcome): void {
   if (outcome.reason === "busy" || outcome.reason === "disabled" || outcome.reason === "no_tool") {
     memoryOf(ctx).notice = outcome.summary;
   }
+}
+
+/** A click on an item the list no longer offers: say so in its place and read the list again. */
+function noteStaleFix(ctx: TabContext, id: string): void {
+  // Only true until the list is read again, so the line goes with the next check.
+  memoryOf(ctx).fixResult = { id, level: "attention", logRef: null, until: ctx.check("pc")?.at ?? null,
+    line: ctx.t("This step changed since the list was drawn. The list is being checked again.") };
+  ctx.requestCheck("pc", "setup step changed");
+}
+
+/** One fix at a time: a second would be refused and would take over the first one's progress. */
+function noteBusyFix(ctx: TabContext, id: string): void {
+  memoryOf(ctx).fixResult = { id, level: "attention", logRef: null,
+    line: ctx.t("A fix is already running. Wait for it to end, then try again.") };
+}
+
+/** The outcome line to show now, or null once it is no longer true. */
+function currentLine(ctx: TabContext, result: FixLine | null | undefined): FixLine | null {
+  if (!result) {
+    return null;
+  }
+  // A "this step changed" line is answered by the next check.
+  if (result.until && ctx.check("pc")?.at !== result.until) {
+    return null;
+  }
+  // "Not fixed" for a step that is no longer open (done by hand since) is no longer true.
+  const known = !!shown(ctx.check<PcData>("pc"))?.setup;
+  if (result.level === "problem" && result.id !== ALL_FOLDERS && known && !openItems(ctx).some((i) => i.item_id === result.id)) {
+    return null;
+  }
+  return result;
+}
+
+/**
+ * The command for one fix. --expect carries the change the person confirmed, so the tool refuses when
+ * the settings moved since the list was drawn and it would now change something else.
+ */
+const fixArgs = (id: string, changes: string): string[] => ["setup", "fix", id, "--expect", changes];
+
+/** The line for a finished fix run: what was done, or why not and what to do next. */
+function fixOutcome(ctx: TabContext, item: SetupItemData, outcome: RunOutcome): FixLine {
+  const logRef = outcome.log ? ctx.ref(outcome.log) : null;
+  const base = { id: item.item_id, logRef };
+  const changes = item.preview.join(" ");
+  if (outcome.ok) {
+    // Starting a server only sends the command; the next check says whether it answers.
+    return item.fix_kind === "start_ollama"
+      ? { ...base, level: "attention", line: ctx.t("Start command sent. The list is being checked again.") }
+      : { ...base, level: "ok", line: ctx.t("Done: {changes}", { changes }) };
+  }
+  // A run that never started (another one is going, say) is not a failed fix and has no log.
+  if (outcome.reason === "busy" || outcome.reason === "disabled" || outcome.reason === "no_tool") {
+    return { ...base, level: "attention", line: outcome.summary };
+  }
+  // The tool's own last message names the cause (a refused click, say); the summary is the fallback.
+  const reason = outcome.message || outcome.summary;
+  // A run the user stopped is not an error.
+  if (outcome.reason === "cancel") {
+    return { ...base, level: "attention", line: reason };
+  }
+  ctx.log?.(`setup fix ${item.item_id} failed (${outcome.reason} ${outcome.code ?? ""}): ${reason}; log: ${outcome.log || "none"}`);
+  const line = logRef ? ctx.t("Not fixed. {reason} Open the log, then try again.", { reason })
+    : ctx.t("Not fixed. {reason} Try again.", { reason });
+  return { ...base, level: "problem", line };
+}
+
+/**
+ * Run the confirmed fix and put its outcome in the item's row.
+ * Fix: a refused or failed fix was reported only on the run bar at the top of the screen, which is
+ * scrolled out of view at the setup list, so the click looked like it did nothing.
+ */
+async function applyFix(ctx: TabContext, id: string): Promise<void> {
+  const memory = memoryOf(ctx);
+  memory.confirmItem = null;
+  // A confirmation opened before another fix started must not take over its progress.
+  if (memory.fixing) {
+    noteBusyFix(ctx, id);
+    return;
+  }
+  const item = openItems(ctx).find((i) => i.item_id === id);
+  // The item may be fixed or gone since the bar opened; then nothing runs.
+  if (!item) {
+    noteStaleFix(ctx, id);
+    return;
+  }
+  memory.fixing = id;
+  memory.fixResult = null;
+  memory.folderResults = null;
+  // The row shows the run at once; the redraw must not wait for the child.
+  ctx.refresh();
+  try {
+    const outcome = await ctx.run({ label: ctx.t("Applying the fix"), script: "translate", args: fixArgs(id, item.preview.join(" ")),
+      ownerGo: NEEDS_GO.has(item.fix_kind || ""), log: "always", resultInTab: true });
+    memory.fixResult = fixOutcome(ctx, item, outcome);
+  } catch (err) {
+    // A run that throws still ends in the row; the error text is code wording, so it is only logged.
+    ctx.log?.(`setup fix ${id} threw: ${String((err as Error)?.message || err)}`);
+    memory.fixResult = { id, level: "problem", logRef: null,
+      line: ctx.t("Not fixed. {reason} Try again.", { reason: ctx.t("The action did not finish.") }) };
+  } finally {
+    // Cleared even when the run throws, so the row never spins forever.
+    memory.fixing = null;
+  }
+  ctx.requestCheck("pc", "fix applied");
+}
+
+/**
+ * Create the confirmed folders, one `setup fix` run each (the CLI makes them, with its own checks and
+ * log), with the same click gate as a single Fix. A folder that fails does not stop the others; Stop,
+ * or a run that cannot start at all, does, and every folder still gets a line.
+ */
+async function applyFolders(ctx: TabContext, folders: { id: string; changes: string }[]): Promise<void> {
+  const memory = memoryOf(ctx);
+  memory.confirmItem = null;
+  // A confirmation opened before another fix started must not take over its progress.
+  if (memory.fixing) {
+    noteBusyFix(ctx, ALL_FOLDERS);
+    return;
+  }
+  memory.fixResult = null;
+  memory.stopFolders = false;
+  // Held here too, so a Dismiss on one line can never take the list away from under the loop.
+  const results: FixLine[] = [];
+  memory.folderResults = results;
+  /** Changes already made in this batch: two settings may name the same folder. */
+  const made = new Set<string>();
+  // Read once, before the first run: a recheck landing midway must not change what was confirmed.
+  const open = openItems(ctx);
+  let stopped = false;
+  try {
+    for (const [index, folder] of folders.entries()) {
+      const item = open.find((i) => i.item_id === folder.id);
+      const say = (line: FixLine) => results.push({ ...line, line: `${folder.changes} ${line.line}` });
+      if (stopped || memory.stopFolders) {
+        say({ id: folder.id, level: "attention", logRef: null, line: ctx.t("Not run.") });
+        continue;
+      }
+      // The same folder under a second name was just created; running it again would be refused.
+      if (made.has(folder.changes)) {
+        results.push({ id: folder.id, level: "ok", logRef: null, line: ctx.t("Done: {changes}", { changes: folder.changes }) });
+        continue;
+      }
+      // Gone, or a different change than the confirmation named: the click did not cover it.
+      if (!item || !isMissingFolder(item) || item.preview.join(" ") !== folder.changes) {
+        // No `until`: the batch asks for a new check itself, and this line must outlive it.
+        say({ id: folder.id, level: "attention", logRef: null,
+          line: ctx.t("This step changed since the list was drawn. The list is being checked again.") });
+        continue;
+      }
+      memory.fixing = folder.id;
+      memory.folderRun = { done: index + 1, total: folders.length };
+      ctx.refresh();
+      const outcome = await ctx.run({ label: ctx.t("Creating folder {done} of {total}", memory.folderRun), script: "translate",
+        args: fixArgs(folder.id, folder.changes), log: "always", resultInTab: true });
+      const line = fixOutcome(ctx, item, outcome);
+      // The success line already names the change; the others need it in front.
+      if (outcome.ok) {
+        made.add(folder.changes);
+        results.push(line);
+      } else {
+        say(line);
+      }
+      // These would end the next run the same way, and Stop means stop.
+      stopped = ["cancel", "busy", "disabled", "no_tool", "spawn"].includes(outcome.reason);
+    }
+  } catch (err) {
+    // The error text is code wording, so it is only logged; the screen says the action did not finish.
+    ctx.log?.(`setup create folders threw: ${String((err as Error)?.message || err)}`);
+    results.push({ id: ALL_FOLDERS, level: "problem", logRef: null,
+      line: ctx.t("Not fixed. {reason} Try again.", { reason: ctx.t("The action did not finish.") }) });
+  } finally {
+    memory.fixing = null;
+    memory.folderRun = null;
+    // Anything here now is an "already running" note, which stopped being true with the batch.
+    memory.fixResult = null;
+  }
+  ctx.requestCheck("pc", "folders created");
 }
 
 /** Write every unsaved change, one command each; stop at the first that fails and keep the rest. */
@@ -538,6 +756,8 @@ async function build(ctx: TabContext, mode: string): Promise<void> {
 /** Open the inline bar in the section that asked. */
 function ask(ctx: TabContext, at: string, text: string, action: string, data: Pending): void {
   memoryOf(ctx).confirmAt = at;
+  // Only a fix belongs to one row; every other question stands at the top of its section.
+  memoryOf(ctx).confirmItem = data.op === "fix" ? data.id : data.op === "fixFolders" ? ALL_FOLDERS : null;
   memoryOf(ctx).notice = null;
   ctx.askConfirm({ text, action, data });
 }
@@ -585,12 +805,53 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return testSpeed(ctx);
   } else if (op === "recheck") {
     ctx.requestCheck("pc", "re-check");
+  } else if (op === "fixFolders") {
+    const items = openItems(ctx).filter(isMissingFolder);
+    if (memory.fixing) {
+      noteBusyFix(ctx, ALL_FOLDERS);
+    } else if (items.length < 2) {
+      noteStaleFix(ctx, ALL_FOLDERS);
+    } else {
+      memory.fixResult = null;
+      memory.folderResults = null;
+      // Every path is in the question, so the one click covers exactly what is listed.
+      // Parents first: creating a nested folder first would also create its parent, whose own fix
+      // would then be refused as already done.
+      const depth = (i: SetupItemData) => String(i.params?.path ?? "").split(/[\\/]/).length;
+      const folders = [...items].sort((x, y) => depth(x) - depth(y))
+        .map((i) => ({ id: i.item_id, changes: i.preview.join(" ") }));
+      ask(ctx, "setup", ctx.t("Create these {n} folders? {changes}", { n: folders.length,
+        changes: folders.map((f) => f.changes).join(" ") }), ctx.t("Create {n} Folders", { n: folders.length }),
+        { op: "fixFolders", folders });
+      return;
+    }
+  } else if (op === "fix" && memory.fixing && typeof a.id === "string") {
+    noteBusyFix(ctx, a.id);
   } else if (op === "fix") {
     const item = openItems(ctx).find((i) => i.item_id === a.id);
     if (item && item.state === "fixable" && !item.needs_admin) {
+      // A new question replaces the last fix's outcome line.
+      memory.fixResult = null;
+      memory.folderResults = null;
       ask(ctx, "setup", ctx.t("Apply this fix? {changes}", { changes: item.preview.join(" ") }), fixLabel(ctx, item),
         { op: "fix", id: item.item_id });
       return;
+    }
+    // Fix: a click on a row that was no longer fixable only redrew the tab, which showed nothing.
+    if (typeof a.id === "string") {
+      noteStaleFix(ctx, a.id);
+    }
+  } else if (op === "stopFolders") {
+    // The current run is stopped by the screen's stop message; this keeps the next one from starting.
+    memory.stopFolders = true;
+  } else if (op === "dismissFix") {
+    // One line at a time: closing a "Done" must not take away a failure not yet read.
+    if (memory.fixResult?.id === a.id) {
+      memory.fixResult = null;
+    }
+    const at = memory.folderResults?.findIndex((line) => line.id === a.id) ?? -1;
+    if (at >= 0) {
+      memory.folderResults!.splice(at, 1);
     }
   } else if (op === "approve" || op === "revoke") {
     // An op is not a click (ctx.clicked is false), so it never changes an approval: only the row
@@ -624,14 +885,9 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
     return;
   }
   if (pending.op === "fix") {
-    const item = openItems(ctx).find((i) => i.item_id === pending.id);
-    // The item may be fixed or gone since the bar opened; then nothing runs.
-    if (item) {
-      const outcome = await ctx.run({ label: ctx.t("Applying the fix"), script: "translate", args: ["setup", "fix", item.item_id],
-        ownerGo: NEEDS_GO.has(item.fix_kind || ""), log: "always" });
-      noteRefusal(ctx, outcome);
-      ctx.requestCheck("pc", "fix applied");
-    }
+    await applyFix(ctx, pending.id);
+  } else if (pending.op === "fixFolders") {
+    await applyFolders(ctx, pending.folders);
   } else if (pending.op === "speed") {
     await measureSpeed(ctx, pending.folders);
     return;

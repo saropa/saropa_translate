@@ -486,6 +486,8 @@ export class ScreenHost {
       oneClick: (key, data) => this.oneClicks.standing(tab, key, data),
       oneClickStatus: (key) => this.oneClicks.status(tab, key),
       clicked,
+      // A tab's failed action is recorded beside the host's own failures.
+      log: (line) => this.deps.log(line),
       ref: (file, line) => this.refs.issue(file, line),
       refresh: () => this.sendTab(tab),
       memory,
