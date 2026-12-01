@@ -407,12 +407,9 @@
 
   /** A save's outcome in its row: saving, saved, or the tool's refusal with Open Log. */
   function outcomeLine(ctx, o) {
-    if (!o) { return null; }
-    if (o.phase === "saving") { return el("span", { class: "set-row-status", role: "status" }, [kit.spinner(), el("span", { text: ctx.t("engines.settings.saving") })]); }
-    return kit.statusFrame(el("span", { class: "set-result", role: o.level === "problem" ? "alert" : "status" }, [
-      kit.status({ level: o.level, compact: true }).node, el("span", { class: "set-result-text", text: o.line || "" }),
-      o.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
-        onClick: function () { ctx.openRef(o.logRef); } }) : null]), o.level);
+    // One shared borderless note (kit.saveNote): icon plus words, no box, fades when it is a plain success.
+    return kit.saveNote(o, { saving: ctx.t("engines.settings.saving"), openLog: ctx.t("kit.run.open_log"),
+      onOpenLog: function (ref) { ctx.openRef(ref); } });
   }
 
   /**
@@ -421,23 +418,21 @@
    */
   function switchRow(ctx, s, op, args) {
     const name = settingName(ctx, s);
-    const word = el("span", { class: "set-switch-word", text: ctx.t(s.on ? "engines.settings.on" : "engines.settings.off") });
     const status = el("span", { class: "set-row-status", role: "status" }, outcomeLine(ctx, s.outcome));
     const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(s.on)), "aria-label": s.label },
-      [el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })), word]);
+      el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
     node.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
     node.addEventListener("click", function () {
       const next = !s.on;
       if (!(s.confirm && next)) {
         node.setAttribute("aria-checked", String(next));
-        word.textContent = ctx.t(next ? "engines.settings.on" : "engines.settings.off");
         status.replaceChildren(kit.spinner(), el("span", { text: ctx.t("engines.settings.saving") }));
         node.disabled = true;
       }
       ctx.op(op, Object.assign({}, args, { on: next }));
     });
     return el("div", { class: "set-setting engines-setting", dataset: { row: s.id } }, [
-      el("div", { class: "set-setting-head" }, [name.head, el("span", { class: "set-setting-control" }, node)]), name.about, status]);
+      el("div", { class: "set-setting-head" }, [name.head, el("span", { class: "set-setting-control" }, [status, node])]), name.about]);
   }
 
   /** The yellow banners: a fixed model replaces the table; a PC variable pins the model. */

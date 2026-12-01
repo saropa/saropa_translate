@@ -504,12 +504,9 @@
 
   /** A save's outcome in its row: saving, saved, or the tool's refusal with Open Log. */
   function settingOutcome(o, ctx) {
-    if (!o) { return null; }
-    if (o.phase === "saving") { return el("span", { class: "set-row-status", role: "status" }, [kit.spinner(), el("span", { text: t("overview.settings.saving") })]); }
-    return kit.statusFrame(el("span", { class: "set-result", role: o.level === "problem" ? "alert" : "status" }, [
-      kit.status({ level: o.level, compact: true }).node, el("span", { class: "set-result-text", text: o.line || "" }),
-      o.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
-        onClick: function () { ctx.openRef(o.logRef); } }) : null]), o.level);
+    // One shared borderless note (kit.saveNote): icon plus words, no box, fades when it is a plain success.
+    return kit.saveNote(o, { saving: t("overview.settings.saving"), openLog: t("kit.run.open_log"),
+      onOpenLog: function (ref) { ctx.openRef(ref); } });
   }
 
   /**
@@ -519,8 +516,10 @@
   function choiceRow(s, control, body, ctx) {
     const name = settingName(s);
     return el("div", { class: "set-setting ov-setting", dataset: { row: s.id } }, [
-      el("div", { class: "set-setting-head" }, [name.head, control ? el("span", { class: "set-setting-control" }, control) : null]),
-      name.about, body || null, el("span", { class: "set-row-status", role: "status" }, settingOutcome(s.outcome, ctx))]);
+      // The save note stands beside the control (small, borderless), not in a line of its own below.
+      el("div", { class: "set-setting-head" }, [name.head, el("span", { class: "set-setting-control" },
+        [el("span", { class: "set-row-status", role: "status" }, settingOutcome(s.outcome, ctx)), control || null])]),
+      name.about, body || null]);
   }
 
   /**
@@ -528,15 +527,13 @@
    * says Saving at once, so the click is seen before the tool answers.
    */
   function settingSwitch(s, ctx) {
-    const word = el("span", { class: "set-switch-word", text: t(s.on ? "overview.settings.on" : "overview.settings.off") });
     const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(s.on)), "aria-label": s.label },
-      [el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })), word]);
+      el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
     // A second click while the first saves would race it.
     node.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
     node.addEventListener("click", function () {
       const next = !s.on;
       node.setAttribute("aria-checked", String(next));
-      word.textContent = t(next ? "overview.settings.on" : "overview.settings.off");
       node.disabled = true;
       ctx.op("projectSetting", { id: s.id, on: next });
     });
