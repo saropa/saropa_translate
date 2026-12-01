@@ -37,6 +37,7 @@ The scan only reads. Removing a key is a separate, explicit action
 from __future__ import annotations
 
 import fnmatch
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -186,8 +187,14 @@ def _untrusted(catalog: Catalog, found: SourceScan, used: set[str], families: tu
     return total >= MIN_KEYS_FOR_SHARE and (total - explained) / total > MAX_UNUSED_SHARE
 
 
-def compare(catalog: Catalog, found: SourceScan, families: tuple[str, ...], result: KeyScanResult) -> None:
-    """Apply the classification rules to one resource and append to *result*."""
+def compare(catalog: Catalog, found: SourceScan, families: tuple[str, ...], result: KeyScanResult,
+            sibling_keys: frozenset[str] = frozenset()) -> None:
+    """Apply the classification rules to one resource and append to *result*.
+
+    *sibling_keys*: keys of the other catalogs read by the same code (see
+    :func:`sibling_keys_for`). A literal found in one of them is that
+    catalog's text, not a typo here.
+    """
     catalog_keys = set(catalog.keys)
     used: set[str] = set()
     seen_missing: set[tuple[str, str, int]] = set()
@@ -200,6 +207,10 @@ def compare(catalog: Catalog, found: SourceScan, families: tuple[str, ...], resu
         # A derived accessor reading a non-key member is another object with the
         # same name ("l.length"), not a missing key.
         if use.inferred:
+            continue
+        # One lookup function serves several catalogs (the dashboard's per-screen
+        # files): a key of a sibling catalog is not missing from this one.
+        if key in sibling_keys:
             continue
         # A literal key absent from the catalog is missing even when it fits a
         # family: families explain dynamic calls, not typos in literals.
@@ -241,7 +252,39 @@ def compare(catalog: Catalog, found: SourceScan, families: tuple[str, ...], resu
                                                           catalog.resource))
 
 
-def scan_resource(root: Path, cfg: Mapping, result: KeyScanResult) -> None:
+def sibling_keys_for(root: Path, cfgs: Iterable[Mapping]) -> list[frozenset[str]]:
+    """For each config, the keys of the OTHER catalogs scanned with the same adapter and ``key_scan`` section.
+
+    Catalogs split over several files (the dashboard has one per screen) are
+    read by one lookup function over the same sources, so every file's scan
+    sees every other file's literals. Without this, each catalog reported the
+    others' keys as missing. Resources without a ``key_scan`` section share
+    nothing (their default sources differ per format), and a catalog that
+    cannot be read is skipped here (its own scan reports the error).
+    """
+    cfgs = list(cfgs)
+    groups: dict[str, list[int]] = {}
+    for i, cfg in enumerate(cfgs):
+        section = cfg.get(_scanner.CFG_SECTION) if isinstance(cfg, Mapping) else None
+        # Only an explicit, shared section ties catalogs together.
+        if section:
+            groups.setdefault(json.dumps([cfg.get(CFG_ADAPTER), section], sort_keys=True, default=str), []).append(i)
+    out: list[frozenset[str]] = [frozenset() for _ in cfgs]
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        keys: dict[int, set[str]] = {}
+        for i in members:
+            try:
+                keys[i] = set(load_catalog(root, cfgs[i]).keys)
+            except KeyScanError:
+                keys[i] = set()
+        for i in members:
+            out[i] = frozenset().union(*(keys[j] for j in members if j != i))
+    return out
+
+
+def scan_resource(root: Path, cfg: Mapping, result: KeyScanResult, siblings: frozenset[str] = frozenset()) -> None:
     """Scan one resource into *result* (or record why it was skipped)."""
     # A resource entry that is not an object cannot name an adapter.
     if not isinstance(cfg, Mapping):
@@ -258,7 +301,7 @@ def scan_resource(root: Path, cfg: Mapping, result: KeyScanResult) -> None:
     catalog = load_catalog(root, cfg)
     found = module.scan(Path(root), options, adapter_name)
     result.scanned_files += found.files
-    compare(catalog, found, options.dynamic_keys, result)
+    compare(catalog, found, options.dynamic_keys, result, siblings)
 
 
 def scan_project(root: Path, resources: Iterable[Mapping]) -> KeyScanResult:
@@ -272,8 +315,9 @@ def scan_project(root: Path, resources: Iterable[Mapping]) -> KeyScanResult:
     if not root.is_dir():
         raise KeyScanError("project root is not a folder")
     result = KeyScanResult()
-    for cfg in resources:
-        scan_resource(root, cfg, result)
+    resources = list(resources)
+    for cfg, siblings in zip(resources, sibling_keys_for(root, resources)):
+        scan_resource(root, cfg, result, siblings)
     result.missing_from_catalog.sort(key=lambda m: (m.resource, m.file, m.line, m.key))
     result.undetermined_calls.sort(key=lambda u: (u.resource, u.file, u.line))
     return result

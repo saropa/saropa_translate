@@ -30,7 +30,10 @@ Python note: written for 3.11 or newer; nothing here needs a newer feature.
 """
 from __future__ import annotations
 
+import ast
 import bisect
+import io
+import tokenize as pytokenize
 from dataclasses import dataclass
 
 # Token kinds, in one place.
@@ -42,6 +45,8 @@ COMMENT = "comment"  # text is the comment body without its markers
 # Languages; JSON uses the TS rules (its strings are a subset).
 TS = "ts"
 DART = "dart"
+# Python sources (the hub's own ``t("key")`` lookups); tokenized by the standard library, see _python_tokens.
+PY = "py"
 
 _SIMPLE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
 _IDENT_EXTRA = "_$"
@@ -337,9 +342,112 @@ class _Lexer:
         raise self.fail("unclosed regular expression", i)
 
 
+def _line_starts(source: str) -> list[int]:
+    """Offset of the first character of every line (index 0 is line 1), for (row, col) -> offset."""
+    starts = [0]
+    for i, ch in enumerate(source):
+        if ch == chr(10):
+            starts.append(i + 1)
+    return starts
+
+
+def _py_literal(text: str) -> tuple[str, bool]:
+    """``(decoded value, has substitution)`` of one Python string token's source text.
+
+    A plain literal is decoded by ``ast.literal_eval`` (escapes, prefixes). An
+    f-string is not evaluable, so its value is the text before the first
+    ``{`` field (``{{`` is a literal brace): the same "known prefix" the
+    scanners use for a TS template, so ``f"status.{name}"`` is a dynamic call
+    that starts with ``status.``.
+    """
+    head = text.lstrip("rRbBuUfF")
+    prefix = text[:len(text) - len(head)].lower()
+    if "f" in prefix:
+        quote = head[:3] if head[:3] in ('"""', "'''") else head[:1]
+        body = head[len(quote):len(head) - len(quote)]
+        out, i = [], 0
+        while i < len(body):
+            if body.startswith("{{", i):
+                out.append("{")
+                i += 2
+            elif body[i] == "{":
+                return "".join(out), True
+            else:
+                out.append(body[i])
+                i += 1
+        return "".join(out), False
+    try:
+        value = ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        # Undecodable escape: keep the raw body so the scan goes on; a wrong key only makes a text look "missing".
+        quote = head[:3] if head[:3] in ('"""', "'''") else head[:1]
+        return head[len(quote):len(head) - len(quote)], False
+    return (value if isinstance(value, str) else ""), False
+
+
+def _python_tokens(source: str) -> list[Token]:
+    """Tokens of Python *source* in the scanners' common shape (strings decoded, comments kept).
+
+    The standard ``tokenize`` module is the lexer: it knows triple quotes,
+    prefixes and line continuations, which a hand-written copy of the TS rules
+    would get wrong (``#`` comments hold apostrophes). On Python 3.12+ an
+    f-string arrives as FSTRING_START..FSTRING_END pieces; they are folded
+    back into one literal token so every version gives the same tokens.
+    """
+    starts = _line_starts(source)
+
+    def offset(pos: tuple[int, int]) -> int:
+        """Absolute offset of a tokenize (row, col) position."""
+        return starts[min(pos[0], len(starts)) - 1] + pos[1]
+
+    out: list[Token] = []
+    fstart = getattr(pytokenize, "FSTRING_START", None)
+    fmiddle = getattr(pytokenize, "FSTRING_MIDDLE", None)
+    fend = getattr(pytokenize, "FSTRING_END", None)
+    # Open f-string (3.12+): depth, first token position, literal text before the first field, field seen.
+    depth, begin, prefix, has_sub = 0, None, [], False
+    try:
+        for tok in pytokenize.generate_tokens(io.StringIO(source).readline):
+            if fstart is not None and tok.type == fstart:
+                if depth == 0:
+                    begin, prefix, has_sub = tok, [], False
+                depth += 1
+                continue
+            if depth:
+                if tok.type == fend:
+                    depth -= 1
+                    if depth == 0:
+                        kind = TMPL if has_sub else STR
+                        out.append(Token(kind, "".join(prefix), begin.start[0], offset(begin.start), offset(tok.end)))
+                elif depth == 1 and tok.type == fmiddle and not has_sub:
+                    prefix.append(tok.string)
+                elif depth == 1 and tok.type == pytokenize.OP and tok.string == "{":
+                    # The first field ends the known text; later literal pieces are not part of the prefix.
+                    has_sub = True
+                continue
+            if tok.type == pytokenize.STRING:
+                value, sub = _py_literal(tok.string)
+                out.append(Token(TMPL if sub else STR, value, tok.start[0], offset(tok.start), offset(tok.end)))
+            elif tok.type == pytokenize.NAME:
+                out.append(Token(IDENT, tok.string, tok.start[0], offset(tok.start), offset(tok.end)))
+            elif tok.type == pytokenize.NUMBER:
+                # Numbers lex as identifiers in the other languages too (the reference net skips them).
+                out.append(Token(IDENT, tok.string, tok.start[0], offset(tok.start), offset(tok.end)))
+            elif tok.type == pytokenize.OP:
+                out.append(Token(PUNCT, tok.string, tok.start[0], offset(tok.start), offset(tok.end)))
+            elif tok.type == pytokenize.COMMENT:
+                out.append(Token(COMMENT, tok.string.lstrip("#").strip(), tok.start[0], offset(tok.start), offset(tok.end)))
+    except (pytokenize.TokenError, IndentationError, SyntaxError) as exc:
+        # Same contract as the other lexers: the caller names the file.
+        raise LexError(str(exc)) from exc
+    return out
+
+
 def tokenize(source: str, lang: str) -> list[Token]:
-    """Tokens of *source* in language *lang* (:data:`TS` or :data:`DART`); raises LexError."""
+    """Tokens of *source* in language *lang* (:data:`TS`, :data:`DART` or :data:`PY`); raises LexError."""
     # Unknown languages would silently use the wrong string rules.
-    if lang not in (TS, DART):
+    if lang not in (TS, DART, PY):
         raise ValueError(f"unknown source language {lang!r}")
+    if lang == PY:
+        return _python_tokens(source)
     return _Lexer(source, lang).run()
