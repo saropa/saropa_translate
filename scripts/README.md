@@ -201,6 +201,7 @@ Optional keys of a project's `.saropa-translate/config` (full schema: `.shared/h
 | `audit` | Read-only audit of a project; writes the C5 audit JSON | none; no model, no daemon |
 | `scan` | On-demand scan of a project's values | none; no model, no daemon |
 | `findings` | List audit findings (`list`) and the QA queue (`qa`); `qa-close` closes QA reports whose linked checks all ran and passed, and reopens ones whose check fires again; `accept` and `unaccept` dismiss or restore suspicious short label warnings | `qa-close` writes `bugs/qa_queue/qa_status.json` only; never a report or a project; `accept` writes the dismissal records (the tool's data folder for a read-only project) |
+| `issues` | The tool's own issue list per project (`issues.v1`): `list`, `sync` (runs the project check, or reads `--check FILE`), `add` a hand-made issue about one text, `note`, and `close` (hand-added issues only; the tool closes and reopens the others as their checks pass or fire); contract in `../docs/contracts/` | writes only the tool's data folder (`issues/issues.db`); never a project |
 | `report` | Report from an audit file: `--format` html, md, csv or json into `--out` (WS08) | none; writes into `--out` only |
 | `keyscan` | Two-way key scan: `scan` (md, csv, json) and `remove` (preview, then a typed yes) (C17) | `remove` writes translated values through the C6 write path, approved projects only |
 | `levels` | Quality level per string (C12): `list`, `queue`, `clear`, `approve`, `reject`, `block`, `unblock`, `detect`; `--all-projects` in place of a project covers every active registered one. `levels preview` lists stored translations a stricter hard check fails (`--since VERSION`, `--check ID`; md, csv, json; exit 1 when any would fail) | dry run unless `--apply`; `--apply` needs an approved project; `preview`: none (read only) |
@@ -250,7 +251,7 @@ hub-root option (setup's `--root`) declares it as `HUB_ROOT_DEST`, and the dispa
 - `.shared/i18n/`: the pipeline modules the target commands run (`qwen_status` runs `qwen_engine.py`,
   `nllb_status` runs `nllb_engine.py`).
 - `.shared/hub/models/models_cli.py` (`models`) and `.shared/hub/storage.py` (`profile_storage`).
-- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `guard`, `mcp`); a new module there also needs a row in `translate.py`.
+- `.shared/hub/cli/`: the hub subcommand modules (`status`, `audit`, `scan`, `findings`, `doctor`, `settings`, `setup`, `keyscan`, `report`, `levels`, `catalog_check`, `set`, `restore`, `projects`, `variants`, `run`, `import_overrides`, `manifest`, `redo`, `engines`, `health`, `render`, `lookup`, `projconf`, `repair`, `guard`, `mcp`, `issues`); a new module there also needs a row in `translate.py`.
 - `.shared/hub/pc_profile/`: the probes and gap rules behind `pc_profile`.
 - `.shared/hooks/`: git hook helpers (spelling, secret scan, changelog), run by `../.githooks/pre-commit`.
 

@@ -36,6 +36,7 @@ Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found i
 | `audit_file` | string or null | Absolute path of the audit file written into the tool's data folder |
 | `extra_keys` | object | `count`, `items`: at most 500 of `{resource, locale, key, file, line}`, keys a language file holds that no English file has (`resource` is the language file; `file`, `line` see [Key lines](#key-lines)) |
 | `saved_translations` | object or null | `checked`, `found`: the old tool's saved translations of these texts and how many are bad (what `bad_translations --check` counts); null when they cannot be read, and when `state` is not `ok` |
+| `issues_error` | object | Only when the check finished (`ok`) but the tool's issue list ([issues.v1](issues.v1.md)) was not updated: `reason_key` (`issues.error.sync_failed`), `line`. Never changes `state` or the exit code. Absent otherwise |
 
 For `no_files` and `failed`: `source.files`, `languages`, `groups`, `problems`, `unused` are `[]`,
 the counts are 0 and `release.ready` is false. For `only_english`: `source` is filled, `languages` is
@@ -164,4 +165,13 @@ above with a broken, missing or unused count; warnings never block.
 
 `project-check.ok.json` (problems in several languages, change note), `.clean.json`,
 `.only-english.json`, `.no-files.json`, `.failed.json`, `.large.json` (24 languages, truncated,
-unused scan pending, non-ASCII and right-to-left text).
+unused scan pending, non-ASCII and right-to-left text), `.issues-error.json` (a clean check whose
+issue update failed).
+
+## Issues
+
+After a finished `ok` check (after its audit file and history point), the check updates the tool's
+issue list for the folder: [issues.v1](issues.v1.md). It passes its uncut problem rows, and whether
+the settings check ran (`--doctor`). A failure there is reported in `issues_error` and as a note on
+stderr; the check result is unchanged. `no_files`, `only_english` and `failed` write nothing, so they
+update no issues.

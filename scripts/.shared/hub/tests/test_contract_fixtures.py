@@ -29,7 +29,7 @@ CONTRACTS = _hub_env.REPO / "docs" / "contracts"
 # The separator of the id recipe in project-check.v1.md and repair.v1.md.
 SEP = "\x1f"
 # Reason areas of the commands added with these contracts; their keys are in the hub catalog.
-NEW_AREAS = ("health", "repair", "render", "lookup", "projconf", "guard")
+NEW_AREAS = ("health", "repair", "render", "lookup", "projconf", "guard", "issues")
 KINDS = ("placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage", "brand_changed",
          "script_wrong", "missing", "unused")
 

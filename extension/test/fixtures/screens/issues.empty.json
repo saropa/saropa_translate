@@ -1,0 +1,16 @@
+{
+  "schema": "issues.v1",
+  "generated_at": "2026-12-01T09:30:00Z",
+  "project": {
+    "id": "6d0203cce43bf8f3"
+  },
+  "error": null,
+  "summary": {
+    "open": 0,
+    "reopened": 0,
+    "closed": 0,
+    "broken": 0,
+    "warning": 0
+  },
+  "issues": []
+}

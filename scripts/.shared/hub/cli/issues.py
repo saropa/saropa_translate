@@ -1,0 +1,316 @@
+"""``issues``: the issues the tool keeps for each project (contract ``docs/contracts/issues.v1.md``).
+
+Commands (``scripts/translate.py issues ...``)::
+
+    issues list  <folder> [--status S]... [--number N] [--json]
+    issues sync  <folder> [--check FILE] [--json]
+    issues add   <folder> --resource FILE --key ID --locale TAG --title TEXT [--note TEXT] [--by WHO] [--json]
+    issues note  <folder> NUMBER --text TEXT [--by WHO] [--json]
+    issues close <folder> NUMBER [--by WHO] [--json]
+
+The database is the tool's own (``hub.issues.store``), in its data folder;
+nothing is written into the project. ``list`` prints ``issues.v1``; the
+other actions print ``issues-change.v1``. ``sync`` without ``--check`` runs
+the project check, which updates the issues itself; with ``--check`` it
+reads a saved ``project-check.v1`` result instead. ``close`` closes only
+hand-added issues: an automatic one closes when its check passes.
+
+Exit codes: 0 done; 1 refused or the database cannot be used (the JSON
+document is still printed); 2 used wrongly (nothing on stdout).
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from hub import audit as _audit
+from hub.health.store import folder_id
+from hub.issues import store as _store
+from hub.issues import sync as _sync
+from hub.l10n import t
+from hub.settings import registry
+
+from . import _common
+
+NAME = "issues"
+HELP = "issues.help"
+LIST_SCHEMA = "issues.v1"
+CHANGE_SCHEMA = "issues-change.v1"
+# Default actor of a hand change when --by is not given (no personal name is guessed).
+DEFAULT_ACTOR = "user"
+# Reason keys of this command's own errors (catalog hub/l10n/locales/en/issues.json).
+ERROR_STORE = "issues.error.store"
+ERROR_CHECK_FILE = "issues.error.check_file"
+ERROR_NOT_RELATIVE = "issues.error.not_relative"
+ERROR_NO_PROJECT = "issues.error.no_project"
+ERROR_CHECK_FAILED = "issues.error.check_failed"
+# Issue fields printed as they are stored, in contract order.
+_FIELDS = ("number", "signature", "source", "rule", "locale", "resource", "key", "title_key", "title_params",
+           "severity", "status", "origin", "count", "samples", "opened_at", "last_seen_at", "last_checked_at",
+           "closed_at", "close_reason", "closed_by", "note")
+# Fields stored as "" when they do not apply; printed as null (contracts README: no "" for unknown).
+_OPTIONAL_TEXT = ("locale", "resource", "key")
+
+
+def configure(parser) -> None:
+    """The five actions and their options."""
+    actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
+    listing = actions.add_parser("list", help=t("issues.list.help"))
+    listing.add_argument("folder", help=t("issues.opt.folder"))
+    listing.add_argument("--status", action="append", default=[], choices=_store.STATUSES,
+                         help=t("issues.opt.status"))
+    listing.add_argument("--number", type=int, help=t("issues.opt.number"))
+    syncing = actions.add_parser("sync", help=t("issues.sync.help"))
+    syncing.add_argument("folder", help=t("issues.opt.folder"))
+    syncing.add_argument("--check", metavar="FILE", help=t("issues.opt.check"))
+    adding = actions.add_parser("add", help=t("issues.add.help"))
+    adding.add_argument("folder", help=t("issues.opt.folder"))
+    adding.add_argument("--resource", required=True, help=t("issues.opt.resource"))
+    adding.add_argument("--key", required=True, help=t("issues.opt.key"))
+    adding.add_argument("--locale", required=True, help=t("issues.opt.locale"))
+    adding.add_argument("--title", required=True, help=t("issues.opt.title"))
+    adding.add_argument("--note", help=t("issues.opt.note"))
+    noting = actions.add_parser("note", help=t("issues.note.help"))
+    noting.add_argument("folder", help=t("issues.opt.folder"))
+    noting.add_argument("number", type=int, help=t("issues.opt.number"))
+    noting.add_argument("--text", required=True, help=t("issues.opt.text"))
+    closing = actions.add_parser("close", help=t("issues.close.help"))
+    closing.add_argument("folder", help=t("issues.opt.folder"))
+    closing.add_argument("number", type=int, help=t("issues.opt.number"))
+    # Every action prints JSON on request; the hand-change actions name who made them.
+    for child in (listing, syncing, adding, noting, closing):
+        child.add_argument("--json", action="store_true", help=t("issues.opt.json"))
+    for child in (adding, noting, closing):
+        child.add_argument("--by", default=DEFAULT_ACTOR, help=t("issues.opt.by"))
+
+
+def _folder(arg: str, hub: Path) -> Path | None:
+    """The project folder: a folder as given, else a registered project's folder; None when neither."""
+    folder = Path(arg)
+    # A folder path is the common case (the screens pass the open folder).
+    if folder.is_dir():
+        return folder.resolve()
+    try:
+        return Path(_common.resolve_project(arg, hub).root).resolve()
+    except (LookupError, registry.RegistryError):
+        # Neither a folder nor a registered name: a usage error.
+        return None
+
+
+def _relative(path: str) -> str | None:
+    """*path* as a project-relative forward-slash path, or None when it is absolute or leaves the project."""
+    text = path.strip().replace("\\", "/")
+    # The database keeps project-relative paths only: an absolute path is refused, not stored.
+    if not text or PureWindowsPath(path).is_absolute() or PurePosixPath(text).is_absolute():
+        return None
+    parts = PurePosixPath(text).parts
+    # ".." would name a file outside the project folder.
+    if ".." in parts:
+        return None
+    return PurePosixPath(*parts).as_posix()
+
+
+def issue_view(row: dict, events: list[dict] | None = None) -> dict:
+    """One issue as the contract prints it: stored fields, the title in the UI language, events or null."""
+    out = {name: row.get(name) for name in _FIELDS}
+    for name in _OPTIONAL_TEXT:
+        # "" means "does not apply" in the database; the contract says null.
+        out[name] = out[name] or None
+    out["title"] = t(row["title_key"], **(row.get("title_params") or {}))
+    out["events"] = events
+    return out
+
+
+def _summary(rows: list[dict]) -> dict:
+    """Counts by status, and active issues by severity (the screen's summary chips)."""
+    counts = {status: sum(1 for r in rows if r["status"] == status) for status in _store.STATUSES}
+    for severity in _store.SEVERITIES:
+        counts[severity] = sum(1 for r in rows if r["status"] in _store.ACTIVE and r["severity"] == severity)
+    return counts
+
+
+def _reason(key: str | None) -> str | None:
+    """The catalog line of a reason key, or None."""
+    return t(key) if key else None
+
+
+def _change_doc(action: str, folder: Path, *, changes: _sync.Result | None = None, issue: dict | None = None,
+                reason_key: str | None = None, sources_ran: list[str] | None = None) -> dict:
+    """An ``issues-change.v1`` document."""
+    changes = changes or _sync.Result()
+    return {"schema": CHANGE_SCHEMA, "generated_at": _audit.utc_stamp(), "action": action,
+            "project": {"id": folder_id(folder)}, "ok": reason_key is None, "reason_key": reason_key,
+            "reason": _reason(reason_key), "changes": changes.as_dict(), "sources_ran": sources_ran or [],
+            "issue": issue}
+
+
+def _print_json(doc: dict) -> None:
+    """The document on stdout, UTF-8 whatever the console's code page (contracts README)."""
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    # A console without PYTHONIOENCODING would otherwise crash on the first non-Latin title.
+    if reconfigure is not None:
+        reconfigure(encoding="utf-8")
+    _common.print_json(doc)
+
+
+def _print_change(doc: dict, args, detail: str = "") -> int:
+    """Print a change document (JSON or a few lines) and return its exit code."""
+    if args.json:
+        _print_json(doc)
+    elif doc["ok"]:
+        changes = doc["changes"]
+        print(t("issues.summary.changes", opened=len(changes["opened"]), reopened=len(changes["reopened"]),
+                closed=len(changes["closed"]), updated=len(changes["updated"])))
+        # A single-issue action also says where that issue now stands.
+        if doc["issue"] is not None:
+            print(t("issues.summary.done", number=doc["issue"]["number"], status=doc["issue"]["status"]))
+    # The reason (and technical detail, for the log) goes to stderr in both forms.
+    if not doc["ok"]:
+        _common.err(t("issues.summary.error", line=doc["reason"], detail=detail) if detail else doc["reason"])
+        return _common.FAILED
+    return _common.OK
+
+
+def run(args) -> int:
+    """Dispatch the ``issues`` action; see the module text for the exit codes."""
+    hub = _common.hub_root(args)
+    folder = _folder(args.folder, hub)
+    # Nothing to work on: a usage error, nothing on stdout.
+    if folder is None:
+        _common.err(t(ERROR_NO_PROJECT))
+        return _common.USAGE
+    # Each action has its own inputs and output; one function each.
+    if args.action == "list":
+        return run_list(args, hub, folder)
+    if args.action == "sync":
+        return run_sync(args, hub, folder)
+    if args.action == "add":
+        return run_add(args, hub, folder)
+    if args.action == "note":
+        return run_note(args, hub, folder)
+    return run_close(args, hub, folder)
+
+
+def run_list(args, hub: Path, folder: Path) -> int:
+    """``list``: every issue (or one with its history), filtered by status."""
+    doc = {"schema": LIST_SCHEMA, "generated_at": _audit.utc_stamp(), "project": {"id": folder_id(folder)},
+           "error": None, "summary": _summary([]), "issues": []}
+    try:
+        # One issue asked for: it alone, with its history.
+        if args.number is not None:
+            row, events = _sync.issue_events(hub, folder, args.number)
+            rows, views = ([row], [issue_view(row, events)]) if row is not None else ([], [])
+        else:
+            rows = _sync.list_issues(hub, folder)
+            views = [issue_view(r) for r in rows]
+    except _store.IssuesStoreError as exc:
+        # A damaged database is said, never shown as "no issues".
+        doc["error"] = {"reason_key": ERROR_STORE, "reason": t(ERROR_STORE)}
+        _print_list(doc, args)
+        _common.err(t("issues.summary.error", line=t(ERROR_STORE), detail=str(exc)))
+        return _common.FAILED
+    # The summary counts every issue of the project, before the status filter.
+    doc["summary"] = _summary(rows)
+    doc["issues"] = [v for v in views if not args.status or v["status"] in args.status]
+    _print_list(doc, args)
+    return _common.OK
+
+
+def _print_list(doc: dict, args) -> None:
+    """``issues.v1`` as JSON, or one line per issue."""
+    if args.json:
+        _print_json(doc)
+        return
+    # A failed read has its own stderr line; no "none recorded" that would read as clean.
+    if doc["error"] is not None:
+        return
+    if not doc["issues"]:
+        print(t("issues.summary.none"))
+    for item in doc["issues"]:
+        print(t("issues.summary.line", number=item["number"], status=item["status"], severity=item["severity"],
+                title=item["title"], count=item["count"]))
+    summary = doc["summary"]
+    print(t("issues.summary.counts", open=summary["open"], reopened=summary["reopened"], closed=summary["closed"]))
+
+
+def run_sync(args, hub: Path, folder: Path) -> int:
+    """``sync``: from a saved check result, or by running the check (which syncs on its own)."""
+    if args.check:
+        try:
+            check = json.loads(Path(args.check).read_text(encoding="utf-8"))
+            # Only a project check result can be read; anything else is the wrong file.
+            if not isinstance(check, dict) or check.get("schema") != "project-check.v1":
+                raise ValueError("not a project-check.v1 document")
+        except (OSError, ValueError) as exc:
+            return _print_change(_change_doc("sync", folder, reason_key=ERROR_CHECK_FILE), args, str(exc))
+        try:
+            result = _sync.sync(hub, folder, check, at=_audit.utc_stamp())
+        except _store.IssuesStoreError as exc:
+            return _print_change(_change_doc("sync", folder, reason_key=ERROR_STORE), args, str(exc))
+        return _print_change(_change_doc("sync", folder, changes=result, sources_ran=result.sources_ran), args)
+    from hub import health  # noqa: PLC0415 - the full check is only needed without --check
+
+    outcome = health.run(folder, hub)
+    # The check stopped: say so, never a clean "nothing changed".
+    if outcome.doc["state"] == health.FAILED:
+        return _print_change(_change_doc("sync", folder, reason_key=ERROR_CHECK_FAILED), args, outcome.detail)
+    # The check finished but its issue update failed (the check reports it as issues_error).
+    if outcome.doc.get("issues_error"):
+        return _print_change(_change_doc("sync", folder, reason_key=ERROR_STORE), args, "; ".join(outcome.notes))
+    # No translation files (or only English): the check writes nothing, so no source ran.
+    if outcome.issues is None:
+        return _print_change(_change_doc("sync", folder), args)
+    return _print_change(_change_doc("sync", folder, changes=outcome.issues,
+                                     sources_ran=outcome.issues.sources_ran), args)
+
+
+def _current_value(hub: Path, folder: Path, text: tuple[str, str, str]) -> str | None:
+    """The named text's value now, or None when it cannot be read (the next check records it)."""
+    from hub.health import project  # noqa: PLC0415 - only add reads project files
+    from hub.issues import values  # noqa: PLC0415
+
+    try:
+        found = project.find(hub, folder)
+        return values.read_values(folder, found.config, {text}).get(text)
+    except Exception:  # noqa: BLE001 - an unreadable project must not stop a hand-added issue
+        return None
+
+
+def run_add(args, hub: Path, folder: Path) -> int:
+    """``add``: a hand-made issue naming one text; never a duplicate of an open one."""
+    resource = _relative(args.resource)
+    # Absolute or escaping paths are refused before anything is written.
+    if resource is None:
+        _common.err(t(ERROR_NOT_RELATIVE))
+        return _common.USAGE
+    text = (resource, args.key, args.locale)
+    try:
+        outcome = _sync.add_manual(hub, folder, resource=resource, key=args.key, locale=args.locale,
+                                   title=args.title, note=args.note, actor=args.by, at=_audit.utc_stamp(),
+                                   value=_current_value(hub, folder, text))
+    except _store.IssuesStoreError as exc:
+        return _print_change(_change_doc("add", folder, reason_key=ERROR_STORE), args, str(exc))
+    return _print_change(_change_doc("add", folder, changes=outcome.changes, issue=issue_view(outcome.issue)), args)
+
+
+def run_note(args, hub: Path, folder: Path) -> int:
+    """``note``: replace an issue's note (kept in its history)."""
+    try:
+        outcome = _sync.set_note(hub, folder, args.number, text=args.text, at=_audit.utc_stamp(), actor=args.by)
+    except _store.IssuesStoreError as exc:
+        return _print_change(_change_doc("note", folder, reason_key=ERROR_STORE), args, str(exc))
+    issue = issue_view(outcome.issue) if outcome.issue is not None else None
+    return _print_change(_change_doc("note", folder, changes=outcome.changes, issue=issue,
+                                     reason_key=outcome.reason_key), args)
+
+
+def run_close(args, hub: Path, folder: Path) -> int:
+    """``close``: mark a hand-added issue fixed; an automatic one is refused with the reason."""
+    try:
+        outcome = _sync.close_manual(hub, folder, args.number, at=_audit.utc_stamp(), actor=args.by)
+    except _store.IssuesStoreError as exc:
+        return _print_change(_change_doc("close", folder, reason_key=ERROR_STORE), args, str(exc))
+    issue = issue_view(outcome.issue) if outcome.issue is not None else None
+    return _print_change(_change_doc("close", folder, changes=outcome.changes, issue=issue,
+                                     reason_key=outcome.reason_key), args)

@@ -1,0 +1,464 @@
+"""The tool's own issue database per project (``hub.issues``; contract ``issues.v1``).
+
+Why these tests: the owner's requirement is that the same issue is never
+raised as new twice. They prove that a repeat sighting updates the one row
+(same number, no duplicate); that only a complete run of the issue's own
+source closes it; that a source that did not run leaves it alone; that a
+closed issue comes back under its old number with a history row; that
+numbers are never reused; that a damaged database is an error and never an
+empty list; that manual issues close only on a changed value or an explicit
+"mark fixed", and that an automatic one cannot be closed by hand; that only
+project-relative paths are stored; and that the project check updates the
+issues itself, while a broken database never fails the check.
+
+Synthetic data only; the tool data folder and every project are temp folders.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+import contextlib  # noqa: E402
+import hashlib  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import sqlite3  # noqa: E402
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from hub import cli  # noqa: E402
+from hub.issues import signatures, store, sync  # noqa: E402
+
+T1, T2, T3, T4 = ("2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z", "2026-12-01T12:00:00Z",
+                  "2026-12-01T13:00:00Z")
+
+
+def problem(kind: str, locale: str, key: str, severity: str = "broken", known: bool = False,
+            resource: str | None = None) -> dict:
+    """One synthetic ``problems[]`` row (only the fields the sync reads)."""
+    return {"kind": kind, "locale": locale, "resource": resource or f"lib/l10n/app_{locale}.arb", "key": key,
+            "severity": severity, "known": known, "line": 2}
+
+
+def check_doc(folder: Path, *, problems=(), truncated=False, notes=(), unused=(), extra=(), extra_count=None,
+              saved_found=0, state="ok") -> dict:
+    """A synthetic ``project-check.v1`` document with every source the sync reads."""
+    extra = list(extra)
+    return {"schema": "project-check.v1", "state": state, "project": {"folder": str(folder)},
+            "problems": list(problems), "problems_truncated": truncated, "settings_notes": list(notes),
+            "totals": {"unused": sum(1 for u in unused if not u.get("dynamic")), "unused_pending": False},
+            "unused": list(unused),
+            "extra_keys": {"count": len(extra) if extra_count is None else extra_count, "items": extra},
+            "saved_translations": {"checked": 10, "found": saved_found}}
+
+
+class _Base(unittest.TestCase):
+    """A temp tool data folder (also the settings-dir variable) and a temp project folder."""
+
+    def setUp(self):
+        """Empty folders; the settings variable points at the temp tool folder for the whole test."""
+        self._tmp = tempfile.TemporaryDirectory(prefix="saropa_issues_test_")
+        base = Path(self._tmp.name)
+        self.hub = base / "hub"
+        self.hub.mkdir()
+        self.project = base / "my_app"
+        self.project.mkdir()
+        patcher = mock.patch.dict(os.environ, {"SAROPA_TRANSLATE_SETTINGS_DIR": str(self.hub)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        """Remove the temp folders."""
+        self._tmp.cleanup()
+
+    def sync(self, doc: dict, at: str, **kw) -> sync.Result:
+        """One sync of *doc* into this test's database."""
+        return sync.sync(self.hub, self.project, doc, at=at, **kw)
+
+    def rows(self) -> list[dict]:
+        """Every issue of the test project."""
+        return sync.list_issues(self.hub, self.project)
+
+    def cli(self, *argv: str) -> tuple[int, str, str]:
+        """``(exit code, stdout, stderr)`` of one ``issues`` command line, in English."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "issues", *argv])
+            except SystemExit as exc:  # argparse exits on usage errors
+                code = int(exc.code or 0)
+        return code, out.getvalue(), err.getvalue()
+
+
+class SignatureTests(unittest.TestCase):
+    """The identity recipe of the contract."""
+
+    def test_recipe(self):
+        """16 hex of SHA-256 over the five parts joined with U+001F; empty parts stay empty."""
+        expected = hashlib.sha256("texts\x1fgarbage\x1fde\x1f\x1f".encode()).hexdigest()[:16]
+        self.assertEqual(signatures.signature("texts", "garbage", "de"), expected)
+        self.assertNotEqual(signatures.signature("texts", "garbage", "de"),
+                            signatures.signature("texts", "garbage", "fr"))
+
+
+class LifecycleTests(_Base):
+    """Open, repeat, close, reopen, and the "did not run" rule."""
+
+    def test_repeat_is_one_issue_with_one_number(self):
+        """Seen twice: one row, number 1, count and samples refreshed, no new history row."""
+        first = self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        self.assertEqual(first.opened, [1])
+        second = self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a"),
+                                                             problem("garbage", "de", "b")]), T2)
+        self.assertEqual((second.opened, second.updated), ([], [1]))
+        (row,) = self.rows()
+        self.assertEqual((row["number"], row["count"], row["last_seen_at"], row["opened_at"]), (1, 2, T2, T1))
+        self.assertEqual([s["key"] for s in row["samples"]], ["a", "b"])
+        _issue, events = sync.issue_events(self.hub, self.project, 1)
+        self.assertEqual([e["action"] for e in events], ["opened"])
+
+    def test_one_issue_per_kind_and_language(self):
+        """Texts group by (kind, language); known (accepted) rows raise nothing."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a"), problem("garbage", "fr", "a"),
+                                                    problem("missing", "de", "b", "missing"),
+                                                    problem("english_left", "de", "c", known=True)]), T1)
+        got = {(r["rule"], r["locale"], r["severity"]) for r in self.rows()}
+        self.assertEqual(got, {("garbage", "de", "broken"), ("garbage", "fr", "broken"),
+                               ("missing", "de", "warning")})
+
+    def test_close_on_pass_then_reopen_with_same_number(self):
+        """Absent from a complete run: closed (check_passed); back again: reopened as #1 with an event."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        closed = self.sync(check_doc(self.project), T2)
+        self.assertEqual(closed.closed, [1])
+        row = self.rows()[0]
+        self.assertEqual((row["status"], row["close_reason"], row["closed_by"], row["closed_at"]),
+                         ("closed", "check_passed", "tool", T2))
+        back = self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T3)
+        self.assertEqual((back.reopened, back.opened), ([1], []))
+        row = self.rows()[0]
+        self.assertEqual((row["number"], row["status"], row["closed_at"]), (1, "reopened", None))
+        _issue, events = sync.issue_events(self.hub, self.project, 1)
+        self.assertEqual([(e["action"], e["reason"]) for e in events],
+                         [("opened", None), ("closed", "check_passed"), ("reopened", "check_fired")])
+        # A reopened issue that passes again closes again.
+        self.assertEqual(self.sync(check_doc(self.project), T4).closed, [1])
+
+    def test_numbers_are_never_reused(self):
+        """A closed #1 keeps its number; the next new issue is #2."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        self.sync(check_doc(self.project), T2)
+        later = self.sync(check_doc(self.project, problems=[problem("script_wrong", "de", "a")]), T3)
+        self.assertEqual(later.opened, [2])
+
+    def test_source_that_did_not_run_leaves_issues_alone(self):
+        """A failed check runs no source: open issues stay open, last_checked_at stays old."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        result = self.sync(check_doc(self.project, state="failed"), T2)
+        self.assertEqual((result.closed, result.sources_ran), ([], []))
+        row = self.rows()[0]
+        self.assertEqual((row["status"], row["last_checked_at"]), ("open", T1))
+
+    def test_cut_problem_list_closes_nothing(self):
+        """problems_truncated: absence proves nothing, so the texts issue stays open."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        result = self.sync(check_doc(self.project, truncated=True), T2)
+        self.assertEqual(result.closed, [])
+        self.assertEqual(self.rows()[0]["status"], "open")
+
+    def test_uncut_rows_from_the_check_win_over_the_cut_list(self):
+        """The check passes its full rows: a cut document still closes what is really gone."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        result = self.sync(check_doc(self.project, truncated=True), T2, rows=[])
+        self.assertEqual(result.closed, [1])
+
+    def test_samples_are_capped(self):
+        """At most 20 samples, but the count is exact."""
+        rows = [problem("garbage", "de", f"k{i:02}") for i in range(30)]
+        self.sync(check_doc(self.project, problems=rows), T1)
+        row = self.rows()[0]
+        self.assertEqual((row["count"], len(row["samples"])), (30, 20))
+
+
+class OtherSourceTests(_Base):
+    """settings, unused, extra and saved."""
+
+    def test_settings_only_close_when_the_settings_check_ran(self):
+        """Without --doctor (empty notes) nothing closes; with it, an absent rule closes."""
+        note = {"rule_id": "C8.1", "severity": "high", "detail": "x", "evidence": "pubspec.yaml"}
+        self.sync(check_doc(self.project, notes=[note]), T1, doctor=True)
+        self.assertEqual(self.sync(check_doc(self.project), T2, doctor=False).closed, [])
+        # Read from a file (doctor unknown): an empty list proves nothing either.
+        self.assertEqual(self.sync(check_doc(self.project), T2).closed, [])
+        self.assertEqual(self.sync(check_doc(self.project), T3, doctor=True).closed, [1])
+
+    def test_crashed_rule_is_kept(self):
+        """settings.check_failed naming a rule keeps that rule's issue open."""
+        note = {"rule_id": "C8.1", "severity": "high", "detail": "x", "evidence": "pubspec.yaml"}
+        crash = {"rule_id": "settings.check_failed", "severity": "high", "detail": "boom", "evidence": "C8.1"}
+        self.sync(check_doc(self.project, notes=[note]), T1, doctor=True)
+        self.assertEqual(self.sync(check_doc(self.project, notes=[crash]), T2, doctor=True).closed, [])
+        # The crash note is not an issue of its own.
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_evidence_is_project_relative(self):
+        """An absolute path inside the project becomes relative; one outside it is dropped."""
+        inside = str(self.project / "lib" / "x.dart")
+        outside = str(Path(self._tmp.name) / "elsewhere" / "y.dart")
+        notes = [{"rule_id": "C8.2", "severity": "low", "detail": "d", "evidence": inside},
+                 {"rule_id": "C8.2", "severity": "low", "detail": "d", "evidence": outside}]
+        self.sync(check_doc(self.project, notes=notes), T1, doctor=True)
+        row = self.rows()[0]
+        self.assertEqual(row["samples"], [{"evidence": "lib/x.dart"}, {"evidence": ""}])
+        self.assertEqual(row["severity"], "warning")
+        self.assertNotIn(self._tmp.name, json.dumps(row))
+
+    def test_unused_extra_and_saved(self):
+        """One issue per English file, per language and per project; dynamic texts raise nothing."""
+        unused = [{"key": "old", "resource": "lib/l10n/app_en.arb", "dynamic": False, "file": "lib/l10n/app_en.arb",
+                   "line": 4},
+                  {"key": "maybe", "resource": "lib/l10n/app_en.arb", "dynamic": True}]
+        extra = [{"resource": "lib/l10n/app_de.arb", "locale": "de", "key": "stray", "file": "x", "line": 1}]
+        self.sync(check_doc(self.project, unused=unused, extra=extra, saved_found=3), T1)
+        got = {(r["source"], r["count"]) for r in self.rows()}
+        self.assertEqual(got, {("unused", 1), ("extra", 1), ("saved", 3)})
+        # A cut extra-key list proves nothing; the other two close.
+        result = self.sync(check_doc(self.project, extra_count=5), T2)
+        self.assertEqual(sorted(r["source"] for r in self.rows() if r["status"] == "closed"), ["saved", "unused"])
+        self.assertEqual(len(result.closed), 2)
+
+
+class StoreTests(_Base):
+    """The database file itself."""
+
+    def test_damaged_file_is_an_error_not_an_empty_list(self):
+        """A file that is not SQLite raises; the CLI says so and exits 1."""
+        path = store.db_path(self.hub)
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"this is not a database at all, just text" * 4)
+        with self.assertRaises(store.IssuesStoreError):
+            sync.list_issues(self.hub, self.project)
+        code, out, _err = self.cli("list", str(self.project), "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["error"]["reason_key"], doc["issues"]), (1, "issues.error.store", []))
+
+    def test_foreign_and_newer_layouts_are_refused(self):
+        """Tables without schema_version, or another version, are refused."""
+        path = store.db_path(self.hub)
+        path.parent.mkdir(parents=True)
+        conn = sqlite3.connect(path)
+        conn.execute("CREATE TABLE other (x)")
+        conn.commit()
+        conn.close()
+        with self.assertRaises(store.IssuesStoreError):
+            sync.list_issues(self.hub, self.project)
+        path.unlink()
+        self.sync(check_doc(self.project), T1)
+        conn = sqlite3.connect(path)
+        conn.execute("UPDATE schema_version SET version = 99")
+        conn.commit()
+        conn.close()
+        with self.assertRaises(store.IssuesStoreError):
+            sync.list_issues(self.hub, self.project)
+
+    def test_reading_creates_nothing(self):
+        """list on a fresh tool folder: empty, and no database file is made."""
+        self.assertEqual(self.rows(), [])
+        self.assertFalse(store.db_path(self.hub).parent.exists())
+
+    def test_projects_are_apart(self):
+        """Each project folder has its own numbers."""
+        other = Path(self._tmp.name) / "other"
+        other.mkdir()
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        result = sync.sync(self.hub, other, check_doc(other, problems=[problem("garbage", "de", "a")]), at=T1)
+        self.assertEqual(result.opened, [1])
+        self.assertEqual(len(self.rows()), 1)
+
+
+class ManualTests(_Base):
+    """Hand-added issues."""
+
+    def add(self, *extra: str) -> tuple[int, dict]:
+        """``issues add`` for German ``bye`` through the CLI; returns (exit, document)."""
+        code, out, err = self.cli("add", str(self.project), "--resource", "lib/l10n/app_de.arb", "--key", "bye",
+                                  "--locale", "de", "--title", "Wrong tone", "--json", *extra)
+        self.assertTrue(out, err)
+        return code, json.loads(out)
+
+    def test_add_twice_is_one_issue(self):
+        """The same text added again returns the open issue; no second number."""
+        code, doc = self.add()
+        self.assertEqual((code, doc["schema"], doc["changes"]["opened"]), (0, "issues-change.v1", [1]))
+        self.assertEqual((doc["issue"]["origin"], doc["issue"]["title"]), ("manual", "Wrong tone"))
+        _code, again = self.add()
+        self.assertEqual((again["changes"]["opened"], again["issue"]["number"]), ([], 1))
+
+    def test_mark_fixed_records_who_and_auto_is_refused(self):
+        """close works on a manual issue with --by; an automatic issue is refused with a reason_key."""
+        self.add()
+        code, out, _err = self.cli("close", str(self.project), "1", "--by", "reviewer", "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["issue"]["status"], doc["issue"]["closed_by"], doc["issue"]["close_reason"]),
+                         (0, "closed", "reviewer", "marked_fixed"))
+        code, out, _err = self.cli("close", str(self.project), "1", "--json")
+        self.assertEqual((code, json.loads(out)["reason_key"]), (1, "issues.refuse.already_closed"))
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        code, out, _err = self.cli("close", str(self.project), "2", "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["ok"], doc["reason_key"]), (1, False, "issues.refuse.auto_close"))
+        self.assertEqual(doc["reason"], "This issue closes by itself when the check that found it passes.")
+        code, out, _err = self.cli("close", str(self.project), "9", "--json")
+        self.assertEqual(json.loads(out)["reason_key"], "issues.refuse.not_found")
+
+    def test_value_change_closes_and_a_firing_check_reopens(self):
+        """Changed value and no check on it: closed (value_changed); a check firing later reopens it."""
+        sync.add_manual(self.hub, self.project, resource="lib/l10n/app_de.arb", key="bye", locale="de",
+                        title="t", at=T1, actor="user", value="Tschuess")
+        # A check fires on the text: stays open whatever the value.
+        firing = [problem("garbage", "de", "bye")]
+        self.sync(check_doc(self.project, problems=firing), T2, values_fn=lambda w: {t: "neu" for t in w})
+        manual = [r for r in self.rows() if r["origin"] == "manual"][0]
+        self.assertEqual(manual["status"], "open")
+        # Same value, nothing fires: stays open.
+        self.sync(check_doc(self.project), T2, values_fn=lambda w: {t: "Tschuess" for t in w})
+        self.assertEqual(self.rows()[0]["status"], "open")
+        # Value could not be read: unknown, stays open.
+        self.sync(check_doc(self.project), T2, values_fn=lambda w: {})
+        self.assertEqual(self.rows()[0]["status"], "open")
+        result = self.sync(check_doc(self.project), T3, values_fn=lambda w: {t: "Auf Wiedersehen" for t in w})
+        manual = self.rows()[0]
+        self.assertEqual((result.closed, manual["close_reason"], manual["closed_by"]),
+                         ([1], "value_changed", "tool"))
+        result = self.sync(check_doc(self.project, problems=firing), T4)
+        manual = [r for r in self.rows() if r["origin"] == "manual"][0]
+        self.assertEqual((manual["number"], manual["status"]), (1, "reopened"))
+        self.assertIn(1, result.reopened)
+
+    def test_note_and_relative_paths_only(self):
+        """note is kept with a history row; an absolute or escaping file is a usage error."""
+        self.add()
+        code, out, _err = self.cli("note", str(self.project), "1", "--text", "Asked a reviewer", "--json")
+        self.assertEqual((code, json.loads(out)["issue"]["note"]), (0, "Asked a reviewer"))
+        _row, events = sync.issue_events(self.hub, self.project, 1)
+        self.assertEqual(events[-1]["detail"], {"note": "Asked a reviewer"})
+        for bad in (str(self.project / "lib" / "app_de.arb"), "../other/app_de.arb"):
+            code, out, err = self.cli("add", str(self.project), "--resource", bad, "--key", "k", "--locale", "de",
+                                      "--title", "x", "--json")
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("inside the project folder", err)
+
+
+class CliTests(_Base):
+    """``list`` and ``sync --check`` documents."""
+
+    def test_sync_from_file_then_list(self):
+        """sync --check prints issues-change.v1; list prints issues.v1 with a summary and null for n/a."""
+        path = Path(self._tmp.name) / "check.json"
+        path.write_text(json.dumps(check_doc(self.project, problems=[problem("garbage", "de", "a")])),
+                        encoding="utf-8")
+        code, out, err = self.cli("sync", str(self.project), "--check", str(path), "--json")
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertEqual((doc["action"], doc["changes"]["opened"], doc["ok"]), ("sync", [1], True))
+        self.assertIn("texts", doc["sources_ran"])
+        code, out, _err = self.cli("list", str(self.project), "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["schema"], doc["error"]), (0, "issues.v1", None))
+        self.assertEqual((doc["summary"]["open"], doc["summary"]["broken"]), (1, 1))
+        item = doc["issues"][0]
+        self.assertEqual((item["title"], item["resource"], item["events"]),
+                         ("Translation problem (garbage) in de", None, None))
+        code, out, _err = self.cli("list", str(self.project), "--number", "1", "--json")
+        self.assertEqual([e["action"] for e in json.loads(out)["issues"][0]["events"]], ["opened"])
+        code, out, _err = self.cli("list", str(self.project), "--status", "closed", "--json")
+        self.assertEqual(json.loads(out)["issues"], [])
+
+    def test_bad_check_file(self):
+        """A file that is not a project check: exit 1 with the reason key."""
+        path = Path(self._tmp.name) / "bad.json"
+        path.write_text("{}", encoding="utf-8")
+        code, out, _err = self.cli("sync", str(self.project), "--check", str(path), "--json")
+        self.assertEqual((code, json.loads(out)["reason_key"]), (1, "issues.error.check_file"))
+
+    def test_unknown_project(self):
+        """Neither a folder nor a registered name: exit 2, nothing on stdout."""
+        code, out, _err = self.cli("list", str(self.project / "nope"), "--json")
+        self.assertEqual((code, out), (2, ""))
+
+
+ENGLISH = {"@@locale": "en", "hello": "Hello {name}", "@hello": {"placeholders": {"name": {"type": "String"}}},
+           "bye": "Goodbye"}
+GERMAN = {"@@locale": "de", "hello": "Hallo", "bye": "Auf Wiedersehen"}
+
+
+class HealthHookTests(_Base):
+    """The project check updates the issues itself and never fails because of them."""
+
+    def flutter(self, german: dict) -> None:
+        """A Flutter project with English and German; code uses both texts."""
+        (self.project / "pubspec.yaml").write_text("name: my_app\n", encoding="utf-8")
+        folder = self.project / "lib" / "l10n"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "app_en.arb").write_text(json.dumps(ENGLISH), encoding="utf-8")
+        (folder / "app_de.arb").write_text(json.dumps(german, ensure_ascii=False), encoding="utf-8")
+        (self.project / "lib" / "main.dart").write_text(
+            "String a(l) => l.hello('x');\nString b(l) => l.bye;\n", encoding="utf-8")
+
+    def health(self) -> dict:
+        """The JSON document of one ``health`` run."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--ui-locale", "en", "--settings-dir", str(self.hub), "health", str(self.project),
+                             "--json"])
+        self.assertEqual(code, 0, err.getvalue())
+        return json.loads(out.getvalue())
+
+    def test_check_opens_and_closes_issues(self):
+        """A broken placeholder opens a texts issue; fixing the file closes it on the next check."""
+        self.flutter(GERMAN)
+        doc = self.health()
+        self.assertNotIn("issues_error", doc)
+        issues = [r for r in self.rows() if r["source"] == "texts"]
+        self.assertEqual([(r["rule"], r["locale"], r["status"]) for r in issues],
+                         [("placeholder_changed", "de", "open")])
+        self.flutter({**GERMAN, "hello": "Hallo {name}"})
+        self.health()
+        issues = [r for r in self.rows() if r["source"] == "texts"]
+        self.assertEqual([r["status"] for r in issues], ["closed"])
+
+    def test_manual_issue_closes_when_its_value_changes(self):
+        """The check reads the named text's value through the adapters; an edit closes the issue."""
+        self.flutter({**GERMAN, "hello": "Hallo {name}"})
+        code, out, err = self.cli("add", str(self.project), "--resource", "lib/l10n/app_de.arb", "--key", "bye",
+                                  "--locale", "de", "--title", "Too formal", "--json")
+        self.assertEqual(code, 0, err)
+        self.health()
+        self.assertEqual(self.rows()[0]["status"], "open")
+        self.flutter({**GERMAN, "hello": "Hallo {name}", "bye": "Tschuess"})
+        self.health()
+        row = self.rows()[0]
+        self.assertEqual((row["status"], row["close_reason"]), ("closed", "value_changed"))
+
+    def test_broken_database_never_fails_the_check(self):
+        """A damaged issue database: state stays ok, issues_error carries the reason and its line."""
+        self.flutter(GERMAN)
+        path = store.db_path(self.hub)
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"not a database " * 20)
+        doc = self.health()
+        self.assertEqual(doc["state"], "ok")
+        self.assertEqual(doc["issues_error"], {"reason_key": "issues.error.sync_failed",
+                                               "line": "The issue list was not updated after this check."})
+
+
+if __name__ == "__main__":
+    unittest.main()

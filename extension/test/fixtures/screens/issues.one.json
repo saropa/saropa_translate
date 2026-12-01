@@ -1,0 +1,59 @@
+{
+  "schema": "issues.v1",
+  "generated_at": "2026-12-01T09:30:00Z",
+  "project": {
+    "id": "6d0203cce43bf8f3"
+  },
+  "error": null,
+  "summary": {
+    "open": 1,
+    "reopened": 0,
+    "closed": 0,
+    "broken": 0,
+    "warning": 1
+  },
+  "issues": [
+    {
+      "number": 3,
+      "signature": "84a177ae42ed739a",
+      "source": "texts",
+      "rule": "missing",
+      "locale": "de",
+      "resource": null,
+      "key": null,
+      "title_key": "issues.title.texts",
+      "title_params": {
+        "kind": "missing",
+        "locale": "de"
+      },
+      "severity": "warning",
+      "status": "open",
+      "origin": "auto",
+      "count": 1,
+      "samples": [
+        {
+          "resource": "lib/l10n/app_de.arb",
+          "key": "oldBanner",
+          "line": 2
+        }
+      ],
+      "opened_at": "2026-11-29T14:03:11Z",
+      "last_seen_at": "2026-12-01T09:30:00Z",
+      "last_checked_at": "2026-12-01T09:30:00Z",
+      "closed_at": null,
+      "close_reason": null,
+      "closed_by": null,
+      "note": null,
+      "title": "Translation problem (missing) in de",
+      "events": [
+        {
+          "at": "2026-11-29T14:03:11Z",
+          "action": "opened",
+          "reason": null,
+          "actor": "tool",
+          "detail": null
+        }
+      ]
+    }
+  ]
+}

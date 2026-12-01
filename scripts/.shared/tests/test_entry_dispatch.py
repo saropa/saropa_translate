@@ -106,6 +106,8 @@ class TranslateTableTests(unittest.TestCase):
                 "engines",
                 # The screen rebuild's commands (docs/contracts/).
                 "health", "repair", "render", "lookup", "projconf", "guard",
+                # The tool's per-project issue database (docs/contracts/issues.v1.md).
+                "issues",
                 }
 
     def test_commands_present_once(self):

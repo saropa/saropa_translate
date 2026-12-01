@@ -191,6 +191,10 @@ COMMANDS: tuple[Command, ...] = (
     Command("findings", "hub", "findings",
             "List audit findings and the QA queue; qa-close closes reports whose checks pass",
             "qa-close writes bugs/qa_queue/qa_status.json only; never a report or a project", "projects"),
+    # The tool's own per-project issue database (docs/contracts/issues.v1.md).
+    Command("issues", "hub", "issues",
+            "The issues the tool keeps per project: list, sync, add, note, close",
+            "writes only the tool's data folder (issues/issues.db); never a project", "projects"),
     # WS08: reports from an audit file; writes report files into --out only.
     Command("report", "hub", "report",
             "Report from an audit file: html, md, csv or json", "none; writes into --out only", "projects"),

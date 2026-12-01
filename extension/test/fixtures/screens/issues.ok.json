@@ -1,0 +1,216 @@
+{
+  "schema": "issues.v1",
+  "generated_at": "2026-12-01T09:30:00Z",
+  "project": {
+    "id": "6d0203cce43bf8f3"
+  },
+  "error": null,
+  "summary": {
+    "open": 5,
+    "reopened": 1,
+    "closed": 0,
+    "broken": 3,
+    "warning": 3
+  },
+  "issues": [
+    {
+      "number": 1,
+      "signature": "19bf848a64cddcec",
+      "source": "settings",
+      "rule": "C8.3",
+      "locale": null,
+      "resource": null,
+      "key": null,
+      "title_key": "issues.title.settings",
+      "title_params": {
+        "rule": "C8.3"
+      },
+      "severity": "broken",
+      "status": "open",
+      "origin": "auto",
+      "count": 1,
+      "samples": [
+        {
+          "evidence": "pubspec.yaml"
+        }
+      ],
+      "opened_at": "2026-11-29T14:03:11Z",
+      "last_seen_at": "2026-12-01T09:30:00Z",
+      "last_checked_at": "2026-12-01T09:30:00Z",
+      "closed_at": null,
+      "close_reason": null,
+      "closed_by": null,
+      "note": null,
+      "title": "Project setting rule C8.3 does not pass",
+      "events": null
+    },
+    {
+      "number": 2,
+      "signature": "4471caf4e551e0e7",
+      "source": "texts",
+      "rule": "garbage",
+      "locale": "fr",
+      "resource": null,
+      "key": null,
+      "title_key": "issues.title.texts",
+      "title_params": {
+        "kind": "garbage",
+        "locale": "fr"
+      },
+      "severity": "broken",
+      "status": "reopened",
+      "origin": "auto",
+      "count": 1,
+      "samples": [
+        {
+          "resource": "lib/l10n/app_fr.arb",
+          "key": "bye",
+          "line": 2
+        }
+      ],
+      "opened_at": "2026-11-29T14:03:11Z",
+      "last_seen_at": "2026-12-01T09:30:00Z",
+      "last_checked_at": "2026-12-01T09:30:00Z",
+      "closed_at": null,
+      "close_reason": null,
+      "closed_by": null,
+      "note": null,
+      "title": "Translation problem (garbage) in fr",
+      "events": null
+    },
+    {
+      "number": 3,
+      "signature": "84a177ae42ed739a",
+      "source": "texts",
+      "rule": "missing",
+      "locale": "de",
+      "resource": null,
+      "key": null,
+      "title_key": "issues.title.texts",
+      "title_params": {
+        "kind": "missing",
+        "locale": "de"
+      },
+      "severity": "warning",
+      "status": "open",
+      "origin": "auto",
+      "count": 1,
+      "samples": [
+        {
+          "resource": "lib/l10n/app_de.arb",
+          "key": "oldBanner",
+          "line": 2
+        }
+      ],
+      "opened_at": "2026-11-29T14:03:11Z",
+      "last_seen_at": "2026-12-01T09:30:00Z",
+      "last_checked_at": "2026-12-01T09:30:00Z",
+      "closed_at": null,
+      "close_reason": null,
+      "closed_by": null,
+      "note": null,
+      "title": "Translation problem (missing) in de",
+      "events": null
+    },
+    {
+      "number": 4,
+      "signature": "37d92b9c54e70ddb",
+      "source": "texts",
+      "rule": "placeholder_changed",
+      "locale": "de",
+      "resource": null,
+      "key": null,
+      "title_key": "issues.title.texts",
+      "title_params": {
+        "kind": "placeholder_changed",
+        "locale": "de"
+      },
+      "severity": "broken",
+      "status": "open",
+      "origin": "auto",
+      "count": 1,
+      "samples": [
+        {
+          "resource": "lib/l10n/app_de.arb",
+          "key": "hello",
+          "line": 2
+        }
+      ],
+      "opened_at": "2026-11-29T14:03:11Z",
+      "last_seen_at": "2026-12-01T09:30:00Z",
+      "last_checked_at": "2026-12-01T09:30:00Z",
+      "closed_at": null,
+      "close_reason": null,
+      "closed_by": null,
+      "note": null,
+      "title": "Translation problem (placeholder_changed) in de",
+      "events": null
+    },
+    {
+      "number": 5,
+      "signature": "f726038c9254ef43",
+      "source": "unused",
+      "rule": "unused",
+      "locale": null,
+      "resource": "lib/l10n/app_en.arb",
+      "key": null,
+      "title_key": "issues.title.unused",
+      "title_params": {
+        "resource": "lib/l10n/app_en.arb"
+      },
+      "severity": "warning",
+      "status": "open",
+      "origin": "auto",
+      "count": 1,
+      "samples": [
+        {
+          "resource": "lib/l10n/app_en.arb",
+          "key": "oldBanner",
+          "line": 9
+        }
+      ],
+      "opened_at": "2026-11-29T14:03:11Z",
+      "last_seen_at": "2026-12-01T09:30:00Z",
+      "last_checked_at": "2026-12-01T09:30:00Z",
+      "closed_at": null,
+      "close_reason": null,
+      "closed_by": null,
+      "note": null,
+      "title": "English texts no code uses in lib/l10n/app_en.arb",
+      "events": null
+    },
+    {
+      "number": 6,
+      "signature": "b0ed11de010300b2",
+      "source": "manual",
+      "rule": "manual",
+      "locale": "de",
+      "resource": "lib/l10n/app_de.arb",
+      "key": "bye",
+      "title_key": "issues.title.manual",
+      "title_params": {
+        "text": "Too formal for a button"
+      },
+      "severity": "warning",
+      "status": "open",
+      "origin": "manual",
+      "count": 1,
+      "samples": [
+        {
+          "resource": "lib/l10n/app_de.arb",
+          "key": "bye",
+          "line": null
+        }
+      ],
+      "opened_at": "2026-11-29T14:05:00Z",
+      "last_seen_at": null,
+      "last_checked_at": null,
+      "closed_at": null,
+      "close_reason": null,
+      "closed_by": null,
+      "note": null,
+      "title": "Too formal for a button",
+      "events": null
+    }
+  ]
+}

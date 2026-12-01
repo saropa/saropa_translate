@@ -1,0 +1,32 @@
+{
+  "schema": "issues-change.v1",
+  "generated_at": "2026-12-01T09:30:00Z",
+  "action": "sync",
+  "project": {
+    "id": "6d0203cce43bf8f3"
+  },
+  "ok": true,
+  "reason_key": null,
+  "reason": null,
+  "changes": {
+    "opened": [],
+    "reopened": [
+      2
+    ],
+    "closed": [],
+    "updated": [
+      1,
+      3,
+      4,
+      5
+    ]
+  },
+  "sources_ran": [
+    "extra",
+    "saved",
+    "settings",
+    "texts",
+    "unused"
+  ],
+  "issue": null
+}

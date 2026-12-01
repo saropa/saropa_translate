@@ -138,6 +138,7 @@ This version shows each Setup action's progress, errors and questions inside the
   after 4 seconds), and a switch shows its state by position, not by an On or Off word beside its
   label. Engines, Overview, Translate and Setup > Settings all use `kit.saveNote`; a refused save no
   longer adds a colored frame to its row on top of the note's icon.
+- Per-project issue database (backend of the planned Issues page, `plans/issues_page_per_project.md`): `hub/issues/` keeps the tool's own issues in SQLite at `<hub root>/issues/issues.db` (WAL; a damaged database is an error, never an empty list). Issues come from each project check (`texts` per check kind and language, `settings` per rule, `unused`, `extra`, `saved`) or by hand. A repeat sighting updates the same numbered issue; the tool closes an automatic issue only when its source ran completely without it, reopens a returning one under its old number, and closes a hand-made one when its text's value changed with no check firing. New command `translate.py issues list|sync|add|note|close --json` (contract `docs/contracts/issues.v1.md`, catalog `issues.json`). The project check syncs after its history point; a failure is the optional `issues_error` field of `project-check.v1` and never fails the check. Tests in `test_issues.py`.
 
 ---
 

@@ -1,0 +1,150 @@
+{
+  "schema": "project-check.v1",
+  "generated_at": "2026-11-29T14:03:11Z",
+  "project": {
+    "name": "my_app",
+    "folder": "D:\\src\\my_app",
+    "kind": "flutter",
+    "registered": true
+  },
+  "state": "ok",
+  "error": null,
+  "source": {
+    "locale": "en",
+    "files": [
+      {
+        "resource": "lib/l10n/app_en.arb",
+        "texts": 1380
+      }
+    ]
+  },
+  "totals": {
+    "languages": 8,
+    "texts": 1380,
+    "broken": 0,
+    "warnings": 0,
+    "missing": 0,
+    "unused": 0,
+    "unused_pending": false
+  },
+  "languages": [
+    {
+      "locale": "de",
+      "name": "German",
+      "total": 1380,
+      "clean": 1380,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 0,
+      "english_fallback": 0,
+      "clean_pct": "100.0"
+    },
+    {
+      "locale": "es",
+      "name": "Spanish",
+      "total": 1380,
+      "clean": 1380,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 0,
+      "english_fallback": 0,
+      "clean_pct": "100.0"
+    },
+    {
+      "locale": "fr",
+      "name": "French",
+      "total": 1380,
+      "clean": 1380,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 0,
+      "english_fallback": 0,
+      "clean_pct": "100.0"
+    },
+    {
+      "locale": "it",
+      "name": "Italian",
+      "total": 1380,
+      "clean": 1380,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 0,
+      "english_fallback": 0,
+      "clean_pct": "100.0"
+    },
+    {
+      "locale": "ja",
+      "name": "Japanese",
+      "total": 1380,
+      "clean": 1380,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 0,
+      "english_fallback": 0,
+      "clean_pct": "100.0"
+    },
+    {
+      "locale": "ko",
+      "name": "Korean",
+      "total": 1380,
+      "clean": 1380,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 0,
+      "english_fallback": 0,
+      "clean_pct": "100.0"
+    },
+    {
+      "locale": "pt-BR",
+      "name": "Portuguese (Brazil)",
+      "total": 1380,
+      "clean": 1380,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 0,
+      "english_fallback": 0,
+      "clean_pct": "100.0"
+    },
+    {
+      "locale": "zh",
+      "name": "Chinese",
+      "total": 1380,
+      "clean": 1380,
+      "warnings": 0,
+      "broken": 0,
+      "missing": 0,
+      "english_fallback": 0,
+      "clean_pct": "100.0"
+    }
+  ],
+  "groups": [],
+  "problems": [],
+  "problems_truncated": false,
+  "unused": [],
+  "settings_notes": [],
+  "release": {
+    "ready": true,
+    "blockers": []
+  },
+  "since_last": {
+    "at": "2026-11-28T09:12:40Z",
+    "changes": []
+  },
+  "incremental": {
+    "reread": 9,
+    "reused": 0
+  },
+  "audit_file": "C:\\Users\\dev\\AppData\\Local\\saropa-translate\\audits\\audit-20261129T140311Z.json",
+  "extra_keys": {
+    "count": 0,
+    "items": []
+  },
+  "saved_translations": {
+    "checked": 0,
+    "found": 0
+  },
+  "issues_error": {
+    "reason_key": "issues.error.sync_failed",
+    "line": "The issue list was not updated after this check."
+  }
+}

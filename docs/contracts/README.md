@@ -38,6 +38,7 @@ here changes the screens and the fixtures with it. Fixtures are in
 | [project-config-change.v1.md](project-config-change.v1.md) | `projconf <folder> change ... --json` | W2-16 |
 | [project-config-save.v1.md](project-config-save.v1.md) | `projconf <folder> save --preview\|--apply --json` | W2-16 |
 | [guard.v1.md](guard.v1.md) | `guard <folder> status\|install\|remove --json` | W2-17 |
+| [issues.v1.md](issues.v1.md) | `issues list\|sync\|add\|note\|close <folder> --json` | Issues page (backend) |
 | [engines-status.v1.md](engines-status.v1.md) | `engines status --format json` | engine package; adapted by W2-8 |
 
 ## New JSON flags on existing commands

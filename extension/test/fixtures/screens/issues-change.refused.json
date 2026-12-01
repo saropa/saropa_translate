@@ -1,0 +1,49 @@
+{
+  "schema": "issues-change.v1",
+  "generated_at": "2026-12-01T09:30:00Z",
+  "action": "close",
+  "project": {
+    "id": "6d0203cce43bf8f3"
+  },
+  "ok": false,
+  "reason_key": "issues.refuse.auto_close",
+  "reason": "This issue closes by itself when the check that found it passes.",
+  "changes": {
+    "opened": [],
+    "reopened": [],
+    "closed": [],
+    "updated": []
+  },
+  "sources_ran": [],
+  "issue": {
+    "number": 1,
+    "signature": "19bf848a64cddcec",
+    "source": "settings",
+    "rule": "C8.3",
+    "locale": null,
+    "resource": null,
+    "key": null,
+    "title_key": "issues.title.settings",
+    "title_params": {
+      "rule": "C8.3"
+    },
+    "severity": "broken",
+    "status": "open",
+    "origin": "auto",
+    "count": 1,
+    "samples": [
+      {
+        "evidence": "pubspec.yaml"
+      }
+    ],
+    "opened_at": "2026-11-29T14:03:11Z",
+    "last_seen_at": "2026-12-01T09:30:00Z",
+    "last_checked_at": "2026-12-01T09:30:00Z",
+    "closed_at": null,
+    "close_reason": null,
+    "closed_by": null,
+    "note": null,
+    "title": "Project setting rule C8.3 does not pass",
+    "events": null
+  }
+}

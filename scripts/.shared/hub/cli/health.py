@@ -141,6 +141,9 @@ def run(args) -> int:
     if doc["error"] is not None:
         # The catalog line beside its key, so a screen may show it (contracts README).
         doc["error"]["line"] = t(doc["error"]["reason_key"])
+    # Same rule for a failed issue update: the catalog line beside its key; the check stays ok.
+    if doc.get("issues_error"):
+        doc["issues_error"]["line"] = t(doc["issues_error"]["reason_key"])
     for note in outcome.notes:
         _common.err(t("health.note.not_saved", detail=note))
     if args.json:

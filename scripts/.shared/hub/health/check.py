@@ -51,6 +51,8 @@ STEP_SETTINGS, STEP_UNUSED, STEP_SAVE = "settings", "unused", "save"
 SETTINGS_CHECK_FAILED = "settings.check_failed"
 # rule_id of a settings note that says the settings leave out the extension's manifest strings.
 MANIFEST_NOT_LISTED = "settings.manifest_not_listed"
+# reason_key of ``issues_error``: the check finished but the issue database was not updated.
+ISSUES_SYNC_FAILED = "issues.error.sync_failed"
 
 # progress(step, done, total, item, name): the caller turns it into a localized line;
 # *name* is the item as a person reads it (a language name for a language tag).
@@ -66,6 +68,8 @@ class Outcome:
     detail: str = ""
     # Problems while saving (cache, audit file, history): said, never a failed check.
     notes: list[str] = field(default_factory=list)
+    # What the issue sync changed (hub.issues.sync.Result); None when it did not run or failed.
+    issues: object | None = None
 
 
 def _silent(step: str, done: int | None = None, total: int | None = None, item: str | None = None,
@@ -284,6 +288,9 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
     if scanned is not None:
         block["key_scan"] = scanned.result.as_dict()
     doc["audit_file"] = _save_audit(hub, found, block, stamp_time, last, mark, outcome.notes)
+    # After the audit file and its history point: the issues follow every finished check, also an
+    # unchanged one (it refreshes when each issue was last checked).
+    outcome.issues = _sync_issues(hub, found, doc, rows, doctor, stamp_time, outcome.notes)
     try:
         # Rewriting an unchanged cache was a good part of a repeat check's time.
         if not incremental or judged.cache != previous:
@@ -295,6 +302,28 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
         outcome.notes.append(f"cache: {exc}")
     progress(STEP_SAVE, 1, 1, None, None)
     return outcome
+
+
+def _sync_issues(hub: Path, found: project.Found, doc: dict, rows: list[dict], doctor: bool, stamp_time: str,
+                 notes: list[str]):
+    """Update the project's issues (``hub.issues``) from this check; never fails the check.
+
+    The uncut problem rows are passed, so a (kind, language) left out of the
+    document's 500-row list still counts as found and is not closed. A
+    failure sets ``issues_error`` (contract project-check.v1) and a note for
+    the log, and returns None: the check result itself is right and stays
+    ``ok``.
+    """
+    from hub.issues import sync as _issues  # noqa: PLC0415 - SQLite only when a check finished
+    from hub.issues import values as _values  # noqa: PLC0415
+
+    try:
+        return _issues.sync(hub, found.folder, doc, at=stamp_time, rows=rows, doctor=doctor,
+                            values_fn=lambda wanted: _values.read_values(found.folder, found.config, wanted))
+    except Exception as exc:  # noqa: BLE001 - the issue list must never fail a finished check
+        doc["issues_error"] = {"reason_key": ISSUES_SYNC_FAILED}
+        notes.append(f"issues: {type(exc).__name__}: {exc}")
+        return None
 
 
 def _save_audit(hub: Path, found: project.Found, block: dict, stamp_time: str, last: dict | None, mark: str,

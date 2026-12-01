@@ -1,0 +1,53 @@
+{
+  "schema": "issues-change.v1",
+  "generated_at": "2026-12-01T09:30:00Z",
+  "action": "add",
+  "project": {
+    "id": "6d0203cce43bf8f3"
+  },
+  "ok": true,
+  "reason_key": null,
+  "reason": null,
+  "changes": {
+    "opened": [
+      7
+    ],
+    "reopened": [],
+    "closed": [],
+    "updated": []
+  },
+  "sources_ran": [],
+  "issue": {
+    "number": 7,
+    "signature": "670cd445aa8f54e2",
+    "source": "manual",
+    "rule": "manual",
+    "locale": "fr",
+    "resource": "lib/l10n/app_fr.arb",
+    "key": "hello",
+    "title_key": "issues.title.manual",
+    "title_params": {
+      "text": "Placeholder reads oddly"
+    },
+    "severity": "warning",
+    "status": "open",
+    "origin": "manual",
+    "count": 1,
+    "samples": [
+      {
+        "resource": "lib/l10n/app_fr.arb",
+        "key": "hello",
+        "line": null
+      }
+    ],
+    "opened_at": "2026-12-01T09:30:00Z",
+    "last_seen_at": null,
+    "last_checked_at": null,
+    "closed_at": null,
+    "close_reason": null,
+    "closed_by": null,
+    "note": null,
+    "title": "Placeholder reads oddly",
+    "events": null
+  }
+}
