@@ -267,6 +267,27 @@ describe("Issues screen", () => {
     assert.equal(buttons(s.panel(), "Ignore").length, 1);
   });
 
+  it("after Ignore went through and was undone, the reason field does not reopen by itself", () => {
+    const s = screen();
+    const open = model({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } });
+    s.show(open);
+    buttons(s.panel(), "Ignore")[0].click();
+    const field = () => s.panel().findAll((el) => el.tagName === "input" && el.getAttribute("aria-label") === "Why ignore this issue" && shown(el))[0];
+    field().value = "Brand name";
+    field().fire("input");
+    // The tool ignored issue 3: its card now offers Stop Ignoring, not the field.
+    const ignored = JSON.parse(JSON.stringify(open)) as IssuesState;
+    ignored.issues.find((i) => i.number === 3)!.status = "ignored";
+    Object.assign(ignored.detail!, { status: "ignored", canIgnore: false, canUnignore: true, next: { kind: "ignored" } });
+    s.show(ignored);
+    assert.equal(field(), undefined);
+    // Stop Ignoring went through: back to the plain Ignore button, the old reason gone.
+    s.show(open);
+    assert.equal(field(), undefined);
+    buttons(s.panel(), "Ignore")[0].click();
+    assert.equal(field().value, "");
+  });
+
   it("an ignored issue's card: neutral status, its reason, and Stop Ignoring", () => {
     const s = screen();
     const r = issuesRig({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } });
