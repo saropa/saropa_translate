@@ -40,6 +40,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex  # quoting for the printed POSIX commands
 import shutil
 import subprocess
 import sys
@@ -294,7 +295,8 @@ class Plan:
     @property
     def vsix(self) -> Path:
         """The file build.py package writes for this version."""
-        return EXTENSION / f"{self.name}-{self.version}.vsix"
+        # The repo root: package moves the .vsix there once it has passed every check.
+        return REPO / f"{self.name}-{self.version}.vsix"
 
 
 def read_manifest() -> dict:
@@ -524,6 +526,19 @@ def github_release(plan: Plan) -> bool:
     return result.returncode == 0
 
 
+def cd_command(folder: Path | str, windows: bool | None = None) -> str:
+    """The command that changes into *folder*, for this platform's shell.
+
+    *windows* defaults to the running platform; it is a parameter so both forms can be tested.
+    """
+    windows = os.name == "nt" if windows is None else windows
+    # cmd needs /d to change drive as well, and takes double quotes.
+    if windows:
+        return f'cd /d "{folder}"'
+    # POSIX shells reject /d; shlex quotes spaces, "$" and quotes so nothing expands.
+    return f"cd {shlex.quote(str(folder))}"
+
+
 def step_commands(plan: Plan) -> dict[str, str]:
     """The command line of each step from the Marketplace on, as a person would type it.
 
@@ -531,9 +546,11 @@ def step_commands(plan: Plan) -> dict[str, str]:
     hand"). No token appears: vsce, ovsx and gh read their own sign-in.
     """
     node_vsce = f'node "{VSCE}"'
+    # Both uploads run from extension/, as publish_marketplace and publish_open_vsx do.
+    enter = cd_command(EXTENSION)
     return {
-        "marketplace": f'cd /d "{EXTENSION}" && {node_vsce} publish --packagePath "{plan.vsix}"',
-        "open vsx": f'cd /d "{EXTENSION}" && npx --yes ovsx publish "{plan.vsix}"',
+        "marketplace": f'{enter} && {node_vsce} publish --packagePath "{plan.vsix}"',
+        "open vsx": f'{enter} && npx --yes ovsx publish "{plan.vsix}"',
         "commit and push": (f'git -C "{REPO}" add -- {" ".join(p.relative_to(REPO).as_posix() for p in RELEASE_FILES)}'
                             f' && git -C "{REPO}" commit -m "release: {plan.tag}" && git -C "{REPO}" push {REMOTE} {RELEASE_BRANCH}'),
         "tag": f'git -C "{REPO}" tag -a {plan.tag} -m "Release {plan.tag}" && git -C "{REPO}" push {REMOTE} {plan.tag}',

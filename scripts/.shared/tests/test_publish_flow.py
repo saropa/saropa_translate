@@ -301,6 +301,39 @@ class ApplyVersionTests(unittest.TestCase):
         self.assertNotIn(flow.EXTENSION / "CHANGELOG.md", flow.RELEASE_FILES)
 
 
+class VsixLocationTests(unittest.TestCase):
+    """The install file is at the repo root, and every later step names that file."""
+
+    PLAN = flow.Plan(dry_run=True, skip_open_vsx=False, version="0.2.1", publisher="p", name="x")
+
+    def test_plan_vsix_is_in_the_repo_root(self):
+        """Not extension/: the package step moves the checked file to the root."""
+        self.assertEqual(self.PLAN.vsix, flow.REPO / "x-0.2.1.vsix")
+
+    def test_printed_commands_name_the_root_file(self):
+        """Marketplace, Open VSX and GitHub release commands all use the root path."""
+        commands = flow.step_commands(self.PLAN)
+        for name in ("marketplace", "open vsx", "github release"):
+            self.assertIn(f'"{self.PLAN.vsix}"', commands[name], name)
+        # The uploads still run from extension/, in this platform's form.
+        for name in ("marketplace", "open vsx"):
+            self.assertTrue(commands[name].startswith(flow.cd_command(flow.EXTENSION) + " && "), name)
+
+    def test_uploads_and_release_get_the_root_file(self):
+        """The commands actually run receive the same path (every command replaced by a fake)."""
+        done = mock.Mock(returncode=0, stdout="", stderr="")
+        for action in (flow.publish_marketplace, flow.publish_open_vsx, flow.github_release):
+            with mock.patch.object(flow, "run", return_value=done) as run:
+                self.assertTrue(action(self.PLAN))
+            self.assertIn(str(self.PLAN.vsix), run.call_args.args[0], action.__name__)
+
+    def test_cd_command_per_platform(self):
+        """``cd /d`` is cmd only; elsewhere a plain cd, quoted for a POSIX shell."""
+        self.assertEqual(flow.cd_command("C:\\a b", windows=True), 'cd /d "C:\\a b"')
+        self.assertEqual(flow.cd_command("/a/plain", windows=False), "cd /a/plain")
+        self.assertEqual(flow.cd_command("/a b/$x", windows=False), "cd '/a b/$x'")
+
+
 class SecretTests(unittest.TestCase):
     """Token values never reach the console."""
 

@@ -25,7 +25,7 @@ py -3 scripts/build.py --help
 |---|---|---|
 | `check` | Parse all scripts, US spelling scan, changelog section count | none (static) |
 | `test` | Unit tests (suites `tooling`, `i18n`, `bench`, `hub`, `models`, `daemon`, `extension`; default all; the names come from `.shared/suite_table.py`) with cache isolation; `extension` is `npm test`, skipped when `extension/node_modules` is absent | isolation env |
-| `package` | Compile and test the extension, write the `.vsix` and check its content; never part of `full`; needs `npm install` in `extension/` | none |
+| `package` | Compile and test the extension, write the `.vsix`, check its content and put it in the repo root; never part of `full`; needs `npm install` in `extension/` | none |
 
 A full build stops at the first failing step and prints a summary (pass, fail or skipped per step,
 seconds). Exit codes: 0 passed, 1 checks failed, 2 usage error (an unknown suite name included, checked

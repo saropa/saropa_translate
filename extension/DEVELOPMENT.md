@@ -24,7 +24,8 @@ cd ..
 py -3 scripts/build.py package
 ```
 
-`build.py package` compiles, tests and writes `extension/saropa-translate-<version>.vsix`, then
+`build.py package` compiles, tests and writes `saropa-translate-<version>.vsix` in the repo root
+(built in `extension/`, moved to the root only after every check passes), and
 refuses the file if it holds anything outside the allowlist, a drive path or a secret, if a
 relative `require` in its compiled code names a file it does not hold, or if it does not activate
 when installed into a throwaway VS Code profile (temporary `--user-data-dir` and

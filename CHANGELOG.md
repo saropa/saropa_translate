@@ -37,6 +37,22 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.2.4] - Unreleased
+
+The built install file is now in the project root, and the commands printed for finishing a release by hand also work on macOS. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-4)
+
+### Updated
+
+- `build.py package` now leaves the `.vsix` in the project root instead of `extension/`. A package that
+  fails a check never reaches the root, and `publish.py` uploads and releases the file from there.
+
+### Fixed
+
+- Fixed the commands that `publish.py` prints for finishing by hand using the Windows-only `cd /d` on
+  macOS and Linux.
+
+---
+
 ## [0.2.3] - 2026-11-30
 
 Screens are calmer: sections fold, each warning is marked once, and fixable setup steps are yellow instead of red. Allow Changes and its new Disallow Changes are one click each and work when you click them, only one model upgrade is suggested, and model clicks are no longer wrongly refused. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-3)

@@ -86,8 +86,8 @@ cd ..
 py -3 scripts/build.py package
 ```
 
-`build.py package` compiles and tests the extension, writes `extension/saropa-translate-<version>.vsix`
-and refuses the file if it holds anything outside its allowlist, a drive path or a secret.
+`build.py package` compiles and tests the extension, writes `saropa-translate-<version>.vsix` in the
+repository root and refuses the file if it holds anything outside its allowlist, a drive path or a secret.
 Maintainers release with `py -3 scripts/publish.py` (a dry run unless `full` is given).
 
 ## License

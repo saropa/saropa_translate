@@ -329,6 +329,60 @@ class RequiredFilesTests(unittest.TestCase):
         self.assertIn("!CHANGELOG.md", lines)
 
 
+class OutputLocationTests(unittest.TestCase):
+    """Where main() leaves the .vsix; Node, git and every check are replaced by fakes."""
+
+    NAME = "saropa-translate-9.9.9.vsix"
+
+    def _package(self, content: list[str], start: list[str]) -> tuple[int, bool, bool, str]:
+        """Run main() in a temp repo; *content* and *start* are the two checks' problems.
+
+        Returns the exit code, whether the file is at the root and in extension/, and the output.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            extension = repo / "extension"
+            extension.mkdir()
+            (extension / "package.json").write_text('{"version": "9.9.9"}', encoding="utf-8")
+            (repo / "LICENSE").write_text("x", encoding="utf-8")
+            # An older file of the same name must not survive as this run's result.
+            (repo / self.NAME).write_bytes(b"stale")
+
+            def run(args: list[str], _env: dict[str, str]) -> int:
+                """Stand in for npm test and vsce; vsce writes the zip inside extension/."""
+                if "--out" in args:
+                    # The stale root file is gone before the build starts.
+                    self.assertFalse((repo / self.NAME).exists())
+                    with zipfile.ZipFile(extension / args[-1], "w") as archive:
+                        archive.writestr("extension/package.json", "{}")
+                return 0
+
+            with mock.patch.multiple(cmd_package, REPO=repo, EXTENSION=extension, TOOL=extension / "tool",
+                                     VSCE=repo / "LICENSE", _run=run,
+                                     tracked_files=mock.Mock(return_value=[]),
+                                     copy_tool=mock.Mock(return_value=0),
+                                     missing_required=mock.Mock(return_value=content),
+                                     check_vsix=mock.Mock(return_value=[]),
+                                     verify_vsix=mock.Mock(return_value=start)), \
+                    mock.patch.object(cmd_package.shutil, "which", return_value="tool"), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out, \
+                    mock.patch("sys.stderr", new_callable=io.StringIO):
+                code = cmd_package.main()
+            return code, (repo / self.NAME).exists(), (extension / self.NAME).exists(), out.getvalue()
+
+    def test_clean_package_is_moved_to_the_root(self):
+        """The file ends at the root only, and the printed line measures it there."""
+        code, at_root, in_extension, out = self._package([], [])
+        self.assertEqual((code, at_root, in_extension), (0, True, False), out)
+        self.assertRegex(out.splitlines()[-1], re.escape(self.NAME) + r" \(\d+ bytes\)$")
+        self.assertNotIn(str(Path("extension") / self.NAME), out)
+
+    def test_refused_package_never_reaches_the_root(self):
+        """Either check refusing leaves no file in either place, the stale one included."""
+        for content, start in ((["leak"], []), ([], ["does not activate"])):
+            self.assertEqual(self._package(content, start)[:3], (1, False, False), (content, start))
+
+
 class CheckChangelogTests(unittest.TestCase):
     """``build.py check`` runs the packaging text scan on the root changelog."""
 

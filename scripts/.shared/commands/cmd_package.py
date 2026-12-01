@@ -23,7 +23,9 @@ marker file, so the bundled tool writes its data outside the extension folder
 Needs ``npm install`` in ``extension/`` once. Nothing is installed into the
 owner's VS Code (only into the throwaway profile, deleted afterwards), published
 or uploaded; no model, translation or owner go-ahead is used.
-The result is ``extension/saropa-translate-<version>.vsix`` (git-ignored).
+The result is ``saropa-translate-<version>.vsix`` in the repo root (git-ignored). It is
+built inside ``extension/`` and moved to the root only after every check has passed, so a
+refused package never reaches the root; a same-name file there is removed before building.
 
 Exit codes: 0 packaged and clean; 1 a step or the content check failed.
 """
@@ -546,9 +548,13 @@ def main() -> int:
         return 1
     env = {k: v for k, v in os.environ.items() if k not in DROPPED_ENV}
     version = json.loads((EXTENSION / "package.json").read_text(encoding="utf-8"))["version"]
+    # vsce writes inside extension/ and the checks run on that copy; the project root, where
+    # the owner and publish.py look, receives the file only after every check has passed.
     target = EXTENSION / f"saropa-translate-{version}.vsix"
-    # A failed run must not leave an older file that looks like this run's result.
+    final = REPO / target.name
+    # A failed run must not leave an older file that looks like this run's result, in either place.
     target.unlink(missing_ok=True)
+    final.unlink(missing_ok=True)
     # Compiled output of a deleted source file would otherwise be packaged.
     shutil.rmtree(EXTENSION / "out", ignore_errors=True)
     # A leftover tool copy would take over from the checkout while the unit tests run.
@@ -593,13 +599,21 @@ def main() -> int:
         print("package: refused, the packaged extension does not start:\n  " + "\n  ".join(problems), file=sys.stderr)
         return 1
     print("package: every relative require resolves; the packaged extension activated and opened every tab")
-    with zipfile.ZipFile(target) as archive:
+    # Moved only now, so a refused package never reaches the project root.
+    try:
+        target.replace(final)
+    except OSError as error:
+        # The checked file stays in extension/; the message names it so it is not lost.
+        print(f"package: could not move {target} to {final}: {error}", file=sys.stderr)
+        return 1
+    # Everything below reads the final path: the old one no longer exists.
+    with zipfile.ZipFile(final) as archive:
         names = archive.namelist()
     # The tool files are counted, not listed: hundreds of lines would hide the rest.
     other = [name for name in names if not name.startswith(TOOL_PREFIX)]
     print(f"package: {len(names)} files, {len(names) - len(other)} of them under {TOOL_PREFIX}; the others:\n  "
           + "\n  ".join(other))
-    print(f"package: {target} ({target.stat().st_size} bytes)")
+    print(f"package: {final} ({final.stat().st_size} bytes)")
     return 0
 
 
