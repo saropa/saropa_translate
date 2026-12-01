@@ -74,6 +74,16 @@ describe("unused Ollama files", () => {
     assert.equal(v.ask, null);
   });
 
+  it("carries the before-you-delete facts once per file, largest first, and says nothing it does not know", async () => {
+    const small = { name: `sha256-${"c".repeat(64)}`, bytes: 1_000_000_000, age_days: 3 };
+    const known = { name: `sha256-${"a".repeat(64)}`, bytes: 4_900_000_000, age_days: 40, modified: "2026-10-22", model: "qwen3:8b", model_date: "2026-09-01", last_used: "2026-10-20" };
+    const v = await scanned(harness(scanAnswer({ orphans: [small, known], orphan_count: 2 })));
+    const [first, second] = v.result!.unused!.items;
+    assert.deepEqual([first.sizeText, first.model, first.modelDate, first.lastUsed, first.modified], ["4.9 GB", "qwen3:8b", "2026-09-01", "2026-10-20", "2026-10-22"]);
+    // A file with no origin and no log line has nulls (the screen says "Origin unknown"), not invented values.
+    assert.deepEqual([second.sizeText, second.model, second.lastUsed, second.modified], ["1.0 GB", null, null, null]);
+  });
+
   it("gives the store in use no whole-folder actions and a stray store move, delete, ignore and use", async () => {
     const v = await scanned(harness(scanAnswer()));
     const [active, stray] = v.result!.stores;

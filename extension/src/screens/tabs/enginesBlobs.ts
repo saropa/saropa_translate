@@ -31,7 +31,9 @@ interface ScanStore { path: string; drive: string; bytes: number; blob_count: nu
 /** The scan document, only the fields this part reads. */
 export interface BlobsScan {
   store: string;
-  orphans: { name: string; bytes: number; age_days: number }[];
+  /** The preview fields are optional: an older tool sends only name, size and age, and the part still renders. */
+  orphans: { name: string; bytes: number; age_days: number; modified?: string | null; model?: string | null;
+    model_date?: string | null; last_used?: string | null }[];
   orphan_count: number;
   orphan_bytes: number;
   partial_count: number;
@@ -60,6 +62,23 @@ export interface BlobsButton {
 /** A sentence: a string key with its words. */
 export interface Say { key: string; params?: Record<string, string | number> }
 
+/**
+ * One unused file in "Why these files are unused": size, change day and age, and what is known of its origin.
+ * Each fact is carried once; the screen words them.
+ */
+export interface BlobsFile {
+  name: string;
+  sizeText: string;
+  days: number;
+  /** Day the file was last written (YYYY-MM-DD), or null when unknown. */
+  modified: string | null;
+  /** The model it belonged to ("qwen3:8b") and the day of the manifest that names it; null when no source says. */
+  model: string | null;
+  modelDate: string | null;
+  /** Last day the server log shows the file in use; null when the log does not mention it. */
+  lastUsed: string | null;
+}
+
 /** One store row. */
 export interface BlobsStoreRow {
   path: string;
@@ -82,7 +101,7 @@ export interface BlobsView {
   outcome: { text: string; ok: boolean; logRef: string | null } | null;
   result: null | {
     /** Unused blobs of the store in use: the count and size are said once, here. */
-    unused: null | { say: Say; items: { name: string; sizeText: string; days: number }[]; more: number };
+    unused: null | { say: Say; items: BlobsFile[]; more: number };
     /** Why Delete and Move are off for the unused blobs (a download may be running), or null. */
     blocked: Say | null;
     partial: Say | null;
@@ -185,7 +204,10 @@ export function blobsView(ctx: TabContext): BlobsView {
     result: {
       unused: scan.orphan_count > 0 ? {
         say: { key: "engines.blobs.unused", params: { count: scan.orphan_count, size: sizeText(scan.orphan_bytes) } },
-        items: scan.orphans.slice(0, LIST_MAX).map((o) => ({ name: o.name.replace(/^sha256-/, "").slice(0, 12), sizeText: sizeText(o.bytes), days: o.age_days })),
+        // Largest first (the tool sorts too; sorting again keeps the preview right for any source of the scan).
+        items: [...scan.orphans].sort((a, b) => b.bytes - a.bytes).slice(0, LIST_MAX).map((o): BlobsFile => ({
+          name: o.name.replace(/^sha256-/, "").slice(0, 12), sizeText: sizeText(o.bytes), days: o.age_days,
+          modified: o.modified || null, model: o.model || null, modelDate: o.model_date || null, lastUsed: o.last_used || null })),
         more: Math.max(0, scan.orphans.length - LIST_MAX),
       } : null,
       blocked: scan.blocked ? { key: `engines.blobs.blocked.${scan.blocked}` } : null,

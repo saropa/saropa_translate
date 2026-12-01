@@ -116,6 +116,11 @@ This version shows each Setup action's progress, errors and questions inside the
   an inline question that names the size once; a folder Ollama does not use can be moved, deleted, ignored for good,
   or recorded as the model folder to use (the steps to apply it are shown; Ollama is never restarted). Nothing is
   touched while a download may be running, and files a model uses are never touched.
+- Find Unused Ollama Files has a collapsed Why these files are unused list, largest first. Each file shows its size,
+  the day it changed and its age, the model it belonged to (read from an older copy of the model in another Ollama
+  folder on the PC) and the last day Ollama's log shows it in use. A file no source names says Origin unknown. The
+  list only reads; the scan data (`engines blobs --scan`) gains the optional fields `modified`, `model`, `model_date`
+  and `last_used` per unused file, and keeps the old ones.
 - Setup > Settings has an Ollama model folder row (Ollama group): Choose Folder saves the path only, Clear returns to
   Ollama's own choice, and the row shows the command to copy that sets OLLAMA_MODELS (Ollama must be restarted for
   it to take effect). Use this folder for Ollama under Find Unused Ollama Files records the same value.
