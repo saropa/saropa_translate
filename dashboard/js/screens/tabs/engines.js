@@ -873,6 +873,8 @@
     const drawn = {};
     // Whether the person opened the change-folder help (it is always open while the disk is low).
     let diskOpen = false;
+    // The warning rows of the Engines list last seen (ids joined), so the group opens once per new warning.
+    let enginesWarnSig = "";
     let picker = null;
     // The open confirmation's bar and the data it was drawn from (see placeConfirm).
     let confirmNode = null;
@@ -976,7 +978,9 @@
         return el("div", { class: "engines-disk-folder-body" }, [
           el("p", { class: "kit-muted", text: ctx.t(d.low ? "engines.folder.low" : "engines.folder.explain") }),
           el("p", { class: "kit-muted", text: ctx.t("engines.folder.how") }),
-          commandBox(ctx, "OLLAMA_MODELS=<new folder>")]);
+          // Copy holds the variable name alone: that is the literal a person pastes into the Name field of the
+          // environment-variable dialog. The old "=<new folder>" tail was a placeholder that had to be edited out.
+          commandBox(ctx, "OLLAMA_MODELS")]);
       };
       const card = el("div", { class: "engines-disk-folder" });
       const draw = function () {
@@ -1150,6 +1154,16 @@
       models.update(modelGroups.filter(function (group) { return group.rows.length; }));
       // Unused Ollama files, stores and models: its own section at the very end of the tab.
       redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
+      // A warning on the Engines header must not hide its own fix: the group starts closed, so a row that
+      // newly needs a step (a service with no key) opens it. Only a changed set of warning rows opens it, so a
+      // group the person closes again stays closed over redraws.
+      const warnIds = shownEngines.filter(function (r) { return r.level === "attention" || r.level === "problem"; })
+        .map(function (r) { return r.id; });
+      const warnSig = warnIds.join("|");
+      if (warnSig !== enginesWarnSig) {
+        enginesWarnSig = warnSig;
+        if (warnIds.length) { engines.reveal(warnIds[0]); }
+      }
       // Read Model Licenses and what the last click recorded, under the models card.
       const unreached = view.online.state === "failed" || view.online.state === "offline";
       // The header carries a warning only for an online lookup that did not get through: its fix (Look Online
@@ -1197,6 +1211,7 @@
         diskOpen = false;
         lastView = null;
         holder = el("div", { class: "kit-tab engines-tab" });
+        enginesWarnSig = "";
         node.appendChild(holder);
         engines = kit.groupedList({ label: ctx.t("engines.engines.title"), foldId: "engines.engines" });
         models = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.models" });
