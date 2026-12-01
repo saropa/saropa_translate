@@ -61,6 +61,30 @@ if [ "$sg_status" -ne 0 ]; then
   exit "$sg_status"
 fi
 
+# ── locale catalog gates ──
+# Runs only when a staged file is a locale catalog, so unrelated commits stay fast. Why: a machine
+# translation can leak its own prompt, loop, or answer in the wrong script, and the dictionary-based
+# audit never opens the shipped catalogs; check_locale_garbage.py (stdlib only, no network, no model)
+# does, over this repository as a hub project. locale_catalog_check.py holds the catalog helpers
+# (missing keys, stale entries) that generate_locales.py audits with; importing it here fails the
+# commit when a change breaks them. Both live in scripts/.shared/i18n.
+if echo "$all_files" | grep -qE '(^|/)(l10n|strings|locales)/|bundle\.l10n.*\.json$|package\.nls.*\.json$'; then
+  $PY scripts/.shared/i18n/check_locale_garbage.py --project .
+  lg_status=$?
+  if [ "$lg_status" -ne 0 ]; then
+    echo ""
+    echo "Commit blocked: a locale catalog holds leaked prompt text, a loop, or the wrong script (see above)."
+    exit "$lg_status"
+  fi
+  (cd scripts/.shared/i18n && $PY -c "import locale_catalog_check")
+  lc_status=$?
+  if [ "$lc_status" -ne 0 ]; then
+    echo ""
+    echo "Commit blocked: locale_catalog_check.py no longer imports (see above)."
+    exit "$lc_status"
+  fi
+fi
+
 # ── changelog gate ──
 # One Unreleased section only, in a heading publish.py reads: automated sessions append to it,
 # never add another.

@@ -43,6 +43,14 @@
       "name": "Bangla"
     },
     {
+      "locale": "bg",
+      "name": "Bulgarian"
+    },
+    {
+      "locale": "ca",
+      "name": "Catalan"
+    },
+    {
       "locale": "zh",
       "name": "Chinese"
     },
@@ -51,12 +59,32 @@
       "name": "Chinese (Traditional)"
     },
     {
+      "locale": "hr",
+      "name": "Croatian"
+    },
+    {
+      "locale": "cs",
+      "name": "Czech"
+    },
+    {
+      "locale": "da",
+      "name": "Danish"
+    },
+    {
       "locale": "nl",
       "name": "Dutch"
     },
     {
+      "locale": "et",
+      "name": "Estonian"
+    },
+    {
       "locale": "fil",
       "name": "Filipino"
+    },
+    {
+      "locale": "fi",
+      "name": "Finnish"
     },
     {
       "locale": "fr",
@@ -67,12 +95,20 @@
       "name": "German"
     },
     {
+      "locale": "el",
+      "name": "Greek"
+    },
+    {
       "locale": "he",
       "name": "Hebrew"
     },
     {
       "locale": "hi",
       "name": "Hindi"
+    },
+    {
+      "locale": "hu",
+      "name": "Hungarian"
     },
     {
       "locale": "id",
@@ -91,8 +127,20 @@
       "name": "Korean"
     },
     {
-      "locale": "ko-KR",
-      "name": "Korean (South Korea)"
+      "locale": "lv",
+      "name": "Latvian"
+    },
+    {
+      "locale": "lt",
+      "name": "Lithuanian"
+    },
+    {
+      "locale": "ms",
+      "name": "Malay"
+    },
+    {
+      "locale": "nb",
+      "name": "Norwegian Bokmal"
     },
     {
       "locale": "fa",
@@ -111,8 +159,24 @@
       "name": "Portuguese (Brazil)"
     },
     {
+      "locale": "ro",
+      "name": "Romanian"
+    },
+    {
       "locale": "ru",
       "name": "Russian"
+    },
+    {
+      "locale": "sr",
+      "name": "Serbian"
+    },
+    {
+      "locale": "sk",
+      "name": "Slovak"
+    },
+    {
+      "locale": "sl",
+      "name": "Slovenian"
     },
     {
       "locale": "es",
@@ -121,6 +185,14 @@
     {
       "locale": "sw",
       "name": "Swahili"
+    },
+    {
+      "locale": "sv",
+      "name": "Swedish"
+    },
+    {
+      "locale": "ta",
+      "name": "Tamil"
     },
     {
       "locale": "th",

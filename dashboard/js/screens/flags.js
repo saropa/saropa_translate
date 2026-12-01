@@ -11,15 +11,21 @@
 (function (root) {
   "use strict";
 
-  // Language tag (as the hub writes it) to ISO 3166 country code.
+  // Language tag (as the hub writes it) to ISO 3166 country code, or null when no flag of that
+  // country is shipped (the neutral badge shows). One row per hub.locale_tags.TARGET_LOCALES tag
+  // (hub/tests/test_locale_list_sync.py fails on drift) plus the source language: pt-PT and
+  // zh-Hant are not rows, country() resolves them (region "pt"; script Hant to the zh-TW row).
   const LANGUAGES = {
-    "en": "us", "en-GB": "gb", "ar": "sa", "bn": "bd", "de": "de", "es": "es", "fa": "ir", "fil": "ph",
-    "fr": "fr", "he": "il", "hi": "in", "id": "id", "it": "it", "ja": "jp", "ko": "kr", "nl": "nl",
-    "pl": "pl", "pt": "pt", "pt-BR": "br", "pt-PT": "pt", "ru": "ru", "sw": "tz", "th": "th", "tr": "tr",
-    "uk": "ua", "ur": "pk", "vi": "vn", "zh": "cn", "zh-TW": "tw", "zh-Hant": "tw"
+    "en": "us", "en-GB": "gb", "ar": "sa", "bg": null, "bn": "bd", "ca": null, "cs": null, "da": null,
+    "de": "de", "el": null, "es": "es", "et": null, "fa": "ir", "fi": null, "fil": "ph", "fr": "fr",
+    "he": "il", "hi": "in", "hr": null, "hu": null, "id": "id", "it": "it", "ja": "jp", "ko": "kr",
+    "lt": null, "lv": null, "ms": null, "nb": null, "nl": "nl", "pl": "pl", "pt": "pt", "pt-BR": "br",
+    "ro": null, "ru": "ru", "sk": null, "sl": null, "sr": null, "sv": null, "sw": "tz", "ta": null,
+    "th": "th", "tr": "tr", "uk": "ua", "ur": "pk", "vi": "vn", "zh": "cn", "zh-TW": "tw"
   };
+  // Only languages with a shipped flag count (null rows have none).
   const SHIPPED = Object.keys(LANGUAGES).map(function (k) { return LANGUAGES[k]; })
-    .filter(function (code, i, all) { return all.indexOf(code) === i; });
+    .filter(function (code, i, all) { return code && all.indexOf(code) === i; });
 
   /** The entry of table for tag, ignoring letter case and "_" for "-". */
   function find(table, tag) {
@@ -40,6 +46,9 @@
       .map(function (c) { return String(c || "").toLowerCase(); })
       .find(function (c) { return SHIPPED.indexOf(c) >= 0; });
     if (own) { return own; }
+    // Fix: zh-Hant (script, no region) used to be its own row; as a row it was a locale the hub's list
+    // does not have. A Traditional script tag takes the zh-TW flag, as the row did, unless Simplified is named.
+    if (parts[0] === "zh" && parts.indexOf("hant") >= 0 && parts.indexOf("hans") < 0) { return LANGUAGES["zh-TW"]; }
     const region = parts.length > 1 && SHIPPED.indexOf(parts[parts.length - 1]) >= 0 ? parts[parts.length - 1] : null;
     return find(LANGUAGES, tag) || region || find(LANGUAGES, parts[0]) || null;
   }
