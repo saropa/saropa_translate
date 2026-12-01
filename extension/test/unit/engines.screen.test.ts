@@ -94,8 +94,9 @@ describe("engines screen: flowchart", () => {
     assert.ok(nodes[0].textContent.includes("0.40.16"));
     assert.ok(nodes[1].textContent.includes("Qwen 3.5, 9B"));
     assert.ok(nodes[3].textContent.includes("Ready to translate"));
-    // The model step states tag and size under the version; the source language is named, not coded.
-    assert.ok(nodes[1].textContent.includes("qwen3.5:9b · 6.6 GB"));
+    // The model step states the size under the human name and does not repeat the raw tag; the source language is named, not coded.
+    assert.ok(nodes[1].textContent.includes("6.6 GB"));
+    assert.ok(!nodes[1].textContent.includes("qwen3.5:9b"));
     assert.ok(nodes[2].textContent.includes("English"));
     assert.equal(byClass(l.screen, "has-step").length, 0, "nothing to do: no step");
     // Every step's status is the shared component, with its word.
@@ -134,6 +135,124 @@ describe("engines screen: flowchart", () => {
   });
 });
 
+describe("engines screen: per-step check time", () => {
+  /** The current fixture with the Files step's own time set (undefined deletes it); returns that step's card. */
+  function filesCard(own: string | null | undefined) {
+    const state = stateOf("current") as { checkedAt: string; flow: Array<Record<string, unknown>> };
+    const node = state.flow.find((n) => n.id === "files")!;
+    if (own === undefined) { delete node.checkedAt; } else { node.checkedAt = own; }
+    const l = load();
+    l.send({ type: "tab", tab: "engines", state, version: 1 });
+    return { card: l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === "files")[0], header: state.checkedAt };
+  }
+
+  it("a step older than the header shows its own relative time", () => {
+    const { card } = filesCard(new Date(NOW - 2 * 60 * 1000).toISOString());
+    assert.ok(card.textContent.includes("Checked 2 min ago"), card.textContent);
+  });
+
+  it("a step as fresh as the header shows no time (the header already says it)", () => {
+    const { card, header } = filesCard(new Date(NOW).toISOString());
+    assert.equal(header, new Date(NOW).toISOString());
+    assert.ok(!card.textContent.includes("Checked"), card.textContent);
+  });
+
+  it("a step with no time of its own shows none", () => {
+    const { card } = filesCard(undefined);
+    assert.ok(!card.textContent.includes("Checked"), card.textContent);
+  });
+});
+
+describe("engines screen: stale line and card Recheck", () => {
+  /** Files card of the current fixture with its own fields patched (Recheck action included unless told otherwise). */
+  function card(patch: Record<string, unknown>) {
+    const state = stateOf("current") as { flow: Array<Record<string, unknown>> };
+    const node = state.flow.find((n) => n.id === "files")!;
+    Object.assign(node, { recheckCard: { op: "recheckCard", label: "engines.action.recheck_card", args: { kind: "project" } } }, patch);
+    const l = load();
+    l.send({ type: "tab", tab: "engines", state, version: 1 });
+    return { l, card: l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === "files")[0] };
+  }
+  const minsAgo = (n: number) => new Date(NOW - n * 60 * 1000).toISOString();
+  const recheckButtons = (c: FakeElement) => c.findAll((el) => el.tagName === "button" && el.textContent === "Recheck");
+
+  it("a card under one minute behind the header (clock skew) shows no line and no button", () => {
+    const { card: c } = card({ checkedAt: new Date(NOW - 30 * 1000).toISOString() });
+    assert.ok(!c.textContent.includes("Checked"), c.textContent);
+    assert.equal(recheckButtons(c).length, 0);
+  });
+
+  it("a card time in the future of the header shows nothing", () => {
+    const { card: c } = card({ checkedAt: new Date(NOW + 5 * 60 * 1000).toISOString() });
+    assert.ok(!c.textContent.includes("Checked"), c.textContent);
+    assert.equal(recheckButtons(c).length, 0);
+  });
+
+  it("an unreadable time shows nothing", () => {
+    const { card: c } = card({ checkedAt: "not a date" });
+    assert.ok(!c.textContent.includes("Checked") && !c.textContent.includes("Last successful"), c.textContent);
+    assert.equal(recheckButtons(c).length, 0);
+  });
+
+  it("a failed check's old time reads as the last successful check, never as a plain Checked", () => {
+    const { card: c } = card({ checkedAt: minsAgo(5), checkFailed: true });
+    assert.ok(c.textContent.includes("Last successful check 5 min ago"), c.textContent);
+    assert.ok(!c.textContent.includes("Checked 5"), c.textContent);
+  });
+
+  it("the Recheck button is on a stale card only, and its click posts the card-scoped op", () => {
+    const { l, card: c } = card({ checkedAt: minsAgo(3) });
+    const buttons = recheckButtons(c);
+    assert.equal(buttons.length, 1);
+    buttons[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "recheckCard", args: { kind: "project" } });
+  });
+
+  it("a card as fresh as the header, or without a time, has no Recheck button", () => {
+    assert.equal(recheckButtons(card({ checkedAt: new Date(NOW).toISOString() }).card).length, 0);
+    assert.equal(recheckButtons(card({ checkedAt: null }).card).length, 0);
+  });
+
+  it("the Ready card (no check of its own) never shows a stale line", () => {
+    const state = stateOf("current") as { flow: Array<Record<string, unknown>> };
+    const node = state.flow.find((n) => n.id === "ready")!;
+    node.checkedAt = null;
+    node.recheckCard = null;
+    const l = load();
+    l.send({ type: "tab", tab: "engines", state, version: 1 });
+    const ready = l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === "ready")[0];
+    assert.equal(recheckButtons(ready).length, 0);
+  });
+});
+
+describe("engines screen: node detail lines", () => {
+  /** The current fixture with one flow node's detail key and params replaced. */
+  function withNode(id: string, patch: Record<string, unknown>) {
+    const state = stateOf("current") as { flow: Array<Record<string, unknown>> };
+    const node = state.flow.find((n) => n.id === id)!;
+    Object.assign(node, patch);
+    const l = load();
+    l.send({ type: "tab", tab: "engines", state, version: 1 });
+    return l.screen.findAll((el) => el.tagName === "li" && el.dataset?.id === id)[0];
+  }
+
+  it("the Files sentence uses the singular for one language", () => {
+    const node = withNode("files", { params: { kind: "engines.files.kind.flutter", source: "en", languages: 1 } });
+    assert.ok(node.textContent.includes("Source language English; 1 language."), node.textContent);
+    assert.ok(!node.textContent.includes("1 languages"));
+  });
+
+  it("the Files sentence uses the plural for several languages", () => {
+    const node = withNode("files", { params: { kind: "engines.files.kind.flutter", source: "en", languages: 8 } });
+    assert.ok(node.textContent.includes("Source language English; 8 languages."), node.textContent);
+  });
+
+  it("an empty detail string draws no detail line (the old-model sentence is empty)", () => {
+    const node = withNode("models", { detail: "engines.node.models.old_detail", params: {} });
+    assert.equal(byClass(node, "engines-node-detail").length, 0);
+  });
+});
+
 describe("engines screen: models, upgrade and engines", () => {
   it("every model row states its version and tag; untested numbers say so in gray", () => {
     const l = showing("outdated");
@@ -154,6 +273,28 @@ describe("engines screen: models, upgrade and engines", () => {
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "notNow", args: { tag: "qwen3.5:9b" } });
     // The download is the one primary, on the card.
     assert.equal(primaries(card).length, 1);
+  });
+
+  it("after a one-click make default the notice says the new default and Undo posts one op", () => {
+    const l = showing("trial", { defaultChange: { version: "Qwen 3.5, 9B",
+      undo: { op: "undoDefault", args: { tag: "qwen3:8b" }, label: "engines.default_changed.undo", params: { version: "Qwen 3, 8B" }, gate: "write" },
+      dismiss: { op: "dismissDefault", label: "engines.default_changed.dismiss" } } });
+    const note = byClass(l.screen, "engines-default-changed")[0];
+    assert.ok(note.textContent.includes("Default is now Qwen 3.5, 9B"));
+    const undo = note.findAll((el) => el.tagName === "button" && el.textContent.includes("Switch back to Qwen 3, 8B"))[0];
+    undo.click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "undoDefault", args: { tag: "qwen3:8b" } });
+    // No confirm bar sits anywhere: the click is the whole action.
+    assert.equal(byClass(l.screen, "kit-confirm").length, 0);
+  });
+
+  it("the upgrade card is neutral information: no yellow frame, no warning badge", () => {
+    const card = byClass(showing("download").screen, "engines-upgrade")[0];
+    const classes = String(card.className || card.getAttribute?.("class") || "");
+    assert.ok(classes.includes("level-neutral"), classes);
+    assert.ok(!classes.includes("level-attention"), classes);
+    assert.equal(card.findAll((el) => String(el.className || "").includes("level-attention")).length, 0);
+    assert.ok(!card.textContent.includes("Needs attention"));
   });
 
   it("every engine has its own row, and a new result keeps the other rows' elements", () => {
@@ -211,15 +352,6 @@ describe("engines screen: states", () => {
     assert.ok(bar.textContent.includes("Download and install the newest Ollama?"));
     bar.findAll((el) => el.tagName === "button" && el.textContent === "Update Ollama")[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "confirm").pop(), { type: "confirm", tab: "engines", confirmId: "c9" });
-  });
-
-  it("the upgrade card is neutral information: no yellow frame, no warning badge", () => {
-    const card = byClass(showing("download").screen, "engines-upgrade")[0];
-    const classes = String(card.className || card.getAttribute?.("class") || "");
-    assert.ok(classes.includes("level-neutral"), classes);
-    assert.ok(!classes.includes("level-attention"), classes);
-    assert.equal(card.findAll((el) => String(el.className || "").includes("level-attention")).length, 0);
-    assert.ok(!card.textContent.includes("Needs attention"));
   });
 
   it("online lookup off: says so, with Look Online Now", () => {
@@ -325,6 +457,51 @@ describe("engines screen: the confirmation and the comparison-model offer render
   });
 });
 
+describe("engines screen: every warning has its fix in the same card", () => {
+  it("a low disk alone does not mark the setup chart: its fix lives under the Models header", () => {
+    // Fix under test: the chart's border and badge followed the tab status, so a low disk made the chart
+    // yellow although none of its cards had a control for it.
+    const base = stateOf("current") as { machine: Record<string, unknown> };
+    const l = showing("current", { status: "attention", machine: { ...base.machine, freeText: "7.4 GB", storePath: "F:\Ollama", storeSource: "server", lowDisk: true } });
+    const flow = byClass(l.screen, "engines-part-flow")[0];
+    assert.equal(flow.classList.contains("level-attention"), false, "the chart carries no warning frame");
+    // The disk warning still shows, with its fix open beside it.
+    assert.equal(byClass(l.screen, "engines-disk-folder-body").length, 1);
+  });
+
+  it("a model row with a warning badge has its button on the row", () => {
+    const l = showing("not-installed");
+    const rows = byClass(l.screen, "engines-model");
+    const buttons = rows.flatMap((r) => r.findAll((el) => el.tagName === "button" && el.textContent.startsWith("Download")));
+    assert.ok(buttons.length > 0, "the in-use model that is not on this PC offers Download on its own row");
+    buttons[0].click();
+    assert.equal(l.posted.filter((m) => m.type === "op").pop()?.op, "download");
+  });
+
+  it("a pinned-model banner without the tool's fix text says in one sentence what to do", () => {
+    const pinned = { id: "pin", label: "Pinned model", about: "About it", name: "SAROPA_QWEN_MODEL", model: null, fix: null };
+    const l = showing("current", { settings: { fixed: null, pinned, keysFromEnv: null, thinkOff: null, stepDown: null, offload: null, models: {} } });
+    const banner = byClass(l.screen, "engines-setting-banner")[0];
+    assert.ok(banner.textContent.includes("remove SAROPA_QWEN_MODEL from this PC's environment variables, then restart VS Code"), banner.textContent);
+  });
+
+  it("an online lookup that did not get through shows Look Online Now in the same section", () => {
+    const l = showing("current", { online: { state: "failed", at: null, line: "x", lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } } });
+    const part = byClass(l.screen, "engines-part-online")[0];
+    const buttons = part.findAll((el) => el.tagName === "button" && el.textContent === "Look Online Now");
+    assert.equal(buttons.length, 1);
+    buttons[0].click();
+    assert.equal(l.posted.filter((m) => m.type === "op").pop()?.op, "recheck");
+  });
+
+  it("an old model list is plain information: no warning color class, header not marked", () => {
+    const base = stateOf("current") as { machine: Record<string, unknown> };
+    const l = showing("current", { machine: { ...base.machine, listDate: "2026-01-01", listStale: true, listAge: 300 } });
+    assert.equal(byClass(l.screen, "engines-stale").length, 0);
+    assert.ok(l.screen.textContent.includes("Model list is 300 days old"));
+  });
+});
+
 describe("engines screen: model folder", () => {
   /** A fixture state with the model drive's folder and low flag set. */
   function withDisk(low: boolean) {
@@ -352,11 +529,107 @@ describe("engines screen: model folder", () => {
     const body = byClass(l.screen, "engines-disk-folder-body")[0];
     assert.equal(shown(body), true);
     assert.ok(body.textContent.includes("Little space is left"));
-    assert.ok(l.screen.textContent.includes("Needs attention") || l.screen.textContent.includes("attention"));
+    // One marker only: the change-folder card carries the warning frame; the Models header does not repeat it.
+    assert.ok(byClass(l.screen, "engines-disk-folder")[0].classList.contains("level-attention"));
+    const modelsGroup = l.screen.findAll((el) => el.dataset && el.dataset.group === "models")[0];
+    assert.ok(!modelsGroup || !modelsGroup.classList.contains("level-attention"), "the Models header is not a second marker");
+    // The help is always open while low, so no toggle that does nothing is drawn.
+    assert.equal(l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Change folder").length, 0);
   });
 
   it("no low-disk fix is drawn when the disk is fine", () => {
     const l = withDisk(false);
     assert.ok(!l.screen.textContent.includes("Little space is left"));
+  });
+});
+
+/** The view model of a fixture with some of its checks changed (the callback edits the parsed check data in place). */
+function stateMutated(name: string, kind: CheckKind, mutate: (data: any) => void, dev = false, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const dir = path.join(ENGINES, name, "checks");
+  const checks = new Map<CheckKind, CheckResult>();
+  for (const file of fs.readdirSync(dir)) {
+    const k = file.replace(/\.json$/, "") as CheckKind;
+    const doc = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+    if (k === kind) { mutate(doc && doc.kind ? doc.data : doc); }
+    checks.set(k, doc && typeof doc.ok === "boolean" && doc.kind ? doc : { kind: k, at: new Date(NOW).toISOString(), ok: true, data: doc, lastGood: null });
+  }
+  const ctx = { t, dev, memory: {}, check: (k: CheckKind) => checks.get(k) || null, ref: (f: string) => `ref:${f}` } as unknown as TabContext;
+  return { ...(controller.state(ctx) as Record<string, unknown>), confirm: null, ...extra };
+}
+
+describe("engines screen: warning audit (every warning has its fix in its own card)", () => {
+  it("a widening switch's question opens in the settings card, never in a top banner", () => {
+    const keysFromEnv = { id: "k", label: "Use keys from the environment", about: "About it", on: false, confirm: "Allow it?", outcome: null };
+    const settings = { fixed: null, pinned: null, keysFromEnv, thinkOff: null, stepDown: null, offload: null, models: {} };
+    const l = showing("current", { settings, confirm: { id: "c1", text: "Allow it?", action: "Turn On", anchor: "settings" } });
+    const bar = byClass(l.screen, "kit-confirm")[0];
+    let at = bar.parentNode;
+    while (at && !at.classList.contains("engines-settings")) { at = at.parentNode; }
+    assert.ok(at, "the bar sits inside the settings card");
+    assert.ok(!byClass(l.screen, "engines-part-confirm").some((n) => !n.hidden && n.children.length > 0), "nothing at the top");
+  });
+
+  it("the controller anchors only a confirm-marked switch to the settings card", () => {
+    // No settings check: a setting click names no card, so a plain save never opens a bar in the card.
+    const ctx = { t, dev: false, memory: {}, check: () => null, ref: () => "" } as unknown as TabContext;
+    assert.equal(controller.anchor!("setting", { id: "k", on: true }, ctx), null);
+  });
+
+  it("a service that needs no key is a neutral fact, not a green or yellow status", () => {
+    const view = stateMutated("current", "keys", (d) => { d.keys = [{ engine: "libre", stored: false, needs_key: false }]; }) as { engines: { level: string }[] };
+    assert.equal(view.engines[0].level, "neutral");
+  });
+
+  it("a service that needs a key and has none stays a warning, with Add or Replace Key on its row", () => {
+    const l = showing("current");
+    const row = l.screen.findAll((el) => el.dataset && el.dataset.row === "key:google")[0] || l.screen;
+    assert.ok(row.findAll((el) => el.tagName === "button" && el.textContent === "Add or Replace Key").length >= 1);
+  });
+
+  it("a stopped Ollama with no start command says what to do and where, beside Re-check", () => {
+    const view = stateMutated("stopped", "engines", (d) => { delete d.cli.ollama_commands.start; }) as { flow: { id: string; detail: string; clear?: { label: string } | null; next: unknown }[] };
+    const node = view.flow[0];
+    assert.equal(node.next, null);
+    assert.equal(node.detail, "engines.node.ollama.stopped_manual_detail");
+    assert.equal(node.clear && node.clear.label, "engines.action.recheck");
+    const l = load();
+    l.send({ type: "tab", tab: "engines", state: { ...view, confirm: null }, version: 1 });
+    assert.ok(l.screen.textContent.includes("Start it from its app or with ollama serve, then use Re-check."));
+    assert.equal(l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Re-check").length >= 1, true);
+  });
+
+  it("the About section opens by itself while the online lookup has not got through, so its fix is visible", () => {
+    const l = showing("current", { online: { state: "failed", at: null, line: "x", lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } } });
+    const about = l.screen.findAll((el) => el.dataset && el.dataset.fold === "engines.about")[0];
+    assert.ok(about.hasAttribute("open"), "open while the warning stands");
+  });
+
+  it("the Free up disk space section says its title and intro once, not again inside its card", () => {
+    const blobs = { scan: { op: "blobsScan", label: "engines.blobs.scan" }, busy: null, outcome: { text: "The scan did not finish.", ok: false, logRef: null },
+      result: null, ask: null, use: null, level: "attention" };
+    const l = showing("current", { blobs });
+    const text = l.screen.textContent;
+    assert.equal(text.split("Free up disk space").length - 1, 1);
+    // The intro is read from the string file, so rewording it never breaks the test.
+    assert.equal(text.split(strings()["engines.blobs.intro"]).length - 1, 1);
+    // The failed scan is a warning: its fix (the scan button and a sentence) stands in the same card.
+    const card = byClass(l.screen, "engines-blobs")[0];
+    assert.ok(card.findAll((el) => el.tagName === "button" && el.textContent === "Find Unused Ollama Files").length === 1);
+    assert.ok(card.textContent.includes("Run Find Unused Ollama Files again"), card.textContent);
+  });
+
+  it("the Set Model Folder result carries an icon, not only a colored edge", () => {
+    const view = stateMutated("current", "engines", () => undefined, true) as { engines: { id: string; note: unknown }[] };
+    const nllb = view.engines.find((r) => r.id === "nllb");
+    // The fixture may carry no NLLB row; the note is then drawn from a row built here.
+    const row = nllb || { id: "nllb", name: "NLLB", level: null, word: "engines.engine.not_in_use", detail: "engines.engine.nllb.missing", params: {}, key: null,
+      devOnly: true, variant: null, revision: null, versionNote: null, folder: null, pickFolder: true, note: null };
+    const engines = view.engines.filter((r) => r.id !== "nllb").concat([{ ...row, note: { level: "attention", line: "Pick a folder." } } as never]);
+    const l = load();
+    l.send({ type: "tab", tab: "engines", state: { ...view, dev: true, engines, confirm: null }, version: 1 });
+    const note = byClass(l.screen, "engines-engine-note")[0];
+    assert.ok(note, "the note is drawn");
+    assert.ok(note.findAll((el) => el.classList.contains("codicon-warning")).length === 1, "an attention note has the warning icon");
+    assert.ok(note.textContent.includes("Pick a folder."));
   });
 });

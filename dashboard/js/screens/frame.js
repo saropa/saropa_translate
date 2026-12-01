@@ -292,8 +292,9 @@
       const running = run.phase === "running";
       if (lastPhase !== run.id + ":" + run.phase) {
         // While running the word says so; ended, it says how it went.
-        runIcon.replaceChildren(kit.status({ level: phaseLevel(run.phase),
-          word: run.phase === "running" ? t("kit.status.running") : undefined }).node);
+        // An ended run draws no pill: the box's own border already carries its status (one signal per
+        // status), and a second "OK" pill beside the card's own status said the same thing twice.
+        runIcon.replaceChildren(...(run.phase === "running" ? [kit.status({ level: phaseLevel(run.phase), word: t("kit.status.running") }).node] : []));
         kit.statusFrame(runBox, phaseLevel(run.phase));
         live.textContent = running ? t("kit.run.started", { label: run.label || "" }) : runWords(run);
         // A new run resets the Stop button the last run may have left as "Stopping...".
@@ -301,7 +302,14 @@
         runStop.querySelectorAll(".btn-label")[0].textContent = t("kit.run.stop");
         lastPhase = run.id + ":" + run.phase;
       }
-      runLabel.textContent = runWords(run);
+      // A clean finish with no summary of its own would only say "Finished: <action>", which repeats the
+      // card's status; but a blank result gave no visible confirmation, so it says "Done in 0:12" (the
+      // elapsed time is folded into that line, so the separate Elapsed text is hidden to say it once).
+      // Failures, stops and real summaries keep their words.
+      const bareDone = run.phase === "done" && !run.summary;
+      const doneTime = bareDone ? kit.elapsed(run.startedAt, run.endedAt) : null;
+      runLabel.textContent = bareDone ? (doneTime ? t("kit.run.done_in", { time: doneTime }) : t("kit.run.done")) : runWords(run);
+      runLabel.hidden = !runLabel.textContent;
       // The current item ("German: appTitleCount") shows the run is alive.
       runItem.textContent = running && run.item ? run.item : "";
       runItem.hidden = !runItem.textContent;
@@ -310,12 +318,11 @@
         runBar.update({ done: run.done, total: run.total, percent: run.percent });
       }
       paintElapsed();
+      // The log path is not printed: the Open Log button is the one way to the log (each fact once),
+      // and the screen never needs the path itself.
       runLog.replaceChildren();
-      if (!running && run.log) {
-        kit.append(runLog, [el("span", { text: t("kit.run.log_label") }), el("code", { class: "kit-path", text: run.log })]);
-      }
       placeRun();
-      runLog.hidden = running || !run.log;
+      runLog.hidden = true;
       runStop.hidden = !running;
       runOpenLog.hidden = running || !run.log;
       runDismiss.hidden = running;
@@ -326,8 +333,10 @@
     function paintElapsed() {
       const run = current && current.run;
       const value = run ? kit.elapsed(run.startedAt, run.phase === "running" ? null : run.endedAt) : null;
-      runElapsed.textContent = value ? t("kit.run.elapsed", { time: value }) : "";
-      runElapsed.hidden = !value;
+      // A bare clean finish already says its time in the label ("Done in 0:12"); not repeated here.
+      const inLabel = Boolean(run) && run.phase === "done" && !run.summary;
+      runElapsed.textContent = value && !inLabel ? t("kit.run.elapsed", { time: value }) : "";
+      runElapsed.hidden = !runElapsed.textContent;
     }
 
     /** Tick the elapsed time each second while a run goes. */

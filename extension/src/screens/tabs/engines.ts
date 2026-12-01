@@ -97,6 +97,21 @@ export interface FlowNode {
    * the plain version plus tag, size, installed date and build). Null on the other steps.
    */
   model: { tag: string; size: string | null; installedDate: string | null; build: string | null } | null;
+  /**
+   * When the check behind this step last ran (ISO), or null/absent when unknown. The screen draws it only
+   * when it is older than the header's time, so a step that is as fresh as the header never repeats it.
+   */
+  checkedAt?: string | null;
+  /**
+   * True when the check behind this step failed, so `checkedAt` is the last GOOD time, not a fresh one. The
+   * screen words the line as "Last successful check" then, so an old time never reads as a passed check.
+   */
+  checkFailed?: boolean;
+  /**
+   * The card-scoped Recheck: reads only this step's own check again (op `recheckCard`). Null for a step with
+   * no check of its own (Ready). Shown only beside the stale-time line.
+   */
+  recheckCard?: ViewAction | null;
 }
 
 /**
@@ -183,6 +198,13 @@ export interface ModelRow {
   command: string | null;
   /** The row menu: only what applies (kit menu). */
   actions: ViewAction[];
+  /**
+   * The inline control that clears this row's yellow or red badge (a button on the row itself, not only
+   * the "..." menu). Null for a row without a warning. A row with a warning has this or `fixText`.
+   */
+  fix: ViewAction | null;
+  /** String key of the plain sentence that says what to do when no button can do it (a model too big for the card). */
+  fixText: string | null;
 }
 
 /** The upgrade card (plan 8): a better measured model fits this PC. */
@@ -218,6 +240,26 @@ export interface FollowUps {
   goBack: ViewAction | null;
   remove: { action: ViewAction; endsGoBack: boolean }[];
   oldTexts: number | null;
+}
+
+/**
+ * What a one-click Make Default left behind: the new default's version and, when a previous default is
+ * known, an inline Undo that switches back. Kept in memory until dismissed, undone or the next change.
+ */
+export interface DefaultChange {
+  /** Plain version of the model that is now the default ("Qwen 3.5, 9B"). */
+  version: string;
+  /** Switch back to the previous default; null when none was known. */
+  undo: ViewAction | null;
+  /** Dismiss the notice (clears the Undo too). */
+  dismiss: ViewAction;
+}
+
+/** What the controller remembers of a Make Default click (tags and versions; only text reaches the screen). */
+interface DefaultChangeMemory {
+  version: string;
+  previousTag: string | null;
+  previousVersion: string | null;
 }
 
 /** The result line under Read Model Licenses: the two counts, or the words of a refused start. */
@@ -266,6 +308,8 @@ export interface EnginesView {
   baseline: TrialBaseline | null;
   /** Unused Ollama files, stores and models (enginesBlobs.ts); filled by the controller from what it remembers. */
   blobs: BlobsView | null;
+  /** The notice after a one-click Make Default ("Default is now X" + Undo), or null. */
+  defaultChange: DefaultChange | null;
 }
 
 // ---- reading the checks --------------------------------------------------------------------------
@@ -346,8 +390,22 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
   if (role === "suggested" && dismissed && dismissed === r.tag) {
     actions.push({ op: "showUpgrade", label: "engines.action.show_upgrade", params });
   }
+  // A badge on the row must come with its fix on the row (owner rule: no warning without its control). The
+  // "..." menu alone does not count: it hides the act. Rows without a warning get none.
+  let fix: ViewAction | null = null;
+  let fixText: string | null = null;
+  // The neutral suggested row is not a warning, so it draws no fix; the upgrade card above it is the action.
+  if (level === "attention" || level === "problem") {
+    if (cli.default.state === "too_big") {
+      // The fix is another model, which no button on this row can pick: say where to look.
+      fixText = "engines.model.fix.too_big";
+    } else {
+      // Not on this PC: its Download. Fit not known: read the PC again.
+      fix = actions.find((a) => a.op === "download") || RECHECK_LOCAL;
+    }
+  }
   return {
-    tag: r.tag, modelId: r.model_id, version: r.version, level, word, role,
+    tag: r.tag, modelId: r.model_id, version: r.version, level, word, role, fix, fixText,
     installed: r.installed, sizeText: gbText(r.installed_size_bytes) || r.download_text, build: r.installed_build,
     installedDate: r.installed_date, fits: r.fits, needGb: r.vram_need_gb, needSource: r.vram_source,
     brokenPct: pctOf(r.measured?.broken_rate), goodPct: pctOf(r.measured?.good_rate), wrongPct: pctOf(r.measured?.wrong_rate),
@@ -376,7 +434,10 @@ function ollamaNode(data: EnginesData): FlowNode {
   if (cli.ollama.state === "not_running") {
     const start = cmds?.start;
     // Installed but stopped is one click from working: a warning, though the later steps still wait.
-    return { ...base, level: setupLevel("ollama.stopped"), blocks: true, word: "engines.node.ollama.stopped", detail: "engines.node.ollama.stopped_detail", params: {},
+    // Fix: without a start command this PC has no Start button, and the card showed "Not running" with only
+    // Re-check, which cannot start anything. The sentence now says what to do and where, then Re-check.
+    return { ...base, level: setupLevel("ollama.stopped"), blocks: true, word: "engines.node.ollama.stopped",
+      detail: usable(start) ? "engines.node.ollama.stopped_detail" : "engines.node.ollama.stopped_manual_detail", params: {},
       next: usable(start) ? { op: "ollama", args: { step: "start" }, label: "engines.action.start" } : null,
       command: usable(start) ? start.line : "ollama serve" };
   }
@@ -630,13 +691,16 @@ function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<
   if (!keyData) {
     rows.push({ id: "services", name: "", level: keys && !keys.ok ? "problem" : "checking",
       word: keys && !keys.ok ? "engines.engine.failed" : "engines.engine.checking", detail: "engines.engine.services.checking", params: {}, key: null, devOnly: false,
+      // A failed key check is red: the row carries the control that reads the keys again (a checking row needs none).
+      ...(keys && !keys.ok ? { actions: [RECHECK_LOCAL] } : {}),
       ...NO_MODEL });
   } else if (!keyData.available) {
     note = "engines.keys.unavailable";
   } else {
     for (const k of keyData.keys) {
       // The row id keeps the raw engine id (it goes back on the key command); the name is for people.
-      rows.push({ id: `key:${k.engine}`, name: serviceName(k.engine), level: k.stored ? "ok" : k.needs_key ? "attention" : "ok",
+      rows.push({ id: `key:${k.engine}`, name: serviceName(k.engine), // Fix: a service that needs no key showed a green "No service key"; green says all is well, so it is a neutral fact.
+        level: k.stored ? "ok" : k.needs_key ? "attention" : "neutral",
         word: k.stored ? "engines.engine.key_stored" : "engines.engine.key_missing", detail: k.stored ? "engines.engine.service.stored" : "engines.engine.service.missing",
         params: { engine: k.engine }, key: { stored: k.stored, canSet: true, canDelete: k.stored }, devOnly: false,
         // An online service publishes no model version to this tool; the row says so instead of leaving the fact out.
@@ -681,6 +745,8 @@ export interface ViewInput {
   nllbHidden?: boolean;
   /** The result line of the last Set Model Folder click, kept by the controller. */
   nllbNote?: EngineRow["note"];
+  /** The last one-click Make Default, kept by the controller; null when none or cleared. */
+  defaultChange?: DefaultChange | null;
 }
 
 /** The whole view model of the tab. */
@@ -691,7 +757,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null, settings: null, baseline: null, blobs: null,
+    readLicenses: null, licenses: null, settings: null, baseline: null, blobs: null, defaultChange: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -708,7 +774,25 @@ export function buildView(input: ViewInput): EnginesView {
   const oNode = ollamaNode(data);
   const ollamaUsable = cli.ollama.state === "running";
   const mNode = modelsNode(data, !ollamaUsable && !!oNode.blocks);
-  const flow = chain([oNode, mNode, filesNode(input.project, pre)]).map((n) => withClearAction(n, input.dismissed !== null));
+  // Each step carries the time of the check it was read from (read-only; no new check is started). Ollama and
+  // Model come from the engine check, Files from the project check, which can be older than the header.
+  // A failed check keeps its last-good data, so its stamp is the last-good time, never a fresh one.
+  const stampOf = (r: CheckResult<unknown> | null): string | null => (r ? (r.ok ? r.at : r.lastGood?.at ?? null) : null);
+  // Which check each step reads, so its Recheck re-runs exactly that one (read-only; never a download or a run).
+  const sources: Record<FlowNode["id"], { kind: "engines" | "project"; result: CheckResult<unknown> | null } | null> = {
+    ollama: { kind: "engines", result: input.engines }, models: { kind: "engines", result: input.engines },
+    files: { kind: "project", result: input.project }, ready: null,
+  };
+  const flow = chain([oNode, mNode, filesNode(input.project, pre)]).map((n) => {
+    const src = sources[n.id];
+    return {
+      ...withClearAction(n, input.dismissed !== null),
+      checkedAt: stampOf(src?.result ?? null),
+      // A failed check: the time is the last good one; flagged so the card never implies the check passed.
+      checkFailed: Boolean(src?.result && !src.result.ok),
+      recheckCard: src ? { op: "recheckCard", label: "engines.action.recheck_card", args: { kind: src.kind } } : null,
+    };
+  });
   const upgrade = upgradeCard(data, models, input.dismissed);
   // One primary: the first node's next step in chain order, else the upgrade card's step.
   const firstStep = flow.find((n) => n.next && n.level !== "waiting")?.next || null;
@@ -736,6 +820,7 @@ export function buildView(input: ViewInput): EnginesView {
     settings: null,
     baseline: baselineOf(input.baselineTag, models, upgrade),
     blobs: null,
+    defaultChange: input.defaultChange || null,
   };
 }
 
@@ -758,13 +843,17 @@ function onlineState(data: EnginesData): EnginesView["online"] {
   if (!data.onlineOn && !data.onlineResult) {
     return { state: "off", at: null, line: null, lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } };
   }
+  // A lookup that did not get through is a warning on the About header, so its fix (try again) sits in the same
+  // section; before, the failed and offline states showed the warning with no control.
+  const again = { op: "recheck", label: "engines.action.look_online", gate: "online" as const };
   if (data.onlineError) {
-    return { state: "failed", at: null, line: data.onlineError, lookNow: null };
+    return { state: "failed", at: null, line: data.onlineError, lookNow: again };
   }
   if (!data.onlineResult) {
     return { state: "never", at: null, line: null, lookNow: null };
   }
-  return { state: data.onlineResult.offline ? "offline" : "checked", at: data.onlineResult.checked_at, line: null, lookNow: null };
+  return { state: data.onlineResult.offline ? "offline" : "checked", at: data.onlineResult.checked_at, line: null,
+    lookNow: data.onlineResult.offline ? again : null };
 }
 
 // ---- the controller --------------------------------------------------------------------------------
@@ -774,7 +863,6 @@ type Pending =
   | { kind: "ollama"; step: "install" | "update" | "start" }
   | { kind: "download"; tag: string; update: boolean }
   | { kind: "trial"; tag: string }
-  | { kind: "makeDefault"; tag: string }
   | { kind: "goBack" }
   | { kind: "remove"; tag: string }
   | { kind: "useForLanguage"; tag: string; modelId: string; locale: string }
@@ -816,6 +904,8 @@ async function recheck(ctx: TabContext): Promise<void> {
 /** Run the clicked action; afterwards the engine check runs again so every row shows the new state. */
 async function runPending(p: Pending, ctx: TabContext): Promise<void> {
   const t = ctx.t;
+  // The next change retires the Make Default notice: its Undo would switch back over newer work.
+  delete ctx.memory[DEFAULT_CHANGE];
   switch (p.kind) {
     case "ollama": {
       const labels = { install: t("Installing Ollama"), update: t("Updating Ollama"), start: t("Starting Ollama") };
@@ -854,10 +944,6 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       }
       break;
     }
-    case "makeDefault":
-      await ctx.run({ label: t("Making {version} the default", { version: versionLabel(ctx, p.tag) }), script: "translate",
-        args: ["engines", "make-default", p.tag, "--format", "json"], log: "always" });
-      break;
     case "goBack":
       await ctx.run({ label: t("Going back to the previous model"), script: "translate", args: ["engines", "go-back", "--format", "json"], log: "always" });
       break;
@@ -889,6 +975,51 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       return;
   }
   ctx.requestCheck("engines", p.kind);
+}
+
+/**
+ * Make a model the default on one click (owner ruling: no confirmation). Safety is visible feedback
+ * instead: the run bar spins while it saves, then the card says "Default is now X" with an inline Undo
+ * back to the previous default. Only the default setting is written: no model is loaded, downloaded
+ * or run, so no owner go-ahead applies.
+ */
+async function applyDefault(ctx: TabContext, tag: string): Promise<void> {
+  const row = rowOf(ctx, tag);
+  // A tag the status does not list is not a model on screen; the click still ends in a redraw.
+  if (!row) {
+    ctx.refresh();
+    return;
+  }
+  // Captured before the run: afterwards the status names the new default, so Undo needs the old one now.
+  const prev = engineData(ctx)?.cli.default;
+  const previousTag = prev && prev.tag && prev.tag.toLowerCase() !== row.tag.toLowerCase() ? prev.tag : null;
+  const previousVersion = previousTag ? versionLabel(ctx, previousTag) : null;
+  // A notice from an earlier change must not stand while this one saves.
+  delete ctx.memory[DEFAULT_CHANGE];
+  ctx.refresh();
+  const outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version: row.version }), script: "translate",
+    args: ["engines", "make-default", row.tag, "--format", "json"], log: "always" });
+  // Only a saved change says "Default is now X"; a failure is already on the run bar and leaves no Undo.
+  if (outcome.ok) {
+    ctx.memory[DEFAULT_CHANGE] = { version: row.version, previousTag, previousVersion } satisfies DefaultChangeMemory;
+  }
+  ctx.requestCheck("engines", "makeDefault");
+  ctx.refresh();
+}
+
+/** The notice view of the remembered Make Default, or null. */
+function defaultChangeView(ctx: TabContext): DefaultChange | null {
+  const m = ctx.memory[DEFAULT_CHANGE] as DefaultChangeMemory | undefined;
+  if (!m) {
+    return null;
+  }
+  return {
+    version: m.version,
+    // Undo is the same one-click make-default, aimed at the previous default.
+    undo: m.previousTag && m.previousVersion
+      ? { op: "undoDefault", args: { tag: m.previousTag }, label: "engines.default_changed.undo", params: { version: m.previousVersion }, gate: "write" } : null,
+    dismiss: { op: "dismissDefault", label: "engines.default_changed.dismiss" },
+  };
 }
 
 /** "Qwen 3.5, 9B" for a tag, from the newest status (the version is always said, owner ruling). */
@@ -954,9 +1085,7 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
     case "trial":
       return row ? { text: t("Try {version} on 20 texts? This runs the model on this PC; nothing is saved to any project.", { version: row.version }),
         action: t("Try {version}", { version: row.version }), data: { kind: "trial", tag: row.tag } satisfies Pending } : null;
-    case "makeDefault":
-      return row ? { text: t("Make {version} the default model? The current one is remembered, so Go Back can return to it.", { version: row.version }),
-        action: t("Make Default"), data: { kind: "makeDefault", tag: row.tag } satisfies Pending } : null;
+    // makeDefault has no confirmation: it applies on one click (applyDefault) and offers Undo instead.
     case "goBack":
       return data?.cli.rollback?.available ? { text: t("Go back to the previous default model?"), action: t("Go Back"),
         data: { kind: "goBack" } satisfies Pending } : null;
@@ -1039,6 +1168,8 @@ export const NLLB_HIDDEN_SETTING = "nllbHidden";
 const LICENSES = "engines.licenses";
 /** The memory key of the comparison model a failed trial lacked. */
 const BASELINE = "engines.baseline";
+/** The memory key of the last one-click Make Default (its notice and Undo). */
+const DEFAULT_CHANGE = "engines.defaultChange";
 
 /** The memory key of the last Set Model Folder result line (shown on the NLLB row). */
 const NLLB_NOTE = "engines.nllbNote";
@@ -1062,7 +1193,8 @@ async function pickNllbFolder(ctx: TabContext): Promise<void> {
     return;
   }
   if (!ctx.pickFile) {
-    say("attention", ctx.t("The folder picker is not available here."));
+    // The note is a warning, so it names what to do and where (the picker only exists in the VS Code window).
+    say("attention", ctx.t("The folder picker is not available here. Open Saropa Translate in VS Code to choose the folder."));
     return;
   }
   const current = engineData(ctx)?.cli.engines?.find((e) => e.id === "nllb")?.folder || undefined;
@@ -1106,6 +1238,7 @@ export const controller: TabController = {
       baselineTag: typeof ctx.memory[BASELINE] === "string" ? ctx.memory[BASELINE] as string : null,
       nllbHidden: ctx.setting?.(NLLB_HIDDEN_SETTING) === true,
       nllbNote: (ctx.memory[NLLB_NOTE] as EngineRow["note"] | undefined) || null,
+      defaultChange: defaultChangeView(ctx),
     });
     // The settings beside the models, from the tool's settings catalog (settings UI plan step 7).
     view.settings = settingsView(ctx, ctx.check<SettingsData>("settings"), ctx.check<EnginesData>("engines"),
@@ -1150,6 +1283,7 @@ export const controller: TabController = {
       case "download":
       case "trial":
       case "makeDefault":
+      case "undoDefault":
         // The upgrade card owns its suggested model (and the comparison model of a failed trial).
         if (view.upgrade && tag && (tag === view.upgrade.suggested.tag.toLowerCase() || tag === view.baseline?.tag.toLowerCase())) {
           return "upgrade";
@@ -1166,6 +1300,12 @@ export const controller: TabController = {
       case "keySet":
       case "keyDelete":
         return "engines";
+      case "setting":
+        // Fix: the question of a widening switch ("Use keys from the environment") had no card, so it
+        // opened in the top part, a banner away from the switch that asked it. It now opens in the
+        // settings card's own slot, under the switches.
+        // Only the switch that asks first has a question to place; the others save in their own row.
+        return view.settings?.keysFromEnv?.confirm && str(args, "id") === view.settings.keysFromEnv.id ? "settings" : null;
       default:
         // Settings rows draw their own outcome line in place.
         return null;
@@ -1185,6 +1325,22 @@ export const controller: TabController = {
       ctx.refresh();
       return;
     }
+    // Make Default and its Undo apply on this click, with no confirmation (owner ruling).
+    if (op === "makeDefault" || op === "undoDefault") {
+      const tag = str(args, "tag");
+      if (tag) {
+        await applyDefault(ctx, tag);
+      } else {
+        ctx.refresh();
+      }
+      return;
+    }
+    // Dismiss clears the notice and its Undo; nothing else changes.
+    if (op === "dismissDefault") {
+      delete ctx.memory[DEFAULT_CHANGE];
+      ctx.refresh();
+      return;
+    }
     // The legacy NLLB row: hide it or show it again. Saves a VS Code flag only (no model, download or run)
     // and ends with a visible redraw. Its model folder goes through pickNllbFolder below.
     if (op === "nllbHide" || op === "nllbShow") {
@@ -1195,6 +1351,19 @@ export const controller: TabController = {
     // Re-check and Look Online Now: a click that goes online for version numbers only.
     if (op === "recheck") {
       await recheck(ctx);
+      return;
+    }
+    // Card Recheck: one step's own read-only check, nothing else. The kind is whitelisted because it comes from
+    // the page; no online lookup, download, Ollama start or translation is reachable from here.
+    if (op === "recheckCard") {
+      const kind = str(args, "kind");
+      if (kind === "engines" || kind === "project") {
+        ctx.requestCheck(kind, "card re-check");
+      }
+      // Always send the tab's state again: the scheduler answers with a result only when the check runs to an
+      // end, so a refused kind, a check that cannot start (no folder, prerequisite missing, frozen) or one
+      // that stored nothing would leave the Recheck button's busy spinner on for good. The redraw ends it.
+      ctx.refresh();
       return;
     }
     // Read Model Licenses: only with a downloaded model, the same rule that shows the button.
