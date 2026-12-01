@@ -70,6 +70,8 @@ export interface CliEngineRow {
   state: "ready" | "attention" | "missing" | "unknown";
   detail: string | null;
   version: string | null;
+  /** The NLLB row only: the model folder the check used, or null when none is set. */
+  folder?: string | null;
 }
 
 /** `engines status --format json` (engines-status.v1 as built). */

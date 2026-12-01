@@ -41,12 +41,13 @@ function checksOf(state: string): Map<CheckKind, CheckResult> {
 }
 
 /** A fake tab context over a fixture state, recording runs, confirmations and check requests. */
-function context(state: string, options: { dev?: boolean; clicked?: boolean; data?: unknown; outcome?: Partial<RunOutcome> } = {}) {
+function context(state: string, options: { dev?: boolean; clicked?: boolean; data?: unknown; outcome?: Partial<RunOutcome>; settings?: Record<string, unknown>; picked?: string | null } = {}) {
   const checks = checksOf(state);
   const runs: Omit<RunRequest, "tab" | "click">[] = [];
   const asked: ConfirmRequest[] = [];
   const requested: string[] = [];
   let refreshed = 0;
+  const settings: Record<string, unknown> = { ...(options.settings || {}) };
   const ctx: TabContext = {
     t, tab: "engines", project: { name: "my_app", folder: "D:\\src\\my_app" }, dev: !!options.dev, translation: true,
     option: () => false,
@@ -62,8 +63,12 @@ function context(state: string, options: { dev?: boolean; clicked?: boolean; dat
     ref: (file) => `ref:${file}`,
     refresh: () => { refreshed += 1; },
     memory: {},
+    // The saved VS Code settings (the legacy NLLB folder and hidden flag); undefined removes a value.
+    setting: (key) => settings[key],
+    updateSetting: async (key, value) => { if (value === undefined) { delete settings[key]; } else { settings[key] = value; } },
+    pickFile: async () => (options.picked === undefined ? null : options.picked),
   };
-  return { ctx, runs, asked, requested, refreshed: () => refreshed, checks };
+  return { ctx, runs, asked, requested, refreshed: () => refreshed, checks, settings };
 }
 
 /** The view of a fixture state. */
@@ -323,6 +328,51 @@ describe("engines view: every engine on screen", () => {
     assert.deepEqual(view("current", true).engines.map((e) => e.id), ["key:deepl", "key:google", "nllb"]);
     // Ollama's status still has its one place, the first step of the chart.
     assert.equal(view("current").flow[0].id, "ollama");
+  });
+
+  it("the legacy NLLB row is neutral: no warning level, not counted, with inline folder and hide actions", () => {
+    const row = view("current", true).engines.find((e) => e.id === "nllb")!;
+    // Level null: no badge, no border, outside every count and the group's "Needs attention".
+    assert.equal(row.level, null);
+    assert.equal(row.word, "engines.engine.not_in_use");
+    assert.deepEqual((row.actions || []).map((a) => a.op), ["nllbFolder", "nllbHide"]);
+    // The tab's own count and level never include the engine rows.
+    const c = context("current", { dev: true });
+    assert.equal(controller.level?.(c.ctx), null);
+  });
+
+  it("Hide This Engine is saved, removes the row and leaves a Show action; Show brings it back", async () => {
+    const c = context("current", { dev: true });
+    await controller.handle("nllbHide", null, c.ctx);
+    assert.equal(c.settings.nllbHidden, true);
+    const hidden = controller.state(c.ctx) as EnginesView;
+    assert.equal(hidden.engines.some((e) => e.id === "nllb"), false);
+    assert.equal(hidden.hiddenEngines[0].show.op, "nllbShow");
+    await controller.handle("nllbShow", null, c.ctx);
+    assert.equal("nllbHidden" in c.settings, false);
+    assert.ok((controller.state(c.ctx) as EnginesView).engines.some((e) => e.id === "nllb"));
+  });
+
+  it("Set Model Folder saves the chosen path and asks for a new check; a cancelled picker changes nothing", async () => {
+    const chosen = context("current", { dev: true, picked: "D:\models\nllb" });
+    await controller.handle("nllbFolder", null, chosen.ctx);
+    assert.equal(chosen.settings.nllbModelDir, "D:\models\nllb");
+    assert.ok(chosen.requested.includes("engines"));
+    const cancelled = context("current", { dev: true, picked: null });
+    await controller.handle("nllbFolder", null, cancelled.ctx);
+    assert.equal("nllbModelDir" in cancelled.settings, false);
+    // Every click ends visibly: the state is sent again either way.
+    assert.ok(cancelled.refreshed() > 0);
+  });
+
+  it("every yellow or red setup card carries an inline control that clears it, or has a step already", () => {
+    for (const state of ["current", "outdated", "changed", "offline-off"]) {
+      for (const n of view(state).flow) {
+        if (n.level === "attention" || n.level === "problem") {
+          assert.ok(n.next || n.link || n.outdated || n.clear, `${state}/${n.id} has no control`);
+        }
+      }
+    }
   });
 
   it("a failed engine check does not hide the service rows", () => {

@@ -130,6 +130,13 @@ class RowTests(unittest.TestCase):
         self.assertEqual([(r["id"], r["state"], r["dev_only"]) for r in rows],
                          [("ollama", "attention", False), ("nllb", "ready", True)])
 
+    def test_nllb_row_reports_its_folder(self):
+        """The row carries the folder its state was read from, so the page can show the stored path."""
+        rows = commands.engine_rows({"ollama": {"state": "running"}}, {"state": "not_installed", "folder": "D:/m"})
+        self.assertEqual(rows[1]["folder"], "D:/m")
+        rows = commands.engine_rows({"ollama": {"state": "running"}}, {"state": "unknown", "folder": None})
+        self.assertIsNone(rows[1]["folder"])
+
     def test_nllb_is_read_from_disk_only(self):
         """The model folder decides; without the variable the state is unknown, never guessed."""
         self.assertEqual(commands.nllb_state({})["state"], "unknown")

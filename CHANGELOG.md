@@ -63,6 +63,16 @@ This version shows each Setup action's progress, errors and questions inside the
   and "Saved." is a small line with a check icon next to the switch that fades after a few seconds,
   not a boxed badge inside the panel.
 
+### Fixed
+
+- Setup > Engines no longer shows a permanent yellow "Needs attention" for the old NLLB engine. A legacy
+  engine is shown as "Not in use", is not counted, and offers Set Model Folder and Hide This Engine
+  (a hidden engine can be shown again from a link under the list).
+- Every yellow step on Setup > Engines now has a control in its own card that clears it (Re-check,
+  Open Folder, Open Overview, Choose a Smaller Model, Show the Suggestion). On Setup > Settings every
+  open setup item that is not a one-click fix has Re-check, and two notes that nothing on screen could
+  clear (background runs not available yet, helper not running) are plain information, not warnings.
+
 ### Internal
 
 - Screens anchor bars to cards: `RunRequest.anchor`, `RunState.anchor`, `ConfirmRequest.anchor` and
@@ -74,6 +84,8 @@ This version shows each Setup action's progress, errors and questions inside the
 - `hub.engines.ollama.ModelNotPulled` (a `LoadRefused` subclass) carries the missing tag;
   `translate engines trial` words the refusal by role through `engines.trial.missing_old` and
   `engines.trial.missing_new`.
+- New saved settings `saropaTranslate.nllbModelDir` (a path only, handed to the read-only status check as
+  `SAROPA_NLLB_MODEL_DIR`) and `saropaTranslate.nllbHidden`. The `engines status` NLLB row reports its `folder`.
 - Open VSX is published by a GitHub Actions workflow (`.github/workflows/release.yml`) with trusted
   publishing, from the `.vsix` on the GitHub release. `publish.py` no longer needs `OVSX_PAT` once the
   workflow is committed, and reports Open VSX as handled by GitHub Actions, not as published.
