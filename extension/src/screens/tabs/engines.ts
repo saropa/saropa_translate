@@ -66,8 +66,11 @@ export interface OutOfDate {
 /** One node of the setup flowchart. */
 export interface FlowNode {
   id: "ollama" | "models" | "files" | "ready";
-  /** "waiting": a node before it is broken, so this one cannot be judged yet. */
-  level: StatusLevel | "waiting";
+  /**
+   * "waiting": a node before it is broken, so this one cannot be judged yet. "neutral": a plain fact or
+   * an optional offer (a suggested upgrade); nothing is wrong and nothing blocks, so it is never yellow.
+   */
+  level: StatusLevel | "waiting" | "neutral";
   /** The step is unfinished, so the steps after it cannot be judged. Separate from the color. */
   blocks?: boolean;
   /** String key of the status word, and of the one-line detail with its params. */
@@ -157,7 +160,8 @@ export interface ModelRow {
   tag: string;
   modelId: string;
   version: string;
-  level: StatusLevel | null;
+  // "neutral" is an optional offer (the suggested row): informational, never a warning.
+  level: StatusLevel | "neutral" | null;
   word: string | null;
   /** "current", "suggested" (a newer model that fits), "too_big", "older" or "other". */
   role: "current" | "suggested" | "too_big" | "older" | "other";
@@ -301,9 +305,9 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
   const isSuggested = !r.is_default && cli.default.replacement?.tag === r.tag;
   const role: ModelRow["role"] = r.is_default ? "current" : r.too_big ? "too_big" : isSuggested ? "suggested"
     : r.relation === "older" ? "older" : "other";
-  let level: StatusLevel | null = null;
+  let level: StatusLevel | "neutral" | null = null;
   let word: string | null = null;
-  // The default model's row carries the default's state; a suggested upgrade asks attention.
+  // The default model's row carries the default's state; a suggested upgrade is only an offer.
   if (r.is_default) {
     const s = cli.default.state;
     // "old" gets no status here: the upgrade is flagged once, on the suggested row; this row just says in use.
@@ -312,7 +316,9 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
       word = `engines.model.state.${s}`;
     }
   } else if (role === "suggested") {
-    level = "attention";
+    // Fix: this was "attention" (yellow warning), but nothing is wrong with the model in use; the upgrade
+    // is optional, so the row is neutral information.
+    level = "neutral";
     word = "engines.model.state.suggested";
   }
   const actions: ViewAction[] = [];
@@ -407,7 +413,10 @@ const RECHECK_LOCAL: ViewAction = { op: "recheck", label: "engines.action.rechec
  * are left as they are.
  */
 function withClearAction(n: FlowNode, upgradeDismissed: boolean): FlowNode {
-  if ((n.level !== "attention" && n.level !== "problem") || n.next || n.link || n.outdated) {
+  // The neutral "upgrade suggested" step keeps its link to the offer (or to bring a dismissed offer back),
+  // even though it is not a warning.
+  const offer = n.level === "neutral" && n.word === "engines.node.models.old";
+  if ((n.level !== "attention" && n.level !== "problem" && !offer) || n.next || n.link || n.outdated) {
     return n;
   }
   let clear: ViewAction | null = null;
@@ -473,7 +482,9 @@ function modelsNode(data: EnginesData, waiting: boolean): FlowNode {
       next: outdated.run, outdated, command: outdated.command };
   }
   if (d.state === "old" && d.replacement) {
-    return { ...base, level: "attention", word: "engines.node.models.old", detail: "engines.node.models.old_detail",
+    // Fix: an old default still works, and the upgrade is optional (Not Now sets it aside), so this step
+    // is neutral information, not a yellow warning that would also raise the tab's "Needs attention".
+    return { ...base, level: "neutral", word: "engines.node.models.old", detail: "engines.node.models.old_detail",
       params: { ...params, suggested: d.replacement.version || d.replacement.tag }, next: null };
   }
   if (d.state === "unknown") {
@@ -703,8 +714,9 @@ export function buildView(input: ViewInput): EnginesView {
   const firstStep = flow.find((n) => n.next && n.level !== "waiting")?.next || null;
   const primary = firstStep || upgrade?.step || null;
   const { rows: engines, hidden: hiddenEngines, note } = engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote);
-  // Low disk space is an attention state of its own (diskfolder).
-  const worst = flow.some((n) => n.level === "problem") ? "problem" : flow.some((n) => n.level === "attention") || upgrade || cli.disk.low === true ? "attention" : "ok";
+  // Low disk space is an attention state of its own (diskfolder). An upgrade offer is not: it is optional
+  // and blocks nothing, so it no longer raises the screen to attention.
+  const worst = flow.some((n) => n.level === "problem") ? "problem" : flow.some((n) => n.level === "attention") || cli.disk.low === true ? "attention" : "ok";
   const online = onlineState(data);
   const project = dataOf(input.project);
   return {
@@ -1110,7 +1122,8 @@ export const controller: TabController = {
   // The number beside the tab: how many setup steps need something (null when none).
   count(ctx) {
     const view = controller.state(ctx) as EnginesView;
-    const open = view.flow.filter((n) => n.level === "problem" || n.level === "attention").length + (view.upgrade ? 1 : 0);
+    // Only steps that need the user count; an optional upgrade offer is not counted.
+    const open = view.flow.filter((n) => n.level === "problem" || n.level === "attention").length;
     // A failed check counts as one item even when the last good steps are all fine, so the tab's red
     // count says something failed (visual pass 1: the failed state had no tab count).
     return view.status === "failed" ? Math.max(open, 1) : open || null;
