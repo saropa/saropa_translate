@@ -112,6 +112,19 @@ describe("translate screen states", () => {
     assert.match(show("read_only").panel.textContent, /Saropa Translate never changes this project\./);
   });
 
+  // Fix (review): a frame update (run progress, a recheck) set the button's disabled from the run
+  // bar alone, re-enabling Allow Changes while its own click was still being acted on.
+  it("a frame update keeps Allow Changes waiting while its click is acted on", () => {
+    const l = show("not_approved", { approvalSwitch: { allowed: false, token: "t1", busy: true } });
+    assert.ok(button(l.panel, "Allow Changes").disabled, "waits from the first draw");
+    l.send({ type: "frame", frame: { ...json(path.join(STATES, "not_approved", "frame.json")), tabs: [] } });
+    assert.ok(button(l.panel, "Allow Changes").disabled, "still waits after a frame update");
+    // Not busy: the same frame update leaves it free.
+    const free = show("not_approved", { approvalSwitch: { allowed: false, token: "t2" } });
+    free.send({ type: "frame", frame: { ...json(path.join(STATES, "not_approved", "frame.json")), tabs: [] } });
+    assert.ok(!button(free.panel, "Allow Changes").disabled);
+  });
+
   it("states the model's tag and size, and what each language needs", () => {
     const l = show("ready");
     assert.match(l.panel.textContent, /Qwen 3 8B · qwen3:8b · 5\.2 GB/);

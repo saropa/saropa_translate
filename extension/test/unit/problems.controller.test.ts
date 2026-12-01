@@ -366,6 +366,8 @@ describe("Problems actions", () => {
     await controller.handle("approveProject", null, r.ctx);
     assert.equal(r.runs.length + r.confirms.length, 0);
     assert.equal(r.state().notice!.approveToken, "tok:approval");
+    // ...and the notice says nothing changed, so the op's click is not without a visible outcome.
+    assert.match(r.state().notice!.text, /out of date, so nothing changed/);
     // One click records the approval: no confirm bar first.
     await r.clickOneClick("approval");
     assert.equal(r.confirms.length, 0);

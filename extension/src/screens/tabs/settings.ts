@@ -17,7 +17,7 @@ import { EnginesData } from "../../checks/kinds/engines";
 import { PcData, SetupItemData } from "../../checks/kinds/pc";
 import { HistoryRecord, SettingsData } from "../../checks/kinds/settings";
 import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
-import { changeApproval } from "../approval";
+import { approvalKey, approvalLabel, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
 import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -345,13 +345,27 @@ function developer(ctx: TabContext) {
       jobs: (pc.helper.status?.jobs || []).length } : null,
     signals: pc?.signals ? Object.entries(pc.signals).map(([name, v]) => ({ name, value: JSON.stringify(v) })) : null,
     // Each row's button is one click (owner ruling): it carries a one-click token for the other state.
-    // Without a token (a host that issues none) the screen falls back to the row's op, which only redraws.
+    // Without a token (a host that issues none) the screen falls back to the row's op, which only
+    // shows the notice that nothing changed. `busy`: the row's click is being acted on, so it waits.
     projects: projects ? projects.map((p) => {
       const data: Pending = { op: p.migration_approved ? "revoke" : "approve", name: p.name };
+      const key = approvalKey(p.name);
       return { name: p.name, path: p.path, approved: p.migration_approved,
-        token: ctx.oneClick ? ctx.oneClick(`approval:${p.name}`, data) : null };
+        token: ctx.oneClick ? ctx.oneClick(key, data) : null, busy: Boolean(oneClickExtras(ctx, key).busy) };
     }) : null,
   };
+}
+
+/**
+ * The notice for a developer-list approval click that arrived with an outdated token (OneClickStore),
+ * naming what that row's button says now; null when there was none. The click is never without a
+ * visible outcome.
+ */
+function staleApprovalLine(ctx: TabContext): string | null {
+  const projects = ctx.dev ? shown(ctx.check<SettingsData>("settings"))?.projects ?? [] : [];
+  const row = projects.find((p) => Boolean(oneClickExtras(ctx, approvalKey(p.name)).stale));
+  // The row's button allows, or stops allowing, by its current approval (settings.dev.* labels).
+  return row ? approvalStaleLine(ctx, approvalLabel(ctx, row.migration_approved, true)) : null;
 }
 
 /** The card shown when nothing on this tab can work (no Python, or the tool's files are missing). */
@@ -381,7 +395,8 @@ function state(ctx: TabContext) {
   const setup = pcData?.setup ?? null;
   return {
     status: "ready",
-    notice: memory.notice || null,
+    // A developer-list approval click with an outdated token changed nothing; the notice says so.
+    notice: staleApprovalLine(ctx) || memory.notice || null,
     confirmAt: memory.confirmAt || null,
     settings: {
       ...part(ctx, "settings", ctx.t("The settings could not be read.")),
@@ -569,7 +584,11 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     }
   } else if (op === "approve" || op === "revoke") {
     // An op is not a click (ctx.clicked is false), so it never changes an approval: only the row
-    // button's one-click token does. A screen from before that change falls through to the redraw.
+    // button's one-click token does. The screen sends the op only without a token, so the notice says
+    // nothing changed rather than the click looking dead. Only developers have the list at all.
+    if (ctx.dev) {
+      memory.notice = approvalStaleLine(ctx);
+    }
   } else if (op === "build" && ctx.dev && BUILD_MODES.includes(a.mode as string)) {
     // The install file is written into the tool folder, so it asks first.
     if (a.mode === "package") {

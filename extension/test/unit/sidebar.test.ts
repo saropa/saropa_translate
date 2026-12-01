@@ -11,7 +11,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, OWNER_GO_ENV, changesApproval, childEnvFor, isAgentMarker } from "../../src/pageGate";
+import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, OWNER_GO_ENV, USER_CONFIG_NAMES, changesApproval, childEnvFor, isAgentMarker } from "../../src/pageGate";
 import { devCheckout, repoRoot } from "../../src/paths";
 import { loadFixtures } from "../../src/screens/fixtures";
 import { DirEntry, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "../../src/project";
@@ -155,6 +155,24 @@ describe("the owner go-ahead", () => {
     const prefixes = /AGENT_ENV_PREFIXES = \(([^)]*)\)/.exec(py)![1].match(/"([A-Z_]+)"/g)!.map((s) => s.slice(1, -1));
     assert.deepEqual([...AGENT_MARKER_NAMES].sort(), names.sort());
     assert.deepEqual([...AGENT_MARKER_PREFIXES].sort(), prefixes.sort());
+    // The user-configuration names kept under the prefix must match too, or one side removes what
+    // the other still refuses on.
+    const config = /USER_CONFIG_ENV_NAMES = frozenset\(\{([^}]*)\}\)/.exec(py)![1].match(/"([A-Z_]+)"/g)!.map((s) => s.slice(1, -1));
+    assert.deepEqual([...USER_CONFIG_NAMES].sort(), config.sort());
+  });
+
+  // Fix (review): the drop list compared names in exact case. On Windows a lowercase copy of the
+  // go-ahead is the same variable to Python, so it reached every child.
+  it("drops the go-ahead and the click signal in any letter case; adds them back only as before", () => {
+    const inherited = { saropa_translate_owner_go: "run-it", Saropa_Translate_Click: "confirmed", claude_agent_sdk_version: "1", PATH: "p" };
+    const auto = childEnvFor(inherited, false, false);
+    assert.deepEqual(Object.keys(auto).filter((k) => /saropa_translate_(owner_go|click)/i.test(k)), []);
+    // The leaked SDK marker goes from a clicked run in any case; an automatic run keeps it.
+    assert.equal(childEnvFor(inherited, false, true).claude_agent_sdk_version, undefined);
+    assert.equal(auto.claude_agent_sdk_version, "1");
+    // A clicked model run still gets exactly one go-ahead, in the canonical name.
+    const go = childEnvFor(inherited, true, true);
+    assert.deepEqual(Object.keys(go).filter((k) => /saropa_translate_owner_go/i.test(k)), [OWNER_GO_ENV]);
   });
 });
 

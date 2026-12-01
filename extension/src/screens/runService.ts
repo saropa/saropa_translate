@@ -22,7 +22,7 @@ import * as path from "path";
 
 import { CheckKind, Disposable } from "../checks/types";
 import { writeLog } from "../logFile";
-import { childEnvFor } from "../pageGate";
+import { changesApproval, childEnvFor } from "../pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressStream, percentOf, reasonLine } from "../progressLine";
 import { Translate } from "../types";
 import { RunState, SectionId, TabId, sectionOf } from "./protocol";
@@ -124,6 +124,8 @@ interface Live {
   section: SectionId;
   cancel(): void;
   log: string | null;
+  /** The run changes a project's write approval (`projects approve|revoke`; pageGate.changesApproval). */
+  approval?: boolean;
 }
 
 /** Stop a child and, on Windows, everything it started. */
@@ -233,6 +235,12 @@ export class RunService {
     if (this.busy(section)) {
       return refuse("busy", t("Another run is under way on this screen. Stop it or wait for it to end."));
     }
+    // Fix (review): two screens (Overview and Translate) could each start an approval change at the
+    // same moment, two processes writing the tool's project list. One approval change runs at a time
+    // across all screens; the second is refused with a line its tab shows (no silent click).
+    if (this.approvalRunning(request)) {
+      return refuse("busy", t("A change to a project's approval is already under way on another screen. Wait for it to end, then try again."));
+    }
     // build.py needs a checkout; the bundled tool has no tests or extension sources.
     const isBuild = request.script === "build";
     const repo = isBuild && this.deps.buildRepo ? this.deps.buildRepo() : this.deps.repo();
@@ -258,7 +266,9 @@ export class RunService {
     }
     let stopReason: "cancel" | "timeout" | null = null;
     let child: ChildProcess | null = null;
-    const live: Live = { state, section, log: null, cancel: () => undefined };
+    // Marked so approvalRunning() can refuse a second approval change from another screen.
+    const live: Live = { state, section, log: null, cancel: () => undefined,
+      approval: request.script === "translate" && changesApproval(request.args) };
     this.live.set(id, live);
     this.latest.set(section, id);
     this.forgetOld(section, id);
@@ -405,6 +415,15 @@ export class RunService {
   }
 
   /** Keep only the newest finished run per screen, so memory does not grow with every run. */
+  /** True when *request* changes an approval while another approval change is still running. */
+  private approvalRunning(request: RunRequest): boolean {
+    // Only approval changes are serialized; every other run keeps the one-run-per-screen rule only.
+    if (request.script !== "translate" || !changesApproval(request.args)) {
+      return false;
+    }
+    return [...this.live.values()].some((run) => run.approval && run.state.phase === "running");
+  }
+
   private forgetOld(section: SectionId, keep: string): void {
     for (const [id, run] of this.live) {
       if (run.section === section && id !== keep && run.state.phase !== "running") {

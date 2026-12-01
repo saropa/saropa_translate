@@ -138,6 +138,10 @@ describe("translate and the project's write approval", () => {
     r.current.review = () => reviewOf(true);
     await r.message({ type: "confirm", tab: "translate", confirmId: token });
     assert.deepEqual(r.spawn.calls[0].args.slice(-4), ["projects", "approve", "my_app", "--yes"]);
+    // While it runs the button waits (busy), and a second click on it starts nothing.
+    assert.equal(r.state().approvalSwitch!.busy, true);
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().approvalSwitch!.token });
+    assert.equal(r.spawn.calls.length, 1, "a double click runs the approval once");
     // The owner's click: the inherited agent markers are gone for this child; user config stays.
     const env = r.spawn.calls[0].options.env!;
     assert.equal(env.CLAUDECODE, undefined);
@@ -150,9 +154,28 @@ describe("translate and the project's write approval", () => {
     // Once allowed, the same line offers Disallow Changes, also one click.
     assert.equal(r.state().approvalSwitch!.allowed, true);
     assert.match(r.state().approvalDone, /allowed/);
-    // The used token does not act twice.
+    assert.equal(r.state().approvalSwitch!.busy, undefined, "settled: the button is free again");
+    // The used token does not act twice, and its click is not silent: the line says nothing changed.
     await r.message({ type: "confirm", tab: "translate", confirmId: token });
     assert.equal(r.spawn.calls.length, 1);
+    assert.match(r.state().approvalError, /out of date, so nothing changed/);
+    // ...and it names what the button does now: the project is allowed, so it says Disallow Changes.
+    assert.match(r.state().approvalError, /The button now says Disallow Changes\./);
+    // The fresh token (Disallow Changes) still acts, and its result replaces the stale line.
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().approvalSwitch!.token });
+    assert.deepEqual(r.spawn.calls[1].args.slice(-3), ["projects", "revoke", "my_app"]);
+    r.spawn.calls[1].child.close(0);
+    await flush(30);
+    assert.equal(r.state().approvalError, "");
+  });
+
+  it("an Allow Changes click without a token (a folder the tool does not know) says why", async () => {
+    const r = await rig({ review: () => ({ approval: { approved: false, name: null }, exportFolder: path.join(FOLDER, "reports") }) });
+    // The project check of this rig does not register the folder, so no name and no token.
+    assert.equal(r.state().approvalSwitch, null);
+    await r.op("approveProject");
+    assert.equal(r.spawn.calls.length, 0);
+    assert.match(r.state().approvalError, /not known to the tool yet/);
   });
 
   it("an approval lost while the question was open stops the write with a visible line", async () => {

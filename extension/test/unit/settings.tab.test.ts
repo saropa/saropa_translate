@@ -51,6 +51,8 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   const requested: CheckKind[] = [];
   let data: unknown = null;
   const oneClicks: Record<string, unknown> = {};
+  const staleKeys = new Set<string>();
+  const busyKeys = new Set<string>();
   const ctx = {
     t, tab: "settings", project: null, dev: !!options.dev, translation: true, option: () => false,
     check: (kind: CheckKind) => results[kind] || null,
@@ -63,6 +65,8 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
     confirmData: () => data, clicked: false, ref: () => "ref1", refresh: () => undefined, memory: {} as Record<string, unknown>,
     // One-click tokens: the newest data per key is kept, so clickOneClick can redeem it like the host.
     oneClick: (key: string, value: unknown) => { oneClicks[key] = value; return `tok:${key}`; },
+    // Keys whose last click came with an outdated token, as the host's OneClickStore reports them.
+    oneClickStatus: (key: string) => ({ busy: busyKeys.has(key), stale: staleKeys.has(key) }),
   } as unknown as TabContext;
   /** The user's click on a one-click button: its data comes back as the confirm's data. */
   const clickOneClick = async (key: string) => {
@@ -77,7 +81,8 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
     data = null;
   };
   const state = () => controller.state(ctx) as Any;
-  return { ctx, runs, asked, requested, click, clickOneClick, state, op: (op: string, args?: unknown) => controller.handle(op, args, ctx) };
+  return { ctx, runs, asked, requested, click, clickOneClick, state, staleKeys, busyKeys,
+    op: (op: string, args?: unknown) => controller.handle(op, args, ctx) };
 }
 
 describe("settings checks", () => {
@@ -220,6 +225,8 @@ describe("settings controller", () => {
     const r = rig({ dev: true });
     await r.op("approve", { name: "old_site" });
     assert.equal(r.runs.length + r.asked.length, 0);
+    // The op still answers: the notice says nothing changed (no dead button).
+    assert.match(String(r.state().notice), /out of date, so nothing changed/);
     // Each project row carries the token for the other state.
     r.state();
     await r.clickOneClick("approval:old_site");
@@ -227,6 +234,20 @@ describe("settings controller", () => {
     await r.clickOneClick("approval:my_app");
     assert.deepEqual(r.runs[1].args, ["projects", "revoke", "my_app"]);
     assert.equal(r.asked.length, 0);
+  });
+
+  // The developer list: a stale row click names that row's button as it is now; a busy row waits.
+  it("a stale row click names the row's current button; a row whose click runs is busy", () => {
+    const r = rig({ dev: true });
+    r.staleKeys.add("approval:my_app");
+    assert.equal(r.state().notice, "The screen was out of date, so nothing changed. The button now says Stop Allowing Changes.");
+    r.staleKeys.clear();
+    r.staleKeys.add("approval:old_site");
+    assert.equal(r.state().notice, "The screen was out of date, so nothing changed. The button now says Allow Changes.");
+    r.busyKeys.add("approval:old_site");
+    const rows = r.state().dev.projects as { name: string; busy: boolean }[];
+    assert.equal(rows.find((p) => p.name === "old_site")!.busy, true);
+    assert.equal(rows.find((p) => p.name === "my_app")!.busy, false);
   });
 
   it("build steps run build.py; the install file asks first", async () => {

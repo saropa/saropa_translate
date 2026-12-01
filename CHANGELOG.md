@@ -87,6 +87,10 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   no longer starts it again (the button waits), a click on a button the screen had not yet updated
   now says that nothing changed instead of doing nothing, and Allow Changes on a folder the tool
   does not know yet says to open Overview first instead of doing nothing.
+- Fixed Allow Changes and Disallow Changes on two screens at once (Overview and Translate) both
+  running: the second now says a change is already under way on another screen. Translate no longer
+  frees its Allow Changes button while that button's own click is still running. The "screen was out
+  of date" line now names what the button says now, such as "The button now says Disallow Changes."
 - Fixed a lowercase copy of the go-ahead variable (`saropa_translate_owner_go`) in VS Code's
   environment reaching every command the extension runs on Windows, where variable names ignore
   case. It is now removed in any case, like the click signal and the leaked agent variable.

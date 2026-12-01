@@ -336,7 +336,9 @@
             el("code", { class: "kit-path", text: p.path }),
             // One click allows or stops allowing (owner ruling): the click sends the row's one-click token,
             // and only a real click (event.isTrusted) sends it. Without a token the row's op only redraws.
+            // p.busy: this row's click is being acted on, so the button waits instead of sending again.
             el("div", { class: "set-row" }, kit.button({ label: t(p.approved ? "settings.dev.revoke" : "settings.dev.approve"),
+              disabled: Boolean(p.busy),
               onClick: function (event) {
                 if (p.token && event && event.isTrusted === false) { kit.clearBusy(event.currentTarget.parentNode); return; }
                 if (p.token) { context.confirm(p.token); return; }

@@ -79,8 +79,19 @@ export class ConfirmStore {
  * make the click stale and swallow it.
  */
 export class OneClickStore {
-  /** Tab -> action key -> the standing token and the data it carries back. */
-  private readonly open = new Map<TabId, Map<string, { id: string; data: unknown; same: string }>>();
+  /**
+   * Tab -> action key -> the standing token and the data it carries back. `spent` marks a token whose
+   * click is being acted on: it keeps standing (the screen's button keeps its token and shows busy)
+   * but never acts again; settle() retires it when the action ends.
+   */
+  private readonly open = new Map<TabId, Map<string, { id: string; data: unknown; same: string; spent: boolean }>>();
+  /**
+   * Tab -> token -> action key, for tokens that no longer act (used, or replaced by a redraw). A click
+   * on one is stale, not forged: the screen showed that button, so the person gets a visible line.
+   */
+  private readonly retired = new Map<TabId, Map<string, string>>();
+  /** Tab -> action keys whose last click arrived with a stale token (the tab says so once). */
+  private readonly stale = new Map<TabId, Set<string>>();
 
   constructor(private readonly newId: () => string) {}
 
@@ -94,34 +105,92 @@ export class OneClickStore {
     this.open.set(tab, forTab);
     const same = JSON.stringify(data ?? null);
     const held = forTab.get(key);
+    // Same action as the screen already shows (also while its click runs): the same token.
     if (held && held.same === same) {
       return held.id;
     }
+    // The action changed: the old token is retired, and an older stale line no longer applies.
+    if (held) {
+      this.retire(tab, held.id, key);
+    }
+    this.stale.get(tab)?.delete(key);
     const id = this.newId();
-    forTab.set(key, { id, data, same });
+    forTab.set(key, { id, data, same, spent: false });
     return id;
   }
 
-  /** Redeem a click: the action's data when the id is a standing token of this tab, else null. Used once. */
-  take(tab: TabId, id: string): { data: unknown } | null {
+  /**
+   * Redeem a click. "act": the id is a standing token of this tab; its data is returned and the token
+   * is spent (it never acts again). "busy": the token's earlier click is still being acted on.
+   * "stale": the screen showed this token but it no longer acts (used, or the action changed); the
+   * tab is flagged so it can say so. null: never issued for this tab (forged, or another tab's).
+   */
+  take(tab: TabId, id: string): { kind: "act"; key: string; data: unknown } | { kind: "busy" | "stale"; key: string } | null {
     const forTab = this.open.get(tab);
-    if (!forTab) {
-      return null;
-    }
-    for (const [key, held] of forTab) {
-      if (held.id === id) {
-        forTab.delete(key);
-        return { data: held.data };
+    for (const [key, held] of forTab ?? []) {
+      if (held.id !== id) {
+        continue;
       }
+      // Fix (review): a second click while the first one's run was under way used to start a second
+      // run; a spent token only reports that its action is busy.
+      if (held.spent) {
+        return { kind: "busy", key };
+      }
+      held.spent = true;
+      // A new click: an older stale line would read as the answer to this one.
+      this.stale.get(tab)?.delete(key);
+      return { kind: "act", key, data: held.data };
+    }
+    const key = this.retired.get(tab)?.get(id);
+    // Fix (review): a stale token only redrew the tab, so the click had no visible outcome (a dead
+    // button). It is now remembered, and the tab shows a line that nothing changed.
+    if (key !== undefined) {
+      const keys = this.stale.get(tab) ?? new Set<string>();
+      keys.add(key);
+      this.stale.set(tab, keys);
+      return { kind: "stale", key };
     }
     return null;
+  }
+
+  /** The action of a spent token ended: retire it, so the next state carries a fresh token. */
+  settle(tab: TabId, key: string, id: string): void {
+    const forTab = this.open.get(tab);
+    const held = forTab?.get(key);
+    // Only the token that was acted on; a redraw during the action may already have replaced it.
+    if (held && held.id === id) {
+      forTab!.delete(key);
+      this.retire(tab, id, key);
+    }
+  }
+
+  /** What a tab shows about one action: busy while its click is acted on, stale after a stale click. */
+  status(tab: TabId, key: string): { busy: boolean; stale: boolean } {
+    return { busy: Boolean(this.open.get(tab)?.get(key)?.spent), stale: Boolean(this.stale.get(tab)?.has(key)) };
   }
 
   /** Drop every token (another folder is the project: an action on the old one must not run). */
   clear(): void {
     this.open.clear();
+    // Old tokens of another project are not stale clicks to explain: they are unknown from now on.
+    this.retired.clear();
+    this.stale.clear();
+  }
+
+  /** Remember a token that no longer acts; only the newest few per tab, so memory stays bounded. */
+  private retire(tab: TabId, id: string, key: string): void {
+    const forTab = this.retired.get(tab) ?? new Map<string, string>();
+    forTab.set(id, key);
+    // A Map keeps insertion order, so the first key is the oldest token.
+    while (forTab.size > RETIRED_PER_TAB) {
+      forTab.delete(forTab.keys().next().value as string);
+    }
+    this.retired.set(tab, forTab);
   }
 }
+
+/** Retired one-click tokens remembered per tab: enough for every button a tab shows, a few redraws back. */
+const RETIRED_PER_TAB = 64;
 
 /**
  * Opaque tokens for files a screen may open (openRef). The screen never sends a path; it can only

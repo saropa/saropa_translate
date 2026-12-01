@@ -38,7 +38,7 @@ import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
-import { approvalRefusal, approvalState, approvalSwitch, changeApproval } from "../approval";
+import { approvalLabel, approvalOpLine, approvalRefusal, approvalStaleLine, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, dismissLabelArgs, dismissedItems, restoreLabelArgs, buildBad, buildGroups, buildQa, buildRows, forgetBadArgs, hideKnownArgs,
   meaningArgs, parseFocus, projconfArgs, qaCloseArgs, qaCloseChanges, removeArgs, removeUnusedArgs, repairApplyArgs,
@@ -213,7 +213,17 @@ function noticeView(ctx: TabContext, notice: ProblemsState["notice"]): ProblemsS
   }
   const sw = approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approveProject", name, allow }));
   // Only the "allow" direction belongs on this notice: it explains why a write was refused.
-  return sw && !sw.allowed ? { ...notice, approveToken: sw.token } : { ...notice, approve: false };
+  if (!sw || sw.allowed) {
+    return { ...notice, approve: false };
+  }
+  // While the click's run is under way the button is left out: the run bar shows the spinner, and a
+  // second click cannot start the same run again.
+  if (sw.busy) {
+    return { ...notice, approve: false };
+  }
+  // A click with an outdated token changed nothing: the notice says so, with the fresh button.
+  return sw.stale ? { ...notice, tone: "warn", text: approvalStaleLine(ctx, approvalLabel(ctx, false)), approveToken: sw.token }
+    : { ...notice, approveToken: sw.token };
 }
 
 /** The view model; see ProblemsState. */
@@ -881,8 +891,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     case "approveProject":
       // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
-      // notice button's one-click token does. A screen from before that change gets its state again.
-      ctx.refresh();
+      // notice button's one-click token does. The screen shows the button only with a token, so an op
+      // is outdated or forged; the notice says nothing changed rather than the click looking dead.
+      // approve stays true, so the notice keeps Allow Changes with a fresh token to click instead.
+      setNotice(ctx, "warn", approvalOpLine(ctx), null, true);
       return;
     case "undo":
       await doUndo(ctx);

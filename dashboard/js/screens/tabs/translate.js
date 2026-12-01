@@ -183,6 +183,11 @@
     return state.approval === "needed" || state.approval === "read_only";
   }
 
+  /** True while the extension is acting on the approval button's click (approvalSwitch.busy). */
+  function approvalWaiting() {
+    return Boolean(state && state.approvalSwitch && state.approvalSwitch.busy);
+  }
+
   /** The Allow Changes line (or the read-only sentence) and why the last try failed; null when neither. */
   function approvalBox() {
     view.approvalButton = null;
@@ -529,7 +534,9 @@
       });
       view.languagesFold.defaultOpen(busy());
       drawActions();
-      if (view.approvalButton) { view.approvalButton.disabled = busy(); }
+      // Fix (review): this frame update re-enabled Allow Changes while its own click was still being
+      // acted on (approvalSwitch.busy), so a second click could be sent; the button waits for both.
+      if (view.approvalButton) { view.approvalButton.disabled = busy() || approvalWaiting(); }
       if (view.regionalButton) { view.regionalButton.disabled = busy(); }
       if (view.listButton) { view.listButton.disabled = busy(); }
       pickPrimary();

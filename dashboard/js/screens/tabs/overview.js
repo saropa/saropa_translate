@@ -68,15 +68,18 @@
   }
 
   /**
-   * Whether the project may be written: the Allow Changes line (or the read-only sentence), its inline
-   * question and its result. All null when writes are allowed or not known and nothing was answered.
+   * Whether the project may be written: the Allow Changes / Disallow Changes line (or the read-only
+   * sentence) and its result. Both null when writes are not known and nothing was answered. There is
+   * no inline question: the approval button is one click each way (owner ruling), so no confirm bar
+   * is ever opened for it.
    */
   function approvalParts(state, ctx) {
     // The switch's click sends its one-click token as a confirm: one click allows or disallows.
+    // Without a token the op makes the extension say why nothing changed (an unknown folder).
     return [kit.approvalLine({ state: state.approval, primary: !state.confirm, disabled: Boolean(state.busy),
       switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
       onAllow: function () { ctx.op("approveProject", null); } }),
-      confirmFor(state, "approval", ctx), resultLine(state.approvalResult, "approval", ctx)];
+      resultLine(state.approvalResult, "approval", ctx)];
   }
 
   // ---------------------------------------------------------------- cards that replace the result

@@ -738,4 +738,22 @@ describe("approval line (one click each way)", () => {
     // Allowed without a switch (not known, or no token) shows nothing, as before.
     assert.equal(kit.approvalLine({ state: "ok_or_unknown" }), null);
   });
+
+  it("while the extension acts on the click (switch.busy) either button waits, so a second click sends nothing", () => {
+    const { kit } = load();
+    for (const allowed of [false, true]) {
+      const line = kit.approvalLine({ state: "needed", switch: { allowed, token: "t3", busy: true }, onSwitch: () => undefined });
+      assert.equal(buttonOf(line).disabled, true, String(allowed));
+    }
+    // Not busy: the button is free.
+    assert.equal(buttonOf(kit.approvalLine({ state: "needed", switch: { allowed: false, token: "t4" } })).disabled, false);
+  });
+
+  it("without a token Allow Changes still answers: its op asks the extension to say why", () => {
+    const { kit } = load();
+    let asked = 0;
+    const line = kit.approvalLine({ state: "needed", switch: null, onAllow: () => { asked += 1; } });
+    buttonOf(line).fire("click");
+    assert.equal(asked, 1);
+  });
 });

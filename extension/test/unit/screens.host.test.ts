@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import { Scheduler } from "../../src/checks/scheduler";
 import { CheckContext, CheckDefinition, CheckKind, PrereqData } from "../../src/checks/types";
 import { CLICK_ENV, CLICK_VALUE, OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
-import { ConfirmStore, RefStore } from "../../src/screens/confirm";
+import { ConfirmStore, OneClickStore, RefStore } from "../../src/screens/confirm";
 import { FIXTURE_ENV, loadFixtures } from "../../src/screens/fixtures";
 import { SECTION_TABS, TAB_IDS, TabId, ToScreen, parseFromScreen, sectionOf } from "../../src/screens/protocol";
 import { TABS, controllerOf, registryProblems } from "../../src/screens/registry";
@@ -173,6 +173,48 @@ describe("confirmations and refs", () => {
     assert.equal(store.take("problems", a), null, "replaced");
     assert.equal(store.take("problems", b)?.text, "y");
     assert.equal(store.take("problems", b), null, "used once");
+  });
+
+  // One-click tokens (Allow Changes / Disallow Changes): acted on once, busy while acted on, and a
+  // stale click is told apart from a forged one so the tab can say nothing changed.
+  it("a one-click token acts once; busy while its action runs; stale after; forged and other tabs get nothing", () => {
+    let n = 0;
+    const store = new OneClickStore(() => `o${++n}`);
+    const a = store.standing("overview", "approval", { allow: true });
+    // A redraw with the same action keeps the token the screen already holds.
+    assert.equal(store.standing("overview", "approval", { allow: true }), a);
+    assert.equal(store.take("translate", a), null, "another tab's token");
+    assert.equal(store.take("overview", "forged"), null);
+    assert.deepEqual(store.take("overview", a), { kind: "act", key: "approval", data: { allow: true } });
+    // While the action runs the button keeps its token and shows busy; a second click acts on nothing.
+    assert.equal(store.standing("overview", "approval", { allow: true }), a);
+    assert.deepEqual(store.status("overview", "approval"), { busy: true, stale: false });
+    assert.deepEqual(store.take("overview", a), { kind: "busy", key: "approval" });
+    store.settle("overview", "approval", a);
+    // Settled: a fresh token for the next click; the used one is stale and the tab is flagged.
+    const b = store.standing("overview", "approval", { allow: false });
+    assert.notEqual(b, a);
+    assert.deepEqual(store.status("overview", "approval"), { busy: false, stale: false });
+    assert.deepEqual(store.take("overview", a), { kind: "stale", key: "approval" });
+    assert.deepEqual(store.status("overview", "approval"), { busy: false, stale: true });
+    // The next real click clears the stale line.
+    assert.equal(store.take("overview", b)?.kind, "act");
+    assert.equal(store.status("overview", "approval").stale, false);
+  });
+
+  it("a one-click token replaced by another action is stale; a project change forgets every token", () => {
+    let n = 0;
+    const store = new OneClickStore(() => `o${++n}`);
+    const allow = store.standing("review", "approval", { name: "a", allow: true });
+    const revoke = store.standing("review", "approval", { name: "a", allow: false });
+    assert.notEqual(allow, revoke);
+    // The old button's click must never run the new action.
+    assert.equal(store.take("review", allow)?.kind, "stale");
+    // A changed action drops the stale line again: it was about a button no longer shown.
+    store.standing("review", "approval", { name: "b", allow: true });
+    assert.equal(store.status("review", "approval").stale, false);
+    store.clear();
+    assert.equal(store.take("review", revoke), null, "after a project change an old token is unknown");
   });
 
   it("refs resolve only tokens that were issued", () => {
@@ -469,6 +511,33 @@ describe("run service (contract C-C)", () => {
       spawn.last.child.close(0);
       await run;
     }
+  });
+
+  // Fix (review): Overview and Translate are on different screens, so each could start an approval
+  // change at once (two processes writing the tool's project list). One runs; the other is refused
+  // with a line its tab shows, and other runs on other screens are not held up.
+  it("one approval change at a time across screens; the second is refused with a visible reason", async () => {
+    const { s, spawn } = service();
+    const first = s.start({ tab: "overview", label: "A", script: "translate", args: ["projects", "approve", "my_app", "--yes"],
+      click: true, log: "onFailure" });
+    const second = await s.start({ tab: "translate", label: "B", script: "translate", args: ["projects", "revoke", "my_app"],
+      click: true, log: "onFailure" });
+    assert.equal(spawn.calls.length, 1, "the second approval change did not start");
+    assert.equal(second.reason, "busy");
+    assert.match(second.summary, /already under way on another screen/);
+    // Any other run on another screen still starts.
+    const other = s.start({ tab: "engines", label: "C", script: "translate", args: ["engines", "list"], log: "onFailure" });
+    assert.equal(spawn.calls.length, 2);
+    spawn.calls[1].child.close(0);
+    await other;
+    spawn.calls[0].child.close(0);
+    await first;
+    // Once the first has ended, the next approval change runs.
+    const third = s.start({ tab: "translate", label: "D", script: "translate", args: ["projects", "revoke", "my_app"],
+      click: true, log: "onFailure" });
+    assert.equal(spawn.calls.length, 3);
+    spawn.last.child.close(0);
+    assert.equal((await third).ok, true);
   });
 
   it("stop ends the run as stopped", async () => {

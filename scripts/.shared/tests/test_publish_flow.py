@@ -107,6 +107,21 @@ class ChangelogTests(unittest.TestCase):
         text = "## 0.1.0\n\n- Renames `## Unreleased` on release.\n"
         self.assertIsNone(flow.unreleased_body(text))
 
+    # The published-release format: "---" between sections, and an overview line with a [log] link.
+    PUBLISHED = ("# Changes\n\n---\n\n"
+                 "## Unreleased\n\nNew things. [log](https://example.com/changelog/0.x/#v0-2-0)\n\n"
+                 "### Fixed\n\n- Fixed a.\n\n---\n\n## 0.1.0\n\nFirst. [log](https://example.com/changelog/0.x/#v0-1-0)\n\n"
+                 "- b\n\n---\n")
+
+    def test_body_leaves_out_the_section_separator(self):
+        """The '---' that closes a section is not part of its release notes."""
+        body = flow.unreleased_body(self.PUBLISHED)
+        self.assertTrue(body.endswith("- Fixed a."), body)
+        # A separator inside a section (not at its end) is kept.
+        self.assertIn("---", flow.unreleased_body("## Unreleased\n\n- a\n\n---\n\n- b\n\n## 0.1.0\n"))
+        # An open section holding only its separator is empty, so the release is refused as such.
+        self.assertEqual(flow.unreleased_body("## Unreleased\n\n---\n\n## 0.1.0\n"), "")
+
 
 class JsonVersionTests(unittest.TestCase):
     """The manifest and lock file edit keeps the layout and hits the right fields."""

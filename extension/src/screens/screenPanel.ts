@@ -295,17 +295,37 @@ export class ScreenHost {
         await this.controller(m.tab).handle(m.op, m.args, this.ctx(m.tab, false, null));
         return;
       case "confirm": {
-        // The open confirm bar's id first; else a one-click button's standing token. Both were issued
-        // by this host for this tab and are used once, so either is the person's click.
-        const request = this.confirms.take(m.tab, m.confirmId) ?? this.oneClicks.take(m.tab, m.confirmId);
         const controller = this.controller(m.tab);
-        // Only an id this host issued for this tab counts; anything else just redraws the tab.
-        if (!request || !controller.confirm) {
+        // A tab without confirm() acts on nothing: the click only redraws (the bar goes away).
+        if (!controller.confirm) {
           this.sendTab(m.tab);
           return;
         }
+        // The open confirm bar's id first. It was issued by this host for this tab and is used once.
+        const request = this.confirms.take(m.tab, m.confirmId);
+        if (request) {
+          this.sendTab(m.tab);
+          await controller.confirm(m.confirmId, this.ctx(m.tab, true, request.data));
+          return;
+        }
+        // Else a one-click button's standing token (OneClickStore), also issued here for this tab.
+        const one = this.oneClicks.take(m.tab, m.confirmId);
+        if (one?.kind === "act") {
+          // This redraw already shows the action as busy (its token is spent), so a second click on
+          // the same button cannot start it again while it runs.
+          this.sendTab(m.tab);
+          try {
+            await controller.confirm(m.confirmId, this.ctx(m.tab, true, one.data));
+          } finally {
+            // Retired even when the action threw, so the button never stays busy for good.
+            this.oneClicks.settle(m.tab, one.key, m.confirmId);
+            this.sendTab(m.tab);
+          }
+          return;
+        }
+        // "busy" (its run is still under way), "stale" (flagged: the tab now says nothing changed) or
+        // an id this host never issued (forged): nothing runs, the tab is redrawn as it is now.
         this.sendTab(m.tab);
-        await controller.confirm(m.confirmId, this.ctx(m.tab, true, request.data));
         return;
       }
       case "cancelConfirm":
@@ -464,6 +484,7 @@ export class ScreenHost {
       confirmData: () => (clicked ? confirmData : null),
       // No redraw here: the token is asked for while the tab's state is built, and goes out with it.
       oneClick: (key, data) => this.oneClicks.standing(tab, key, data),
+      oneClickStatus: (key) => this.oneClicks.status(tab, key),
       clicked,
       ref: (file, line) => this.refs.issue(file, line),
       refresh: () => this.sendTab(tab),

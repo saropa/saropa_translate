@@ -87,6 +87,8 @@ _VERSION_HEADING = re.compile(r"^## \[?(\d+\.\d+\.\d+)\]?(.*)$", re.MULTILINE)
 _UNRELEASED = re.compile(
     r"^## (?:\[?Unreleased\]?|\[(\d+\.\d+\.\d+)\][ \t]*(?:-|—)[ \t]*Unreleased)[ \t]*$",
     re.MULTILINE | re.IGNORECASE)
+# The "---" line that closes a section in the published-release changelog format.
+_SEPARATOR_TAIL = re.compile(r"(?:^|\n)-{3,}[ \t]*\Z")
 
 
 # --------------------------------------------------------------------------
@@ -142,15 +144,25 @@ def is_newer(candidate: str, current: str) -> bool:
     return old is None or new > old
 
 
+def _section_body(rest: str) -> str:
+    """The text of one section: *rest* up to the next ``## `` heading, without its ``---`` separator.
+
+    Fix (review): the published-release changelog format ends every section
+    with a ``---`` line before the next heading, so the GitHub release notes
+    ended in a stray horizontal rule and an empty open section was not empty.
+    """
+    following = re.search(r"^## ", rest, re.MULTILINE)
+    # The section may be the last one in the file.
+    body = (rest[:following.start()] if following else rest).strip()
+    return _SEPARATOR_TAIL.sub("", body).strip()
+
+
 def unreleased_body(text: str) -> str | None:
     """The text under the Unreleased heading up to the next ``## `` heading, or None without one."""
     match = _UNRELEASED.search(text)
     if not match:
         return None
-    rest = text[match.end():]
-    following = re.search(r"^## ", rest, re.MULTILINE)
-    # The open section may be the only one in the file.
-    return (rest[:following.start()] if following else rest).strip()
+    return _section_body(text[match.end():])
 
 
 def rename_unreleased(text: str, heading: str, version: str) -> str:
@@ -484,9 +496,8 @@ def release_notes(version: str) -> str:
     # Missing means apply_version did not run; the release still gets a line.
     if not match:
         return f"Release v{version}."
-    rest = text[match.end():]
-    following = re.search(r"^## ", rest, re.MULTILINE)
-    return (rest[:following.start()] if following else rest).strip()
+    # The same section reading as the open section, so the "---" separator stays out of the notes.
+    return _section_body(text[match.end():])
 
 
 def github_release(plan: Plan) -> bool:

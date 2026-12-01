@@ -82,6 +82,61 @@ export function approvalRefusal(ctx: TabContext, state: Exclude<ApprovalState, "
 export interface ApprovalSwitch {
   allowed: boolean;
   token: string;
+  /** Present (true) while this button's click is being acted on: the screen shows it waiting. */
+  busy?: true;
+  /** Present (true) after a click arrived with an outdated token: the screen says nothing changed. */
+  stale?: true;
+}
+
+/** The one-click key of a tab's approval button; the developer list keys each project by name. */
+export function approvalKey(name?: string): string {
+  return name ? `approval:${name}` : "approval";
+}
+
+/**
+ * The extras of a one-click approval button (TabContext.oneClickStatus), only the ones that apply, so
+ * a plain switch stays {allowed, token}.
+ */
+export function oneClickExtras(ctx: TabContext, key: string): { busy?: true; stale?: true } {
+  const status = ctx.oneClickStatus ? ctx.oneClickStatus(key) : { busy: false, stale: false };
+  return { ...(status.busy ? { busy: true as const } : {}), ...(status.stale ? { stale: true as const } : {}) };
+}
+
+/**
+ * The line a tab shows after a click on an outdated approval button: nothing changed. `label` is the
+ * button's label now (approvalLabel), so the person knows what a new click would do; without it the
+ * line only says to check the button.
+ */
+export function approvalStaleLine(ctx: TabContext, label?: string | null): string {
+  return label
+    ? ctx.t("The screen was out of date, so nothing changed. The button now says {label}.", { label })
+    : ctx.t("The screen was out of date, so nothing changed. Check the button and click again.");
+}
+
+/**
+ * The approval button's label as the screen shows it, for the stale line. Kept in step by hand with
+ * dashboard/strings kit.approval.button / kit.approval.disallow and settings.dev.approve / revoke:
+ * the screen draws the button, the extension writes the line about it.
+ */
+export function approvalLabel(ctx: TabContext, allowed: boolean, developerList = false): string {
+  // Not allowed: the button allows. Allowed: it takes the approval back (worded per screen).
+  if (!allowed) {
+    return ctx.t("Allow Changes");
+  }
+  return developerList ? ctx.t("Stop Allowing Changes") : ctx.t("Disallow Changes");
+}
+
+/**
+ * The line for an Allow Changes click that came as a plain op (no one-click token): the screen showed
+ * the button without a token, so the click must still say something. The usual cause is a folder the
+ * tool does not know yet (no registered name, so no token).
+ *
+ * Fix (review): such a click only redrew the tab, so the button looked dead.
+ */
+export function approvalOpLine(ctx: TabContext): string {
+  return approvalName(ctx)
+    ? approvalStaleLine(ctx)
+    : ctx.t("This folder is not known to the tool yet. Open Overview once, then try again.");
 }
 
 /**
@@ -111,7 +166,8 @@ export function approvalSwitch(ctx: TabContext, data: (allow: boolean, name: str
   }
   // The click asks for the other state than the one shown.
   const allow = !approved;
-  return { allowed: approved, token: ctx.oneClick("approval", data(allow, name)) };
+  const key = approvalKey();
+  return { allowed: approved, token: ctx.oneClick(key, data(allow, name)), ...oneClickExtras(ctx, key) };
 }
 
 /** The visible outcome of an approval change: green with the new state, or red with the tool's reason. */

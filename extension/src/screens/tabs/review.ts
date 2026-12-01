@@ -30,7 +30,7 @@ import * as path from "path";
 
 import { CheckResult } from "../../checks/types";
 import { stamp } from "../../logFile";
-import { ApprovalSwitch, approvalSwitch, changeApproval } from "../approval";
+import { ApprovalSwitch, approvalLabel, approvalOpLine, approvalStaleLine, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController, stubState } from "../tab";
 import {
@@ -309,16 +309,18 @@ function state(ctx: TabContext): ReviewView {
   // A missing prerequisite wins; otherwise a list (even a last good one) beats "not checked yet".
   const status: ReviewView["status"] = base.status === "not_available" ? "unavailable"
     : data ? "ready" : failed ? "failed" : "not_checked";
+  const sw = approvalSwitch(ctx, (allow, name): Action => ({ op: "approveProject", name, allow }));
   return {
     status, prereq: base.prereq, checkedAt: result ? (result.ok ? result.at : result.lastGood?.at || null) : null,
     failure: failed, lastGood, project: data?.attention.project || ctx.project?.name || "",
     approved: data ? data.approval.approved : null,
-    approvalSwitch: approvalSwitch(ctx, (allow, name): Action => ({ op: "approveProject", name, allow })),
+    approvalSwitch: sw,
     translation: ctx.translation,
     chips: chips.map((id) => ({ id, count: counts[id] })), defaultChip: defaultChip(counts),
     total: waiting(rows), rows: shown.map(rowView), hidden,
     models: modelPicker(enginesData(ctx)), markChanged: unmarkedEnglishChanged((every ? all?.levels : data?.levels) ?? null),
-    busy: m.busy, errors: m.errors, notice: m.notice,
+    // A click with an outdated approval token changed nothing: the notice says so (no dead click).
+    busy: m.busy, errors: m.errors, notice: sw?.stale ? { tone: "attention", text: approvalStaleLine(ctx, approvalLabel(ctx, sw.allowed)) } : m.notice,
     scope: m.scope, everyLoading: every && !all && !everyResult,
     stricterUnknown: every ? !!all && all.stricter === null : !!data && data.stricter === null,
     restore: restoreView(ctx, data),
@@ -1034,8 +1036,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     case "approveProject":
       // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
-      // button's one-click token does. A screen from before that change just gets its state again.
-      ctx.refresh();
+      // button's one-click token does. The screen sends the op only when it had no token (the folder
+      // is not known yet), so the notice says why instead of the button looking dead.
+      notify(ctx, { tone: "attention", text: approvalOpLine(ctx) });
       return;
     case "dismissNotice":
       notify(ctx, null);

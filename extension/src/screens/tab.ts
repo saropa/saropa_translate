@@ -72,6 +72,12 @@ export interface TabContext {
    * Optional so test contexts and older hosts may leave it out; without it the button is not offered.
    */
   oneClick?(key: string, data: unknown): string;
+  /**
+   * What the screen shows about a one-click action besides its token: `busy` while its click is being
+   * acted on (the button waits), `stale` after a click arrived with a token that no longer acts (the
+   * tab says nothing changed, so the click is never without a visible outcome). Optional like oneClick.
+   */
+  oneClickStatus?(key: string): { busy: boolean; stale: boolean };
   /** True only inside confirm(): this call came from the user's click on the confirm button. */
   readonly clicked: boolean;
   /** A token for a file the screen may ask to open (openRef); the screen never sees the path. */

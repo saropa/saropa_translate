@@ -30,7 +30,8 @@ import * as path from "path";
 
 import { BadTranslations, CheckResult, OverviewHistory, PrereqData, ProjectCheck, ProjectConfig, ProjectConfigChange,
   ProjectConfigSave, RepairApply, RepairPreview } from "../../checks/types";
-import { ApprovalState, ApprovalSwitch, approvalRefusal, approvalState, approvalSwitch, changeApproval } from "../approval";
+import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
+  changeApproval } from "../approval";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -466,12 +467,16 @@ export function overviewState(ctx: TabContext): OverviewState {
   const historyResult = ctx.check<OverviewHistory>("history");
   const config = dataOf(ctx.check<ProjectConfig>("projconf"));
   const review = reviewCounts(dataOf(ctx.check("review")));
+  const sw = approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approval", target: "approval", name, allow }));
+  // A click that arrived with an outdated token changed nothing; the approval line says so, so the
+  // click has a visible outcome (the line is replaced by the next click's own result).
+  const approvalResult: ResultLine | null = sw?.stale ? { level: "attention", line: approvalStaleLine(ctx, approvalLabel(ctx, sw.allowed)) }
+    : m.results?.approval || null;
   const base: OverviewState = {
     view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,
     primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null,
     config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
-    saveResult: m.results?.save || null, approval: approvalState(ctx), approvalResult: m.results?.approval || null,
-    approvalSwitch: approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approval", target: "approval", name, allow })),
+    saveResult: m.results?.save || null, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
     translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
   };
   const prereq = pre?.ok ? pre.data : null;
@@ -1044,8 +1049,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           return;
         case "approveProject":
           // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
-          // button's one-click token does. A screen from before that change just gets its state again.
-          ctx.refresh();
+          // button's one-click token does. The screen sends the op only when it had no token (the
+          // folder is not known yet), so the line says why instead of the button looking dead.
+          setResult(ctx, "approval", { level: "attention", line: approvalOpLine(ctx) });
           return;
         case "checkAll":
           await checkAll(ctx);

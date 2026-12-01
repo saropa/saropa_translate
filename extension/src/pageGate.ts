@@ -8,7 +8,8 @@
  *   - a click on an inline confirm button counts as the typed "yes" (owner ruling O1): only the
  *     commands that ask for one get the click signal, and only on a run from that click;
  *   - a clicked approval change (`projects approve|revoke`) runs without the agent-session markers the
- *     extension host inherited; no other command and no terminal ever has them removed.
+ *     extension host inherited; no other command and no terminal ever has them removed, with one
+ *     exception: every clicked run drops CLAUDE_AGENT_SDK_VERSION (LEAKED_BY_ANOTHER_EXTENSION).
  */
 
 /** The owner go-ahead variable and value (scripts/.shared/i18n/target_paths.py). */
@@ -39,8 +40,11 @@ export const AGENT_MARKER_NAMES: readonly string[] = [
   "GEMINI_CLI", "AIDER_MODEL",
 ];
 export const AGENT_MARKER_PREFIXES: readonly string[] = ["CLAUDE_CODE_"];
-/** Under the prefix but user configuration, not a marker (USER_CONFIG_ENV_NAMES in Python): kept. */
-const USER_CONFIG_NAMES: readonly string[] = ["CLAUDE_CODE_TMPDIR"];
+/**
+ * Under the prefix but user configuration, not a marker (USER_CONFIG_ENV_NAMES in Python): kept.
+ * Exported so the parity test compares it with the Python list too.
+ */
+export const USER_CONFIG_NAMES: readonly string[] = ["CLAUDE_CODE_TMPDIR"];
 
 /**
  * True for an environment variable name Python counts as an agent-session marker. Compared in upper
@@ -96,14 +100,22 @@ export function childEnvFor(base: Record<string, string | undefined>, ownerGo: b
                             args: readonly string[] = []): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) {
-    if (v !== undefined && !DROPPED.includes(k)) {
+    // Fix (review): compared in upper case. Windows variable names are case-insensitive and Python
+    // upper-cases them there, so an inherited "saropa_translate_owner_go" passed through the exact-case
+    // check and reached every child as the owner go-ahead.
+    if (v !== undefined && !DROPPED.includes(k.toUpperCase())) {
       out[k] = v;
     }
   }
   out.PYTHONIOENCODING = "utf-8";
-  // Only for a run a person clicked; automatic runs keep the environment as inherited.
+  // Only for a run a person clicked; automatic runs keep the environment as inherited. Any case, for
+  // the same reason as above.
   if (clicked) {
-    delete out[LEAKED_BY_ANOTHER_EXTENSION];
+    for (const k of Object.keys(out)) {
+      if (k.toUpperCase() === LEAKED_BY_ANOTHER_EXTENSION) {
+        delete out[k];
+      }
+    }
   }
   // Fix: the owner's own click on Allow Changes was refused as an agent session, because the
   // extension host inherited agent markers from the environment VS Code started in. For an approval

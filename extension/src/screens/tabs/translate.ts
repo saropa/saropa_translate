@@ -18,7 +18,8 @@
  */
 import { CheckResult, EnginesStatus, ProjectCheck } from "../../checks/types";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
-import { ApprovalState, ApprovalSwitch, approvalRefusal, approvalState, approvalSwitch, changeApproval } from "../approval";
+import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
+  changeApproval } from "../approval";
 import { TabContext, TabController } from "../tab";
 import { StatusLevel } from "../status";
 
@@ -339,6 +340,7 @@ export function translateState(ctx: TabContext): TranslateState {
   const log = check && !check.ok ? check.error?.log : facts?.planLog;
   const status: TranslateState["status"] = unavailable ? "unavailable" : !check ? "not_checked" : uncounted ? "failed" : "ready";
   const names = languageNames(ctx);
+  const sw = approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow }));
   return {
     status, unavailable,
     // Fix: the command's last line ("no model chosen for de") was drawn on the card; only the log is sent.
@@ -346,9 +348,10 @@ export function translateState(ctx: TabContext): TranslateState {
     checkedAt: check ? (check.ok ? check.at : check.lastGood?.at || null) : null,
     translation: ctx.translation,
     approval: approvalState(ctx),
-    approvalError: (ctx.memory.approvalError as string | undefined) || "",
-    approvalDone: (ctx.memory.approvalDone as string | undefined) || "",
-    approvalSwitch: approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow })),
+    // A click with an outdated token changed nothing: the line under the button says so (no dead click).
+    approvalError: sw?.stale ? approvalStaleLine(ctx, approvalLabel(ctx, sw.allowed)) : (ctx.memory.approvalError as string | undefined) || "",
+    approvalDone: sw?.stale ? "" : (ctx.memory.approvalDone as string | undefined) || "",
+    approvalSwitch: sw,
     engine: engineReadiness(ctx, rows),
     languages: rows,
     total: rows.reduce((n, r) => n + r.total, 0),
@@ -556,7 +559,10 @@ export const controller: TabController = {
       askManifest(ctx);
     } else if (op === "approveProject") {
       // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
-      // button's one-click token does. A screen from before that change just gets its state again.
+      // button's one-click token does. The screen sends the op only when it had no token (the folder
+      // is not known yet), so the line under the button says why instead of the button looking dead.
+      delete ctx.memory.approvalDone;
+      ctx.memory.approvalError = approvalOpLine(ctx);
       ctx.refresh();
     } else {
       ctx.refresh();

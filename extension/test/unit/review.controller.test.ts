@@ -62,14 +62,17 @@ function rig(opts: { checks?: Partial<Record<CheckKind, CheckResult>>; translati
     confirmData: () => (clicked ? data : null),
     // One-click tokens: the newest data per key is kept, so clickOneClick can redeem it like the host.
     oneClick: (key, value) => { oneClicks[key] = value; return `tok:${key}`; },
+    // Keys whose last click came with an outdated token, as the host's OneClickStore reports them.
+    oneClickStatus: (key) => ({ busy: false, stale: staleKeys.has(key) }),
     clicked,
     ref: (file) => `ref:${file}`,
     refresh: () => { refreshes += 1; },
     memory,
   });
   const oneClicks: Record<string, unknown> = {};
+  const staleKeys = new Set<string>();
   return {
-    runs, confirms, requested, checks, ctx: make(false, null),
+    runs, confirms, requested, checks, ctx: make(false, null), staleKeys,
     refreshes: () => refreshes,
     view: () => controller.state(make(false, null)) as ReviewView,
     /** The click on the newest confirmation bar. */
@@ -357,11 +360,24 @@ describe("review tab: other actions", () => {
     assert.deepEqual(r.view().approvalSwitch, { allowed: false, token: "tok:approval" });
     await controller.handle("approveProject", null, r.ctx);
     assert.equal(r.confirms.length + r.runs.length, 0);
+    // The op still has a visible outcome: the notice says nothing changed.
+    assert.match(r.view().notice!.text, /out of date, so nothing changed/);
     // A folder the tool does not know has no name: the same "open Overview" notice as the other writes.
     const unknown = rig({ checks: { review: ok("review", { ...reviewData(null), approval: { approved: null, name: null } }) } });
     await controller.handle("edit", { id: idOf("greetingName", "fr"), value: "x" }, unknown.ctx);
     assert.equal(unknown.runs.length, 0);
     assert.match(unknown.view().notice!.text, /not known to the tool yet/);
+  });
+
+  // A click with an outdated token changed nothing; the notice says so and names what the button
+  // says now, so the person knows what a new click does.
+  it("a stale approval click names the button's current label", () => {
+    for (const [approved, label] of [[false, "Allow Changes"], [true, "Disallow Changes"]] as const) {
+      const r = rig({ checks: { review: ok("review", reviewData(approved)) } });
+      r.staleKeys.add("approval");
+      assert.equal(r.view().approvalSwitch!.stale, true);
+      assert.equal(r.view().notice!.text, `The screen was out of date, so nothing changed. The button now says ${label}.`);
+    }
   });
 
   it("Keep and Keep New write only the tool's journal, so they still send the folder", async () => {
