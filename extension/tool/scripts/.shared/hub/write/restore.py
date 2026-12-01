@@ -1,0 +1,293 @@
+"""Undo of a file change: put values back from a run backup through ``commit_value`` (WS09 item 13, plan 8.5).
+
+A run leaves two things behind: the pre-run copy of every file it wrote
+(``<backup root>/<project>/<run id>/``) and one provenance record per value
+it wrote (``run_id``, the hash before and after). Restore uses both:
+
+* only strings the run itself wrote are candidates, so a later edit of some
+  other key in the same file is never rolled back with it;
+* a string whose value is no longer the one the run left is skipped
+  (someone changed it since; undo must not destroy that);
+* the pre-run text comes from the backup copy and must match the recorded
+  "before" hash, so a damaged or replaced backup is never written;
+* a value that is protected now (a person wrote or accepted it) is only
+  replaced when the caller says so (``include_protected``).
+
+Every change goes through ``commit_value``: validation, a backup of the
+restore run itself (so a restore can be undone), provenance and level
+history. A file is never copied back over the project.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+from collections.abc import Collection
+from dataclasses import dataclass
+from pathlib import Path
+
+from hub.adapters import base as adapter_base
+from hub.adapters import get as get_adapter
+from hub.memory import _jsonl
+from hub.memory import provenance as prov
+from hub.memory._common import STATE_FOLDER, StringId, ordered, value_hash
+from hub.memory.protected import PROTECT, ProtectedStore
+from hub.validate import VALIDATOR_VERSION
+
+from .backup import MANIFEST, BackupError, RunBackup, safe_name
+from .commit import ProjectRef, RefusedWrite, commit_value, end_run
+
+# What restore can do with one string of the run.
+READY = "ready"              # the pre-run value can be put back
+SAME = "same"                # the file already holds the pre-run value
+CHANGED = "changed"          # changed since the run: left alone
+PROTECTED = "protected"      # a person's value now: only with include_protected
+GONE = "gone"                # the key, file or locale is no longer there
+BAD_BACKUP = "bad_backup"    # the backup does not hold the recorded pre-run value
+STATUSES = (READY, SAME, CHANGED, PROTECTED, GONE, BAD_BACKUP)
+
+
+@dataclass(frozen=True)
+class BackupRun:
+    """One run that has a backup: its id, when it last saved and the files it holds."""
+
+    run_id: str
+    saved_at: float
+    files: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Item:
+    """One string the run wrote, and what restore would do with it.
+
+    Fields:
+        resource, key, locale: the string.
+        status: one of ``STATUSES``.
+        current: the value in the file now (None: no value).
+        before: the value before the run (None: the run added it).
+        ref: the locale file's ref, or None when it is gone.
+    """
+
+    resource: str
+    key: str
+    locale: str
+    status: str
+    current: str | None = None
+    before: str | None = None
+    ref: adapter_base.ResourceRef | None = None
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What ``apply`` did.
+
+    Fields:
+        restored: items written back.
+        refused: (item, why) for each item the write path refused.
+        verify: run-end re-verify lines (non-empty means a value was rolled back).
+    """
+
+    restored: tuple[Item, ...]
+    refused: tuple[tuple[Item, str], ...]
+    verify: tuple[str, ...]
+
+
+def _manifest(folder: Path) -> dict:
+    """The run folder's manifest; BackupError when it is unreadable or not a manifest."""
+    path = folder / MANIFEST
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise BackupError(f"backup manifest unreadable: {path}: {exc}") from exc
+    # Both lists are needed: without them "no file before the run" cannot be told from "not saved".
+    if not (isinstance(data, dict) and isinstance(data.get("saved"), list) and isinstance(data.get("absent"), list)):
+        raise BackupError(f"not a backup manifest: {path}")
+    return data
+
+
+def list_runs(backup_root: Path, project_name: str) -> list[BackupRun]:
+    """Every run of *project_name* with a manifest, newest first."""
+    folder = Path(backup_root) / safe_name(project_name, "project name")
+    # No backups yet is an empty list, not an error.
+    if not folder.is_dir():
+        return []
+    runs = []
+    for child in folder.iterdir():
+        # A folder without a manifest never finished its first backup: no write followed it.
+        if not (child / MANIFEST).is_file():
+            continue
+        try:
+            files = tuple(_manifest(child)["saved"])
+        except BackupError:
+            # One damaged run must not hide the others; asking for it by id reports it.
+            continue
+        runs.append(BackupRun(child.name, (child / MANIFEST).stat().st_mtime, files))
+    return sorted(runs, key=lambda r: (r.saved_at, r.run_id), reverse=True)
+
+
+def load_run(backup_root: Path, project_name: str, run_id: str) -> RunBackup:
+    """The backup of *run_id*; BackupError when there is none."""
+    backup = RunBackup(Path(backup_root), project_name, run_id)
+    # A mistyped id must not read as "nothing to restore".
+    if not backup.folder.is_dir():
+        raise BackupError(f"no backup of run {run_id} for {project_name} under {backup_root}")
+    data = _manifest(backup.folder)
+    backup.saved.update(str(p) for p in data["saved"])
+    backup.absent.update(str(p) for p in data["absent"])
+    return backup
+
+
+def _writes(project_root: Path, run_id: str) -> dict[StringId, tuple[str | None, str | None]]:
+    """string -> (hash before the run, hash the run left), from the provenance records of *run_id*."""
+    folder = Path(project_root) / STATE_FOLDER / prov.FOLDER
+    found: dict[StringId, list[dict]] = {}
+    for path in sorted(folder.glob("*.jsonl")) if folder.is_dir() else ():
+        for rec in _jsonl.read_records(path):
+            # Only this run's writes; other runs' records are not ours to undo.
+            if rec.get("run_id") == run_id:
+                found.setdefault(StringId.of(rec), []).append(rec)
+    out = {}
+    for sid, records in found.items():
+        # A run may write a string twice: first "before" and last "after" bound the run.
+        history = ordered(records)
+        out[sid] = (history[0].get("previous_hash"), history[-1].get("value_hash"))
+    return out
+
+
+def _locate(project: ProjectRef, sid: StringId):
+    """(adapter, ref, source, current value) of *sid* in the project now, or None when it is gone."""
+    for res in project.config.resources:
+        adapter = get_adapter(res.adapter)
+        refs = adapter.discover(project.root, res.cfg)
+        for ref in refs:
+            # Only the locale file the record names; English is never restored.
+            if ref.is_source or ref.path != sid.resource or ref.locale != sid.locale:
+                continue
+            for source in (r for r in refs if r.is_source):
+                try:
+                    entries = adapter.read(project.root, ref, source)
+                except adapter_base.MissingResourceError:
+                    return None
+                for entry in entries:
+                    if entry.key == sid.key:
+                        return adapter, ref, source, entry.value
+    return None
+
+
+def _before_value(project: ProjectRef, backup: RunBackup, adapter, ref, source, key: str) -> str | None:
+    """The value of *key* in the backup copy of *ref* (None: no file or no key before the run)."""
+    # The run created the file, so no key had a value.
+    if ref.path in backup.absent:
+        return None
+    # Adapters read by project-relative path, so the copy is laid out as a tiny project:
+    # the current English beside the backed-up locale file. The project is not touched.
+    with tempfile.TemporaryDirectory(prefix="saropa_restore_") as tmp:
+        for origin, rel in ((Path(project.root) / source.path, source.path), (backup.path_for(ref.path), ref.path)):
+            target = Path(tmp) / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(origin, target)
+        entries = adapter.read(Path(tmp), ref, source)
+        return next((e.value for e in entries if e.key == key), None)
+
+
+def plan(project: ProjectRef, backup: RunBackup, *, keys: Collection[str] = (), locales: Collection[str] = (),
+         resource: str | None = None) -> list[Item]:
+    """What restoring *backup* would do, per string the run wrote (read only), after the filters."""
+    protected = ProtectedStore.for_project(project.root)
+    items = []
+    for sid, (before_hash, after_hash) in sorted(_writes(project.root, backup.run_id).items(),
+                                                 key=lambda p: (p[0].resource, p[0].locale, p[0].key)):
+        # Empty filters select everything.
+        if (keys and sid.key not in keys) or (locales and sid.locale not in locales):
+            continue
+        if resource and sid.resource != resource.replace("\\", "/"):
+            continue
+        base = {"resource": sid.resource, "key": sid.key, "locale": sid.locale}
+        found = _locate(project, sid)
+        if found is None:
+            items.append(Item(status=GONE, **base))
+            continue
+        adapter, ref, source, current = found
+        # The records name a file the backup never saved: nothing trustworthy to restore from.
+        if ref.path not in backup.saved:
+            items.append(Item(status=BAD_BACKUP, current=current, ref=ref, **base))
+            continue
+        try:
+            before = _before_value(project, backup, adapter, ref, source, sid.key)
+        except (OSError, adapter_base.AdapterError):
+            items.append(Item(status=BAD_BACKUP, current=current, ref=ref, **base))
+            continue
+        if value_hash(before) != before_hash:
+            status = BAD_BACKUP
+        elif value_hash(current) == before_hash:
+            status = SAME
+        elif value_hash(current) != after_hash:
+            status = CHANGED
+        elif protected.protection(sid) is not None:
+            status = PROTECTED
+        else:
+            status = READY
+        items.append(Item(status=status, current=current, before=before, ref=ref, **base))
+    return items
+
+
+def _human_tier(protected: ProtectedStore, sid: StringId, value: str | None) -> str | None:
+    """The tier *value* was once protected with (it was a person's value), or None."""
+    tier = None
+    want = value_hash(value)
+    for rec in protected.records():
+        # The latest protection of exactly this text wins.
+        if StringId.of(rec) == sid and rec["action"] == PROTECT and rec.get("value_hash") == want:
+            tier = rec.get("tier", "manual")
+    return tier
+
+
+def _provenance(tier: str | None, owner: bool) -> prov.Provenance:
+    """Provenance of a restored value.
+
+    A machine value goes back as an imported (``legacy``) value, so it is
+    not protected by the undo. *owner* is set for a removal (only the owner
+    may clear a value), for a value a person had written (its tier is kept)
+    and for replacing a protected value.
+    """
+    return prov.Provenance(tier=(tier or "manual") if owner else "legacy", engine=None, model=None,
+                           model_digest=None, prompt_version=None, validator_version=VALIDATOR_VERSION,
+                           actor="owner" if owner else "import")
+
+
+def apply(project: ProjectRef, items: list[Item], *, source_run: str, run_id: str, reason: str,
+          include_protected: bool = False) -> Outcome:
+    """Write the pre-run value of every ready item (and protected ones when asked) through ``commit_value``.
+
+    *source_run* is the run being undone, *run_id* the restore's own run
+    (its backup lets the restore be undone). BackupError stops at once:
+    no backup, no write.
+    """
+    wanted = {READY, PROTECTED} if include_protected else {READY}
+    protected = ProtectedStore.for_project(project.root)
+    restored: list[Item] = []
+    refused: list[tuple[Item, str]] = []
+    verify: tuple[str, ...] = ()
+    try:
+        for item in items:
+            # Everything else is reported by the preview and left as it is.
+            if item.status not in wanted:
+                continue
+            sid = StringId(item.resource, item.key, item.locale)
+            tier = _human_tier(protected, sid, item.before)
+            owner = item.before is None or tier is not None or item.status == PROTECTED
+            try:
+                commit_value(project, item.ref, item.key, item.locale, item.before, _provenance(tier, owner),
+                             run_id=run_id, reason=reason, action_id=f"restore:{source_run}")
+            except RefusedWrite as exc:
+                refused.append((item, ", ".join(exc.reasons) or str(exc)))
+                continue
+            # A removed value has nothing left to protect; without this the string
+            # would stay closed to translation although it holds no value.
+            if item.before is None and protected.protection(sid) is not None:
+                protected.release(sid, "owner", reason)
+            restored.append(item)
+    finally:
+        # The run is closed even when a write raised, so what was written is re-verified.
+        verify = end_run(run_id).restored
+    return Outcome(tuple(restored), tuple(refused), verify)
