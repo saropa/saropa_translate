@@ -591,5 +591,18 @@ class TestSnapshotParsing(unittest.TestCase):
         self.assertEqual(procs[0].commit_bytes, 1048576 * 1024)
 
 
+class RestartNeedsOwnerGoTests(unittest.TestCase):
+    """restart_ollama starts `ollama serve`, so it must refuse without the owner go-ahead."""
+
+    def test_restart_refused_without_go_ahead(self) -> None:
+        # No go-ahead: nothing may be looked up, stopped or spawned.
+        with mock.patch.object(qe, "_owner_go_given", return_value=False), \
+                mock.patch.object(qe.shutil, "which") as which, \
+                mock.patch.object(qe.subprocess, "Popen") as popen:
+            self.assertFalse(qe.restart_ollama(log=lambda _m: None))
+        which.assert_not_called()
+        popen.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
