@@ -35,9 +35,10 @@ class CheckConsoleTests(unittest.TestCase):
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "cp1252"
         env["PYTHONUTF8"] = "0"
-        # -B: a check run must not leave __pycache__ folders in the repo.
+        # -B: a check run must not leave __pycache__ folders in the repo. stdin is closed: with
+        # output captured, a failed check on an inherited console would ask a hidden question.
         result = subprocess.run([sys.executable, "-B", str(ENTRY), "check"], env=env, cwd=str(REPO),
-                                capture_output=True, timeout=300, check=False)
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=300, check=False)
         stderr = result.stderr.decode("utf-8", errors="replace")
         self.assertNotIn("UnicodeEncodeError", stderr)
         self.assertEqual(result.returncode, 0, stderr)

@@ -434,18 +434,30 @@ class ReadmeTableTests(unittest.TestCase):
 class BuildTests(unittest.TestCase):
     """build.py modes, failure handling and summary, with the steps replaced where they would recurse."""
 
-    def _build(self, mode, codes, suites=()):
-        """Run build() with run_step faked to return ``codes`` per step; returns (exit, calls, output)."""
+    def _build(self, mode, codes, suites=(), answers=None):
+        """Run build() with run_step faked; returns (exit, calls, output).
+
+        ``codes`` maps a step to its exit code, or to a list of codes for
+        successive attempts (Retry). Without ``answers`` the build has no
+        console, so it never asks; with them each answer feeds the prompt.
+        """
         calls = []
+        queues = {name: list(value) if isinstance(value, list) else None for name, value in codes.items()}
 
         def fake_step(name, step_suites):
-            """Record the step and return its scripted exit code."""
+            """Record the step and return its scripted exit code (the next one when a list was given)."""
             calls.append((name, list(step_suites)))
-            return codes[name], 0.5
+            queue = queues[name]
+            return (queue.pop(0) if queue is not None else codes[name]), 0.5
 
+        feed = iter(answers or [])
         with mock.patch.object(BUILD_MODULE, "run_step", side_effect=fake_step), \
                 mock.patch("sys.stdout") as out:
-            code = BUILD_MODULE.build(mode, list(suites))
+            def answer(prompt):
+                """Show the prompt (as input() would) and give the next scripted answer."""
+                print(prompt, end="")
+                return next(feed)
+            code = BUILD_MODULE.build(mode, list(suites), interactive=answers is not None, input_fn=answer)
         printed = "".join(str(c.args[0]) for c in out.write.call_args_list if c.args)
         return code, calls, printed
 
@@ -457,12 +469,127 @@ class BuildTests(unittest.TestCase):
         self.assertIn("PASSED", printed)
 
     def test_failed_check_stops_build(self):
-        """A failing check exits 1, the test step is skipped and never run."""
+        """Without a console a failing check exits 1 unasked; the test step is NOT RUN."""
         code, calls, printed = self._build("full", {"check": 1, "test": 0})
         self.assertEqual(code, 1)
         self.assertEqual([c[0] for c in calls], ["check"])
-        self.assertIn("SKIPPED", printed)
+        self.assertIn("NOT RUN", printed)
         self.assertIn("FAILED at check", printed)
+        self.assertNotIn("[I]gnore", printed)
+
+    def test_retry_runs_the_real_step_again(self):
+        """Retry reruns the failed step; a pass on the second try is a clean PASSED build."""
+        code, calls, printed = self._build("full", {"check": [1, 0], "test": 0}, answers=["r"])
+        self.assertEqual(code, 0)
+        self.assertEqual([c[0] for c in calls], ["check", "check", "test"])
+        self.assertIn("[I]gnore", printed)
+        self.assertIn("[build] PASSED", printed)
+
+    def test_ignore_goes_on_lists_the_step_and_exits_non_zero(self):
+        """Ignore runs the next step, lists the ignored step and keeps the failed step's exit code."""
+        code, calls, printed = self._build("full", {"check": 1, "test": 0}, answers=["i"])
+        self.assertEqual(code, 1)
+        self.assertEqual([c[0] for c in calls], ["check", "test"])
+        self.assertIn("ignored failures (1)", printed)
+        self.assertIn("- check: exit 1", printed)
+        self.assertIn("IGNORED FAILURE(S)", printed)
+        self.assertNotIn("[build] PASSED", printed)
+
+    def test_abort_stops_and_marks_the_rest_not_run(self):
+        """Abort stops at once: the next step never runs and the exit code is the step's own."""
+        code, calls, printed = self._build("full", {"check": 1, "test": 0}, answers=["a"])
+        self.assertEqual(code, 1)
+        self.assertEqual([c[0] for c in calls], ["check"])
+        self.assertIn("NOT RUN", printed)
+        self.assertIn("FAILED at check", printed)
+
+    def test_a_typo_at_the_prompt_asks_again(self):
+        """An unknown answer and a blank line ask again; there is no default answer."""
+        code, calls, _printed = self._build("test", {"test": 2}, answers=["x", "", "a"])
+        self.assertEqual(code, 3)
+        self.assertEqual(len(calls), 1)
+
+    def test_end_of_input_at_the_prompt_aborts(self):
+        """End of input (a closed stdin) at the prompt means Abort, never a Retry loop."""
+        def closed(_prompt):
+            """A stdin that has ended."""
+            raise EOFError
+        with mock.patch.object(BUILD_MODULE, "run_step", return_value=(1, 0.1)) as step, mock.patch("sys.stdout"):
+            self.assertEqual(BUILD_MODULE.build("check", [], interactive=True, input_fn=closed), 1)
+        self.assertEqual(step.call_count, 1)
+
+    def test_ignored_package_failure_moves_no_vsix(self):
+        """Ignoring a failed package step writes nothing: build.py itself never moves a .vsix.
+
+        The package step deletes a refused file and moves only a passed one
+        (test_package_check covers that); here the root holds no new .vsix after the ignore.
+        """
+        before = set(REPO.glob("*.vsix"))
+        code, calls, printed = self._build("package", {"package": 4}, answers=["i"])
+        self.assertEqual(code, 4)
+        self.assertEqual(set(REPO.glob("*.vsix")), before)
+        self.assertIn("no .vsix reaches the project root", printed)
+
+    def test_a_skipped_suite_is_not_plain_pass(self):
+        """A step that reports a skip passes with the skip named; the verdict is not a plain PASSED."""
+        def fake_step(name, _suites):
+            """The test step passes with one skipped suite note."""
+            return 0, 0.5, ["skipped suite extension: no node_modules"]
+        with mock.patch.object(BUILD_MODULE, "run_step", side_effect=fake_step), \
+                mock.patch("sys.stdout") as out:
+            code = BUILD_MODULE.build("test", [], interactive=False)
+        printed = "".join(str(c.args[0]) for c in out.write.call_args_list if c.args)
+        self.assertEqual(code, 0)
+        self.assertIn("PASS, 1 SKIPPED (skipped suite extension: no node_modules)", printed)
+        self.assertIn("PASSED WITH SKIPS in test", printed)
+
+    def test_run_step_collects_the_step_notes(self):
+        """run_step hands the child a notes file and returns its lines, then deletes the file."""
+        seen = {}
+
+        def fake_run(cmd, cwd, env, check):
+            """Write one note where the build said, as cmd_test does for a skipped suite."""
+            seen["path"] = env[BUILD_MODULE.BUILD_NOTES_ENV]
+            Path(seen["path"]).write_text("skipped suite extension: npm not on PATH\n", encoding="utf-8")
+            return mock.Mock(returncode=0)
+        with mock.patch.object(BUILD_MODULE.subprocess, "run", side_effect=fake_run):
+            code, _seconds, notes = BUILD_MODULE.run_step("test", ["extension"])
+        self.assertEqual((code, notes), (0, ["skipped suite extension: npm not on PATH"]))
+        self.assertFalse(Path(seen["path"]).exists())
+
+    def test_unreadable_notes_keep_the_exit_code(self):
+        """Fix (review): an OSError reading the notes was reported as "could not start" and lost the exit code.
+
+        Reading the notes file is made to fail with an OSError; the step's own
+        exit code must still come back, with no notes.
+        """
+        with mock.patch.object(BUILD_MODULE.subprocess, "run", return_value=mock.Mock(returncode=3)), \
+                mock.patch.object(Path, "read_text", side_effect=PermissionError("locked")):
+            code, _seconds, notes = BUILD_MODULE.run_step("test", [])
+        self.assertEqual((code, notes), (3, []))
+
+    def test_no_prompt_flag_and_ci_never_ask(self):
+        """--no-prompt (publish.py's own question covers the build) and CI=true turn the prompt off."""
+        with mock.patch.object(BUILD_MODULE, "stdin_is_console", return_value=True), \
+                mock.patch.dict(os.environ, {"CI": ""}):
+            self.assertTrue(BUILD_MODULE.can_prompt())
+            self.assertFalse(BUILD_MODULE.can_prompt(no_prompt=True))
+            with mock.patch.dict(os.environ, {"CI": "true"}):
+                self.assertFalse(BUILD_MODULE.can_prompt())
+            with mock.patch.object(BUILD_MODULE, "build", return_value=3) as fake_build:
+                self.assertEqual(BUILD_MODULE.main(["test", "--no-prompt", "hub"]), 3)
+            fake_build.assert_called_once_with("test", ["hub"], interactive=False)
+
+    def test_child_without_console_never_prompts(self):
+        """A build child with a closed stdin fails its step without asking or hanging.
+
+        The screens step rejects an unknown option in its argument parser,
+        before any window opens, so this is a real failed step with no side effect.
+        """
+        result = _run(BUILD, "screens", "--no-such-option")
+        self.assertEqual(result.returncode, 5, result.stdout[-2000:])
+        self.assertNotIn("[I]gnore", result.stdout + result.stderr)
+        self.assertIn("FAILED at screens", result.stdout)
 
     def test_failed_tests_exit_three(self):
         """Failing tests exit 3 whatever the runner's own code was."""
@@ -475,7 +602,7 @@ class BuildTests(unittest.TestCase):
         with mock.patch.object(BUILD_MODULE, "stdin_is_console", return_value=False), \
                 mock.patch.object(BUILD_MODULE, "build", return_value=0) as fake_build:
             self.assertEqual(BUILD_MODULE.main([]), 0)
-        fake_build.assert_called_once_with("full", [])
+        fake_build.assert_called_once_with("full", [], interactive=False)
 
     def test_menu_choice_and_suites(self):
         """Menu choice 3 (tests only) asks for suites and passes them on."""
@@ -494,18 +621,38 @@ class BuildTests(unittest.TestCase):
         self.assertIn("usage: build.py", result.stdout)
 
     def test_unknown_suite_is_a_usage_error_before_any_step(self):
-        """A mistyped suite exits 2 and runs no step, from the command line and from the menu.
+        """A mistyped suite exits 2 on the command line and runs no step; the menu asks again.
 
         Why: the name reached the test step, whose usage exit 2 the build
-        reported as "tests failed" (exit 3), after a full check had run.
+        reported as "tests failed" (exit 3), after a full check had run. In
+        the menu a typo used to end the session; it now asks again.
         """
         with mock.patch.object(BUILD_MODULE, "run_step") as fake_step, \
                 mock.patch("sys.stderr"), mock.patch("sys.stdout"):
             self.assertEqual(BUILD_MODULE.main(["full", "hubb"]), 2)
             self.assertEqual(BUILD_MODULE.main(["test", "hub", "nope"]), 2)
-            with mock.patch("builtins.input", side_effect=["3", "hubb"]):
-                self.assertEqual(BUILD_MODULE.menu(), 2)
+            # Unknown suite, then end of input: asked twice, nothing run.
+            with mock.patch("builtins.input", side_effect=["3", "hubb", EOFError()]) as asked:
+                self.assertEqual(BUILD_MODULE.menu(), 0)
+            self.assertEqual(asked.call_count, 3)
         fake_step.assert_not_called()
+
+    def test_menu_typos_ask_again(self):
+        """A wrong number, an unclosed quote and an unknown suite each ask again, then the build runs."""
+        answers = ["9", "3", '"hub', "hubb", "hub"]
+        with mock.patch("builtins.input", side_effect=answers), \
+                mock.patch.object(BUILD_MODULE, "build", return_value=0) as fake_build, \
+                mock.patch("sys.stdout"):
+            self.assertEqual(BUILD_MODULE.menu(), 0)
+        fake_build.assert_called_once_with("test", ["hub"])
+
+    def test_menu_screens_options_typo_asks_again(self):
+        """An unclosed quote in the screenshot options asks again instead of exiting."""
+        with mock.patch("builtins.input", side_effect=["5", '"--tabs', "--tabs overview"]), \
+                mock.patch.object(BUILD_MODULE, "build", return_value=0) as fake_build, \
+                mock.patch("sys.stdout"):
+            self.assertEqual(BUILD_MODULE.menu(), 0)
+        fake_build.assert_called_once_with("screens", ["--tabs", "overview"])
 
     def test_suite_names_come_from_the_test_runner(self):
         """Help and the menu name every suite of suite_table.SUITES (daemon included).

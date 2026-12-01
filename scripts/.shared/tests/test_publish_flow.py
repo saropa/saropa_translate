@@ -323,7 +323,9 @@ class VsixLocationTests(unittest.TestCase):
         """The commands actually run receive the same path (every command replaced by a fake)."""
         done = mock.Mock(returncode=0, stdout="", stderr="")
         for action in (flow.publish_marketplace, flow.publish_open_vsx, flow.github_release):
-            with mock.patch.object(flow, "run", return_value=done) as run:
+            # which is faked so the GitHub path does not depend on gh being installed here.
+            with mock.patch.object(flow, "run", return_value=done) as run, \
+                    mock.patch.object(flow.shutil, "which", return_value="tool"):
                 self.assertTrue(action(self.PLAN))
             self.assertIn(str(self.PLAN.vsix), run.call_args.args[0], action.__name__)
 
@@ -364,9 +366,11 @@ class CredentialTests(unittest.TestCase):
     def test_missing_tokens_are_blockers(self):
         """No Marketplace sign-in and no OVSX_PAT each give one blocker naming the fix."""
         plan = flow.Plan(dry_run=True, skip_open_vsx=False, publisher="p")
+        # registry_env is faked: the real Windows settings must not decide the test.
         with mock.patch.object(flow, "marketplace_credential", return_value=""), \
                 mock.patch.object(flow.shutil, "which", return_value=None), \
-                mock.patch.dict("os.environ", {"OVSX_PAT": ""}):
+                mock.patch.object(flow, "registry_env", return_value=""), \
+                mock.patch.dict("os.environ", {"OVSX_PAT": "", "VSCE_PAT": ""}):
             flow._check_credentials(plan)
         self.assertEqual(len(plan.blockers), 2)
         self.assertIn("VSCE_PAT", plan.blockers[0])
@@ -377,6 +381,7 @@ class CredentialTests(unittest.TestCase):
         plan = flow.Plan(dry_run=True, skip_open_vsx=True, publisher="p")
         with mock.patch.object(flow, "marketplace_credential", return_value="stored vsce login"), \
                 mock.patch.object(flow.shutil, "which", return_value=None), \
+                mock.patch.object(flow, "registry_env", return_value=""), \
                 mock.patch.dict("os.environ", {"OVSX_PAT": ""}):
             flow._check_credentials(plan)
         self.assertEqual(plan.blockers, [])
@@ -427,17 +432,19 @@ class EntryTests(unittest.TestCase):
         full.assert_called_once_with("0.3.0", True)
 
     def test_unknown_mode_is_usage_error(self):
-        """A mistyped mode exits 2."""
-        with self.assertRaises(SystemExit) as caught, mock.patch("sys.stderr"):
-            self.entry.main(["publish-now"])
-        self.assertEqual(caught.exception.code, 2)
+        """A mistyped mode with no console to answer the prompt exits 2."""
+        with mock.patch.object(self.entry.console, "stdin_is_console", return_value=False), \
+                mock.patch("sys.stdout"):
+            self.assertEqual(self.entry.main(["publish-now"]), 2)
 
     def test_full_stops_at_preflight_blocker(self):
-        """A blocker stops the full run before any file is written or command run."""
+        """Without a console a blocker aborts the full run before any file is written or command run."""
         def blocked(plan, _version):
             """Fake preflight that finds one blocker."""
             plan.blockers.append("OVSX_PAT is not set")
+            return {**{c.name: [] for c in flow.CHECKS}, "Open VSX token": ["OVSX_PAT is not set"]}
         with mock.patch.object(self.entry.flow, "preflight", side_effect=blocked), \
+                mock.patch.object(self.entry.console, "stdin_is_console", return_value=False), \
                 mock.patch.object(self.entry.flow, "run_build") as build, \
                 mock.patch.object(self.entry.flow, "apply_version") as apply, \
                 mock.patch("sys.stdout"):

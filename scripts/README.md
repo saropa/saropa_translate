@@ -27,8 +27,15 @@ py -3 scripts/build.py --help
 | `test` | Unit tests (suites `tooling`, `i18n`, `bench`, `hub`, `models`, `daemon`, `extension`; default all; the names come from `.shared/suite_table.py`) with cache isolation; `extension` is `npm test`, skipped when `extension/node_modules` is absent | isolation env |
 | `package` | Compile and test the extension, write the `.vsix`, check its content and put it in the repo root; never part of `full`; needs `npm install` in `extension/` | none |
 
-A full build stops at the first failing step and prints a summary (pass, fail or skipped per step,
-seconds). Exit codes: 0 passed, 1 checks failed, 2 usage error (an unknown suite name included, checked
+Each step shows step N of M, percent done, its 12-hour start time and the time so far, in color on a
+terminal (plain with `NO_COLOR` or a pipe). On a console a failed step asks `[I]gnore [R]etry [A]bort`:
+Retry runs the real step again, Ignore goes on and lists the step under "ignored failures" with a
+non-zero exit, Abort stops and marks the rest NOT RUN. Ignoring a failed `package` never puts a `.vsix`
+in the repo root. A menu typo asks again. A suite skip (`extension` without `node_modules`) is shown as
+PASS with the skip named, never plain PASS. Without a console, with `CI` set, or with `--no-prompt`
+(for a parent process that asks its own question about the whole build) nothing is asked and the build
+stops at the first failing step. It prints a summary (pass, fail, ignored or not run per step,
+time). Exit codes: 0 passed, 1 checks failed, 2 usage error (an unknown suite name included, checked
 before any step runs), 3 tests failed, 4 packaging failed. With no arguments and
 no interactive console the full build runs without asking. It publishes nothing, commits nothing and
 runs no translation or model.
@@ -38,11 +45,34 @@ runs no translation or model.
 ```
 py -3 scripts/publish.py                  # numbered menu on a console; dry run otherwise
 py -3 scripts/publish.py dry-run          # checks, tests, package; nothing written or uploaded
-py -3 scripts/publish.py full             # the whole release, no questions asked
+py -3 scripts/publish.py full             # the whole release
 py -3 scripts/publish.py full --version 0.3.0 --skip-open-vsx
 ```
 
-Steps, each printed as done of total with its start time and the elapsed time: preflight (tools,
+Every failure asks `[I]gnore  [R]etry  [A]bort`, after saying what failed, how to fix it and what
+Ignore would do. This covers preflight problems, tests, package, uploads, commit, tag, GitHub release
+and bad arguments. Retry runs the real check or step again. Ignore goes on and is listed under
+"ignored failures" in the summary. A missing sign-in that is ignored skips that target (the
+Marketplace, Open VSX or the GitHub release) and the summary says so. There is no default answer.
+End of input and Ctrl+C abort cleanly with the summary. Without a console a full run aborts at the
+first failure; a dry run records each failure as ignored, goes on and exits 1, so one unattended
+run lists every problem. The menu asks again on a typo and leaves on `q`.
+
+The tag and the GitHub release run only when HEAD is the release commit (`release: v<version>`)
+and it is pushed (asked of `origin` with `git ls-remote`, not read from the local remote-tracking
+ref); otherwise both are skipped with the reason (for example after an ignored commit failure). The
+GitHub release uses `--verify-tag`, so it never creates the tag itself; with an older `gh` that lacks
+the flag, the release is created only when the remote tag is on the release commit. A GitHub
+release that already has the `.vsix` keeps it. npx runs `ovsx` at the version pinned in
+`.shared/publish_flow.py` (`OVSX_VERSION`); vsce is the release locked in
+`extension/package-lock.json`, and its upload uses `--skip-duplicate`. The commit is
+refused on a detached HEAD. A `.vsix` left from an earlier package run is deleted before packaging,
+and the package step fails when package.json does not carry the release version. A run that ignored
+any failure ends with `NOT FULLY RELEASED`, the steps that were done, and exit code 1; the release
+commit body names only the stores that really have the version.
+
+Steps, each printed in color as step N of total with percent done, its start time (12-hour clock)
+and the elapsed time; uploads, pushes and sign-in checks show a running timer on a terminal: preflight (tools,
 sign-ins, branch `main`, clean tree, not behind `origin`, tag free, changelog has entries), checks
 and tests (`build.py full`), version and changelog (package.json, package-lock.json, the Unreleased
 heading of `CHANGELOG.md`), package (`build.py package`), VS Code Marketplace, Open VSX, commit and
@@ -56,10 +86,31 @@ git-ignored copy written by `extension/tools/changelog.js` (`npm run changelog`)
 ship the current text; `build.py package` refuses a `.vsix` without it.
 
 Sign-ins: the Marketplace uses `VSCE_PAT` or a stored `vsce login`; Open VSX needs `OVSX_PAT` (or
-`--skip-open-vsx`); GitHub needs `gh auth login`. A missing one stops a full run in preflight with a
-plain message, before any file changes. Token values are never printed or stored. After a failed
-upload the script prints the commands that finish the release by hand. Code:
-`.shared/publish_flow.py`. Exit codes: 0 done, 1 a step failed or a blocker was found, 2 usage error.
+`--skip-open-vsx`); GitHub needs `gh auth login`. A token missing from the terminal is also read
+from the Windows environment settings, so `setx OVSX_PAT <token>` in another window followed by R
+works without restarting; this also replaces a token that was rejected or expired. When the
+settings hold nothing new, R offers a hidden paste, kept in memory for this run only (Enter keeps
+the current one). R on a failed upload re-reads the token the same way. Token values are never
+printed or stored.
+
+Dirty tree: preflight lists the changed files. If you ignore them, only `extension/package.json`,
+`extension/package-lock.json` and `CHANGELOG.md` are committed, named on the commit itself. The
+prompt warns when one of those three already has uncommitted edits, and when changed files under
+`extension/` will go into the `.vsix`.
+
+Running again is safe: an upload the store already has (its own message naming this extension
+and version), a release commit already made, a tag already on the release commit and an existing
+GitHub release all count as done. After a partial release, `full` again resumes it: when
+package.json's version already has a dated `CHANGELOG.md` section, there is no open section with
+entries, and HEAD is that release commit (or the version edit is not committed yet), the run keeps
+that version instead of planning the next patch. When HEAD is the release commit and every part is
+confirmed done (pushed, tag on `origin`, GitHub release with the `.vsix`, the Marketplace and Open VSX
+listing the version), the release is finished: preflight says there is nothing new to release and
+asks Ignore, Retry or Abort. A part that cannot be read counts as not done, so the run resumes. After Abort the
+script prints how to undo the version edits (before any upload) or the commands that finish the
+release by hand. Code: `.shared/publish_flow.py` (steps) and `.shared/publish_console.py` (prompt,
+colors, progress). Colors follow `NO_COLOR` and are off when output is not a terminal. Exit codes:
+0 done with no ignored failure, 1 aborted or any failure ignored (dry run or release), 2 usage error.
 
 ## translate.py
 

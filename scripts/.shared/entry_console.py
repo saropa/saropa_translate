@@ -10,6 +10,28 @@ import os
 import shlex
 import sys
 
+# Set by ``build.py`` for each step's child: a file where the step lists what it
+# skipped, so the build summary never reports a step with a skipped part as plain PASS.
+BUILD_NOTES_ENV = "SAROPA_BUILD_NOTES"
+
+
+def add_build_note(text: str) -> None:
+    """Append one line (``skipped: extension (no node_modules)``) to the build's notes file.
+
+    Does nothing when the step runs on its own (no ``build.py`` parent set the
+    variable): the step's console output already says the same thing.
+    """
+    path = os.environ.get(BUILD_NOTES_ENV, "")
+    # No parent build is collecting notes; the printed line is the only record needed.
+    if not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as notes:
+            notes.write(text.replace("\n", " ") + "\n")
+    except OSError:
+        # A lost note must not fail the step itself; the step's own line still reports the skip.
+        pass
+
 
 def stdin_is_console() -> bool:
     """Whether a person can answer a menu: stdin is a real interactive console.

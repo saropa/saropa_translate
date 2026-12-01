@@ -33,7 +33,24 @@ writes during ``build.py package``, so step 4 ships the heading step 3 wrote.
 
 Tokens: only their presence is read (``VSCE_PAT``, ``OVSX_PAT``); the value is
 never printed, logged or passed on a command line (vsce and ovsx read the
-environment themselves). Child output is printed through ``redact``.
+environment themselves). Child output is printed through ``redact``. A token
+missing from this process's environment is looked up in the Windows user and
+system environment (the registry), so one set with ``setx`` after the terminal
+opened is found on the next check; a token pasted at the prompt lives in this
+process's environment only.
+
+Every check and step reports its problems instead of stopping the run; the
+entry script asks Ignore, Retry or Abort for each (``publish_console``). The
+uploads, the commit, the tag and the GitHub release are safe to run again:
+an upload the store already has (its own message naming this extension and
+version), a release commit already made, a tag already on the release commit
+and an existing GitHub release all count as done. A rerun after a partial
+release resumes that version (``unfinished_release``) instead of planning the
+next one; a release whose every part is confirmed done (``release_missing``) is
+not resumed, and the version check says there is nothing new to release. The
+tag and the GitHub release run only on the release commit confirmed on the
+remote branch by ``ls-remote`` (``release_head_problem``). npx runs the pinned
+ovsx (``OVSX_VERSION``); vsce is the release locked in extension/package-lock.json.
 """
 from __future__ import annotations
 
@@ -46,8 +63,15 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
+
+# clock and elapsed live with the console helpers; re-exported here for existing callers.
+from publish_console import Ticker, clock, elapsed  # noqa: F401 - clock/elapsed are re-exported
 
 # The hook helpers folder: the open-heading pattern lives with the changelog guard, so the
 # guard and the release can never accept different forms.
@@ -80,6 +104,16 @@ SECRET_ENV = ("VSCE_PAT", "OVSX_PAT", "GH_TOKEN", "GITHUB_TOKEN")
 MARKETPLACE_MANAGE_URL = "https://marketplace.visualstudio.com/manage/publishers/"
 MARKETPLACE_TOKEN_HELP = "https://code.visualstudio.com/api/working-with-extensions/publishing-extension#get-a-personal-access-token"
 OPEN_VSX_TOKEN_URL = "https://open-vsx.org/user-settings/tokens"
+# Open VSX's public read API; GET <api>/<namespace>/<name>/<version> answers 404 for a version it lacks.
+OPEN_VSX_API = "https://open-vsx.org/api"
+
+# The ovsx release npx runs. ovsx is not a dev package of extension/ (the lock file has no entry for
+# it), so this constant is its one source; a bare "npx ovsx" would run whatever release is newest on
+# the day. Raise it deliberately (npm view ovsx version) and check the "is already published"
+# wording in already_published against the new release.
+OVSX_VERSION = "1.4.0"
+# The lock-file entry of vsce; its "version" is the one source of the vsce release (see vsce_version).
+_VSCE_LOCK_KEY = "node_modules/@vscode/vsce"
 
 # Step names in run order; progress lines and the summary read them from here.
 STEPS = ("preflight", "checks and tests", "version and changelog", "package",
@@ -209,20 +243,80 @@ def redact(text: str, env: dict[str, str] | None = None) -> str:
     return text
 
 
-def clock(moment: float | None = None) -> str:
-    """Local time as a 12-hour clock with minutes, e.g. ``2:14 PM``."""
-    return time.strftime("%I:%M %p", time.localtime(moment)).lstrip("0")
+def already_published(output: str, publisher: str, name: str, version: str) -> bool:
+    """Whether a store refused an upload only because it already holds *this* extension at *this* version.
+
+    vsce says ``<publisher>.<name>@<version> already exists`` (or ``... v<version>``),
+    ovsx ``Extension <publisher>.<name> <version> is already published``. Counting
+    that as done makes a retry after a half-finished run (or a lagging store
+    listing) safe.
+
+    Fix (review): the phrase was matched anywhere in the output, so an npm
+    ``EEXIST: file already exists`` (or any other tool's "already exists") counted
+    a failed upload as published. The line must now name the full extension ID
+    followed by this exact version, and an EEXIST line never counts.
+    """
+    # Without an ID and a version nothing can be matched safely; the upload stays failed.
+    if not (publisher and name and version):
+        return False
+    pattern = re.compile(
+        rf"(?<![\w.-]){re.escape(f'{publisher}.{name}')}(?:@|\s+v?){re.escape(version)}(?![\w.])"
+        r".*\b(?:already exists|is already published)", re.IGNORECASE)
+    for line in output.splitlines():
+        # A file-system "already exists" (npm, node) is never the store's answer.
+        if "eexist" in line.lower():
+            continue
+        if pattern.search(line):
+            return True
+    return False
 
 
-def elapsed(seconds: float) -> str:
-    """Elapsed time as ``45s``, ``3m 05s`` or ``1h 02m``."""
-    seconds = int(seconds)
-    # Three ranges so short steps stay short and long runs stay readable.
-    if seconds < 60:
-        return f"{seconds}s"
-    if seconds < 3600:
-        return f"{seconds // 60}m {seconds % 60:02d}s"
-    return f"{seconds // 3600}h {seconds % 3600 // 60:02d}m"
+def porcelain_entries(output: str) -> list[tuple[str, list[str]]]:
+    """Parse ``git status --porcelain -z`` into (XY status, paths); a rename or copy lists new path, then old.
+
+    Fix (review): the plain porcelain lines were cut at column 3, which kept
+    ``old -> new`` as one "path" for a rename or copy and left C-style quotes
+    and escapes on paths with spaces or non-ASCII letters. With ``-z`` every
+    path is a raw NUL-terminated field and a rename's original path is its own
+    following field, so no quoting or arrow has to be undone.
+    """
+    fields = output.split("\0")
+    entries: list[tuple[str, list[str]]] = []
+    index = 0
+    while index < len(fields):
+        field = fields[index]
+        index += 1
+        # "XY path" needs at least 4 characters; the empty field after the last NUL is skipped.
+        if len(field) < 4:
+            continue
+        status, paths = field[:2], [field[3:]]
+        # A rename or copy (in the index or the work tree) is followed by its original path.
+        if ("R" in status or "C" in status) and index < len(fields):
+            paths.append(fields[index])
+            index += 1
+        entries.append((status, paths))
+    return entries
+
+
+def dirty_effect(paths: list[str], release_files: list[str]) -> str:
+    """What Ignore on an unclean tree means for these changed paths, in plain words.
+
+    Fix (owner report): the dirty-tree blocker gave a count only and no way on.
+    The release commit names its files, so other changes are never committed;
+    but a changed release file carries its edits into the commit, and a changed
+    file under extension/ is packed into the .vsix. Both are said out loud.
+    *paths* are raw paths from ``porcelain_entries`` (both sides of a rename).
+    """
+    effect = [f"only {', '.join(release_files)} are committed; the other changes stay uncommitted."]
+    in_release = [p for p in paths if p in release_files]
+    # Edits already in a release file are swept into the release commit, so they are named.
+    if in_release:
+        effect.append("Uncommitted edits already in " + ", ".join(in_release) + " become part of the release commit.")
+    in_extension = [p for p in paths if p.startswith("extension/") and p not in release_files]
+    # The package is built from the working tree, so changed extension files ship unrecorded.
+    if in_extension:
+        effect.append(f"{len(in_extension)} changed file(s) under extension/ go into the .vsix but not into git.")
+    return " ".join(effect)
 
 
 # --------------------------------------------------------------------------
@@ -244,19 +338,116 @@ def child_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k not in cmd_package.DROPPED_ENV}
 
 
-def run(args: list[str], cwd: Path = REPO, *, capture: bool = False) -> subprocess.CompletedProcess[str]:
+def run(args: list[str], cwd: Path = REPO, *, capture: bool = False,
+        label: str = "") -> subprocess.CompletedProcess[str]:
     """Run one command; captured output comes back as text, uncaptured output streams live.
 
     Live output is fine for build.py, git and gh: none of them prints a token.
     The store uploads are captured and printed through ``redact`` by the caller.
+    A captured command with a *label* shows a once-a-second running time on a
+    terminal, since it prints nothing until it ends. stdin is closed for
+    captured commands and git, gh and npm are told not to prompt: a hidden
+    credential question would otherwise hang the run with no visible reason.
     """
-    return subprocess.run(args, cwd=str(cwd), env=child_env(), check=False, text=True,
-                          encoding="utf-8", errors="replace", capture_output=capture)
+    env = child_env()
+    # A captured child cannot show its prompt, so prompting is switched off instead.
+    if capture:
+        env.update(GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1")
+    with Ticker(label if capture else ""):
+        return subprocess.run(args, cwd=str(cwd), env=env, check=False, text=True, encoding="utf-8",
+                              errors="replace", capture_output=capture,
+                              stdin=subprocess.DEVNULL if capture else None)
 
 
-def git(*args: str) -> subprocess.CompletedProcess[str]:
-    """``git -C <repo> <args>`` with captured output."""
-    return run(["git", "-C", str(REPO), *args], capture=True)
+def git(*args: str, label: str = "") -> subprocess.CompletedProcess[str]:
+    """``git -C <repo> <args>`` with captured output (a *label* shows the live timer)."""
+    return run(["git", "-C", str(REPO), *args], capture=True, label=label)
+
+
+def current_branch() -> str:
+    """The checked-out branch name (``HEAD`` when detached)."""
+    return git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+
+
+# --------------------------------------------------------------------------
+# Tokens: environment, then the Windows registry, then a paste
+# --------------------------------------------------------------------------
+
+def registry_env(name: str) -> str:
+    """*name* from the Windows user environment, else the system one; ``""`` elsewhere or when unset.
+
+    A variable set with ``setx`` or the Environment Variables dialog after this
+    terminal opened is in the registry but not in this process; reading it
+    here lets Retry see it without restarting. No sibling project does this
+    (they read the environment, a git-ignored ``.env`` or a paste); it is added
+    because the owner's terminals outlive token changes.
+    """
+    # The registry exists only on Windows; elsewhere a paste is the way in.
+    if os.name != "nt":
+        return ""
+    import winreg  # noqa: PLC0415 - Windows only
+
+    places = ((winreg.HKEY_CURRENT_USER, r"Environment"),
+              (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"))
+    for root, path in places:
+        try:
+            with winreg.OpenKey(root, path) as key:
+                value, kind = winreg.QueryValueEx(key, name)
+        except OSError:
+            # Missing key or value: try the next place.
+            continue
+        # A REG_EXPAND_SZ value may name other variables (%USERPROFILE%); expand them like Windows does.
+        if kind == winreg.REG_EXPAND_SZ:
+            value = winreg.ExpandEnvironmentStrings(value)
+        if str(value).strip():
+            return str(value).strip()
+    return ""
+
+
+def reload_token(name: str) -> str:
+    """On Retry: take *name* from the Windows settings when it differs from the value in use.
+
+    Returns ``Windows registry`` when a new value was taken, ``""`` when the
+    settings hold nothing new (the caller then offers a hidden paste).
+
+    Fix (review): Retry used ``refresh_env``, which returns as soon as any
+    value is set, so a rejected or expired token could never be replaced: the
+    paste was never offered and a newer ``setx`` value was never read.
+    """
+    before = os.environ.get(name, "").strip()
+    value = registry_env(name)
+    # Only a value different from the one that just failed is worth a re-check without a paste.
+    if value and value != before:
+        os.environ[name] = value
+        return "Windows registry"
+    return ""
+
+
+def refresh_env(name: str) -> str:
+    """Make sure *name* is in this process's environment; returns where it came from, ``""`` when nowhere.
+
+    ``environment`` when it was already set, ``Windows registry`` when it was
+    read from there now. The value is never returned or printed.
+    """
+    # Already in the environment: nothing to look up.
+    if os.environ.get(name, "").strip():
+        return "environment"
+    value = registry_env(name)
+    if value:
+        os.environ[name] = value
+        return "Windows registry"
+    return ""
+
+
+def accept_token(name: str, value: str) -> None:
+    """Keep a pasted token for this run only: in this process's environment, which children inherit.
+
+    Never written to a file, the registry or the repo, and never printed;
+    ``redact`` masks it in child output because it reads the same environment.
+    """
+    # An empty paste means "re-check only"; it must not blank a value that is set.
+    if value.strip():
+        os.environ[name] = value.strip()
 
 
 def print_captured(result: subprocess.CompletedProcess[str]) -> None:
@@ -282,7 +473,25 @@ class Plan:
     publisher: str = ""
     name: str = ""
     marketplace_auth: str = ""
-    # Problems that stop a full run (a dry run lists them and goes on).
+    # The --version the owner asked for; kept so a retried version check reads it again.
+    requested: str | None = None
+    # Targets switched off when the owner ignores a missing sign-in: the step cannot work without it.
+    skip_marketplace: bool = False
+    skip_github: bool = False
+    # True when Open VSX is off because its missing token was ignored (not because of --skip-open-vsx).
+    open_vsx_token_ignored: bool = False
+    # True when an earlier run already applied this version (heading renamed, package.json set)
+    # but did not finish; the run then picks up where that one stopped instead of planning
+    # the next patch.
+    resume: bool = False
+    # The stores this run actually uploaded to (or that already had the version); the release
+    # commit body and the verdict say only what is listed here.
+    uploaded: list[str] = field(default_factory=list)
+    # The working tree's porcelain lines from the last clean-tree check (shown, and read by Ignore).
+    dirty: list[str] = field(default_factory=list)
+    # Every path in those changes (both sides of a rename), unquoted; read by the Ignore text.
+    dirty_paths: list[str] = field(default_factory=list)
+    # Problems found by preflight; each is offered Ignore, Retry or Abort.
     blockers: list[str] = field(default_factory=list)
     # Facts worth showing that do not stop anything.
     notes: list[str] = field(default_factory=list)
@@ -304,6 +513,256 @@ def read_manifest() -> dict:
     return json.loads(PACKAGE_JSON.read_text(encoding="utf-8"))
 
 
+def manifest_version() -> str:
+    """The version extension/package.json holds right now (read again on every call)."""
+    return str(read_manifest().get("version", ""))
+
+
+def vsce_version() -> str:
+    """The vsce release installed by ``npm ci``, read from extension/package-lock.json (``""`` when unreadable).
+
+    The lock file is the one source: the uploads run that installed copy from
+    node_modules, and a printed ``npx @vscode/vsce@<version>`` names the same
+    release, so a hand-run command never picks up a newer vsce.
+    """
+    try:
+        entry = json.loads(PACKAGE_LOCK.read_text(encoding="utf-8")).get("packages", {}).get(_VSCE_LOCK_KEY, {})
+    except (OSError, ValueError, AttributeError):
+        # A missing or malformed lock file: the caller prints the unpinned name instead.
+        return ""
+    return str(entry.get("version", "")) if isinstance(entry, dict) else ""
+
+
+def vsce_package() -> str:
+    """``@vscode/vsce@<locked version>`` for a printed npx command (unpinned only when the lock is unreadable)."""
+    version = vsce_version()
+    return f"@vscode/vsce@{version}" if version else "@vscode/vsce"
+
+
+def ovsx_package() -> str:
+    """``ovsx@<OVSX_VERSION>``: the pinned ovsx release, for the upload and the printed command alike."""
+    return f"ovsx@{OVSX_VERSION}"
+
+
+def release_subject_for(version: str) -> str:
+    """The release commit's subject for *version*; the one place the ``release: v<version>`` text lives."""
+    return f"release: v{version}"
+
+
+def head_subject() -> str:
+    """The subject line of the commit at HEAD (``""`` when git cannot read it)."""
+    return git("log", "-1", "--format=%s").stdout.strip()
+
+
+def head_manifest_version() -> str:
+    """The version of extension/package.json as committed at HEAD (``""`` when unreadable)."""
+    shown = git("show", f"HEAD:{PACKAGE_JSON.relative_to(REPO).as_posix()}")
+    # No such file at HEAD, or git failed: nothing to compare against.
+    if shown.returncode != 0:
+        return ""
+    try:
+        return str(json.loads(shown.stdout).get("version", ""))
+    except ValueError:
+        return ""
+
+
+def unfinished_release(current_version: str, changelog_text: str) -> bool:
+    """Whether *current_version* was applied by an earlier run that did not finish.
+
+    Fix (review): rerunning ``full`` after a partial release planned the next
+    patch (the heading was already renamed), so the version step raised, no
+    files were "changed" and the commit step failed without looking for the
+    release commit already made. An unfinished release is recognized by:
+    package.json's version already has a dated changelog section, the
+    changelog has no open section with entries, and either HEAD is that
+    version's release commit or package.json was changed to it after HEAD.
+    """
+    # A new open section with entries means the next release is planned, not a leftover.
+    if unreleased_body(changelog_text):
+        return False
+    # The version must be one the run itself recorded in the changelog.
+    if not parse_version(current_version) or current_version not in changelog_versions(changelog_text):
+        return False
+    # Committed by the earlier run (push, tag or release left to do) ...
+    if head_subject() == release_subject_for(current_version):
+        return True
+    # ... or written but not committed yet (an upload or the commit was left to do).
+    committed = head_manifest_version()
+    return bool(committed) and committed != current_version
+
+
+def remote_branch_commit(branch: str) -> str | None:
+    """The commit *branch* points at on the remote right now; ``""`` when it has no such branch, None when unreadable.
+
+    Asked of the remote itself (``ls-remote``), not read from the local
+    ``refs/remotes/<remote>/<branch>``: that ref is missing when the branch was
+    never fetched, and stale when the remote moved since the last fetch.
+    """
+    listing = git("ls-remote", "--heads", REMOTE, f"refs/heads/{branch}", label=f"reading {REMOTE}/{branch}")
+    # Network, sign-in or remote-name failure: the state is unknown, not "absent".
+    if listing.returncode != 0:
+        return None
+    for line in listing.stdout.splitlines():
+        sha, _, ref = line.partition("\t")
+        # Exact ref only: ls-remote matches patterns by their tail, so "x/main" could be listed too.
+        if ref.strip() == f"refs/heads/{branch}":
+            return sha.strip()
+    return ""
+
+
+def pushed_problem(branch: str) -> str:
+    """Why HEAD is not confirmed on *branch* of the remote (``""`` when it is).
+
+    Fix (review): the check read ``refs/remotes/<remote>/<branch>``, which is
+    missing on a clone without that fetch refspec and stale after the remote
+    moved, so a pushed release commit could be reported unpushed (or the
+    reverse). The remote's head now comes from ``ls-remote``; when it is a
+    commit this clone lacks, the branch is fetched before the ancestry test.
+    """
+    remote = remote_branch_commit(branch)
+    # Unknown is reported as unknown; the tag and release then wait rather than guess.
+    if remote is None:
+        return f"{REMOTE} could not be read, so it is unknown whether the release commit is pushed"
+    if not remote:
+        return f"{REMOTE} has no branch {branch}, so the release commit is not pushed"
+    head = git("rev-parse", "HEAD").stdout.strip()
+    # The common case right after the push: the remote branch is exactly HEAD.
+    if head and remote == head:
+        return ""
+    # The remote moved on past HEAD (or elsewhere); the ancestry test needs its commit locally.
+    if git("cat-file", "-e", f"{remote}^{{commit}}").returncode != 0:
+        git("fetch", "--quiet", REMOTE, branch, label=f"fetching {REMOTE}/{branch}")
+    if git("merge-base", "--is-ancestor", "HEAD", remote).returncode != 0:
+        return f"the release commit is not pushed to {REMOTE}/{branch}"
+    return ""
+
+
+def github_release_assets(tag: str) -> list[str] | None:
+    """File names attached to GitHub release *tag*; None when there is no such release (or gh cannot say)."""
+    # Without gh nothing can be read; the tools check reports the missing tool.
+    if not shutil.which("gh"):
+        return None
+    view = run(["gh", "release", "view", tag, "--json", "assets"], capture=True,
+               label="checking the GitHub release")
+    if view.returncode != 0:
+        return None
+    try:
+        assets = json.loads(view.stdout).get("assets", [])
+    except (ValueError, AttributeError):
+        # The release exists but its asset list could not be read: treated as holding nothing.
+        return []
+    return [str(a.get("name", "")) for a in assets if isinstance(a, dict)] if isinstance(assets, list) else []
+
+
+def marketplace_has_version(publisher: str, name: str, version: str) -> bool | None:
+    """Whether the VS Code Marketplace lists *version* of the extension; None when it cannot be read.
+
+    Read-only: ``vsce show <id> --json`` (the locked vsce) prints the store
+    listing, whose ``versions`` hold every published version.
+    """
+    node = shutil.which("node")
+    # Nothing to ask with: unknown, so the caller resumes rather than calls the release finished.
+    if not (publisher and name and node and VSCE.is_file()):
+        return None
+    shown = run([node, str(VSCE), "show", f"{publisher}.{name}", "--json"], EXTENSION, capture=True,
+                label="reading the VS Code Marketplace listing")
+    if shown.returncode != 0:
+        return None
+    try:
+        versions = json.loads(shown.stdout).get("versions")
+    except (ValueError, AttributeError):
+        return None
+    # A listing without a version list is not a "no": the shape is unknown.
+    if not isinstance(versions, list):
+        return None
+    return any(isinstance(v, dict) and v.get("version") == version for v in versions)
+
+
+def open_vsx_has_version(publisher: str, name: str, version: str,
+                         opener: Callable = urllib.request.urlopen) -> bool | None:
+    """Whether Open VSX holds *version* of the extension; None when it cannot be read.
+
+    One read-only GET of the public API (no token). *opener* is a parameter
+    so tests answer without the network.
+    """
+    if not (publisher and name and version):
+        return None
+    url = "/".join([OPEN_VSX_API, *(urllib.parse.quote(part, safe="") for part in (publisher, name, version))])
+    request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "release-check"})
+    try:
+        with Ticker("reading the Open VSX listing"), opener(request, timeout=20) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        # The error carries the open response; closed here so no socket is left to the collector.
+        error.close()
+        # 404 is the API's "no such version"; any other status says nothing about the version.
+        return False if error.code == 404 else None
+    except (OSError, ValueError):
+        # Network failure or a body that is not JSON: unknown.
+        return None
+    if not isinstance(data, dict):
+        return None
+    # The API can answer 200 with an "error" field for an entry it does not have.
+    if data.get("error"):
+        return False
+    return data.get("version") == version
+
+
+def open_vsx_counted(plan: Plan) -> bool:
+    """Whether Open VSX counts toward a finished release: not ``--skip-open-vsx`` and a token is available.
+
+    Fix (review): ``release_missing`` runs inside the version check, before the
+    Open VSX token check can switch the target off, so with no OVSX_PAT a
+    release finished without Open VSX was resumed on every run and never
+    reported as released. Without a token this run cannot upload there either,
+    so Open VSX is left out of the count. The token is looked up read-only
+    (environment, then the Windows settings); nothing is set or printed.
+    """
+    if plan.skip_open_vsx:
+        return False
+    return bool(os.environ.get("OVSX_PAT", "").strip() or registry_env("OVSX_PAT"))
+
+
+def release_missing(plan: Plan) -> list[str]:
+    """The parts of *plan.version*'s release not confirmed done; ``[]`` means the release is finished.
+
+    Fix (review): ``full`` right after a finished release, with no new
+    changelog entries, saw HEAD at the release commit, resumed that release and
+    uploaded the .vsix to GitHub again. A release counts as finished only when
+    every part is confirmed: release commit pushed, tag on the remote at that
+    commit, GitHub release with the .vsix, the Marketplace and (when
+    ``open_vsx_counted``) Open VSX listing the version. A part that cannot be
+    read counts as missing, so an unreadable store never hides a partial
+    release; resuming is safe because every step keeps work already done.
+    """
+    missing: list[str] = []
+    branch = current_branch()
+    # A detached HEAD has no branch to be pushed to.
+    pushed = (pushed_problem(branch) if branch and branch != "HEAD"
+              else "no branch is checked out, so the release commit is not pushed")
+    if pushed:
+        missing.append(pushed)
+    head = git("rev-parse", "HEAD").stdout.strip()
+    tag_commit = _remote_tag_commit(plan.tag)
+    # The tag must be on the remote and name the release commit itself.
+    if not head or tag_commit != head:
+        missing.append(f"tag {plan.tag} on {REMOTE}" + (" (could not be read)" if tag_commit is None else ""))
+    assets = github_release_assets(plan.tag)
+    if assets is None:
+        missing.append(f"GitHub release {plan.tag}")
+    elif plan.vsix.name not in assets:
+        missing.append(f"{plan.vsix.name} on GitHub release {plan.tag}")
+    on_marketplace = marketplace_has_version(plan.publisher, plan.name, plan.version)
+    if on_marketplace is not True:
+        missing.append("VS Code Marketplace" + (" (could not be read)" if on_marketplace is None else ""))
+    # --skip-open-vsx, or no token: Open VSX is not part of this release, so it cannot be missing.
+    if open_vsx_counted(plan):
+        on_open_vsx = open_vsx_has_version(plan.publisher, plan.name, plan.version)
+        if on_open_vsx is not True:
+            missing.append("Open VSX" + (" (could not be read)" if on_open_vsx is None else ""))
+    return missing
+
+
 def marketplace_credential(publisher: str) -> str:
     """How vsce will sign in for *publisher*: ``VSCE_PAT``, ``stored vsce login``, or ``""`` for none.
 
@@ -315,102 +774,310 @@ def marketplace_credential(publisher: str) -> str:
     # Without vsce installed nothing can be verified; the tools check reports that.
     if not publisher or not VSCE.is_file() or not shutil.which("node"):
         return ""
-    result = run([shutil.which("node") or "node", str(VSCE), "verify-pat", publisher], EXTENSION, capture=True)
+    result = run([shutil.which("node") or "node", str(VSCE), "verify-pat", publisher], EXTENSION, capture=True,
+                 label="checking the Marketplace sign-in")
     if result.returncode != 0:
         return ""
     # Presence only; the value is never read into a string that is printed.
     return "VSCE_PAT" if os.environ.get("VSCE_PAT", "").strip() else "stored vsce login"
 
 
-def preflight(plan: Plan, requested_version: str | None) -> None:
-    """Fill *plan* and list every blocker; never changes a file."""
-    # Tools first: without them the later checks cannot run.
-    for tool in ("git", "node", "npm", "gh"):
-        if not shutil.which(tool):
-            plan.blockers.append(f"{tool} is not on PATH")
-    if not VSCE.is_file():
-        plan.blockers.append(f"dev packages missing: run npm ci in {EXTENSION}")
-    # The package step starts the built .vsix once in a throwaway VS Code before any upload;
-    # without VS Code's command it would fail after the version edits, so it is a blocker here.
-    if not (shutil.which("code.cmd") or shutil.which("code")):
-        plan.blockers.append("VS Code's 'code' command is not on PATH (the package step starts the .vsix once)")
+def _note(plan: Plan, text: str) -> None:
+    """Add a note once; a retried check must not repeat it."""
+    if text not in plan.notes:
+        plan.notes.append(text)
 
+
+def check_tools(plan: Plan) -> list[str]:
+    """git, node, npm, gh, the vsce dev package and VS Code's ``code`` command."""
+    problems = [f"{tool} is not on PATH" for tool in ("git", "node", "npm", "gh") if not shutil.which(tool)]
+    if not VSCE.is_file():
+        problems.append(f"dev packages missing: run npm ci in {EXTENSION}")
+    # The package step starts the built .vsix once in a throwaway VS Code before any upload;
+    # without VS Code's command it would fail after the version edits, so it is checked here.
+    if not (shutil.which("code.cmd") or shutil.which("code")):
+        problems.append("VS Code's 'code' command is not on PATH (the package step starts the .vsix once)")
+    return problems
+
+
+def check_version(plan: Plan) -> list[str]:
+    """Read the manifest and changelog into *plan* and judge the release version."""
+    problems: list[str] = []
     manifest = read_manifest()
     plan.publisher, plan.name = manifest.get("publisher", ""), manifest.get("name", "")
     plan.current_version = manifest.get("version", "")
     # vsce needs both to address the store listing.
     if not plan.publisher or not plan.name:
-        plan.blockers.append("extension/package.json has no publisher or name")
+        problems.append("extension/package.json has no publisher or name")
     root_text = ROOT_CHANGELOG.read_text(encoding="utf-8")
     planned = unreleased_version(root_text)
-
+    # An earlier run that stopped part-way is finished at its own version, unless another
+    # version was asked for explicitly.
+    plan.resume = (plan.requested in (None, plan.current_version)
+                   and unfinished_release(plan.current_version, root_text))
+    if plan.resume:
+        plan.version = plan.current_version
+        # HEAD at the release commit also describes a release that finished; only then can every
+        # part be done, so only then is the release state read (it asks the remote and the stores).
+        missing = release_missing(plan) if head_subject() == release_subject_for(plan.version) else None
+        if missing == []:
+            # Fix (review): a finished release was resumed and its .vsix uploaded to GitHub again.
+            # It is not resumed; the normal planning below names what is missing for a new one.
+            plan.resume = False
+            problems.append(f"{plan.tag} is already released (pushed, tagged, GitHub release, "
+                            # Open VSX is named only when release_missing actually checked it.
+                            + ("VS Code Marketplace, Open VSX)" if open_vsx_counted(plan)
+                               else "VS Code Marketplace)")
+                            + "; there is nothing new to release")
+        else:
+            # Partial: say what is left (when it was read), so the owner sees why it resumes.
+            left = f"; not done yet: {'; '.join(missing)}" if missing else ""
+            _note(plan, f"resuming the unfinished release of {plan.version}: its version and changelog edits "
+                        f"are already made; steps already done count as done{left}")
+            return problems
     # Version: the one asked for, else the open heading's planned number, else one patch
     # above every recorded version.
-    plan.version = requested_version or planned or next_version(plan.current_version, [root_text])
+    plan.version = plan.requested or planned or next_version(plan.current_version, [root_text])
     if not parse_version(plan.version):
-        plan.blockers.append(f"version {plan.version!r} is not X.Y.Z")
+        problems.append(f"version {plan.version!r} is not X.Y.Z")
     elif not is_newer(plan.version, plan.current_version):
-        plan.blockers.append(f"version {plan.version} is not above package.json's {plan.current_version}")
+        problems.append(f"version {plan.version} is not above package.json's {plan.current_version}")
     # The one changelog ships in the .vsix (as a generated copy); its open section is the release notes.
     if not unreleased_body(root_text):
-        plan.blockers.append("CHANGELOG.md has no Unreleased section with entries")
+        problems.append("CHANGELOG.md has no Unreleased section with entries")
     if plan.version in changelog_versions(root_text):
-        plan.blockers.append(f"CHANGELOG.md already has a section for {plan.version}")
+        problems.append(f"CHANGELOG.md already has a section for {plan.version}")
     # A heading that plans another number would publish notes under the wrong version.
     if planned and planned != plan.version:
-        plan.blockers.append(f"CHANGELOG.md's open heading plans {planned}, not {plan.version}")
+        problems.append(f"CHANGELOG.md's open heading plans {planned}, not {plan.version}")
+    return problems
 
-    _check_git(plan)
-    _check_credentials(plan)
+
+def check_branch(plan: Plan) -> list[str]:
+    """Releases are cut from main; another branch would tag a commit main does not have."""
+    branch = current_branch()
+    # rev-parse --abbrev-ref prints the literal "HEAD" when no branch is checked out.
+    if branch == "HEAD":
+        return [f"detached HEAD (no branch checked out); releases are cut from {RELEASE_BRANCH}"]
+    return [] if branch == RELEASE_BRANCH else [f"on branch {branch!r}; releases are cut from {RELEASE_BRANCH}"]
+
+
+def branch_ignore_effect(plan: Plan) -> str:
+    """What Ignore on the branch check means: another branch is pushed, a detached HEAD cannot be."""
+    branch = current_branch()
+    # Fix (review): a detached HEAD would have pushed to a new remote branch named "HEAD".
+    if branch == "HEAD":
+        return ("the push is refused from a detached HEAD, so the tag and GitHub release are skipped; "
+                "the commit step asks again")
+    return f"the release commit goes on branch {branch!r} and is pushed to that branch"
+
+
+# How many changed files the clean-tree problem lists before summing up the rest.
+DIRTY_SHOWN = 30
+
+
+def check_clean(plan: Plan) -> list[str]:
+    """No uncommitted changes; the problem names the files (fix: the owner saw only a count)."""
+    # -z: raw paths and renames as separate fields (see porcelain_entries).
+    entries = porcelain_entries(git("status", "--porcelain", "-z").stdout)
+    # Resuming: the earlier run's own uncommitted version edits are expected, not a problem.
+    # A rename touching any other path is not the run's own edit, so it stays.
+    if plan.resume:
+        release = {p.relative_to(REPO).as_posix() for p in RELEASE_FILES}
+        entries = [(status, paths) for status, paths in entries if not all(p in release for p in paths)]
+    # Shown as "XY new (from old)" so a rename reads plainly without git's arrow syntax.
+    plan.dirty = [f"{status} {paths[0]}" + (f" (from {paths[1]})" if len(paths) > 1 else "")
+                  for status, paths in entries]
+    plan.dirty_paths = [path for _status, paths in entries for path in paths]
+    # Uncommitted files would either ship unrecorded or be swept into the release commit.
+    if not plan.dirty:
+        return []
+    shown = "\n".join(f"  {line}" for line in plan.dirty[:DIRTY_SHOWN])
+    more = f"\n  ... and {len(plan.dirty) - DIRTY_SHOWN} more" if len(plan.dirty) > DIRTY_SHOWN else ""
+    return [f"{len(plan.dirty)} uncommitted change(s):\n{shown}{more}"]
+
+
+def check_remote(plan: Plan) -> list[str]:
+    """The branch is fetchable and not behind its remote (the release push would be refused)."""
+    # Branch only, no --tags: a rewritten remote tag would make the fetch fail;
+    # the remote tag is checked with ls-remote in check_tag instead.
+    fetch = git("fetch", "--quiet", REMOTE, RELEASE_BRANCH, label=f"fetching {REMOTE}")
+    if fetch.returncode != 0:
+        return [f"git fetch {REMOTE} failed: {redact(fetch.stderr.strip())}"]
+    # FETCH_HEAD is what this fetch just read; refs/remotes/origin/main is only updated when the
+    # clone's fetch refspec covers it, so it could be missing or stale (fix, review).
+    counts = git("rev-list", "--left-right", "--count", "HEAD...FETCH_HEAD").stdout.split()
+    # Behind or diverged: the push of the release commit would be refused.
+    if len(counts) == 2 and counts[1] != "0":
+        return [f"{RELEASE_BRANCH} is {counts[1]} commit(s) behind {REMOTE}"]
+    if len(counts) == 2 and counts[0] != "0":
+        _note(plan, f"{counts[0]} local commit(s) will be pushed with the release commit")
+    return []
+
+
+def check_tag(plan: Plan) -> list[str]:
+    """The version's tag is free; an existing one means a release (or half of one) happened before."""
+    problems = []
+    if git("tag", "-l", plan.tag).stdout.strip():
+        problems.append(f"tag {plan.tag} already exists locally")
+    if git("ls-remote", "--tags", REMOTE, plan.tag, label="checking remote tags").stdout.strip():
+        problems.append(f"tag {plan.tag} already exists on {REMOTE}")
+    # Resuming: the earlier run may have made the tag; the tag step keeps it only on the release commit.
+    if plan.resume and problems:
+        _note(plan, f"tag {plan.tag} already exists; the tag step keeps it if it is on the release commit")
+        return []
+    return problems
+
+
+def _token_fix(name: str, where: str) -> str:
+    """How to supply token *name*: per platform, since only Windows has a registry to re-read."""
+    # Windows: a user variable set in another window is read back from the registry on Retry.
+    if os.name == "nt":
+        return (f"{where}; then either run  setx {name} <token>  in another terminal and press R, "
+                f"or press R and paste it (kept for this run only)")
+    return f"{where}; then press R and paste it (kept for this run only), or export {name} and start again"
+
+
+def check_marketplace(plan: Plan) -> list[str]:
+    """A vsce sign-in for the publisher: VSCE_PAT (environment or Windows registry) or a stored login."""
+    # Read first so a VSCE_PAT set after the terminal opened is used by verify-pat.
+    source = refresh_env("VSCE_PAT")
+    plan.marketplace_auth = marketplace_credential(plan.publisher)
+    if not plan.marketplace_auth:
+        return [f"no VS Code Marketplace sign-in for publisher '{plan.publisher}' (VSCE_PAT unset or rejected, "
+                "no stored vsce login)"]
+    # Say where a registry token came from, never its value.
+    if source == "Windows registry":
+        _note(plan, "VSCE_PAT read from the Windows environment settings")
+    return []
+
+
+def check_open_vsx(plan: Plan) -> list[str]:
+    """OVSX_PAT from the environment or the Windows registry (or a paste on Retry)."""
+    # The owner can leave Open VSX out; then no token is needed.
+    if plan.skip_open_vsx:
+        _note(plan, "Open VSX skipped (--skip-open-vsx)")
+        return []
+    source = refresh_env("OVSX_PAT")
+    if not source:
+        return ["OVSX_PAT is not set (not in this terminal's environment"
+                + (" nor in the Windows environment settings)" if os.name == "nt" else ")")]
+    if source == "Windows registry":
+        _note(plan, "OVSX_PAT read from the Windows environment settings")
+    return []
+
+
+def check_github(plan: Plan) -> list[str]:
+    """gh is signed in; gh prints a masked token in its status, so only the exit code is used."""
+    # Without gh the tools check already reports it; no second problem for the same cause.
+    if not shutil.which("gh"):
+        return []
+    status = run(["gh", "auth", "status"], capture=True, label="checking the GitHub sign-in")
+    return [] if status.returncode == 0 else ["GitHub CLI is not signed in"]
+
+
+@dataclass(frozen=True)
+class Check:
+    """One preflight check and what the owner's three answers mean for it."""
+
+    name: str
+    run: Callable[[Plan], list[str]]
+    # How to fix it, in one line the owner can act on.
+    fix: str | Callable[[Plan], str]
+    # What happens if the owner chooses Ignore.
+    ignore_effect: str | Callable[[Plan], str]
+    # Run on Ignore: switches off a target that cannot work without what is missing.
+    on_ignore: Callable[[Plan], None] | None = None
+    # The token variable a Retry re-reads (registry) and offers to take as a hidden paste.
+    token: str = ""
+    # True when the result depends on the version (or resume state) the version check
+    # chose; the check runs again when a Retry of the version check changes them.
+    uses_version: bool = False
+
+
+def _skip(*attrs: str) -> Callable[[Plan], None]:
+    """An on_ignore hook that sets *attrs* of *plan*, switching one target off."""
+    def hook(plan: Plan) -> None:
+        """Turn the target off so its step is skipped and listed as such."""
+        for attr in attrs:
+            setattr(plan, attr, True)
+    return hook
+
+
+CHECKS: tuple[Check, ...] = (
+    Check("tools", check_tools,
+          f"install the missing tool and put it on PATH (dev packages: npm ci in {EXTENSION})",
+          "a later step that needs the missing tool fails and asks again"),
+    # Runs before the git and sign-in checks: they need the version, tag and publisher it reads.
+    Check("version and changelog", check_version,
+          "add entries under the open CHANGELOG.md heading, or pass --version X.Y.Z (above package.json's)",
+          "the version step refuses a bad version and asks again"),
+    Check("branch", check_branch,
+          f"git switch {RELEASE_BRANCH}",
+          branch_ignore_effect),
+    # Depends on the version check: a resumed release expects its own edits in the tree.
+    Check("working tree", check_clean,
+          "commit or stash them (git stash push -u), then press R",
+          lambda plan: dirty_effect(plan.dirty_paths, [p.relative_to(REPO).as_posix() for p in RELEASE_FILES]),
+          uses_version=True),
+    Check("remote", check_remote,
+          f"git pull --rebase {REMOTE} {RELEASE_BRANCH} (or fix the network), then press R",
+          "the push may be refused; that step asks again"),
+    Check("tag", check_tag,
+          lambda plan: (f"if it is a leftover, delete it (git tag -d {plan.tag}; git push {REMOTE} "
+                        f":refs/tags/{plan.tag}), or release another version with --version"),
+          "the tag step keeps a tag that is on the release commit and asks again otherwise",
+          uses_version=True),
+    Check("Marketplace sign-in", check_marketplace,
+          lambda plan: _token_fix("VSCE_PAT", f"run  npx {vsce_package()} login {plan.publisher}  in {EXTENSION}, "
+                                              f"or get a token ({MARKETPLACE_TOKEN_HELP})"),
+          "the VS Code Marketplace upload is skipped", _skip("skip_marketplace"), token="VSCE_PAT"),
+    Check("Open VSX token", check_open_vsx,
+          _token_fix("OVSX_PAT", f"create a token at {OPEN_VSX_TOKEN_URL}"),
+          "the Open VSX upload is skipped", _skip("skip_open_vsx", "open_vsx_token_ignored"),
+          token="OVSX_PAT"),
+    Check("GitHub sign-in", check_github,
+          "run  gh auth login  in another terminal, then press R",
+          "the GitHub release is skipped", _skip("skip_github")),
+)
+
+
+def run_check(check: Check, plan: Plan) -> list[str]:
+    """One check's problems; a crash (unreadable package.json, say) is a problem, not a stop.
+
+    Fix (review): only OSError and ValueError were caught, so any other crash
+    in the first preflight pass escaped the prompt and the summary as a
+    traceback. Every Exception is now a problem the owner decides about;
+    Ctrl+C (not an Exception) still reaches the caller, which aborts cleanly.
+    """
+    try:
+        return check.run(plan)
+    except Exception as error:  # noqa: BLE001 - any crash is a failure the owner decides about
+        return [f"{check.name}: {type(error).__name__}: {error}"]
+
+
+def preflight(plan: Plan, requested_version: str | None) -> dict[str, list[str]]:
+    """Run every check once, fill *plan* and list every blocker; never changes a file.
+
+    Returns each check's problems by name, so the entry script can offer
+    Ignore, Retry or Abort per check after showing them all at once.
+    """
+    plan.requested = requested_version
+    found = {check.name: run_check(check, plan) for check in CHECKS}
+    plan.blockers = [problem for problems in found.values() for problem in problems]
+    return found
 
 
 def _check_git(plan: Plan) -> None:
-    """Branch, clean tree, remote state and tag; adds blockers to *plan*."""
-    branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    # A release from a side branch would tag a commit main does not have.
-    if branch != RELEASE_BRANCH:
-        plan.blockers.append(f"on branch {branch!r}; releases are cut from {RELEASE_BRANCH}")
-    dirty = [line for line in git("status", "--porcelain").stdout.splitlines() if line.strip()]
-    # Uncommitted files would either ship unrecorded or be swept into the release commit.
-    if dirty:
-        plan.blockers.append(f"{len(dirty)} uncommitted change(s); commit or stash them first")
-    # Branch only, no --tags: a rewritten remote tag would make the fetch fail;
-    # the remote tag is checked with ls-remote below instead.
-    fetch = git("fetch", "--quiet", REMOTE, RELEASE_BRANCH)
-    if fetch.returncode != 0:
-        plan.blockers.append(f"git fetch {REMOTE} failed: {redact(fetch.stderr.strip())}")
-    else:
-        counts = git("rev-list", "--left-right", "--count", f"HEAD...{REMOTE}/{RELEASE_BRANCH}").stdout.split()
-        # Behind or diverged: the push of the release commit would be refused.
-        if len(counts) == 2 and counts[1] != "0":
-            plan.blockers.append(f"{RELEASE_BRANCH} is {counts[1]} commit(s) behind {REMOTE}; pull first")
-        elif len(counts) == 2 and counts[0] != "0":
-            plan.notes.append(f"{counts[0]} local commit(s) will be pushed with the release commit")
-    tag = f"v{plan.version}"
-    # An existing tag means this version was released (or half released) before.
-    if git("tag", "-l", tag).stdout.strip():
-        plan.blockers.append(f"tag {tag} already exists locally")
-    if git("ls-remote", "--tags", REMOTE, tag).stdout.strip():
-        plan.blockers.append(f"tag {tag} already exists on {REMOTE}")
+    """Branch, clean tree, remote state and tag; adds blockers to *plan* (kept for callers of the old API)."""
+    for check in (check_branch, check_clean, check_remote, check_tag):
+        plan.blockers.extend(check(plan))
 
 
 def _check_credentials(plan: Plan) -> None:
-    """Marketplace, Open VSX and GitHub sign-in; adds plain blockers to *plan*."""
-    plan.marketplace_auth = marketplace_credential(plan.publisher)
-    if not plan.marketplace_auth:
-        plan.blockers.append(
-            f"no VS Code Marketplace sign-in for publisher '{plan.publisher}': set VSCE_PAT or run "
-            f"\"npx @vscode/vsce login {plan.publisher}\" in {EXTENSION} (token help: {MARKETPLACE_TOKEN_HELP})")
-    # Open VSX takes its token from the environment only.
-    if plan.skip_open_vsx:
-        plan.notes.append("Open VSX skipped (--skip-open-vsx)")
-    elif not os.environ.get("OVSX_PAT", "").strip():
-        plan.blockers.append(
-            f"OVSX_PAT is not set: create a token at {OPEN_VSX_TOKEN_URL} and set OVSX_PAT, "
-            "or pass --skip-open-vsx")
-    # gh prints a masked token in its status; only the exit code is used.
-    if shutil.which("gh") and run(["gh", "auth", "status"], capture=True).returncode != 0:
-        plan.blockers.append("GitHub CLI is not signed in: run gh auth login")
+    """Marketplace, Open VSX and GitHub sign-in; adds plain blockers to *plan* (old API)."""
+    for check in (check_marketplace, check_open_vsx, check_github):
+        plan.blockers.extend(check(plan))
 
 
 # --------------------------------------------------------------------------
@@ -419,7 +1086,9 @@ def _check_credentials(plan: Plan) -> None:
 
 def run_build(mode: str) -> bool:
     """``build.py <mode>`` in a child process; its own output and summary stream live."""
-    return run([sys.executable, "-B", str(BUILD), mode]).returncode == 0
+    # --no-prompt: the child inherits the console, so without it a failed step would be
+    # asked about twice (by build.py, then by publish.py's question about the whole build).
+    return run([sys.executable, "-B", str(BUILD), mode, "--no-prompt"]).returncode == 0
 
 
 def apply_version(plan: Plan) -> list[str]:
@@ -455,48 +1124,222 @@ def apply_version(plan: Plan) -> list[str]:
     return [path.relative_to(REPO).as_posix() for path, _ in pending]
 
 
-def publish_marketplace(plan: Plan) -> bool:
-    """Upload the .vsix to the VS Code Marketplace; vsce signs in from VSCE_PAT or its stored login."""
-    result = run([shutil.which("node") or "node", str(VSCE), "publish", "--packagePath", str(plan.vsix)],
-                 EXTENSION, capture=True)
+def remove_stale_vsix(plan: Plan) -> None:
+    """Delete a .vsix with this release's file name before packaging.
+
+    Fix (review): a file left by an earlier package run carries the new
+    version's name; if ``build.py package`` then failed to write a new one (or
+    the version edit was ignored), the old file passed the "was it written"
+    check and was uploaded. Removing it first means only this run's package
+    can satisfy that check.
+    """
+    # Only an existing file needs removing; the message says what was removed.
+    if plan.vsix.is_file():
+        plan.vsix.unlink()
+        print(f"  removed the earlier {plan.vsix.name} so only this run's package can be uploaded")
+
+
+def package_problems(plan: Plan) -> list[str]:
+    """What is wrong with the package of a full run: the version not applied, or no .vsix written."""
+    problems = []
+    applied = manifest_version()
+    # Fix (review): with the version step ignored, the package carries the old version
+    # under no matching file name, so the uploads would have nothing right to send.
+    if applied != plan.version:
+        problems.append(f"extension/package.json is at {applied or 'no version'}, not {plan.version}: "
+                        "the version step did not apply, so this package is not the release")
+    # build.py package names the file from package.json; after the version edit that is plan.vsix.
+    if not plan.vsix.is_file():
+        problems.append(f"build.py package did not write {plan.vsix.name}")
+    return problems
+
+
+def _upload(result: subprocess.CompletedProcess[str], store: str, plan: Plan) -> bool:
+    """Judge an upload: success, or a refusal only because the store already has this version."""
     print_captured(result)
-    if result.returncode != 0:
+    if result.returncode == 0:
+        return True
+    # A retry after a half-finished run re-uploads; the store's "already there" is the goal reached.
+    if already_published((result.stdout or "") + "\n" + (result.stderr or ""), plan.publisher, plan.name,
+                         plan.version):
+        print(f"{store} already has {plan.name} {plan.version}; counted as done.")
+        return True
+    return False
+
+
+def publish_marketplace(plan: Plan) -> bool:
+    """Upload the .vsix to the VS Code Marketplace; vsce signs in from VSCE_PAT or its stored login.
+
+    ``--skip-duplicate`` (listed by the locked vsce's ``publish --help``) makes
+    vsce succeed when the Marketplace already has this version, so a rerun does
+    not depend on the wording of its "already exists" error;
+    ``already_published`` stays as the second line of defense.
+    """
+    result = run([shutil.which("node") or "node", str(VSCE), "publish", "--packagePath", str(plan.vsix),
+                  "--skip-duplicate"], EXTENSION, capture=True, label="uploading to the VS Code Marketplace")
+    done = _upload(result, "The Marketplace", plan)
+    if not done:
         print(f"Marketplace upload failed. Publisher page: {MARKETPLACE_MANAGE_URL}{plan.publisher}")
-    return result.returncode == 0
+    return done
 
 
 def publish_open_vsx(plan: Plan) -> bool:
-    """Upload the .vsix to Open VSX; ovsx reads OVSX_PAT from the environment (never a -p argument)."""
+    """Upload the .vsix to Open VSX; ovsx reads OVSX_PAT from the environment (never a -p argument).
+
+    Fix (review): ``npx --yes ovsx`` ran whatever ovsx release was newest that
+    day; the release is now pinned (``OVSX_VERSION``), so its messages match
+    what ``already_published`` expects.
+    """
     npx = shutil.which("npx") or "npx"
-    result = run([npx, "--yes", "ovsx", "publish", str(plan.vsix)], EXTENSION, capture=True)
-    print_captured(result)
-    return result.returncode == 0
+    result = run([npx, "--yes", ovsx_package(), "publish", str(plan.vsix)], EXTENSION, capture=True,
+                 label="uploading to Open VSX")
+    return _upload(result, "Open VSX", plan)
+
+
+def release_subject(plan: Plan) -> str:
+    """The release commit's subject line; also how a retry recognizes a commit already made."""
+    return release_subject_for(plan.version)
+
+
+def commit_body(plan: Plan) -> str:
+    """The release commit's body: the version edit and only the stores that really have this version.
+
+    Fix (review): the body said "Published to" every store that was not
+    switched off, so an upload that failed and was ignored was still recorded
+    as published. It now names only ``plan.uploaded``.
+    """
+    stores = (" Published to " + " and ".join(plan.uploaded) + ".") if plan.uploaded \
+        else " Not uploaded to a store."
+    return (f"Set the extension version to {plan.version} and rename the Unreleased "
+            f"changelog section to {plan.version}." + stores)
 
 
 def commit_and_push(plan: Plan, changed: list[str]) -> bool:
-    """Commit the release files by explicit path and push the branch."""
-    if git("add", "--", *changed).returncode != 0:
-        print("git add failed")
+    """Commit only the release files and push the current branch; safe to run again.
+
+    Fix (owner report): ``git commit`` without paths committed the whole index,
+    so a file staged before the run rode along in the release commit; the
+    paths are now named on the commit itself. A retry after a failed push finds
+    the release commit at HEAD and only pushes again. The current branch is
+    pushed (not always ``main``) so an ignored branch check still pushes the
+    commit it made.
+
+    Fix (review): with no version edits listed (an ignored version step, or a
+    rerun after a partial release) the commit step failed before looking for
+    the release commit already at HEAD; HEAD is now checked first. A detached
+    HEAD is refused before anything is committed, since ``current_branch()``
+    returns the literal ``HEAD`` there and the push would have created a remote
+    branch named ``HEAD``.
+    """
+    branch = current_branch()
+    # No branch checked out: nothing can be pushed to a real branch, so nothing is committed either.
+    if branch == "HEAD" or not branch:
+        print(f"no branch is checked out (detached HEAD); the push is refused. Fix: git switch {RELEASE_BRANCH}")
         return False
-    commit = git("commit", "-m", f"release: v{plan.version}", "-m",
-                 f"Set the extension version to {plan.version} and rename the Unreleased "
-                 f"changelog section to {plan.version}. Published to the VS Code Marketplace"
-                 + ("" if plan.skip_open_vsx else " and Open VSX") + ".")
-    print_captured(commit)
-    if commit.returncode != 0:
+    pending = git("status", "--porcelain", "--", *changed).stdout.strip() if changed else ""
+    # Fix (review): with HEAD already the release commit, pending edits to the release files
+    # made a second commit with the same subject; the tag then landed on that second commit
+    # while the uploaded .vsix was built from the first. Refused instead: the step fails and
+    # the owner gets Ignore, Retry or Abort with the reason.
+    if pending and head_subject() == release_subject(plan):
+        print(f"HEAD is already the release commit ({release_subject(plan)}), but the release files "
+              f"changed after it:\n{pending}\n"
+              "a second release commit would not match the .vsix already built. Fix: stash the edits "
+              f'(git -C "{REPO}" stash push -- {" ".join(changed)}) or undo them '
+              f'(git -C "{REPO}" checkout -- {" ".join(changed)}), then press R')
         return False
-    push = git("push", REMOTE, RELEASE_BRANCH)
+    if pending:
+        if git("add", "--", *changed).returncode != 0:
+            print("git add failed")
+            return False
+        # The paths after "--" limit the commit to these files, whatever else is staged.
+        commit = git("commit", "-m", release_subject(plan), "-m", commit_body(plan), "--", *changed)
+        print_captured(commit)
+        if commit.returncode != 0:
+            return False
+    elif head_subject() == release_subject(plan):
+        # Already committed by an earlier attempt or run; only the push is left.
+        print(f"the release commit is already made ({release_subject(plan)}); pushing it")
+    elif not changed:
+        # Neither edits to commit nor a release commit to push.
+        print("nothing to commit: the version step did not write the release files, "
+              "and HEAD is not the release commit")
+        return False
+    else:
+        print("the release files have no changes and HEAD is not the release commit")
+        return False
+    push = git("push", REMOTE, f"HEAD:refs/heads/{branch}", label=f"pushing to {REMOTE}")
     print_captured(push)
     return push.returncode == 0
 
 
+def release_head_problem(plan: Plan) -> str:
+    """Why the tag and GitHub release must not run now (``""`` when HEAD is the pushed release commit).
+
+    Fix (review): when the version or commit step failed and was ignored, the
+    tag (and ``gh release create``, which makes a missing tag itself) were
+    still made from whatever HEAD was. Both now run only on the release
+    commit, and only once it is on the remote branch.
+    """
+    try:
+        # HEAD must be this version's release commit, or the tag would name other code.
+        if head_subject() != release_subject(plan):
+            return f"HEAD is not the release commit ({release_subject(plan)})"
+        branch = current_branch()
+        # A detached HEAD has no remote branch to be pushed to.
+        if branch == "HEAD" or not branch:
+            return "no branch is checked out, so the release commit is not pushed"
+        # Asked of the remote itself; the local remote-tracking ref can be missing or stale.
+        pushed = pushed_problem(branch)
+        if pushed:
+            return pushed
+    except OSError as error:
+        # git could not be started: the state is unknown, so nothing is tagged.
+        return f"git state could not be read ({error})"
+    return ""
+
+
+def _remote_tag_commit(tag: str) -> str | None:
+    """The commit *tag* points at on the remote; ``""`` when absent, None when the remote cannot be read."""
+    listing = git("ls-remote", "--tags", REMOTE, f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}",
+                  label="checking remote tags")
+    if listing.returncode != 0:
+        return None
+    lines = dict(reversed(line.split("\t", 1)) for line in listing.stdout.splitlines() if "\t" in line)
+    # An annotated tag lists its peeled commit as "^{}"; a lightweight tag only itself.
+    return lines.get(f"refs/tags/{tag}^{{}}") or lines.get(f"refs/tags/{tag}", "")
+
+
 def tag_and_push(plan: Plan) -> bool:
-    """Create the annotated tag on the release commit and push it."""
-    created = git("tag", "-a", plan.tag, "-m", f"Release {plan.tag}")
-    print_captured(created)
-    if created.returncode != 0:
+    """Create the annotated tag on the release commit and push it; safe to run again.
+
+    A tag already on HEAD (local or remote) is kept, so a retry after a failed
+    push does not fail on "already exists". A tag on another commit is refused
+    with the reason: moving a published tag is the owner's call.
+    """
+    head = git("rev-parse", "HEAD").stdout.strip()
+    local = git("rev-parse", "-q", "--verify", f"refs/tags/{plan.tag}^{{commit}}").stdout.strip()
+    # A leftover tag on another commit would publish the wrong code under this version.
+    if local and local != head:
+        print(f"tag {plan.tag} exists on {local[:10]}, not on the release commit {head[:10]}; "
+              f"delete it with: git tag -d {plan.tag}")
         return False
-    pushed = git("push", REMOTE, plan.tag)
+    if not local:
+        created = git("tag", "-a", plan.tag, "-m", f"Release {plan.tag}")
+        print_captured(created)
+        if created.returncode != 0:
+            return False
+    else:
+        print(f"tag {plan.tag} is already on the release commit")
+    remote = _remote_tag_commit(plan.tag)
+    if remote == head:
+        print(f"tag {plan.tag} is already on {REMOTE}")
+        return True
+    # A remote tag on another commit is refused for the same reason as a local one.
+    if remote:
+        print(f"tag {plan.tag} on {REMOTE} points at {remote[:10]}, not {head[:10]}")
+        return False
+    pushed = git("push", REMOTE, f"refs/tags/{plan.tag}", label=f"pushing {plan.tag}")
     print_captured(pushed)
     return pushed.returncode == 0
 
@@ -512,14 +1355,68 @@ def release_notes(version: str) -> str:
     return _section_body(text[match.end():])
 
 
+def gh_supports_verify_tag() -> bool:
+    """Whether the installed gh's ``release create`` has ``--verify-tag`` (read from its own help).
+
+    Older gh releases lack the flag and would refuse the whole command as an
+    unknown flag; reading the help (no network, nothing changed) lets the step
+    fall back to checking the remote tag itself.
+    """
+    shown = run(["gh", "release", "create", "--help"], capture=True)
+    return "--verify-tag" in (shown.stdout or "") + (shown.stderr or "")
+
+
+def _unverified_tag_problem(plan: Plan) -> str:
+    """Without ``--verify-tag``: why the release must not be created (``""`` when the remote tag is on HEAD)."""
+    head = git("rev-parse", "HEAD").stdout.strip()
+    remote = _remote_tag_commit(plan.tag)
+    # Unreadable remote: gh might create the tag elsewhere, so nothing is created.
+    if remote is None:
+        return (f"this gh has no --verify-tag and {REMOTE} could not be read; the release is not created, "
+                f"so gh cannot make tag {plan.tag} on another commit")
+    if not head or remote != head:
+        return (f"this gh has no --verify-tag and tag {plan.tag} is not on {REMOTE} at the release commit; "
+                "the release is not created, so gh cannot make the tag on another commit (or update gh)")
+    return ""
+
+
 def github_release(plan: Plan) -> bool:
-    """Create the GitHub release with the changelog section as notes and the .vsix attached."""
+    """Create the GitHub release with the changelog section as notes and the .vsix attached; safe to run again.
+
+    An existing release (an earlier attempt that got that far) is kept, like
+    the siblings' ``gh release view`` check, instead of failing on "already
+    exists". Fix (review): the .vsix was uploaded again with ``--clobber``
+    even when the release already had it; a file of that name is now kept and
+    only a missing one is attached.
+    """
+    assets = github_release_assets(plan.tag)
+    # The release is already there: make sure the .vsix is attached, nothing else.
+    if assets is not None:
+        if plan.vsix.name in assets:
+            print(f"GitHub release {plan.tag} already has {plan.vsix.name}; kept")
+            return True
+        print(f"GitHub release {plan.tag} already exists; attaching {plan.vsix.name}")
+        upload = run(["gh", "release", "upload", plan.tag, str(plan.vsix), "--clobber"], capture=True,
+                     label="uploading the .vsix to GitHub")
+        print_captured(upload)
+        return upload.returncode == 0
+    verify = gh_supports_verify_tag()
+    # Older gh has no --verify-tag; without it gh would make a missing tag itself on the remote
+    # default branch's head, so the tag is confirmed on the remote at the release commit first.
+    if not verify:
+        refusal = _unverified_tag_problem(plan)
+        if refusal:
+            print(refusal)
+            return False
     # A notes file, not --notes: a long section overflows the Windows command line.
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as notes:
         notes.write(release_notes(plan.version))
     try:
-        result = run(["gh", "release", "create", plan.tag, "--title", plan.tag,
-                      "--notes-file", notes.name, str(plan.vsix)], capture=True)
+        # --verify-tag: gh would otherwise create a missing tag itself, on the remote default
+        # branch's head, which need not be the release commit.
+        result = run(["gh", "release", "create", plan.tag, *(["--verify-tag"] if verify else []),
+                      "--title", plan.tag, "--notes-file", notes.name, str(plan.vsix)], capture=True,
+                     label="creating the GitHub release")
     finally:
         Path(notes.name).unlink(missing_ok=True)
     print_captured(result)
@@ -548,20 +1445,40 @@ def step_commands(plan: Plan) -> dict[str, str]:
     node_vsce = f'node "{VSCE}"'
     # Both uploads run from extension/, as publish_marketplace and publish_open_vsx do.
     enter = cd_command(EXTENSION)
+    files = " ".join(p.relative_to(REPO).as_posix() for p in RELEASE_FILES)
     return {
-        "marketplace": f'{enter} && {node_vsce} publish --packagePath "{plan.vsix}"',
-        "open vsx": f'{enter} && npx --yes ovsx publish "{plan.vsix}"',
-        "commit and push": (f'git -C "{REPO}" add -- {" ".join(p.relative_to(REPO).as_posix() for p in RELEASE_FILES)}'
-                            f' && git -C "{REPO}" commit -m "release: {plan.tag}" && git -C "{REPO}" push {REMOTE} {RELEASE_BRANCH}'),
+        # The same flags and pinned releases as the uploads themselves.
+        "marketplace": f'{enter} && {node_vsce} publish --packagePath "{plan.vsix}" --skip-duplicate',
+        "open vsx": f'{enter} && npx --yes {ovsx_package()} publish "{plan.vsix}"',
+        # The paths after "--" keep anything else that is staged out of the release commit.
+        "commit and push": (f'git -C "{REPO}" add -- {files}'
+                            # Fix (review): the subject was a second copy of the literal; it now
+                            # comes from release_subject, the text a rerun looks for.
+                            f' && git -C "{REPO}" commit -m "{release_subject(plan)}" -- {files}'
+                            f' && git -C "{REPO}" push {REMOTE} HEAD'),
         "tag": f'git -C "{REPO}" tag -a {plan.tag} -m "Release {plan.tag}" && git -C "{REPO}" push {REMOTE} {plan.tag}',
-        "github release": f'gh release create {plan.tag} --title {plan.tag} --notes-file <notes.md> "{plan.vsix}"',
+        # --verify-tag so a hand-run release never creates the tag on another commit. Printed for a
+        # current gh; with an older gh (no such flag) drop it only after checking the remote tag.
+        "github release": (f'gh release create {plan.tag} --verify-tag --title {plan.tag} '
+                           f'--notes-file <notes.md> "{plan.vsix}"'),
     }
 
 
 def remaining_commands(plan: Plan, from_step: str) -> list[str]:
     """Commands that finish a release by hand from *from_step* on (printed after a failure)."""
     commands = step_commands(plan)
-    # Open VSX is not listed when the run was told to leave it out.
-    names = [s for s in STEPS[STEPS.index(from_step):] if s in commands
-             and not (s == "open vsx" and plan.skip_open_vsx)]
+    # A target the run left out (flag or ignored sign-in) is not listed.
+    names = [s for s in STEPS[STEPS.index(from_step):] if s in commands and not skip_reason(plan, s)]
     return [commands[s] for s in names]
+
+
+def skip_reason(plan: Plan, step: str) -> str:
+    """Why *step* is left out of this run (``""`` when it runs): a flag or an ignored sign-in."""
+    if step == "marketplace" and plan.skip_marketplace:
+        return "Marketplace sign-in ignored"
+    # The flag and an ignored missing token both set skip_open_vsx; the reason tells them apart.
+    if step == "open vsx" and plan.skip_open_vsx:
+        return "Open VSX token ignored" if plan.open_vsx_token_ignored else "--skip-open-vsx"
+    if step == "github release" and plan.skip_github:
+        return "GitHub sign-in ignored"
+    return ""

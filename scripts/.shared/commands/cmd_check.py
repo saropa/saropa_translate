@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ast
 import sys
+import time
 from pathlib import Path
 
 # This file is scripts/.shared/commands/cmd_check.py: commands, .shared and
@@ -37,6 +38,8 @@ from changelog_guard import count_unreleased_sections, heading_problems, log_lin
 # added so the import also works when a test loads this file instead of running it.
 sys.path.append(str(Path(__file__).resolve().parent))
 from cmd_package import text_problems  # noqa: E402
+# The shared console look: color only on a terminal without NO_COLOR, 12-hour clock, elapsed text.
+from publish_console import clock, elapsed, paint  # noqa: E402
 
 
 def check_syntax() -> int:
@@ -84,20 +87,56 @@ def check_changelog(path: Path, user: str) -> int:
     return len(problems)
 
 
+def _begin(index: int, total: int, name: str, started: float) -> None:
+    """Progress line before one check: N of M, percent done, 12-hour start time, time so far.
+
+    Fix: the three checks ran with no progress or color, so a slow spelling
+    scan looked like a hang and a failure did not stand out.
+    """
+    print(paint("bold", f"[check] {index} of {total} ({(index - 1) * 100 // total}% done): {name}")
+          + f" - started {clock()}, {elapsed(time.monotonic() - started)} elapsed", flush=True)
+
+
+def _verdict(name: str, failed: bool) -> None:
+    """One colored result line per check, so a failure is visible among the report lines."""
+    # Red names the failed check; green confirms a pass without reading the detail.
+    print(paint("red", f"[check] {name}: FAIL") if failed else paint("green", f"[check] {name}: PASS"), flush=True)
+
+
 def main() -> int:
     """Run all checks; exit 1 when any fails."""
     _utf8_console()
-    failures = 0
+    started = time.monotonic()
+    names = ("syntax", "US spelling", "changelog")
+    failed: list[str] = []
+
+    _begin(1, len(names), names[0], started)
     syntax = check_syntax()
     print(f"syntax: {syntax} file(s) failed")
-    failures += bool(syntax)
+    # Each check records its own failure, so the closing line can name every one.
+    if syntax:
+        failed.append(names[0])
+    _verdict(names[0], bool(syntax))
 
+    _begin(2, len(names), names[1], started)
     hits = scan_directory(REPO)
     print_spelling_report(hits, REPO)
-    failures += bool(hits)
+    if hits:
+        failed.append(names[1])
+    _verdict(names[1], bool(hits))
 
-    failures += bool(check_changelog(REPO / "CHANGELOG.md", Path.home().name))
-    return 1 if failures else 0
+    _begin(3, len(names), names[2], started)
+    problems = check_changelog(REPO / "CHANGELOG.md", Path.home().name)
+    if problems:
+        failed.append(names[2])
+    _verdict(names[2], bool(problems))
+
+    # The closing line names the failed checks, so the summary is readable without scrolling.
+    if failed:
+        print(paint("red", f"[check] FAILED: {', '.join(failed)}; {elapsed(time.monotonic() - started)} total"))
+        return 1
+    print(paint("green", f"[check] every check passed; {elapsed(time.monotonic() - started)} total"))
+    return 0
 
 
 if __name__ == "__main__":

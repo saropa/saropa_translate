@@ -47,6 +47,8 @@ All path and safety changes go through one module,
   of the command table in the new `scripts/translate.py` (see "Entry point layout" below).
 - Docstring usage lines inside copied modules still name the saropa_lints
   paths (`extension/scripts/i18n/...`); behavior does not depend on them.
+- **Color:** `scripts/.shared/us_spelling.py` honors `NO_COLOR` and non-terminals
+  (plain text, through `i18n/term_color`).
 
 ## Entry point layout
 
@@ -89,19 +91,34 @@ Source commit: `522ad102e0b131ccdb385ddbc62c4f38f59a7a22` (last change to these 
 | `scripts/modules/_extension_publish.py` | `publish_flow.publish_marketplace`, `publish_open_vsx`, `marketplace_credential` | `vsce publish --packagePath`, `vsce verify-pat <publisher>` for a stored login, Marketplace then Open VSX |
 | `scripts/modules/_git_ops.py` | `publish_flow.tag_and_push`, `github_release`, `commit_and_push` | annotated `v<version>` tag, `gh release create` with a notes file, commit by explicit path |
 | `scripts/modules/_version_changelog.py` | `publish_flow.rename_unreleased`, `unreleased_body`, `next_version` | line-anchored Unreleased heading renamed to the version, patch bump default |
-| `scripts/modules/_timing.py` | `scripts/publish.py` `Progress` | per-step timing and summary |
+| `scripts/modules/_timing.py` | `publish_console.Run` (was `scripts/publish.py` `Progress`) | per-step timing and summary |
 
 Changes from the source:
 
 - Checks, tests and packaging are not repeated: they run through `scripts/build.py full` and
   `scripts/build.py package` (which also checks the `.vsix` content).
 - Left out: pub.dev, Dart format and analyze, rule audits, CI wait, locale coverage gate, store
-  propagation polling, major-version tag, post-release version bump, interactive token prompts.
+  propagation polling, major-version tag, post-release version bump.
 - Open VSX reads `OVSX_PAT` from the environment; the source passed it as `-p <token>` on the
   command line, where other processes can read it.
-- A missing credential stops the run in preflight with a plain message instead of prompting.
 - The store uploads run before the commit, so a failed upload leaves nothing pushed.
 - Progress lines show done of total, percent, the 12-hour start time and the elapsed time.
+
+Failure prompts (added 2026-12-01, `scripts/.shared/publish_console.py`): every failure asks
+[I]gnore, [R]etry or [A]bort. Patterns were read, not copied, from the sibling projects; none of
+them was modified:
+
+| Sibling file | Pattern used |
+|---|---|
+| saropa.com `scripts/modules/publish/step_failure_prompt.py` | the prompt text, no default answer, end of input and Ctrl+C abort, a run without a console aborts |
+| saropa_drift_advisor `scripts/modules/utils.py`, `pipeline.py` | an ignored step is recorded and listed in the summary |
+| saropa_drift_advisor `scripts/modules/ext_publish.py` | a hidden `getpass` paste for `OVSX_PAT`; an upload the store refuses with "already exists" or "already published" counts as done (the hub keeps the paste in memory and never saves it, and counts the refusal as done only when the line names this extension ID and exact version, never an npm `EEXIST`) |
+| saropa_workspace `scripts/modules/_utils.py` (`run`) | a once-a-second elapsed timer while a captured child runs, stdin closed, `GIT_TERMINAL_PROMPT=0` and `GH_PROMPT_DISABLED=1` |
+| saropa_lints `scripts/modules/_git_ops.py`, saropa_drift_advisor `scripts/modules/github_release.py` | a tag already on the release commit and an existing GitHub release count as done on a rerun |
+
+Added beyond the siblings: a token missing from the environment is read from the Windows user and
+system environment settings (registry), so one set with `setx` after the terminal opened is found
+on Retry; the release commit names its paths so nothing else staged is committed.
 
 ## Unadapted entry points (fail loudly)
 

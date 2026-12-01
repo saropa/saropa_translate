@@ -39,17 +39,41 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.2.4] - Unreleased
 
-The built install file is now in the project root, and the commands printed for finishing a release by hand also work on macOS. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-4)
-
-### Updated
-
-- `build.py package` now leaves the `.vsix` in the project root instead of `extension/`. A package that
-  fails a check never reaches the root, and `publish.py` uploads and releases the file from there.
+The status bar item is now a single icon that is easy to read, and this version also updates the build and release tools. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-4)
 
 ### Fixed
 
+- The Saropa status bar item showed words with poor contrast. It is now an icon only, with the label in the tooltip. Warnings and errors tint the item background using the theme's own status bar colors.
+
+### Internal
+
+- `build.py package` now leaves the `.vsix` in the project root instead of `extension/`. A package that
+  fails a check never reaches the root, and `publish.py` uploads and releases the file from there.
 - Fixed the commands that `publish.py` prints for finishing by hand using the Windows-only `cd /d` on
   macOS and Linux.
+- Fixed `publish.py` stopping at the first problem with no way on. Every failure now asks Ignore,
+  Retry or Abort, with how to fix it. This covers preflight, tests, package, uploads, commit, tag,
+  GitHub release and bad arguments. Retry runs the check again. A missing Open VSX or Marketplace
+  token is re-read from the Windows environment settings or can be pasted hidden. Ignoring a missing
+  sign-in skips that store and says so.
+- Fixed the release commit taking along any other file that was already staged. It now commits
+  only its three files. When the tree is not clean, preflight lists the changed files.
+- Fixed a rerun of `publish.py` failing on its own earlier work. An upload the store already has,
+  a release commit already made, a tag already on that commit and an existing GitHub release now
+  count as done.
+- `publish.py` output is in color, honors `NO_COLOR` and shows step N of total with percent done.
+  Uploads, pushes and sign-in checks show a running timer.
+- `build.py` gets the same Ignore, Retry or Abort prompt on a failure as `publish.py`.
+- Fixed `publish.py full` right after a finished release resuming it and uploading the `.vsix` to
+  GitHub again. A release that is pushed, tagged, on GitHub with the `.vsix` and in every store is
+  no longer resumed; preflight says there is nothing new to release. A partial release still resumes.
+- `publish.py` checks that the release commit is pushed by asking `origin`, not the local
+  remote-tracking ref, which could be missing or stale. A GitHub release that already has the
+  `.vsix` keeps it, and an older `gh` without `--verify-tag` is handled.
+- `publish.py` runs pinned releases of `ovsx` and `vsce`, and the Marketplace upload skips a
+  version the store already has.
+- `publish.py` reports NOT FULLY RELEASED when the tag or GitHub release is skipped because the
+  pushed release commit cannot be confirmed, and refuses a second release commit with the same subject.
 
 ---
 

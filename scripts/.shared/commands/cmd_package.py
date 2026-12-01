@@ -431,11 +431,17 @@ def _activate(screens, code_cmd: str, vsix: Path, ext_id: str, tabs: list[str], 
     env.update({"SAROPA_VSIX_RESULT": str(result), "SAROPA_VSIX_ID": ext_id, "SAROPA_VSIX_TABS": ",".join(tabs),
                 "SAROPA_TRANSLATE_SETTINGS_DIR": str(work / "data"), "SAROPA_TRANSLATE_CACHE_DIR": str(work / "cache")})
     profile = [f"--user-data-dir={user_data}", f"--extensions-dir={extensions}"]
+    # The shared once-a-second timer; loaded here so importing this module (cmd_check and
+    # publish_flow read its scans) does not pull in the console helpers.
+    from publish_console import Ticker  # noqa: PLC0415
     print(f"package: installing {vsix.name} into a throwaway VS Code profile", flush=True)
     try:
-        installed = subprocess.run([code_cmd, *profile, "--install-extension", str(vsix), "--force"], env=env,
-                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-                                   timeout=INSTALL_LIMIT, check=False)
+        # Fix: the install is captured and can take minutes, so it printed nothing and looked
+        # like a hang; the ticker shows the running time on a terminal (nothing in a log).
+        with Ticker("installing the .vsix"):
+            installed = subprocess.run([code_cmd, *profile, "--install-extension", str(vsix), "--force"],
+                                       env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                       errors="replace", timeout=INSTALL_LIMIT, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         return [f"installing the .vsix into a throwaway profile failed: {error}"]
     # The install command exits 0 on success; anything else is the reason, in its own words.
@@ -450,7 +456,9 @@ def _activate(screens, code_cmd: str, vsix: Path, ext_id: str, tabs: list[str], 
     with (work / "code.log").open("wb") as log:
         subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     try:
-        answer = screens.wait_for(lambda: screens.read_json(result), ACTIVATION_LIMIT, "the extension to start")
+        # Same silent wait (up to ACTIVATION_LIMIT seconds) while VS Code starts; the ticker shows it is alive.
+        with Ticker("waiting for the packaged extension to start"):
+            answer = screens.wait_for(lambda: screens.read_json(result), ACTIVATION_LIMIT, "the extension to start")
     except screens.ScreensError as error:
         answer = None
         problems = [f"the packaged extension gave no answer: {error}"]

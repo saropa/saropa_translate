@@ -38,9 +38,23 @@ class Color(Enum):
     RESET = "\033[0m"
 
 
+def _code(color: Color) -> str:
+    """The ANSI code of *color*, or ``""`` when the console shows no color.
+
+    Fix: the codes were always printed, so ``NO_COLOR``, a pipe or a log file
+    received raw escape sequences. The decision is the hub's one rule
+    (``i18n/term_color``: ``NO_COLOR``, stdout a terminal, Windows virtual
+    terminal mode), read lazily so importing this scanner stays cheap.
+    """
+    from i18n import term_color  # noqa: PLC0415 - loaded on first colored line only
+
+    # Plain text when color is off; the report's words are unchanged either way.
+    return color.value if term_color.enabled() else ""
+
+
 def print_colored(text: str, color: Color) -> None:
     """Print *text* wrapped in one ANSI color."""
-    print(f"{color.value}{text}{Color.RESET.value}")
+    print(f"{_code(color)}{text}{_code(Color.RESET)}")
 
 
 def print_subheader(text: str) -> None:
@@ -575,15 +589,15 @@ def print_spelling_report(
         for hit in file_hits:
             print(
                 f"    L{hit.line_number}: "
-                f"{Color.RED.value}{hit.uk_word}{Color.RESET.value}"
+                f"{_code(Color.RED)}{hit.uk_word}{_code(Color.RESET)}"
                 f" -> "
-                f"{Color.GREEN.value}{hit.us_word}{Color.RESET.value}"
+                f"{_code(Color.GREEN)}{hit.us_word}{_code(Color.RESET)}"
             )
             context = hit.line_text
             if len(context) > _MAX_CONTEXT_DISPLAY:
                 context = context[:_MAX_CONTEXT_DISPLAY - 3] + "..."
             print(
-                f"      {Color.DIM.value}{context}{Color.RESET.value}"
+                f"      {_code(Color.DIM)}{context}{_code(Color.RESET)}"
             )
         print()
 

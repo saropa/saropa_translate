@@ -4,36 +4,52 @@
 Run (from the repo root):
     py -3 scripts/publish.py                  numbered menu on a console; dry run otherwise
     py -3 scripts/publish.py dry-run          every check, tests and a package; nothing written or uploaded
-    py -3 scripts/publish.py full             the whole release, no questions asked
+    py -3 scripts/publish.py full             the whole release
     py -3 scripts/publish.py full --version 0.3.0 --skip-open-vsx
     py -3 scripts/publish.py --help
 
-Steps (done of total, each with its start time and the elapsed time):
+Steps (step N of total, percent done, start time on a 12-hour clock, elapsed):
     1 preflight, 2 checks and tests (build.py full), 3 version and changelog,
     4 package (build.py package), 5 VS Code Marketplace, 6 Open VSX,
     7 commit and push, 8 tag, 9 GitHub release.
-The flow lives in ``scripts/.shared/publish_flow.py``; the checks, tests and
+The flow lives in ``scripts/.shared/publish_flow.py``, the prompt, colors and
+progress in ``scripts/.shared/publish_console.py``; the checks, tests and
 packaging are ``scripts/build.py``'s own steps, run as child processes.
+
+No dead ends: every failure (a preflight problem, a failed step, a bad
+argument) shows how to fix it and asks [I]gnore, [R]etry or [A]bort. Retry
+runs the real check or step again; Ignore goes on and is listed in the summary
+(a missing sign-in then skips that target). At end of input and on Ctrl+C the
+answer is Abort. Without a console a full run aborts at the first failure; a
+dry run records each failure as ignored and goes on, so it reports them all.
+
+The tag and the GitHub release run only when HEAD is this version's release
+commit and it is on the remote branch; otherwise both are skipped with the
+reason. Running ``full`` again after a partial release resumes it: the version
+already applied is kept and every step already done counts as done. After a
+finished release (pushed, tagged, GitHub release with the .vsix, every store)
+with no new changelog entries, preflight says there is nothing new to release.
 
 Credentials: the Marketplace sign-in is VSCE_PAT or a stored ``vsce login``;
 Open VSX needs OVSX_PAT (or --skip-open-vsx); GitHub needs ``gh auth login``.
-A missing one stops a full run in preflight with a plain message, before
-anything is written. Token values are never printed or stored.
+A token missing from the terminal's environment is read from the Windows
+environment settings. Retry on a sign-in check or an upload takes a new value
+from those settings, or else offers a hidden paste kept for this run only.
+Token values are never printed or stored.
 
 Without a console and without arguments the dry run runs: an unattended
 start must never publish. Nothing here translates, starts a model or sets the
 owner's go-ahead.
 
 Exit codes:
-    0  released (or the dry run found nothing in the way, or the menu was left)
-    1  a step failed or a blocker was found
-    2  usage error
+    0  released with no ignored failure (or the dry run passed, or the menu was left)
+    1  aborted, or failures were ignored (dry run or release)
+    2  usage error (bad arguments, or the bundled copy)
 """
 from __future__ import annotations
 
 import argparse
 import sys
-import time
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -44,184 +60,328 @@ if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
 
 import data_paths  # noqa: E402 - tells a bundled copy from a checkout
+import publish_console as console  # noqa: E402
 import publish_flow as flow  # noqa: E402
-from entry_console import stdin_is_console  # noqa: E402
+from entry_console import split_args, stdin_is_console  # noqa: E402
 
 ENTRY = "publish.py"
 USAGE_ERROR = 2
 
 
-class Progress:
-    """Prints "step N of total" lines with the start time and the elapsed time of the run."""
-
-    def __init__(self) -> None:
-        """Start the run clock."""
-        self.started = time.monotonic()
-        self.results: list[tuple[str, str]] = []
-
-    def begin(self, name: str) -> None:
-        """Announce a step: its number, its start time (12-hour clock) and the time so far."""
-        index = flow.STEPS.index(name) + 1
-        print(f"\n[publish] step {index} of {len(flow.STEPS)} ({index * 100 // len(flow.STEPS)}%): {name}"
-              f" - started {flow.clock()}, {flow.elapsed(time.monotonic() - self.started)} elapsed", flush=True)
-
-    def end(self, name: str, status: str) -> None:
-        """Record a step's result for the summary."""
-        self.results.append((name, status))
-
-    def summary(self, ok: bool, dry_run: bool) -> None:
-        """One line per step, then the overall result with the finish time and total time."""
-        print("\n[publish] summary" + (" (dry run)" if dry_run else "") + ":")
-        recorded = dict(self.results)
-        for name in flow.STEPS:
-            # Steps never reached are shown as skipped, so the list is always complete.
-            print(f"  {name:<22} {recorded.get(name, 'SKIPPED')}")
-        verdict = "PASSED" if ok else "FAILED"
-        print(f"[publish] {verdict} at {flow.clock()}; {flow.elapsed(time.monotonic() - self.started)} total")
-
-
 def _print_plan(plan: flow.Plan) -> None:
-    """Show what the run found: version, sign-ins, notes and blockers (never a token)."""
+    """Show what the run found: version, sign-in and notes (never a token)."""
     print(f"  extension: {plan.publisher}.{plan.name} {plan.current_version} -> {plan.version}")
     print(f"  Marketplace sign-in: {plan.marketplace_auth or 'none'}")
     for note in plan.notes:
-        print(f"  note: {note}")
-    for blocker in plan.blockers:
-        print(f"  BLOCKER: {blocker}")
+        console.say("info", note)
+
+
+def _token_retry(name: str) -> None:
+    """Before re-checking a token: take a new value from the Windows settings, else offer a hidden paste.
+
+    Fix (review): this returned as soon as any value was set, so a rejected or
+    expired token could never be replaced. Now only a value different from the
+    one in use skips the paste. The paste is kept in this process's environment
+    only (children inherit it); it is never printed, logged or written to a file.
+    """
+    # A new token set with setx in another window is taken here and needs no paste.
+    if flow.reload_token(name):
+        console.say("info", f"{name}: a new value was read from the Windows environment settings")
+        return
+    hint = ("to keep the current sign-in (VSCE_PAT or the stored vsce login)" if name == "VSCE_PAT"
+            else "to keep the current value")
+    flow.accept_token(name, console.ask_secret(name, hint))
+
+
+def _show(check: flow.Check, problems: list[str]) -> None:
+    """One check's result line: green when it passed, red with its problems otherwise."""
+    if problems:
+        console.say("fail", f"{check.name}: " + "\n".join(problems))
+    else:
+        console.say("ok", check.name)
+
+
+def preflight(run: console.Run, plan: flow.Plan, version: str | None) -> None:
+    """Every check at once, then Ignore, Retry or Abort for each one that failed."""
+    run.begin("preflight")
+    try:
+        found = flow.preflight(plan, version)
+    except KeyboardInterrupt:
+        # Fix (review): Ctrl+C in the first pass escaped the prompt and the summary.
+        raise console.Aborted("preflight: interrupted (Ctrl+C)") from None
+    _print_plan(plan)
+    # All results first, so the owner sees every problem before the first question.
+    for check in flow.CHECKS:
+        _show(check, found[check.name])
+    # What the version-dependent checks were judged against in the first pass.
+    scanned = (plan.version, plan.resume)
+    ignored = 0
+    for check in flow.CHECKS:
+        # Fix (review): a Retry of the version check can change the version (or the resume
+        # state); the tag and working-tree results of the first pass were judged against the
+        # old one, so they run again, pass or fail.
+        if check.uses_version and (plan.version, plan.resume) != scanned:
+            console.say("info", f"the version is now {plan.version}; checking {check.name} again")
+            found[check.name] = flow.run_check(check, plan)
+            _show(check, found[check.name])
+        # Passed checks need no question.
+        if not found[check.name]:
+            continue
+        first = [found[check.name]]
+
+        def action(check: flow.Check = check, first: list = first) -> list[str]:
+            """The cached first result, then the real check again on every Retry."""
+            if first:
+                return first.pop()
+            return flow.run_check(check, plan)
+
+        passed = run.attempt(
+            f"preflight: {check.name}", action,
+            fix=(lambda c=check: c.fix(plan)) if callable(check.fix) else check.fix,
+            ignore_effect=(lambda c=check: c.ignore_effect(plan)) if callable(check.ignore_effect)
+            else check.ignore_effect,
+            on_retry=(lambda c=check: _token_retry(c.token)) if check.token else None,
+            on_ignore=(lambda c=check: c.on_ignore(plan)) if check.on_ignore else None)
+        if passed:
+            console.say("ok", f"{check.name} now passes")
+        else:
+            ignored += 1
+    run.end("preflight", f"IGNORED ({ignored} check(s))" if ignored else "PASS")
+
+
+def _build_step(run: console.Run, name: str, mode: str, ignore_effect: str, plan: flow.Plan | None = None) -> bool:
+    """``build.py <mode>`` as one step; its live output is the progress, framed by start and end lines."""
+    def action() -> list[str]:
+        """Run build.py; the package step of a release also needs this version's fresh .vsix."""
+        releasing = plan is not None and not plan.dry_run
+        # A file left by an earlier run must not pass as this run's package (every attempt).
+        if releasing:
+            flow.remove_stale_vsix(plan)
+        console.say("info", f"running build.py {mode} at {console.clock()} (its own progress follows)")
+        if not flow.run_build(mode):
+            return [f"build.py {mode} did not pass (its summary is above)"]
+        # The release package must carry the release version and exist under its name.
+        if releasing:
+            return flow.package_problems(plan)
+        return []
+    return run.step(name, action, fix=f"fix what build.py {mode} reported, then press R",
+                    ignore_effect=ignore_effect)
+
+
+def _after_abort(plan: flow.Plan, step: str, changed: list[str]) -> None:
+    """After an abort: how to undo the version edits, or the commands that finish the release by hand."""
+    index = flow.STEPS.index(step) if step in flow.STEPS else 0
+    # Before the stores nothing left the machine; the version edits are undone with git.
+    if index < flow.STEPS.index("marketplace"):
+        if changed:
+            print(f'  nothing was published; undo the version edits: git -C "{flow.REPO}" checkout -- '
+                  + " ".join(changed))
+        return
+    print("  to finish by hand, fix the cause and run (or run publish.py full again; done steps are kept):")
+    for command in flow.remaining_commands(plan, step):
+        print(f"    {command}")
 
 
 def dry_run(version: str | None, skip_open_vsx: bool) -> int:
     """Preflight, tests and a package at the current version; lists what a full run would do."""
-    progress = Progress()
+    # Fix (review): without a console a dry run used to stop at the first failure; it now
+    # records each one as ignored and goes on, so one unattended run reports them all (exit 1).
+    run = console.Run(flow.STEPS, no_console="ignore")
     plan = flow.Plan(dry_run=True, skip_open_vsx=skip_open_vsx)
-    progress.begin("preflight")
-    flow.preflight(plan, version)
-    _print_plan(plan)
-    progress.end("preflight", "BLOCKED" if plan.blockers else "PASS")
-    ok = not plan.blockers
-    progress.begin("checks and tests")
-    tests_ok = flow.run_build("full")
-    progress.end("checks and tests", "PASS" if tests_ok else "FAIL")
-    progress.begin("version and changelog")
-    # Nothing is written: the edits are only described.
-    print(f"  would set {plan.version} in extension/package.json and package-lock.json")
-    # One changelog: the root file. The package step copies it into extension/ (vscode:prepublish).
-    print(f"  would rename the Unreleased heading to '## [{plan.version}] - <today>' in CHANGELOG.md"
-          " (the package step copies it to extension/CHANGELOG.md)")
-    progress.end("version and changelog", "DRY")
-    progress.begin("package")
-    # Packaged at the current version so the .vsix content check runs without editing package.json.
-    package_ok = flow.run_build("package")
-    progress.end("package", "PASS" if package_ok else "FAIL")
-    # The uploads, commit, tag and release are listed as the commands they would run.
-    for name, command in flow.step_commands(plan).items():
-        # Open VSX is shown as skipped when the run was told to leave it out.
-        if name == "open vsx" and skip_open_vsx:
-            progress.end(name, "SKIPPED (--skip-open-vsx)")
-            continue
-        progress.begin(name)
-        print(f"  would run: {command}")
-        progress.end(name, "DRY")
-    ok = ok and tests_ok and package_ok
-    progress.summary(ok, dry_run=True)
+    try:
+        preflight(run, plan, version)
+        _build_step(run, "checks and tests", "full", "the dry run goes on to the package step")
+        run.begin("version and changelog")
+        # A resumed release has its edits already; a new one would make them. Nothing is written either way.
+        if plan.resume:
+            print(f"  {plan.version} is already applied by an earlier run; a full run resumes it")
+        else:
+            print(f"  would set {plan.version} in extension/package.json and package-lock.json")
+            # One changelog: the root file. The package step copies it into extension/ (vscode:prepublish).
+            print(f"  would rename the Unreleased heading to '## [{plan.version}] - <today>' in CHANGELOG.md"
+                  " (the package step copies it to extension/CHANGELOG.md)")
+        run.end("version and changelog", "DRY")
+        # Packaged at the current version so the .vsix content check runs without editing package.json.
+        _build_step(run, "package", "package", "the dry run lists the remaining commands", plan)
+        # The uploads, commit, tag and release are listed as the commands they would run.
+        for name, command in flow.step_commands(plan).items():
+            reason = flow.skip_reason(plan, name)
+            # A target the run leaves out is shown as skipped, with why.
+            if reason:
+                run.end(name, f"SKIPPED ({reason})")
+                continue
+            run.begin(name)
+            print(f"  would run: {command}")
+            run.end(name, "DRY")
+    except (console.Aborted, KeyboardInterrupt) as stop:
+        # Ctrl+C between steps gets the same summary as Abort (fix: it escaped as a traceback).
+        run.end(run.current, "ABORTED")
+        run.summary(f"ABORTED ({_stop_reason(stop)})", False, dry_run=True)
+        return 1
+    ok = not run.ignored
+    run.summary("PASSED" if ok else f"PASSED WITH {len(run.ignored)} IGNORED FAILURE(S)", ok, dry_run=True)
     # The verdict line says what to do next, not only whether it passed.
-    if plan.blockers:
-        print(f"[publish] fix the {len(plan.blockers)} blocker(s) above before a full run.")
-    elif ok:
+    if ok:
         print(f'[publish] ready: py -3 "{SCRIPTS / ENTRY}" full' + (" --skip-open-vsx" if skip_open_vsx else ""))
+    else:
+        print("[publish] fix the ignored failures above before a full run, or ignore them again there.")
     return 0 if ok else 1
 
 
 def full(version: str | None, skip_open_vsx: bool) -> int:
-    """The whole release; stops at the first failure and prints how to finish by hand."""
-    progress = Progress()
+    """The whole release; every failure asks Ignore, Retry or Abort."""
+    run = console.Run(flow.STEPS)
     plan = flow.Plan(dry_run=False, skip_open_vsx=skip_open_vsx)
-
-    def fail(step: str, message: str) -> int:
-        """Record the failure, print the plain reason and the commands left, and return 1."""
-        progress.end(step, "FAIL")
-        print(f"[publish] {step} failed: {message}")
-        # Before the stores nothing left the machine; the version edits are undone with git.
-        if flow.STEPS.index(step) < flow.STEPS.index("marketplace") and changed:
-            print(f'  nothing was published; undo the version edits: git -C "{flow.REPO}" checkout -- '
-                  + " ".join(changed))
-        elif flow.STEPS.index(step) >= flow.STEPS.index("marketplace"):
-            print("  to finish by hand, fix the cause and run:")
-            for command in flow.remaining_commands(plan, step):
-                print(f"    {command}")
-        progress.summary(False, dry_run=False)
-        return 1
-
     changed: list[str] = []
-    progress.begin("preflight")
-    flow.preflight(plan, version)
-    _print_plan(plan)
-    # Every blocker is reported at once, before any file is touched.
-    if plan.blockers:
-        return fail("preflight", f"{len(plan.blockers)} blocker(s) listed above")
-    progress.end("preflight", "PASS")
-
-    progress.begin("checks and tests")
-    if not flow.run_build("full"):
-        return fail("checks and tests", "build.py full did not pass")
-    progress.end("checks and tests", "PASS")
-
-    progress.begin("version and changelog")
     try:
-        changed = flow.apply_version(plan)
-    except (OSError, ValueError) as error:
-        return fail("version and changelog", str(error))
-    print("  updated: " + ", ".join(changed))
-    progress.end("version and changelog", "PASS")
+        preflight(run, plan, version)
+        _build_step(run, "checks and tests", "full", "the release goes on without a passing test run")
 
-    progress.begin("package")
-    # build.py package names the file from package.json, which now holds the new version.
-    if not flow.run_build("package") or not plan.vsix.is_file():
-        return fail("package", f"build.py package did not write {plan.vsix.name}")
-    progress.end("package", "PASS")
+        def version_step() -> list[str]:
+            """Write the three release files; all or nothing, so a retry starts from the same state."""
+            # Resuming: an earlier run already wrote them; listing them lets the commit step find them.
+            if plan.resume:
+                changed[:] = [p.relative_to(flow.REPO).as_posix() for p in flow.RELEASE_FILES]
+                print(f"  {plan.version} is already applied by an earlier run; nothing to write")
+                return []
+            changed[:] = flow.apply_version(plan)
+            print("  updated: " + ", ".join(changed))
+            return []
+        run.step("version and changelog", version_step,
+                 fix="fix CHANGELOG.md or package.json as the message says, then press R",
+                 ignore_effect="nothing is written; the package step then finds package.json at the old "
+                               "version and asks again")
+        _build_step(run, "package", "package", "the uploads have no release .vsix and each asks again", plan)
 
-    # Each remaining step is a (name, action) pair so the failure path is the same for all.
-    steps = [("marketplace", lambda: flow.publish_marketplace(plan)),
-             ("open vsx", lambda: flow.publish_open_vsx(plan)),
-             ("commit and push", lambda: flow.commit_and_push(plan, changed)),
-             ("tag", lambda: flow.tag_and_push(plan)),
-             ("github release", lambda: flow.github_release(plan))]
-    for name, action in steps:
-        # Open VSX is left out only when the run was told so.
-        if name == "open vsx" and skip_open_vsx:
-            progress.end(name, "SKIPPED (--skip-open-vsx)")
-            continue
-        progress.begin(name)
-        if not action():
-            return fail(name, "see the output above")
-        progress.end(name, "PASS")
-    progress.summary(True, dry_run=False)
-    print(f"[publish] released {plan.tag}: {flow.MARKETPLACE_MANAGE_URL}{plan.publisher}")
-    return 0
+        # Each remaining step is (name, action, fix, token) so failure handling is the same for all;
+        # token is the variable a Retry re-reads or takes as a paste (uploads only).
+        steps = [
+            ("marketplace", lambda: _upload_step(plan, flow.publish_marketplace, "the VS Code Marketplace"),
+             # vsce_package names the locked vsce release, so the hand-run login uses the same vsce.
+             f"check the message above (sign-in: npx {flow.vsce_package()} login {plan.publisher}, "
+             "or a new VSCE_PAT), "
+             "then press R", "VSCE_PAT"),
+            ("open vsx", lambda: _upload_step(plan, flow.publish_open_vsx, "Open VSX"),
+             f"check the message above (token: {flow.OPEN_VSX_TOKEN_URL}), then press R", "OVSX_PAT"),
+            ("commit and push", lambda: flow.commit_and_push(plan, changed),
+             "fix the git message above (pull, sign-in, hook, git switch main), then press R; "
+             "a commit already made is kept", ""),
+            ("tag", lambda: flow.tag_and_push(plan),
+             "fix the git message above, then press R; a tag already on the release commit is kept", ""),
+            ("github release", lambda: flow.github_release(plan),
+             "fix the gh message above (gh auth login), then press R; an existing release is kept", ""),
+        ]
+        for name, action, fix, token in steps:
+            reason = flow.skip_reason(plan, name)
+            # Fix (review): with the version or commit step ignored, the tag and the GitHub release
+            # (gh makes a missing tag itself) would name whatever HEAD is; both wait for the pushed
+            # release commit and say why when it is not there.
+            if not reason and name in ("tag", "github release"):
+                head_problem = flow.release_head_problem(plan)
+                # Fix (review): this skip was only printed, so a run whose push could not be
+                # confirmed (ls-remote failed, say) still said RELEASED and exited 0. It is not
+                # the owner's choice, so it counts as an ignored failure and the verdict says
+                # NOT FULLY RELEASED (exit 1).
+                if head_problem:
+                    run.ignored.append((name, head_problem))
+                    reason = head_problem
+            # A target left out (flag, ignored sign-in, no pushed release commit) is skipped and says why.
+            # Flag and ignored sign-in skips are already counted: the flag is the owner's choice,
+            # and the ignored preflight check is in run.ignored.
+            if reason:
+                run.end(name, f"SKIPPED ({reason})")
+                continue
+            run.step(name, lambda action=action: [] if action() else ["see the output above"],
+                     fix=fix, ignore_effect="the release goes on; finish this step by hand later",
+                     # Fix (review): an upload rejected for a bad token can now take a new one on Retry.
+                     on_retry=(lambda token=token: _token_retry(token)) if token else None)
+    except (console.Aborted, KeyboardInterrupt) as stop:
+        # Ctrl+C outside a step's own handling gets the same summary and hand-finish as Abort.
+        run.end(run.current, "ABORTED")
+        _after_abort(plan, run.current, changed)
+        run.summary(f"ABORTED ({_stop_reason(stop)})", False, dry_run=False)
+        return 1
+    return _release_verdict(run, plan)
+
+
+def _upload_step(plan: flow.Plan, upload, store: str) -> bool:
+    """Run one upload and record the store when it has this version, for the commit body and verdict."""
+    done = upload(plan)
+    # Only a store that really has the version is named as published.
+    if done and store not in plan.uploaded:
+        plan.uploaded.append(store)
+    return done
+
+
+def _stop_reason(stop: BaseException) -> str:
+    """The reason shown after ABORTED; Ctrl+C carries no message of its own."""
+    return str(stop) or "interrupted (Ctrl+C)"
+
+
+# The steps that leave the machine; the verdict lists which of them passed.
+_PUBLIC_STEPS = ("marketplace", "open vsx", "commit and push", "tag", "github release")
+
+
+def _release_verdict(run: console.Run, plan: flow.Plan) -> int:
+    """Summary and exit code of a full run that was not aborted; words follow what actually passed.
+
+    Fix (review): a run with ignored failures (a failed upload, say) still
+    said RELEASED and exited 0. Now only a run without ignored failures says
+    RELEASED and exits 0; otherwise the verdict names what was done and the
+    exit code is 1.
+    """
+    done = [name for name in _PUBLIC_STEPS if run.status.get(name) == "PASS"]
+    # Clean run: every step passed or was deliberately skipped by flag.
+    if not run.ignored:
+        run.summary(f"RELEASED {plan.tag}", True, dry_run=False)
+        # The publisher page is only worth opening when the Marketplace has the version.
+        if "the VS Code Marketplace" in plan.uploaded:
+            print(f"[publish] {flow.MARKETPLACE_MANAGE_URL}{plan.publisher}")
+        return 0
+    run.summary(f"NOT FULLY RELEASED {plan.tag}: {len(run.ignored)} ignored failure(s); done: "
+                + (", ".join(done) if done else "nothing public"), False, dry_run=False)
+    print(f'[publish] finish the ignored steps, then run py -3 "{SCRIPTS / ENTRY}" full again '
+          "(steps already done count as done).")
+    return 1
 
 
 def menu(args: argparse.Namespace) -> int:
-    """Numbered menu on a console: dry run (default) or full release."""
+    """Numbered menu on a console: dry run or full release; a wrong entry asks again."""
     print("publish.py modes:\n  1. Dry run: checks, tests, package; nothing written or uploaded\n"
           "  2. Full release: version, package, Marketplace, Open VSX, commit, tag, GitHub release")
-    try:
-        choice = input("Choose 1-2 (blank or q to quit): ").strip()
-    except (EOFError, KeyboardInterrupt):
-        # Ctrl+Z / Ctrl+C at the prompt: say so rather than end silently.
-        print("\nNothing run.")
-        return 0
-    # Only the two numbers start anything; everything else leaves.
-    if choice == "1":
-        return dry_run(args.version, args.skip_open_vsx)
-    if choice == "2":
-        return full(args.version, args.skip_open_vsx)
-    print("Nothing run.")
-    return 0
+    while True:
+        try:
+            choice = input("Choose 1-2 (q to quit): ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            # Ctrl+Z / Ctrl+C at the prompt: say so rather than end silently.
+            print("\nNothing run.")
+            return 0
+        if choice == "1":
+            return dry_run(args.version, args.skip_open_vsx)
+        if choice == "2":
+            return full(args.version, args.skip_open_vsx)
+        # Only q leaves on purpose; anything else (blank, a typo) asks again instead of quitting.
+        if choice in ("q", "quit"):
+            print("Nothing run.")
+            return 0
+        console.say("warn", "Enter 1, 2 or q.")
+
+
+class UsageError(Exception):
+    """A bad argument line; raised instead of argparse's exit so it can be offered Ignore, Retry or Abort."""
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse that raises UsageError on a bad argument instead of exiting with 2."""
+
+    def error(self, message: str):  # type: ignore[override]
+        """Hand the message to main, which asks what to do."""
+        raise UsageError(message)
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
-    """The mode word and the two options; argparse exits 2 on a usage error."""
-    parser = argparse.ArgumentParser(prog=ENTRY, description="Release the VS Code extension.")
+    """The mode word and the two options; raises UsageError on a usage error (--help still exits 0)."""
+    parser = _Parser(prog=ENTRY, description="Release the VS Code extension.")
     parser.add_argument("mode", nargs="?", choices=("full", "dry-run"),
                         help="full: release; dry-run: check only (default without a console)")
     parser.add_argument("--dry-run", dest="dry_flag", action="store_true", help="same as the dry-run mode")
@@ -230,21 +390,64 @@ def parse(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _parse_or_ask(argv: list[str]) -> argparse.Namespace | None:
+    """Parse *argv*; on a usage error ask: Ignore (open the menu), Retry (type the arguments again), Abort.
+
+    Returns None on Abort (and without a console, where nobody can retype).
+    """
+    while True:
+        try:
+            return parse(argv)
+        except UsageError as error:
+            problem = str(error)
+        choice = console.ask_failure(
+            "arguments not understood", [problem],
+            fix="modes: full, dry-run; options: --version X.Y.Z, --skip-open-vsx, --dry-run",
+            ignore_effect="the arguments are dropped and the menu opens")
+        if choice == "abort":
+            return None
+        # Ignore: no arguments at all, which on a console opens the menu.
+        if choice == "ignore":
+            return parse([])
+        try:
+            line = input("  arguments: ")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return None
+        try:
+            argv = split_args(line)
+        except ValueError:
+            # An unclosed quote is one more usage error; the loop asks again.
+            argv = ["--unclosed-quote"]
+
+
 def main(argv: list[str] | None = None) -> int:
     """Pick the mode from the arguments, the menu, or the safe unattended default (dry run)."""
     argv = sys.argv[1:] if argv is None else list(argv)
     # The copy bundled in the extension has no git checkout or extension sources to release.
-    if data_paths.is_bundled():
-        print(f"{ENTRY}: this is the copy bundled in the extension; run it from a checkout.", file=sys.stderr)
+    while data_paths.is_bundled():
+        choice = console.ask_failure(
+            "this is the copy of publish.py bundled in the extension", ["it has no git checkout to release"],
+            fix=f"run it from a checkout: py -3 <checkout>/scripts/{ENTRY}",
+            allow_ignore=False, ignore_refusal="there is no checkout to release from.")
+        # Retry re-checks; anything else ends with the usage code.
+        if choice != "retry":
+            return USAGE_ERROR
+    args = _parse_or_ask(argv)
+    if args is None:
         return USAGE_ERROR
-    args = parse(argv)
-    # --dry-run wins over "full" so a cautious flag can never be overridden by the mode word.
-    if args.dry_flag or args.mode == "dry-run":
-        return dry_run(args.version, args.skip_open_vsx)
-    if args.mode == "full":
-        return full(args.version, args.skip_open_vsx)
-    # No mode: a person chooses; anything unattended gets the dry run, which uploads nothing.
-    return menu(args) if stdin_is_console() else dry_run(args.version, args.skip_open_vsx)
+    try:
+        # --dry-run wins over "full" so a cautious flag can never be overridden by the mode word.
+        if args.dry_flag or args.mode == "dry-run":
+            return dry_run(args.version, args.skip_open_vsx)
+        if args.mode == "full":
+            return full(args.version, args.skip_open_vsx)
+        # No mode: a person chooses; anything unattended gets the dry run, which uploads nothing.
+        return menu(args) if stdin_is_console() else dry_run(args.version, args.skip_open_vsx)
+    except KeyboardInterrupt:
+        # Ctrl+C outside a step (between prompts, in the menu): stop without a traceback.
+        print("\n[publish] aborted (Ctrl+C).")
+        return 1
 
 
 if __name__ == "__main__":
