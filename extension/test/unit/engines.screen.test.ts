@@ -213,6 +213,15 @@ describe("engines screen: states", () => {
     assert.deepEqual(l.posted.filter((m) => m.type === "confirm").pop(), { type: "confirm", tab: "engines", confirmId: "c9" });
   });
 
+  it("the upgrade card is neutral information: no yellow frame, no warning badge", () => {
+    const card = byClass(showing("download").screen, "engines-upgrade")[0];
+    const classes = String(card.className || card.getAttribute?.("class") || "");
+    assert.ok(classes.includes("level-neutral"), classes);
+    assert.ok(!classes.includes("level-attention"), classes);
+    assert.equal(card.findAll((el) => String(el.className || "").includes("level-attention")).length, 0);
+    assert.ok(!card.textContent.includes("Needs attention"));
+  });
+
   it("online lookup off: says so, with Look Online Now", () => {
     const l = showing("offline-off");
     const line = byClass(l.screen, "engines-online")[0];

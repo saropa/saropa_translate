@@ -330,8 +330,9 @@
         total: kit.number(card.trial.total), version: card.suggested.version, current: card.current.version }) }));
     }
     const node = el("section", { class: "kit-card engines-upgrade", "aria-label": ctx.t("engines.upgrade.title") }, [
-      el("h2", { class: "kit-headline-title" }, [kit.icon("sparkle"), el("span", { text: ctx.t("engines.upgrade.title") }),
-        kit.status({ level: "attention", word: ctx.t("engines.upgrade.word") }).node]),
+      // Fix: this carried a yellow "Upgrade" warning badge, but a better model is an optional offer, not a
+      // problem. The sparkle and the title already say it, so no status badge repeats it.
+      el("h2", { class: "kit-headline-title" }, [kit.icon("sparkle"), el("span", { text: ctx.t("engines.upgrade.title") })]),
       pair,
       facts,
       card.command ? commandBox(ctx, card.command) : null,
@@ -344,7 +345,8 @@
       ]),
       slot("upgrade")
     ]);
-    return kit.statusFrame(node, "attention");
+    // Neutral frame, not the yellow warning one: the offer has a primary action but nothing is wrong.
+    return kit.statusFrame(node, "neutral");
   }
 
   /** After a default change: Go Back, Remove the old model, and how many texts the old model made. */

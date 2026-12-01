@@ -111,7 +111,8 @@
         icon: choose ? "settings-gear" : undefined, onClick: openEngines, busyOnClick: false })) : null,
       engine.models.map(function (m) { return el("p", { class: "kit-muted translate-model", text: modelLine(m) }); }),
       engine.better ? el("div", { class: "translate-better" }, [
-        kit.status({ level: "attention", compact: true }).node,
+        // Fix: a better model is an optional offer, not a warning, so it is neutral (was yellow).
+        kit.status({ level: "neutral", compact: true }).node,
         // The model line above already gives the full details of the chosen model; only the name is new here.
         el("span", { class: "translate-grow", text: t("translate.engine.better", { name: engine.better.name }) }),
         // With the checklist open its button already leads there.
