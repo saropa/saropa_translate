@@ -31,6 +31,13 @@
   const SOURCES = ["texts", "settings", "unused", "extra", "saved", "manual"];
   // The tool's own words for a reported bug's check state, as a status level (developer card).
   const REPORT_LEVELS = { resolved: "ok", checks_clear: "ok", detected: "problem", not_audited: "attention", no_check: "attention" };
+  // Trend strip geometry in drawing units (the svg scales to the card): one step per check, a gap between
+  // bars, and the height of each half (opened above the line, fixed below it).
+  const TREND_STEP = 10;
+  const TREND_GAP = 3;
+  const TREND_HALF = 16;
+  // Screen pixels per check: 14 checks are 224 px, inside a 380 px card with its padding.
+  const TREND_PX = 16;
   const NOTE_LEVELS = { added: "ok", noted: "ok", closed: "ok", ignored: "ok", unignored: "ok", synced: "ok", refused: "attention", invalid: "attention",
     empty: "attention", gone: "attention", failed: "problem" };
 
@@ -281,7 +288,7 @@
       slots.listCard.hidden = none;
       slots.detailCard.hidden = none || !(state.issues || []).length;
       slots.summary.draw([status, state.summary, state.level, state.syncError, state.notes && state.notes.sync, state.checkedAt,
-        state.busy, (state.issues || []).length], drawSummary);
+        state.busy, (state.issues || []).length, state.trend || null], drawSummary);
       drawFilters();
       const rows = filtered();
       slots.list.draw([rows, state.selected, filtering()], function () { return drawList(rows); });
@@ -336,11 +343,50 @@
           onClick: function () { ctx.op("sync"); } }))]) : null;
       return [
         kit.headline({ tone: state.status === "failed" ? "info" : tone, title: title, detail: detail, checkedAt: state.checkedAt }),
+        drawTrend(state.trend),
         sync,
         // Update Issue List's progress and failure appear here, under its button.
         state.status === "failed" ? null : kit.runSlot("summary"),
         noteLine(state.notes && state.notes.sync, { synced: t("issues.sync.done") })
       ];
+    }
+
+    /**
+     * The trend strip inside the summary card (no box of its own, no status color): per check that changed
+     * the list, a bar up for the issues it opened or brought back and a bar down for the ones the tool
+     * fixed, on one shared scale. Up and down tell the two apart without color; the sentence under it says
+     * the totals in words and is also the chart's accessible name. Fewer than two checks: one plain line.
+     */
+    function drawTrend(trend) {
+      if (!trend || !(trend.points || []).length) {
+        return el("p", { class: "is-trend-none", text: t("issues.trend.none") });
+      }
+      const points = trend.points;
+      const words = tp("issues.trend.summary", points.length, { opened: kit.number(trend.opened), fixed: kit.number(trend.fixed) });
+      // Drawn at a fixed size per check (TREND_PX), so two checks are two narrow bars, not two wide blocks;
+      // the css caps the width at the card's (preserveAspectRatio none squeezes it), so 380 px never scrolls sideways.
+      const width = points.length * TREND_STEP;
+      const box = kit.svg("svg", { class: "is-trend-svg", viewBox: "0 0 " + width + " " + (TREND_HALF * 2), preserveAspectRatio: "none",
+        width: points.length * TREND_PX, height: TREND_HALF * 2, role: "img", "aria-label": words, focusable: "false" });
+      const scale = function (n) { return n > 0 ? Math.max(1, Math.round((n / (trend.max || 1)) * TREND_HALF)) : 0; };
+      points.forEach(function (p, i) {
+        const x = i * TREND_STEP + TREND_GAP / 2;
+        const up = scale(p.opened);
+        const down = scale(p.fixed);
+        // Each bar names its own check and count on hover (the title is not read twice: the svg has one name).
+        const tip = t("issues.trend.point", { at: kit.relativeTime(p.at), opened: kit.number(p.opened), fixed: kit.number(p.fixed),
+          open: kit.number(p.openTotal) });
+        const group = kit.svg("g", {});
+        const title = kit.svg("title", {});
+        title.textContent = tip;
+        group.appendChild(title);
+        // A check with nothing opened (or fixed) draws no bar on that side; the baseline still marks the check.
+        if (up) { group.appendChild(kit.svg("rect", { class: "is-trend-opened", x: x, y: TREND_HALF - up, width: TREND_STEP - TREND_GAP, height: up })); }
+        if (down) { group.appendChild(kit.svg("rect", { class: "is-trend-fixed", x: x, y: TREND_HALF, width: TREND_STEP - TREND_GAP, height: down })); }
+        box.appendChild(group);
+      });
+      box.appendChild(kit.svg("line", { class: "is-trend-base", x1: 0, y1: TREND_HALF, x2: width, y2: TREND_HALF }));
+      return el("div", { class: "is-trend" }, [box, el("p", { class: "is-trend-words", text: words })]);
     }
 
     /** The segment counts, the language and kind choices, and Clear Filters. */

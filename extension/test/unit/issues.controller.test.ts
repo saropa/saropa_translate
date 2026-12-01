@@ -11,12 +11,13 @@
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { IssueTrendPoint, IssuesDoc } from "../../src/checks/kinds/issues";
 import { CheckResult, ProjectCheck } from "../../src/checks/types";
 import { inventoryEntry } from "../../src/inventory";
 import { CONTROLS, controller } from "../../src/screens/tabs/issues";
 import {
   addArgs, canIgnore, canMarkFixed, canUnignore, closeArgs, fieldLine, historyOf, ignoreArgs, issueOfRow, nextStep, noteArgs, noteText,
-  oneIssueArgs, parseIssueFocus, relativeFile, sampleViews, summaryLevel, syncArgs, unignoreArgs,
+  oneIssueArgs, parseIssueFocus, relativeFile, sampleViews, summaryLevel, syncArgs, trendView, unignoreArgs,
 } from "../../src/screens/tabs/issuesModel";
 import { FOLDER, AT, fixture, issuesRig as rig, passed } from "./issuesFixtures";
 import { repairsData } from "./problemsFixtures";
@@ -462,5 +463,34 @@ describe("Issues: Ignore and Stop Ignoring", () => {
       { at: "T3", action: "closed", reason: "check_passed", actor: "tool", detail: { ignore_reason: "brand", ignored_by: "u" } },
       { at: "T4", action: "note", reason: null, actor: "u", detail: { note: "n" } }];
     assert.deepEqual(historyOf(issue, events).map((e) => e.ignoreReason), ["brand", "brand", null]);
+  });
+});
+
+describe("Issues trend (summary card)", () => {
+  it("the view model carries the fixture's three checks with their totals and one shared scale", () => {
+    const s = rig().state();
+    assert.ok(s.trend);
+    assert.deepEqual(s.trend.points.map((p) => [p.opened, p.fixed, p.openTotal]), [[4, 0, 4], [1, 2, 3], [3, 1, 6]]);
+    assert.deepEqual([s.trend.opened, s.trend.fixed, s.trend.max], [8, 3, 4]);
+    // The trend adds no status: the card's one level is still the summary's.
+    assert.equal(s.level, "problem");
+  });
+
+  it("trendView: null below two checks or from an older tool without a trend", () => {
+    assert.equal(rig({ checks: { issues: passed("issues", fixture("issues.empty.json")) } }).state().trend, null);
+    const doc = fixture("issues.ok.json") as IssuesDoc;
+    assert.equal(trendView({ ...doc, trend: undefined }), null);
+    assert.equal(trendView({ ...doc, trend: doc.trend!.slice(0, 1) }), null);
+    assert.equal(trendView(null), null);
+  });
+
+  it("trendView: a malformed point is left out and a bad count reads 0, never a negative bar", () => {
+    const doc = fixture("issues.ok.json") as IssuesDoc;
+    const trend = [{ checked_at: "A", opened: -2, fixed: Number.NaN, open_total: 1 }, null,
+      { checked_at: "B", opened: 0, fixed: 0, open_total: 0 }, { opened: 5 }] as unknown as IssueTrendPoint[];
+    const view = trendView({ ...doc, trend })!;
+    assert.deepEqual(view.points.map((p) => [p.at, p.opened, p.fixed]), [["A", 0, 0], ["B", 0, 0]]);
+    // Nothing to draw tall: the scale stays 1 so the screen never divides by 0.
+    assert.equal(view.max, 1);
   });
 });

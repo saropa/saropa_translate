@@ -120,6 +120,8 @@ export interface IssuesState {
   summary: { open: number; reopened: number; ignored: number; closed: number; broken: number; warning: number };
   /** The one status of the summary card: red with a broken issue open, yellow with a warning open, else green. */
   level: "ok" | "attention" | "problem";
+  /** The trend strip of the summary card, or null below two checks (the card then says so in one plain line). */
+  trend: TrendView | null;
   issues: IssueRowView[];
   /** The languages that occur among the issues, for the language filter. */
   languages: { locale: string; name: string }[];
@@ -139,6 +141,50 @@ export interface IssuesState {
   qa: QaStateView | null;
   qaPreview: { id: string; title: string; to: string }[] | null;
   qaNote: IssueNote | null;
+}
+
+/** One bar pair of the trend strip: one check that changed the list. */
+export interface TrendPointView {
+  at: string;
+  opened: number;
+  fixed: number;
+  openTotal: number;
+}
+
+/** The summary card's trend: the checks, oldest first, and the totals its text alternative says. */
+export interface TrendView {
+  points: TrendPointView[];
+  opened: number;
+  fixed: number;
+  /** The tallest bar of either kind (at least 1), so the screen scales both sides alike without dividing by 0. */
+  max: number;
+}
+
+/** Fewest checks a trend is drawn for: one bar alone shows no direction. */
+export const MIN_TREND_POINTS = 2;
+
+/** A count from the tool as a whole number of at least 0 (anything else reads 0, never a negative bar). */
+function countOf(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+/**
+ * The trend strip from issues.v1 `trend[]`, or null when fewer than MIN_TREND_POINTS usable checks exist
+ * (an older tool sends no trend at all). The tool already cut the window (14 checks, 30 days); this only
+ * checks the shape, so a bad point is left out instead of drawn as a false bar.
+ */
+export function trendView(doc: IssuesDoc | null): TrendView | null {
+  const raw = Array.isArray(doc?.trend) ? doc!.trend! : [];
+  const points = raw.filter((p) => p && typeof p.checked_at === "string")
+    .map((p) => ({ at: p.checked_at, opened: countOf(p.opened), fixed: countOf(p.fixed), openTotal: countOf(p.open_total) }));
+  // Too few checks to show a direction: the card says so in a plain line instead of one lonely bar.
+  if (points.length < MIN_TREND_POINTS) {
+    return null;
+  }
+  const opened = points.reduce((sum, p) => sum + p.opened, 0);
+  const fixed = points.reduce((sum, p) => sum + p.fixed, 0);
+  const max = Math.max(1, ...points.map((p) => Math.max(p.opened, p.fixed)));
+  return { points, opened, fixed, max };
 }
 
 /** Severities as the contract has them; anything else reads as a warning (never a false red). */

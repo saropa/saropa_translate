@@ -543,6 +543,110 @@ class IgnoreTests(_Base):
         self.assertEqual((closed.issue["status"], closed.issue["ignore_reason"]), ("closed", None))
 
 
+class TrendTests(_Base):
+    """The trend per check (issues.v1 ``trend``): read from the events, only what checks did counts.
+
+    Why: the summary card draws it as "opened" against "fixed" per check, so
+    a person's own action (add, mark fixed, ignore) must never show up as a
+    check's work, and the open total must follow ignores between checks.
+    """
+
+    NOW = sync._dt.datetime(2026, 12, 1, 18, 0, tzinfo=sync._dt.timezone.utc)
+
+    def trend(self, now=None) -> list[dict]:
+        """The trend of the test project at a fixed time (never the wall clock)."""
+        return sync.trend(self.hub, self.project, now=now or self.NOW)
+
+    def test_empty_history_is_no_points(self):
+        """No database, then a database with no events of this project: no point, no file created."""
+        self.assertEqual(self.trend(), [])
+        self.assertFalse(store.db_path(self.hub).exists())
+        # Another project's history is not this one's.
+        sync.sync(self.hub, Path(self._tmp.name), check_doc(self.project, problems=[problem("garbage", "de", "a")]),
+                  at=T1)
+        self.assertEqual(self.trend(), [])
+
+    def test_opened_fixed_and_open_total_per_check(self):
+        """One point per check that changed something; a quiet check is no point; reopen counts as opened."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a"), problem("garbage", "fr", "a")]), T1)
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T2)
+        # Nothing changed: the check writes no event, so it is not a point.
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T3)
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a"), problem("garbage", "fr", "a")]), T4)
+        self.assertEqual(self.trend(), [
+            {"checked_at": T1, "opened": 2, "fixed": 0, "open_total": 2},
+            {"checked_at": T2, "opened": 0, "fixed": 1, "open_total": 1},
+            {"checked_at": T4, "opened": 1, "fixed": 0, "open_total": 2},
+        ])
+
+    def test_person_actions_make_no_point_but_move_the_total(self):
+        """add, ignore, unignore and mark fixed are no points; an ignore lowers the next check's open total."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a"), problem("garbage", "fr", "a")]), T1)
+        sync.add_manual(self.hub, self.project, resource="lib/l10n/app_de.arb", key="bye", locale="de",
+                        title="Too formal", at="2026-12-01T10:10:00Z", actor="user", value="Tschuess")
+        sync.ignore_issue(self.hub, self.project, 1, reason="known", at="2026-12-01T10:20:00Z", actor="user")
+        sync.close_manual(self.hub, self.project, 3, at="2026-12-01T10:30:00Z", actor="tool")
+        # The French issue goes away in this check; the ignored German one is still there.
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T2)
+        sync.unignore_issue(self.hub, self.project, 1, at="2026-12-01T11:10:00Z", actor="user")
+        # The German issue goes away too: it was active again, so the total drops to 0.
+        self.sync(check_doc(self.project), T3)
+        self.assertEqual(self.trend(), [
+            {"checked_at": T1, "opened": 2, "fixed": 0, "open_total": 2},
+            {"checked_at": T2, "opened": 0, "fixed": 1, "open_total": 0},
+            {"checked_at": T3, "opened": 0, "fixed": 1, "open_total": 0},
+        ])
+
+    def test_ignored_issue_closed_by_a_check_counts_as_fixed(self):
+        """An ignored issue that a check closes is the tool's fix; its open total never counted it."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        sync.ignore_issue(self.hub, self.project, 1, reason="known", at="2026-12-01T10:30:00Z", actor="user")
+        self.sync(check_doc(self.project), T2)
+        self.assertEqual(self.trend()[-1], {"checked_at": T2, "opened": 0, "fixed": 1, "open_total": 0})
+
+    def test_window_is_fourteen_checks_and_thirty_days(self):
+        """The newest 14 points at most, none older than 30 days, whichever leaves fewer."""
+        start = sync._dt.datetime(2026, 10, 1, 9, 0, tzinfo=sync._dt.timezone.utc)
+        for day in range(40):
+            # Alternate: the issue appears on even days and is gone on odd ones, so every check changes something.
+            problems = [problem("garbage", "de", "a")] if day % 2 == 0 else []
+            stamp = (start + sync._dt.timedelta(days=day)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.sync(check_doc(self.project, problems=problems), stamp)
+        # The day after the last check: 30 points are inside 30 days, so the 14-check limit is the one that cuts.
+        points = self.trend(now=sync._dt.datetime(2026, 11, 10, 9, 0, tzinfo=sync._dt.timezone.utc))
+        self.assertEqual(len(points), 14)
+        self.assertEqual(points[-1]["checked_at"], "2026-11-09T09:00:00Z")
+        # Six weeks later only 30 days count: no point is that recent.
+        self.assertEqual(self.trend(now=self.NOW + sync._dt.timedelta(days=60)), [])
+        # 30 days after the 7th of November: only the last three checks (7th, 8th, 9th) are inside.
+        later = sync._dt.datetime(2026, 12, 7, 9, 0, tzinfo=sync._dt.timezone.utc)
+        self.assertEqual([p["checked_at"][:10] for p in self.trend(now=later)],
+                         ["2026-11-07", "2026-11-08", "2026-11-09"])
+
+    def test_cli_list_carries_the_trend(self):
+        """``list --json`` has ``trend`` (also with --status); the text form prints one trend line."""
+        code, out, _err = self.cli("list", str(self.project), "--json")
+        self.assertEqual((code, json.loads(out)["trend"]), (0, []))
+        now = sync._dt.datetime.now(sync._dt.timezone.utc)
+        for hours, problems in ((3, [problem("garbage", "de", "a")]), (2, [])):
+            stamp = (now - sync._dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self.sync(check_doc(self.project, problems=problems), stamp)
+        code, out, _err = self.cli("list", str(self.project), "--status", "open", "--json")
+        self.assertEqual([(p["opened"], p["fixed"], p["open_total"]) for p in json.loads(out)["trend"]],
+                         [(1, 0, 1), (0, 1, 0)])
+        code, out, _err = self.cli("list", str(self.project))
+        self.assertIn("Last 2 checks that changed the list: opened 1, fixed 1.", out)
+
+    def test_damaged_database_has_no_trend(self):
+        """A damaged database: error set and trend empty, never a trend read as "no change"."""
+        path = store.db_path(self.hub)
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"not a database at all" * 10)
+        code, out, _err = self.cli("list", str(self.project), "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["error"]["reason_key"], doc["trend"]), (1, "issues.error.store", []))
+
+
 class MigrationTests(_Base):
     """A layout-1 database (the previous release) is brought to the current layout with nothing lost."""
 
