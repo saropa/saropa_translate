@@ -43,7 +43,7 @@ The status bar item is now a single icon that is easy to read, and this version 
 
 ### Fixed
 
-- The Saropa status bar item showed words with poor contrast. It is now an icon only, with the label in the tooltip. Warnings and errors tint the item background using the theme's own status bar colors.
+- The Saropa status bar item showed words with poor contrast. It is now an icon only, with the label in the tooltip. Warnings and errors tint the item background using the theme's own status bar colors. The tooltip also says how the problem count changed since the check before, with a small chart of recent checks.
 
 ### Internal
 
