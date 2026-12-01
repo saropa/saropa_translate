@@ -1,9 +1,10 @@
 /*
  * Audit > Problems (plan 5.2, 7.5 and step 5): see and fix what is wrong, row by row or in bulk.
  *
- * The extension side of the tab. It reads the project check (`project`) and the safe fixes, saved
- * bad translations and reported bugs (`repairs`), shapes them into the view model of
- * problemsModel.ts, and turns each click into a run of the tool:
+ * The extension side of the tab. It reads the project check (`project`) and the safe fixes and saved
+ * bad translations (`repairs`), shapes them into the view model of problemsModel.ts, links each row to
+ * its issue in the tool's issue record (`issues`, Audit > Issues), and turns each click into a run of
+ * the tool:
  *
  *   Fix / Fix All          repair --apply --select FILE            (inline confirm, backup)
  *   Edit                   set <value>                              (inline confirm, backup)
@@ -17,7 +18,7 @@
  *   Hide Known Problems    catalog_check --init-baseline            (inline confirm)
  *   Remove Bad ...         bad_translations --purge                 (inline confirm)
  *   Check Meaning          semantic_check                           (developer only; model run, inline confirm)
- *   Close Fixed Reports    findings qa-close --dry-run, then for real (Reported Bugs chip; inline confirm)
+ *   Issue N                opens Audit > Issues at the row's issue (nothing runs)
  *   Allow Changes          projects approve --yes                   (the notice's button when changes to the
  *                                                                    project are not allowed yet; inline confirm)
  *   Allow This Difference  projconf change --op add-parity-exception (reason required) | add-identical-allowed
@@ -39,6 +40,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
+import { IssuesDoc } from "../../checks/kinds/issues";
 import { RepairsData } from "../../checks/kinds/repairs";
 import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
@@ -48,10 +50,11 @@ import { ControlSpec, TabContext, TabController } from "../tab";
 import { approvalLabel, approvalOpLine, approvalRefusal, approvalStaleLine, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
   FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
-  buildBad, buildGroups, buildQa, buildRows, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
-  meaningArgs, oneLine, parityExceptionValue, parseFocus, projconfArgs, qaCloseArgs, qaCloseChanges, removeArgs, removeUnusedArgs, repairApplyArgs,
+  buildBad, buildGroups, buildRows, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
+  meaningArgs, oneLine, parityExceptionValue, parseFocus, projconfArgs, removeArgs, removeUnusedArgs, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs,
 } from "./problemsModel";
+import { issueOfRow } from "./issuesModel";
 
 /** Every control of the tab, by inventory id (owner rule R34; the inventory test reads these). */
 const CONTROLS: ControlSpec[] = [
@@ -70,8 +73,6 @@ const CONTROLS: ControlSpec[] = [
   { fn: "catalog_check.init_baseline", label: "Hide Known Problems", gate: "write" },
   { fn: "bad_translations.purge", label: "Remove Bad Translations", gate: "delete" },
   { fn: "semantic_check", label: "Check Meaning", gate: "model" },
-  { fn: "findings.qa", label: "Reported Bugs", gate: "dev" },
-  { fn: "findings.qa_close", label: "Close Fixed Reports", gate: "dev" },
   // The notice's button when changes are not allowed yet: the same control and wording as Review's.
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
 ];
@@ -115,7 +116,6 @@ interface Memory {
   goneAt: string | null;
   notice: ProblemsState["notice"];
   undo: Undo | null;
-  qaPreview: ProblemsState["qaPreview"];
   focus: FocusArgs | null;
   focusSeq: number;
   /** Tokens already issued per file and line, so a redraw does not ask the store again. */
@@ -138,7 +138,6 @@ type Pending =
   | { kind: "hideKnown"; count: number }
   | { kind: "forgetBad"; count: number }
   | { kind: "meaning"; locales: string[] }
-  | { kind: "qaClose"; count: number }
   | { kind: "dismissLabels" }
   /** The notice button's one click: allow (true) or take back (false) changes to the named project. */
   | { kind: "approveProject"; name: string; allow: boolean };
@@ -153,7 +152,6 @@ function memoryOf(ctx: TabContext): Memory {
   m.goneAt ??= null;
   m.notice ??= null;
   m.undo ??= null;
-  m.qaPreview ??= null;
   m.focus ??= null;
   m.focusSeq ??= 0;
   m.refs ??= new Map();
@@ -264,8 +262,7 @@ export function problemsState(ctx: TabContext): ProblemsState {
     totals: { broken: 0, warnings: 0, missing: 0, unused: null, languages: 0 }, unusedPending: false, truncated: false,
     languages: [], groups: [], rows: [], known: 0, canHideKnown: false, busy: mem.busy.slice(), errors: { ...mem.errors },
     notice: noticeView(ctx, mem.notice), bad: buildBad(repairs?.bad || null),
-    qa: buildQa(repairs?.qa || null, (file) => refFor(ctx, mem, path.join(repairs!.qa!.root, file))),
-    qaPreview: mem.qaPreview, focus: mem.focus ? { ...mem.focus, seq: mem.focusSeq } : null,
+    focus: mem.focus ? { ...mem.focus, seq: mem.focusSeq } : null,
     dev: ctx.dev, translation: ctx.translation,
     // Watched, not run: the catalog texts appear once any screen has read the settings (plain words until then).
     settings: actionSettings(settingsData(ctx)),
@@ -303,7 +300,11 @@ export function problemsState(ctx: TabContext): ProblemsState {
 /** Fill the counts, groups and rows of a usable check (the written rows already left out). */
 function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCheck, repairs: RepairsData | null): ProblemsState {
   const gone = new Set(mem.gone);
-  const all = buildRows(data, repairs, (file, line) => refFor(ctx, mem, file, line), ctx.dev);
+  // Each row names its open issue in the tool's record (watched, not run: it follows the project check).
+  const issueResult = ctx.check<IssuesDoc>("issues");
+  const issues = issueResult?.ok ? issueResult.data : issueResult?.lastGood?.data || null;
+  const all = buildRows(data, repairs, (file, line) => refFor(ctx, mem, file, line), ctx.dev)
+    .map((r) => ({ ...r, issue: issueOfRow(r, issues) }));
   const rows = all.filter((r) => !gone.has(r.id));
   // Rows written from each group, so a group's count drops at once and the numbers move with the rows.
   const left = new Map<string, number>();
@@ -738,32 +739,6 @@ async function doUndo(ctx: TabContext): Promise<void> {
   setNotice(ctx, failed ? "bad" : "ok", failed ? ctx.t("Not undone: {count}. The log says why.", { count: failed }) : ctx.t("Undone."));
 }
 
-/** Close Fixed Reports: a dry run lists what would change; the confirm click runs it for real. */
-async function previewQaClose(ctx: TabContext): Promise<void> {
-  const repairs = ctx.check<RepairsData>("repairs");
-  const qa = repairs?.ok ? repairs.data?.qa : null;
-  const outcome = await ctx.run({ label: ctx.t("Looking for fixed reports"), script: "translate",
-    args: qaCloseArgs(qa?.project || null, true), log: "onFailure" });
-  if (!outcome.ok) {
-    setNotice(ctx, "bad", outcome.summary);
-    return;
-  }
-  const changes = qaCloseChanges(outcome.json);
-  const mem = memoryOf(ctx);
-  if (!changes.length) {
-    mem.qaPreview = null;
-    setNotice(ctx, "ok", ctx.t("No report can change: none is newly fixed or broken again."));
-    return;
-  }
-  const titles = new Map((qa?.queue.items || []).map((i) => [i.id, i.title]));
-  mem.qaPreview = changes.map((c) => ({ id: c.id, title: titles.get(c.id) || c.id, to: c.to }));
-  const closing = changes.filter((c) => c.to === "closed").length;
-  const reopening = changes.length - closing;
-  // The question names both moves; the numbers stand alone ("Closing: 3"), so no plural form is needed.
-  ask(ctx, ctx.t("Update the tool's own report list? Closing: {closed}. Reopening: {reopened}.", { closed: closing, reopened: reopening }),
-    changes.length === 1 ? ctx.t("Update 1 Report") : ctx.t("Update {count} Reports", { count: changes.length }), { kind: "qaClose", count: changes.length });
-}
-
 /** The confirmed actions. */
 async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
   const mem = memoryOf(ctx);
@@ -838,17 +813,6 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       // Allowed: the notice says so in green. Refused: the tool's own reason line says why.
       // The run bar steps aside for this run, so the notice carries the failure's log.
       setNotice(ctx, result.ok ? "ok" : "bad", result.line, null, false, result.log);
-      return;
-    }
-    case "qaClose": {
-      const repairs = ctx.check<RepairsData>("repairs");
-      const qa = repairs?.ok ? repairs.data?.qa : null;
-      const outcome = await ctx.run({ label: ctx.t("Updating reported bugs"), script: "translate", args: qaCloseArgs(qa?.project || null, false),
-        log: "always" });
-      mem.qaPreview = null;
-      ctx.requestCheck("repairs", "reports updated");
-      const changes = qaCloseChanges(outcome.json).length;
-      setNotice(ctx, outcome.ok ? "ok" : "bad", outcome.ok ? ctx.t("Reports updated: {count}.", { count: changes }) : outcome.summary);
       return;
     }
   }
@@ -1009,9 +973,16 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         t("Check Meaning"), { kind: "meaning", locales });
       return;
     }
-    case "qaClose":
-      await previewQaClose(ctx);
+    case "openIssue": {
+      // The row's issue number, checked against the row itself so the screen cannot open another one.
+      const row = rowOf(ctx, args);
+      if (row?.issue && ctx.open) {
+        ctx.open("issues", { number: row.issue });
+        return;
+      }
+      setNotice(ctx, "warn", t("This text has no open issue."));
       return;
+    }
     case "approveProject":
       // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
       // notice button's one-click token does. The screen shows the button only with a token, so an op
@@ -1025,7 +996,6 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "dismiss":
       mem.notice = null;
       mem.undo = null;
-      mem.qaPreview = null;
       ctx.refresh();
       return;
     case "clearError": {
@@ -1047,8 +1017,9 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   section: "audit",
   // The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
   checks: ["prereq", "project", "repairs"],
-  // The settings catalog names Allow This Difference and Add to Glossary with their (i) texts once it is read.
-  watches: ["settings"],
+  // The settings catalog names Allow This Difference and Add to Glossary with their (i) texts once it is read;
+  // the issue record gives each row its issue number (both follow other checks, so neither is run here).
+  watches: ["settings", "issues"],
   controls: CONTROLS,
   state: problemsState,
   count: problemCount,
@@ -1063,8 +1034,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   /**
    * The card that owns each control, so its run bar, result line and question render beside the
    * clicked button instead of at the top of the list: one row's button names that row, a button for
-   * many rows (the action bar, the group header) names the action bar, the saved-translations card and
-   * the reported-bugs list name themselves. Undo and the notice's Allow Changes stay where their line is.
+   * many rows (the action bar, the group header) names the action bar, the saved-translations card names
+   * itself. Undo and the notice's Allow Changes stay where their line is.
    */
   anchor(op, args, ctx) {
     const a = record(args);
@@ -1085,10 +1056,11 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "dismissLabels":
       case "hideKnown":
         return "actions";
+      case "openIssue":
+        // A row without an issue says so in its own row.
+        return ids.length === 1 ? "row:" + ids[0] : null;
       case "forgetBad":
         return "bad";
-      case "qaClose":
-        return "reports";
       case "undo":
       case "approveProject":
         return memoryOf(ctx).notice?.anchor ?? "actions";

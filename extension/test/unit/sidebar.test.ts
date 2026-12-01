@@ -88,7 +88,7 @@ describe("sections (R36)", () => {
     const s = sections(t);
     assert.deepEqual(s.map((x) => x.title), ["Setup", "Audit", "Run"]);
     assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Engines", "Settings"],
-      ["Overview", "Problems", "Reports"], ["Translate", "Review", "Benchmark"]]);
+      ["Overview", "Problems", "Issues", "Reports"], ["Translate", "Review", "Benchmark"]]);
     // One word and an icon each, and the entries are exactly the screen tabs, in their order.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.match(e.label, /^[A-Z][a-z]+$/);

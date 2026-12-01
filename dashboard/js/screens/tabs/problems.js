@@ -8,8 +8,9 @@
  *
  * Layout, top to bottom: the state (first check, not available, failure), the headline, the notice
  * line (last result, with Undo), the confirmation bar, the action bar (the tab's one primary button,
- * or the bulk actions for a selection), the chips (Broken, Warnings, Missing, Unused, Reported Bugs)
- * with search and grouping, the active filters, the list, then the bad-saved-translations card.
+ * or the bulk actions for a selection), the chips (Broken, Warnings, Missing, Unused) with search and
+ * grouping, the active filters, the list, then the bad-saved-translations card. A row that belongs to an
+ * open issue of the tool's record links to it on the Issues tab (the reported bugs moved there too).
  *
  * The suspicious short labels are one group in either grouping, closed until opened, with a Dismiss All
  * button in its header (every language; the extension asks first).
@@ -37,8 +38,6 @@
   const MAYBE_USED = "maybe_used";
   // The reasons "It's Fine" offers (ids the extension maps to the stored reason), the first is the default.
   const FINE_REASONS = ["correct", "name", "same", "unit"];
-  // The tool's own words for a report's check state, as a status level and its word.
-  const REPORT_LEVELS = { resolved: "ok", checks_clear: "ok", detected: "problem", not_audited: "attention", no_check: "attention" };
 
   // The group id of the short-label warnings (severity and kind, as the check counts them).
   const LABEL_GROUP = "warning:short_label";
@@ -70,7 +69,7 @@
     let state = null;
     let holder = null;
     // Per-tab view choices; groupBy and showKnown are remembered across reloads (ctx.ui).
-    const view = { severity: null, locale: null, kind: null, search: "", showKnown: false, groupBy: "kind", mode: "problems" };
+    const view = { severity: null, locale: null, kind: null, search: "", showKnown: false, groupBy: "kind" };
     let selection = [];
     let lastFocusSeq = 0;
     let focusNote = null;
@@ -168,17 +167,15 @@
       // The action bar's run bar, question and result line (fix many, remove many, hide known) appear here.
       parts.actionsSlot = kit.runSlot("actions");
       // Keeps the open question and the notice line inside the card that owns them across redraws.
-      placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return parts.confirm; }, confirmBarWith);
+      placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return parts.confirm; });
       parts.stale = el("p", { class: "pr-stale kit-last-good-label", hidden: true });
-      parts.reports = el("div", { class: "pr-reports", hidden: true });
-      parts.reportsSlot = kit.runSlot("reports");
       // The primary button sits under the headline, so it is in view without scrolling; the card about
       // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
       parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.actions, parts.actionsSlot,
         parts.toolbar, parts.filters.node, parts.lines, parts.bad]);
       parts.list = null;
       rebuildList();
-      kit.append(holder, [parts.state, parts.body, parts.reports]);
+      kit.append(holder, [parts.state, parts.body]);
       firstNode = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
       parts.state.appendChild(firstNode.node);
       parts.body.hidden = true;
@@ -203,12 +200,7 @@
 
     /** A chip click: one severity at a time, a second click on it shows everything again. */
     function chipSelected(id) {
-      if (id === "reports") {
-        view.mode = view.mode === "reports" ? "problems" : "reports";
-      } else {
-        view.mode = "problems";
-        view.severity = view.severity === id ? null : id;
-      }
+      view.severity = view.severity === id ? null : id;
       draw();
     }
 
@@ -254,7 +246,6 @@
       const focus = state.focus;
       if (!focus || !focus.seq || focus.seq <= lastFocusSeq) { return; }
       lastFocusSeq = focus.seq;
-      view.mode = "problems";
       view.locale = focus.locale || null;
       view.kind = focus.kind || null;
       view.severity = focus.severity || null;
@@ -285,23 +276,13 @@
       drawChips();
       drawFilters();
       drawLines();
-      // Nothing to list: the green headline says so, and only Reported Bugs (when there are reports) stays.
+      // Nothing to list: the green headline says so; the chips, search and list step aside.
       const clean = status === "success";
-      parts.toolbar.hidden = clean && !state.qa;
+      parts.toolbar.hidden = clean;
       parts.tools.hidden = clean;
-      // The saved-translations card belongs to the problem list, not to the Reported Bugs list.
-      parts.bad.hidden = view.mode === "reports";
       parts.filters.node.hidden = clean || parts.filters.node.hidden;
-      if (clean && view.mode !== "reports") {
-        parts.list.node.hidden = true;
-        parts.reports.hidden = true;
-      } else if (view.mode === "reports") {
-        parts.list.node.hidden = true;
-        parts.reports.hidden = false;
-        drawReports();
-      } else {
-        parts.list.node.hidden = false;
-        parts.reports.hidden = true;
+      parts.list.node.hidden = clean;
+      if (!clean) {
         drawList();
       }
       drawActions();
@@ -318,7 +299,6 @@
         firstNode = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
         parts.state.appendChild(firstNode.node);
         parts.body.hidden = true;
-        parts.reports.hidden = true;
         return;
       }
       if (status === "unavailable") {
@@ -326,7 +306,6 @@
         parts.state.appendChild(kit.unavailable({ title: u.title, why: u.why,
           action: u.action ? { label: u.action.label, onClick: function () { ctx.command(u.action.command); } } : null }));
         parts.body.hidden = true;
-        parts.reports.hidden = true;
         return;
       }
       parts.body.hidden = false;
@@ -428,19 +407,9 @@
       noticeLines.forEach(function (node) { if (node.parentNode !== target) { target.appendChild(node); } });
     }
 
-    /** The question's bar, with the list of reports it would change under it (the Close Fixed Reports question). */
-    function confirmBarWith(c) {
-      const bar = ctx.confirmBar({ id: c.id, text: c.text, label: c.action });
-      const preview = state.qaPreview && state.qaPreview.length ? el("ul", { class: "pr-qa-preview" }, state.qaPreview.map(function (p) {
-        return el("li", null, [kit.status({ level: p.to === "closed" ? "ok" : "problem", word: t("problems.reports.to." + (p.to === "closed" ? "closed" : "reopened")) }).node,
-          el("span", { text: p.title })]);
-      })) : null;
-      return preview ? el("div", { class: "pr-confirm-box" }, [bar, preview]) : bar;
-    }
-
     /**
-     * The inline confirmation bar, inside the card of the button that asked (the row, the action bar, the
-     * saved-translations card or the reports list); the box under the headline is the fallback for a
+     * The inline confirmation bar, inside the card of the button that asked (the row, the action bar or the
+     * saved-translations card); the box under the headline is the fallback for a
      * question with no card. Rebuilt only when the question changes, so focus stays on its button.
      */
     function drawConfirm() {
@@ -463,7 +432,7 @@
         ] }).node);
     }
 
-    /** The severity chips with the check's exact counts, and Reported Bugs when the tool has reports. */
+    /** The severity chips with the check's exact counts. */
     function drawChips() {
       const totals = state.totals || {};
       const items = [
@@ -473,27 +442,19 @@
         { id: "unused", label: t("problems.chip.unused"), count: totals.unused === null || totals.unused === undefined ? null : totals.unused,
           tone: totals.unused ? "warn" : null }
       ];
-      if (state.qa) {
-        const open = state.qa.rows.filter(function (r) { return r.qa !== "closed"; }).length;
-        items.push({ id: "reports", label: t("problems.chip.reports"), count: open, tone: open ? "warn" : "ok" });
-      }
       // A zero count is not a status: it keeps its number but gets no color, border or icon.
       items.forEach(function (item) { if (item.count === 0) { item.tone = null; } });
-      // With nothing left to list, four "0" chips say nothing; only Reported Bugs stays.
-      const shown = state.status === "success" ? items.filter(function (item) { return item.id === "reports"; }) : items;
-      parts.chips.update(shown, view.mode === "reports" ? "reports" : view.severity);
+      parts.chips.update(items, view.severity);
     }
 
     /** The active filters as removable chips (plan 7.5: "German x"). */
     function drawFilters() {
       const items = [];
-      if (view.mode === "problems") {
-        if (view.locale) { items.push({ id: "locale", label: languageName(view.locale) }); }
-        if (view.kind) { items.push({ id: "kind", label: t("problems.kind." + view.kind) }); }
-        if (view.search) { items.push({ id: "search", label: t("problems.filter.search", { text: view.search }) }); }
-        if (state.known) {
-          items.push({ id: "known", label: view.showKnown ? tp("problems.filter.known_shown", state.known) : tp("problems.filter.known_hidden", state.known) });
-        }
+      if (view.locale) { items.push({ id: "locale", label: languageName(view.locale) }); }
+      if (view.kind) { items.push({ id: "kind", label: t("problems.kind." + view.kind) }); }
+      if (view.search) { items.push({ id: "search", label: t("problems.filter.search", { text: view.search }) }); }
+      if (state.known) {
+        items.push({ id: "known", label: view.showKnown ? tp("problems.filter.known_shown", state.known) : tp("problems.filter.known_hidden", state.known) });
       }
       parts.filters.update(items);
     }
@@ -501,7 +462,6 @@
     /** One-line facts under the filters: rows left out by the check, the unused search still running. */
     function drawLines() {
       parts.lines.replaceChildren();
-      if (view.mode !== "problems") { return; }
       if (state.truncated) { parts.lines.appendChild(el("p", { class: "kit-muted", text: t("problems.line.truncated") })); }
       if (state.unusedPending) {
         parts.lines.appendChild(el("p", { class: "kit-muted pr-pending" }, [kit.spinner(), el("span", { text: t("problems.line.unused_pending") })]));
@@ -714,12 +674,24 @@
     /** The content of one row: language, English, translation, the safe fix, actions and open forms. */
     function rowContent(row) {
       const lang = languageName(row.locale);
+      // The row and action ids let focusRowButton find a button again after a redraw.
+      const mark = function (button, action) {
+        button.dataset.row = row.id;
+        button.dataset.act = action;
+        return button;
+      };
       const head = row.severity === "unused"
         ? el("div", { class: "pr-row-head" }, [kit.icon("symbol-string"), el("code", { class: "pr-id", text: row.key }),
           el("span", { class: "pr-file kit-muted", text: t("problems.unused.file", { file: row.resource }) })])
         : el("div", { class: "pr-row-head" }, [kit.flag(row.locale), el("span", { class: "pr-lang", text: lang }),
           el("span", { class: "pr-code kit-muted", text: row.locale }), el("code", { class: "pr-id kit-muted", text: row.key }),
           row.known ? el("span", { class: "pr-tag", text: t("problems.row.known") }) : null]);
+      // The open issue this row belongs to in the tool's record: one link, so the history is one click away.
+      if (row.issue) {
+        head.appendChild(mark(kit.button({ label: t("problems.row.issue", { number: kit.number(row.issue) }), kind: "link", icon: "issues",
+          ariaLabel: t("problems.row.issue_aria", { number: kit.number(row.issue), row: rowLabel(row) }), busyOnClick: false,
+          onClick: function () { ctx.op("openIssue", { id: row.id }); } }), "issue"));
+      }
       const lines = [];
       if (row.severity !== "unused") {
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.english") }),
@@ -746,12 +718,6 @@
       // Each button names its row to a screen reader: many rows carry the same visible words.
       const named = function (action) {
         return t("problems.button.aria", { action: t("problems.button." + action), row: rowLabel(row) });
-      };
-      // The row and action ids let focusRowButton find a button again after a redraw.
-      const mark = function (button, action) {
-        button.dataset.row = row.id;
-        button.dataset.act = action;
-        return button;
       };
       const buttons = ROW_BUTTONS.filter(function (a) { return row.actions.indexOf(a) >= 0; }).map(function (action) {
         return mark(kit.button({ label: t("problems.button." + action), ariaLabel: named(action),
@@ -958,7 +924,7 @@
     /** The tab's one primary button, or the bulk actions for a selection. */
     function drawActions() {
       parts.actions.replaceChildren();
-      if (!state || view.mode !== "problems" || state.status === "not_checked" || state.status === "unavailable") { return; }
+      if (!state || state.status === "not_checked" || state.status === "unavailable") { return; }
       // While a confirmation is open its button is the one primary; a second would compete with it.
       if (state.confirm) { return; }
       // A clean result says there is no next step (style guide 4, Success).
@@ -1026,51 +992,6 @@
       });
       kit.append(parts.actions, [el("span", { class: "pr-selected", text: tp("problems.bulk.selected", chosen.length) })].concat(buttons, [
         kit.button({ label: t("problems.bulk.clear"), kind: "link", onClick: function () { parts.list.clear(); } })]));
-    }
-
-    // ------------------------------------------------------------ reported bugs
-
-    /** The tool's reports about this project: their state, Open Report, and Close Fixed Reports. */
-    function drawReports() {
-      parts.reports.replaceChildren();
-      const qa = state.qa;
-      // Fix: the section is kept between draws, so with no reports left to show it must lose the last
-      // draw's frame, or an empty bordered, padded box stayed on screen.
-      if (!qa) { kit.statusFrame(parts.reports, null); return; }
-      const reopen = qa.rows.filter(function (r) { return r.qa === "closed" && r.tool === "detected"; }).length;
-      // One marker for the group (owner ruling): the section carries the worst report's status in its
-      // title and border, and settleMarkers draws the rows beneath it plain instead of each repeating
-      // the same yellow border and badge. A red report inside a yellow section still marks itself.
-      // One rule for a report's level, shared by the section's marker and its rows.
-      const levelOf = function (r) { return REPORT_LEVELS[r.tool] || "attention"; };
-      const worst = kit.worstWarning(qa.rows.map(levelOf));
-      kit.statusFrame(parts.reports, worst);
-      const head = el("div", { class: "pr-reports-head" }, [
-        el("h3", { class: "pr-card-title" }, [el("span", { text: qa.scope === "all" ? t("problems.reports.title_all") : t("problems.reports.title") }),
-          worst ? kit.status({ level: worst }).node : null]),
-        el("p", { class: "kit-muted", text: t("problems.reports.meaning") })]);
-      const actions = el("div", { class: "kit-actions" });
-      if (qa.closable) {
-        actions.appendChild(kit.primary(tp("problems.reports.close", qa.closable), function () { ctx.op("qaClose"); }, { icon: "pass" }));
-      } else if (reopen) {
-        actions.appendChild(kit.primary(tp("problems.reports.reopen", reopen), function () { ctx.op("qaClose"); }, { icon: "issue-reopened" }));
-      } else {
-        actions.appendChild(el("p", { class: "kit-muted", text: t("problems.reports.nothing") }));
-      }
-      const list = el("ul", { class: "kit-rows pr-report-rows", role: "list" }, qa.rows.map(function (r) {
-        const level = levelOf(r);
-        const node = el("li", { class: "kit-row pr-report" }, [el("div", { class: "kit-row-main" }, [
-          el("div", { class: "pr-row-head" }, [el("span", { class: "pr-report-title", text: r.title }),
-            qa.scope === "all" ? el("span", { class: "kit-muted", text: r.project }) : null,
-            el("span", { class: "pr-tag", text: t("problems.reports.state." + (r.qa === "closed" || r.qa === "reopened" ? r.qa : "open")) })]),
-          r.evidence.length && level === "problem" ? el("p", { class: "kit-muted pr-evidence", text: r.evidence[0] }) : null,
-          el("div", { class: "pr-row-actions" }, kit.button({ label: t("problems.reports.open"), kind: "link", icon: "go-to-file", busyOnClick: false,
-            onClick: function () { ctx.openRef(r.ref); } }))]),
-        kit.status({ level: level, word: t("problems.reports.tool." + (REPORT_LEVELS[r.tool] ? r.tool : "no_check")) }).node]);
-        return kit.statusFrame(node, level);
-      }));
-      // The persistent slot keeps the Close Fixed Reports run bar and question under the buttons across redraws.
-      kit.append(parts.reports, [head, actions, parts.reportsSlot, list]);
     }
 
     /** The tab is going away: close menus and previews. */

@@ -13,17 +13,21 @@
 import { StatusLevel } from "./status";
 
 /** Every tab, in sidebar order. */
-export const TAB_IDS = ["engines", "settings", "overview", "problems", "reports", "translate", "review", "benchmark"] as const;
+export const TAB_IDS = ["engines", "settings", "overview", "problems", "issues", "reports", "translate", "review", "benchmark"] as const;
 export type TabId = typeof TAB_IDS[number];
 
 /** The three screens. */
 export const SECTION_IDS = ["setup", "audit", "run"] as const;
 export type SectionId = typeof SECTION_IDS[number];
 
-/** Which tabs each screen holds, in display order (owner ruling: Setup is about the tooling only; the open folder needs no page). */
+/**
+ * Which tabs each screen holds, in display order (owner ruling: Setup is about the tooling only; the open
+ * folder needs no page). Issues sits beside Problems: the tool's own record of what it found, kept per
+ * project in its data folder (owner requirement, plans/issues_page_per_project.md).
+ */
 export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   setup: ["engines", "settings"],
-  audit: ["overview", "problems", "reports"],
+  audit: ["overview", "problems", "issues", "reports"],
   run: ["translate", "review", "benchmark"],
 };
 

@@ -1,8 +1,9 @@
 /*
  * Audit > Problems: the pure part of the tab (no vscode, no files, no runs), so every rule can be
  * tested on its own:
- *   - the view model the screen draws (rows, groups, reported bugs), built from the project check
- *     (project-check.v1) and the "repairs" check kind (repair.v1 plus bad translations and reports);
+ *   - the view model the screen draws (rows, groups), built from the project check (project-check.v1)
+ *     and the "repairs" check kind (repair.v1 plus bad translations; its reported bugs are drawn on the
+ *     Issues tab's developer card, which reuses buildQa and the qa-close command lines kept here);
  *   - which actions a row offers, decided here once so the screen never guesses;
  *   - the command lines of every action, built here so a test can read each one.
  *
@@ -128,6 +129,11 @@ export interface RowView {
    */
   allow: AllowKind | null;
   actions: RowAction[];
+  /**
+   * The number of the open issue this row belongs to in the tool's issue record (Audit > Issues), or
+   * null: the row then links to it. Filled by the controller from the "issues" check.
+   */
+  issue: number | null;
 }
 
 /** One group header: a (severity, kind) pair with its exact count from the check. */
@@ -153,7 +159,7 @@ export interface QaRowView {
   evidence: string[];
 }
 
-/** The reported bugs part of the view, or null when the tool has no reports for this project. */
+/** The reported bugs (Issues tab, developer card), or null when the tool has no reports for this project. */
 export interface QaStateView {
   scope: "project" | "all";
   rows: QaRowView[];
@@ -194,9 +200,6 @@ export interface ProblemsState {
     logRef?: string } | null;
   /** Saved bad translations of the old tool, or null when unknown. */
   bad: { found: number; checked: number } | null;
-  qa: QaStateView | null;
-  /** The reports "Close Fixed Reports" would change, shown beside its confirmation bar. */
-  qaPreview: { id: string; title: string; to: string }[] | null;
   /** A row to select and a filter to apply, from another screen or the hover in code. */
   focus: FocusView | null;
   dev: boolean;
@@ -370,6 +373,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       words: (KEEP_KINDS as readonly string[]).includes(p.kind) ? keepWords(p.english) : [],
       allow: allowKindOf(p),
       actions: problemActions(p, repair, dev),
+      issue: null,
     };
   });
   // Unused texts are in their own list in the contract; here they are rows of the "unused" group.
@@ -393,6 +397,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       // text in an English-only project carries "english_only", so the screen says to remove it by hand.
       detail: u.dynamic ? (u.reason || "dynamic_prefix") : englishOnly ? ENGLISH_ONLY_DETAIL : "", known: false, where,
       repair: null, dynamic: !!u.dynamic, words: [], allow: null, actions: u.dynamic ? (where.length ? ["where"] : []) : certain,
+      issue: null,
     });
   }
   // Texts Saropa Lints found in code: a warning each, whose one action opens the line.
@@ -401,7 +406,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     rows.push({
       id: l.id, group: groupId("warning", NOT_IN_CATALOG), severity: "warning", kind: NOT_IN_CATALOG, key: where[0].label,
       locale: check.source?.locale || "en", resource: l.file, english: l.title, value: null, detail: l.detail || l.ruleId,
-      known: false, where, repair: null, dynamic: false, words: [], allow: null, actions: ["where"],
+      known: false, where, repair: null, dynamic: false, words: [], allow: null, actions: ["where"], issue: null,
     });
   }
   return rows;

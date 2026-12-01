@@ -135,7 +135,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": {
@@ -171,7 +171,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-07a8a3536d3d47fe",
@@ -188,7 +189,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -203,7 +204,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-49665fd5d8e4caa7",
@@ -220,7 +222,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -235,7 +237,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-7690cf30b2fb2895",
@@ -252,7 +255,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": {
@@ -282,7 +285,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-2de8a0a9b0ded8bb",
@@ -299,7 +303,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -313,7 +317,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-95e1947823bf598c",
@@ -330,7 +335,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -345,7 +350,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-53e425ea32d96edc",
@@ -362,7 +368,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -376,7 +382,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-cc6898e454a8e98c",
@@ -393,7 +400,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -413,7 +420,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-917b931b8e1fe04f",
@@ -430,7 +438,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -444,7 +452,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-7c6d50e865d1bab9",
@@ -461,7 +470,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -475,7 +484,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-395ab343889d3764",
@@ -505,7 +515,8 @@
         "glossary",
         "remove",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-ffe803dc4b73baca",
@@ -522,7 +533,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -541,7 +552,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-c2507137c4c90585",
@@ -558,7 +570,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -572,7 +584,8 @@
         "remove",
         "where",
         "meaning"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-094351ea00edde06",
@@ -589,7 +602,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -601,7 +614,8 @@
         "keepText",
         "glossary",
         "where"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-41ff1f3070e55fc7",
@@ -624,7 +638,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-2c704951b37b8ba9",
@@ -647,7 +662,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-c467897a98248788",
@@ -670,7 +686,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-554aa72f7de34d9b",
@@ -693,7 +710,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-0872eb9dc00012a6",
@@ -716,7 +734,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-7ff7910d20b7157a",
@@ -733,7 +752,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -745,7 +764,8 @@
         "keepText",
         "glossary",
         "where"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-48ccbaa5bf8e9a1d",
@@ -768,7 +788,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-0723400bdd0b94a3",
@@ -791,7 +812,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-0fbc7ed9e2840482",
@@ -814,7 +836,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-f4176fec0138ae92",
@@ -837,7 +860,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-ab05e733505532a5",
@@ -860,7 +884,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-13e0d54c5d70f3e9",
@@ -877,7 +902,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -889,7 +914,8 @@
         "keepText",
         "glossary",
         "where"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-a4edc0827f094b57",
@@ -912,7 +938,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-d6a79bdf2a670996",
@@ -935,7 +962,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-dfa32d52a13ce9e4",
@@ -958,7 +986,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-ad891388ab518807",
@@ -981,7 +1010,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-df8ef818cfbdf15f",
@@ -1004,7 +1034,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-0575e0c042f6f710",
@@ -1021,7 +1052,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -1033,7 +1064,8 @@
         "keepText",
         "glossary",
         "where"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-7750b22952928796",
@@ -1056,7 +1088,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-c00a7b8cfc579a95",
@@ -1079,7 +1112,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-86f17fe68f135abc",
@@ -1102,7 +1136,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-ceb699ebd68e9ebf",
@@ -1125,7 +1160,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-d3ab11f99670015c",
@@ -1148,7 +1184,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-0524079f94d45b34",
@@ -1165,7 +1202,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -1177,7 +1214,8 @@
         "keepText",
         "glossary",
         "where"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-552fa427b1764464",
@@ -1200,7 +1238,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-5118669c0daaeb7f",
@@ -1223,7 +1262,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-c7f1972e6d21ca15",
@@ -1246,7 +1286,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-e069c574a600edf2",
@@ -1269,7 +1310,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-9e130c6641266890",
@@ -1292,7 +1334,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-a190b8309870ad3b",
@@ -1309,7 +1352,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -1321,7 +1364,8 @@
         "keepText",
         "glossary",
         "where"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-8ab85475e2b4c53c",
@@ -1344,7 +1388,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-ea6e852ab94e2164",
@@ -1367,7 +1412,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-7f10e6b570e343fc",
@@ -1390,7 +1436,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-99bd4153313aa664",
@@ -1413,7 +1460,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-b81b566d42875b3f",
@@ -1436,7 +1484,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-a79bc44c112ba6e0",
@@ -1453,7 +1502,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -1465,7 +1514,8 @@
         "keepText",
         "glossary",
         "where"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-189d285d9cef2b96",
@@ -1488,7 +1538,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-d55fb08797e0e8b6",
@@ -1511,7 +1562,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-05ed4c700f8cb8ff",
@@ -1534,7 +1586,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-47ad820f86b61b0e",
@@ -1557,7 +1610,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-f50aad385c22620f",
@@ -1580,7 +1634,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-20123b281c847cd1",
@@ -1597,7 +1652,7 @@
       "where": [
         {
           "label": "lib/views/home_view.dart:42",
-          "ref": "ref2"
+          "ref": "ref1"
         }
       ],
       "repair": null,
@@ -1609,7 +1664,8 @@
         "keepText",
         "glossary",
         "where"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-8d7bbbbf963236b6",
@@ -1632,7 +1688,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-0240b18211c29bf7",
@@ -1655,7 +1712,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-51c75d1379c19eff",
@@ -1678,7 +1736,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-14e616075b3f6524",
@@ -1701,7 +1760,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "p-a11ef5509881997c",
@@ -1724,7 +1784,8 @@
         "edit",
         "keepText",
         "glossary"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "u-92eb2310cdaf445d",
@@ -1745,7 +1806,8 @@
       "allow": null,
       "actions": [
         "removeUnused"
-      ]
+      ],
+      "issue": null
     },
     {
       "id": "u-d5221e4371b7b7f0",
@@ -1762,7 +1824,7 @@
       "where": [
         {
           "label": "lib/status.dart:12",
-          "ref": "ref3"
+          "ref": "ref2"
         }
       ],
       "repair": null,
@@ -1771,7 +1833,8 @@
       "allow": null,
       "actions": [
         "where"
-      ]
+      ],
+      "issue": null
     }
   ],
   "known": 1,
@@ -1783,24 +1846,6 @@
     "found": 2,
     "checked": 4200
   },
-  "qa": {
-    "scope": "project",
-    "rows": [
-      {
-        "id": "my_app_infra_hooks_unset",
-        "title": "Commit checks never run",
-        "project": "my_app",
-        "tool": "detected",
-        "qa": "open",
-        "ref": "ref1",
-        "evidence": [
-          "hooks.hookspath_unset: .githooks/pre-commit"
-        ]
-      }
-    ],
-    "closable": 0
-  },
-  "qaPreview": null,
   "focus": null,
   "dev": true,
   "translation": true,

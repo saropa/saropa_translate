@@ -1,7 +1,7 @@
 /*
  * Audit > Problems, extension side (W2-3): the view model from the project check and the repairs
  * kind, every action's command line, the inline confirmations, the owner go-ahead only from a
- * confirm click, rows leaving or turning red after a write, Undo, the Reported Bugs close step, and
+ * confirm click, rows leaving or turning red after a write, Undo, the link of a row to its issue, and
  * row selection from openScreen arguments.
  *
  * Isolation (repo rule 2): no process starts and no file is written; the run service, the checks
@@ -98,8 +98,8 @@ describe("Problems view model", () => {
     assert.equal(s.known, 1);
     assert.equal(s.canHideKnown, false);
     assert.deepEqual(s.bad, { found: 2, checked: 4200 });
-    assert.equal(s.qa!.rows[0].tool, "detected");
-    assert.equal(s.qa!.closable, 0);
+    // The reported bugs moved to the Issues tab's developer card: Problems shows none.
+    assert.ok(!("qa" in s));
   });
 
   it("keeps an uncertain text from an older tool apart from unused, with no Remove action", () => {
@@ -167,7 +167,8 @@ describe("Problems view model", () => {
     for (const c of controller.controls) {
       assert.ok(inventoryEntry(c.fn), c.fn);
     }
-    assert.ok(controller.controls.some((c) => c.fn === "findings.qa_close"));
+    // Close Fixed Reports moved to the Issues tab's developer card; Problems no longer declares it.
+    assert.ok(!controller.controls.some((c) => c.fn === "findings.qa_close"));
     assert.ok(controller.controls.some((c) => c.fn === "projconf.change"));
   });
 });
@@ -319,31 +320,35 @@ describe("Problems actions", () => {
     assert.equal(r.runs[0].clicked, true);
   });
 
-  it("Close Fixed Reports previews with a dry run, lists the changes beside the confirm, then runs for real", async () => {
-    const preview = { schema: "qa-close.v1", audit: "a.json", dry_run: true, counts: {}, orphans: [],
-      changes: [{ id: "my_app_infra_hooks_unset", project: "my_app", from: "open", to: "closed", reason: "resolved" }] };
-    const r = rig({ dev: true, outcome: () => ({ json: preview }) });
-    await controller.handle("qaClose", null, r.ctx);
-    assert.deepEqual(r.runs[0].args, ["findings", "qa-close", "--format", "json", "--dry-run", "--project", "my_app"]);
-    assert.equal(r.confirms[0].text, "Update the tool's own report list? Closing: 1. Reopening: 0.");
-    assert.equal(r.confirms[0].action, "Update 1 Report");
-    assert.deepEqual(r.state().qaPreview, [{ id: "my_app_infra_hooks_unset", title: "Commit checks never run", to: "closed" }]);
-    await r.click();
-    assert.deepEqual(r.runs[1].args, ["findings", "qa-close", "--format", "json", "--project", "my_app"]);
-    assert.equal(r.state().qaPreview, null);
-    assert.ok(r.requested.includes("repairs"));
-    // With the tool's own folder open, every project's reports are closed.
-    const all = rig({ outcome: () => ({ json: { ...preview, changes: [] } }),
-      checks: { repairs: passed("repairs", repairsData({ qa: { scope: "all", project: null, root: "T", queue: fixture("qa-queue.ok.json") } })) } });
-    await controller.handle("qaClose", null, all.ctx);
-    assert.deepEqual(all.runs[0].args, ["findings", "qa-close", "--format", "json", "--dry-run"]);
-    assert.equal(all.confirms.length, 0, "nothing to change: a line, no confirm");
-    assert.ok(all.state().notice);
+  it("links a row to its open issue in the tool's record, and opens the Issues tab at it", async () => {
+    // Why: the owner wants each problem's history one click away; the issue is the tool's own record.
+    const issues = fixture<{ issues: { number: number; source: string; rule: string; locale: string | null; status: string }[] }>("issues.ok.json");
+    // Issue 4 of the fixture is placeholder_changed in German, open; the row of that kind and language links to it.
+    const r = rig({ checks: { issues: passed("issues", issues) } });
+    const opened: unknown[] = [];
+    r.ctx.open = (tab, focus) => { opened.push([tab, focus]); };
+    const row = r.state().rows.find((x) => x.kind === "placeholder_changed" && x.locale === "de")!;
+    assert.equal(row.issue, 4);
+    await controller.handle("openIssue", { id: row.id }, r.ctx);
+    assert.deepEqual(opened, [["issues", { number: 4 }]]);
+    // A row of another language has no issue: no link, and a forged click says so in the row.
+    const other = r.state().rows.find((x) => x.kind === "placeholder_changed" && x.locale !== "de");
+    if (other) {
+      assert.equal(other.issue, null);
+    }
+    const none = rig();
+    const plain = none.state().rows[0];
+    assert.equal(plain.issue, null);
+    await controller.handle("openIssue", { id: plain.id }, none.ctx);
+    assert.match(none.state().notice!.text, /no open issue/);
+    // A closed issue is not linked: the row is the news, and its issue reopens with the next check.
+    const closed = { ...issues, issues: issues.issues.map((i) => ({ ...i, status: "closed" })) };
+    assert.equal(rig({ checks: { issues: passed("issues", closed) } }).state().rows.find((x) => x.id === row.id)!.issue, null);
   });
 
   it("every op leaves something visible: a run, a confirm bar or a redraw", async () => {
     for (const op of ["fix", "edit", "fine", "keepText", "keepWord", "remove", "removeUnused", "hideKnown", "forgetBad", "meaning",
-      "qaClose", "undo", "dismiss", "clearError", "nonsense"]) {
+      "openIssue", "undo", "dismiss", "clearError", "nonsense"]) {
       const r = rig();
       await controller.handle(op, { ids: ["nope"], id: "nope" }, r.ctx);
       assert.ok(r.runs.length + r.confirms.length + r.refreshes() > 0, op);

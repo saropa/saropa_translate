@@ -27,7 +27,7 @@
   const i18n = root.SaropaI18n;
   const kit = root.SaropaKit;
   // The ids contract C-B allows; anything else is a defect in a tab and is dropped with a warning.
-  const TAB_IDS = ["engines", "settings", "overview", "problems", "reports", "translate", "review", "benchmark"];
+  const TAB_IDS = ["engines", "settings", "overview", "problems", "issues", "reports", "translate", "review", "benchmark"];
   const SECTION_IDS = ["setup", "audit", "run"];
   const OUT_TYPES = ["ready", "switchTab", "refresh", "stop", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold"];
   // Messages that name a tab must name an allowed one.

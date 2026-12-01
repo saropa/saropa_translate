@@ -10,6 +10,7 @@ import { SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId } from "./protocol
 import { TabController } from "./tab";
 import { controller as benchmark } from "./tabs/benchmark";
 import { controller as engines } from "./tabs/engines";
+import { controller as issues } from "./tabs/issues";
 import { controller as overview } from "./tabs/overview";
 import { controller as problems } from "./tabs/problems";
 import { controller as reports } from "./tabs/reports";
@@ -18,7 +19,7 @@ import { controller as settings } from "./tabs/settings";
 import { controller as translate } from "./tabs/translate";
 
 /** Every tab controller, in TAB_IDS order. */
-export const TABS: readonly TabController[] = [engines, settings, overview, problems, reports, translate, review, benchmark];
+export const TABS: readonly TabController[] = [engines, settings, overview, problems, issues, reports, translate, review, benchmark];
 
 /** The controller of a tab. */
 export function controllerOf(tab: TabId): TabController {
@@ -30,7 +31,7 @@ export function controllerOf(tab: TabId): TabController {
 export function tabLabel(tab: TabId, t: Translate): string {
   const labels: Record<TabId, string> = {
     engines: t("Engines"), settings: t("Settings"),
-    overview: t("Overview"), problems: t("Problems"), reports: t("Reports"),
+    overview: t("Overview"), problems: t("Problems"), issues: t("Issues"), reports: t("Reports"),
     translate: t("Translate"), review: t("Review"), benchmark: t("Benchmark"),
   };
   return labels[tab];

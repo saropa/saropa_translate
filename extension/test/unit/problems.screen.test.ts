@@ -296,37 +296,18 @@ describe("Problems screen: other states", () => {
     assert.deepEqual(rowIds(s.panel()), []);
   });
 
-  it("Reported Bugs: the chip shows the reports with their state and Close Fixed Reports", () => {
-    const s = screen(true);
-    const m = model();
-    m.qa!.rows[0].tool = "resolved";
-    m.qa!.closable = 1;
+  it("a row with an open issue links to it; the click asks the extension to open the Issues tab", () => {
+    const s = screen();
+    const m = model({ checks: { issues: passed("issues", fixture("issues.ok.json")) } });
     s.show(m);
-    const chip = s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Reported Bugs"))[0];
-    chip.click();
-    const text = s.panel().textContent;
-    assert.ok(text.includes("Commit checks never run"));
-    assert.ok(text.includes("Fixed"));
-    const primary = s.panel().findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
-    assert.deepEqual(primary.map((b) => b.textContent), ["Close 1 Fixed Report"]);
-    primary[0].click();
-    assert.equal(s.ops().pop()!.op, "qaClose");
-    buttons(s.panel(), "Open Report")[0].click();
-    assert.equal((s.posted.filter((x) => x.type === "openRef").pop() as { ref: string }).ref, m.qa!.rows[0].ref);
-  });
-
-  it("Reported Bugs: the section drops its status frame when there are no reports left to show", () => {
-    const s = screen(true);
-    const m = model();
-    m.qa!.rows[0].tool = "detected";
-    s.show(m);
-    s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Reported Bugs"))[0].click();
-    const section = s.panel().findAll((el) => el.classList.contains("pr-reports"))[0];
-    assert.ok(section.classList.contains("kit-framed"), "the section carries the group's one marker");
-    const badge = section.findAll((el) => el.classList.contains("kit-status") && el.parentNode!.classList.contains("pr-card-title"))[0];
-    assert.equal(badge.classList.contains("is-compact"), false, "its marker is a badge with icon and word");
-    s.show({ ...m, qa: null });
-    assert.equal(section.classList.contains("kit-framed"), false, "no empty bordered box is left behind");
+    openGroups(s.panel());
+    const link = buttons(s.panel(), "Issue 4")[0];
+    assert.ok(link, "the row of issue 4 shows its link");
+    link.click();
+    const row = m.rows.find((x) => x.issue === 4)!;
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "openIssue", args: { id: row.id } });
+    // No chip for the reported bugs is left on Problems.
+    assert.ok(!s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith("Reported Bugs")).length);
   });
 
   it("the saved bad translations card shows its count before the click", () => {

@@ -38,6 +38,8 @@ export function sections(t: Translate): Section[] {
     { id: "audit", view: "saropaTranslate.audit", title: t("Audit"), entries: [
       { tab: "overview", icon: "dashboard", label: t("Overview") },
       { tab: "problems", icon: "warning", label: t("Problems") },
+      // The tool's own record of the project's issues; its number is the open broken issues.
+      { tab: "issues", icon: "issues", label: t("Issues") },
       { tab: "reports", icon: "file", label: t("Reports") },
     ] },
     { id: "run", view: "saropaTranslate.run", title: t("Run"), entries: [
@@ -71,6 +73,7 @@ export const ENTRY_CHECKS: Readonly<Record<TabId, readonly CheckKind[]>> = {
   settings: ["pc", "settings"],
   overview: ["project"],
   problems: ["project", "repairs"],
+  issues: ["issues"],
   reports: ["reports"],
   translate: ["project", "flutter"],
   review: ["review"],

@@ -1,0 +1,101 @@
+/*
+ * Audit > Issues (js/screens/tabs/issues.js). Colors only through the tokens in css/tokens.css; no raw
+ * color values (a test checks every file in this folder). Spacing on the 4 px grid; works at 380 px wide
+ * (filters and row parts wrap, a long path breaks inside its line, nothing scrolls sideways).
+ */
+.is-tab { display: grid; gap: 16px; }
+/* A slot is only a holder; it must not add its own space or width. */
+.is-slot { display: grid; gap: 8px; min-width: 0; }
+.is-slot:empty, .is-slot[hidden] { display: none; }
+.is-stale[hidden] { display: none; }
+
+/* One box per card: the parts inside are plain (no nested borders), the card alone carries a status. */
+.is-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  background: var(--screen-card);
+}
+.is-card[hidden] { display: none; }
+.is-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; }
+.is-subtitle { margin: 0; font-size: var(--vscode-font-size); font-weight: 600; }
+.is-part { display: grid; gap: 4px; min-width: 0; }
+
+/* The filter row: language, kind, search and Clear Filters; one column at narrow widths. */
+.is-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.is-input {
+  box-sizing: border-box;
+  min-height: 26px;
+  max-width: 100%;
+  padding: 3px 6px;
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  background: var(--input-bg);
+  color: var(--input-fg);
+  font: inherit;
+}
+.is-input:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
+.is-search { flex: 1 1 160px; min-width: 0; }
+.is-area { width: 100%; resize: vertical; }
+
+/* Groups: a plain heading with the group's one marker, then plain rows. */
+.is-groups { display: grid; gap: 12px; min-width: 0; }
+.is-group { display: grid; gap: 4px; min-width: 0; }
+.is-group-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--vscode-font-size); font-weight: 600; }
+.is-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.is-item { min-width: 0; }
+
+/* A row is one button: the whole line picks the issue. The picked row is marked by the list's selection color. */
+.is-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  width: 100%;
+  min-height: 26px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.is-row:hover { background: var(--screen-hover); }
+.is-row:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
+.is-row.is-picked { background: var(--screen-selected); border-color: var(--screen-focus); }
+.is-num { flex: 0 0 auto; }
+.is-row-title { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.is-row-meta { flex: 0 0 auto; }
+.is-tag {
+  padding: 0 6px;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  font-size: 12px;
+}
+
+/* The detail card's parts. */
+.is-detail-title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.is-when, .is-next { margin: 0; }
+.is-sample, .is-event { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.is-path, .is-id { font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
+.is-id { font-size: 12px; }
+.is-event-what { font-weight: 600; }
+
+/* Result lines and the summary's fix. */
+.is-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+.is-sync { display: grid; gap: 8px; }
+
+/* The form: one column of labeled fields. */
+.is-fields { display: grid; gap: 8px; min-width: 0; }
+.is-fields[hidden] { display: none; }
+.is-field { display: grid; gap: 4px; min-width: 0; }
+
+/* Close Fixed Reports lists the reports it would change under its question. */
+.is-confirm-top[hidden] { display: none; }
+.is-confirm-box { display: grid; gap: 8px; }
+.is-qa-change { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

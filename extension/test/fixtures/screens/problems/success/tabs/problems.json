@@ -53,24 +53,6 @@
   "errors": {},
   "notice": null,
   "bad": null,
-  "qa": {
-    "scope": "project",
-    "rows": [
-      {
-        "id": "my_app_infra_hooks_unset",
-        "title": "Commit checks never run",
-        "project": "my_app",
-        "tool": "detected",
-        "qa": "open",
-        "ref": "ref1",
-        "evidence": [
-          "hooks.hookspath_unset: .githooks/pre-commit"
-        ]
-      }
-    ],
-    "closable": 0
-  },
-  "qaPreview": null,
   "focus": null,
   "dev": false,
   "translation": true,

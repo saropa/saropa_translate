@@ -12,7 +12,7 @@
  */
 
 /** The screen tabs (the same ids as TabId in screens/protocol.ts). */
-export const INVENTORY_TABS = ["engines", "settings", "overview", "problems", "reports",
+export const INVENTORY_TABS = ["engines", "settings", "overview", "problems", "issues", "reports",
   "translate", "review", "benchmark"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
@@ -75,9 +75,6 @@ export const INVENTORY: readonly InventoryEntry[] = [
 
   // ---- Audit > Problems ----
   auto("findings.list", "problems", { by: "health" }),
-  control("findings.qa", "problems", { dev: true }),
-  // Sits with the Reported Bugs chip (owner ruling), so developer only like the list itself.
-  control("findings.qa_close", "problems", { dev: true }),
   auto("keyscan.scan", "problems", { by: "health" }),
   control("keyscan.remove", "problems"),
   auto("verify_locales", "problems", { by: "health" }),
@@ -101,6 +98,19 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("render.serve", "problems", { also: ["review"], by: "services/render.ts" }),
   // The hover in source files asks this one; it has no tab.
   auto("lookup.serve", null, { by: "services/lookup.ts" }),
+
+  // ---- Audit > Issues: the tool's own record of the project's issues ----
+  // The list reads itself after every project check; selecting an issue reads its history.
+  auto("issues.list", "issues"),
+  // Update Issue List: the fix when the project check could not update the record.
+  control("issues.sync", "issues"),
+  control("issues.add", "issues"),
+  control("issues.note", "issues"),
+  // Mark Fixed, hand-made issues only (the tool closes the rest by itself).
+  control("issues.close", "issues"),
+  // The tool's own bug reports sit on the Issues tab's developer card (owner ruling), developer only.
+  control("findings.qa", "issues", { dev: true }),
+  control("findings.qa_close", "issues", { dev: true }),
 
   // ---- Audit > Reports ----
   control("report", "reports", { also: ["overview"] }),

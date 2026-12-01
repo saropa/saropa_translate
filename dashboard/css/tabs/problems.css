@@ -6,7 +6,7 @@
 
 .pr-tab { display: grid; gap: 12px; }
 .pr-body { display: grid; gap: 12px; min-width: 0; }
-.pr-body[hidden], .pr-reports[hidden] { display: none; }
+.pr-body[hidden] { display: none; }
 
 /* The toolbar: chips on the left, search and grouping on the right; one column at narrow widths. */
 .pr-toolbar {
@@ -46,9 +46,6 @@
 }
 .pr-notice-text { flex: 1 1 240px; min-width: 0; }
 
-/* The reports the confirmation would change, listed under its bar. */
-.pr-qa-preview { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
-.pr-qa-preview li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 .pr-card-title { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 14px; font-weight: 600; }
 .pr-bad p { margin: 0 0 8px; }
@@ -140,14 +137,6 @@
 .pr-reason { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .pr-reason input:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 2px; }
 
-/* Reported bugs. */
-.pr-reports { display: grid; gap: 12px; }
-/* The section holds the one status border of its reports (one marker per group), so the border needs
-   the same inner spacing as a card instead of touching the title. */
-.pr-reports.kit-framed { padding: 12px 16px; }
-.pr-reports-head p { margin: 0; }
-.pr-report-title { font-weight: 600; }
-.pr-evidence { margin: 0; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; overflow-wrap: anywhere; }
 
 @media (max-width: 600px) {
   .pr-toolbar { align-items: stretch; }

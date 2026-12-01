@@ -14,7 +14,7 @@ import { ProgressEvent } from "../progressLine";
 /** Every check kind (C-C). Each has a file checks/kinds/<kind>.ts. */
 export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf", "engines", "keys", "pc", "settings",
   "review", "flutter", "reports", "bench",
-  "review_all"] as const;
+  "review_all", "issues"] as const;
 export type CheckKind = typeof CHECK_KINDS[number];
 
 /** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */
@@ -203,6 +203,11 @@ export interface ProjectCheck {
     file?: string; line?: number | null }[] };
   /** The old tool's saved translations of these texts, and how many are bad; null when unreadable. */
   saved_translations?: { checked: number; found: number } | null;
+  /**
+   * Set when the tool's issue record could not be updated after this check (issues.v1 sync); the check
+   * itself still counts. Absent from older tool versions and null when the update went through.
+   */
+  issues_error?: { reason_key: string; line: string } | null;
   /**
    * Not in project-check.v1: the extension adds it (WS26) from Saropa Lints' envelope, the texts
    * written in code that belong in a catalog. Absent when Lints found none.

@@ -639,7 +639,7 @@
       {
         "name": "saropa_showPage",
         "displayName": "%tool.showPage.name%",
-        "modelDescription": "Open one Saropa Translate page in VS Code for the user: engines, settings, overview, problems, reports, translate, review or benchmark. Read only: it changes nothing.",
+        "modelDescription": "Open one Saropa Translate page in VS Code for the user: engines, settings, overview, problems, issues, reports, translate, review or benchmark. Read only: it changes nothing.",
         "userDescription": "%tool.showPage.description%",
         "toolReferenceName": "saropaShowPage",
         "canBeReferencedInPrompt": true,
@@ -656,6 +656,7 @@
                 "settings",
                 "overview",
                 "problems",
+                "issues",
                 "reports",
                 "translate",
                 "review",

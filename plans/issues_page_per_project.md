@@ -1,6 +1,6 @@
 # Issues page per project
 
-Status: Proposal in progress. Backend (database, sync, CLI, contract) built; extension work not started.
+Status: In progress. Backend (database, sync, CLI, contract) and the extension tab built; daemon view, screenshots and job failures open.
 
 ## Requirement (owner, final)
 
@@ -48,16 +48,20 @@ From each `project-check.v1` result: `texts` (per check kind and language), `set
 - [x] Contract `docs/contracts/issues.v1.md`, fixtures, `project-check.v1` update.
 - [x] Tests `scripts/.shared/hub/tests/test_issues.py` (synthetic data, temp tool folder).
 
-## Later: extension work (not started)
+## Extension work
 
-- [ ] Issues tab on the Audit screen: status summary (open, reopened, closed; broken and warning
-  chips with status colors), filter (status, source, severity), list grouped by source, detail card
-  (title, samples with file and line links, history events, note, "Mark fixed" for manual issues
-  only, inline confirm).
-- [ ] Move the Reported Bugs chip and Close Fixed Reports to a developer-only card.
+- [x] Issues tab on the Audit screen (`extension/src/screens/tabs/issues.ts`, `issuesModel.ts`,
+  `dashboard/js/screens/tabs/issues.js`): summary with one status (green none open, yellow warnings,
+  red broken) and Update Issue List when the record missed a check; filters (Open, Back Again, Fixed,
+  All; language; kind; search; Clear Filters); list grouped by kind; detail card (examples with file
+  and line links, history events, note, one next step: Fix in Problems or Open Project Settings; Mark
+  Fixed for hand-made issues only, inline confirm); Report an Issue form. Problems rows link to their
+  issue; the sidebar shows the open broken count.
+- [x] Move the Reported Bugs chip and Close Fixed Reports to a developer-only card (Issues tab).
 - [ ] Daemon view `issues` and actions (list, add, note, close) so the screen needs no per-click
   process.
-- [ ] Extension check kind for issues, the tab, l10n strings and an inventory control per R34.
+- [x] Extension check kind for issues (`checks/kinds/issues.ts`), the tab, l10n strings and an inventory
+  control per R34 (`issues.list|sync|add|note|close`).
 - [ ] Real-window screenshots of the tab (LOCAL).
 - [ ] Job failures as a source.
 

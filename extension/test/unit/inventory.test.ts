@@ -69,7 +69,7 @@ describe("inventory matches the entry scripts", () => {
       settings: cli("settings"), setup: cli("setup"), status: cli("status"), levels: cli("levels"),
       models: repoFile("scripts", ".shared", "hub", "models", "models_cli.py"),
       daemon: repoFile("scripts", ".shared", "commands", "cmd_daemon.py"),
-      engines: cli("engines"),
+      engines: cli("engines"), issues: cli("issues"),
     };
     // levels adds one subcommand per key of ACTION_MAP rather than by a literal name.
     const actionMap = /ACTION_MAP: dict\[str, str\] = \{([\s\S]*?)\n\}/.exec(repoFile("scripts", ".shared", "hub", "audit", "levels.py"))![1];

@@ -1,0 +1,417 @@
+/*
+ * Audit > Issues: the pure part of the tab (no vscode, no files, no runs), so every rule can be tested
+ * on its own:
+ *   - the view model the screen draws, built from the "issues" check kind (issues.v1) and the project
+ *     check (language names, the files a hand-made issue can name);
+ *   - the one next step of each issue, decided here once so the screen never guesses;
+ *   - the command lines of every issues action, built here so a test can read each one.
+ *
+ * The record itself belongs to the tool (docs/contracts/issues.v1.md): this file never decides that an
+ * issue is fixed; it only shows what the tool says and offers the actions the contract allows.
+ */
+import { Issue, IssueEvent, IssueSample, IssuesDoc } from "../../checks/kinds/issues";
+import { ProjectCheck, ProjectConfig } from "../../checks/types";
+import { QaStateView } from "./problemsModel";
+
+/** One issue row as the screen draws it. */
+export interface IssueRowView {
+  number: number;
+  source: string;
+  rule: string;
+  locale: string | null;
+  /** The language's name ("German"), or null when the issue is about no single language. */
+  language: string | null;
+  /** The catalog key and parameters of the title; the screen words it, `title` is the tool's fallback. */
+  titleKey: string;
+  titleParams: Record<string, string>;
+  title: string;
+  severity: "broken" | "warning";
+  status: "open" | "reopened" | "closed";
+  origin: "auto" | "manual";
+  count: number;
+  resource: string | null;
+  key: string | null;
+  openedAt: string;
+  lastSeenAt: string | null;
+  closedAt: string | null;
+  closeReason: string | null;
+}
+
+/** One example of the selected issue: what to show, and a token that opens the place (null: nothing to open). */
+export interface SampleView {
+  label: string;
+  /** The text's ID, shown small and gray beside the file (style guide 3.3). */
+  id: string | null;
+  ref: string | null;
+}
+
+/** One history row: what happened, when, and who did it ("tool" or a person). */
+export interface EventView {
+  at: string;
+  action: string;
+  reason: string | null;
+  actor: string | null;
+}
+
+/** The one next step of an issue (style guide 3.2: what to do next). */
+export type NextStep =
+  /** Fix the texts on Problems, with the filter Problems applies. */
+  | { kind: "problems"; focus: Record<string, string> }
+  /** A project setting: Overview shows the settings check and its fixes. */
+  | { kind: "settings" }
+  /** Texts only a language file has: open the first example and remove or add it by hand. */
+  | { kind: "example"; ref: string | null }
+  /** Fixed: nothing to do. */
+  | { kind: "none" };
+
+/** The selected issue with what only the detail card shows. */
+export interface IssueDetailView extends IssueRowView {
+  samples: SampleView[];
+  /** The issue's history: the tool's events once read, else the dates the list already carries. */
+  events: EventView[];
+  /** True when `events` are the tool's full history (read with `--number`), false for the dates alone. */
+  fullHistory: boolean;
+  note: string | null;
+  next: NextStep;
+  /** Mark Fixed is offered: a hand-made issue that is not closed (the tool refuses it for the rest). */
+  canClose: boolean;
+}
+
+/** The outcome of the last click of one card; the screen words the code, `text` is the tool's line. */
+export interface IssueNote {
+  code: "added" | "noted" | "closed" | "synced" | "refused" | "failed" | "gone" | "empty" | "invalid";
+  text?: string;
+  number?: number;
+}
+
+/** One language the Report an Issue form offers, with the translation file it fills in for it. */
+export interface FormLanguage {
+  locale: string;
+  name: string;
+  /** The project-relative language file, or "" when none is known (the form then asks for it). */
+  file: string;
+}
+
+/** The tab's whole view model (sent as plain JSON; the host adds `confirm`). */
+export interface IssuesState {
+  status: "not_checked" | "unavailable" | "failed" | "success" | "attention";
+  checkedAt: string | null;
+  /** Not available: the card's words and its one way out (a VS Code command or another tab). */
+  unavailable?: { title: string; why: string; action: { label: string; command?: string; tab?: string } | null };
+  /** Failed: one plain line, the fix, the log path and a token to open it. */
+  error?: { line: string; fix: string; log: string | null; logRef: string | null };
+  /** True when the rows below a failure are the last good list, not the current one. */
+  stale: boolean;
+  /** The project check could not update the record: the line, shown with Update Issue List. */
+  syncError: string | null;
+  summary: { open: number; reopened: number; closed: number; broken: number; warning: number };
+  /** The one status of the summary card: red with a broken issue open, yellow with a warning open, else green. */
+  level: "ok" | "attention" | "problem";
+  issues: IssueRowView[];
+  /** The languages that occur among the issues, for the language filter. */
+  languages: { locale: string; name: string }[];
+  selected: number | null;
+  detail: IssueDetailView | null;
+  form: { languages: FormLanguage[]; note: IssueNote | null };
+  /** The outcome lines of the detail card and of Update Issue List. */
+  notes: { detail: IssueNote | null; sync: IssueNote | null };
+  /** Which change an open confirmation belongs to ("close" is Mark Fixed). */
+  pending: "close" | "qaClose" | null;
+  /** A number to select and show, from another tab (Problems' issue link), once per sequence number. */
+  focus: { seq: number; number: number } | null;
+  /** Busy parts: a write under way in the form, the detail card or the summary (spinner, no second click). */
+  busy: ("form" | "detail" | "sync")[];
+  dev: boolean;
+  /** Developer only: the tool's own reported bugs (moved here from Problems), or null. */
+  qa: QaStateView | null;
+  qaPreview: { id: string; title: string; to: string }[] | null;
+  qaNote: IssueNote | null;
+}
+
+/** Severities as the contract has them; anything else reads as a warning (never a false red). */
+function severityOf(value: string): IssueRowView["severity"] {
+  return value === "broken" ? "broken" : "warning";
+}
+
+/** Statuses as the contract has them; an unknown one counts as open, so it is never hidden as fixed. */
+function statusOf(value: string): IssueRowView["status"] {
+  return value === "reopened" || value === "closed" ? value : "open";
+}
+
+/** The title parameters as plain strings (the tool sends numbers for counts). */
+function params(raw: Record<string, unknown> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(raw || {})) {
+    // Only simple values make sense inside a sentence; anything else is left out.
+    if (typeof value === "string" || typeof value === "number") {
+      out[name] = String(value);
+    }
+  }
+  return out;
+}
+
+/** Language names by tag: the project check's names first, then the settings' names. */
+export function languageNames(check: ProjectCheck | null, config: ProjectConfig | null): Map<string, string> {
+  const names = new Map<string, string>(Object.entries(config?.names || {}));
+  // The project check names exactly the languages on disk, so its names win.
+  for (const l of check?.languages || []) {
+    names.set(l.locale, l.name);
+  }
+  return names;
+}
+
+/** One row from one issue. */
+export function issueRow(issue: Issue, names: Map<string, string>): IssueRowView {
+  return {
+    number: issue.number, source: issue.source, rule: issue.rule, locale: issue.locale,
+    language: issue.locale ? names.get(issue.locale) || issue.locale : null,
+    titleKey: issue.title_key, titleParams: params(issue.title_params), title: issue.title || "",
+    severity: severityOf(issue.severity), status: statusOf(issue.status), origin: issue.origin === "manual" ? "manual" : "auto",
+    count: issue.count, resource: issue.resource, key: issue.key,
+    openedAt: issue.opened_at, lastSeenAt: issue.last_seen_at, closedAt: issue.closed_at, closeReason: issue.close_reason,
+  };
+}
+
+/** Every row, newest number first inside the order the screen groups by (the tool lists by number). */
+export function issueRows(doc: IssuesDoc | null, names: Map<string, string>): IssueRowView[] {
+  return (doc?.issues || []).filter((i) => i && typeof i.number === "number").map((i) => issueRow(i, names));
+}
+
+/** The summary card's one status: broken open is red, a warning open is yellow, nothing open is green. */
+export function summaryLevel(summary: IssuesState["summary"]): IssuesState["level"] {
+  if (summary.broken > 0) {
+    return "problem";
+  }
+  return summary.warning > 0 ? "attention" : "ok";
+}
+
+/** The languages that occur among the rows, by name, for the language filter. */
+export function rowLanguages(rows: IssueRowView[]): { locale: string; name: string }[] {
+  const seen = new Map<string, string>();
+  rows.forEach((r) => {
+    if (r.locale && !seen.has(r.locale)) {
+      seen.set(r.locale, r.language || r.locale);
+    }
+  });
+  return [...seen].map(([locale, name]) => ({ locale, name })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** How a sample's file becomes a token: the controller passes ctx.ref with the project folder applied. */
+export type SampleRef = (file: string, line?: number) => string;
+
+/** The examples of an issue, each with a token for its file and line where it has one. */
+export function sampleViews(samples: IssueSample[], ref: SampleRef): SampleView[] {
+  return (samples || []).map((s) => {
+    // A settings issue's example is the evidence line the rule gave; there is no file to open.
+    if (s.evidence !== undefined && !s.resource) {
+      return { label: String(s.evidence), id: null, ref: null };
+    }
+    const file = s.resource || "";
+    const line = typeof s.line === "number" && s.line > 0 ? s.line : undefined;
+    return { label: line ? `${file}:${line}` : file, id: s.key || null, ref: file ? ref(file, line) : null };
+  });
+}
+
+/**
+ * The history to show: the tool's events once read for this issue, else the dates the list carries
+ * (opened, closed), so the card is never empty while the full history is read.
+ */
+export function historyOf(issue: Issue, events: IssueEvent[] | null): EventView[] {
+  if (events) {
+    return events.map((e) => ({ at: e.at, action: e.action, reason: e.reason, actor: e.actor }));
+  }
+  const out: EventView[] = [{ at: issue.opened_at, action: "opened", reason: null, actor: issue.origin === "manual" ? "user" : "tool" }];
+  // A closed issue's closing is in the list's own fields; a reopened one says so without its date.
+  if (issue.status === "closed" && issue.closed_at) {
+    out.push({ at: issue.closed_at, action: "closed", reason: issue.close_reason, actor: issue.closed_by });
+  }
+  return out;
+}
+
+/**
+ * The one next step of an issue. Texts, unused texts and saved translations are fixed on Problems
+ * (filtered to the issue's kind and language); a setting on Overview's settings check; texts only a
+ * language file has by hand in that file; a hand-made issue at its text on Problems.
+ */
+export function nextStep(issue: IssueRowView, samples: SampleView[]): NextStep {
+  if (issue.status === "closed") {
+    return { kind: "none" };
+  }
+  switch (issue.source) {
+    case "texts": {
+      const focus: Record<string, string> = { kind: issue.rule };
+      if (issue.locale) {
+        focus.locale = issue.locale;
+      }
+      return { kind: "problems", focus };
+    }
+    case "unused":
+      return { kind: "problems", focus: { severity: "unused" } };
+    case "saved":
+      // The saved-translations card is on Problems; no filter narrows to it.
+      return { kind: "problems", focus: {} };
+    case "manual": {
+      // The text the person named: Problems selects its row when one exists, else shows the language.
+      const focus: Record<string, string> = {};
+      if (issue.key) {
+        focus.key = issue.key;
+      }
+      if (issue.locale) {
+        focus.locale = issue.locale;
+      }
+      return { kind: "problems", focus };
+    }
+    case "settings":
+      return { kind: "settings" };
+    case "extra":
+      return { kind: "example", ref: samples.find((s) => s.ref)?.ref || null };
+    default:
+      // A source this build does not know: the full list on Problems is the safest place to look.
+      return { kind: "problems", focus: {} };
+  }
+}
+
+/** True when Mark Fixed may be offered: only a hand-made issue that is still open (contract: auto issues refuse). */
+export function canMarkFixed(issue: Pick<IssueRowView, "origin" | "status">): boolean {
+  return issue.origin === "manual" && issue.status !== "closed";
+}
+
+/** The focus another tab hands the Issues tab: an issue number, checked (untrusted shape). */
+export function parseIssueFocus(args: unknown): { number: number } | null {
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    return null;
+  }
+  const n = (args as Record<string, unknown>).number;
+  // Issue numbers start at 1 and are whole; anything else is not an issue this tool numbered.
+  return typeof n === "number" && Number.isInteger(n) && n > 0 ? { number: n } : null;
+}
+
+// ---- issue links from Problems -----------------------------------------------------
+
+/** A Problems row as far as its issue is concerned. */
+export interface ProblemRowRef {
+  kind: string;
+  severity: string;
+  locale: string;
+  resource: string;
+}
+
+/**
+ * The open issue a Problems row belongs to, or null. A texts issue covers one kind in one language;
+ * an unused issue one English file (contract "Sources"). Closed issues are not linked: the row is the
+ * news, and its issue reopens with the next check.
+ */
+export function issueOfRow(row: ProblemRowRef, doc: IssuesDoc | null): number | null {
+  const open = (doc?.issues || []).filter((i) => i && i.status !== "closed");
+  // An uncertain unused text is never counted as unused, so no unused issue covers it.
+  if (row.kind === "unused") {
+    return open.find((i) => i.source === "unused" && i.resource === row.resource)?.number ?? null;
+  }
+  return open.find((i) => i.source === "texts" && i.rule === row.kind && (i.locale || "") === row.locale)?.number ?? null;
+}
+
+// ---- the Report an Issue form ----------------------------------------------------------
+
+/**
+ * The language file of each language, for the form: a problem row's file first (the check found the
+ * text there), then a row of the issue list, then the settings' file pattern for that language.
+ */
+export function formLanguages(check: ProjectCheck | null, config: ProjectConfig | null, doc: IssuesDoc | null,
+  names: Map<string, string>): FormLanguage[] {
+  const files = new Map<string, string>();
+  const offer = (locale: string | null | undefined, file: string | null | undefined) => {
+    // The first file found for a language wins; later sources only fill gaps.
+    if (locale && file && !files.has(locale)) {
+      files.set(locale, file);
+    }
+  };
+  (check?.problems || []).forEach((p) => offer(p.locale, p.file || p.resource));
+  (check?.extra_keys?.items || []).forEach((x) => offer(x.locale, x.file || x.resource));
+  (doc?.issues || []).forEach((i) => (i.samples || []).forEach((s) => offer(i.locale, s.resource)));
+  for (const r of config?.detected.resources || []) {
+    // The pattern names a language by its file tag; for most projects that is the language tag itself.
+    r.locales.forEach((l) => offer(l, r.pattern.includes("{file_tag}") ? r.pattern.replace("{file_tag}", l) : null));
+  }
+  const source = check?.source?.locale || "en";
+  const locales = (check?.languages || []).map((l) => l.locale);
+  // English is the source: a problem in an English text is reported against English too.
+  const all = [...new Set([...locales, ...(config?.config.locales || [])])].filter((l) => l !== source);
+  return all.map((locale) => ({ locale, name: names.get(locale) || locale, file: files.get(locale) || "" }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Longest title or text ID the form accepts (one short line each). */
+export const MAX_FIELD = 300;
+/** Longest note accepted (a few sentences). */
+export const MAX_NOTE = 2000;
+
+/** One trimmed line, or null when empty, too long, or holding a line break or control character. */
+export function fieldLine(value: unknown, max = MAX_FIELD): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const text = value.trim();
+  // \p{Cc} covers line breaks and tabs: the tool stores one line for a title, file or text ID.
+  if (!text || text.length > max || /\p{Cc}/u.test(text)) {
+    return null;
+  }
+  return text;
+}
+
+/** A note: trimmed, line breaks allowed, other control characters refused, at most MAX_NOTE characters. */
+export function noteText(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const text = value.replace(/\r\n/g, "\n").trim();
+  // A tab or line break is ordinary note text; other control characters are not something a person typed.
+  if (!text || text.length > MAX_NOTE || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) {
+    return null;
+  }
+  return text;
+}
+
+/**
+ * The file as a project-relative path with forward slashes, or null when it is absolute or leaves the
+ * project (the tool refuses both, exit 2; the form says so first, in its own card).
+ */
+export function relativeFile(value: string): string | null {
+  const text = value.replace(/\\/g, "/");
+  // A drive letter, a leading slash or a UNC start is absolute.
+  if (/^[A-Za-z]:/.test(text) || text.startsWith("/")) {
+    return null;
+  }
+  const parts = text.split("/").filter((p) => p && p !== ".");
+  return parts.length && !parts.includes("..") ? parts.join("/") : null;
+}
+
+// ---- command lines -------------------------------------------------------------------
+
+/** `issues sync <folder> --json`: run the project check, which updates the record (issues-change.v1). */
+export function syncArgs(folder: string): string[] {
+  return ["issues", "sync", folder, "--json"];
+}
+
+/** `issues list <folder> --number N --json`: one issue with its full history (issues.v1, events set). */
+export function oneIssueArgs(folder: string, number: number): string[] {
+  return ["issues", "list", folder, "--number", String(number), "--json"];
+}
+
+/**
+ * `issues add <folder> --resource F --key K --locale L --title T [--note N] --json`. The `=` form keeps
+ * a value that starts with "-" a value, never an option.
+ */
+export function addArgs(folder: string, input: { resource: string; key: string; locale: string; title: string; note?: string | null }): string[] {
+  return ["issues", "add", folder, `--resource=${input.resource}`, `--key=${input.key}`, `--locale=${input.locale}`,
+    `--title=${input.title}`, ...(input.note ? [`--note=${input.note}`] : []), "--json"];
+}
+
+/** `issues note <folder> N --text T --json`: replace the note (a `note` event in the history). */
+export function noteArgs(folder: string, number: number, text: string): string[] {
+  return ["issues", "note", folder, String(number), `--text=${text}`, "--json"];
+}
+
+/** `issues close <folder> N --json`: Mark Fixed for a hand-made issue (the tool refuses an automatic one). */
+export function closeArgs(folder: string, number: number): string[] {
+  return ["issues", "close", folder, String(number), "--json"];
+}

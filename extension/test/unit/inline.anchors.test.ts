@@ -2,7 +2,7 @@
  * Run bars, failures, result lines and questions belong to the card of the control that was clicked
  * (owner rule): every tab names that card through TabController.anchor, and the host carries it to the
  * run and the confirmation. This file checks the anchor of each control of Settings, Overview, Problems,
- * Reports, Review, Translate and Benchmark, and that a tab's own result line keeps the anchor of its click.
+ * Issues, Reports, Review, Translate and Benchmark, and that a tab's own result line keeps the anchor of its click.
  *
  * Isolation (repo rule 2): nothing runs; the controllers' anchor functions are pure and read only the
  * op, its args and the tab's memory.
@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 
 import { TabContext, TabController } from "../../src/screens/tab";
 import { controller as benchmark } from "../../src/screens/tabs/benchmark";
+import { controller as issues } from "../../src/screens/tabs/issues";
 import { controller as overview } from "../../src/screens/tabs/overview";
 import { controller as problems } from "../../src/screens/tabs/problems";
 import { controller as reports } from "../../src/screens/tabs/reports";
@@ -86,8 +87,18 @@ describe("every tab anchors its controls to their own card", () => {
     assert.equal(at(problems, "hideKnown"), "actions");
     assert.equal(at(problems, "dismissLabels"), "actions");
     assert.equal(at(problems, "forgetBad"), "bad");
-    assert.equal(at(problems, "qaClose"), "reports");
+    assert.equal(at(problems, "openIssue", { id: "a" }), "row:a");
     assert.equal(at(problems, "dismiss"), null);
+  });
+
+  it("Issues: the picked issue's actions name the detail card, the form, the summary and the developer card", () => {
+    for (const op of ["select", "note", "close", "fix"]) {
+      assert.equal(at(issues, op, { number: 1 }), "detail", op);
+    }
+    assert.equal(at(issues, "add"), "form");
+    assert.equal(at(issues, "sync"), "summary");
+    assert.equal(at(issues, "qaClose"), "dev");
+    assert.equal(at(issues, "dismiss"), null);
   });
 
   it("Problems: Undo and Allow Changes stay where the notice they belong to is drawn", () => {

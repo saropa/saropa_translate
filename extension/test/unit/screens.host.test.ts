@@ -157,7 +157,8 @@ describe("protocol (contract C-B)", () => {
 describe("registry", () => {
   it("one controller per tab, each in its own screen, prerequisite first", () => {
     assert.deepEqual(registryProblems(), []);
-    assert.equal(TABS.length, 8);
+    // Setup 2, Audit 4 (Overview, Problems, Issues, Reports), Run 3.
+    assert.equal(TABS.length, 9);
     for (const c of TABS) {
       assert.equal(c.checks[0], "prereq", c.id);
       assert.ok(Array.isArray(c.controls));
@@ -252,7 +253,7 @@ describe("screen host", () => {
     const init = of(p.posted, "init")[0];
     assert.equal(init.section, "audit");
     assert.equal(init.active, "problems");
-    assert.deepEqual(init.tabs.map((x) => x.label), ["Overview", "Problems", "Reports"]);
+    assert.deepEqual(init.tabs.map((x) => x.label), ["Overview", "Problems", "Issues", "Reports"]);
     assert.equal(init.tabs[1].count, 4);
     assert.deepEqual(init.frame.project, { name: "proj", folder: FOLDER });
     assert.equal(init.strings?.["kit.title"], "Saropa Translate");
