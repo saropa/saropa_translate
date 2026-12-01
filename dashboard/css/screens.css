@@ -563,6 +563,28 @@ html:not(.codicons-ready) .kit-headline-title .codicon { transform: scale(1.25);
 .kit-headline.kit-framed, .kit-first-line.kit-framed { padding: 12px 16px; }
 /* Fix: a section that carries its group's one marker has a border too; its words touched it. */
 .kit-fold.kit-framed { padding: 6px 12px 8px; }
+/*
+ * Collapsible section header (kit.fold). Fix: the header had no styles, so screenshots showed the
+ * browser's own triangle beside the kit's chevron (two open/close marks) and the count, status badge
+ * and note glued to the title ("Languages and wordsOK"). The browser marker is hidden, the chevron
+ * turns when open, and the parts sit on one wrapping line with a gap.
+ */
+.kit-fold-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  cursor: pointer;
+  list-style: none;
+}
+.kit-fold-head::-webkit-details-marker { display: none; }
+.kit-fold-head::marker { content: ""; }
+/* Keyboard focus stays visible on the header, which is the section's only control. */
+.kit-fold-head:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 2px; }
+.kit-fold-chevron { transition: transform 120ms ease-out; }
+.kit-fold[open] > .kit-fold-head > .kit-fold-chevron { transform: rotate(90deg); }
+/* The short note on the header reads as secondary to the title and status. */
+.kit-fold-note { color: var(--screen-muted); }
 
 /* The approval line: one line with its own button (never a pop-up), inside a headline card. */
 .kit-approval {

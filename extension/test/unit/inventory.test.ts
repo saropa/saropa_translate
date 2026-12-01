@@ -13,7 +13,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { INVENTORY, INVENTORY_TABS, commandOf, inventoryEntry, unclaimed } from "../../src/inventory";
+import { INVENTORY, INVENTORY_TABS, InventoryTab, commandOf, inventoryEntry, unclaimed } from "../../src/inventory";
 import { EXTENSION, REPO } from "./helpers";
 
 /** One repository file as text, with plain line ends. */
@@ -235,5 +235,152 @@ describe("screen controls (registry.TABS)", () => {
     // Both directions: every unreached function has its table row, and every table row is unreached.
     const listed = [...repoFile("plans", "sidebar_unwired_functions.md").matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1]);
     assert.deepEqual(listed.sort(), unreached.sort());
+  });
+});
+
+/*
+ * Settings inventory (settings UI plan step 10): every row of the tool's settings catalog has a control
+ * or a read-only display somewhere in the UI, and package.json declares no setting the catalog lacks.
+ *
+ * The catalog comes from the settings fixture, which a Python test (test_settings_allowlist.py) pins
+ * to hub/settings/catalog.py, so this runs against the real list without starting a process. Rows of
+ * Setup > Settings (places "settings" and "settings_developer") are drawn and checked with their (i)
+ * in settings.tab.test.ts; the rows of the other places are listed here with how each is reached, and
+ * each claim is checked against the code that reaches it.
+ */
+describe("settings inventory (plan step 10)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const settings = JSON.parse(repoFile("extension", "test", "fixtures", "screens", "settings.ok.json")) as any;
+  const rows = settings.catalog.rows as { id: string; group: string; store: string; path: string; default: unknown }[];
+  const place = new Map<string, string>((settings.catalog.groups as { id: string; place: string }[]).map((g) => [g.id, g.place]));
+  /** Places drawn by Setup > Settings itself (checked in settings.tab.test.ts). */
+  const SETTINGS_PLACES = ["settings", "settings_developer"];
+  /** The tab each other catalog place is drawn on (hub/settings/catalog.py PLACES). */
+  const PLACE_TAB: Record<string, InventoryTab> = { engines: "engines", audit_overview: "overview",
+    audit_problems: "problems", run_translate: "translate" };
+  /** The tab of a catalog row of another place, or undefined for a row of Setup > Settings. */
+  const tabOf = (id: string): InventoryTab | undefined => {
+    const row = rows.find((r) => r.id === id);
+    return row ? PLACE_TAB[place.get(row.group) || ""] : undefined;
+  };
+
+  /**
+   * How a row of another place is reached:
+   *   row      drawn as a setting row with its catalog label and (i) by the source file named (which
+   *            reads the row by its quoted id);
+   *   action   changed by the named inventory functions on the tab (a button or row action), whose
+   *            projconf ops (when named) the tab's source runs;
+   *   display  shown read-only by the named automatic function;
+   *   same     the same choice as another row (ruling O-S2: the tool's copy of a project-file field is
+   *            written by the project file's own control, never by a control of its own).
+   */
+  type Reach = { kind: "row"; source: string } | { kind: "action"; fns: string[]; ops?: string[] }
+    | { kind: "display"; fn: string } | { kind: "same"; as: string };
+  const ENGINES_ROWS = "screens/tabs/enginesSettings.ts";
+  const PROJECT_ROWS = "screens/tabs/projectSettings.ts";
+  const PROBLEM_ROWS = "screens/tabs/problemsModel.ts";
+  const REACH: Record<string, Reach> = {
+    // Setup > Engines (plan 4.4).
+    B3: { kind: "action", fns: ["engines.make_default", "engines.go_back"] },
+    B4: { kind: "action", fns: ["models.choose", "models.clear_locale"] },
+    B37: { kind: "row", source: ENGINES_ROWS },
+    B51: { kind: "row", source: ENGINES_ROWS },
+    B52: { kind: "row", source: ENGINES_ROWS },
+    B58: { kind: "row", source: ENGINES_ROWS },
+    F1: { kind: "action", fns: ["keys.set", "keys.delete"] },
+    // Audit > Overview (plan 4.5).
+    C1: { kind: "same", as: "D2" },
+    D1: { kind: "display", fn: "projconf.show" },
+    D2: { kind: "action", fns: ["projconf.change"], ops: ["add-locale", "remove-locale"] },
+    D3: { kind: "action", fns: ["projconf.change"], ops: ["set-source", "add-resource"] },
+    D9: { kind: "row", source: PROJECT_ROWS },
+    D10: { kind: "row", source: PROJECT_ROWS },
+    D11: { kind: "row", source: PROJECT_ROWS },
+    D12: { kind: "row", source: PROJECT_ROWS },
+    E3: { kind: "row", source: PROJECT_ROWS },
+    // Audit > Problems row actions (plan 4.5).
+    C2: { kind: "row", source: PROBLEM_ROWS },
+    C3: { kind: "same", as: "D6" },
+    C4: { kind: "same", as: "D4" },
+    D4: { kind: "row", source: PROBLEM_ROWS },
+    D5: { kind: "row", source: PROBLEM_ROWS },
+    D6: { kind: "action", fns: ["projconf.change"], ops: ["add-dnt", "remove-dnt"] },
+    D7: { kind: "action", fns: ["projconf.change"], ops: ["add-english-only", "remove-english-only"] },
+    // Run > Translate (plan 4.5).
+    C5: { kind: "row", source: PROJECT_ROWS },
+    C6: { kind: "row", source: PROJECT_ROWS },
+    C7: { kind: "row", source: PROJECT_ROWS },
+    D8: { kind: "row", source: PROJECT_ROWS },
+    E1: { kind: "row", source: PROJECT_ROWS },
+  };
+  /** Catalog rows with no control and no read-only display anywhere; pinned at none (plan step 10). */
+  const MISSING_SETTINGS: string[] = [];
+  /** The controller source of each tab whose row actions run projconf ops. */
+  const TAB_SOURCE: Partial<Record<InventoryTab, string>> = { overview: "screens/tabs/overview.ts",
+    problems: "screens/tabs/problems.ts" };
+  const src = (file: string): string => repoFile("extension", "src", ...file.split("/"));
+  const tabs = Object.values(loadRegistry().TABS as object) as Tab[];
+  /** True when the tab's controller declares a control for the inventory function (owner rule R34). */
+  const declares = (tab: string, fn: string): boolean => tabs.some((x) => x.id === tab && x.controls.some((c) => c.fn === fn));
+
+  it("the fixture holds the full catalog, so the checks below never pass on a cut-down list", () => {
+    assert.ok(rows.length >= 138, String(rows.length));
+    assert.ok(rows.every((r) => place.has(r.group)), "every row's group is a catalog group");
+  });
+
+  it("every catalog row is drawn by Setup > Settings or has a pinned way to reach it elsewhere", () => {
+    const unreached = rows.filter((r) => !SETTINGS_PLACES.includes(place.get(r.group) || "") && !REACH[r.id]).map((r) => r.id);
+    assert.deepEqual(unreached, MISSING_SETTINGS);
+    // The table names only rows of the other places, so a row moved to Settings is not claimed twice.
+    for (const id of Object.keys(REACH)) {
+      assert.ok(tabOf(id), `${id}: not a catalog row of another place`);
+    }
+  });
+
+  it("each claimed way of reaching a row exists in the code of the row's own tab", () => {
+    for (const [id, reach] of Object.entries(REACH)) {
+      const tab = tabOf(id)!;
+      if (reach.kind === "row") {
+        // The source reads the row by its quoted id; its label and (i) come from the catalog with it.
+        assert.match(src(reach.source), new RegExp("[\"'`]" + id + "[\"'`]"), `${id}: not read by ${reach.source}`);
+      } else if (reach.kind === "action") {
+        for (const fn of reach.fns) {
+          assert.ok(declares(tab, fn), `${id}: ${tab} declares no control for ${fn}`);
+        }
+        // A projconf op must be run by the tab's own controller, or the action reaches something else.
+        for (const op of reach.ops || []) {
+          assert.ok(src(TAB_SOURCE[tab]!).includes(`"${op}"`), `${id}: ${tab} never runs --op ${op}`);
+        }
+      } else if (reach.kind === "display") {
+        const entry = inventoryEntry(reach.fn);
+        assert.ok(entry && (entry.tab === tab || (entry.also || []).includes(tab)), `${id}: ${reach.fn} is not on ${tab}`);
+      } else {
+        // The same choice is reached through a row that is itself reached on the same tab.
+        const target = REACH[reach.as];
+        assert.ok(target && target.kind !== "same" && tabOf(reach.as) === tab, `${id}: ${reach.as} is not reached on ${tab}`);
+      }
+    }
+  });
+
+  it("every tab that draws catalog rows draws an (i) button with its explanation", () => {
+    // The per-tab tests check the (i) of each row; this keeps a tab from dropping the button entirely.
+    for (const file of ["engines.js", "overview.js", "problems.js", "review.js", "translate.js", "settings.js"]) {
+      const js = repoFile("dashboard", "js", "screens", "tabs", file);
+      assert.ok(js.includes("set-info") && js.includes("aria-expanded") && js.includes("set-about"), `${file}: no (i)`);
+    }
+  });
+
+  it("package.json declares no setting the catalog lacks, and every VS Code row is declared with its default", () => {
+    const pkg = JSON.parse(repoFile("extension", "package.json"));
+    const config = pkg.contributes.configuration;
+    // package.json may hold one configuration object or a list of them.
+    const blocks: { properties: Record<string, { default?: unknown }> }[] = Array.isArray(config) ? config : [config];
+    const declared = new Map<string, unknown>(blocks.flatMap((b) => Object.entries(b.properties).map(([name, spec]) => [name, spec.default] as const)));
+    const vscodeRows = rows.filter((r) => r.store === "vscode");
+    assert.deepEqual([...declared.keys()].filter((name) => !vscodeRows.some((r) => r.path === name)), []);
+    for (const row of vscodeRows) {
+      assert.ok(declared.has(row.path), `${row.id}: ${row.path} is not declared`);
+      assert.deepEqual(declared.get(row.path), row.default, `${row.id}: default differs`);
+    }
   });
 });

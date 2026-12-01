@@ -1,7 +1,8 @@
 # Settings UI: every setting reachable, grouped by task
 
-**Status: APPROVED, building.** Written 2026-11-30. Owner approved the whole plan and rulings O-S1 to
-O-S6 (section 6), and added the requirements in section 4.7. Steps: 11 (section 5). Steps 1-9 done.
+**Status: DONE.** Written 2026-11-30. Owner approved the whole plan and rulings O-S1 to O-S6 (section
+6), and added the requirements in section 4.7. Steps: 11 (section 5), all 11 done. Finish report at the
+end; its "Unverified" list names what the screenshots could not show.
 
 Owner request: "we need a logical UI for all settings". Follows `docs/UI_STYLE_GUIDE.md` (draft),
 `plans/PLAN_extension_ux.md` sections 6, 7.1-7.3 and 12, and owner rulings R34 (every CLI function has a
@@ -506,3 +507,39 @@ Step count changed from 10 to 11: the owner requirements (4.7) add step 5.
   per run on Run > Translate.
 
 Unchanged and still open elsewhere: O3 (background runs when idle) keeps A20 disabled with its reason.
+
+---
+
+## 7. Finish report (2026-11-30)
+
+Steps 1-9 landed in commits bbbbd8b, d45d08b, ed5f56c, ad0fc58, 3f5a539 and 924f92c. Steps 10 and 11
+and the fixes below landed in the closing commit.
+
+**Step 10, inventory.** `extension/test/unit/settings.tab.test.ts` draws Setup > Settings in its widest
+state (developer view, every "Set on this PC" variable set, automatic actions paused, assistants acting
+on their own in the open project) and requires every catalog row of the Settings places in the state and
+on the page, each with one (i) holding the catalog's explanation. `extension/test/unit/inventory.test.ts`
+pins how each row of Engines, Overview, Problems and Translate is reached (setting row, row action,
+read-only display, or the same choice per ruling O-S2) and checks each claim against the tab's code, and
+checks package.json against the catalog's VS Code rows. The missing list is pinned at none in both.
+
+**Step 11, strings and checks.** The plain-words test now also reads the catalog's labels and
+explanations; it found row A10 ("Flag beside each language"), renamed "Country flag beside each
+language" with a reworded explanation. Screenshots of Settings (states success and developer; dark,
+light, high contrast; 1280 and 380 px) showed every collapsible header on every screen with two
+open/close marks and the status badge glued to the title; `kit-fold-head` now has its styles and the
+second pass showed the fix in all six combinations.
+
+**Fixes found while checking.** B33 "Never" is 0 in the catalog, the screen, the notifier and the
+helper (the catalog listed null, which `settings set` treats as "use the default"). The full build was
+failing on two step 8-9 defects: a drive-path example in `hub/settings/fields.py` and a clock pattern in
+`dashboard/js/screens/tabs/settings.js` that the package check read as a drive path, and the projconf
+variety table flagged as a literal language list (now on the test's allowed list as a per-language
+rule).
+
+**Results.** Extension unit suite 984 of 984 passed; `build.py full` passed (check, then 2,965 Python
+tests and the extension suite).
+
+**Unverified.** The screenshots show the groups closed: the rows inside open groups, the new rows on
+Engines, Overview, Problems and Translate, and the style guide 1.2 score sheet were not captured or
+scored. Keyboard-only and screen reader passes were not done by hand.

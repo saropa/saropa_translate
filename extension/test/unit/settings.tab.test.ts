@@ -1375,3 +1375,65 @@ describe("assistants in the open project (step 8, C8-C11)", () => {
     assert.equal(rowOf(r.state(), "C8").outcome.logRef, "ref1");
   });
 });
+
+/*
+ * Settings inventory, Setup > Settings part (settings UI plan step 10). Every catalog row of a group
+ * this tab owns (places "settings" and "settings_developer") must be drawn as a setting row with
+ * exactly one (i) button whose explanation is the catalog's text. Rows that show only in a state
+ * (a PC variable that is set, paused automatic actions, an open project whose assistants act on their
+ * own) are drawn with that state turned on, so a row hidden by a bug cannot pass as "conditional".
+ * Rows of the other places (Engines, Overview, Problems, Translate) are checked in inventory.test.ts.
+ */
+describe("settings inventory (plan step 10)", () => {
+  /** Catalog row ids this tab owns that no screen state can show; pinned at none (plan step 10). */
+  const MISSING: string[] = [];
+  /** The places whose groups Setup > Settings draws (hub/settings/catalog.py PLACES). */
+  const PLACES = new Set(["settings", "settings_developer"]);
+
+  /**
+   * The widest state: developer view, every PC variable of "Set on this PC" set, automatic actions
+   * paused (VS Code host present), and the open project's assistants acting on their own.
+   */
+  function widest() {
+    const data = settingsData();
+    const groups = new Map<string, string>(data.view.catalog.groups.map((g: Any) => [g.id, g.place]));
+    const owned = data.view.catalog.rows.filter((r: Any) => PLACES.has(groups.get(r.group) || ""));
+    // One set variable per "Set on this PC" row; the key row's value is hidden, as the tool sends it.
+    data.view.overrides = owned.filter((r: Any) => r.group === "this_pc").map((r: Any) => ({
+      id: r.id, name: String(r.path).replace("<SERVICE>", "DEEPL"), value: r.id === "G5" ? null : "x",
+      hidden: r.id === "G5", settings: [], beats: false, level: "ok", fix: null }));
+    data.view.projects.find((p: Any) => p.name === "my_app").settings.agents = { access: "unattended" };
+    const vscode = { ...vscodeDefaults(), "corruption.pauseAutomaticActions": true };
+    const r = rig({ dev: true, project: MY_APP, vscode, results: { settings: good("settings", data) } });
+    return { r, owned: owned as CatalogRow[] };
+  }
+
+  it("every row of this tab's groups is in the screen state, apart from the pinned missing list", () => {
+    const { r, owned } = widest();
+    // A cut-down catalog would let the comparison below pass on nothing.
+    assert.ok(owned.length > 100, String(owned.length));
+    // An environment row's id is "<row id>:<variable>"; the catalog id is the part before the colon.
+    const drawn = new Set<string>(r.state().settings.catalog.flatMap((g: Any) => g.rows.map((x: Any) => String(x.id).split(":")[0])));
+    assert.deepEqual(owned.map((x) => x.id).filter((id) => !drawn.has(id)), MISSING);
+  });
+
+  it("every drawn setting row has one (i) with the catalog's explanation, and a control or its reason", () => {
+    const { r, owned } = widest();
+    const about = new Map(owned.map((x) => [x.id, x.about || ""]));
+    const l = screen(r.state());
+    const rows = l.root.findAll((e) => e.classList.contains("set-setting"));
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const id = String(row.getAttribute("data-row") || "").split(":")[0];
+      seen.add(id);
+      const info = row.findAll((e) => e.tagName === "button" && e.classList.contains("set-info"));
+      assert.equal(info.length, 1, `${id}: one (i) button`);
+      const text = row.findAll((e) => e.classList.contains("set-about"));
+      assert.equal(text.length, 1, `${id}: one explanation`);
+      // The (i) text is the catalog's own, so the screen and the tool never disagree (plan 4.7 item 2).
+      assert.ok(about.get(id) && text[0].textContent.includes(about.get(id)!), `${id}: catalog explanation`);
+    }
+    // Every row the state holds reaches the page: nothing is dropped between the state and the screen.
+    assert.deepEqual(owned.map((x) => x.id).filter((id) => !seen.has(id)), MISSING);
+  });
+});

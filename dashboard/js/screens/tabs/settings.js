@@ -32,7 +32,8 @@
     B48: "seconds", B55: "seconds", C9: "texts", C10: "hours" };
   // What an empty value means for a row, by id; other rows read "Not set" (or "Automatic" for a folder).
   // B1: no saved message language follows VS Code's display language (settings UI plan 4.6 item 2).
-  const EMPTY_WORDS = { B11: "settings.no_limit", B12: "settings.no_limit", B33: "settings.value.never",
+  // Fix: B33 is not listed: its "Never" is 0 (drawn by valueWords), and an empty B33 is the default step.
+  const EMPTY_WORDS = { B11: "settings.no_limit", B12: "settings.no_limit",
     C8: "settings.value.same_as_shared", B1: "settings.value.same_as_vscode" };
 
   let holder = null;
@@ -157,7 +158,9 @@
     }
     const text = String(value);
     // A clock time reads on the 12-hour clock; "10m" reads as minutes.
-    if (/^\d\d:\d\d$/.test(text)) { return time12(text); }
+    // Fix: written with [0-9] because the package check read the old pattern (a digit class, a colon,
+    // a digit class) as a drive path and refused the package.
+    if (/^[0-9]{2}:[0-9]{2}$/.test(text)) { return time12(text); }
     const minutes = /^(\d+)m$/.exec(text);
     if (minutes) { return kit.tp("settings.unit.minutes", Number(minutes[1])); }
     // A row may word a choice its own way ("off" is "Nothing" for what assistants may do).

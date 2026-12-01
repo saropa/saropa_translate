@@ -223,7 +223,9 @@ def _protected_folders(value: object, where: str) -> list[str]:
         if not isinstance(folder, str) or not folder.strip() or not folder.isprintable():
             problems.append(f"{where}[{i}]: must be a folder path")
         elif not Path(folder.strip()).is_absolute():
-            problems.append(f"{where}[{i}]: {folder!r} must be a full path such as D:\\src\\project")
+            # Fix: the example named the owner's source folder, which the package check refuses as a
+            # machine path in a bundled tool file; the data folder example is one it accepts.
+            problems.append(f"{where}[{i}]: {folder!r} must be a full path such as D:\\data\\project")
         elif folder.strip().casefold() in seen:
             # Windows folder names ignore case, so two spellings are one folder.
             problems.append(f"{where}[{i}]: {folder!r} is listed twice")

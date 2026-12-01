@@ -342,22 +342,16 @@ function savable(row: CatalogRow): boolean {
  */
 const MESSAGE_LANGUAGES = ["en"];
 
-/** The value that stands for "Never" in the progress step (B33). */
-const PROGRESS_NEVER = 0;
-
 /**
- * The values a row's list offers, as they are saved. Two rows differ from the catalog's list:
- *   - B1 has no fixed list in the catalog: null ("Same as VS Code") plus the message languages;
- *   - B33 lists null for "Never", but `settings set` null removes the value, which puts the default
- *     (25 percent) back; the tool takes 0 as "no progress notifications" (daemon/settings.py), so
- *     "Never" is saved as 0.
+ * The values a row's list offers, as they are saved. Only B1 differs from the catalog's list: it has
+ * no fixed list there, so the screen offers null ("Same as VS Code") plus the message languages.
+ * Fix: B33 used to be mapped here because the catalog listed null for "Never" while the screen saved
+ * 0; the catalog now lists 0 itself (the value the helper reads as never), so the list is used as is.
  */
 function rowChoices(row: CatalogRow): unknown[] {
+  // B1 is the one row whose offered list is drawn by the screen rather than the catalog.
   if (row.id === "B1") {
     return [null, ...MESSAGE_LANGUAGES];
-  }
-  if (row.id === "B33") {
-    return row.choices.map((c) => (c === null ? PROGRESS_NEVER : c));
   }
   return row.choices;
 }
@@ -643,7 +637,7 @@ function toggleValue(row: CatalogRow, on: boolean): unknown {
 function pickOf(ctx: TabContext, data: SettingsData, row: CatalogRow): { options: unknown[]; chosen: number; defaultIndex: number } | null {
   // A VS Code list (plan step 6) joins Save Changes like the tool's own lists.
   const path = draftPath(row);
-  // The offered values as saved (B1 and B33 differ from the catalog list; see rowChoices).
+  // The offered values as saved (B1 differs from the catalog list; see rowChoices).
   const choices = rowChoices(row);
   if (!(savable(row) || vscodeEditable(ctx, row)) || !path || !["pick", "segments"].includes(row.control) || !choices.length) {
     return null;
@@ -654,7 +648,7 @@ function pickOf(ctx: TabContext, data: SettingsData, row: CatalogRow): { options
   }
   const raw = current(ctx, data, path);
   // Nothing saved: the value the tool applies by default ("No limit" only when that default is null).
-  // Fix: an unsaved progress step showed "Never" (the list's null) while the tool applies 10 percent.
+  // Fix: an unsaved progress step showed "Never" (the list's null) while the tool applies its default.
   // B1's null is a choice of its own ("Same as VS Code"), so it is not replaced by the value in use.
   const value = row.id === "B1" ? raw : raw ?? effectiveOf(data, row);
   const options = choices.some((c) => same(c, value)) ? [...choices] : [...choices, value];

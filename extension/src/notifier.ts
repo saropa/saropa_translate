@@ -22,7 +22,7 @@
  * One set of values (settings UI plan 4.6 item 1, gap G3): a job event shows only when the VS Code
  * switch saropaTranslate.toast.jobs (A8, the master switch) AND the tool's own switch for its kind
  * (shared.daemon.alerts.start / finish / failure, B30-B32) are on; progress comes every
- * shared.daemon.alerts.progress_pct percent (B33; null or 0 is never). The daemon writes the same job
+ * shared.daemon.alerts.progress_pct percent (B33; 0 is never). The daemon writes the same job
  * events as alerts (codes starting "job_"); those are not offered again, so one event never shows twice.
  *
  * Everything here is pure with an injected clock, so the limits have unit tests.
@@ -183,9 +183,11 @@ export interface JobAlertChoices {
 
 /**
  * B30-B33 from the latest settings check's `effective` values (settings.v1, keyed by catalog id). A
- * value that is missing or of the wrong kind falls back to the tool's default (all on, every 25
+ * value that is missing, null or of the wrong kind falls back to the tool's default (all on, every 25
  * percent), so the notifications work the same before the first settings check. A progress step of 0
- * or null means never.
+ * means never.
+ * Fix: null used to mean never here while the tool reads a saved null as "use the default"; "Never" is
+ * 0 in the catalog, the screen and the helper, so null now follows the tool.
  */
 export function jobAlertChoices(effective: Record<string, { value: unknown } | undefined> | null | undefined): JobAlertChoices {
   const value = (id: string): unknown => effective?.[id]?.value;
@@ -194,10 +196,9 @@ export function jobAlertChoices(effective: Record<string, { value: unknown } | u
     return typeof v === "boolean" ? v : true;
   };
   const step = value("B33");
-  // A number: that step, with 0 (or less) meaning never; null: never; absent or another kind (no check
-  // yet, an older tool): the default step.
-  const progressPct = typeof step === "number" ? (step > 0 ? step : null)
-    : step === null && effective?.B33 ? null : DEFAULT_PROGRESS_PCT;
+  // A number: that step, with 0 (or less) meaning never; null, absent or another kind (no check yet,
+  // an older tool): the default step, as the tool itself applies it.
+  const progressPct = typeof step === "number" ? (step > 0 ? step : null) : DEFAULT_PROGRESS_PCT;
   return { start: flag("B30"), finish: flag("B31"), failure: flag("B32"), progressPct };
 }
 

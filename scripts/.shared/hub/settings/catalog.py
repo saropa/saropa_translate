@@ -359,7 +359,10 @@ def _shared_rows() -> list[Row]:
         alert("B30", "start", CONTROL_TOGGLE, joint="job_alerts"),
         alert("B31", "finish", CONTROL_TOGGLE, joint="job_alerts"),
         alert("B32", "failure", CONTROL_TOGGLE, joint="job_alerts"),
-        alert("B33", "progress_pct", "pick", choices=(10, 25, 50, None)),
+        # "Never" is 0, the value the helper reads as "no progress notifications" (daemon/settings.py).
+        # Fix: the list said None, but a saved null removes the value and the default (25) comes back, so
+        # the screen had to save 0 while the catalog listed null; the two now agree.
+        alert("B33", "progress_pct", "pick", choices=(10, 25, 50, 0)),
         alert("B34", "max_per_hour", "pick", choices=(1, 3, 5, 10), joint="per_hour"),
         Row("B35", s, "daemon.logs.level", "helper", "pick", daemon["logs"]["level"],
             "daemon.settings.DEFAULTS['logs']['level']", choices=daemon_settings.LOG_LEVELS, developer=True),

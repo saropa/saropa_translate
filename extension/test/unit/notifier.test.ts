@@ -94,7 +94,8 @@ describe("plan 8.2 limits", () => {
     assert.deepEqual(jobAlertChoices({ B30: { value: false }, B32: { value: false }, B33: { value: 10 } }),
       { start: false, finish: true, failure: false, progressPct: 10 });
     assert.equal(jobAlertChoices({ B33: { value: 0 } }).progressPct, null);
-    assert.equal(jobAlertChoices({ B33: { value: null } }).progressPct, null);
+    // Null is "use the default" in the tool (a saved null removes the value), never "Never".
+    assert.equal(jobAlertChoices({ B33: { value: null } }).progressPct, 25);
     // A value of the wrong kind falls back to the default.
     assert.deepEqual(jobAlertChoices({ B31: { value: "no" }, B33: { value: "x" } }), { ...all, progressPct: 25 });
   });
@@ -150,7 +151,7 @@ describe("events from status changes", () => {
     assert.ok(jump[0].text.includes("75%"));
   });
 
-  it("progress follows the tool's step (B33): every 10 percent, or none for Never (null or 0)", () => {
+  it("progress follows the tool's step (B33): every 10 percent, or none for Never (0; null inside the notifier)", () => {
     assert.deepEqual(milestones(10), [10, 20, 30, 40, 50, 60, 70, 80, 90]);
     assert.deepEqual(milestones(50), [50]);
     assert.deepEqual([milestones(null), milestones(0), milestones(-5)], [[], [], []]);

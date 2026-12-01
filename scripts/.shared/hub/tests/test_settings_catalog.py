@@ -169,6 +169,27 @@ class CatalogShapeTests(unittest.TestCase):
                 self.assertIn(row.default, row.choices)
 
 
+class ProgressNeverTests(unittest.TestCase):
+    """B33's "Never" is one value in the catalog, the screen and the helper.
+
+    Fix: the catalog listed null for "Never" while the screen saved 0 (a saved null removes the value
+    and the default 25 comes back). The list now holds 0, and every listed value is one the helper
+    accepts, so the list the screen offers can always be saved.
+    """
+
+    def test_never_is_zero_and_every_choice_is_accepted_by_the_helper(self):
+        """No null in the list; each choice passes the helper's own check of daemon settings."""
+        from daemon import settings as daemon_settings
+        row = next(r for r in catalog.rows() if r.id == "B33")
+        self.assertNotIn(None, row.choices)
+        self.assertIn(0, row.choices)
+        for choice in row.choices:
+            with self.subTest(choice=choice):
+                self.assertEqual(daemon_settings.check({"alerts": {"progress_pct": choice}}), [])
+        # A null is refused by the helper, which is why it cannot stand for "Never".
+        self.assertTrue(daemon_settings.check({"alerts": {"progress_pct": None}}))
+
+
 class VsCodeRowsTests(unittest.TestCase):
     """Rows A1-A22 match the extension's package.json, both ways."""
 

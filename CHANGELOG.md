@@ -161,6 +161,16 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   developer settings offers Open Log again; a refused write opens the closed group that holds it;
   opening Restore From Backup again retries a failed preview; and "Changes are allowed" is removed
   once the approval is taken back on another screen.
+- Fixed the job progress choice "Never" being kept two ways: the settings list named it as empty
+  while the screen saved 0. The list now holds 0, the value the helper reads as no progress
+  notifications, and an empty value means the default step (every 25 percent) everywhere.
+- Fixed collapsible section headers on every screen showing two open/close marks and the status badge
+  run into the title ("Languages and wordsOK"): one turning arrow now, with a gap between title,
+  count, status and note, and a visible keyboard focus ring.
+- Fixed the install file being refused for two texts the package check read as machine paths (an
+  example folder in a settings message and a clock-time pattern on the Settings screen).
+- Renamed the setting "Flag beside each language" to "Country flag beside each language", so its
+  explanation reads plainly.
 
 ### Updated
 
@@ -230,6 +240,12 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   project, keys from environment variables or assistants acting on their own needs the screen's confirm
   click, `--yes` or a typed yes, and is always refused in an agent session. The Settings screen checks
   each edit against the same catalog, and its pick lists come from it.
+- Added the settings inventory tests (settings UI plan step 10): every catalog row of Setup >
+  Settings is drawn with one (i) holding the catalog's explanation, including rows shown only while a
+  PC variable is set, automatic actions are paused or assistants act on their own; every row of
+  Engines, Overview, Problems and Translate has a checked way to reach it; and package.json declares
+  no setting the catalog lacks. The list of settings without a control is pinned at none. The
+  plain-words check now also reads the catalog's labels and explanations.
 
 ---
 

@@ -882,8 +882,8 @@
         "rows": [
           {
             "id": "A10",
-            "label": "Flag beside each language",
-            "about": "Pick a country flag to show beside a language name. A flag only helps find a language faster. They change nothing in the translations.",
+            "label": "Country flag beside each language",
+            "about": "Pick a country flag to show beside a language name. The country flag only helps find a language faster. It changes nothing in the translations.",
             "control": "list",
             "override": null,
             "draft": false,

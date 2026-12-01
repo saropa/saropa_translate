@@ -80,11 +80,13 @@ const BANNED = ["audit", "scan", "doctor", "hub", "registry", "register", "regis
   "provenance", "model tag", "quant", "Q4_K_M", "endpoint", "port", "daemon", "orphan host", "dry run", "purge",
   "levels", "blind_approved", "native_approved", "VRAM", "flag", "option", "argument", "exit code", "stdout"];
 /**
- * Phrases the plan itself uses for an online service's key (7.2), which is not a text ID, and the
- * opening of the owner's rating request, where "Finding" is the everyday verb, not a check result.
+ * Phrases the plan itself uses for an online service's key (7.2), which is not a text ID, the
+ * opening of the owner's rating request, where "Finding" is the everyday verb, not a check result,
+ * and a country flag (the picture beside a language, settings row A10), which is not a command-line
+ * flag (guide 3.3 bans the command-line term only).
  */
 const ALLOWED_PHRASES = [/\bservice keys?\b/gi, /\bAdd or Replace Key\b/g, /\bDelete Key\b/g,
-  /\bFinding Saropa Translate helpful\?/g];
+  /\bFinding Saropa Translate helpful\?/g, /\bcountry flags?\b/gi];
 
 /**
  * "Audit" is the owner's own name for a sidebar section (owner ruled and approved this one
@@ -131,6 +133,28 @@ describe("banned words (style guide 3.3)", () => {
       }
     }
     assert.deepEqual(bad, []);
+  });
+
+  it("the settings catalog's labels and (i) texts on everyone's screens use plain words (settings UI plan step 11)", () => {
+    // The catalog is drawn on Settings, Engines, Overview, Problems and Translate; the fixture is pinned
+    // to hub/settings/catalog.py by a Python test, so this reads the tool's own words without a process.
+    const view = JSON.parse(fs.readFileSync(path.join(EXTENSION, "test", "fixtures", "screens", "settings.ok.json"), "utf8"));
+    const devGroups = new Set(view.catalog.groups.filter((g: { developer: boolean }) => g.developer).map((g: { id: string }) => g.id));
+    const texts: [string, string][] = [];
+    for (const g of view.catalog.groups) {
+      // Developer groups may use technical words (guide 3.3 allow-list).
+      if (!g.developer) {
+        texts.push([`group ${g.id}`, `${g.label} ${g.about}`]);
+      }
+    }
+    for (const r of view.catalog.rows) {
+      // Developer rows and rows of developer groups may use technical words too.
+      if (!r.developer && !devGroups.has(r.group)) {
+        texts.push([`row ${r.id}`, [r.label, r.about, r.read_only_reason, r.confirm].filter((x) => typeof x === "string").join(" ")]);
+      }
+    }
+    assert.ok(texts.length > 100, String(texts.length));
+    assert.deepEqual(texts.flatMap(([where, text]) => bannedIn(text).map((word) => `${where}: ${word}`)), []);
   });
 
   it("new manifest strings use plain words", () => {

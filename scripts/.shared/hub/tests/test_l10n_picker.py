@@ -48,7 +48,10 @@ _LANGUAGE_LITERAL = re.compile(r"^[a-z]{2}(?:-[A-Z]{2}|-[A-Z][a-z]{3}(?:-[A-Z]{2
 # a region rule, not languages offered.
 _ALLOWED = {("settings/fields.py", ("fr",)), ("l10n/resolve.py", ("zh",)),
             ("configcheck/files.py", ("sh", "ps")),
-            ("configcheck/rules_locales.py", ("tw", "hk", "mo"))}
+            ("configcheck/rules_locales.py", ("tw", "hk", "mo")),
+            # projconf VARIETIES (settings UI plan step 8): which listed languages have several
+            # varieties to name; a rule about a language once chosen, never a list of offered targets.
+            ("cli/projconf.py", ("pt", "zh", "es", "fr"))}
 # Packages of per-language rules (CLDR plural forms, scripts, number
 # formats): they say how a language behaves once it is chosen, never which
 # languages are offered, so they are not a language list.
