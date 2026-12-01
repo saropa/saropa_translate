@@ -44,6 +44,10 @@ This version makes the release script wait for the Open VSX publish and report w
 - Allow Changes and Disallow Changes now respond at once: the button turns to "Allowing..." or "Disallowing..." on the click, the card flips to the new state when the permission is written instead of after the full re-audit, and a refusal still shows its reason inline.
 - The approval row no longer repeats itself: the green "Changes to X are allowed" box is gone (the row says it), the approval row uses a plain icon instead of a bordered pill, and status-framed cards keep only their colored left edge instead of a full outline too.
 
+- Locale coverage no longer shows 100% while strings are missing: the percentage is floored and held at 99 until every string is present.
+- The Qwen engine's stall restart (`restart_ollama`) now needs the owner go-ahead before it stops or starts `ollama serve`, and the Ollama start command shown on the Engines tab on Linux comes from the one shared start-command builder.
+- Settings and Engines switches and lists no longer jump back to the old value when a save ends, which made every setting look unclicked and need a second click; the clicked value now stands until the settings are read again, and a refused save still shows the real value
+
 ### Updated
 
 - `publish.py` now watches the release.yml run for the new tag for up to 10 minutes (a check every 30 seconds with elapsed time) and ends with Open VSX confirmed, the failing job and step with the run link, not started, or still running; Ctrl+C stops the watch cleanly, and a missing or signed-out `gh` keeps the old pointer line.
