@@ -183,6 +183,21 @@ def installed_build(digest: str | None) -> str | None:
     return digest.split(":", 1)[-1][:12] if digest else None
 
 
+# Below this much free space on the model drive the page warns, even when the next download fits.
+LOW_DISK_BYTES = 10 * 1024 ** 3
+
+
+def disk_is_low(free: int | None, need: int | None) -> bool:
+    """True when the model drive is short: under the warning floor, or under the pending download.
+
+    Unknown free space is not low (nothing to say); the floor catches a drive that fits one model but
+    leaves no room for the next, which is what stalls a later download.
+    """
+    if free is None:
+        return False
+    return free < LOW_DISK_BYTES or (need is not None and free < need)
+
+
 def _row(models: list[dict], model: dict, version: dict, default_tag: str, default_family: str | None,
          installed: dict[str, dict] | None, card: Card, free_disk: int | None) -> dict:
     """One listed model: size, need, fit, installed, relation and what the page may offer."""
@@ -281,6 +296,7 @@ def append_trial(hub_root: Path, record: Mapping) -> Path:
 
 def build_status(*, models: list[dict], meta: dict, local: LocalOllama, disk: Iterable[dict] | None,
                  card: Card, free_disk: int | None, store: str | None, default: model_pick.Pick,
+                 store_source: str | None = None,
                  previous: dict | None, engine_model: str | None, selection: dict | None,
                  trials: Mapping[str, dict], now: datetime, warn_days: int = DEFAULT_WARN_DAYS,
                  quality: Callable[[str, str], dict] | None = None) -> dict:
@@ -333,7 +349,9 @@ def build_status(*, models: list[dict], meta: dict, local: LocalOllama, disk: It
         "checked_at_text": _clock(now),
         "ollama": {"state": local.state, "version": local.version, "reason": local.reason or None},
         "card": {"total_gb": card.total_gb, "name": card.name, "detail": card.detail or None},
-        "disk": {"store": store, "free_bytes": free_disk, "free_text": gb_text(free_disk)},
+        # "low" drives the page's low-disk warning, which carries the change-folder fix inline.
+        "disk": {"store": store, "store_source": store_source, "free_bytes": free_disk, "free_text": gb_text(free_disk),
+                 "low": disk_is_low(free_disk, default_row.get("download_bytes") if default_row.get("installed") is False else None)},
         "model_list": _list_age(meta, now.date(), warn_days),
         "default": {"tag": default.tag, "source": default.source, "note": default.note, "state": state,
                     "family": default_family, "row": default_row,

@@ -546,6 +546,8 @@
     let about = null;
     const menus = {};
     const drawn = {};
+    // Whether the person opened the change-folder help (it is always open while the disk is low).
+    let diskOpen = false;
     let picker = null;
 
     const contents = {};
@@ -611,6 +613,31 @@
         };
         return menu;
       };
+    }
+
+    /**
+     * The model folder's control under the Models header: one line saying what is needed, a Change
+     * folder toggle and Copy setting. Ollama reads its folder only at start, and the hub never edits
+     * Ollama's own settings, so the fix is the person's, with the exact text ready to copy.
+     */
+    function diskFolder(ctx, d) {
+      // The help (and its Copy box) exists only while shown, so a closed control adds nothing to the page.
+      const help = function () {
+        return el("div", { class: "engines-disk-folder-body" }, [
+          el("p", { class: "kit-muted", text: ctx.t(d.low ? "engines.folder.low" : "engines.folder.explain") }),
+          el("p", { class: "kit-muted", text: ctx.t("engines.folder.how") }),
+          commandBox(ctx, "OLLAMA_MODELS=<new folder>")]);
+      };
+      const card = el("div", { class: "engines-disk-folder" });
+      const draw = function () {
+        const toggle = kit.button({ label: ctx.t("engines.folder.change"), kind: "link", busyOnClick: false,
+          onClick: function () { diskOpen = !diskOpen; draw(); } });
+        card.replaceChildren(el("div", { class: "kit-actions" }, [toggle]));
+        // A low disk keeps the fix open: the warning must never show without its remedy.
+        if (d.low || diskOpen) { kit.append(card, help()); }
+      };
+      draw();
+      return d.low ? kit.statusFrame(card, "attention") : card;
     }
 
     /** The inline language picker of "Use for One Language" (a list, never a typed field). */
@@ -716,7 +743,13 @@
       redraw("settingSwitches", view.settings, function (s) { return settingSwitches(ctx, s); });
       // Models: one keyed list too, with the machine facts as the group's detail line.
       const facts = view.machine.cardGb === null ? ctx.t("engines.machine.card_unknown") : ctx.t("engines.machine.card", { gb: String(view.machine.cardGb) });
-      const disk = view.machine.freeText ? ctx.t("engines.machine.disk", { free: view.machine.freeText }) : "";
+      // The folder Ollama really uses sits beside the free space, so the figure says which drive it is.
+      const disk = !view.machine.freeText ? ""
+        : view.machine.storePath ? ctx.t("engines.machine.disk_in", { free: view.machine.freeText, folder: view.machine.storePath })
+          : ctx.t("engines.machine.disk", { free: view.machine.freeText });
+      // The change-folder control: open when the disk is low (it is the fix for that warning), else on request.
+      redraw("diskFolder", view.machine.storePath ? { low: view.machine.lowDisk, source: view.machine.storeSource } : null,
+        function (d) { return diskFolder(ctx, d); });
       // Useful models first and open; the ones of no use here in closed groups with their count.
       const settings = view.settings || null;
       const toRow = function (m) {
@@ -727,12 +760,15 @@
           content: cached("model:" + m.tag, row, function () { return modelContent(ctx, row, menuFor(ctx)); }) };
       };
       const modelGroups = [
-        { id: "models", title: ctx.t("engines.models.title"), detail: [facts, disk].filter(Boolean).join(" · ") },
+        { id: "models", title: ctx.t("engines.models.title"), detail: [facts, disk].filter(Boolean).join(" · "),
+          tone: view.machine.lowDisk ? "attention" : undefined },
         { id: "too_big", title: ctx.t("engines.models.too_big_group"), collapsed: true },
         { id: "other", title: ctx.t("engines.models.other_group"), collapsed: true }
       ].map(function (group) {
         const mine = view.models.filter(function (m) { return modelGroup(m) === group.id; });
-        return Object.assign(group, { count: mine.length, tone: worstLevel(mine), rows: mine.map(toRow) });
+        // A low disk raises the Models header to attention even when every row is fine.
+        const tone = group.tone === "attention" && worstLevel(mine) === "ok" ? "attention" : worstLevel(mine);
+        return Object.assign(group, { count: mine.length, tone: tone, rows: mine.map(toRow) });
       });
       // An empty group is left out, so no header says zero.
       models.update(modelGroups.filter(function (group) { return group.rows.length; }));
@@ -771,6 +807,7 @@
         // A new init mounts this same object again: start from nothing, so no old signature skips a draw.
         [parts, drawn, contents, menus].forEach(function (store) { Object.keys(store).forEach(function (k) { delete store[k]; }); });
         picker = null;
+        diskOpen = false;
         lastView = null;
         holder = el("div", { class: "kit-tab engines-tab" });
         node.appendChild(holder);
@@ -783,6 +820,7 @@
         parts["engines-list"].appendChild(engines.node);
         holder.appendChild(part("keysNote"));
         holder.appendChild(part("settingSwitches"));
+        holder.appendChild(part("diskFolder"));
         holder.appendChild(part("models-list"));
         parts["models-list"].appendChild(models.node);
         holder.appendChild(part("picker"));

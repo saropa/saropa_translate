@@ -284,3 +284,39 @@ describe("engines screen: collapsed sections", () => {
     assert.equal(group(l, "too_big")!.open, true);
   });
 });
+
+describe("engines screen: model folder", () => {
+  /** A fixture state with the model drive's folder and low flag set. */
+  function withDisk(low: boolean) {
+    const base = stateOf("current") as { machine: Record<string, unknown> };
+    return showing("current", { machine: { ...base.machine, freeText: "7.4 GB", storePath: "F:\Ollama", storeSource: "server", lowDisk: low } });
+  }
+
+  it("shows the folder once beside the free space, with a Change folder control", () => {
+    const l = withDisk(false);
+    const text = l.screen.textContent;
+    assert.ok(text.includes("7.4 GB free in F:\Ollama"));
+    assert.equal(text.split("F:\Ollama").length - 1, 1);
+    const change = l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Change folder");
+    assert.equal(change.length, 1);
+    // Closed until asked; one click opens the explanation and the Copy command.
+    assert.equal(byClass(l.screen, "engines-disk-folder-body").length, 0);
+    change[0].click();
+    const body = byClass(l.screen, "engines-disk-folder-body")[0];
+    assert.ok(body.textContent.includes("start Ollama again"));
+    assert.ok(body.textContent.includes("OLLAMA_MODELS"));
+  });
+
+  it("a low disk raises attention and carries the fix open, inline", () => {
+    const l = withDisk(true);
+    const body = byClass(l.screen, "engines-disk-folder-body")[0];
+    assert.equal(shown(body), true);
+    assert.ok(body.textContent.includes("Little space is left"));
+    assert.ok(l.screen.textContent.includes("Needs attention") || l.screen.textContent.includes("attention"));
+  });
+
+  it("no low-disk fix is drawn when the disk is fine", () => {
+    const l = withDisk(false);
+    assert.ok(!l.screen.textContent.includes("Little space is left"));
+  });
+});
