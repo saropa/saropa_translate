@@ -39,7 +39,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.2.5] - Unreleased
 
-This version shows each Setup action's progress, errors and questions inside the step that owns it, and changes how releases reach Open VSX. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-5)
+This version shows each Setup action's progress, errors and questions inside the step that owns it, adds a way to find and clear Ollama files that nothing uses, and changes how releases reach Open VSX. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-5)
 
 ### Fixed
 
@@ -63,6 +63,15 @@ This version shows each Setup action's progress, errors and questions inside the
   than the shell variable said. The folder and its free space now come from the folder Ollama actually uses
   (the running server, then the app's Model location, then the variable). The Models header names the
   folder, offers Change folder with the exact steps and a Copy box, and a low-disk warning shows that fix open.
+
+### Added
+
+- Setup > Engines has Find Unused Ollama Files under the models list. One click lists the unused model files in
+  the folder Ollama uses, every other Ollama folder found on the PC's fixed drives (path, drive, size, number of
+  files), and the installed models nothing uses. Unused files can be deleted or moved to another folder, each after
+  an inline question that names the size once; a folder Ollama does not use can be moved, deleted, ignored for good,
+  or recorded as the model folder to use (the steps to apply it are shown; Ollama is never restarted). Nothing is
+  touched while a download may be running, and files a model uses are never touched.
 
 ### Updated
 
@@ -114,6 +123,11 @@ This version shows each Setup action's progress, errors and questions inside the
   `store_source` and `low` (under 10 GB free, or under the pending download).
 - `docs/analysis/nllb_ollama_fallback.md` records why Ollama cannot serve the CTranslate2 NLLB model and the closest real options. No fallback is offered in the UI.
 - `saropaTranslate.nllbHidden` is a saved setting (a flag only); the NLLB model folder is stored by the tool itself (`engines nllb-folder`), not as a VS Code setting.
+- `translate.py engines blobs` (`--scan`, `--delete`, `--move FOLDER`, `--ignore PATH`, `--use PATH`, `--store PATH`,
+  `--dry-run`; code in `hub/engines/blobs.py`, tests in `test_engines_blobs.py` and `engines.blobs.test.ts`). A mode flag
+  is required; delete and move re-scan first, refuse an unreadable manifest, partial or just-written files, a destination
+  inside the store or short of space, and the whole active store. New setting `engine.ollama_models` (the folder chosen
+  for Ollama). `hub/pc_profile/active_store.py` is shared with the model folder fix.
 - Open VSX is published by a GitHub Actions workflow (`.github/workflows/release.yml`) with trusted
   publishing, from the `.vsix` on the GitHub release. `publish.py` no longer needs `OVSX_PAT` once the
   workflow is committed, and reports Open VSX as handled by GitHub Actions, not as published.

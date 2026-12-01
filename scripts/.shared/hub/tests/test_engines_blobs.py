@@ -1,0 +1,484 @@
+"""Unused Ollama files (``hub.engines.blobs`` and ``engines blobs``): synthetic stores in temp folders only.
+
+No model runs, no Ollama, no real model folder: every store is built under a temporary directory, so
+nothing here can touch the owner's D:\\Ollama or F:\\Ollama. ``_hub_env`` makes any socket or process fail.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+from hub.cli import engines as cli  # noqa: E402
+from hub.engines import blobs  # noqa: E402
+
+# Distinct 64-hex digests, so each synthetic blob has a valid sha256 file name.
+USED = "a" * 64
+USED2 = "b" * 64
+ORPHAN = "c" * 64
+ORPHAN2 = "d" * 64
+CONFIG = "e" * 64
+
+
+def make_blob(store: Path, digest: str, size: int, *, age_s: int = 10 * 24 * 3600, name: str | None = None) -> Path:
+    """One blob file of *size* bytes whose mtime is *age_s* seconds old."""
+    folder = store / "blobs"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (name or f"sha256-{digest}")
+    path.write_bytes(b"x" * size)
+    old = path.stat().st_mtime - age_s
+    os.utime(path, (old, old))
+    return path
+
+
+def make_manifest(store: Path, tag: str, digests: list[str], *, v2: bool = False, text: str | None = None) -> Path:
+    """A manifest under manifests/ (or manifests-v2/) naming *digests* (first is the config)."""
+    path = store / ("manifests-v2" if v2 else "manifests") / "registry.ollama.ai" / "library" / "m" / tag
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = {"config": {"digest": f"sha256:{digests[0]}", "size": 1},
+            "layers": [{"digest": f"sha256:{d}", "size": 1} for d in digests[1:]]}
+    path.write_text(text if text is not None else json.dumps(body), encoding="utf-8")
+    return path
+
+
+class StoreCase(unittest.TestCase):
+    """A temp folder per test, with the clock fixed so ages are exact."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.store = self.root / "store"
+        # Plenty of free space unless a test says otherwise.
+        patch = mock.patch.object(blobs, "_free_bytes", lambda p: 10**13)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def standard(self, store: Path | None = None) -> Path:
+        """One used model (config + weights) and one orphan, both old."""
+        s = store or self.store
+        make_manifest(s, "latest", [CONFIG, USED])
+        make_blob(s, CONFIG, 10)
+        make_blob(s, USED, 100)
+        make_blob(s, ORPHAN, 5000)
+        return s
+
+
+class ScanTests(StoreCase):
+    def test_orphan_found_and_referenced_kept(self) -> None:
+        s = self.standard()
+        r = blobs.scan(s)
+        self.assertEqual([o["name"] for o in r["orphans"]], [f"sha256-{ORPHAN}"])
+        self.assertEqual(r["orphan_bytes"], 5000)
+        self.assertEqual(r["referenced_count"], 2)
+        self.assertEqual(r["orphans"][0]["age_days"], 10)
+        self.assertEqual(r["blocked"], "")
+
+    def test_scan_changes_nothing(self) -> None:
+        s = self.standard()
+        before = sorted(p.name for p in (s / "blobs").iterdir())
+        blobs.scan(s)
+        self.assertEqual(before, sorted(p.name for p in (s / "blobs").iterdir()))
+
+    def test_inner_models_layout(self) -> None:
+        # The named folder is the data folder; the store sits in <named>/models.
+        self.standard(self.store / "models")
+        r = blobs.scan(self.store)
+        self.assertEqual(r["orphan_count"], 1)
+        self.assertTrue(r["store"].endswith("models"))
+
+    def test_manifests_v2_counts_as_reference(self) -> None:
+        make_manifest(self.store, "v2tag", [CONFIG, ORPHAN], v2=True)
+        make_blob(self.store, CONFIG, 10)
+        make_blob(self.store, ORPHAN, 50)
+        self.assertEqual(blobs.scan(self.store)["orphan_count"], 0)
+
+    def test_sorted_largest_first(self) -> None:
+        s = self.standard()
+        make_blob(s, ORPHAN2, 9000)
+        self.assertEqual([o["bytes"] for o in blobs.scan(s)["orphans"]], [9000, 5000])
+
+    def test_partial_file_skipped_and_blocks(self) -> None:
+        s = self.standard()
+        make_blob(s, USED, 7, name=f"sha256-{ORPHAN2}-partial")
+        r = blobs.scan(s)
+        self.assertEqual(r["partial_count"], 1)
+        # The partial file is never an orphan.
+        self.assertEqual(r["orphan_count"], 1)
+        self.assertEqual(r["blocked"], "partial")
+        self.assertTrue(r["busy"])
+
+    def test_recent_orphan_blocks(self) -> None:
+        s = self.standard()
+        make_blob(s, ORPHAN2, 5, age_s=0)
+        self.assertEqual(blobs.scan(s)["blocked"], "recent")
+
+    def test_unreadable_manifest_blocks(self) -> None:
+        s = self.standard()
+        make_manifest(s, "broken", [CONFIG], text="{not json")
+        r = blobs.scan(s)
+        self.assertEqual(r["blocked"], "unreadable")
+        self.assertEqual(len(r["unreadable"]), 1)
+
+    def test_inactive_store_reported_not_orphaned(self) -> None:
+        # OLLAMA_MODELS names <data>/models; <data> still holds an older, self-consistent store.
+        data = self.root / "data"
+        self.standard(data / "models")
+        make_manifest(data, "old", [CONFIG, USED2])
+        make_blob(data, CONFIG, 10)
+        make_blob(data, USED2, 300)
+        r = blobs.scan(data / "models")
+        self.assertEqual(r["inactive_store"]["blob_bytes"], 310)
+        self.assertEqual(r["orphan_count"], 1)
+
+
+class DeleteTests(StoreCase):
+    def test_delete_removes_only_orphans(self) -> None:
+        s = self.standard()
+        r = blobs.delete(s)
+        self.assertEqual(r["freed_bytes"], 5000)
+        names = sorted(p.name for p in (s / "blobs").iterdir())
+        self.assertEqual(names, sorted([f"sha256-{CONFIG}", f"sha256-{USED}"]))
+
+    def test_dry_run_removes_nothing(self) -> None:
+        s = self.standard()
+        r = blobs.delete(s, dry_run=True)
+        self.assertEqual((r["count"], r["freed_bytes"]), (1, 5000))
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_refuses_while_partial_present(self) -> None:
+        s = self.standard()
+        make_blob(s, USED, 7, name=f"sha256-{ORPHAN2}-partial")
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.delete(s)
+        self.assertEqual(ctx.exception.code, "busy")
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_refuses_with_unreadable_manifest(self) -> None:
+        s = self.standard()
+        make_manifest(s, "broken", [CONFIG], text="[]x")
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.delete(s)
+        self.assertEqual(ctx.exception.code, "unreadable")
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_rescans_at_action_time(self) -> None:
+        # A manifest written after an earlier scan makes the blob used; delete must see that.
+        s = self.standard()
+        blobs.scan(s)
+        make_manifest(s, "late", [CONFIG, ORPHAN])
+        self.assertEqual(blobs.delete(s)["count"], 0)
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_progress_reports_done_of_total(self) -> None:
+        s = self.standard()
+        seen: list[tuple[int, int]] = []
+        blobs.delete(s, progress=lambda d, t, n: seen.append((d, t)))
+        self.assertEqual(seen[-1], (5000, 5000))
+
+
+class MoveTests(StoreCase):
+    def test_move_to_other_folder_verifies_and_removes_original(self) -> None:
+        s = self.standard()
+        dest = self.root / "elsewhere"
+        # Different drive is simulated, so the larger free-space rule applies and passes.
+        with mock.patch.object(blobs, "_same_drive", lambda a, b: False):
+            r = blobs.move(s, dest)
+        self.assertEqual(r["freed_bytes"], 5000)
+        self.assertEqual((dest / f"sha256-{ORPHAN}").stat().st_size, 5000)
+        self.assertFalse((s / "blobs" / f"sha256-{ORPHAN}").exists())
+        # Used blobs stay; no half-copied file is left behind.
+        self.assertTrue((s / "blobs" / f"sha256-{USED}").exists())
+        self.assertEqual([p.name for p in dest.iterdir() if p.name.endswith(blobs.MOVING_SUFFIX)], [])
+
+    def test_move_dry_run_creates_nothing(self) -> None:
+        s = self.standard()
+        dest = self.root / "elsewhere"
+        r = blobs.move(s, dest, dry_run=True)
+        self.assertEqual(r["count"], 1)
+        self.assertFalse(dest.exists())
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_refuses_destination_inside_store(self) -> None:
+        s = self.standard()
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.move(s, s / "blobs" / "spare")
+        self.assertEqual(ctx.exception.code, "dest_inside_store")
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_refuses_destination_containing_store(self) -> None:
+        s = self.standard()
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.move(s, self.root)
+        self.assertEqual(ctx.exception.code, "dest_contains_store")
+
+    def test_refuses_same_drive_low_space(self) -> None:
+        s = self.standard()
+        with mock.patch.object(blobs, "_free_bytes", lambda p: 1_000_000), mock.patch.object(blobs, "_same_drive", lambda a, b: True):
+            with self.assertRaises(blobs.Refused) as ctx:
+                blobs.move(s, self.root / "near")
+        self.assertEqual(ctx.exception.code, "dest_low_space")
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_refuses_other_drive_without_room_for_the_files(self) -> None:
+        s = self.standard()
+        with mock.patch.object(blobs, "_free_bytes", lambda p: 5000), mock.patch.object(blobs, "_same_drive", lambda a, b: False):
+            with self.assertRaises(blobs.Refused) as ctx:
+                blobs.move(s, self.root / "far")
+        self.assertEqual(ctx.exception.code, "dest_low_space")
+
+    def test_size_mismatch_keeps_original(self) -> None:
+        s = self.standard()
+        dest = self.root / "elsewhere"
+        # A copy that loses a byte (a full disk): the size check must fail and keep the original.
+        def short(src, target, on_bytes):
+            """Copy then truncate the temp file, as a full disk would, before the size check."""
+            temp = target.with_name(target.name + blobs.MOVING_SUFFIX)
+            temp.write_bytes(b"x" * (src.stat().st_size - 1))
+            if temp.stat().st_size != src.stat().st_size:
+                temp.unlink()
+                raise OSError("size differs after copy")
+        with mock.patch.object(blobs, "_copy_verified", short), mock.patch.object(blobs, "_same_drive", lambda a, b: False):
+            r = blobs.move(s, dest)
+        self.assertEqual(r["count"], 0)
+        self.assertEqual(len(r["failed"]), 1)
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_refuses_while_busy(self) -> None:
+        s = self.standard()
+        make_blob(s, USED, 7, name=f"sha256-{ORPHAN2}-partial")
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.move(s, self.root / "elsewhere")
+        self.assertEqual(ctx.exception.code, "busy")
+
+
+class UnusedModelTests(unittest.TestCase):
+    def test_keeps_default_hub_and_registry_models(self) -> None:
+        installed = [{"tag": "qwen3:8b", "size_bytes": 5}, {"tag": "old:1b", "size_bytes": 9}, {"tag": "reg:2b", "size_bytes": 7},
+                     {"tag": "hubm:1b", "size_bytes": 1}, {"tag": "bad:1", "error": "x"}]
+        rows = blobs.unused_models(installed, lambda tag: tag == "reg:2b", {"qwen3:8b", "hubm:1b"})
+        self.assertEqual([r["tag"] for r in rows], ["old:1b"])
+
+
+class CliTests(StoreCase):
+    """The ``engines blobs`` subcommand: a mode flag is required, and each action needs its own."""
+
+    def parse(self, *argv: str) -> argparse.Namespace:
+        parser = argparse.ArgumentParser()
+        cli.configure(parser)
+        return parser.parse_args(list(argv))
+
+    def run_cli(self, *argv: str) -> tuple[int, str, str]:
+        args = self.parse(*argv)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(cli, "_active_store", lambda: (self.store, "env")), \
+                mock.patch.object(cli, "_known_stores", lambda root: []), \
+                mock.patch.object(blobs, "fixed_roots", lambda: [self.root]), \
+                mock.patch.object(cli, "_unused_models", lambda a, r: [{"tag": "old:1b", "bytes": 9}]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli._blobs(args, self.root)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_no_mode_flag_is_a_usage_error(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            self.parse("blobs")
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_scan_json_lists_orphans_and_unused_models(self) -> None:
+        self.standard()
+        code, out, _ = self.run_cli("blobs", "--scan", "--format", "json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["orphan_count"], doc["unused_models"][0]["tag"]), (0, 1, "old:1b"))
+
+    def test_delete_dry_run_changes_nothing(self) -> None:
+        s = self.standard()
+        code, out, _ = self.run_cli("blobs", "--delete", "--dry-run", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out)["dry_run"])
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_delete_frees_and_says_so(self) -> None:
+        s = self.standard()
+        code, out, _ = self.run_cli("blobs", "--delete", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertIn("Freed", json.loads(out)["summary"])
+        self.assertFalse((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_refusal_exits_2_with_summary(self) -> None:
+        s = self.standard()
+        make_blob(s, USED, 7, name=f"sha256-{ORPHAN2}-partial")
+        code, out, _ = self.run_cli("blobs", "--delete", "--format", "json")
+        self.assertEqual(code, 2)
+        self.assertIn("download", json.loads(out)["summary"])
+
+    def test_move_into_store_refused(self) -> None:
+        s = self.standard()
+        code, _, _ = self.run_cli("blobs", "--move", str(s / "blobs" / "x"), "--format", "json")
+        self.assertEqual(code, 2)
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+
+class StrayStoreTests(StoreCase):
+    """Stores outside the active folder: found, listed once, and acted on as whole model folders only."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        # The active store holds one used model and one orphan; the stray one is a self-consistent older store.
+        self.standard()
+        self.stray = self.root / "OllamaModels"
+        make_manifest(self.stray, "old", [CONFIG, USED2])
+        make_blob(self.stray, CONFIG, 10)
+        make_blob(self.stray, USED2, 300)
+
+    def test_discover_lists_each_store_once_active_first(self) -> None:
+        rows, cut = blobs.discover(self.store, [self.stray, str(self.stray).upper()], roots=[self.root])
+        self.assertEqual([r["path"] for r in rows], [str(self.store), str(self.stray)])
+        self.assertEqual((rows[0]["active"], rows[1]["active"], cut), (True, False, False))
+        self.assertEqual(rows[1]["blob_count"], 2)
+        self.assertGreater(rows[1]["bytes"], 310)
+
+    def test_discover_skips_system_folders_and_depth(self) -> None:
+        # A store inside a skipped folder, and one deeper than the search looks, are not found.
+        make_blob(self.root / "node_modules" / "x", USED, 5)
+        make_blob(self.root / "a" / "b" / "c" / "d", USED, 5)
+        rows, _ = blobs.discover(self.store, [], roots=[self.root])
+        self.assertEqual([r["path"] for r in rows], [str(self.store), str(self.stray)])
+
+    def test_discover_reports_a_cut_search(self) -> None:
+        ticks = iter(range(0, 100000, 100))
+        _rows, cut = blobs.discover(self.store, [], roots=[self.root], clock=lambda: next(ticks))
+        self.assertTrue(cut)
+
+    def test_install_folder_store_flagged_as_holding_program(self) -> None:
+        (self.stray / "ollama.exe").write_bytes(b"x")
+        self.assertTrue(blobs.store_row(self.stray, False)["holds_program"])
+
+    def test_delete_stray_store_removes_model_folders_only(self) -> None:
+        (self.stray / "ollama.exe").write_bytes(b"x")
+        r = blobs.delete_store(self.stray, self.store)
+        self.assertGreater(r["freed_bytes"], 300)
+        self.assertFalse((self.stray / "blobs").exists())
+        self.assertFalse((self.stray / "manifests").exists())
+        # The program beside the store stays; the active store is untouched.
+        self.assertTrue((self.stray / "ollama.exe").exists())
+        self.assertTrue((self.store / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_delete_stray_dry_run(self) -> None:
+        blobs.delete_store(self.stray, self.store, dry_run=True)
+        self.assertTrue((self.stray / "blobs" / f"sha256-{USED2}").exists())
+
+    def test_active_store_refused_whole(self) -> None:
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.delete_store(self.store, self.store)
+        self.assertEqual(ctx.exception.code, "active_store")
+
+    def test_store_beside_active_inside_one_folder_is_safe(self) -> None:
+        # Install-folder layout: the stray store's parts sit beside the active store's folder (<install>/models).
+        install = self.root / "install"
+        active = install / "models"
+        self.standard(active)
+        make_manifest(install, "old", [CONFIG, USED2])
+        make_blob(install, CONFIG, 10)
+        make_blob(install, USED2, 40)
+        blobs.delete_store(install, active)
+        self.assertTrue((active / "blobs" / f"sha256-{ORPHAN}").exists())
+        self.assertFalse((install / "blobs").exists())
+
+    def test_busy_stray_store_refused(self) -> None:
+        make_blob(self.stray, USED, 7, name=f"sha256-{ORPHAN2}-partial")
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.delete_store(self.stray, self.store)
+        self.assertEqual(ctx.exception.code, "busy")
+
+    def test_move_stray_store_verifies_and_keeps_layout(self) -> None:
+        dest = self.root / "kept"
+        with mock.patch.object(blobs, "_same_drive", lambda a, b: False):
+            r = blobs.move_store(self.stray, self.store, dest)
+        self.assertEqual(r["failed"], [])
+        self.assertEqual((dest / "blobs" / f"sha256-{USED2}").stat().st_size, 300)
+        self.assertTrue((dest / "manifests").is_dir())
+        self.assertFalse((self.stray / "blobs").exists())
+
+    def test_move_refuses_destination_inside_active_or_with_store_folders(self) -> None:
+        with self.assertRaises(blobs.Refused) as a:
+            blobs.move_store(self.stray, self.store, self.store / "sub")
+        self.assertIn(a.exception.code, ("dest_conflict", "dest_inside_store"))
+        make_blob(self.root / "merge", USED, 5)
+        with self.assertRaises(blobs.Refused) as b:
+            blobs.move_store(self.stray, self.store, self.root / "merge")
+        self.assertEqual(b.exception.code, "dest_conflict")
+        self.assertTrue((self.stray / "blobs").exists())
+
+    def test_ignore_is_persisted_per_path(self) -> None:
+        blobs.ignore(self.root, str(self.stray))
+        blobs.ignore(self.root, str(self.stray).upper())
+        self.assertEqual(len(blobs.load_ignored(self.root)), 1)
+
+    def test_damaged_ignore_file_hides_nothing(self) -> None:
+        f = self.root / "models" / "ignored_stores.json"
+        f.parent.mkdir(parents=True)
+        f.write_text("{bad", encoding="utf-8")
+        self.assertEqual(blobs.load_ignored(self.root), [])
+
+
+class StrayCliTests(CliTests):
+    """The same CLI harness, with a stray store beside the active one."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.standard()
+        self.stray = self.root / "OllamaModels"
+        make_manifest(self.stray, "old", [CONFIG, USED2])
+        make_blob(self.stray, CONFIG, 10)
+        make_blob(self.stray, USED2, 300)
+
+    def test_scan_lists_stores_and_hides_ignored(self) -> None:
+        _, out, _ = self.run_cli("blobs", "--scan", "--format", "json")
+        stores = json.loads(out)["stores"]
+        self.assertEqual([(s["active"], s["path"]) for s in stores], [(True, str(self.store)), (False, str(self.stray))])
+        code, _, _ = self.run_cli("blobs", "--ignore", str(self.stray), "--format", "json")
+        self.assertEqual(code, 0)
+        _, out, _ = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertEqual([s["path"] for s in json.loads(out)["stores"]], [str(self.store)])
+
+    def test_delete_with_store_flag_acts_on_that_store_only(self) -> None:
+        code, out, _ = self.run_cli("blobs", "--delete", "--store", str(self.stray), "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertIn("Freed", json.loads(out)["summary"])
+        self.assertFalse((self.stray / "blobs").exists())
+        self.assertTrue((self.store / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_store_flag_naming_the_active_store_is_refused(self) -> None:
+        code, _out, _ = self.run_cli("blobs", "--delete", "--store", str(self.store), "--format", "json")
+        self.assertEqual(code, 2)
+        self.assertTrue((self.store / "blobs" / f"sha256-{USED}").exists())
+
+    def test_use_records_the_folder_and_shows_steps(self) -> None:
+        code, out, _ = self.run_cli("blobs", "--use", str(self.stray), "--format", "json")
+        doc = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(doc["steps"]), 3)
+        self.assertIn("OLLAMA_MODELS", doc["command"])
+        _, scan_out, _ = self.run_cli("blobs", "--scan", "--format", "json")
+        self.assertEqual(json.loads(scan_out)["configured_folder"], str(self.stray))
+
+    def test_use_refuses_a_missing_folder(self) -> None:
+        code, _, _ = self.run_cli("blobs", "--use", str(self.root / "nope"), "--format", "json")
+        self.assertEqual(code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,6 +12,8 @@ Command (``scripts/translate.py engines ...``)::
     engines old-strings  [--project NAME ...] [--old-model GLOB ...] [--format text|json]
     engines ollama install|update|start [--format text|jsonl]
     engines nllb-folder PATH [--format text|json]
+    engines blobs        (--scan | --delete | --move FOLDER | --ignore PATH | --use PATH) [--store PATH] [--dry-run]
+                         [--format text|json]
 
 * ``status`` (read only, offline): Ollama up or down and its version, the
   card, free disk, the default model and its state (current, old, not
@@ -37,6 +39,15 @@ Command (``scripts/translate.py engines ...``)::
 * ``nllb-folder`` stores the old NLLB engine's model folder (the path only, in the engine's own
   config file). Reads no model, runs nothing, downloads nothing; no owner go-ahead needed.
 
+* ``blobs`` finds Ollama files no model uses (blobs no manifest names) and the models installed but not in
+  use. ``--scan`` changes nothing. ``--delete`` and ``--move FOLDER`` change files only with their own flag
+  (one is required), re-scan first, never touch a used blob, and refuse while a download may be running
+  (``hub.engines.blobs``). ``--dry-run`` reports and changes nothing. Unused models are removed with ``remove``.
+  ``--scan`` also lists every Ollama store on the fixed drives (shallow, read only). ``--store PATH`` points
+  ``--delete``/``--move`` at a stray (non-active) store's model folders instead of the active store's unused blobs;
+  the active store itself is never touched whole. ``--ignore PATH`` hides a store for good. ``--use PATH`` records
+  the folder as the hub's configured Ollama model folder and prints the steps; Ollama is never started or restarted.
+
 Every check, download, trial and default change is logged
 (``hub.engines.eventlog``). Exit codes: 0 done; 1 the action ran and failed
 (Ollama error, a damaged file); 2 usage, a refusal or a missing go-ahead.
@@ -52,7 +63,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
-from hub.engines import actions, commands, eventlog, online, upgrade
+from hub.engines import actions, blobs, commands, eventlog, online, upgrade
 from hub.engines import nllb as nllb_disk
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
@@ -65,7 +76,7 @@ NAME = "engines"
 # Download progress goes to the run bar in megabytes (whole numbers); the GB text rides along as the item.
 MB = 1_000_000
 HELP = "engines.help"
-ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder")
+ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder", "blobs")
 
 # ---- seams: tests replace these; the real ones touch this PC --------------------------------
 
@@ -168,6 +179,16 @@ def configure(parser) -> None:
             p.add_argument("--size", type=int, choices=actions.SAMPLE_SIZES, default=actions.DEFAULT_SAMPLE_SIZE,
                            help=t("engines.opt.size"))
             p.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("engines.opt.locale"))
+        if name == "blobs":
+            # One mode is required: a bare ``engines blobs`` must not guess between looking and changing files.
+            mode = p.add_mutually_exclusive_group(required=True)
+            mode.add_argument("--scan", action="store_true", help=t("engines.opt.blobs_scan"))
+            mode.add_argument("--delete", action="store_true", help=t("engines.opt.blobs_delete"))
+            mode.add_argument("--move", default=None, metavar="FOLDER", help=t("engines.opt.blobs_move"))
+            mode.add_argument("--ignore", default=None, metavar="PATH", help=t("engines.opt.blobs_ignore"))
+            mode.add_argument("--use", default=None, metavar="PATH", help=t("engines.opt.blobs_use"))
+            p.add_argument("--store", default=None, metavar="PATH", help=t("engines.opt.blobs_store"))
+            p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.blobs_dry"))
         if name == "old-strings":
             p.add_argument("--project", action="append", default=[], metavar="NAME", help=t("engines.opt.project"))
             p.add_argument("--old-model", dest="old_model", action="append", default=[], metavar="GLOB",
@@ -582,6 +603,182 @@ def _old_strings(args, root: Path) -> int:
     return _common.OK
 
 
+# ---- blobs: unused Ollama files (owner request; logic in hub.engines.blobs) ----------------------
+
+
+def _size_text(n: int | None) -> str:
+    """Bytes as the page words them: GB with one decimal (MB under 1 GB)."""
+    n = int(n or 0)
+    return f"{n / 1e9:.1f} GB" if n >= 1_000_000_000 else f"{n / 1e6:.0f} MB"
+
+
+def _active_store() -> tuple[Path, str]:
+    """The model folder Ollama really uses and where that came from (server log, app setting, variable, default)."""
+    from hub.pc_profile import active_store  # noqa: PLC0415 - reads Ollama's own files only
+
+    return active_store.resolve()
+
+
+def _known_stores(root: Path) -> list:
+    """Folders worth listing beside the active one: the variable, the per-user default and the hub's chosen folder."""
+    chosen = engine_settings.load(root).ollama_models
+    return [os.environ.get("OLLAMA_MODELS"), Path.home() / ".ollama" / "models", chosen]
+
+
+def _use_steps(folder: str) -> dict:
+    """What the person does to make Ollama read *folder*; the hub itself changes nothing of Ollama's."""
+    windows = _platform() == commands.WINDOWS
+    line = f'setx OLLAMA_MODELS "{folder}"' if windows else f'export OLLAMA_MODELS="{folder}"'
+    return {"command": line, "steps": [t("engines.blobs.use.step_set", folder=folder), t("engines.blobs.use.step_move"),
+                                       t("engines.blobs.use.step_restart")]}
+
+
+def _unused_models(args, root: Path) -> list[dict]:
+    """Installed models that are not the default, not the hub model and not in the registry (``remove`` offers them)."""
+    models, meta = _registry(args)
+    folder = Path(root) / "models"
+    default = model_pick.pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb,
+                              selection=model_settings.load_selection(folder),
+                              pin=os.environ.get(model_pick.PIN_ENV, "").strip() or None)
+    keep = {default.tag.lower(), str(engine_settings.load(root).model or "").lower()}
+    try:
+        installed = model_local.list_installed(_store())
+    except OSError:
+        return []
+    # A tag the registry lists is a candidate even when it is not the default today.
+    return blobs.unused_models(installed, lambda tag: model_registry.find_version(models, tag)[0] is not None, keep)
+
+
+def _blobs_refused(args, exc: "blobs.Refused") -> int:
+    """Say why a blobs action changed nothing (page: JSON ``summary``) and exit with the refusal code."""
+    eventlog.write("engines.blobs.refused", {"code": exc.code, "detail": exc.detail})
+    _stopped(args, t(f"engines.blobs.refused.{exc.code}", detail=exc.detail))
+    return _common.USAGE
+
+
+def _blobs_use(args, root: Path, active: Path) -> int:
+    """``--use PATH``: record the folder as the hub's chosen Ollama model folder and say how to apply it."""
+    from hub.pc_profile import model_store  # noqa: PLC0415
+    from hub.settings import store as settings_store  # noqa: PLC0415
+
+    folder = Path(args.use)
+    # Only an existing folder can be chosen, and never a source project's folder that holds no store.
+    if not folder.is_dir():
+        return _blobs_refused(args, blobs.Refused("not_a_store", str(folder)))
+    if model_store.inside_git_repo(folder) and not model_store.holds_store(folder):
+        return _blobs_refused(args, blobs.Refused("in_project", str(folder)))
+    result = settings_store.apply_change({"scope": "shared", "path": "shared.engine.ollama_models", "value": str(folder),
+                                         "reason": "chosen on Setup > Engines"}, root)
+    if result.status not in (settings_store.APPLIED, settings_store.UNCHANGED):
+        _stopped(args, t("engines.error.damaged", detail="; ".join(result.problems)))
+        return _common.FAILED
+    eventlog.write("engines.blobs.use", {"folder": str(folder)})
+    doc = {"schema": blobs.SCHEMA, "action": "use", "folder": str(folder), "active": model_store.same_folder(folder, active),
+           **_use_steps(str(folder))}
+    doc["summary"] = t("engines.blobs.use.saved", folder=str(folder))
+    if args.format == "json":
+        _common.print_json(doc)
+    else:
+        _say(doc["summary"])
+        for line in doc["steps"]:
+            _say("  " + line)
+        _say("  " + doc["command"])
+    return _common.OK
+
+
+def _blobs(args, root: Path) -> int:
+    """``blobs``: scan, delete or move the Ollama files no model uses (the mode flag is required)."""
+    store, _source = _active_store()
+    if args.ignore is not None:
+        blobs.ignore(root, args.ignore)
+        eventlog.write("engines.blobs.ignore", {"path": args.ignore})
+        said = t("engines.blobs.ignored", path=args.ignore)
+        if args.format == "json":
+            _common.print_json({"schema": blobs.SCHEMA, "action": "ignore", "path": args.ignore, "summary": said})
+        else:
+            _say(said)
+        return _common.OK
+    if args.use is not None:
+        return _blobs_use(args, root, store)
+    if args.scan:
+        found = blobs.scan(store)
+        found["unused_models"] = _unused_models(args, root)
+        # Every store on the fixed drives, each once, minus the ones the person chose to stop seeing.
+        from hub.pc_profile import model_store  # noqa: PLC0415
+
+        hidden = blobs.load_ignored(root)
+        rows, cut = blobs.discover(store, _known_stores(root))
+        found["stores"] = [r for r in rows if r["active"] or not any(model_store.same_folder(r["path"], h) for h in hidden)]
+        found["search_cut"] = cut
+        found["configured_folder"] = engine_settings.load(root).ollama_models
+        found["active_store"] = str(store)
+        eventlog.write("engines.blobs.scan", {"stores": len(found["stores"]), "orphans": found["orphan_count"], "bytes": found["orphan_bytes"],
+                                              "partial": found["partial_count"], "blocked": found["blocked"],
+                                              "unused_models": len(found["unused_models"])})
+        if args.format == "json":
+            _common.print_json(found)
+            return _common.OK
+        if not found["orphans"]:
+            _say(t("engines.blobs.scan.none", store=found["store"]))
+        else:
+            _say(t("engines.blobs.scan.found", count=found["orphan_count"], size=_size_text(found["orphan_bytes"]),
+                   store=found["store"]))
+            for o in found["orphans"]:
+                _say(t("engines.blobs.scan.row", name=o["name"], size=_size_text(o["bytes"]), age=o["age_days"]))
+        if found["partial_count"]:
+            _say(t("engines.blobs.scan.partial", count=found["partial_count"]))
+        for m in found["unused_models"]:
+            _say(t("engines.blobs.scan.unused_model", tag=m["tag"], size=_size_text(m["bytes"])))
+        for st in found["stores"]:
+            _say(t("engines.blobs.scan.store", path=st["path"], size=_size_text(st["bytes"]), count=st["blob_count"],
+                   state=t("engines.blobs.store.active") if st["active"] else t("engines.blobs.store.stray")))
+        return _common.OK
+    moving = args.move is not None
+    label = t("engines.progress.blobs_move" if moving else "engines.progress.blobs_delete")
+    step = "blobs_move" if moving else "blobs_delete"
+
+    def progress(done: int, total: int, name: str) -> None:
+        """The run bar's line: done of total in MB, the blob being worked on as the item."""
+        _common.progress(label, done=done // MB, total=total // MB, item=name[:19] or None, step=step)
+
+    try:
+        if args.store and moving:
+            result = blobs.move_store(Path(args.store), store, Path(args.move), dry_run=args.dry_run, progress=progress)
+        elif args.store:
+            result = blobs.delete_store(Path(args.store), store, dry_run=args.dry_run, progress=progress)
+        elif moving:
+            result = blobs.move(store, Path(args.move), dry_run=args.dry_run, progress=progress)
+        else:
+            result = blobs.delete(store, dry_run=args.dry_run, progress=progress)
+    except blobs.Refused as exc:
+        return _blobs_refused(args, exc)
+    except OSError as exc:
+        # The destination could not even be created or read: nothing was half-moved by this step.
+        eventlog.write("engines.blobs.failed", {"error": str(exc)})
+        _stopped(args, t("engines.error.damaged", detail=str(exc)))
+        return _common.FAILED
+    eventlog.write(f"engines.blobs.{result['action']}", {"dry_run": args.dry_run, "count": result["count"],
+                                                          "freed_bytes": result["freed_bytes"],
+                                                          "failed": len(result["failed"]),
+                                                          "names": result.get("moved") or result.get("removed")})
+    size = _size_text(result["freed_bytes"])
+    if args.dry_run:
+        summary = t("engines.blobs.dry", count=result["count"], size=size)
+    elif moving:
+        summary = t("engines.blobs.moved", size=size, count=result["count"], destination=result["destination"])
+    else:
+        summary = t("engines.blobs.deleted", size=size, count=result["count"])
+    # A partly failed run says so after the verdict: the files left behind are still listed by the next scan.
+    if result["failed"]:
+        summary += " " + t("engines.blobs.failed_some", count=len(result["failed"]))
+    result["summary"] = summary
+    if args.format == "json":
+        _common.print_json(result)
+    else:
+        _say(summary)
+    return _common.FAILED if result["failed"] else _common.OK
+
+
 # ---- ollama: install, update or start it (owner ruling: a button runs the command the page shows) ----
 
 
@@ -687,7 +884,7 @@ def _nllb_folder(args, root: Path) -> int:
 
 HANDLERS = {"status": _status, "online": _online, "pull": _pull, "trial": _trial, "make-default": _make_default,
             "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama,
-            "nllb-folder": _nllb_folder}
+            "nllb-folder": _nllb_folder, "blobs": _blobs}
 
 
 def run(args) -> int:

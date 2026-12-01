@@ -28,6 +28,7 @@ import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
 import { setupLevel, StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
+import { BlobsView, blobsView, handleBlobsOp, isBlobsPending, runBlobsPending } from "./enginesBlobs";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
@@ -259,6 +260,8 @@ export interface EnginesView {
   settings: EnginesSettingsView | null;
   /** The comparison model a failed trial lacks, or null. */
   baseline: TrialBaseline | null;
+  /** Unused Ollama files, stores and models (enginesBlobs.ts); filled by the controller from what it remembers. */
+  blobs: BlobsView | null;
 }
 
 // ---- reading the checks --------------------------------------------------------------------------
@@ -677,7 +680,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden, input.nllbNote).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null, settings: null, baseline: null,
+    readLicenses: null, licenses: null, settings: null, baseline: null, blobs: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -720,6 +723,7 @@ export function buildView(input: ViewInput): EnginesView {
     // Filled by the controller from the settings check (enginesSettings.ts); the builder stays pure.
     settings: null,
     baseline: baselineOf(input.baselineTag, models, upgrade),
+    blobs: null,
   };
 }
 
@@ -1000,6 +1004,7 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.make_default", label: "Use This Model", gate: "write" },
   { fn: "engines.go_back", label: "Go Back", gate: "write" },
   { fn: "engines.remove", label: "Remove From This PC", gate: "delete" },
+  { fn: "engines.blobs", label: "Find Unused Ollama Files", gate: "delete" },
   { fn: "models.choose", label: "Use for One Language", gate: "write" },
   { fn: "models.clear_locale", label: "Use the Default for a Language", gate: "write" },
   { fn: "models.learn", label: "Read Model Licenses", gate: "write" },
@@ -1093,6 +1098,8 @@ export const controller: TabController = {
     // The settings beside the models, from the tool's settings catalog (settings UI plan step 7).
     view.settings = settingsView(ctx, ctx.check<SettingsData>("settings"), ctx.check<EnginesData>("engines"),
       ctx.check<PrereqData>("prereq"));
+    // Unused Ollama files: remembered scan, open question and last result (enginesBlobs.ts).
+    view.blobs = blobsView(ctx);
     // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
     if (view.error?.log) {
       view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
@@ -1200,6 +1207,10 @@ export const controller: TabController = {
       await pickNllbFolder(ctx);
       return;
     }
+    // Unused Ollama files: scan, ask, delete, move, ignore, use this folder (enginesBlobs.ts).
+    if (await handleBlobsOp(op, args, ctx)) {
+      return;
+    }
     // The settings beside the models (enginesSettings.ts) save from their own clicks.
     if (await handleSettingOp(op, args, ctx)) {
       return;
@@ -1220,6 +1231,11 @@ export const controller: TabController = {
       return;
     }
     ctx.refresh();
+    // The confirming button of the unused-files part carries its own data (enginesBlobs.ts).
+    if (isBlobsPending(pending)) {
+      await runBlobsPending(pending, ctx);
+      return;
+    }
     await runPending(pending, ctx);
   },
 };

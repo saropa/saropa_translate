@@ -1,0 +1,606 @@
+"""Unused Ollama files: blobs no manifest names, found, deleted or moved (``engines blobs``).
+
+Why this exists: Ollama keeps every pulled model as a manifest plus blob files
+(``blobs/sha256-<hex>``). A model that was removed by hand, or a pull that was
+replaced, leaves blobs behind that nothing refers to; on one PC they were
+gigabytes. This module finds them and acts on them only when asked.
+
+Safety rules (each one is a refusal in code, not a convention):
+
+* A blob is an orphan only when NO manifest of ``manifests/`` or ``manifests-v2/`` names its digest.
+  One unreadable manifest makes the whole scan unsafe: what it names is unknown, so nothing is touched.
+* Partial files (``sha256-<hex>-partial*``) and any other file that is not a plain ``sha256-<64 hex>``
+  are never touched; they are listed so the page can say they were skipped.
+* A pull in progress writes partial files, and its finished layers have no manifest until the very end.
+  So partial files, or an orphan changed within ``RECENT_SECONDS``, mean Ollama may be mid-pull: delete
+  and move refuse (``busy``).
+* Delete and move scan again at the moment they act; a list shown earlier is never trusted.
+* Move copies, checks the size, then removes the original; a destination inside the models folder, or
+  one without room, is refused before anything is copied.
+
+Layouts handled: ``<store>/{blobs,manifests}`` and ``<store>/models/{blobs,manifests}`` (the folder
+Ollama uses is the one ``OLLAMA_MODELS`` names; the other layout is looked at only when the named
+folder holds neither directory).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+SCHEMA = "engines-blobs.v1"
+# A finished blob: sha256- and exactly 64 lowercase hex characters. Anything else (partial, temp) is skipped.
+BLOB_RE = re.compile(r"^sha256-[0-9a-f]{64}$")
+# Both manifest folders Ollama has used.
+MANIFEST_DIRS = ("manifests", "manifests-v2")
+# An orphan changed this recently may be a layer of a pull that has not written its manifest yet.
+RECENT_SECONDS = 15 * 60
+# Free space kept on the destination after a move to another drive.
+KEEP_FREE_OTHER_DRIVE = 1_000_000_000
+# A destination on the same drive as the store must keep at least this much free (moving there frees nothing).
+KEEP_FREE_SAME_DRIVE = 5_000_000_000
+# Copy chunk for a move; progress is reported after each chunk.
+CHUNK = 8 * 1024 * 1024
+# Name of the half-copied file on the destination, so a stopped move never leaves a blob that looks complete.
+MOVING_SUFFIX = ".moving"
+
+
+class Refused(Exception):
+    """An action was refused before it changed anything; ``code`` is a stable id for the message and the tests."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+        self.detail = detail
+
+
+# ---- seams: tests replace these ------------------------------------------------------------------
+
+_clock: Callable[[], float] = time.time
+_free_bytes: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free  # noqa: E731
+
+
+def resolve_store(store: Path) -> Path:
+    """The folder that holds the blobs Ollama uses: *store* itself, or ``<store>/models`` when only that has them."""
+    # The named folder is authoritative whenever it has either directory.
+    if any((store / name).is_dir() for name in ("blobs", *MANIFEST_DIRS)):
+        return store
+    inner = store / "models"
+    # The other layout: the named folder is Ollama's data folder and the store sits one level down.
+    if any((inner / name).is_dir() for name in ("blobs", *MANIFEST_DIRS)):
+        return inner
+    return store
+
+
+def _digests_of(manifest: Path) -> set[str]:
+    """Every digest one manifest names, as blob file names (``sha256-<hex>``); raises ValueError when unreadable."""
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("not a manifest object")
+    found: set[str] = set()
+    parts = [data.get("config")] + list(data.get("layers") or [])
+    for part in parts:
+        digest = part.get("digest") if isinstance(part, dict) else None
+        # A digest is written sha256:<hex>; the blob file is sha256-<hex>.
+        if isinstance(digest, str) and digest:
+            found.add(digest.replace(":", "-"))
+    return found
+
+
+def referenced(store: Path) -> tuple[set[str], list[str]]:
+    """Digests named by any manifest of either layout, and the manifests that could not be read."""
+    names: set[str] = set()
+    bad: list[str] = []
+    for folder in MANIFEST_DIRS:
+        root = store / folder
+        if not root.is_dir():
+            continue
+        for path in sorted(p for p in root.rglob("*") if p.is_file()):
+            try:
+                names |= _digests_of(path)
+            except (OSError, ValueError):
+                # Unknown contents: the scan cannot say what is unused, so it is marked unsafe.
+                bad.append(str(path))
+    return names, bad
+
+
+def inactive_store(named: Path, active: Path) -> dict | None:
+    """Another store beside the one in use (the parent of a ``models`` folder) with blobs Ollama does not read.
+
+    Reported as a fact only: its blobs are named by its own manifests, so they are never orphans and never touched.
+    """
+    other = Path(named).parent
+    # Only the classic case: OLLAMA_MODELS names ``<data>/models`` and ``<data>`` still holds an older store.
+    if Path(named).name.lower() != "models" or Path(os.path.realpath(other)) == Path(os.path.realpath(active)):
+        return None
+    folder = other / "blobs"
+    if not folder.is_dir():
+        return None
+    sizes = []
+    for p in folder.iterdir():
+        try:
+            if p.is_file():
+                sizes.append(p.stat().st_size)
+        except OSError:
+            continue
+    return {"path": str(other), "blob_count": len(sizes), "blob_bytes": sum(sizes)} if sizes else None
+
+
+def scan(store: Path) -> dict:
+    """Read-only: the orphans, partial files and the reasons an action would be refused. Changes nothing."""
+    named = Path(store)
+    store = resolve_store(named)
+    blobs = store / "blobs"
+    now = _clock()
+    names, unreadable = referenced(store)
+    orphans: list[dict] = []
+    partial: list[dict] = []
+    kept_bytes = 0
+    kept_count = 0
+    if blobs.is_dir():
+        for path in sorted(blobs.iterdir()):
+            try:
+                if not path.is_file():
+                    continue
+                st = path.stat()
+            except OSError:
+                continue
+            if not BLOB_RE.match(path.name):
+                # Partial downloads and temp files: never touched, always reported.
+                partial.append({"name": path.name, "bytes": st.st_size})
+            elif path.name in names:
+                kept_count += 1
+                kept_bytes += st.st_size
+            else:
+                orphans.append({"name": path.name, "bytes": st.st_size, "age_days": max(0, int((now - st.st_mtime) // 86400)),
+                                "age_seconds": max(0, int(now - st.st_mtime))})
+    # Largest first: the two big ones are what the person came to see.
+    orphans.sort(key=lambda o: (-o["bytes"], o["name"]))
+    recent = [o for o in orphans if o["age_seconds"] < RECENT_SECONDS]
+    busy = ""
+    if partial:
+        busy = "partial"
+    elif recent:
+        busy = "recent"
+    blocked = "unreadable" if unreadable else busy
+    return {"schema": SCHEMA, "store": str(store), "blobs_dir": str(blobs), "orphans": orphans,
+            "orphan_count": len(orphans), "orphan_bytes": sum(o["bytes"] for o in orphans), "partial": partial,
+            "partial_count": len(partial), "unreadable": unreadable, "referenced_count": kept_count,
+            "referenced_bytes": kept_bytes,
+            # Why delete and move would refuse right now ("" when they may run).
+            "blocked": blocked, "busy": bool(busy), "inactive_store": inactive_store(named, store)}
+
+
+def _same_drive(a: Path, b: Path) -> bool:
+    """True when both paths are on one drive (same device id; the drive letter on Windows)."""
+    if os.name == "nt":
+        return os.path.splitdrive(os.path.abspath(a))[0].lower() == os.path.splitdrive(os.path.abspath(b))[0].lower()
+    return os.stat(a).st_dev == os.stat(b).st_dev
+
+
+def _inside(child: Path, parent: Path) -> bool:
+    """True when *child* is *parent* or lies under it (resolved, so links and ``..`` cannot hide it)."""
+    c, p = Path(os.path.realpath(child)), Path(os.path.realpath(parent))
+    return c == p or p in c.parents
+
+
+def check_destination(store: Path, dest: Path, need: int) -> None:
+    """Refuse an unsafe move destination before anything is copied (raises ``Refused``)."""
+    store = resolve_store(Path(store))
+    # Inside the models folder: the copies would become part of the store, or be mistaken for blobs.
+    if _inside(dest, store):
+        raise Refused("dest_inside_store", str(dest))
+    # The reverse: moving into a parent of the store would later put the store inside the destination.
+    if _inside(store, dest):
+        raise Refused("dest_contains_store", str(dest))
+    probe = dest
+    # The folder may not exist yet: space and drive are read from its nearest existing parent.
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    if not probe.exists():
+        raise Refused("dest_missing", str(dest))
+    free = _free_bytes(probe)
+    if _same_drive(store, probe):
+        if free < KEEP_FREE_SAME_DRIVE:
+            raise Refused("dest_low_space", str(free))
+    elif free < need + KEEP_FREE_OTHER_DRIVE:
+        raise Refused("dest_low_space", str(free))
+
+
+def _refuse_if_blocked(found: dict) -> None:
+    """The shared guard of delete and move: an unreadable manifest or a pull in progress stops everything."""
+    if found["unreadable"]:
+        raise Refused("unreadable", found["unreadable"][0])
+    if found["busy"]:
+        raise Refused("busy", found["blocked"])
+
+
+def delete(store: Path, *, dry_run: bool = False,
+           progress: Callable[[int, int, str], None] | None = None) -> dict:
+    """Delete the orphans found by a fresh scan; ``dry_run`` reports what would go and removes nothing."""
+    found = scan(store)
+    _refuse_if_blocked(found)
+    blobs = Path(found["blobs_dir"])
+    total = found["orphan_bytes"]
+    done = 0
+    freed = 0
+    removed: list[str] = []
+    failed: list[dict] = []
+    for item in found["orphans"]:
+        path = blobs / item["name"]
+        if progress:
+            progress(done, total, item["name"])
+        if not dry_run:
+            try:
+                path.unlink()
+            except OSError as exc:
+                # One locked file must not stop the rest; it is reported and left in place.
+                failed.append({"name": item["name"], "error": str(exc)})
+                done += item["bytes"]
+                continue
+        removed.append(item["name"])
+        freed += item["bytes"]
+        done += item["bytes"]
+    if progress:
+        progress(total, total, "")
+    return {"schema": SCHEMA, "action": "delete", "dry_run": dry_run, "count": len(removed), "freed_bytes": freed,
+            "removed": removed, "failed": failed, "partial_skipped": found["partial_count"]}
+
+
+def _copy_verified(src: Path, target: Path, on_bytes: Callable[[int], None]) -> None:
+    """Copy *src* to *target* through a ``.moving`` name and check the size; raises OSError when it differs."""
+    temp = target.with_name(target.name + MOVING_SUFFIX)
+    with src.open("rb") as r, temp.open("wb") as w:
+        while True:
+            chunk = r.read(CHUNK)
+            if not chunk:
+                break
+            w.write(chunk)
+            on_bytes(len(chunk))
+    # Verified before the name is final: a short copy is removed, never kept as a complete-looking blob.
+    if temp.stat().st_size != src.stat().st_size:
+        temp.unlink(missing_ok=True)
+        raise OSError(f"size differs after copy: {src.name}")
+    os.replace(temp, target)
+
+
+def move(store: Path, dest: Path, *, dry_run: bool = False,
+         progress: Callable[[int, int, str], None] | None = None) -> dict:
+    """Move the orphans to *dest* (copy, verify the size, then remove the original)."""
+    found = scan(store)
+    _refuse_if_blocked(found)
+    dest = Path(dest)
+    check_destination(Path(found["store"]), dest, found["orphan_bytes"])
+    blobs = Path(found["blobs_dir"])
+    total = found["orphan_bytes"]
+    state = {"done": 0}
+    moved: list[str] = []
+    failed: list[dict] = []
+    if not dry_run:
+        dest.mkdir(parents=True, exist_ok=True)
+    for item in found["orphans"]:
+        src = blobs / item["name"]
+        if progress:
+            progress(state["done"], total, item["name"])
+        if dry_run:
+            moved.append(item["name"])
+            state["done"] += item["bytes"]
+            continue
+
+        def tick(n: int, name: str = item["name"]) -> None:
+            """Count copied bytes and report them, so the bar moves inside a multi-gigabyte file."""
+            state["done"] += n
+            if progress:
+                progress(state["done"], total, name)
+
+        before = state["done"]
+        try:
+            _copy_verified(src, dest / item["name"], tick)
+            # The original goes only after the copy's size matched.
+            src.unlink()
+            moved.append(item["name"])
+        except OSError as exc:
+            # The original stays when anything failed; the count of what moved stays honest.
+            failed.append({"name": item["name"], "error": str(exc)})
+            state["done"] = before + item["bytes"]
+    if progress:
+        progress(total, total, "")
+    done_names = set(moved)
+    freed = sum(i["bytes"] for i in found["orphans"] if i["name"] in done_names)
+    return {"schema": SCHEMA, "action": "move", "dry_run": dry_run, "destination": str(dest), "count": len(moved),
+            "freed_bytes": freed, "moved": moved, "failed": failed, "partial_skipped": found["partial_count"]}
+
+
+def unused_models(installed: list[dict], known: Callable[[str], bool], keep: set[str]) -> list[dict]:
+    """Installed models neither kept (default, hub model) nor in the registry, as ``{tag, bytes}`` (largest first).
+
+    *installed* is ``model_local.list_installed`` output, *known(tag)* says whether the registry lists the tag,
+    *keep* holds lowercase tags that must stay. These are removed with the existing ``engines remove``, never by file.
+    """
+    rows = []
+    for m in installed:
+        tag = str(m.get("tag") or "")
+        # A damaged manifest has no size and is not a model to offer for removal.
+        if not tag or m.get("error") or tag.lower() in keep or known(tag):
+            continue
+        rows.append({"tag": tag, "bytes": m.get("size_bytes")})
+    rows.sort(key=lambda r: (-(r["bytes"] or 0), r["tag"]))
+    return rows
+
+
+# ---- stores: every Ollama-shaped folder on the fixed drives (read only) ---------------------------------------------
+
+# Folder names the shallow search never enters: system folders, caches and source trees hold no store worth finding.
+SKIP_DIRS = frozenset({"windows", "$recycle.bin", "system volume information", "program files", "program files (x86)",
+                       "programdata", "node_modules", ".git", "appdata", "recovery", "msocache"})
+# How deep below a drive root the search looks (root, its children, their children): a stray store sits near the top.
+SEARCH_DEPTH = 2
+# Stop looking after this long or this many folders, and say so: a slow disk must never hang the page.
+SEARCH_SECONDS = 8.0
+SEARCH_MAX_DIRS = 20_000
+
+
+def fixed_roots() -> list[Path]:
+    """The roots to search: every fixed drive on Windows (not removable, network or optical), else home and /mnt."""
+    if os.name == "nt":
+        import ctypes  # noqa: PLC0415 - Windows only
+        roots = []
+        mask = ctypes.windll.kernel32.GetLogicalDrives()  # type: ignore[attr-defined]
+        for i in range(26):
+            letter = chr(ord("A") + i)
+            # DRIVE_FIXED is 3.
+            if mask & (1 << i) and ctypes.windll.kernel32.GetDriveTypeW(f"{letter}:\\") == 3:  # type: ignore[attr-defined]
+                roots.append(Path(f"{letter}:\\"))
+        return roots
+    return [p for p in (Path.home(), Path("/mnt"), Path("/Volumes")) if p.is_dir()]
+
+
+def looks_like_store(folder: Path) -> bool:
+    """True when *folder* holds a ``manifests`` folder, or a ``blobs`` folder with a ``sha256-`` entry."""
+    try:
+        if (folder / "manifests").is_dir() or (folder / "manifests-v2").is_dir():
+            return True
+        blobs_dir = folder / "blobs"
+        if blobs_dir.is_dir():
+            with os.scandir(blobs_dir) as it:
+                return any(e.name.startswith("sha256-") for e in it)
+    except OSError:
+        return False
+    return False
+
+
+def _tree(parts: list[Path]) -> list[tuple[Path, int]]:
+    """Every file under *parts* with its size (stat only; a file that vanishes mid-walk is skipped)."""
+    files: list[tuple[Path, int]] = []
+    for part in parts:
+        for dirpath, _dirs, names in os.walk(part):
+            for name in names:
+                p = Path(dirpath) / name
+                try:
+                    files.append((p, p.stat().st_size))
+                except OSError:
+                    continue
+    return files
+
+
+def store_row(folder: Path, active: bool) -> dict:
+    """One store for the page: path, drive, size of its model folders, blob count and the reasons to be careful."""
+    from hub.pc_profile import model_store  # noqa: PLC0415 - shared folder helpers
+
+    parts = model_store.store_parts(folder)
+    files = _tree(parts)
+    blob_dir = folder / "blobs"
+    return {"path": str(folder), "drive": os.path.splitdrive(str(folder))[0] or str(folder)[:1], "active": active,
+            "bytes": sum(s for _p, s in files),
+            "blob_count": sum(1 for p, _s in files if p.parent == blob_dir),
+            # An install folder (ollama.exe beside the store) keeps its program: only the model folders are ever touched.
+            "holds_program": model_store.holds_program(folder), "in_project": model_store.inside_git_repo(folder)}
+
+
+def discover(active: Path, extra: list | None = None, *, roots: list[Path] | None = None,
+             clock: Callable[[], float] = time.monotonic) -> tuple[list[dict], bool]:
+    """Stores on this PC, the active one first and each path once; ``(rows, search_was_cut_short)``. Read only."""
+    from hub.pc_profile import model_store  # noqa: PLC0415 - shared folder helpers
+
+    found: list[Path] = []
+    for raw in model_store.candidate_stores(active, list(extra or [])):
+        # Known locations are listed when they hold a store (the active one always is, so a missing one shows).
+        if model_store.same_folder(raw, active) or looks_like_store(raw):
+            found.append(raw)
+    started = clock()
+    seen_dirs = 0
+    cut = False
+
+    def walk(folder: Path, depth: int) -> None:
+        """Look at *folder*, then its subfolders until SEARCH_DEPTH; stops quietly when the budget is spent."""
+        nonlocal seen_dirs, cut
+        if cut:
+            return
+        if seen_dirs >= SEARCH_MAX_DIRS or clock() - started > SEARCH_SECONDS:
+            cut = True
+            return
+        seen_dirs += 1
+        if looks_like_store(folder) and not any(model_store.same_folder(folder, f) for f in found):
+            found.append(folder)
+        if depth >= SEARCH_DEPTH:
+            return
+        try:
+            children = sorted(e.path for e in os.scandir(folder) if e.is_dir(follow_symlinks=False))
+        except OSError:
+            return
+        for child in children:
+            name = os.path.basename(child).lower()
+            # System, cache and a store's own parts are never searched.
+            if name in SKIP_DIRS or name in model_store.STORE_PARTS:
+                continue
+            walk(Path(child), depth + 1)
+
+    for root in (roots if roots is not None else fixed_roots()):
+        walk(Path(root), 0)
+    rows = [store_row(p, model_store.same_folder(p, active)) for p in found]
+    # A non-active folder with manifests but no blobs frees nothing: left out so the list names only what matters.
+    rows = [r for r in rows if r["active"] or r["blob_count"] > 0]
+    # The active store first, then the rest by size (the big stray ones are what the person looks for).
+    rows.sort(key=lambda r: (not r["active"], -r["bytes"], r["path"].lower()))
+    return rows, cut
+
+
+# ---- ignored stores -------------------------------------------------------------------------------------------------
+
+def _ignored_file(root: Path) -> Path:
+    """Where the hub remembers stores the person chose to stop seeing."""
+    return Path(root) / "models" / "ignored_stores.json"
+
+
+def load_ignored(root: Path) -> list[str]:
+    """Paths to hide; a missing or damaged file hides nothing (a hidden store is only a convenience)."""
+    try:
+        data = json.loads(_ignored_file(root).read_text(encoding="utf-8"))
+        return [p for p in data.get("paths", []) if isinstance(p, str)]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def ignore(root: Path, path: str) -> list[str]:
+    """Remember *path* as ignored (once, compared as a folder); returns the new list."""
+    from hub.pc_profile import model_store  # noqa: PLC0415
+
+    paths = load_ignored(root)
+    if not any(model_store.same_folder(path, p) for p in paths):
+        paths.append(str(path))
+        target = _ignored_file(root)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({"paths": paths}, indent=2) + "\n", encoding="utf-8")
+    return paths
+
+
+# ---- acting on a whole non-active store -----------------------------------------------------------------------------
+
+def _check_store_target(folder: Path, active: Path) -> list[Path]:
+    """The model folders of a stray store that may be deleted or moved; raises ``Refused`` for anything unsafe."""
+    from hub.pc_profile import model_store  # noqa: PLC0415
+
+    folder = Path(folder)
+    # The store Ollama uses is never touched whole: only its unused blobs may go (delete/move without --store).
+    if model_store.same_folder(folder, active):
+        raise Refused("active_store", str(folder))
+    if not folder.is_dir() or not model_store.holds_store(folder):
+        raise Refused("not_a_store", str(folder))
+    # A source project's folder holds code and history, never a store to clear.
+    if model_store.inside_git_repo(folder):
+        raise Refused("in_project", str(folder))
+    parts = model_store.store_parts(folder)
+    for part in parts:
+        # Any model folder that is, holds or sits inside the active store's folders would damage it.
+        if model_store.overlaps_store(part, active):
+            raise Refused("overlaps_active", str(part))
+    return parts
+
+
+def _store_busy(folder: Path) -> None:
+    """A stray store with partial files or just-written blobs may still be receiving a download: refuse."""
+    found = scan(folder)
+    if found["partial_count"]:
+        raise Refused("busy", "partial")
+    now = _clock()
+    blob_dir = Path(folder) / "blobs"
+    for blob in (blob_dir.glob("sha256-*") if blob_dir.is_dir() else []):
+        try:
+            # A finished pull writes its manifest last, so referenced and unreferenced blobs both count.
+            if now - blob.stat().st_mtime < RECENT_SECONDS:
+                raise Refused("busy", "recent")
+        except OSError:
+            continue
+
+
+def delete_store(folder: Path, active: Path, *, dry_run: bool = False,
+                 progress: Callable[[int, int, str], None] | None = None) -> dict:
+    """Delete a non-active store's model folders (never the folder itself, which may hold a program)."""
+    parts = _check_store_target(folder, active)
+    _store_busy(Path(folder))
+    files = _tree(parts)
+    total = sum(s for _p, s in files)
+    done = 0
+    failed: list[dict] = []
+    for path, size in files:
+        if progress:
+            progress(done, total, path.name)
+        if not dry_run:
+            try:
+                path.unlink()
+            except OSError as exc:
+                failed.append({"name": path.name, "error": str(exc), "bytes": size})
+        done += size
+    if not dry_run:
+        _remove_empty(parts)
+    if progress:
+        progress(total, total, "")
+    return {"schema": SCHEMA, "action": "delete", "target": "store", "path": str(folder), "dry_run": dry_run,
+            "count": len(files) - len(failed), "freed_bytes": total - sum(f["bytes"] for f in failed), "failed": failed}
+
+
+def move_store(folder: Path, active: Path, dest: Path, *, dry_run: bool = False,
+               progress: Callable[[int, int, str], None] | None = None) -> dict:
+    """Move a non-active store's model folders under *dest* (copy, check each size, remove the original file)."""
+    from hub.pc_profile import model_store  # noqa: PLC0415
+
+    folder, dest = Path(folder), Path(dest)
+    parts = _check_store_target(folder, active)
+    _store_busy(folder)
+    files = _tree(parts)
+    total = sum(s for _p, s in files)
+    # The destination must be outside both stores, free of store folders of its own (no merging) and roomy enough.
+    if model_store.same_folder(dest, folder) or model_store.folder_within(dest, folder):
+        raise Refused("dest_inside_store", str(dest))
+    if model_store.move_target_conflict(dest, [active, folder]):
+        raise Refused("dest_conflict", str(dest))
+    check_destination(folder, dest, total)
+    state = {"done": 0}
+    failed: list[dict] = []
+    moved = 0
+    for path, size in files:
+        rel = path.relative_to(folder)
+        if progress:
+            progress(state["done"], total, path.name)
+        if dry_run:
+            state["done"] += size
+            moved += 1
+            continue
+
+        def tick(n: int, name: str = path.name) -> None:
+            """Count copied bytes so the bar moves inside a multi-gigabyte file."""
+            state["done"] += n
+            if progress:
+                progress(state["done"], total, name)
+
+        before = state["done"]
+        try:
+            target = dest / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _copy_verified(path, target, tick)
+            # The original goes only after the copy's size matched.
+            path.unlink()
+            moved += 1
+        except OSError as exc:
+            failed.append({"name": path.name, "error": str(exc), "bytes": size})
+            state["done"] = before + size
+    if not dry_run:
+        _remove_empty(parts)
+    if progress:
+        progress(total, total, "")
+    return {"schema": SCHEMA, "action": "move", "target": "store", "path": str(folder), "destination": str(dest),
+            "dry_run": dry_run, "count": moved, "freed_bytes": total - sum(f["bytes"] for f in failed), "failed": failed}
+
+
+def _remove_empty(parts: list[Path]) -> None:
+    """Remove the emptied model folders, deepest first; a folder that still holds a file (a failure) stays."""
+    for part in parts:
+        for dirpath, _dirs, _names in sorted(os.walk(part), key=lambda t: -len(t[0])):
+            try:
+                os.rmdir(dirpath)
+            except OSError:
+                continue
