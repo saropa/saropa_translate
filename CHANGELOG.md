@@ -43,29 +43,37 @@ This version makes the release script wait for the Open VSX publish and report w
 
 - The two US spelling lists on Overview (texts and phrases that keep US spelling) take a whole list at once: paste one entry per line or separated by commas, or use Import from file for a .txt or .csv, and one click adds everything deduplicated and says "Added 240, 12 already there".
 - Long US spelling lists show a count, a filter box and one page of 50 with Show more instead of every row.
+- Setup: a step card whose own check is older than the screen's "Checked" time now shows "Checked 2 min ago" (the Files card reads the project check); a card as fresh as the header shows nothing.
 
 ### Fixed
 
 - Language varieties on Overview are tick boxes instead of a dropdown, so a project that ships both European and Canadian French (or both Portuguese or Spanish varieties) can have both on; nothing ticked uses the default and the Not set choice is gone.
 - The varieties row is named "Language varieties" instead of "Which Portuguese, Chinese and others", and the "Needs attention" note on the project languages card now has its fix, an Allow Changes button, in the same card.
+- Command category and tool parameter texts in the extension manifest are now `%key%` references into `package.nls.json`, so they can be translated and the manifest audit rule no longer reports them.
 - Allow Changes and Disallow Changes now respond at once: the button turns to "Allowing..." or "Disallowing..." on the click, the card flips to the new state when the permission is written instead of after the full re-audit, and a refusal still shows its reason inline.
 - The approval row no longer repeats itself: the green "Changes to X are allowed" box is gone (the row says it), the approval row uses a plain icon instead of a bordered pill, and status-framed cards keep only their colored left edge instead of a full outline too.
 
 - Locale coverage no longer shows 100% while strings are missing: the percentage is floored and held at 99 until every string is present.
 - The Qwen engine's stall restart (`restart_ollama`) now needs the owner go-ahead before it stops or starts `ollama serve`, and the Ollama start command shown on the Engines tab on Linux comes from the one shared start-command builder.
+- The language lists no longer drift: the 45 target locales live once in `hub.locale_tags.TARGET_LOCALES`, the project language picker (`LANGUAGE_NAMES`) now offers all 45 and drops the duplicate `ko-KR`, Qwen accepts all 45 (it refused `pt-BR`, `zh-TW` and 19 more), and the flag table has a row for every locale (no flag where none ships) with `zh-Hant` resolved in code.
 - Settings and Engines switches and lists no longer jump back to the old value when a save ends, which made every setting look unclicked and need a second click; the clicked value now stands until the settings are read again, and a refused save still shows the real value
+- An optional model upgrade is no longer drawn as a warning: the "A better model fits this PC" card has a neutral frame and no yellow "Upgrade" badge, the suggested model row and the "Upgrade suggested" step are neutral, the Translate screen's better-model hint is neutral, and the offer no longer raises the Engines tab to "Needs attention" or adds to its count (only unfinished steps do).
 
 ### Updated
 
+- Audit > Overview "Project settings" notes are grouped into one card per kind (64 literal-text notes become one card with a place count) and every card, plus the section header, now says what to change and in which file; kinds the tool can fix (manifest files left out of the settings) get an Add to Settings button.
 - `publish.py` now watches the release.yml run for the new tag for up to 10 minutes (a check every 30 seconds with elapsed time) and ends with Open VSX confirmed, the failing job and step with the run link, not started, or still running; Ctrl+C stops the watch cleanly, and a missing or signed-out `gh` keeps the old pointer line.
 - The Settings "Checked projects" warning now says the fix: "Some projects do not allow changes. Use Allow Changes on each project below."
 - The Settings "Background helper" warning now carries its fix: a Start Background Helper button (Stop Background Helper while it runs) with the failure reason shown in the same card, sharing one click handler with the Translate tab.
-- An optional model upgrade is no longer drawn as a warning: the "A better model fits this PC" card has a neutral frame and no yellow "Upgrade" badge, the suggested model row and the "Upgrade suggested" step are neutral, the Translate screen's better-model hint is neutral, and the offer no longer raises the Engines tab to "Needs attention" or adds to its count (only unfinished steps do).
 - The Setup screen states each fact once: the header verdict lives in its status pill, a finished run shows no second OK pill or printed log path (Open Log stays), the model tag and the upgrade sentence are not repeated, and the files and ready cards keep only their new facts.
+- Setup: the Files card says "1 language" (not "1 languages"), and a clean finish with no summary now shows "Done in 0:12" in the run bar instead of a blank result.
+- The Engines tab's Find Unused Ollama Files scan sits in its own "Free up disk space" card, titled and with a one-sentence intro, visible without opening any engine section; the scan, results and delete flow are unchanged.
 
 ### Internal
 
 - `projconf change --op english-variants` accepts `add-keep-many:` and `add-phrase-many:` (a list, or `-` for standard input) and returns `counts` {added, already, skipped}; several varieties of one language are stored as one `language_names` name joined with " and ", so the stored format and older settings files are unchanged.
+- The pre-commit hook now runs `check_locale_garbage.py` (leaked prompts, loops, wrong script) when a locale catalog is staged and confirms `locale_catalog_check.py` still imports, so the configcheck audit sees both checks wired; `test_locale_list_sync.py` fails when the extension picker, project picker, flag table or Qwen list differs from `TARGET_LOCALES`.
+- Every settings-check note now carries `fix` and `title` fields from `hub/configcheck/notefix.py` (one sentence per rule in `health.json` under `health.fix.*`, a generic sentence for a rule without one); the unit test fails when a registered rule has none.
 
 ---
 
