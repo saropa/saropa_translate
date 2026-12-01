@@ -154,6 +154,12 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   `<major>.x` page. A section without a link passes.
 - Corrected the 0.1.0 section: the extension's first build was read only, with its job controls,
   setup check, notifications and live dashboard turned off until 0.2.0.
+- Fixed `build.py package` refusing the .vsix when this file held an issue number such as `#12` or a
+  relative link: `vsce` rewrote them in the packaged copy. It is now told not to rewrite links.
+- Fixed `build.py check` and `build.py package` failing on a machine whose account is an ordinary
+  word (`root`, `build`, `user`): such a name now counts only inside a home-folder path.
+- Fixed a wrong `[log]` link under a bare "Unreleased" heading going unnoticed: the release checks
+  the renamed heading before it writes any version file.
 
 ---
 

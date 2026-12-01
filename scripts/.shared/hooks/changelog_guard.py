@@ -13,6 +13,8 @@ can read.
 ``log_link_problems`` checks each section's ``[log]`` link against the
 version its heading names. ``build.py check`` runs it, and publish.py runs
 that check before it edits a version file; the commit hook does not run it.
+``publish_flow.apply_version`` runs it again on the renamed text, which is the
+first time a bare ``## Unreleased`` section has a version to compare with.
 
 Exit codes: 0 = clean, 2 = more than one Unreleased section, or an open
 heading that publish.py cannot read.
@@ -90,7 +92,7 @@ def log_link_problems(text: str) -> list[str]:
     line keep the old ``<major>.x`` page, and the link then opens the wrong notes.
     A section with no link is allowed. A section whose heading names no version
     (``## Unreleased``) has nothing to compare with until the release names it,
-    so its links are not judged.
+    so its links are not judged here; the release checks the renamed text.
     """
     text = _HTML_COMMENT.sub("", text)
     headings = list(_SECTION_HEADING.finditer(text))

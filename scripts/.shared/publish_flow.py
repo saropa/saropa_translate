@@ -53,6 +53,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent / "hooks"))
 
 from changelog_guard import UNRELEASED_HEADING as _UNRELEASED  # noqa: E402 - needs the path entry
+from changelog_guard import log_link_problems  # noqa: E402 - needs the path entry
 
 # scripts/.shared/publish_flow.py: the repo root is two folders up.
 REPO = Path(__file__).resolve().parents[2]
@@ -424,8 +425,10 @@ def apply_version(plan: Plan) -> list[str]:
 
     Returns the repo-relative paths it changed. The heading becomes
     ``## [X.Y.Z] - date``; the extension's copy picks it up at package time.
+    All three new texts are built and checked before the first one is written, so a
+    ``ValueError`` leaves every file as it was.
     """
-    changed: list[str] = []
+    pending: list[tuple[Path, str]] = []
     for path, occurrences in ((PACKAGE_JSON, 1), (PACKAGE_LOCK, 2)):
         text = set_json_version(path.read_text(encoding="utf-8"), plan.version, occurrences)
         data = json.loads(text)
@@ -433,15 +436,21 @@ def apply_version(plan: Plan) -> list[str]:
         found = [data.get("version"), data.get("packages", {}).get("", {}).get("version")][:occurrences]
         if any(v != plan.version for v in found):
             raise ValueError(f"{path.name}: version fields not where expected")
-        path.write_text(text, encoding="utf-8", newline="")
-        changed.append(path.relative_to(REPO).as_posix())
+        pending.append((path, text))
     today = time.strftime("%Y-%m-%d")
     root_text = ROOT_CHANGELOG.read_text(encoding="utf-8")
     # Preflight required an open section; rename_unreleased raises if it has vanished since.
-    ROOT_CHANGELOG.write_text(rename_unreleased(root_text, f"## [{plan.version}] - {today}", plan.version),
-                              encoding="utf-8", newline="")
-    changed.append(ROOT_CHANGELOG.relative_to(REPO).as_posix())
-    return changed
+    renamed = rename_unreleased(root_text, f"## [{plan.version}] - {today}", plan.version)
+    # Fix: a bare "## Unreleased" heading names no version, so build.py check cannot judge its
+    # [log] link; only the renamed heading can, and a wrong link must stop the release here.
+    problems = log_link_problems(renamed)
+    if problems:
+        raise ValueError("; ".join(problems))
+    pending.append((ROOT_CHANGELOG, renamed))
+    # Nothing is written until every edit has passed, so there is never a half-versioned tree.
+    for path, text in pending:
+        path.write_text(text, encoding="utf-8", newline="")
+    return [path.relative_to(REPO).as_posix() for path, _ in pending]
 
 
 def publish_marketplace(plan: Plan) -> bool:

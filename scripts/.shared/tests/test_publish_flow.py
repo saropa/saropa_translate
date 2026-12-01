@@ -272,6 +272,30 @@ class ApplyVersionTests(unittest.TestCase):
             self.assertRegex((repo / "CHANGELOG.md").read_text(encoding="utf-8"),
                              r"## \[0\.2\.1\] - \d{4}-\d{2}-\d{2}")
 
+    def test_wrong_log_link_under_a_bare_heading_writes_nothing(self):
+        """Fix: a bare "## Unreleased" link was never judged; the renamed heading is checked first."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            ext = repo / "extension"
+            ext.mkdir()
+            files = {
+                ext / "package.json": '{\n  "name": "x",\n  "version": "0.1.0"\n}\n',
+                ext / "package-lock.json": JsonVersionTests.LOCK,
+                # The link still names the previous release.
+                repo / "CHANGELOG.md": "# C\n\n## Unreleased\n\nNew. [log]("
+                                       + changelog_guard.expected_log_url("0.2.0") + ")\n\n- z\n",
+            }
+            for path, text in files.items():
+                path.write_text(text, encoding="utf-8")
+            plan = flow.Plan(dry_run=False, skip_open_vsx=False, version="0.2.1", name="x")
+            with mock.patch.multiple(flow, REPO=repo, PACKAGE_JSON=ext / "package.json",
+                                     PACKAGE_LOCK=ext / "package-lock.json", ROOT_CHANGELOG=repo / "CHANGELOG.md"):
+                with self.assertRaises(ValueError) as caught:
+                    flow.apply_version(plan)
+            self.assertIn("#v0-2-1", str(caught.exception))
+            for path, text in files.items():
+                self.assertEqual(path.read_text(encoding="utf-8"), text, path.name)
+
     def test_release_files_hold_no_generated_copy(self):
         """The release commit never names the git-ignored extension/CHANGELOG.md."""
         self.assertNotIn(flow.EXTENSION / "CHANGELOG.md", flow.RELEASE_FILES)

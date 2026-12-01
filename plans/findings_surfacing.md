@@ -96,7 +96,7 @@ surface runs its own validator. The problem id (`p-...`, contract `:114`) is the
 Items 3-7 below are the build specs for the open items 1-5 of `followup_open_items_2026.11.30.md`.
 Build order: 4 step 1 before 3 (the panel places settings notes with it), then 3, 5, 6, 7. Every new
 user-facing string goes in the l10n catalogs; every new function and condition gets a why-comment;
-`CHANGELOG.md` gets one line per item under `## Unreleased`. Nothing new in the `scripts/` root.
+`CHANGELOG.md` gets one line per item in the open section (`## [X.Y.Z] - Unreleased`). Nothing new in the `scripts/` root.
 
 3. Extension: Problems panel per design 1.
    - Files: new `extension/src/problemsPanel.ts` (a pure `panelEntries(doc, choices)` and a small

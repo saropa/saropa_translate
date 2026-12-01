@@ -14,6 +14,7 @@ import _isolation  # noqa: E402,F401
 
 import io  # noqa: E402
 import json  # noqa: E402
+import re  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 import zipfile  # noqa: E402
@@ -137,6 +138,39 @@ class CheckVsixTests(unittest.TestCase):
     def test_user_name_is_refused_inside_the_tool(self):
         """The tool exemption covers example paths only."""
         self.assertEqual(len(self._problems({"extension/tool/scripts/a.py": "by SomeUser"})), 1)
+
+    def test_generic_account_name_counts_only_in_a_home_path(self):
+        """Fix: accounts named root, build or user were refused for ordinary words."""
+        for user in ("root", "build", "user"):
+            prose = f"Run {user}.py; the {user} step, scripts/{user}/x and https://example.com/{user}/y."
+            self.assertEqual(cmd_package.text_problems("a", prose, user), [], user)
+            # Built from parts so this file holds no text a path scan would stop on.
+            for path in ("/home/" + user + "/x", "/Users/" + user, "\\\\Users\\\\" + user + "\\\\x",
+                         "~" + user + "/.ssh"):
+                self.assertEqual(cmd_package.text_problems("a", path, user), ["a: this machine's user name"], path)
+            # A longer folder name is another account.
+            self.assertEqual(cmd_package.text_problems("a", "/home/" + user + "er2", user), [], user)
+
+    def test_other_account_names_are_still_refused_as_words(self):
+        """The generic list weakens nothing for a name that is not on it, prose included."""
+        self.assertNotIn("someuser", cmd_package.GENERIC_USERS)
+        self.assertEqual(cmd_package.text_problems("a", "by SomeUser", "someuser"), ["a: this machine's user name"])
+
+    def test_vsce_is_told_not_to_rewrite_links(self):
+        """Fix: vsce rewrote "#12" and relative links, so the packaged changelog differed from the root."""
+        args = cmd_package.vsce_args("node", "x.vsix")
+        self.assertIn("--no-rewrite-relative-links", args)
+        self.assertEqual(args[-2:], ["--out", "x.vsix"])
+
+    def test_readme_links_need_no_rewriting(self):
+        """With rewriting off, a relative README link or image would be broken on the Marketplace."""
+        text = (cmd_package.EXTENSION / "README.md").read_text(encoding="utf-8")
+        # Inline links and images, reference definitions, and raw HTML attributes.
+        targets = [next(filter(None, m)) for m in re.findall(
+            r"\]\(\s*([^)\s]+)|^\s*\[[^\]]+\]:\s*(\S+)|(?:src|href|srcset)=[\"']([^\"']+)", text, re.MULTILINE)]
+        self.assertTrue(targets)
+        for target in targets:
+            self.assertTrue(target.startswith(("https://", "#")), target)
 
     def test_copy_takes_only_shippable_files_and_replaces_a_stale_copy(self):
         """The copy holds the wanted files, ignores itself in git and drops old leftovers."""

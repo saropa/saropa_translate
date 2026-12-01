@@ -43,6 +43,20 @@ Python 3.14, `python -B -m unittest <module>` in `scripts/.shared/tests`:
 - Log-link check: `test_publish_flow` 39 passed (6 new), `test_package_check` 29 passed (1 new), `test_check_console` 1 passed, `test_precommit_secret` 3 passed; `build.py check` passed on the repo's `CHANGELOG.md`.
 - Not run: `publish.py` in any mode.
 
+## Further fixes
+
+- `vsce package` (4.1.1) by default rewrites `#12` issue references and relative links in the packaged README and changelog, so a changelog holding either failed the byte comparison. `build.py package` now passes `--no-rewrite-relative-links` (`cmd_package.vsce_args`), which leaves both files byte for byte, issue references included. `extension/README.md` holds only absolute `https` links; a test keeps it that way, since a relative one would now break on the Marketplace.
+- The user-name scan matched whole words, so an account named `root`, `build` or `user` failed `build.py check` and `build.py package`. Names in `cmd_package.GENERIC_USERS` now count only inside a home-folder path (`/home/<name>`, `/Users/<name>`, `\Users\<name>`, `~<name>`). Every other name is refused as a word, as before.
+- A wrong `[log]` link under a bare `## Unreleased` heading was never checked. `publish_flow.apply_version` now runs `log_link_problems` on the renamed text and writes all three version files only after every edit has passed.
+- Wording in `plans/README.md`, `plans/findings_surfacing.md` and `docs/PROVENANCE.md` now names the current heading form; `docs/PROVENANCE.md` also names the heading-form and `[log]` link checks.
+
+Verification:
+
+- Throwaway extension in `d:\tmp`, installed `vsce` 4.1.1: without the flag the changelog and README were rewritten; with it both were unchanged.
+- `test_package_check` 33 passed, `test_publish_flow` 40 passed, `test_check_console` 1, `test_precommit_secret` 3, `test_data_paths` 4, `test_entry_dispatch` 40 run with 1 skipped, `test_cmd_test_npm` 4, `test_screens_cmd` 15, all passed.
+- `build.py check`: passed.
+- `build.py package`: passed twice, once with a temporary `#12` line in `CHANGELOG.md` (removed afterwards) and once on the final file. Extension tests 865 of 865; 576 files; the extension activated and opened every tab; `extension/CHANGELOG.md` was byte-identical to the root file.
+
 ## Open items
 
 - The saropa.com changelog page is not live, so the `[log]` links return 404.

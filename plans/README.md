@@ -94,7 +94,7 @@ no real translation run or pull through the hub is recorded. The Dart translatio
 
 Bug reports: hub defects in `bugs/`, project translation reports in `bugs/qa_queue/` as input for the
 hub's audit and repair work (no stubs in the projects), owner checks in `bugs/human/`. `CHANGELOG.md`
-has one `## Unreleased` section.
+has one open section, headed `## [X.Y.Z] - Unreleased` (or `## Unreleased`).
 
 ## Where workstreams meet (contracts)
 

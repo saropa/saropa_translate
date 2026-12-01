@@ -7,7 +7,8 @@
 3. CHANGELOG.md has at most one Unreleased section, headed in a form publish.py reads.
 4. CHANGELOG.md holds no drive path, key or this machine's user name: it ships in
    the .vsix, and finding it only at packaging comes after publish.py has edited
-   the version files.
+   the version files. An account name that is an ordinary word (``root``,
+   ``build``) counts only inside a home-folder path.
 5. Every ``[log]`` link in CHANGELOG.md points at the version its section's heading
    names (``<major>.x/#vX-Y-Z``); a section without a link passes.
 

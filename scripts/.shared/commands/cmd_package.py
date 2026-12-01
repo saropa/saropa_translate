@@ -117,6 +117,19 @@ FORBIDDEN = {
     "API key": re.compile(r"\b(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|AIza[0-9A-Za-z_-]{30,})"),
 }
 
+# Account names that are also ordinary words in code and release notes. A whole-word search for
+# one refused every package and failed ``build.py check`` on such a machine, and the bare word
+# identifies nobody; for these only a home-folder path (USER_HOME) counts. Any other account
+# name is still refused wherever it appears as a word.
+GENERIC_USERS = frozenset({
+    "admin", "administrator", "build", "builder", "code", "default", "developer", "docker", "guest",
+    "home", "local", "model", "owner", "project", "public", "root", "runner", "server", "system",
+    "test", "tester", "ubuntu", "user", "users", "vagrant", "work",
+})
+# What comes before a name that is a home folder: /home/x, /Users/x, \Users\x (one or more
+# backslashes, as source files write them) and ~x.
+USER_HOME = r"(?:(?<![A-Za-z0-9_])(?:home|users|documents and settings)(?:\\+|/+)|~)"
+
 # Removed from every child: packaging must never carry the owner's go-ahead.
 DROPPED_ENV = ("SAROPA_TRANSLATE_OWNER_GO", "SAROPA_TRANSLATE_TARGET", "SAROPA_I18N_MACHINE_TRANSLATE")
 
@@ -208,7 +221,8 @@ def text_problems(name: str, text: str, user: str, bundled: bool = False) -> lis
 
     The one scan for packaged files and, in ``build.py check``, for the root
     CHANGELOG.md before a release edits any file. *bundled* marks a tool file,
-    where the documented example paths are accepted.
+    where the documented example paths are accepted. *user* is refused as a word,
+    or only as a home-folder path when it is one of GENERIC_USERS.
     """
     problems: list[str] = []
     for label, pattern in FORBIDDEN.items():
@@ -221,8 +235,11 @@ def text_problems(name: str, text: str, user: str, bundled: bool = False) -> lis
             line = text.count("\n", 0, found.start()) + 1
             problems.append(f"{name}:{line}: {label}")
     # A short or empty account name would match ordinary words.
-    if len(user) >= 4 and re.search(rf"\b{re.escape(user)}\b", text, re.IGNORECASE):
-        problems.append(f"{name}: this machine's user name")
+    if len(user) >= 4:
+        # A generic name such as "build" is prose almost anywhere; it names this machine only in a path.
+        before = USER_HOME if user.lower() in GENERIC_USERS else r"\b"
+        if re.search(rf"{before}{re.escape(user)}\b", text, re.IGNORECASE):
+            problems.append(f"{name}: this machine's user name")
     return problems
 
 
@@ -501,6 +518,18 @@ def verify_vsix(path: Path) -> list[str]:
         return [f"the activation check could not run: {type(error).__name__}: {error}"]
 
 
+def vsce_args(node: str, out_name: str) -> list[str]:
+    """The ``vsce package`` command line that writes *out_name*.
+
+    Fix: by default vsce rewrites ``#12`` issue references and relative links in the
+    README and changelog it packages, so the packaged changelog never matched the root
+    file byte for byte and the package was refused. ``--no-rewrite-relative-links``
+    (vsce 4.1.1) leaves both files as written, issue references included. The README
+    must therefore use absolute links only (a unit test checks it).
+    """
+    return [node, str(VSCE), "package", "--no-rewrite-relative-links", "--out", out_name]
+
+
 def _run(args: list[str], env: dict[str, str]) -> int:
     """Run one tool inside extension/ and return its exit code."""
     return subprocess.run(args, cwd=str(EXTENSION), env=env, check=False).returncode
@@ -539,7 +568,7 @@ def main() -> int:
     try:
         print(f"package: bundling {copy_tool(REPO, TOOL, tool_names)} tool files", flush=True)
         # Dependencies are included so the icon font ships; .vscodeignore picks its three files.
-        code = _run([node, str(VSCE), "package", "--out", target.name], env)
+        code = _run(vsce_args(node, target.name), env)
     finally:
         license_copy.unlink(missing_ok=True)
         # Under F5 a copy left in place would be used instead of the checkout's own scripts.
