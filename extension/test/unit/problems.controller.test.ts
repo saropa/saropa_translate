@@ -63,7 +63,7 @@ describe("Problems view model", () => {
     assert.deepEqual(s.groups.map((g) => [g.id, g.count]), [["unused:unused", 1], ["unused:maybe_used", 1]]);
     assert.deepEqual(s.rows.map((x) => [x.key, x.kind, x.detail, x.actions]), [
       ["oldBanner", "unused", "english_only", ["where"]],
-      ["status_archived", "maybe_used", "dynamic_prefix", ["where"]]]);
+      ["*", "maybe_used", "dynamic_prefix", ["where"]]]);
     assert.equal(s.rows[0].where[0].label, "lib/l10n/app_en.arb:20");
     assert.ok(!s.rows.some((x) => x.actions.includes("removeUnused")));
     // A forged Remove click asks nothing, runs nothing, and says how to delete them instead.
@@ -90,7 +90,7 @@ describe("Problems view model", () => {
     const unused = s.rows.filter((x) => x.severity === "unused");
     // The uncertain text has no Remove action: only the place to check, its reason and its own kind and group.
     assert.deepEqual(unused.map((x) => [x.key, x.kind, x.group, x.actions]), [["oldBanner", "unused", "unused:unused", ["removeUnused"]],
-      ["status_archived", "maybe_used", "unused:maybe_used", ["where"]]]);
+      ["*", "maybe_used", "unused:maybe_used", ["where"]]]);
     assert.equal(unused[1].detail, "dynamic_prefix");
     assert.equal(unused[1].where[0].label, "lib/status.dart:12");
     assert.equal(unused[0].id, unusedId("lib/l10n/app_en.arb", "oldBanner"));
@@ -107,9 +107,31 @@ describe("Problems view model", () => {
     const data = fixture<ProjectCheck>("project-check.ok.json");
     data.unused = data.unused.map((u) => ({ key: u.key, resource: u.resource, dynamic: u.dynamic }));
     const s = rig({ checks: { project: passed("project", data) } }).state();
-    const maybe = s.rows.find((x) => x.key === "status_archived")!;
+    const maybe = s.rows.find((x) => x.kind === "maybe_used")!;
     assert.deepEqual([maybe.kind, maybe.detail, maybe.where, maybe.actions], ["maybe_used", "dynamic_prefix", [], []]);
     assert.equal(s.totals.unused, 1);
+  });
+
+  it("summarizes uncertain texts into one row per blocking pattern, never one row per text", () => {
+    // Fix: a scan that read no code made every text "maybe still used": thousands of identical rows.
+    const data = fixture<ProjectCheck>("project-check.ok.json");
+    const many = (n: number, key: (i: number) => string, extra: Record<string, unknown>) => Array.from({ length: n }, (_, i) =>
+      ({ key: key(i), resource: "dashboard/strings/engines.en.json", dynamic: true, ...extra }));
+    data.unused = [
+      ...many(40, (i) => `engines.node.${i}`, { reason: "dynamic_prefix", pattern: "engines.node.*", where: [{ file: "dashboard/js/a.js", line: 3 }] }),
+      ...many(25, (i) => `engines.other.${i}`, { reason: "name_in_source", pattern: "x", where: [{ file: "scripts/x.py", line: 9 }] }),
+      ...many(7, (i) => `engines.lost.${i}`, { reason: "scan_untrusted", pattern: "", where: [] }),
+    ] as ProjectCheck["unused"];
+    const s = rig({ checks: { project: passed("project", data) } }).state();
+    const maybe = s.rows.filter((x) => x.kind === "maybe_used");
+    assert.deepEqual(maybe.map((x) => [x.key, x.count, x.detail, x.actions]), [
+      ["engines.node.*", 40, "dynamic_prefix", ["where"]],
+      ["scripts/x.py", 25, "name_in_source", ["where"]],
+      ["dashboard/strings/engines.en.json", 7, "scan_untrusted", []]]);
+    assert.deepEqual(maybe[0].examples, ["engines.node.0", "engines.node.1", "engines.node.2"]);
+    // The group counts the patterns to decide on, and none of them is removable.
+    assert.equal(s.groups.find((g) => g.id === "unused:maybe_used")!.count, 3);
+    assert.ok(!maybe.some((x) => x.actions.includes("removeUnused")));
   });
 
   it("offers Keep in English only where a text may stay English, with the words of the English to pick", () => {

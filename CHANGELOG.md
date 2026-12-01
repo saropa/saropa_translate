@@ -48,6 +48,7 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ### Fixed
 
+- Problems: the "Maybe still used" group no longer lists every text of the project (4,660 identical rows): the unused check now reads the hub's own Python and dashboard code, and the texts it still cannot prove are one row per blocking pattern with a count and examples, in a closed group that says once what to do.
 - Language varieties on Overview are tick boxes instead of a dropdown, so a project that ships both European and Canadian French (or both Portuguese or Spanish varieties) can have both on; nothing ticked uses the default and the Not set choice is gone.
 - The varieties row is named "Language varieties" instead of "Which Portuguese, Chinese and others", and the "Needs attention" note on the project languages card now has its fix, an Allow Changes button, in the same card.
 - Command category and tool parameter texts in the extension manifest are now `%key%` references into `package.nls.json`, so they can be translated and the manifest audit rule no longer reports them.
@@ -74,6 +75,7 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ### Internal
 
+- Key scan: `.saropa-translate/config.yaml` gives every hub, dashboard and extension catalog a `key_scan` section (the default globs matched no file, so every key was `scan_untrusted`); new Python lexer for `t()` calls, `plural_functions` (`tp`), literal choices (`a ? "x" : "y"`), sibling catalogs not reported as missing, a per-run token cache, a lexer fix for a regex inside a template substitution, and a `pattern` field on uncertain rows.
 - `projconf change --op english-variants` accepts `add-keep-many:` and `add-phrase-many:` (a list, or `-` for standard input) and returns `counts` {added, already, skipped}; several varieties of one language are stored as one `language_names` name joined with " and ", so the stored format and older settings files are unchanged.
 - The pre-commit hook now runs `check_locale_garbage.py` (leaked prompts, loops, wrong script) when a locale catalog is staged and confirms `locale_catalog_check.py` still imports, so the configcheck audit sees both checks wired; `test_locale_list_sync.py` fails when the extension picker, project picker, flag table or Qwen list differs from `TARGET_LOCALES`.
 - Every settings-check note now carries `fix` and `title` fields from `hub/configcheck/notefix.py` (one sentence per rule in `health.json` under `health.fix.*`, a generic sentence for a rule without one); the unit test fails when a registered rule has none.

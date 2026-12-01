@@ -217,7 +217,8 @@
       Object.keys(menus).forEach(function (id) { menus[id].destroy(); delete menus[id]; });
       parts.empty = kit.empty(t("problems.empty.filtered"), { label: t("problems.empty.clear"), onClick: clearFilters });
       parts.list = kit.groupedList({ label: t("problems.list.label"), selectable: true, groups: [], empty: parts.empty,
-        collapsed: [LABEL_GROUP], foldId: "problems",
+        // The maybe-used group is information with nothing to fix on this screen, so it starts closed.
+        collapsed: [LABEL_GROUP, "unused:" + MAYBE_USED, "lang:" + MAYBE_USED], foldId: "problems",
         onSelect: function (ids) {
           selection = ids;
           drawActions();
@@ -532,9 +533,10 @@
       const busy = state.busy || [];
       const toRow = function (row) {
         return { id: row.id, label: rowLabel(row), content: rowContent(row), busy: busy.indexOf(row.id) >= 0, error: errors[row.id] || null,
-          level: kit.level(SEVERITY_TONES[row.severity]),
-          // An uncertain text is not "Unused": its badge says it may still be used.
-          word: row.kind === MAYBE_USED ? t("problems.severity.maybe_used") : t("problems.severity." + row.severity) };
+          // Maybe-used rows are neutral information (nothing here is wrong): no status border and no badge, so the
+          // group is not a pile of warnings the person cannot clear.
+          level: row.kind === MAYBE_USED ? null : kit.level(SEVERITY_TONES[row.severity]),
+          word: row.kind === MAYBE_USED ? "" : t("problems.severity." + row.severity) };
       };
       if (view.groupBy === "language") {
         const order = (state.languages || []).map(function (l) { return l.locale; });
@@ -550,7 +552,7 @@
           count: unused.length, rows: unused.map(toRow) });
         const maybe = rows.filter(function (r) { return r.kind === MAYBE_USED; });
         groups.push({ id: "lang:" + MAYBE_USED, title: t("problems.kind.maybe_used"), detail: t("problems.meaning.maybe_used"),
-          tone: "warn", count: maybe.length, rows: maybe.map(toRow) });
+          tone: null, count: maybe.length, rows: maybe.map(toRow) });
         // Thousands of these would bury every language, so they stay one group here too.
         const labels = rows.filter(function (r) { return r.kind === "short_label"; });
         const whole = (state.groups || []).find(function (g) { return g.id === LABEL_GROUP; });
@@ -564,7 +566,7 @@
         // Unfiltered, the check's exact count is shown (rows may have been cut short); filtered, the rows shown.
         const exact = !filtered() && (view.showKnown || !state.known);
         const count = exact ? g.count : mine.length;
-        return { id: g.id, title: t("problems.kind." + g.kind), detail: t("problems.meaning." + g.kind), tone: SEVERITY_TONES[g.severity],
+        return { id: g.id, title: t("problems.kind." + g.kind), detail: t("problems.meaning." + g.kind), tone: g.kind === MAYBE_USED ? null : SEVERITY_TONES[g.severity],
           count: count, rows: mine.map(toRow) };
       }).filter(function (g) { return g.rows.length; }));
     }
@@ -743,7 +745,12 @@
         button.dataset.act = action;
         return button;
       };
-      const head = row.severity === "unused"
+      const head = row.kind === MAYBE_USED
+        // One summary row per blocking pattern: the pattern, how many texts it holds and the file they are in.
+        ? el("div", { class: "pr-row-head" }, [kit.icon("symbol-string"), el("code", { class: "pr-id", text: row.key }),
+          el("span", { class: "pr-tag", text: tp("problems.maybe.count", row.count || 1) }),
+          el("span", { class: "pr-file kit-muted", text: t("problems.unused.file", { file: row.resource }) })])
+        : row.severity === "unused"
         ? el("div", { class: "pr-row-head" }, [kit.icon("symbol-string"), el("code", { class: "pr-id", text: row.key }),
           el("span", { class: "pr-file kit-muted", text: t("problems.unused.file", { file: row.resource }) })])
         // Grouped by language, the group title already names the language, so the row shows only the text ID;
@@ -775,11 +782,13 @@
             row.repair.needsReview ? el("span", { class: "pr-tag", text: t("problems.row.needs_review") }) : null]));
         }
       } else if (row.dynamic) {
-        // Why the text may still be used (the reason code from the check), then what to do about it.
-        // One short line says what to do; the reason sits in a closed "Why" so the row stays short.
-        lines.push(el("p", { class: "kit-muted", text: t("problems.unused.next") }));
-        lines.push(el("details", { class: "pr-why kit-muted" }, [el("summary", { text: t("problems.unused.why") }),
-          el("p", { text: t("problems.unused.reason." + (row.detail || "dynamic_prefix")) })]));
+        // Fix: every row repeated the same instruction and a "Why" disclosure. The group header now says what to do
+        // once; a row says only its own fact (why this pattern blocks the proof) and a few example IDs.
+        lines.push(el("p", { class: "kit-muted", text: t("problems.unused.reason." + (row.detail || "dynamic_prefix")) }));
+        if (row.examples && row.examples.length) {
+          lines.push(el("p", { class: "kit-muted pr-examples" }, [el("code", { text: row.examples.join(", ") +
+            ((row.count || 0) > row.examples.length ? ", ..." : "") })]));
+        }
       } else if (row.detail === "english_only") {
         // English-only project: no Remove button (nothing but the English file holds the text), so say the next step.
         lines.push(el("p", { class: "kit-muted", text: t("problems.unused.english_only") }));

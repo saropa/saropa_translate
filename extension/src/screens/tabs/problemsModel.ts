@@ -120,6 +120,12 @@ export interface RowView {
   repair: { id: string; kind: Repair["kind"]; before: string; after: string; highlight: Repair["highlight"]; needsReview: boolean } | null;
   /** Unused-scan rows only: code may still read the text (kind "maybe_used"), so it is never offered for removal. */
   dynamic: boolean;
+  /**
+   * "Maybe still used" summary rows only: how many texts the one pattern holds and a few of their IDs. The row
+   * stands for the whole pattern, so thousands of texts are a few lines to decide on, not one line each.
+   */
+  count?: number;
+  examples?: string[];
   /** Words of the English that "Always Keep a Word in English" offers, in order. */
   words: string[];
   /**
@@ -256,7 +262,7 @@ export function groupId(severity: string, kind: string): string {
 
 /** The row id of an unused text: stable while its file and ID stay. */
 export function unusedId(resource: string, key: string): string {
-  return "u-" + crypto.createHash("sha256").update(`${resource}\u001f${key}`, "utf8").digest("hex").slice(0, 16);
+  return "u-" + crypto.createHash("sha256").update(`${resource}${key}`, "utf8").digest("hex").slice(0, 16);
 }
 
 /**
@@ -380,9 +386,12 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
   // Unused texts are in their own list in the contract; here they are rows of the "unused" group.
   const englishOnly = check.state === "only_english";
   for (const u of check.unused || []) {
-    // Uncertain texts get their own kind and group: shown apart, with the reason code in `detail` (the screen words
-    // it) and the evidence as places to open, and no Remove action.
-    const kind: RowKind = u.dynamic ? MAYBE_USED : "unused";
+    // Uncertain texts are summarized per blocking pattern below (maybeSummaries), never one row per text.
+    if (u.dynamic) {
+      continue;
+    }
+    // Certain texts keep their own row, with Remove (or the place to edit by hand).
+    const kind: RowKind = "unused";
     const evidence = u.dynamic ? (u.where || []).slice(0, MAX_WHERE).map((w) => ({ label: `${w.file}:${w.line}`, ref: ref(w.file, w.line) })) : [];
     // English only: the removal command has no project to write (no settings, no other language file) and never
     // edits English, so a Remove button would be a dead end. The row opens the text in its English file instead.
@@ -401,6 +410,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       issue: null,
     });
   }
+  rows.push(...maybeSummaries(check, ref, check.source?.locale || "en"));
   // Texts Saropa Lints found in code: a warning each, whose one action opens the line.
   for (const l of check.not_in_catalog || []) {
     const where = l.line ? [{ label: `${l.file}:${l.line}`, ref: ref(l.file, l.line) }] : [{ label: l.file, ref: ref(l.file) }];
@@ -411,6 +421,48 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     });
   }
   return rows;
+}
+
+/** Example text IDs kept on a "maybe still used" summary row. */
+const MAYBE_EXAMPLES = 3;
+
+/**
+ * One row per blocking pattern for the uncertain texts of the unused scan. Fix: every text the scan could not
+ * prove unused was its own row with the same sentence (4,660 identical rows when the scan read no code). What
+ * the person can act on is the pattern that blocks the proof, so texts are grouped by reason, project file and
+ * that pattern: a run-time name start ("engines.*"), the code file that still names them, the code line that
+ * can build any name, or the whole catalog when the scan itself read too little.
+ */
+export function maybeSummaries(check: ProjectCheck, ref: (file: string, line?: number) => string, locale: string): RowView[] {
+  const groups = new Map<string, { reason: string; label: string; resource: string; keys: string[];
+    place: { file: string; line: number } | null }>();
+  for (const u of check.unused || []) {
+    if (!u.dynamic) {
+      continue;
+    }
+    // A document from an older tool has no reason: "dynamic_prefix" was the only uncertain case then.
+    const reason = u.reason || "dynamic_prefix";
+    const first = (u.where || [])[0] || null;
+    // The label is what the person looks for: the name start, or the code place; a catalog the scan did not
+    // trust has neither, so it is named by its file.
+    const label = reason === "dynamic_prefix" ? (u.pattern || "*")
+      : reason === "scan_untrusted" || !first ? u.resource
+        : reason === "dynamic_unknown" ? `${first.file}:${first.line}` : first.file;
+    const id = [reason, label, u.resource].join("|");
+    const entry = groups.get(id) || { reason, label, resource: u.resource, keys: [], place: first };
+    entry.keys.push(u.key);
+    groups.set(id, entry);
+  }
+  return [...groups.entries()].map(([id, g]) => {
+    const where = g.place ? [{ label: `${g.place.file}:${g.place.line}`, ref: ref(g.place.file, g.place.line) }] : [];
+    return {
+      id: "m-" + crypto.createHash("sha256").update(id, "utf8").digest("hex").slice(0, 16),
+      group: groupId("unused", MAYBE_USED), severity: "unused" as const, kind: MAYBE_USED as RowKind, key: g.label,
+      locale, resource: g.resource, english: "", value: null, detail: g.reason, known: false, where,
+      repair: null, dynamic: true, count: g.keys.length, examples: g.keys.slice(0, MAYBE_EXAMPLES), words: [],
+      allow: null, actions: where.length ? ["where" as RowAction] : [], issue: null,
+    };
+  });
 }
 
 /** The group headers, in the check's order, with the unused group last when it has rows. */
@@ -425,7 +477,8 @@ export function buildGroups(check: ProjectCheck): GroupView[] {
   const list = check.unused || [];
   // Fix: uncertain texts were counted in the unused group; they are not unused, so they have their own group.
   const unused = list.filter((u) => !u.dynamic).length;
-  const maybe = list.length - unused;
+  // The group counts its summary rows (the patterns to decide on), as the list shows them.
+  const maybe = maybeSummaries(check, () => "", "en").length;
   if (unused) {
     // The exact count is totals.unused (it excludes uncertain texts); the list holds every text (never cut short).
     groups.push({ id: groupId("unused", "unused"), severity: "unused", kind: "unused", count: check.totals.unused ?? unused });
