@@ -215,7 +215,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("profile_storage.dry_run", "settings", { by: "profile_storage.measure" }),
   control("profile_storage.measure", "settings"),
   auto("settings.show", "settings"),
-  control("settings.set", "settings"),
+  // Engines saves the settings beside the models with it too (settings UI plan 4.4).
+  control("settings.set", "settings", { also: ["engines"] }),
   auto("settings.history", "settings"),
   auto("daemon.status", "settings", { dev: true }),
   auto("daemon.signals", "settings", { dev: true }),

@@ -195,5 +195,17 @@
   "engines.unavailable.old_python.why": "Saropa Translate needs Python {minimum} or newer.",
   "engines.unavailable.no_tool.title": "Tool files not found",
   "engines.unavailable.no_tool.why": "The Saropa Translate tool files are not on this PC. Reinstall the extension.",
-  "engines.unavailable.get_python": "Get Python"
+  "engines.unavailable.get_python": "Get Python",
+  "engines.settings.info": "What {name} does",
+  "engines.settings.on": "On",
+  "engines.settings.off": "Off",
+  "engines.settings.saving": "Saving…",
+  "engines.settings.fixed": "This fixed model replaces the table below: {version}.",
+  "engines.settings.use_table": "Use the Table Instead",
+  "engines.settings.pinned": "{name} is set on this PC and fixes the model to {model}. The model chosen here is not used.",
+  "engines.settings.pinned_hidden": "{name} is set on this PC and fixes the model. The model chosen here is not used.",
+  "engines.settings.add_fallback": "Add a smaller model",
+  "engines.settings.remove_fallback": "Remove {version}",
+  "engines.settings.no_fallback": "None. The run stops when this model will not load.",
+  "engines.settings.no_smaller": "No smaller model is on this PC."
 }

@@ -1,7 +1,7 @@
 # Settings UI: every setting reachable, grouped by task
 
 **Status: APPROVED, building.** Written 2026-11-30. Owner approved the whole plan and rulings O-S1 to
-O-S6 (section 6), and added the requirements in section 4.7. Steps: 11 (section 5). Steps 1-5 done.
+O-S6 (section 6), and added the requirements in section 4.7. Steps: 11 (section 5). Steps 1-7 done.
 
 Owner request: "we need a logical UI for all settings". Follows `docs/UI_STYLE_GUIDE.md` (draft),
 `plans/PLAN_extension_ux.md` sections 6, 7.1-7.3 and 12, and owner rulings R34 (every CLI function has a

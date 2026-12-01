@@ -24,9 +24,11 @@
  */
 import { EnginesData, CliModelRow, CliCommand, REFRESH_ARGS } from "../../checks/kinds/engines";
 import { KeysData } from "../../checks/kinds/keys";
+import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
 import { setupLevel, StatusLevel } from "../status";
 import { ConfirmRequest, ControlSpec, TabContext, TabController } from "../tab";
+import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
 
@@ -194,6 +196,11 @@ export interface EnginesView {
   languages: { locale: string; name: string }[];
   keysNote: string | null;
   dev: boolean;
+  /**
+   * The settings that belong beside the models (settings UI plan 4.4): the fixed model, the pinned
+   * model, the key source switch and the per-model fallbacks. Null until the tool sent its settings.
+   */
+  settings: EnginesSettingsView | null;
 }
 
 // ---- reading the checks --------------------------------------------------------------------------
@@ -543,7 +550,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev).rows, models: [],
     machine: { cardGb: null, freeText: null, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null,
+    readLicenses: null, licenses: null, settings: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -580,6 +587,8 @@ export function buildView(input: ViewInput): EnginesView {
     // Licenses are read from downloaded model files, so with none there is nothing to read.
     readLicenses: cli.models.some((m) => m.installed === true) ? READ_LICENSES : null,
     licenses: input.licenses || null,
+    // Filled by the controller from the settings check (enginesSettings.ts); the builder stays pure.
+    settings: null,
   };
 }
 
@@ -610,7 +619,9 @@ type Pending =
   | { kind: "useForLanguage"; tag: string; modelId: string; locale: string }
   | { kind: "defaultForLanguage"; locale: string }
   | { kind: "keySet"; engine: string; key: string }
-  | { kind: "keyDelete"; engine: string };
+  | { kind: "keyDelete"; engine: string }
+  // A widening switch of the settings part (enginesSettings.ts), saved from its confirm click.
+  | SettingPending;
 
 /** The newest engine data from a context. */
 function engineData(ctx: TabContext): EnginesData | null {
@@ -700,6 +711,10 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
     case "keyDelete":
       await ctx.run({ label: t("Deleting the service key"), script: "translate", args: ["keys", "delete", p.engine], log: "onFailure" });
       ctx.requestCheck("keys", "key deleted");
+      return;
+    case "setting":
+      // The settings part saves and reports in its own row; the engine check is not affected.
+      await confirmSetting(p, ctx);
       return;
   }
   ctx.requestCheck("engines", p.kind);
@@ -834,6 +849,8 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "models.fetch_license", label: "Get License Text", gate: "download" },
   { fn: "keys.set", label: "Add or Replace Key", gate: "write" },
   { fn: "keys.delete", label: "Delete Key", gate: "delete" },
+  // The settings beside the models (settings UI plan 4.4): fixed model, key source, fallbacks, main memory.
+  { fn: "settings.set", label: "Engine Settings", gate: "write" },
 ];
 
 /** The memory key of the suggestion set aside with Not Now. */
@@ -844,8 +861,9 @@ const LICENSES = "engines.licenses";
 export const controller: TabController = {
   id: "engines",
   section: "setup",
-  // The prerequisite first (plan 4A.2); the project check feeds the flowchart's translation-files node.
-  checks: ["prereq", "engines", "keys", "project"],
+  // The prerequisite first (plan 4A.2); the project check feeds the flowchart's translation-files node;
+  // the settings check feeds the settings beside the models (settings UI plan 4.4).
+  checks: ["prereq", "engines", "keys", "project", "settings"],
   controls: CONTROLS,
 
   state(ctx) {
@@ -855,6 +873,9 @@ export const controller: TabController = {
       dismissed: typeof ctx.memory[DISMISSED] === "string" ? ctx.memory[DISMISSED] as string : null,
       licenses: (ctx.memory[LICENSES] as LicenseResult | undefined) || null,
     });
+    // The settings beside the models, from the tool's settings catalog (settings UI plan step 7).
+    view.settings = settingsView(ctx, ctx.check<SettingsData>("settings"), ctx.check<EnginesData>("engines"),
+      ctx.check<PrereqData>("prereq"));
     // A failed check with a log gets Open Log (style guide 4): the screen only ever sees a token.
     if (view.error?.log) {
       view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
@@ -910,6 +931,10 @@ export const controller: TabController = {
         return;
       }
       ctx.refresh();
+      return;
+    }
+    // The settings beside the models (enginesSettings.ts) save from their own clicks.
+    if (await handleSettingOp(op, args, ctx)) {
       return;
     }
     const request = confirmFor(op, args, ctx);

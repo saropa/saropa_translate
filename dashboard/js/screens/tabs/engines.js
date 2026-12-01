@@ -340,6 +340,124 @@
     ]);
   }
 
+  // ------------------------------------------------------------------ settings beside the models
+
+  /**
+   * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
+   * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set, focus kept on the button.
+   */
+  function settingName(ctx, s) {
+    const aboutId = "engines-about-" + s.id.replace(/[^A-Za-z0-9_-]/g, "_") + "-" + (s.suffix || "");
+    const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: s.about });
+    const button = kit.iconButton("info", ctx.t("engines.settings.info", { name: s.label }), function () {
+      about.hidden = !about.hidden;
+      button.setAttribute("aria-expanded", String(!about.hidden));
+    }, { class: "set-info" });
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", aboutId);
+    return { head: el("span", { class: "set-setting-name" }, [el("span", { class: "set-setting-label", text: s.label }), button]), about: about };
+  }
+
+  /** A save's outcome in its row: saving, saved, or the tool's refusal with Open Log. */
+  function outcomeLine(ctx, o) {
+    if (!o) { return null; }
+    if (o.phase === "saving") { return el("span", { class: "set-row-status", role: "status" }, [kit.spinner(), el("span", { text: ctx.t("engines.settings.saving") })]); }
+    return kit.statusFrame(el("span", { class: "set-result", role: o.level === "problem" ? "alert" : "status" }, [
+      kit.status({ level: o.level, compact: true }).node, el("span", { class: "set-result-text", text: o.line || "" }),
+      o.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { ctx.openRef(o.logRef); } }) : null]), o.level);
+  }
+
+  /**
+   * An on/off setting as a switch that saves on one click (settings UI plan 4.7 item 4). The switch flips
+   * and says Saving at once; a switch that widens what the tool may do only asks first (the bar on top).
+   */
+  function switchRow(ctx, s, op, args) {
+    const name = settingName(ctx, s);
+    const word = el("span", { class: "set-switch-word", text: ctx.t(s.on ? "engines.settings.on" : "engines.settings.off") });
+    const status = el("span", { class: "set-row-status", role: "status" }, outcomeLine(ctx, s.outcome));
+    const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(s.on)), "aria-label": s.label },
+      [el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })), word]);
+    node.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
+    node.addEventListener("click", function () {
+      const next = !s.on;
+      if (!(s.confirm && next)) {
+        node.setAttribute("aria-checked", String(next));
+        word.textContent = ctx.t(next ? "engines.settings.on" : "engines.settings.off");
+        status.replaceChildren(kit.spinner(), el("span", { text: ctx.t("engines.settings.saving") }));
+        node.disabled = true;
+      }
+      ctx.op(op, Object.assign({}, args, { on: next }));
+    });
+    return el("div", { class: "set-setting engines-setting", dataset: { row: s.id } }, [
+      el("div", { class: "set-setting-head" }, [name.head, el("span", { class: "set-setting-control" }, node)]), name.about, status]);
+  }
+
+  /** The yellow banners: a fixed model replaces the table; a PC variable pins the model. */
+  function settingBanners(ctx, s) {
+    const out = [];
+    if (s.fixed) {
+      const name = settingName(ctx, s.fixed);
+      out.push(kit.statusFrame(el("div", { class: "kit-card engines-setting-banner", dataset: { row: s.fixed.id } }, [
+        el("div", { class: "set-setting-head" }, [name.head, kit.status({ level: "attention", compact: true }).node]), name.about,
+        el("p", { text: ctx.t("engines.settings.fixed", { version: s.fixed.model.version }) }),
+        el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.settings.use_table"),
+          onClick: function () { ctx.op("useTable", null); } })]),
+        outcomeLine(ctx, s.fixed.outcome)]), "attention"));
+    }
+    if (s.pinned) {
+      const name = settingName(ctx, s.pinned);
+      out.push(kit.statusFrame(el("div", { class: "kit-card engines-setting-banner", dataset: { row: s.pinned.id } }, [
+        el("div", { class: "set-setting-head" }, [name.head, kit.status({ level: "attention", compact: true }).node]), name.about,
+        el("p", { text: s.pinned.model ? ctx.t("engines.settings.pinned", { name: s.pinned.name, model: s.pinned.model })
+          : ctx.t("engines.settings.pinned_hidden", { name: s.pinned.name }) }),
+        s.pinned.fix ? commandBox(ctx, s.pinned.fix) : null]), "attention"));
+    }
+    return out.length ? out : null;
+  }
+
+  /** The key source switch and, for developers, Thinking off. */
+  function settingSwitches(ctx, s) {
+    const out = [];
+    if (s.keysFromEnv) { out.push(switchRow(ctx, s.keysFromEnv, "setting", { id: s.keysFromEnv.id })); }
+    if (s.thinkOff) { out.push(switchRow(ctx, s.thinkOff, "setting", { id: s.thinkOff.id })); }
+    return out.length ? el("div", { class: "kit-card engines-settings" }, out) : null;
+  }
+
+  /**
+   * One installed model's settings (plan 4.4): the smaller models to try, in order, each with Remove,
+   * and Add from the smaller installed models; for developers, the main-memory switch.
+   */
+  function modelSettings(ctx, m) {
+    const ms = m.settings;
+    if (!ms) { return null; }
+    const parts = [];
+    if (m.stepDown) {
+      const name = settingName(ctx, Object.assign({}, m.stepDown, { suffix: m.tag }));
+      const add = ms.offered.length ? el("select", { class: "engines-select", "aria-label": ctx.t("engines.settings.add_fallback"),
+        dataset: { focus: "fallback-" + m.tag } }, [el("option", { value: "", text: ctx.t("engines.settings.add_fallback") })]
+        .concat(ms.offered.map(function (o) { return el("option", { value: o.tag, text: o.version }); }))) : null;
+      if (add) {
+        add.addEventListener("change", function () { if (add.value) { ctx.op("fallback", { tag: m.tag, add: add.value }); } });
+      }
+      parts.push(el("div", { class: "set-setting engines-setting", dataset: { row: m.stepDown.id + ":" + m.tag } }, [
+        el("div", { class: "set-setting-head" }, [name.head]), name.about,
+        ms.fallbacks.length ? el("ol", { class: "engines-fallbacks" }, ms.fallbacks.map(function (f) {
+          return el("li", { class: "set-chip" }, [el("span", { text: f.version }),
+            kit.iconButton("close", ctx.t("engines.settings.remove_fallback", { version: f.version }), function () {
+              ctx.op("fallback", { tag: m.tag, remove: f.tag });
+            }, { class: "set-chip-remove" })]);
+        })) : el("p", { class: "kit-muted", text: ctx.t("engines.settings.no_fallback") }),
+        add || el("p", { class: "kit-muted", text: ctx.t("engines.settings.no_smaller") })]));
+    }
+    if (m.offloadText && ms.offload !== null) {
+      parts.push(switchRow(ctx, Object.assign({}, m.offloadText, { on: ms.offload, confirm: null, outcome: null, suffix: m.tag }),
+        "offload", { tag: m.tag }));
+    }
+    parts.push(outcomeLine(ctx, ms.outcome));
+    return el("div", { class: "engines-model-settings" }, parts);
+  }
+
   // ------------------------------------------------------------------ models
 
   /** "on this PC" facts: size, build and date, or "not on this PC". */
@@ -382,7 +500,9 @@
       measure(ctx, m.goodPct, "engines.table.good"),
       el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.license") }),
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
-      m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null
+      m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,
+      // Fallbacks and main memory for an installed model (settings UI plan 4.4).
+      modelSettings(ctx, m)
     ]);
     const menu = menuFor(m);
     if (menu) {
@@ -552,7 +672,8 @@
       about.node.hidden = blocked;
       if (blocked) {
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
-        ["error", "flow", "upgrade", "follow", "keysNote", "licenses", "list", "online", "picker"].forEach(function (name) { redraw(name, null); });
+        ["error", "flow", "upgrade", "follow", "keysNote", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches"]
+          .forEach(function (name) { redraw(name, null); });
         return;
       }
       redraw("unavailable", null);
@@ -590,13 +711,20 @@
           return { id: r.id, level: r.level, word: ctx.t(r.word), label: r.name, content: cached("engine:" + r.id, r, function () { return engineContent(ctx, r); }) };
         }) }] : []);
       redraw("keysNote", view.keysNote, function (key) { return el("p", { class: "kit-muted", text: ctx.t(key) }); });
+      // The settings beside the models (settings UI plan 4.4): banners on top, switches by the keys.
+      redraw("settingBanners", view.settings, function (s) { return settingBanners(ctx, s); });
+      redraw("settingSwitches", view.settings, function (s) { return settingSwitches(ctx, s); });
       // Models: one keyed list too, with the machine facts as the group's detail line.
       const facts = view.machine.cardGb === null ? ctx.t("engines.machine.card_unknown") : ctx.t("engines.machine.card", { gb: String(view.machine.cardGb) });
       const disk = view.machine.freeText ? ctx.t("engines.machine.disk", { free: view.machine.freeText }) : "";
       // Useful models first and open; the ones of no use here in closed groups with their count.
+      const settings = view.settings || null;
       const toRow = function (m) {
+        // The row carries its own settings, so the cached content is made again when they change.
+        const row = Object.assign({}, m, { settings: settings && settings.models[m.tag] || null,
+          stepDown: settings && settings.stepDown, offloadText: settings && settings.offload });
         return { id: m.tag, level: m.level, word: m.word ? ctx.t(m.word) : undefined, label: m.version,
-          content: cached("model:" + m.tag, m, function () { return modelContent(ctx, m, menuFor(ctx)); }) };
+          content: cached("model:" + m.tag, row, function () { return modelContent(ctx, row, menuFor(ctx)); }) };
       };
       const modelGroups = [
         { id: "models", title: ctx.t("engines.models.title"), detail: [facts, disk].filter(Boolean).join(" · ") },
@@ -650,10 +778,11 @@
         models = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.models" });
         // Licenses, the list's date and the online lookup are background facts: one closed section.
         about = kit.fold({ id: "engines.about", title: ctx.t("engines.about.title") });
-        ["confirm", "unavailable", "error", "flow", "upgrade", "follow"].forEach(function (name) { holder.appendChild(part(name)); });
+        ["confirm", "unavailable", "error", "flow", "upgrade", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
         holder.appendChild(part("engines-list"));
         parts["engines-list"].appendChild(engines.node);
         holder.appendChild(part("keysNote"));
+        holder.appendChild(part("settingSwitches"));
         holder.appendChild(part("models-list"));
         parts["models-list"].appendChild(models.node);
         holder.appendChild(part("picker"));

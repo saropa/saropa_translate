@@ -57,6 +57,22 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   matches), and on/off settings are switches that save on one click and say Saving, Saved or the
   tool's reason in their own row. VS Code's own options and per-project choices are listed with
   their current place to change them.
+- Added the extension's VS Code options to Setup > Settings with real controls that save into VS
+  Code's own settings: on/off options are switches, lists such as the notification level join Save
+  Changes, the tool data folder, tool folder and Python are chosen with VS Code's picker (the data
+  folder asks first), each language's flag has its own pick, and "Translate when the PC is idle"
+  shows as a disabled switch with its reason. The per-hour notification limit is one list that writes
+  both places it is kept. While automatic actions on broken text are paused, a group with Resume
+  Automatic Actions appears. The gear menus keep working on the same options. The VS Code setting
+  descriptions now use plain words, and the notification level shows Broken only, Broken and
+  warnings, Everything.
+- Added settings to Setup > Engines: a yellow banner when one fixed model replaces the model table,
+  with Use the Table Instead; a yellow banner when a PC variable pins the model, with the fix to
+  copy; a switch to also read service access codes from environment variables, which asks first
+  before turning on; per installed model, the smaller installed models to try when it will not load;
+  and, for developers, Thinking off and a per-model switch for running partly from main memory.
+  Each has an (i) explanation from the settings catalog and shows Saving, Saved or the tool's reason
+  in its row.
 
 ### Fixed
 
