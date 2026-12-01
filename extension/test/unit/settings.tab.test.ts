@@ -325,6 +325,16 @@ describe("settings controller", () => {
     assert.deepEqual(after.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
   });
 
+  it("a setup list with nothing open, nothing fine and no outcome draws no section at all", async () => {
+    // Fix: the ready statement moved to the headline, which left the setup section as a bare heading.
+    const r = rig();
+    await r.op("fix", { id: "models.missing:qwen3.5:9b" });
+    const empty = screen({ ...r.state(), fixResult: null, fixing: null, pc: { ...r.state().pc, setup: { open: [], fine: [] } } });
+    const section = empty.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "setup")[0];
+    assert.ok(!section || section.hidden === true, "the empty setup section is hidden");
+    assert.ok(!empty.root.textContent.includes("This PC is ready") || section?.hidden === true);
+  });
+
   it("only one fix runs at a time, and the running row has its own Stop", async () => {
     const r = rig();
     let end: (value: unknown) => void = () => undefined;

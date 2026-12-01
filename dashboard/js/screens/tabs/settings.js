@@ -405,13 +405,14 @@
 
   /** A fix's outcome beside the click: status, words, Open Log when there is a log, and close. */
   function fixLine(result) {
-    return kit.statusFrame(el("div", { class: "set-result", role: result.level === "problem" ? "alert" : "status" }, [
+    // One signal per status: the icon says the level, so the row carries no colored border on top of it.
+    return el("div", { class: "set-result", role: result.level === "problem" ? "alert" : "status" }, [
       kit.status({ level: result.level, compact: true }).node,
       el("span", { class: "set-result-text", text: result.line }),
       result.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
         onClick: function () { context.openRef(result.logRef); } }) : null,
       kit.iconButton("close", t("settings.setup.dismiss"), function () { context.op("dismissFix", { id: result.id }); })
-    ]), result.level);
+    ]);
   }
 
   /**
@@ -554,9 +555,9 @@
     },
 
     pc: function (f) {
-      const row = function (label, value, level) {
-        const badge = level ? kit.status({ level: level, compact: true }).node : null;
-        return el("div", { class: "set-fact" }, [el("dt", { text: label }), el("dd", {}, [el("span", { text: value }), badge])]);
+      // Facts only: Python and Ollama status lives in the setup list below, so it is not badged twice here.
+      const row = function (label, value) {
+        return el("div", { class: "set-fact" }, [el("dt", { text: label }), el("dd", {}, [el("span", { text: value })])]);
       };
       return [el("dl", { class: "set-facts" }, [
         row(t("settings.pc.graphics"), f.graphics ? f.graphics.name : t("settings.pc.none")),
@@ -564,10 +565,9 @@
           ? t("settings.pc.total", { total: gb(f.graphics.memoryBytes) })
           : t("settings.pc.of_free", { total: gb(f.graphics.memoryBytes), free: gb(f.graphics.freeBytes) })) : null,
         row(t("settings.pc.memory"), t("settings.pc.of_free", { total: gb(f.memory.totalBytes), free: gb(f.memory.freeBytes) })),
-        row(t("settings.pc.python"), f.python || t("kit.unknown"), f.python ? "ok" : "attention"),
+        row(t("settings.pc.python"), f.python || t("kit.unknown")),
         f.ollama ? row(t("settings.pc.ollama"), f.ollama.installed
-          ? t("settings.pc.installed", { version: f.ollama.version || t("kit.unknown") }) : t("settings.pc.missing"),
-        f.ollama.installed ? "ok" : "problem") : null
+          ? t("settings.pc.installed", { version: f.ollama.version || t("kit.unknown") }) : t("settings.pc.missing")) : null
       ].concat(f.drives.map(function (d) {
         return row(t("settings.pc.drive", { folder: d.path }), t("settings.pc.gb", { value: gb(d.freeBytes) }));
       })))];
@@ -585,8 +585,7 @@
       slots = {};
       if (!s) { return [el("p", { class: "kit-muted", text: t("settings.setup.unavailable") })]; }
       let primaryUsed = !primaryOk;
-      const head = s.open.length ? null : kit.statusFrame(el("p", { class: "set-notice" },
-        [kit.status({ level: "ok", compact: true }).node, el("span", { text: t("settings.setup.ready") })]), "ok");
+      // Nothing open: the tab headline already says "this PC is ready", so the section adds no second statement.
       const rows = s.open.map(function (item) {
         const size = item.downloadBytes ? (item.downloadBytes / 1e9).toFixed(1) : null;
         // Only the first fixable item gets the primary look; the rest stay secondary (one primary per tab).
@@ -596,7 +595,8 @@
         // The confirmation for this row's fix goes here, beside the button that asked.
         // The same box also takes the fix's run bar (progress, failure), so both stay beside the button.
         slots[item.id] = slotBox("fix:" + item.id);
-        return kit.statusFrame(el("li", { class: "set-item", dataset: { id: item.id } }, [
+        // One signal per item: the badge in its head. The item has no colored border of its own.
+        return el("li", { class: "set-item", dataset: { id: item.id } }, [
           el("div", { class: "set-item-head" }, [el("span", { text: sentence(item) }),
             kit.status({ level: item.level, word: item.state === "unknown" ? t("settings.setup.unknown_word") : undefined }).node]),
           item.admin ? el("p", { text: t("settings.setup.admin") }) : null,
@@ -621,7 +621,7 @@
           ]),
           fix.result && fix.result.id === item.id ? fixLine(fix.result) : null,
           slots[item.id]
-        ]), item.level);
+        ]);
       });
       const fine = s.fine.length ? more("settings.setup.fine", kit.tp("settings.setup.fine", s.fine.length), null,
         s.fine.map(function (i) { return el("li", { text: sentence(i) }); })) : null;
@@ -638,7 +638,7 @@
         : folders > 1 ? el("div", { class: "set-row" }, kit.button({ label: t("settings.setup.create_all"), icon: "new-folder",
           disabled: Boolean(fix.fixing), onClick: function () { context.op("fixFolders"); } })) : null;
       const outcomes = fix.folderResults.map(fixLine);
-      return [orphan, gone, all, slots[ALL_FOLDERS]].concat(outcomes, [head, rows.length ? el("ul", { class: "set-list" }, rows) : null, fine]);
+      return [orphan, gone, all, slots[ALL_FOLDERS]].concat(outcomes, [rows.length ? el("ul", { class: "set-list" }, rows) : null, fine]);
     },
 
     history: function (records) {
@@ -674,7 +674,8 @@
         ? el("p", { class: "kit-muted", text: t("settings.dev.projects_none") })
         : el("ul", { class: "set-list" }, dev.projects.map(function (p) {
           const level = p.approved ? "ok" : "attention";
-          return kit.statusFrame(el("li", { class: "set-item" }, [
+          // Badge only, no border: one signal per project row.
+          return el("li", { class: "set-item" }, [
             el("div", { class: "set-item-head" }, [el("strong", { text: p.name }),
               kit.status({ level: level, word: t(p.approved ? "settings.dev.approved" : "settings.dev.not_approved") }).node]),
             el("code", { class: "kit-path", text: p.path }),
@@ -690,7 +691,7 @@
               } })),
             // The approval change's progress or failure appears in this project's row.
             kit.runSlot("approval:" + p.name)
-          ]), level);
+          ]);
         }));
     },
 
@@ -753,9 +754,8 @@
     }
     // The same box also takes the row's saving spinner or failure (its run bar), beside its control.
     rowSlots[row.id] = slotBox("row:" + row.id);
-    // One signal per status: a refused save is marked by its note's own icon, so the row gets no frame
-    // for it (it used to get a colored border on top of the note's badge and border).
-    const level = (row.override || (row.env && row.env.level === "attention") ? "attention" : null);
+    // One signal per status: the override line and the save note carry their own icon, so the row gets no
+    // colored border on top of them.
     // A job kind switch (B30-B32) stands indented under the master switch it depends on.
     const node = el("li", { class: row.sub ? "set-setting set-setting-sub" : "set-setting", dataset: { row: row.id } }, [
       el("div", { class: "set-setting-head" }, [el("span", { class: "set-setting-name" },
@@ -770,7 +770,6 @@
       row.draft ? el("p", { class: "set-note", text: t("settings.row.unsaved") }) : null,
       rowSlots[row.id]
     ]);
-    if (level) { kit.statusFrame(node, level); }
     return node;
   }
 
@@ -1010,11 +1009,12 @@
     const changes = (state.settings && state.settings.changes) || [];
     top.replaceChildren();
     if (state.notice) {
-      top.appendChild(kit.statusFrame(el("p", { class: "set-notice", role: "status" },
+      // Icon only: the notice carries no colored border on top of its icon.
+      top.appendChild(el("p", { class: "set-notice", role: "status" },
         [kit.status({ level: "attention", compact: true }).node, el("span", { text: state.notice }),
           // A refused approval change keeps its log reachable (the run bar is gone by now).
           state.noticeLogRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
-            onClick: function () { context.openRef(state.noticeLogRef); } }) : null]), "attention"));
+            onClick: function () { context.openRef(state.noticeLogRef); } }) : null]));
     }
     if (!changes.length) { return; }
     top.appendChild(kit.statusFrame(el("div", { class: "set-save" }, [
@@ -1081,7 +1081,7 @@
     }
     let spec;
     if (open.length) {
-      spec = { tone: serious ? "bad" : "warn", title: kit.tp("settings.setup.attention", open.length), detail: t("settings.head.fix") };
+      spec = { tone: serious ? "bad" : "warn", title: kit.tp("settings.setup.attention", open.length) };
     } else {
       spec = { tone: "ok", title: t("settings.head.ok"), detail: t("kit.state.nothing") };
     }
@@ -1175,7 +1175,12 @@
     const primaryOk = !(settings.changes || []).length && !state.confirm;
     const fix = { fixing: state.fixing || null, result: state.fixResult || null, folderRun: state.folderRun || null,
       folderResults: state.folderResults || [] };
-    paint("setup", pc.facts ? { setup: pc.setup, at: pc.checkedAt || null, primaryOk: primaryOk, fix: fix } : null,
+    // A setup list with nothing open, nothing fine and no fix outcome or run to show would draw an empty
+    // section (a heading over nothing); the headline already says the PC is ready, so no signature hides it.
+    const sl = pc.setup;
+    const setupEmpty = Boolean(sl) && !sl.open.length && !sl.fine.length && !fix.fixing && !fix.result && !fix.folderRun
+      && !fix.folderResults.length;
+    paint("setup", pc.facts && !setupEmpty ? { setup: pc.setup, at: pc.checkedAt || null, primaryOk: primaryOk, fix: fix } : null,
       function () { return draw.setup(pc, primaryOk, fix); });
     paint("history", settings.groups ? { history: settings.history } : null, function () { return draw.history(settings.history); });
     paint("dev", state.dev ? { dev: true } : null, function () { return draw.dev(); });
