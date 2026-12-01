@@ -722,7 +722,12 @@ def write_coverage_json(stats_by_locale: dict[str, LocaleStats], root: Path) -> 
     locales["en"] = {"coveragePct": 100, "missing": 0}
     for locale, s in stats_by_locale.items():
         needs = max(0, s.total - s.skipped)
-        pct = 100 if needs == 0 else round(100 * s.translated / needs)
+        # Fix: round() turned 99.5%+ into 100 while strings were still missing, so the picker showed
+        # a complete locale that was not. Floor instead, and cap at 99 whenever anything is missing:
+        # 100 is reported only when every string is present.
+        pct = 100 if needs == 0 else (100 * s.translated) // needs
+        if s.missing > 0 and pct >= 100:
+            pct = 99
         locales[locale] = {"coveragePct": pct, "missing": s.missing}
     payload = {
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),

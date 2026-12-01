@@ -111,6 +111,7 @@ _SHARED_DIR = Path(__file__).resolve().parent.parent
 # scripts/.shared on sys.path so ``hub`` imports; guarded so repeats do not stack.
 if str(_SHARED_DIR) not in sys.path:
     sys.path.insert(0, str(_SHARED_DIR))
+from hub.locale_tags import TARGET_LOCALES  # noqa: E402 - path set just above
 from hub.models import model_pick  # noqa: E402 - path set just above
 
 _REGISTRY_MODELS, _REGISTRY_META = model_pick.load()
@@ -130,12 +131,10 @@ _QWEN_KNOWN_MODELS: list[tuple[str, str, str, float]] = [
 _QWEN35_PINNABLE: list[tuple[str, str, str, float]] = [
     row for row in _QWEN_KNOWN_MODELS if row[0] not in {r[0] for r in _QWEN_MODEL_LADDER}]
 
-# Locales the extension ships — Qwen handles all of them.
-_SUPPORTED_LOCALES = frozenset({
-    "ar", "bn", "de", "es", "fa", "fil", "fr", "he", "hi", "id",
-    "it", "ja", "ko", "nl", "pl", "pt", "ru", "sw", "th", "tr",
-    "uk", "ur", "vi", "zh",
-})
+# Locales the hub offers (hub.locale_tags.TARGET_LOCALES, the one list) — Qwen handles all of them.
+# Fix: this was a hand-kept 24-tag copy that lacked pt-BR, zh-TW and 19 more, so qwen_lang_code
+# refused locales the hub itself lists. Derived, so the two cannot drift again.
+_SUPPORTED_LOCALES = frozenset(TARGET_LOCALES)
 
 # Language names + script constraints for prompt quality.
 _LOCALE_LANGUAGE_NAMES: dict[str, str] = {
@@ -163,6 +162,28 @@ _LOCALE_LANGUAGE_NAMES: dict[str, str] = {
     "ur": "Urdu (اردو, Arabic/Nastaliq script)",
     "vi": "Vietnamese (Tiếng Việt, Latin script)",
     "zh": "Chinese Simplified (简体中文, CJK characters)",
+    # Added with the list derivation: every TARGET_LOCALES tag needs a prompt label.
+    "bg": "Bulgarian (Български, Cyrillic script)",
+    "ca": "Catalan (Català, Latin script)",
+    "cs": "Czech (Čeština, Latin script)",
+    "da": "Danish (Dansk, Latin script)",
+    "el": "Greek (Ελληνικά, Greek script)",
+    "et": "Estonian (Eesti, Latin script)",
+    "fi": "Finnish (Suomi, Latin script)",
+    "hr": "Croatian (Hrvatski, Latin script)",
+    "hu": "Hungarian (Magyar, Latin script)",
+    "lt": "Lithuanian (Lietuvių, Latin script)",
+    "lv": "Latvian (Latviešu, Latin script)",
+    "ms": "Malay (Bahasa Melayu, Latin script)",
+    "nb": "Norwegian Bokmål (Norsk bokmål, Latin script)",
+    "pt-BR": "Brazilian Portuguese (Português do Brasil, Latin script)",
+    "ro": "Romanian (Română, Latin script)",
+    "sk": "Slovak (Slovenčina, Latin script)",
+    "sl": "Slovenian (Slovenščina, Latin script)",
+    "sr": "Serbian (Srpski)",
+    "sv": "Swedish (Svenska, Latin script)",
+    "ta": "Tamil (தமிழ், Tamil script)",
+    "zh-TW": "Chinese Traditional (繁體中文, CJK characters)",
 }
 
 # Non-Latin targets get a hard single-script constraint.
@@ -179,6 +200,11 @@ _TARGET_SCRIPT_NAME: dict[str, str] = {
     "uk": "Cyrillic",
     "th": "Thai",
     "zh": "Chinese (Simplified Han)",
+    # Single-script targets among the added locales (Serbian is written in both scripts: no constraint).
+    "bg": "Cyrillic",
+    "el": "Greek",
+    "ta": "Tamil",
+    "zh-TW": "Chinese (Traditional Han)",
 }
 
 
@@ -921,6 +947,12 @@ def _wait_for_port_down(timeout_s: float = 8.0) -> bool:
 def restart_ollama(*, log=print) -> bool:
     # _daemon_pid is only read here now; ownership is recorded by _adopt_daemon.
     global _restarts_this_run  # noqa: PLW0603
+    # Fix: this path used to start `ollama serve` with no owner check of its own (only _ensure_ready
+    # was gated, and restart is reachable from other callers). Same gate as _ensure_ready, checked
+    # before anything is stopped or started, so a missing go-ahead changes nothing.
+    if not _owner_go_given():
+        log(f"    [stall] restart refused — owner go-ahead missing ({target_paths.OWNER_GO_ENV})")
+        return False
     ollama = shutil.which("ollama")
     if not ollama:
         log("    [stall] cannot restart — ollama not on PATH")

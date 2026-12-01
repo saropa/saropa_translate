@@ -116,7 +116,11 @@ def ollama_commands(plat: str, which: Callable[[str], str | None] = shutil.which
     start = tools.start_command(plat, paths)
     # Linux (or a Windows install without the tray app) with no program found: the plain server command.
     if start is None and paths["executable"] is None and plat == LINUX:
-        start = ["ollama", "serve"]
+        # This function only DESCRIBES the command (the page shows it); nothing starts here. The command
+        # is built by the one shared builder (tools.start_command) instead of a second literal copy, and
+        # it runs only in hub.cli.engines (_cmd_ollama_step), which calls GoAhead.owner_run() (the
+        # SAROPA_TRANSLATE_OWNER_GO check) before any process starts, so no start happens without the owner.
+        start = tools.start_command(plat, {**paths, "executable": "ollama"})
     return {"platform": plat, "download_url": DOWNLOAD_URL, STEP_INSTALL: _entry(install),
             STEP_UPDATE: _entry(update), STEP_START: _entry(start)}
 
