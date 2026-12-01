@@ -207,6 +207,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("engines.old_strings", "engines", { by: "checks/kinds/engines.ts" }),
   // Install, update or start Ollama with the command the status shows (owner ruling: a button runs it).
   control("engines.ollama", "engines"),
+  // Stores the old NLLB model folder (path only; reads and runs no model). Developer view, like the NLLB row.
+  control("engines.nllb_folder", "engines", { dev: true }),
 
   // ---- Setup > Settings ----
   auto("pc_profile.check", "settings"),

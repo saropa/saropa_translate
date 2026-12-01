@@ -9,6 +9,7 @@
   "kit.status.attention": "Needs attention",
   "kit.status.problem": "Problem",
   "kit.status.checking": "Checking",
+  "kit.status.neutral": "Not tested",
   "kit.status.running": "Running",
   "kit.menu.more": "More actions",
   "kit.section.setup": "Setup",

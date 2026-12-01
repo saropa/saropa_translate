@@ -930,13 +930,13 @@
   /*
    * One status look for the whole product (owner ruling, style guide 5.4): a color, a colored border,
    * an icon AND a word, so color is never the only signal. Levels: "ok" (green), "attention" (yellow),
-   * "problem" (red), and "checking" (neutral, with a spinner). The same map, for the sidebar and the
+   * "problem" (red), "checking" (neutral, with a spinner) and "neutral" (a plain fact, an outline circle). The same map, for the sidebar and the
    * status bar, is extension/src/screens/status.ts.
    */
-  const STATUS_ICONS = { ok: "pass", attention: "warning", problem: "error", checking: "loading" };
+  const STATUS_ICONS = { ok: "pass", attention: "warning", problem: "error", checking: "loading", neutral: "circle-outline" };
   // Kit tones (chips, groups, headlines) to levels; "missing" is something to do, so attention.
   const TONE_LEVELS = { ok: "ok", warn: "attention", bad: "problem", missing: "attention",
-    attention: "attention", problem: "problem", checking: "checking" };
+    attention: "attention", problem: "problem", checking: "checking", neutral: "neutral" };
 
   /** The level of a tone or level name; null for none (a plain, informational thing). */
   function level(tone) {

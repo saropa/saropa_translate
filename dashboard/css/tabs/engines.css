@@ -233,6 +233,17 @@
   overflow-wrap: anywhere;
 }
 
+/* The folder path is long and unbroken: let it wrap instead of widening the row. */
+.engines-engine-folder {
+  overflow-wrap: anywhere;
+}
+
+/* The result of Set Model Folder: a plain line marked by its status color on the left edge. */
+.engines-engine-note {
+  padding-left: 6px;
+  border-left: 3px solid var(--status-color);
+}
+
 .engines-key {
   display: flex;
   flex-wrap: wrap;

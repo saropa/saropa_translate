@@ -17,6 +17,7 @@ Errors go to stderr as one plain line.
 | `go-back --format json` | no | no | model table choice; log |
 | `remove TAG --format json` | no | yes | deletes the model; log |
 | `old-strings [--project NAME ...] [--old-model GLOB ...] --format json` | no | no | nothing |
+| `nllb-folder PATH --format json` | no | no | the old NLLB engine's folder setting (path only; reads and runs no model); log |
 | `ollama install\|update\|start --format jsonl` | install and update download Ollama (winget, Homebrew or Ollama's script) | yes | Ollama itself; log |
 
 The go-ahead is `SAROPA_TRANSLATE_OWNER_GO=run-it` in that one process's environment (the extension sets it for

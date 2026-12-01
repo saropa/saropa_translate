@@ -67,9 +67,15 @@ export interface CliEngineRow {
   name: string;
   where: "local" | "cloud";
   dev_only: boolean;
-  state: "ready" | "attention" | "missing" | "unknown";
+  /** "found": the files are on this PC but nothing has run them here (old NLLB), so it is never "ready". */
+  state: "ready" | "attention" | "found" | "missing" | "unknown";
   detail: string | null;
+  /** The version or variant in plain words ("0.40.16", "NLLB-200 3.3B, CTranslate2 float16"). */
   version: string | null;
+  /** NLLB only: the short revision of the model folder, the folder in use and where it came from. */
+  revision?: string | null;
+  folder?: string | null;
+  folder_source?: "env" | "saved" | "default" | null;
 }
 
 /** `engines status --format json` (engines-status.v1 as built). */

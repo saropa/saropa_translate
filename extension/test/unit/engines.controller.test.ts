@@ -477,3 +477,90 @@ describe("read model licenses", () => {
     assert.deepEqual((controller.state(busy.ctx) as EnginesView).licenses, { note: "Another run is going." });
   });
 });
+
+describe("engines view: old NLLB row and the version on every row", () => {
+  const FOUND = { id: "nllb", name: "NLLB", where: "local", dev_only: true, state: "found", detail: "found",
+    version: "NLLB-200 3.3B, CTranslate2 float16", revision: "32092a96", folder: "D:/tools/meta_nllb", folder_source: "default" } as const;
+
+  /** The "current" fixture with its NLLB row replaced (the status the tool now sends for a folder with a model). */
+  function withNllb(row: Record<string, unknown>) {
+    const c = context("current", { dev: true });
+    const data = c.checks.get("engines")!.data as EnginesData;
+    data.cli.engines = data.cli.engines!.map((e) => (e.id === "nllb" ? (row as never) : e));
+    return c;
+  }
+
+  it("a found model is neutral (not a warning), names its variant, revision and folder once, and offers only the folder picker", () => {
+    const v = controller.state(withNllb(FOUND).ctx) as EnginesView;
+    const nllb = v.engines.find((e) => e.id === "nllb")!;
+    assert.equal(nllb.level, "neutral");
+    assert.equal(nllb.word, "engines.engine.found");
+    assert.equal(nllb.variant, "NLLB-200 3.3B, CTranslate2 float16");
+    assert.equal(nllb.revision, "32092a96");
+    assert.equal(nllb.folder, "D:/tools/meta_nllb");
+    assert.equal(nllb.pickFolder, true);
+    // Merely untested never counts toward Needs attention: that count comes from the setup chain only.
+    assert.equal(v.status, (controller.state(context("current", { dev: true }).ctx) as EnginesView).status);
+  });
+
+  it("a folder with no model is yellow with no variant, and still offers the picker", () => {
+    const nllb = (controller.state(withNllb({ ...FOUND, state: "missing", detail: "not_found", version: null, revision: null }).ctx) as EnginesView)
+      .engines.find((e) => e.id === "nllb")!;
+    assert.equal(nllb.level, "attention");
+    assert.equal(nllb.variant, null);
+    assert.equal(nllb.pickFolder, true);
+  });
+
+  it("every service row says its version fact (none is published), so no row is silent about it", () => {
+    const rows = view("current", true).engines.filter((e) => e.id.startsWith("key:"));
+    assert.ok(rows.length > 0);
+    assert.deepEqual(rows.map((r) => r.versionNote), rows.map(() => "engines.engine.service.version"));
+  });
+
+  it("Set Model Folder: the picker's folder is stored with engines nllb-folder, no go-ahead, then the status is read again", async () => {
+    const c = withNllb(FOUND);
+    c.ctx.pickFile = async (request) => {
+      assert.equal(request.folders, true);
+      assert.equal(request.folder, "D:/tools/meta_nllb");
+      return "F:/models/nllb";
+    };
+    await controller.handle("nllbFolder", {}, c.ctx);
+    assert.deepEqual(c.runs.map((r) => r.args), [["engines", "nllb-folder", "F:/models/nllb", "--format", "json"]]);
+    // A path store is not a model run: no owner go-ahead is requested.
+    assert.ok(!c.runs[0].ownerGo);
+    assert.deepEqual(c.requested, ["engines"]);
+  });
+
+  it("Set Model Folder: a cancelled picker, a missing picker and a refused folder each leave a visible line, and run nothing wrong", async () => {
+    const cancelled = withNllb(FOUND);
+    cancelled.ctx.pickFile = async () => null;
+    await controller.handle("nllbFolder", {}, cancelled.ctx);
+    assert.equal(cancelled.runs.length, 0);
+    assert.equal(((controller.state(cancelled.ctx) as EnginesView).engines.find((e) => e.id === "nllb")!).note?.line, "No folder chosen. Nothing changed.");
+
+    const none = withNllb(FOUND);
+    await controller.handle("nllbFolder", {}, none.ctx);
+    assert.equal(((controller.state(none.ctx) as EnginesView).engines.find((e) => e.id === "nllb")!).note?.level, "attention");
+
+    // A relative path from a picker would be read against an unknown folder: refused before it reaches the command line.
+    const relative = withNllb(FOUND);
+    relative.ctx.pickFile = async () => "../models";
+    await controller.handle("nllbFolder", {}, relative.ctx);
+    assert.equal(relative.runs.length, 0);
+
+    const refused = withNllb(FOUND);
+    refused.ctx.pickFile = async () => "F:/nope";
+    const failing = context("current", { dev: true, outcome: { ok: false, code: 2, reason: "exit", message: "not a folder" } });
+    failing.ctx.pickFile = refused.ctx.pickFile;
+    failing.checks.set("engines", refused.checks.get("engines")!);
+    await controller.handle("nllbFolder", {}, failing.ctx);
+    assert.equal(((controller.state(failing.ctx) as EnginesView).engines.find((e) => e.id === "nllb")!).note?.line, "Not stored. not a folder");
+  });
+
+  it("Set Model Folder does nothing outside the developer view", async () => {
+    const c = context("current", { dev: false });
+    c.ctx.pickFile = async () => "F:/x";
+    await controller.handle("nllbFolder", {}, c.ctx);
+    assert.equal(c.runs.length, 0);
+  });
+});

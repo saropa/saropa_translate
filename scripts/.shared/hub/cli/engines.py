@@ -11,6 +11,7 @@ Command (``scripts/translate.py engines ...``)::
     engines remove TAG   [--format text|json]
     engines old-strings  [--project NAME ...] [--old-model GLOB ...] [--format text|json]
     engines ollama install|update|start [--format text|jsonl]
+    engines nllb-folder PATH [--format text|json]
 
 * ``status`` (read only, offline): Ollama up or down and its version, the
   card, free disk, the default model and its state (current, old, not
@@ -33,6 +34,8 @@ Command (``scripts/translate.py engines ...``)::
 * ``ollama`` installs, updates or starts Ollama with the exact command the
   status shows for this platform (``hub.engines.commands``: one source for the
   line shown and the command run). Owner go-ahead for that run.
+* ``nllb-folder`` stores the old NLLB engine's model folder (the path only, in the engine's own
+  config file). Reads no model, runs nothing, downloads nothing; no owner go-ahead needed.
 
 Every check, download, trial and default change is logged
 (``hub.engines.eventlog``). Exit codes: 0 done; 1 the action ran and failed
@@ -50,6 +53,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from hub.engines import actions, commands, eventlog, online, upgrade
+from hub.engines import nllb as nllb_disk
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
 from hub.l10n import t
@@ -61,7 +65,7 @@ NAME = "engines"
 # Download progress goes to the run bar in megabytes (whole numbers); the GB text rides along as the item.
 MB = 1_000_000
 HELP = "engines.help"
-ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings", "ollama")
+ACTIONS = ("status", "online", "pull", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder")
 
 # ---- seams: tests replace these; the real ones touch this PC --------------------------------
 
@@ -140,6 +144,8 @@ def configure(parser) -> None:
         p.add_argument("--format", choices=choices, default="text", help=t("engines.opt.format"))
         if name in ("pull", "make-default", "remove"):
             p.add_argument("tag", help=t("engines.opt.tag"))
+        if name == "nllb-folder":
+            p.add_argument("path", help=t("engines.opt.path"))
         if name == "ollama":
             p.add_argument("step", choices=commands.STEPS, help=t("engines.opt.step"))
         if name == "status":
@@ -643,8 +649,30 @@ def _ollama(args, root: Path) -> int:
     return _common.OK
 
 
+def _nllb_folder(args, root: Path) -> int:
+    """``nllb-folder``: remember the folder the old NLLB model lives in (path only; reads and loads no model)."""
+    try:
+        config = nllb_disk.save_folder(args.path)
+    except ValueError:
+        # Not an existing folder: nothing is stored, so a typo never hides the real folder.
+        _common.err(t("engines.nllb_folder.missing", path=args.path))
+        return _common.USAGE
+    eventlog.write("engines.nllb_folder", {"folder": args.path})
+    # Read back what the page will now show, so the result says what was found there.
+    found = nllb_disk.state({}, cache_dir=config.parent)
+    if args.format == "json":
+        _common.print_json({"schema": "engines-nllb-folder.v1", "folder": args.path, "state": found["state"],
+                            "model": found["model"]})
+        return _common.OK
+    label = (found["model"] or {}).get("label")
+    _say(t("engines.nllb_folder.found", path=args.path, model=label) if label
+         else t("engines.nllb_folder.none", path=args.path))
+    return _common.OK
+
+
 HANDLERS = {"status": _status, "online": _online, "pull": _pull, "trial": _trial, "make-default": _make_default,
-            "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama}
+            "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama,
+            "nllb-folder": _nllb_folder}
 
 
 def run(args) -> int:

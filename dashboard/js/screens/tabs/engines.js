@@ -332,10 +332,20 @@
   /** One engine row's content. */
   function engineContent(ctx, row) {
     const name = row.id === "services" ? ctx.t("engines.engine.services") : row.id.indexOf("key:") === 0 ? ctx.t("engines.engine.service_name", { service: row.name }) : row.name;
+    // The version fact, once per row (owner ruling): a row with a model variant shows it as its title, like
+    // a Qwen row shows its version, with the revision beside it as the small tag; the name is not repeated.
+    const title = row.variant || name;
     return el("div", { class: "engines-engine" }, [
-      el("strong", { text: name }),
+      el("div", { class: "engines-model-name" }, [el("strong", { text: title }),
+        row.revision ? el("span", { class: "engines-tag", text: ctx.t("engines.engine.revision", { revision: row.revision }) }) : null]),
+      row.versionNote ? el("span", { class: "engines-small", text: ctx.t(row.versionNote) }) : null,
       el("span", { class: "engines-engine-detail", text: ctx.t(row.detail, row.params || {}) }),
+      // The folder is named once, here; the picker only stores a path.
+      row.folder ? el("span", { class: "engines-small engines-engine-folder", text: ctx.t("engines.engine.folder", { path: row.folder }) }) : null,
       row.devOnly ? el("span", { class: "engines-small", text: ctx.t("engines.engine.dev_only") }) : null,
+      row.pickFolder ? el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.action.nllb_folder"), kind: "link",
+        onClick: function () { ctx.op("nllbFolder", {}); } })]) : null,
+      row.note ? el("span", { class: kit.names("engines-small", "engines-engine-note", "level-" + row.note.level), role: "status", text: row.note.line }) : null,
       row.key ? keyControls(ctx, row) : null
     ]);
   }
@@ -526,7 +536,8 @@
 
   /** The tone of a group header: its worst row, so a closed group never hides a warning or an error. */
   function worstLevel(rows) {
-    const found = ["problem", "attention", "checking", "ok"].find(function (level) {
+    // Neutral rows (a fact, not a status) come last, so they never lift a group's tone.
+    const found = ["problem", "attention", "checking", "ok", "neutral"].find(function (level) {
       return rows.some(function (r) { return r.level === level; });
     });
     return found || null;

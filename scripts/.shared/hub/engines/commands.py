@@ -35,6 +35,7 @@ import sys
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
+from hub.engines import nllb as nllb_disk
 from hub.setup import tools
 
 # Platform names, as hub.setup uses them.
@@ -51,8 +52,6 @@ BREW = "brew"
 _WINDOWS_OLLAMA = Path("Programs") / "Ollama" / "ollama.exe"
 # Engine ids of the engine rows.
 ENGINE_OLLAMA, ENGINE_NLLB = "ollama", "nllb"
-# The NLLB model's folder name in a Hugging Face cache (facebook/nllb-200-3.3B).
-NLLB_CACHE_DIR = "models--facebook--nllb-200-3.3B"
 # Metric names of the quality store (hub.models.model_quality) the table shows.
 _ALL = "*"
 _BROKEN = "hard_fail_after_retry_rate"
@@ -163,39 +162,39 @@ def _license(model: Mapping | None) -> dict | None:
     return {"name": lic.get("name"), "source_url": lic.get("source_url"), "verification": lic.get("verification")}
 
 
-def nllb_state(environ: Mapping[str, str] | None = None) -> dict:
-    """The old NLLB engine, read from disk only: is its model folder there (no import, no load, no download).
+def nllb_state(environ: Mapping[str, str] | None = None, **where) -> dict:
+    """The old NLLB engine, read from disk only (no import of the engine, no load, no download).
 
     Owner rule: no new NLLB runs; the page shows its status only, to developers.
-    The folder is the one ``i18n/nllb_engine.py`` uses: SAROPA_NLLB_MODEL_DIR,
-    else its default; reading that module's default is avoided because importing
-    it is slow, so an unknown default gives state ``unknown``.
+    The folder is the one ``i18n/nllb_engine.py`` uses (variable, saved choice, default) and the model
+    is found in its Hugging Face cache layout; the work is in ``hub.engines.nllb``. *where* passes
+    ``cache_dir`` and ``default`` so a test never reads this PC's real folders.
     """
-    env = environ if environ is not None else os.environ
-    folder = env.get("SAROPA_NLLB_MODEL_DIR", "").strip()
-    # The default folder is decided inside nllb_engine; without the variable it is unknown here.
-    if not folder:
-        return {"state": "unknown", "folder": None}
-    present = (Path(folder) / NLLB_CACHE_DIR).is_dir()
-    return {"state": "installed" if present else "not_installed", "folder": folder}
+    return nllb_disk.state(environ, **where)
 
 
 def engine_rows(status: Mapping, nllb: Mapping) -> list[dict]:
     """One row per translation engine, each with its own state (cloud services come from the key list).
 
-    ``state``: ``ready`` (usable now), ``attention`` (installed, needs a step),
-    ``missing`` (not on this PC) or ``unknown``.
+    ``state``: ``ready`` (usable now), ``attention`` (installed, needs a step), ``found`` (files on this PC,
+    never run here), ``missing`` (not on this PC) or ``unknown``.
     """
     ollama = status.get("ollama") or {}
     o_state = ollama.get("state")
     # Running is ready; installed but stopped needs Start; not installed needs Install.
     state = {"running": "ready", "not_running": "attention", "not_installed": "missing"}.get(o_state, "unknown")
-    nllb_map = {"installed": "ready", "not_installed": "missing"}
+    # Found means the model files are on disk; nothing has run it here, so it is never "ready".
+    nllb_map = {"found": "found", "not_found": "missing"}
+    model = nllb.get("model") or {}
     return [
         {"id": ENGINE_OLLAMA, "name": "Ollama", "where": "local", "dev_only": False, "state": state,
          "detail": o_state, "version": ollama.get("version")},
+        # version: the variant read from the folder ("NLLB-200 3.3B, CTranslate2 float16"); revision, folder and
+        # where the folder came from let the card show each fact once. Null when no model is found.
         {"id": ENGINE_NLLB, "name": "NLLB", "where": "local", "dev_only": True,
-         "state": nllb_map.get(nllb.get("state"), "unknown"), "detail": nllb.get("state"), "version": None},
+         "state": nllb_map.get(nllb.get("state"), "unknown"), "detail": nllb.get("state"),
+         "version": model.get("label"), "revision": model.get("revision_short"), "folder": nllb.get("folder"),
+         "folder_source": nllb.get("source")},
     ]
 
 
