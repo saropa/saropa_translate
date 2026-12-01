@@ -72,12 +72,19 @@
       el("code", { class: "kit-path", text: log })]) : null;
   }
 
+  /** Count Again: the same refresh the header icon sends, as a button inside the card that failed. */
+  function countAgain() {
+    return kit.button({ label: t("translate.failed.again"), busyOnClick: false, onClick: function () { ctx.send({ type: "refresh" }); } });
+  }
+
   /** The body of a part that could not be checked: one plain line, the next step, the log and Open Log. */
   function partFailure(line, error) {
     return [el("p", { text: line }), el("p", { class: "kit-muted", text: t("translate.failed.part_fix") }),
       logPath(error.log),
-      error.logRef ? el("div", { class: "kit-actions" }, kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
-        busyOnClick: false, onClick: function () { ctx.openRef(error.logRef); } })) : null];
+      // The fix sits beside the log: Count Again is the header's refresh, so no sentence points at an icon.
+      el("div", { class: "kit-actions" }, [countAgain(),
+        error.logRef ? kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
+          busyOnClick: false, onClick: function () { ctx.openRef(error.logRef); } }) : null])];
   }
 
   // ------------------------------------------------------------ the parts
@@ -105,7 +112,8 @@
       engine.models.map(function (m) { return el("p", { class: "kit-muted translate-model", text: modelLine(m) }); }),
       engine.better ? el("div", { class: "translate-better" }, [
         kit.status({ level: "attention", compact: true }).node,
-        el("span", { class: "translate-grow", text: t("translate.engine.better", { model: modelLine(engine.better) }) }),
+        // The model line above already gives the full details of the chosen model; only the name is new here.
+        el("span", { class: "translate-grow", text: t("translate.engine.better", { name: engine.better.name }) }),
         // With the checklist open its button already leads there.
         ready ? kit.button({ label: t("translate.engine.see"), onClick: openEngines, busyOnClick: false }) : null
       ]) : null
@@ -143,16 +151,12 @@
     // One model for every language is named once, in the engine card; rows name it only when they differ.
     row.model.textContent = data.model && state.engine.models.length > 1
       ? t("translate.lang.model", { model: found ? found.name : data.model }) : "";
-    const inRun = busy() && state.running && state.running.indexOf(data.locale) >= 0;
-    let level = data.total ? "attention" : "ok";
-    let word = t(data.total ? "translate.lang.waiting" : "translate.lang.done");
-    if (inRun) {
-      const now = currentLocale() === data.locale;
-      level = now ? "checking" : "attention";
-      word = t(now ? "translate.lang.running" : "translate.lang.in_run");
-    }
-    row.badge.update({ level: level, word: word });
-    kit.statusFrame(row.node, level);
+    // Waiting is not a warning: ticking the row does not clear it, and the Translate button is the action.
+    // So a waiting or translated row is plain text; the one signal is the badge on the language that is
+    // being translated now, with no frame (one signal per status).
+    const now = busy() && state.running && state.running.indexOf(data.locale) >= 0 && currentLocale() === data.locale;
+    row.badge.node.hidden = !now;
+    if (now) { row.badge.update({ level: "checking", word: t("translate.lang.running") }); }
   }
 
   /** The language list, keyed by language. */
@@ -172,8 +176,8 @@
       }
     });
     view.languages.hidden = state.languages.length === 0;
-    const waiting = state.languages.filter(function (l) { return l.total > 0; }).length;
-    view.languagesFold.update({ count: state.languages.length, level: waiting ? "attention" : "ok" });
+    // No level on the header either: waiting languages have no fix of their own to offer.
+    view.languagesFold.update({ count: state.languages.length });
     // While a run goes the rows show where it is.
     view.languagesFold.defaultOpen(busy());
   }
@@ -257,9 +261,8 @@
     // The open question carries this same label; two of one button would read as two actions.
     // Nor is it offered while the project may not be written; Preview stays.
     view.go.hidden = writeBlocked() || Boolean(state.confirm && state.confirm.action === view.go.textContent);
-    let line = blocked ? t(blocked) : t("translate.go.line", { texts: kit.number(texts),
-      languages: kit.number(state.selected.languages),
-      model: state.engine.models.map(function (m) { return m.name; }).join(", ") });
+    // The model is named once, in the engine card; the texts are in the headline and the button.
+    let line = blocked ? t(blocked) : t("translate.go.line", { languages: kit.number(state.selected.languages) });
     // While a translation goes, say what Stop does.
     if (busy() && state.running) { line = t("translate.go.stop_keeps"); }
     view.goLine.textContent = line;
@@ -321,15 +324,17 @@
       view.review = kit.button({ label: kit.tp("translate.result.review", held), busyOnClick: false,
         onClick: function () { ctx.send({ type: "switchTab", tab: "review" }); } });
     }
-    view.result.appendChild(kit.statusFrame(el("section", { class: "kit-card translate-card", role: "status" }, [
+    // Open Log sits in this card beside the result; the status badge is the one signal, so no frame.
+    view.result.appendChild(el("section", { class: "kit-card translate-card", role: "status" }, [
       el("div", { class: "translate-card-head" }, [el("p", { class: "translate-grow translate-title", text: resultText(r) }),
         kit.status({ level: r.level }).node]),
       r.phase === "failed" && r.line ? el("p", { text: r.line }) : null,
-      // A run that did not finish names its log here too; other results point at the run bar's.
-      r.phase === "failed" && r.log ? logPath(r.log)
-        : r.phase === "counting" ? null : el("p", { class: "kit-muted", text: t("translate.result.log") }),
-      view.review ? el("div", { class: "kit-actions" }, view.review) : null
-    ]), r.level));
+      // A run that did not finish names its log path here.
+      r.phase === "failed" && r.log ? logPath(r.log) : null,
+      view.review || r.logRef ? el("div", { class: "kit-actions" }, [view.review,
+        r.logRef ? kit.button({ label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
+          busyOnClick: false, onClick: function () { ctx.openRef(r.logRef); } }) : null]) : null
+    ]));
   }
 
   /** Language names of the regional tags; a language not in the project yet is named by the platform. */
@@ -358,7 +363,10 @@
       return;
     }
     if (!r.locales.length) {
-      view.regional.appendChild(el("p", { class: "kit-muted", text: t("translate.regional.none") }));
+      // The fix is inline: a regional language is added on Overview, which the button opens.
+      view.regional.appendChild(el("div", {}, [el("p", { class: "kit-muted", text: t("translate.regional.none") }),
+        el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.add"), busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen"); } }))]));
       return;
     }
     const waiting = r.writes > 0 || r.create.length > 0;
@@ -639,7 +647,8 @@
     if (state.status === "failed") {
       const error = state.error || {};
       view.failure.appendChild(kit.failure({ line: t("translate.failed.line"), fix: t("translate.failed.fix"), log: error.log,
-        onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null }));
+        onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null,
+        retry: { label: t("translate.failed.again"), onClick: function () { ctx.send({ type: "refresh" }); } } }));
     }
     drawHeadline();
     // With nothing to translate the file updates are the next step, so the language list moves below them.

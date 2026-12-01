@@ -77,6 +77,8 @@ export interface ResultView {
   line: string;
   /** The run's log, shown on the card of a run that did not finish. */
   log: string | null;
+  /** The token Open Log sends back, so the result card carries its own log button. */
+  logRef: string | null;
 }
 
 /** The tab's view model. */
@@ -284,7 +286,7 @@ function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
   if (ended.view) {
     return ended.view;
   }
-  const base = { kind: ended.kind, written: 0, left: 0, line: ended.line, log: ended.log };
+  const base = { kind: ended.kind, written: 0, left: 0, line: ended.line, log: ended.log, logRef: ended.log ? ctx.ref(ended.log) : null };
   const check = ctx.check<TranslateFacts>("flutter");
   // The check on hand when the run ended says nothing about what the run wrote.
   if (!check || check.at === ended.previous) {
@@ -397,19 +399,19 @@ function askTranslate(ctx: TabContext): void {
     ctx.refresh();
     return;
   }
-  const model = engine.models.map((m) => `${m.name} (${m.tag})`).join(", ");
+  // The model is named once, in the engine card, so the question does not repeat it.
   // The run also creates language files that do not exist yet (an extension with only package.nls.json);
   // the bar says so, so no file appears in the project unannounced.
   // Only the files of the ticked languages: an unticked language's file is not created by this run.
   const tickedLocales = new Set(picked.locales);
   const files = (dataOf(ctx.check<TranslateFacts>("flutter"))?.create || []).filter((c) => tickedLocales.has(c.locale)).length;
-  const args = { count: n(picked.texts), languages: n(picked.locales.length), model, files: n(files) };
+  const args = { count: n(picked.texts), languages: n(picked.locales.length), files: n(files) };
   // One file gets its own sentence, so the bar never reads "1 ... files".
   const text = files === 1
-    ? ctx.t("Translate {count} texts in {languages} languages with {model}? 1 missing language file is created and the files in this project are changed. A backup is kept.", args)
+    ? ctx.t("Translate {count} texts in {languages} languages? 1 missing language file is created and the files in this project are changed. A backup is kept.", args)
     : files
-    ? ctx.t("Translate {count} texts in {languages} languages with {model}? {files} missing language files are created and the files in this project are changed. A backup is kept.", args)
-    : ctx.t("Translate {count} texts in {languages} languages with {model}? The files in this project are changed. A backup is kept.", args);
+    ? ctx.t("Translate {count} texts in {languages} languages? {files} missing language files are created and the files in this project are changed. A backup is kept.", args)
+    : ctx.t("Translate {count} texts in {languages} languages? The files in this project are changed. A backup is kept.", args);
   const action = picked.texts === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", args);
   const data: ConfirmData = { kind: "translate", locales: picked.locales, total: picked.texts };
   ctx.askConfirm({ text, action, data });
@@ -555,7 +557,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     line: refused ? outcome.summary : "", log: outcome.log ?? null, locales, before };
   // Nothing ran at all: there is nothing to count, only the reason to show.
   if (refused) {
-    ended.view = { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: outcome.summary, log: null };
+    ended.view = { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: outcome.summary, log: null, logRef: null };
   }
   ctx.memory.ended = ended;
   // The run service asks for the project check; this tab's own facts are asked for here.
@@ -674,7 +676,7 @@ export const controller: TabController = {
       const line = approvalRefusal(ctx, state);
       // Shown as a start that was refused, so the click ends in something visible.
       ctx.memory.ended = { kind: data.kind, previous: null, ok: false, stopped: false, line, log: null, locales: [], before: 0,
-        view: { kind: data.kind, level: "attention", phase: "failed", written: 0, left: 0, line, log: null } } as Ended;
+        view: { kind: data.kind, level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null } } as Ended;
       ctx.refresh();
       return;
     }

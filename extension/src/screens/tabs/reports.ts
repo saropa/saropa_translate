@@ -22,21 +22,27 @@ import * as path from "path";
 import { LOG_FOLDER } from "../../logFile";
 import { CheckResult, CoverageReadme, GuardStatus, ProjectCheck, Refusal, ReportFile, ReportsData } from "../../checks/types";
 import { ControlSpec, TabContext, TabController } from "../tab";
+import { ApprovalSwitch, approvalOpLine, approvalSwitch, changeApproval } from "../approval";
 import { RunOutcome } from "../runService";
 
 /** The formats `translate.py report --format` takes, in the order the pick list shows them. */
 export const FORMATS = ["html", "csv", "md", "json"] as const;
 export type Format = typeof FORMATS[number];
 
+/** What a click on a confirm or one-click button carries back: a write, or the approval change. */
+type ConfirmData = { kind: "approve"; name: string; allow: boolean } | { kind: string };
+
 /** What happened to the last click of one part of the tab; the screen turns the code into words. */
 export interface Note {
-  code: "saved" | "failed" | "refused" | "opened" | "open_failed" | "installed" | "removed" | "written" | "gone";
+  code: "saved" | "failed" | "refused" | "opened" | "open_failed" | "installed" | "removed" | "written" | "gone" | "allowed";
   /** The tool's or the run service's own sentence, when it gave one. */
   text?: string;
   /** A folder to name (where a report was saved). */
   folder?: string;
   /** For the all-projects report: it can be opened in the browser. */
   browse?: boolean;
+  /** The token Open Log sends back, so a failed result carries its own log button inside its card. */
+  logRef?: string;
 }
 
 /** Release readiness as the screen draws it. */
@@ -80,6 +86,10 @@ export interface ReportsView {
     after: string | null; refused: Refusal[]; note: Note | null };
   /** Which change an open confirmation bar belongs to, so the screen puts it beside its card. */
   pending: "guard_install" | "guard_remove" | "readme" | null;
+  /** The one-click Allow Changes button the refusal cards show inline; null when it cannot be offered. */
+  approvalSwitch: ApprovalSwitch | null;
+  /** What the last Allow Changes click did, shown beside the button that was clicked. */
+  approvalNote: Note | null;
 }
 
 /** Everything a click can reach; the inventory test reads these ids. */
@@ -91,6 +101,7 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "guard.status", label: "Commit check status", gate: "auto" },
   { fn: "guard.install", label: "Check Before Every Commit", gate: "write" },
   { fn: "guard.remove", label: "Remove Commit Check", gate: "delete" },
+  { fn: "projects.approve", label: "Allow Changes", gate: "write" },
 ];
 
 /** What opens a file in the default browser, per system. No shell, so a path is never interpreted. */
@@ -234,6 +245,8 @@ export function reportsView(ctx: TabContext): ReportsView {
     guard: guardView(ctx, data),
     readme: readmeView(ctx, data),
     pending: (ctx.memory.pending as ReportsView["pending"]) || null,
+    approvalSwitch: approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow })),
+    approvalNote: (ctx.memory.approvalNote as Note) || null,
   };
 }
 
@@ -241,13 +254,15 @@ export function reportsView(ctx: TabContext): ReportsView {
  * The note of a run that did not succeed. A start the run service refused has no run bar, so its
  * sentence must be shown here, or the click would have no visible outcome.
  */
-function unsuccessful(out: RunOutcome): Note {
+function unsuccessful(out: RunOutcome, ctx: TabContext): Note {
   const refused = (out.json as { refused?: Refusal[] } | null)?.refused;
   if (refused?.length) {
     return { code: "refused", text: refused.map((r) => r.reason).join(" ") };
   }
   return out.reason === "busy" || out.reason === "disabled" || out.reason === "no_tool"
-    ? { code: "refused", text: out.summary } : { code: "failed" };
+    ? { code: "refused", text: out.summary }
+    // A run that started and failed keeps its log reachable from the card that owns the click.
+    : { code: "failed", ...(out.log ? { logRef: ctx.ref(out.log) } : {}) };
 }
 
 /** Export the open project's report into its reports folder. */
@@ -266,7 +281,7 @@ async function exportReport(ctx: TabContext, format: Format): Promise<void> {
     args: ["report", "--audit", data.audit_file, "--projects", data.project.name, "--format", format, "--out", folder],
   });
   // The list's folder is where the file went (the tool's own folder for a protected project).
-  ctx.memory.exportNote = out.ok ? { code: "saved", folder: reportsData(ctx)?.folder || folder } : unsuccessful(out);
+  ctx.memory.exportNote = out.ok ? { code: "saved", folder: reportsData(ctx)?.folder || folder } : unsuccessful(out, ctx);
   if (out.ok) {
     ctx.requestCheck("reports", "report written");
   }
@@ -284,14 +299,14 @@ async function exportAll(ctx: TabContext, format: Format): Promise<void> {
   ctx.memory.allNote = null;
   const checked = await ctx.run({ label: ctx.t("Checking every project"), script: "translate", args: ["scan"], log: "onFailure" });
   if (!checked.ok) {
-    ctx.memory.allNote = unsuccessful(checked);
+    ctx.memory.allNote = unsuccessful(checked, ctx);
     ctx.refresh();
     return;
   }
   // Without --audit the report reads the newest check file, which is the one just written.
   const out = await ctx.run({ label: ctx.t("Writing the report for every project"), script: "translate", log: "always",
     args: ["report", "--projects", "all", "--format", format, "--out", folder] });
-  ctx.memory.allNote = out.ok ? { code: "saved", folder, browse: format === "html" } : unsuccessful(out);
+  ctx.memory.allNote = out.ok ? { code: "saved", folder, browse: format === "html" } : unsuccessful(out, ctx);
   if (out.ok) {
     ctx.requestCheck("reports", "report written");
   }
@@ -330,6 +345,22 @@ function askReadme(ctx: TabContext): void {
     action: ctx.t("Write Progress Table"), data: { kind: "readme" } });
 }
 
+/**
+ * Allow or disallow changes behind the inline button's one click. The outcome is kept as a note
+ * shown beside the button (with its own Open Log on a failure), then the cards are checked again so a
+ * refusal that was only about the missing approval goes away.
+ */
+async function approve(ctx: TabContext, name: string, allow: boolean): Promise<void> {
+  // An older answer must not read as the answer to this click.
+  ctx.memory.approvalNote = null;
+  ctx.refresh();
+  const result = await changeApproval(ctx, name, allow);
+  ctx.memory.approvalNote = result.ok ? { code: "allowed", text: result.line }
+    : { code: "failed", text: result.line, ...(result.log ? { logRef: ctx.ref(result.log) } : {}) };
+  ctx.requestCheck("reports", "changes allowed");
+  ctx.refresh();
+}
+
 /** The confirmed change: one run that writes into the project, then a fresh look. */
 async function write(ctx: TabContext, kind: string): Promise<void> {
   if (!ctx.project) {
@@ -350,7 +381,7 @@ async function write(ctx: TabContext, kind: string): Promise<void> {
   // A refusal exits 1 with its reasons; only a clean exit with none counts as written.
   const done: Note = out.ok && !refused?.length
     ? { code: readme ? "written" : action === "install" ? "installed" : "removed" }
-    : unsuccessful(out);
+    : unsuccessful(out, ctx);
   ctx.memory[readme ? "readmeNote" : "guardNote"] = done;
   ctx.requestCheck("reports", "project file written");
   ctx.refresh();
@@ -406,7 +437,8 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
     id: "reports",
     section: "audit",
     // The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
-    checks: ["prereq", "project", "reports"],
+    // "review" says whether changes to the project are allowed, for the inline Allow Changes button.
+    checks: ["prereq", "project", "reports", "review"],
     controls: CONTROLS,
     state: (ctx) => reportsView(ctx),
     // Nothing on this tab asks for attention by number; Problems already counts what blocks a release.
@@ -416,8 +448,13 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
      * button instead of at the top of the screen. The export row holds Export Report, the developer
      * report and the next-step button; the commit check and the README table are their own parts.
      */
-    anchor: (op) => {
+    anchor: (op, args) => {
       switch (op) {
+        case "approveProject":
+          return "guard";
+        case "oneClick":
+          // `args` is the one-click key; the approval button's key starts with "approval".
+          return typeof args === "string" && args.startsWith("approval") ? "guard" : null;
         case "export":
         case "exportAll":
         case "recheck":
@@ -452,6 +489,11 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
         askGuard(ctx, "remove");
       } else if (op === "readme") {
         askReadme(ctx);
+      } else if (op === "approveProject") {
+        // An op is not a click, so it never changes the approval; the button had no token, so the
+        // note says why instead of the button looking dead.
+        ctx.memory.approvalNote = { code: "failed", text: approvalOpLine(ctx) };
+        ctx.refresh();
       } else {
         // "format" and anything unknown: remember a valid choice and send the state again.
         if (op === "format") {
@@ -461,8 +503,12 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
       }
     },
     confirm: async (_id, ctx) => {
-      const data = ctx.confirmData() as { kind?: string } | null;
-      if (data?.kind) {
+      const data = ctx.confirmData() as ConfirmData | null;
+      // The approval change is a one-click act: only a redeemed click carries it.
+      if (data && data.kind === "approve" && ctx.clicked) {
+        const a = data as { name: string; allow: boolean };
+        await approve(ctx, a.name, a.allow);
+      } else if (data?.kind && data.kind !== "approve") {
         await write(ctx, data.kind);
       }
     },

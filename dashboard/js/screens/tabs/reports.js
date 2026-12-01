@@ -22,7 +22,7 @@
   const FORMATS = ["html", "csv", "md", "json"];
   const OUTCOME_LEVELS = { done: "ok", failed: "problem", stopped: "attention", check_failed: "problem" };
   const NOTE_LEVELS = { saved: "ok", opened: "ok", installed: "ok", removed: "ok", written: "ok",
-    failed: "problem", open_failed: "problem", refused: "attention", gone: "attention" };
+    failed: "problem", open_failed: "problem", refused: "attention", gone: "attention", allowed: "ok" };
 
   /** A holder that redraws only when the data it shows changes. */
   function slot(className) {
@@ -49,25 +49,36 @@
       class: "reports-card", children: children }).node;
   }
 
-  /** The outcome of the last click of one part: a status badge and one sentence. */
-  function note(n, words) {
+  /**
+   * The outcome of the last click of one part: a status badge and one sentence, with Open Log beside
+   * it when the run failed, so the log is one click away inside the card that owns the click.
+   */
+  function note(n, words, ctx) {
     if (!n) { return null; }
     const text = words[n.code] || n.text || words.failed;
     return el("p", { class: "reports-note", role: "status" }, [
       kit.status({ level: NOTE_LEVELS[n.code] || "attention", compact: true }).node,
-      el("span", { text: text })
+      el("span", { text: text }),
+      n.logRef && ctx ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
+        onClick: function () { ctx.openRef(n.logRef); } }) : null
     ]);
   }
 
-  /** The refusals the tool reported, each in its own words, with the way out when approval is missing. */
-  function refusals(list) {
+  /**
+   * The refusals the tool reported, each in its own words. When approval is missing the fix is inline:
+   * the same Allow Changes line Review uses, so the warning clears in the card that shows it.
+   */
+  function refusals(list, state, ctx) {
     if (!list || !list.length) { return null; }
     const approve = list.some(function (r) { return /\.not_approved$/.test(r.reason_key); });
     return el("div", { class: "reports-refused" }, [
       list.map(function (r) {
         return el("p", { class: "reports-note" }, [kit.status({ level: "attention", compact: true }).node, el("span", { text: r.reason })]);
       }),
-      approve ? el("p", { class: "kit-muted", text: t("reports.write.approve") }) : null
+      approve ? [kit.approvalLine({ state: "needed", text: t("reports.write.approve"), primary: false,
+        switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
+        onAllow: function () { ctx.op("approveProject"); } }),
+      note(state.approvalNote, { allowed: state.approvalNote && state.approvalNote.text, failed: state.approvalNote && state.approvalNote.text }, ctx)] : null
     ]);
   }
 
@@ -189,9 +200,9 @@
       // Export progress, failure and result appear under the buttons that started them.
       kit.runSlot("export"),
       x.ready ? null : el("p", { class: "kit-muted", text: t("reports.export.after_check") }),
-      x.note ? note(x.note, words(x.note, where)) : null,
+      x.note ? note(x.note, words(x.note, where), ctx) : null,
       // The all-projects report always goes to the tool's own folder.
-      x.dev && x.allNote ? [note(x.allNote, words(x.allNote, "tool")),
+      x.dev && x.allNote ? [note(x.allNote, words(x.allNote, "tool"), ctx),
         x.allNote.browse && x.allNote.code === "saved" ? kit.button({ label: t("reports.export.browse"), kind: "link",
           onClick: function () { ctx.op("browse", { id: "all" }); } }) : null] : null
     ];
@@ -277,13 +288,13 @@
     ] : null;
     return part("guard", title, level, word, [
       el("p", { text: t(g.state === "unknown" ? "reports.guard.unknown_body" : "reports.guard.body") }),
-      refusals(g.refused),
+      refusals(g.refused, state, ctx),
       lines,
       confirmFor(state, ["guard_install", "guard_remove"], ctx),
       change ? el("div", { class: "kit-actions" }, change) : why,
       // The commit check's run bar (progress, failure) appears under its button.
       kit.runSlot("guard"),
-      note(g.note, { installed: t("reports.guard.installed"), removed: t("reports.guard.removed"), failed: t("reports.write.failed") })
+      note(g.note, { installed: t("reports.guard.installed"), removed: t("reports.guard.removed"), failed: t("reports.write.failed") }, ctx)
     ], asking || Boolean(g.note));
   }
 
@@ -299,14 +310,14 @@
       onClick: function () { ctx.op("readme"); } }) : null;
     return part("readme", title, level, word, [
       el("p", { text: t(r.state === "unknown" ? "reports.readme.unknown_body" : "reports.readme.body") }),
-      refusals(r.refused),
+      refusals(r.refused, state, ctx),
       asking && r.after ? [el("p", { text: t("reports.readme.new_table", { file: r.file || "" }) }),
         el("pre", { class: "reports-preview", tabindex: "0", text: r.after })] : null,
       confirmFor(state, ["readme"], ctx),
       change ? el("div", { class: "kit-actions" }, change) : null,
       // The README write's run bar (progress, failure) appears under its button.
       kit.runSlot("readme"),
-      note(r.note, { written: t("reports.readme.written"), failed: t("reports.write.failed") })
+      note(r.note, { written: t("reports.readme.written"), failed: t("reports.write.failed") }, ctx)
     ], asking || Boolean(r.note));
   }
 
@@ -365,8 +376,8 @@
       });
       slots.files.draw(state.files, function () { return files(state.files, ctx); });
       const bar = function (kinds) { return asking && kinds.indexOf(state.pending) >= 0 ? state.confirm.id : null; };
-      slots.guard.draw([state.guard, bar(["guard_install", "guard_remove"])], function () { return guard(state, ctx); });
-      slots.readme.draw([state.readme, bar(["readme"])], function () { return readme(state, ctx); });
+      slots.guard.draw([state.guard, state.approvalSwitch, state.approvalNote, bar(["guard_install", "guard_remove"])], function () { return guard(state, ctx); });
+      slots.readme.draw([state.readme, state.approvalSwitch, state.approvalNote, bar(["readme"])], function () { return readme(state, ctx); });
     },
     /** Only the first-check words follow the frame; results are redrawn by update(). */
     frame: function (frameState) {

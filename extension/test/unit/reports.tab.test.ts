@@ -159,6 +159,12 @@ describe("reports: export and browser", () => {
     assert.equal(r.view().export.note?.code, "failed");
   });
 
+  it("keeps a failed run's log reachable on its note, so the card can offer Open Log", async () => {
+    const r = rig({}, [{ ok: false, code: 1, log: path.join(PROJECT, "run.log") }]);
+    await r.op("export");
+    assert.deepEqual(r.view().export.note, { code: "failed", logRef: "ref:run.log" });
+  });
+
   it("opens only a listed report, never a path from the screen", async () => {
     const r = rig();
     await r.op("browse", { id: "report.html" });
@@ -305,5 +311,28 @@ describe("reports: screen", () => {
     assert.ok(s.root.textContent.includes("saropa-translate-check"));
     s.primaries()[0].click();
     assert.deepEqual(s.posted.find((m) => m.type === "confirm"), { type: "confirm", tab: "reports", confirmId: "c1" });
+  });
+
+  // Owner UI rules: the log and the fix are inside the card that owns them, never "the bar above".
+  it("a failed note carries Open Log inside its card and no sentence about a bar above", () => {
+    const base = rig().view();
+    const s = screen({ ...base, confirm: null, export: { ...base.export, note: { code: "failed", logRef: "ref-log" } } });
+    assert.doesNotMatch(s.root.textContent, /bar above/);
+    assert.match(s.root.textContent, /The report was not written\./);
+    s.button("Open Log")!.click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "openRef", ref: "ref-log" });
+  });
+
+  it("a refusal for missing approval offers Allow Changes inline, with the click as a one-click token", () => {
+    const doc = JSON.parse(fs.readFileSync(path.join(SCREENS, "reports-tab", "refused", "tabs", "reports.json"), "utf8"));
+    // The commit-check part is a closed fold, so the lookup ignores hidden ancestors.
+    const find = (s: ReturnType<typeof screen>) => s.root.findAll((n) => n.tagName === "button" && n.textContent === "Allow Changes")[0];
+    const none = screen(doc);
+    assert.doesNotMatch(none.root.textContent, /Open Review/);
+    find(none).click();
+    assert.equal(none.posted[none.posted.length - 1].op, "approveProject");
+    const token = screen({ ...doc, approvalSwitch: { allowed: false, token: "t1" } });
+    find(token).click();
+    assert.deepEqual(token.posted[token.posted.length - 1], { type: "confirm", tab: "reports", confirmId: "t1" });
   });
 });

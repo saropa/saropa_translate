@@ -376,7 +376,8 @@ describe("translate tab runs", () => {
     await r.op("translate");
     assert.equal(r.spawn.calls.length, 0);
     assert.equal(r.state().confirm!.action, "Translate 6 Texts");
-    assert.match(r.state().confirm!.text, /Qwen 3 8B \(qwen3:8b\)/);
+    // The model is named once, in the engine card, so the question does not repeat it.
+    assert.doesNotMatch(r.state().confirm!.text, /qwen3:8b/);
     await r.confirm();
     const call = r.spawn.last;
     assert.deepEqual(call.args.slice(1), ["run", "proj", "--locale", "de", "--locale", "ja"]);
