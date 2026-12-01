@@ -179,7 +179,7 @@ describe("engines view: the setup flowchart", () => {
     assert.deepEqual(v.flow.map((n) => n.level), ["ok", "ok", "ok", "ok"]);
     assert.equal(v.primary, null);
     assert.equal(v.status, "ok");
-    assert.equal(v.flow[0].version, "Ollama 0.40.16");
+    assert.equal(v.flow[0].version, "0.40.16");
     assert.equal(v.flow[1].version, "Qwen 3.5, 9B");
   });
 

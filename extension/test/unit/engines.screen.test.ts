@@ -91,7 +91,7 @@ describe("engines screen: flowchart", () => {
     const l = showing("current");
     const nodes = byClass(l.screen, "engines-node");
     assert.equal(nodes.length, 4);
-    assert.ok(nodes[0].textContent.includes("Ollama 0.40.16"));
+    assert.ok(nodes[0].textContent.includes("0.40.16"));
     assert.ok(nodes[1].textContent.includes("Qwen 3.5, 9B"));
     assert.ok(nodes[3].textContent.includes("Ready to translate"));
     // The model step states tag and size under the version; the source language is named, not coded.
