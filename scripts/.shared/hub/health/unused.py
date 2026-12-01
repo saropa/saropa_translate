@@ -29,7 +29,7 @@ WHERE_LIMIT = 5
 class Unused:
     """What the scan found: unused texts, where texts are used, and the C17 block for the audit file."""
 
-    unused: list[dict] = field(default_factory=list)            # {key, resource, dynamic, reason, where, file, line}
+    unused: list[dict] = field(default_factory=list)            # {key, resource, dynamic, reason, pattern, where, file, line}
     where: dict[tuple[str, str], list[dict]] = field(default_factory=dict)  # (resource name, key) -> places
     result: KeyScanResult = field(default_factory=KeyScanResult)
 
@@ -107,7 +107,8 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
     if not root.is_dir():
         raise KeyScanError("project root is not a folder")
     out = Unused()
-    for cfg in cfgs:
+    cfgs = list(cfgs)
+    for cfg, siblings in zip(cfgs, _scan.sibling_keys_for(root, cfgs)):
         adapter_name = cfg.get(_scan.CFG_ADAPTER)
         module = _scan.SCANNERS.get(adapter_name)
         options = _scanner.options_from(cfg)
@@ -121,7 +122,7 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
         out.result.scanned_files += found.files
         before_unused = len(out.result.unused_in_source)
         before_possible = len(out.result.possibly_used)
-        _scan.compare(catalog, found, options.dynamic_keys, out.result)
+        _scan.compare(catalog, found, options.dynamic_keys, out.result, siblings)
         name = cfg[_scan.CFG_NAME]
         for use in found.uses:
             # Same key resolution as compare: English-text lookups map to the symbolic key.
@@ -145,8 +146,10 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
         # look, never offered for removal. "dynamic" stays the removal flag readers check.
         for item in out.result.possibly_used[before_possible:]:
             where = [{"file": item.file, "line": item.line}] if item.file else []
+            # "pattern" is what blocks the proof (the run-time key's known start, or the name found in code):
+            # the screen groups uncertain texts by it instead of listing each text on its own.
             out.unused.append({"key": item.key, "resource": owner.get(item.key, fallback), "dynamic": True,
-                               "reason": item.reason, "where": where})
+                               "reason": item.reason, "pattern": item.pattern, "where": where})
         _add_lines(root, cfg, out.unused[first_new:])
     for places in out.where.values():
         places.sort(key=lambda p: (p["file"], p["line"]))

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import bisect
 import fnmatch
+import functools
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -148,10 +149,28 @@ def source_files(root: Path, globs: Sequence[str], exclude: Sequence[str]) -> li
     return out
 
 
+@functools.lru_cache(maxsize=1024)
+def _tokens_cached(text: str, lang: str) -> tuple[_lex.Token, ...]:
+    """Tokens of one source text, kept for the run.
+
+    A project with many catalogs read by the same code (this hub has 40) scans
+    the same files once per catalog; lexing each file once instead of 40 times
+    is the difference between seconds and minutes. Keyed by the text itself, so
+    a changed file is never served stale.
+    """
+    return tuple(_lex.tokenize(text, lang))
+
+
 def tokens_of(file: SourceFile, lang: str) -> list[_lex.Token]:
-    """Tokens of *file*, with a lexer failure turned into a scan error naming the file."""
+    """Tokens of *file*, with a lexer failure turned into a scan error naming the file.
+
+    A ``.py`` file is always read with the Python lexer, whatever *lang* the
+    format scanner asked for: a project (this hub) reads its catalogs from
+    Python and JavaScript in one resource, and TS string rules would choke on
+    the apostrophes in Python comments.
+    """
     try:
-        return _lex.tokenize(file.text, lang)
+        return list(_tokens_cached(file.text, _lex.PY if file.path.endswith(".py") else lang))
     except _lex.LexError as exc:
         raise KeyScanError(f"cannot parse {file.path}: {exc}") from exc
 
@@ -423,6 +442,57 @@ def marker_lines(tokens: Sequence[_lex.Token], marker: str) -> set[int]:
     return {t.line for t in tokens if t.kind == _lex.COMMENT and marker in t.text}
 
 
+def conditional_literals(args: Sequence[_lex.Token], *, adjacent: bool) -> list[str] | None:
+    """Every key an argument can take when it chooses between literals, or None.
+
+    ``cond ? "a" : "b"`` (TS, JS) and ``"a" if cond else "b"`` (Python) name
+    one of two fixed keys at run time. Both are read, so both count as used.
+    Nested choices are followed; a branch that is not a constant string makes
+    the whole argument dynamic (None), exactly as a plain computed argument.
+    """
+    depth = 0
+    question = colon = -1
+    pending = 0
+    py_if = py_else = -1
+    for k, tok in enumerate(args):
+        if tok.kind == _lex.PUNCT:
+            if tok.text in "([{":
+                depth += 1
+            elif tok.text in ")]}":
+                depth -= 1
+            elif depth == 0 and tok.text == "?":
+                if question < 0:
+                    question = k
+                pending += 1
+            elif depth == 0 and tok.text == ":" and question >= 0 and colon < 0:
+                # The first ":" that closes the first "?" (nested "?" are counted off).
+                pending -= 1
+                if pending == 0:
+                    colon = k
+        elif depth == 0 and tok.kind == _lex.IDENT and tok.text == "if" and py_if < 0 and k:
+            py_if = k
+        elif depth == 0 and tok.kind == _lex.IDENT and tok.text == "else" and py_if >= 0 and py_else < 0:
+            py_else = k
+    if 0 <= question < colon:
+        branches = [args[question + 1:colon], args[colon + 1:]]
+    elif 0 < py_if < py_else:
+        branches = [args[:py_if], args[py_else + 1:]]
+    else:
+        return None
+    values: list[str] = []
+    for branch in branches:
+        value, _prefix = literal_chain(branch, adjacent=adjacent)
+        if value is None:
+            # A nested choice in this branch.
+            nested = conditional_literals(branch, adjacent=adjacent)
+            if nested is None:
+                return None
+            values.extend(nested)
+        else:
+            values.append(value)
+    return values
+
+
 def classify_calls(file: SourceFile, calls: Iterable[Call], *, adjacent: bool = False,
                    allow_object: bool = False, english: bool = False,
                    skip_lines: set[int] | None = None) -> tuple[list[KeyUse], list[DynamicCall]]:
@@ -433,14 +503,20 @@ def classify_calls(file: SourceFile, calls: Iterable[Call], *, adjacent: bool = 
     """
     uses: list[KeyUse] = []
     dynamic: list[DynamicCall] = []
+    # Python writes one literal as ``"a" "b"`` (no operator), like Dart.
+    adjacent = adjacent or file.path.endswith(".py")
     for call in calls:
         value, prefix = literal_chain(call.args, adjacent=adjacent)
         # vscode.l10n.t({message, comment}) form; only an object literal, so a
         # plain dynamic argument keeps its literal prefix.
         if value is None and allow_object and call.args[0].text == "{":
             value, prefix = object_message(call.args)
+        # A choice between literals names either key, so both are uses, not a dynamic call.
+        choices = conditional_literals(call.args, adjacent=adjacent) if value is None else None
         if value is not None:
             uses.append(KeyUse(value, file.path, call.line, english))
+        elif choices is not None:
+            uses.extend(KeyUse(choice, file.path, call.line, english) for choice in choices)
         # Deliberate passthrough: the key was checked where it was built.
         elif skip_lines and call.line in skip_lines:
             continue
