@@ -42,6 +42,10 @@
 
     // ------------------------------------------------------------ header
     const freshness = el("span", { class: "screen-fresh" });
+    // What the header shows now (shape, words, words node), so a progress tick can rewrite the words only.
+    let freshShape = null;
+    let freshWords = null;
+    let freshWordsNode = null;
     const project = el("span", { class: "screen-project" });
     const refresh = kit.iconButton("refresh", t("kit.header.refresh"), function () {
       // The icon turns at once (the click is seen) and stops when the next frame says the check began or ended.
@@ -208,15 +212,29 @@
 
     /** The header's freshness words: checking (with step and counts), checked when, or not yet. */
     function paintFreshness(f) {
-      freshness.replaceChildren();
       const busy = f && f.rechecking;
       const first = !f || !f.checkedAt;
+      const key = (first ? "kit.header.checking_first" : "kit.header.checking_again") + (busy && busy.total !== undefined && busy.total !== null ? "_count" : "");
+      const words = busy ? t(key, { step: busy.label || "", done: kit.number(busy.done || 0), total: kit.number(busy.total) }) : "";
+      // Fix: every progress tick rebuilt the header (spinner restarted, time node replaced), which flickered
+      // the screen. The same shape of header now only has its changed text rewritten in place.
+      const shape = (busy ? "busy" : "idle") + "|" + (first ? "first" : "again") + "|" + (f && f.checkedAt || "");
+      if (freshShape === shape && freshWords !== null) {
+        if (busy && freshWords !== words) {
+          freshWordsNode.textContent = words;
+          freshWords = words;
+        }
+        return;
+      }
+      freshShape = shape;
+      freshWords = null;
+      freshness.replaceChildren();
       if (busy) {
-        const step = busy.label || "";
-        const counted = busy.total !== undefined && busy.total !== null;
-        const key = (first ? "kit.header.checking_first" : "kit.header.checking_again") + (counted ? "_count" : "");
-        freshness.appendChild(el("span", { class: "screen-checking" }, [kit.spinner(),
-          el("span", { text: t(key, { step: step, done: kit.number(busy.done || 0), total: kit.number(busy.total) }) })]));
+        freshWordsNode = el("span", { text: words });
+        freshWords = words;
+        freshness.appendChild(el("span", { class: "screen-checking" }, [kit.spinner(), freshWordsNode]));
+      } else {
+        freshWords = "";
       }
       if (!first) {
         // While rechecking the last result's time still shows, so the reader knows what is on screen.
