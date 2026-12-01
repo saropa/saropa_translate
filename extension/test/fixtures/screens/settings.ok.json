@@ -119,8 +119,571 @@
     "keys": "key store"
   },
   "catalog": {
-    "groups": [],
+    "groups": [
+      {
+        "id": "languages",
+        "place": "settings",
+        "developer": false,
+        "label": "Languages and words",
+        "about": "Choose which languages every project is translated into. Words listed here stay in English, and the glossary fixes how chosen terms are translated."
+      },
+      {
+        "id": "schedule",
+        "place": "settings",
+        "developer": false,
+        "label": "When translation runs",
+        "about": "Set when background translation may use the graphics card. The tool pauses when the PC is busy and stops when a limit is reached."
+      },
+      {
+        "id": "limits",
+        "place": "settings",
+        "developer": false,
+        "label": "Limits for each run",
+        "about": "Each run stops when it reaches one of these limits. Lower limits keep runs short and easy to check."
+      },
+      {
+        "id": "notifications",
+        "place": "settings",
+        "developer": false,
+        "label": "Notifications",
+        "about": "Choose which events show a notification and how often. Every event is still listed on its screen, whatever is chosen here."
+      },
+      {
+        "id": "folders",
+        "place": "settings",
+        "developer": false,
+        "label": "Folders",
+        "about": "Choose where models, working files and translation memory are kept. Automatic picks a folder on this PC that has enough space."
+      },
+      {
+        "id": "assistants",
+        "place": "settings",
+        "developer": false,
+        "label": "Assistants and other Saropa tools",
+        "about": "Choose what AI assistants in VS Code may do with this tool. Other Saropa extensions can also be told about broken texts."
+      },
+      {
+        "id": "screens",
+        "place": "settings",
+        "developer": false,
+        "label": "Screens and checks",
+        "about": "Choose how screens look and which checks count as problems. Nothing here changes any translation."
+      },
+      {
+        "id": "updates",
+        "place": "settings",
+        "developer": false,
+        "label": "Updates and developer tools",
+        "about": "Choose whether the tool looks for newer versions. Developer tools add screens for people who build this tool."
+      },
+      {
+        "id": "automatic",
+        "place": "settings",
+        "developer": false,
+        "label": "Automatic actions",
+        "about": "Automatic actions on broken text were paused from a notification. Resume them here when the problem is solved."
+      },
+      {
+        "id": "this_pc",
+        "place": "settings",
+        "developer": false,
+        "label": "Set on this PC",
+        "about": "These values come from the PC's environment variables, outside the tool. A value here can replace a choice made on screen, and the row says which one."
+      },
+      {
+        "id": "engine_tuning",
+        "place": "settings_developer",
+        "developer": true,
+        "label": "Engine tuning",
+        "about": "Values that control how the local model translates. They come from benchmark results, and each has Reset to Recommended."
+      },
+      {
+        "id": "helper",
+        "place": "settings_developer",
+        "developer": true,
+        "label": "Background helper",
+        "about": "Settings of the background helper that runs queued translation jobs. They control its log and how often screens ask for its status."
+      },
+      {
+        "id": "tool_location",
+        "place": "settings_developer",
+        "developer": true,
+        "label": "Tool location",
+        "about": "Where VS Code finds the translation tool and the Python that runs it. Empty values use the copy bundled with the extension."
+      },
+      {
+        "id": "engine_address",
+        "place": "settings_developer",
+        "developer": true,
+        "label": "Engine address",
+        "about": "The engine always runs on this PC. The port number is shown so a conflict with another program can be found."
+      },
+      {
+        "id": "checked_projects",
+        "place": "settings_developer",
+        "developer": true,
+        "label": "Checked projects",
+        "about": "Every project the tool knows about. Each one can be paused, limited to some languages, or allowed to receive changes."
+      },
+      {
+        "id": "old_nllb",
+        "place": "settings_developer",
+        "developer": true,
+        "label": "Old NLLB engine",
+        "about": "Settings of the old NLLB engine, shown for reference. No new runs use this engine."
+      },
+      {
+        "id": "reset_prompts",
+        "place": "settings_developer",
+        "developer": true,
+        "label": "Reset prompts",
+        "about": "Bring back questions that were dismissed for good. Useful when testing the extension."
+      },
+      {
+        "id": "engines",
+        "place": "engines",
+        "developer": false,
+        "label": "Models and online services",
+        "about": "Choose which model translates each language and which online services may be used. Service access codes are stored encrypted on this PC."
+      },
+      {
+        "id": "project_overview",
+        "place": "audit_overview",
+        "developer": false,
+        "label": "This project's languages",
+        "about": "Choices about this project's languages, stored in the project's own settings file. They apply only to this project."
+      },
+      {
+        "id": "project_problems",
+        "place": "audit_problems",
+        "developer": false,
+        "label": "Accepted differences",
+        "about": "Texts that may differ from the usual checks in this project. Each one is added from the problem it answers."
+      },
+      {
+        "id": "project_run",
+        "place": "run_translate",
+        "developer": false,
+        "label": "How this project is translated",
+        "about": "Choices for translation runs of this project. They are shown on the Translate screen, beside the run they change."
+      }
+    ],
     "rows": [
+      {
+        "id": "A1",
+        "store": "vscode",
+        "path": "saropaTranslate.repoPath",
+        "group": "tool_location",
+        "control": "folder",
+        "choices": [],
+        "joint": null,
+        "developer": true,
+        "default": "",
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Translation tool folder",
+        "about": "The folder of the translation tool that VS Code runs. Empty uses the copy bundled with the extension. Changing it makes every screen use the other copy.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A2",
+        "store": "vscode",
+        "path": "saropaTranslate.dataPath",
+        "group": "folders",
+        "control": "folder",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": "",
+        "read_only": false,
+        "confirm": "Settings in the old folder stay there and are not copied.",
+        "set_scope": null,
+        "set_path": null,
+        "label": "Tool data folder",
+        "about": "The folder where the tool keeps its settings, memory and logs. Automatic uses a folder in your user profile. Changing it starts from that folder, and nothing is copied across.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A3",
+        "store": "vscode",
+        "path": "saropaTranslate.pythonPath",
+        "group": "tool_location",
+        "control": "pick",
+        "choices": [],
+        "joint": null,
+        "developer": true,
+        "default": "",
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Python used by the tool",
+        "about": "The Python program that runs the translation tool. Empty finds one by itself. Change it only when the wrong Python is found.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A4",
+        "store": "vscode",
+        "path": "saropaTranslate.statusPollSeconds",
+        "group": "helper",
+        "control": "pick",
+        "choices": [
+          2,
+          5,
+          10,
+          30
+        ],
+        "joint": null,
+        "developer": true,
+        "default": 5,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Status check interval",
+        "about": "How often, in seconds, screens ask the background helper for its status. Shorter means fresher screens and a little more work for the PC.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A5",
+        "store": "vscode",
+        "path": "saropaTranslate.toast.minSeverity",
+        "group": "notifications",
+        "control": "segments",
+        "choices": [
+          "hard",
+          "soft",
+          "info"
+        ],
+        "joint": null,
+        "developer": false,
+        "default": "hard",
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Lowest level that notifies",
+        "about": "Choose which problems show a notification. Broken only is the quietest. Everything also notifies for warnings and notes.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A6",
+        "store": "vscode",
+        "path": "saropaTranslate.toast.batchMinutes",
+        "group": "notifications",
+        "control": "pick",
+        "choices": [
+          5,
+          10,
+          30,
+          60
+        ],
+        "joint": null,
+        "developer": false,
+        "default": 10,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Combine notifications within",
+        "about": "Problems found within this many minutes are shown as one notification. A longer time means fewer, larger notifications.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A7",
+        "store": "vscode",
+        "path": "saropaTranslate.toast.maxPerHour",
+        "group": "notifications",
+        "control": "pick",
+        "choices": [
+          1,
+          3,
+          5,
+          10
+        ],
+        "joint": "per_hour",
+        "developer": false,
+        "default": 3,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "At most this many per hour",
+        "about": "The most notifications shown in one hour. Extra ones wait and are listed on their screen. This also limits job progress notifications.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A8",
+        "store": "vscode",
+        "path": "saropaTranslate.toast.jobs",
+        "group": "notifications",
+        "control": "toggle",
+        "choices": [],
+        "joint": "job_alerts",
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Notify about translation jobs",
+        "about": "When on, a notification appears as a translation job starts, makes progress and ends. When off, jobs are only shown on their screen.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A9",
+        "store": "vscode",
+        "path": "saropaTranslate.corruption.pauseAutomaticActions",
+        "group": "automatic",
+        "control": "button",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": false,
+        "read_only": false,
+        "confirm": "Automatic actions on broken text start again at once.",
+        "set_scope": null,
+        "set_path": null,
+        "label": "Automatic actions are paused",
+        "about": "Automatic actions on broken text were paused from a notification. Resume Automatic Actions turns them back on. Nothing runs until then.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A10",
+        "store": "vscode",
+        "path": "saropaTranslate.flags",
+        "group": "screens",
+        "control": "list",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": {},
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Flag beside each language",
+        "about": "Pick a country flag to show beside a language name. A flag only helps find a language faster. They change nothing in the translations.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A11",
+        "store": "vscode",
+        "path": "saropaTranslate.setup.checkUpdates",
+        "group": "updates",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Before a run, check for newer Ollama and Python",
+        "about": "When on, the tool checks for newer Ollama and Python versions before a run. When off, no check is made and no network call happens.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A12",
+        "store": "vscode",
+        "path": "saropaTranslate.setup.onlineModelCheck",
+        "group": "updates",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Look online once a day for newer models",
+        "about": "When on, the tool looks online once a day for newer or better models. When off, only models already known are offered.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A13",
+        "store": "vscode",
+        "path": "saropaTranslate.setup.developerFunctions",
+        "group": "updates",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": false,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Show tools for developers",
+        "about": "When on, screens add groups for people who build this tool. It turns on by itself when the open folder is the tool.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A14",
+        "store": "vscode",
+        "path": "saropaTranslate.setup.onlyAttention",
+        "group": "screens",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": false,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Show only what needs attention",
+        "about": "When on, groups with nothing to fix are hidden. Turn it off to see every group, including the ones that are fine.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A15",
+        "store": "vscode",
+        "path": "saropaTranslate.audit.includeSettingsCheck",
+        "group": "screens",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Include the project settings check",
+        "about": "When on, each project check also checks the project's settings file. Turn it off to check only the translations.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A16",
+        "store": "vscode",
+        "path": "saropaTranslate.audit.problemBadge",
+        "group": "screens",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Show the problem count",
+        "about": "When on, the side bar icon shows how many problems were found. When off, the icon shows no number.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A17",
+        "store": "vscode",
+        "path": "saropaTranslate.audit.warningsAsProblems",
+        "group": "screens",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": false,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Count warnings as problems",
+        "about": "When on, warnings count toward the problem total and can fail a check. When off, only broken text counts.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A18",
+        "store": "vscode",
+        "path": "saropaTranslate.run.notifyOnEnd",
+        "group": "notifications",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "When a run ends and its screen is hidden",
+        "about": "When on, a notification appears as a run ends while its screen is hidden. The result is always on the run's screen.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A19",
+        "store": "vscode",
+        "path": "saropaTranslate.run.confirmWrites",
+        "group": "screens",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": false,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Ask before every file change",
+        "about": "When on, each change to a translation file waits for a click to confirm it. When off, an approved run writes its changes at once.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A20",
+        "store": "vscode",
+        "path": "saropaTranslate.run.backgroundWhenIdle",
+        "group": "schedule",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": false,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Translate when the PC is idle",
+        "about": "This will let jobs run while the PC is idle. It is not available yet and stays off.",
+        "read_only_reason": "Not available yet."
+      },
+      {
+        "id": "A21",
+        "store": "vscode",
+        "path": "saropaTranslate.notifyNewProblems",
+        "group": "notifications",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "When new broken text is found",
+        "about": "When on, a notification appears when a check finds broken text that was not there before. Known problems never notify again.",
+        "read_only_reason": null
+      },
+      {
+        "id": "A22",
+        "store": "vscode",
+        "path": "saropaTranslate.writeEnvelope",
+        "group": "assistants",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Share broken texts with other Saropa extensions",
+        "about": "When on, broken texts are written to a shared file that other Saropa extensions read. When off, only this extension knows about them.",
+        "read_only_reason": null
+      },
       {
         "id": "B1",
         "store": "shared_top",
@@ -134,7 +697,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "ui_locale"
+        "set_path": "ui_locale",
+        "label": "Language of messages from the tool",
+        "about": "The language of messages written by the translation tool itself. Same as VS Code follows the editor's language. Any language with messages can be picked.",
+        "read_only_reason": null
       },
       {
         "id": "B2",
@@ -151,7 +717,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.languages"
+        "set_path": "shared.languages",
+        "label": "Languages for all projects",
+        "about": "The languages every project is translated into, unless a project chooses its own. Adding a language queues its texts for the next run.",
+        "read_only_reason": null
       },
       {
         "id": "B3",
@@ -166,7 +735,28 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.model_selection"
+        "set_path": "shared.model_selection",
+        "label": "Default model",
+        "about": "The model that translates every language without its own model. Until one is chosen, the tool picks one that fits the graphics card.",
+        "read_only_reason": null
+      },
+      {
+        "id": "B4",
+        "store": "models",
+        "path": "per_locale",
+        "group": "engines",
+        "control": "button",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": null,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Model for one language",
+        "about": "A model used for one language only, instead of the default model. Use it when another model translates that language better.",
+        "read_only_reason": null
       },
       {
         "id": "B5",
@@ -181,7 +771,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.glossary"
+        "set_path": "shared.glossary",
+        "label": "Glossary: fixed translations",
+        "about": "Terms that must always be translated the same way. Each row holds the English term and its translation per language. Runs use these translations exactly.",
+        "read_only_reason": null
       },
       {
         "id": "B6",
@@ -196,7 +789,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.do_not_translate"
+        "set_path": "shared.do_not_translate",
+        "label": "Words to keep in English",
+        "about": "Words that stay in English in every language, such as product names. Translations that change them are reported as problems.",
+        "read_only_reason": null
       },
       {
         "id": "B7",
@@ -211,7 +807,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.schedule.overnight.start"
+        "set_path": "shared.schedule.overnight.start",
+        "label": "Overnight window starts",
+        "about": "The time background runs may start each night. Jobs queued for overnight wait until this time.",
+        "read_only_reason": null
       },
       {
         "id": "B8",
@@ -226,7 +825,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.schedule.overnight.stop_by"
+        "set_path": "shared.schedule.overnight.stop_by",
+        "label": "Overnight window stops",
+        "about": "The time background runs must stop each morning. A running job pauses at this time and continues the next night.",
+        "read_only_reason": null
       },
       {
         "id": "B9",
@@ -249,7 +851,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.schedule.overnight.days"
+        "set_path": "shared.schedule.overnight.days",
+        "label": "Overnight days",
+        "about": "The days the overnight window is used. On other days, overnight jobs wait.",
+        "read_only_reason": null
       },
       {
         "id": "B10",
@@ -271,7 +876,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.schedule.max_gpu_hours_per_night"
+        "set_path": "shared.schedule.max_gpu_hours_per_night",
+        "label": "Graphics card hours per night",
+        "about": "The most hours the graphics card may translate in one night. When reached, the night's runs stop and continue the next night.",
+        "read_only_reason": null
       },
       {
         "id": "B11",
@@ -293,7 +901,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.limits.max_strings"
+        "set_path": "shared.limits.max_strings",
+        "label": "Stop after this many texts",
+        "about": "A run stops after translating this many texts. No limit lets it finish everything that is queued.",
+        "read_only_reason": null
       },
       {
         "id": "B12",
@@ -314,7 +925,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.limits.max_hours"
+        "set_path": "shared.limits.max_hours",
+        "label": "Stop after this many hours",
+        "about": "A run stops after this many hours. No limit lets it run until its work or window ends.",
+        "read_only_reason": null
       },
       {
         "id": "B13",
@@ -334,7 +948,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.limits.max_validation_failures"
+        "set_path": "shared.limits.max_validation_failures",
+        "label": "Stop a text after this many failed tries",
+        "about": "A text that fails its checks is tried again up to this many times. After that it is left for review.",
+        "read_only_reason": null
       },
       {
         "id": "B14",
@@ -349,7 +966,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.storage.models"
+        "set_path": "shared.storage.models",
+        "label": "Models folder",
+        "about": "Where downloaded models are kept. Models are large, so a fast drive with space helps. Automatic picks one on this PC.",
+        "read_only_reason": null
       },
       {
         "id": "B15",
@@ -364,7 +984,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.storage.cache"
+        "set_path": "shared.storage.cache",
+        "label": "Working files folder",
+        "about": "Where the tool keeps temporary working files during runs. Automatic picks one on this PC.",
+        "read_only_reason": null
       },
       {
         "id": "B16",
@@ -379,7 +1002,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.storage.tm"
+        "set_path": "shared.storage.tm",
+        "label": "Translation memory folder",
+        "about": "Where translation memory is kept, so finished translations can be reused. Automatic picks one on this PC.",
+        "read_only_reason": null
       },
       {
         "id": "B17",
@@ -400,7 +1026,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.daily_cap_hours"
+        "set_path": "shared.daemon.daily_cap_hours",
+        "label": "Graphics card hours per day",
+        "about": "The most hours the graphics card may translate in one day. When reached, runs wait until the next day.",
+        "read_only_reason": null
       },
       {
         "id": "B18",
@@ -418,7 +1047,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.keep_awake"
+        "set_path": "shared.daemon.keep_awake",
+        "label": "Keep the PC awake while translating",
+        "about": "When on, the PC does not sleep while a job runs. The screen may still turn off. When off, sleep pauses the job.",
+        "read_only_reason": null
       },
       {
         "id": "B19",
@@ -437,7 +1069,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.auto_pause.idle_seconds"
+        "set_path": "shared.daemon.auto_pause.idle_seconds",
+        "label": "Pause when the PC is busy: idle time",
+        "about": "How long the PC must be idle before a background run starts. Part of the Pause when busy choice.",
+        "read_only_reason": null
       },
       {
         "id": "B20",
@@ -456,7 +1091,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.auto_pause.vram_margin_bytes"
+        "set_path": "shared.daemon.auto_pause.vram_margin_bytes",
+        "label": "Pause when the PC is busy: spare graphics memory",
+        "about": "Graphics card memory that must stay free beyond what the model needs. Part of the Pause when busy choice.",
+        "read_only_reason": null
       },
       {
         "id": "B21",
@@ -475,7 +1113,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.auto_pause.gpu_util_pct"
+        "set_path": "shared.daemon.auto_pause.gpu_util_pct",
+        "label": "Pause when the PC is busy: graphics card load",
+        "about": "How busy the graphics card may be with other work before runs pause. Part of the Pause when busy choice.",
+        "read_only_reason": null
       },
       {
         "id": "B22",
@@ -494,7 +1135,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.auto_pause.gpu_quiet_seconds"
+        "set_path": "shared.daemon.auto_pause.gpu_quiet_seconds",
+        "label": "Pause when the PC is busy: quiet time",
+        "about": "How long the graphics card must stay quiet before a run starts. Part of the Pause when busy choice.",
+        "read_only_reason": null
       },
       {
         "id": "B23",
@@ -513,7 +1157,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.auto_pause.other_gpu_process_bytes"
+        "set_path": "shared.daemon.auto_pause.other_gpu_process_bytes",
+        "label": "Pause when the PC is busy: other programs on the graphics card",
+        "about": "How much graphics card memory one other program may hold before runs pause. Part of the Pause when busy choice.",
+        "read_only_reason": null
       },
       {
         "id": "B24",
@@ -532,7 +1179,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.auto_pause.free_ram_bytes"
+        "set_path": "shared.daemon.auto_pause.free_ram_bytes",
+        "label": "Pause when the PC is busy: free memory",
+        "about": "How much main memory must be free before a run starts. Part of the Pause when busy choice.",
+        "read_only_reason": null
       },
       {
         "id": "B25",
@@ -551,7 +1201,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.auto_pause.offload_ram_extra_bytes"
+        "set_path": "shared.daemon.auto_pause.offload_ram_extra_bytes",
+        "label": "Pause when the PC is busy: extra memory for large models",
+        "about": "Extra main memory needed when part of a large model runs from main memory. Part of the Pause when busy choice.",
+        "read_only_reason": null
       },
       {
         "id": "B26",
@@ -570,7 +1223,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.auto_pause.cpu_pct"
+        "set_path": "shared.daemon.auto_pause.cpu_pct",
+        "label": "Pause when the PC is busy: processor load",
+        "about": "How busy the processor may be with other work before runs pause. Part of the Pause when busy choice.",
+        "read_only_reason": null
       },
       {
         "id": "B27",
@@ -589,7 +1245,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.auto_pause.cpu_window_seconds"
+        "set_path": "shared.daemon.auto_pause.cpu_window_seconds",
+        "label": "Pause when the PC is busy: processor time span",
+        "about": "The time span over which processor load is averaged. Part of the Pause when busy choice.",
+        "read_only_reason": null
       },
       {
         "id": "B28",
@@ -610,7 +1269,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.auto_pause.daily_cap_hours"
+        "set_path": "shared.daemon.auto_pause.daily_cap_hours",
+        "label": "Graphics card hours per day (pause rule)",
+        "about": "The same daily hours as above, kept by the pause rules. The screen changes both together.",
+        "read_only_reason": null
       },
       {
         "id": "B29",
@@ -625,7 +1287,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.auto_pause.require_ac"
+        "set_path": "shared.daemon.auto_pause.require_ac",
+        "label": "Only on mains power",
+        "about": "When on, background runs never start on battery power. When off, a laptop may translate while unplugged.",
+        "read_only_reason": null
       },
       {
         "id": "B30",
@@ -640,7 +1305,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.alerts.start"
+        "set_path": "shared.daemon.alerts.start",
+        "label": "Job started",
+        "about": "When on, a notification appears as a translation job starts. The job's screen always shows it.",
+        "read_only_reason": null
       },
       {
         "id": "B31",
@@ -655,7 +1323,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.alerts.finish"
+        "set_path": "shared.daemon.alerts.finish",
+        "label": "Job finished",
+        "about": "When on, a notification appears as a translation job finishes. The result is always on the job's screen.",
+        "read_only_reason": null
       },
       {
         "id": "B32",
@@ -670,7 +1341,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.alerts.failure"
+        "set_path": "shared.daemon.alerts.failure",
+        "label": "Job failed",
+        "about": "When on, a notification appears when a translation job fails. The reason is shown on the job's screen.",
+        "read_only_reason": null
       },
       {
         "id": "B33",
@@ -690,7 +1364,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.alerts.progress_pct"
+        "set_path": "shared.daemon.alerts.progress_pct",
+        "label": "Progress every",
+        "about": "How often a running job reports its progress in a notification. Never shows progress only on the job's screen.",
+        "read_only_reason": null
       },
       {
         "id": "B34",
@@ -710,7 +1387,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.alerts.max_per_hour"
+        "set_path": "shared.daemon.alerts.max_per_hour",
+        "label": "Job notifications per hour",
+        "about": "The most job progress notifications in one hour. It follows the per hour limit above.",
+        "read_only_reason": null
       },
       {
         "id": "B35",
@@ -730,7 +1410,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.logs.level"
+        "set_path": "shared.daemon.logs.level",
+        "label": "Helper log detail",
+        "about": "How much the background helper writes to its log. More detail helps find faults and makes larger logs.",
+        "read_only_reason": null
       },
       {
         "id": "B36",
@@ -749,7 +1432,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.daemon.logs.keep_days"
+        "set_path": "shared.daemon.logs.keep_days",
+        "label": "Keep helper logs for",
+        "about": "How many days helper logs are kept. Older logs are removed.",
+        "read_only_reason": null
       },
       {
         "id": "B37",
@@ -764,7 +1450,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.model"
+        "set_path": "shared.engine.model",
+        "label": "One model for every language",
+        "about": "A fixed model that replaces the model table for every language. Use the Table Instead removes it, so each language uses its own choice.",
+        "read_only_reason": null
       },
       {
         "id": "B38",
@@ -782,7 +1471,10 @@
         "read_only": true,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.adapters"
+        "set_path": "shared.engine.adapters",
+        "label": "Model adapters",
+        "about": "Which prompt adapter each model family uses. Written by benchmark results and shown for reference.",
+        "read_only_reason": "Written by benchmark results."
       },
       {
         "id": "B39",
@@ -804,7 +1496,10 @@
         "read_only": true,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.modes"
+        "set_path": "shared.engine.modes",
+        "label": "Placeholder handling",
+        "about": "How placeholders in texts are protected during translation. Written by benchmark results and shown for reference.",
+        "read_only_reason": "Written by benchmark results."
       },
       {
         "id": "B40",
@@ -819,7 +1514,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.structured"
+        "set_path": "shared.engine.structured",
+        "label": "Structured output",
+        "about": "When on, the model must answer in a fixed structure. Some models are more reliable this way, others slower.",
+        "read_only_reason": null
       },
       {
         "id": "B41",
@@ -834,7 +1532,10 @@
         "read_only": true,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.per_model"
+        "set_path": "shared.engine.per_model",
+        "label": "Settings per model",
+        "about": "Overrides for single models. Written by benchmark results and shown for reference.",
+        "read_only_reason": "Written by benchmark results."
       },
       {
         "id": "B42",
@@ -854,7 +1555,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.temperature"
+        "set_path": "shared.engine.temperature",
+        "label": "Temperature",
+        "about": "How much the model varies its wording. Lower is more consistent. The recommended value comes from benchmarks.",
+        "read_only_reason": null
       },
       {
         "id": "B43",
@@ -873,7 +1577,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.retry_temperature"
+        "set_path": "shared.engine.retry_temperature",
+        "label": "Retry temperature",
+        "about": "The temperature used when a translation is tried again. A little higher helps the model find a different answer.",
+        "read_only_reason": null
       },
       {
         "id": "B44",
@@ -890,7 +1597,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.seed"
+        "set_path": "shared.engine.seed",
+        "label": "Seed",
+        "about": "The starting number for the model's choices. A fixed seed makes repeated runs give the same result.",
+        "read_only_reason": null
       },
       {
         "id": "B45",
@@ -909,7 +1619,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.num_ctx"
+        "set_path": "shared.engine.num_ctx",
+        "label": "Context size",
+        "about": "How much text the model reads at once. Larger sizes use more graphics card memory.",
+        "read_only_reason": null
       },
       {
         "id": "B46",
@@ -928,7 +1641,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.keep_alive"
+        "set_path": "shared.engine.keep_alive",
+        "label": "Keep the model loaded for",
+        "about": "How long the model stays in graphics card memory after its last text. Longer avoids reloads and holds memory longer.",
+        "read_only_reason": null
       },
       {
         "id": "B47",
@@ -947,7 +1663,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.split_chars"
+        "set_path": "shared.engine.split_chars",
+        "label": "Split long texts at",
+        "about": "Texts longer than this many characters are split before translation. Splitting helps small models keep the meaning.",
+        "read_only_reason": null
       },
       {
         "id": "B48",
@@ -966,7 +1685,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.timeout_seconds"
+        "set_path": "shared.engine.timeout_seconds",
+        "label": "Time allowed per request",
+        "about": "Seconds the tool waits for one answer from the model. After that the request is tried again or reported.",
+        "read_only_reason": null
       },
       {
         "id": "B49",
@@ -981,7 +1703,10 @@
         "read_only": true,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.port"
+        "set_path": "shared.engine.port",
+        "label": "Engine port",
+        "about": "The port the local engine listens on. The host is always this PC, so only the number is shown.",
+        "read_only_reason": "The engine always runs on this PC."
       },
       {
         "id": "B50",
@@ -996,7 +1721,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.think_off"
+        "set_path": "shared.engine.think_off",
+        "label": "Thinking off",
+        "about": "When on, models that can think aloud are told not to. Translations come faster and the results do not change.",
+        "read_only_reason": null
       },
       {
         "id": "B51",
@@ -1011,7 +1739,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.offload_models"
+        "set_path": "shared.engine.offload_models",
+        "label": "Allow part of a model in main memory",
+        "about": "When on, a model too large for the graphics card may run partly from main memory. It works, but much more slowly.",
+        "read_only_reason": null
       },
       {
         "id": "B52",
@@ -1026,7 +1757,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.step_down"
+        "set_path": "shared.engine.step_down",
+        "label": "If this model will not load, try",
+        "about": "Smaller installed models to try, in order, when a model does not fit. The run continues with the first one that loads.",
+        "read_only_reason": null
       },
       {
         "id": "B53",
@@ -1062,7 +1796,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.batch_size"
+        "set_path": "shared.engine.batch_size",
+        "label": "Texts per request",
+        "about": "How many texts are sent to the model in one request. More can be faster but crowds the model's context.",
+        "read_only_reason": null
       },
       {
         "id": "B54",
@@ -1077,7 +1814,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.stream"
+        "set_path": "shared.engine.stream",
+        "label": "Stream answers",
+        "about": "When on, answers arrive piece by piece, so a stalled model is noticed early. When off, each answer arrives whole.",
+        "read_only_reason": null
       },
       {
         "id": "B55",
@@ -1096,7 +1836,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.engine.stall_seconds"
+        "set_path": "shared.engine.stall_seconds",
+        "label": "Stall limit",
+        "about": "Seconds without new output before a streamed answer counts as stalled. A stalled answer is tried again.",
+        "read_only_reason": null
       },
       {
         "id": "B56",
@@ -1111,7 +1854,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.tm.database"
+        "set_path": "shared.tm.database",
+        "label": "Translation memory file",
+        "about": "The folder that holds the translation memory file. Automatic uses the translation memory folder above.",
+        "read_only_reason": null
       },
       {
         "id": "B57",
@@ -1126,7 +1872,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.tm.export_repo"
+        "set_path": "shared.tm.export_repo",
+        "label": "Share translation memory through",
+        "about": "A git folder where translation memory is exported, so other PCs can reuse it. Empty keeps the memory on this PC only.",
+        "read_only_reason": null
       },
       {
         "id": "B58",
@@ -1141,7 +1890,10 @@
         "read_only": false,
         "confirm": "Any program that can set environment variables can then supply an access code.",
         "set_scope": "shared",
-        "set_path": "shared.keys_from_env"
+        "set_path": "shared.keys_from_env",
+        "label": "Also read service access codes from environment variables",
+        "about": "When on, online service access codes may also come from environment variables. When off, only the encrypted store on this PC is used.",
+        "read_only_reason": null
       },
       {
         "id": "B59",
@@ -1162,7 +1914,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
-        "set_path": "shared.agents.access"
+        "set_path": "shared.agents.access",
+        "label": "What assistants in VS Code may do",
+        "about": "Choose how much AI assistants may do with this tool. Act when asked lets them work only when you ask. Nothing turns them away entirely.",
+        "read_only_reason": null
       },
       {
         "id": "C1",
@@ -1177,7 +1932,10 @@
         "read_only": true,
         "confirm": null,
         "set_scope": "project",
-        "set_path": "settings.locales"
+        "set_path": "settings.locales",
+        "label": "Copy of this project's languages",
+        "about": "An old copy of the project's languages kept by the tool. The project's own settings file is used instead.",
+        "read_only_reason": "Kept in the project's own settings file."
       },
       {
         "id": "C2",
@@ -1192,7 +1950,10 @@
         "read_only": true,
         "confirm": null,
         "set_scope": "project",
-        "set_path": "settings.glossary"
+        "set_path": "settings.glossary",
+        "label": "Copy of this project's glossary",
+        "about": "An old copy of the project's glossary kept by the tool. The project's own settings file is used instead.",
+        "read_only_reason": "Kept in the project's own settings file."
       },
       {
         "id": "C3",
@@ -1207,7 +1968,10 @@
         "read_only": true,
         "confirm": null,
         "set_scope": "project",
-        "set_path": "settings.do_not_translate"
+        "set_path": "settings.do_not_translate",
+        "label": "Copy of this project's English words",
+        "about": "An old copy of the words this project keeps in English. The project's own settings file is used instead.",
+        "read_only_reason": "Kept in the project's own settings file."
       },
       {
         "id": "C4",
@@ -1222,7 +1986,10 @@
         "read_only": true,
         "confirm": null,
         "set_scope": "project",
-        "set_path": "settings.parity_exceptions"
+        "set_path": "settings.parity_exceptions",
+        "label": "Copy of this project's allowed differences",
+        "about": "An old copy of the differences this project allows. The project's own settings file is used instead.",
+        "read_only_reason": "Kept in the project's own settings file."
       },
       {
         "id": "C5",
@@ -1237,7 +2004,10 @@
         "read_only": false,
         "confirm": "This project's texts may then be sent to online translation services.",
         "set_scope": "project",
-        "set_path": "settings.allow_cloud_engines"
+        "set_path": "settings.allow_cloud_engines",
+        "label": "Online services may receive this project's texts",
+        "about": "When on, online translation services may receive this project's texts. When off, texts never leave this PC.",
+        "read_only_reason": null
       },
       {
         "id": "C6",
@@ -1255,7 +2025,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "project",
-        "set_path": "settings.tm.share"
+        "set_path": "settings.tm.share",
+        "label": "Reuse translations from other projects",
+        "about": "Exact matches reuses a finished translation when another project has the same text. Off keeps this project's translations to itself.",
+        "read_only_reason": null
       },
       {
         "id": "C7",
@@ -1273,7 +2046,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "project",
-        "set_path": "settings.tm.locales"
+        "set_path": "settings.tm.locales",
+        "label": "Reuse per language",
+        "about": "A different reuse choice for single languages. Languages not listed follow the choice above.",
+        "read_only_reason": null
       },
       {
         "id": "C8",
@@ -1295,7 +2071,10 @@
         "read_only": false,
         "confirm": null,
         "set_scope": "project",
-        "set_path": "settings.agents.access"
+        "set_path": "settings.agents.access",
+        "label": "What assistants may do in this project",
+        "about": "A different assistant choice for this project only. Same as above follows the choice for all projects.",
+        "read_only_reason": null
       },
       {
         "id": "C9",
@@ -1314,7 +2093,10 @@
         "read_only": false,
         "confirm": "Assistants may then translate this project on their own, within these limits.",
         "set_scope": "project",
-        "set_path": "settings.agents.unattended.max_strings"
+        "set_path": "settings.agents.unattended.max_strings",
+        "label": "Most texts when acting on their own",
+        "about": "The most texts an assistant may translate on its own in one run. Until set, assistants may not act on their own here.",
+        "read_only_reason": null
       },
       {
         "id": "C10",
@@ -1333,7 +2115,10 @@
         "read_only": false,
         "confirm": "Assistants may then translate this project on their own, within these limits.",
         "set_scope": "project",
-        "set_path": "settings.agents.unattended.max_gpu_hours"
+        "set_path": "settings.agents.unattended.max_gpu_hours",
+        "label": "Most hours when acting on their own",
+        "about": "The most graphics card hours an assistant may use on its own in one run. Until set, assistants may not act on their own here.",
+        "read_only_reason": null
       },
       {
         "id": "C11",
@@ -1351,8 +2136,1137 @@
         "read_only": false,
         "confirm": "Assistants may then translate this project on their own, within these limits.",
         "set_scope": "project",
-        "set_path": "settings.agents.unattended.window"
+        "set_path": "settings.agents.unattended.window",
+        "label": "When assistants may act on their own",
+        "about": "Whether an assistant may act on its own when the PC is idle or only overnight. Until set, assistants may not act on their own here.",
+        "read_only_reason": null
+      },
+      {
+        "id": "D1",
+        "store": "project_file",
+        "path": "name",
+        "group": "project_overview",
+        "control": "readonly",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Project name",
+        "about": "The name the tool uses for this project. It is shown in the screen header.",
+        "read_only_reason": "Shown in the screen header."
+      },
+      {
+        "id": "D2",
+        "store": "project_file",
+        "path": "locales",
+        "group": "project_overview",
+        "control": "checklist",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": null,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Languages of this project",
+        "about": "The languages this project is translated into. Adding one creates its translation file on the next run.",
+        "read_only_reason": null
+      },
+      {
+        "id": "D3",
+        "store": "project_file",
+        "path": "resources",
+        "group": "project_overview",
+        "control": "folder",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": null,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Where the translation files are",
+        "about": "The folder that holds this project's translation files. The tool finds it by itself and asks only when it cannot.",
+        "read_only_reason": null
+      },
+      {
+        "id": "D4",
+        "store": "project_file",
+        "path": "parity_exceptions",
+        "group": "project_problems",
+        "control": "button",
+        "choices": [],
+        "joint": "allow_difference",
+        "developer": false,
+        "default": [],
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Allowed differences in length",
+        "about": "Texts allowed to differ from English in their parts, such as a missing link. Each one is added from the problem with its reason.",
+        "read_only_reason": null
+      },
+      {
+        "id": "D5",
+        "store": "project_file",
+        "path": "identical_allowed",
+        "group": "project_problems",
+        "control": "button",
+        "choices": [],
+        "joint": "allow_difference",
+        "developer": false,
+        "default": [],
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Allowed to match English",
+        "about": "Texts allowed to stay the same as English, such as brand names. These are not reported as untranslated.",
+        "read_only_reason": null
+      },
+      {
+        "id": "D6",
+        "store": "project_file",
+        "path": "dnt_terms",
+        "group": "project_problems",
+        "control": "list",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": [],
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Words this project keeps in English",
+        "about": "Words that stay in English in this project only. Translations that change them are reported as problems.",
+        "read_only_reason": null
+      },
+      {
+        "id": "D7",
+        "store": "project_file",
+        "path": "english_only",
+        "group": "project_problems",
+        "control": "button",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": [],
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Texts that stay in English",
+        "about": "Texts this project shows in English in every language. They are never translated or reported as missing.",
+        "read_only_reason": null
+      },
+      {
+        "id": "D8",
+        "store": "project_file",
+        "path": "register",
+        "group": "project_run",
+        "control": "pick",
+        "choices": [
+          "formal",
+          "informal",
+          null
+        ],
+        "joint": null,
+        "developer": false,
+        "default": null,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Tone",
+        "about": "Formal or informal wording for each language of this project. Not set lets the model choose the usual tone.",
+        "read_only_reason": null
+      },
+      {
+        "id": "D9",
+        "store": "project_file",
+        "path": "language_names",
+        "group": "project_overview",
+        "control": "pick",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": {},
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Which Portuguese, Chinese and others",
+        "about": "Names the exact variety of a language, such as Brazilian Portuguese. The model then translates for that variety.",
+        "read_only_reason": null
+      },
+      {
+        "id": "D10",
+        "store": "project_file",
+        "path": "english_variants.keep_us_keys",
+        "group": "project_overview",
+        "control": "list",
+        "choices": [],
+        "joint": "us_spelling",
+        "developer": false,
+        "default": [],
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Texts that keep US spelling",
+        "about": "Texts that keep US spelling in British, Australian and other English versions. Use it for names that must not change.",
+        "read_only_reason": null
+      },
+      {
+        "id": "D11",
+        "store": "project_file",
+        "path": "english_variants.protected_phrases",
+        "group": "project_overview",
+        "control": "list",
+        "choices": [],
+        "joint": "us_spelling",
+        "developer": false,
+        "default": [],
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Phrases that keep US spelling",
+        "about": "Phrases no spelling rule may change, such as Labor Day. They stay as written in every English version.",
+        "read_only_reason": null
+      },
+      {
+        "id": "D12",
+        "store": "project_file",
+        "path": "english_variants.enabled",
+        "group": "project_overview",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Make British, Australian and other English from rules",
+        "about": "When on, other English versions are made from US English by spelling rules. When off, they are translated like other languages.",
+        "read_only_reason": null
+      },
+      {
+        "id": "E1",
+        "store": "projects",
+        "path": "active",
+        "group": "project_run",
+        "control": "toggle",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Include this project in background runs",
+        "about": "When on, this project takes part in checks and background runs. When off, it is skipped until turned on again.",
+        "read_only_reason": null
+      },
+      {
+        "id": "E2",
+        "store": "projects",
+        "path": "migration_approved",
+        "group": "checked_projects",
+        "control": "button",
+        "choices": [],
+        "joint": null,
+        "developer": true,
+        "default": false,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Changes allowed in this project",
+        "about": "Whether the tool may write into this project's folder. Until allowed, changes are only prepared for review.",
+        "read_only_reason": null
+      },
+      {
+        "id": "E3",
+        "store": "projects",
+        "path": "locales",
+        "group": "project_overview",
+        "control": "checklist",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": [],
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Languages in background runs",
+        "about": "Limits background runs of this project to the ticked languages. With none ticked, every language takes part.",
+        "read_only_reason": null
+      },
+      {
+        "id": "F1",
+        "store": "keys",
+        "path": "keys.dpapi",
+        "group": "engines",
+        "control": "button",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": null,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Online service access codes",
+        "about": "Access codes for online translation services, stored encrypted on this PC. A code is never shown again after it is saved.",
+        "read_only_reason": null
+      },
+      {
+        "id": "G1",
+        "store": "environment",
+        "path": "SAROPA_TRANSLATE_SETTINGS_DIR",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Tool data folder",
+        "about": "Sets the tool data folder from outside the tool. When set, it replaces the folder chosen on screen.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G2",
+        "store": "environment",
+        "path": "SAROPA_TRANSLATE_LOCALE",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Message language",
+        "about": "Sets the language of the tool's messages from outside the tool. A language chosen on screen still wins.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G3",
+        "store": "environment",
+        "path": "SAROPA_TRANSLATE_LOG_DIR",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Engine log folder",
+        "about": "Sets where engine events are logged. When not set, logs go in the tool data folder.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G4",
+        "store": "environment",
+        "path": "SAROPA_TRANSLATE_PROTECTED",
+        "group": "folders",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Never changed by this tool",
+        "about": "Folders the tool must never change. saropa_lints is always on this list and cannot be removed.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G5",
+        "store": "environment",
+        "path": "SAROPA_TRANSLATE_KEY_<SERVICE>",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Service access codes from the environment",
+        "about": "Access codes for online services set as environment variables. They are read only when that choice is turned on, and never shown.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G6",
+        "store": "environment",
+        "path": "SAROPA_QWEN_MODEL",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Pinned model",
+        "about": "A model fixed for this PC from outside the tool. It replaces the model chosen on Engines until it is removed.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G7",
+        "store": "environment",
+        "path": "SAROPA_QWEN_TIMEOUT",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Old pipeline time limit",
+        "about": "How long the old translation pipeline waits for the model. New runs do not use it.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G8",
+        "store": "environment",
+        "path": "SAROPA_QWEN_PARALLEL",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Old pipeline parallel requests",
+        "about": "How many requests the old translation pipeline sends at once. New runs do not use it.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G9",
+        "store": "environment",
+        "path": "SAROPA_QWEN_KEEP_ALIVE",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Old pipeline keep loaded",
+        "about": "How long the old translation pipeline keeps the model loaded. New runs use the engine setting instead.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G10",
+        "store": "environment",
+        "path": "SAROPA_SKIP_QWEN",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Old pipeline skips Qwen",
+        "about": "When set, the old translation pipeline does not use the Qwen model. New runs do not use it.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G11",
+        "store": "environment",
+        "path": "SAROPA_SKIP_NLLB",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Old pipeline skips NLLB",
+        "about": "When set, the old translation pipeline does not use the NLLB model. New runs do not use it.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G12",
+        "store": "environment",
+        "path": "SAROPA_NLLB_ENABLED",
+        "group": "old_nllb",
+        "control": "readonly",
+        "choices": [],
+        "joint": null,
+        "developer": true,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "NLLB on",
+        "about": "Turns the old NLLB engine on. No new runs use this engine.",
+        "read_only_reason": "The old NLLB engine takes no new runs."
+      },
+      {
+        "id": "G13",
+        "store": "environment",
+        "path": "SAROPA_NLLB_DEVICE",
+        "group": "old_nllb",
+        "control": "readonly",
+        "choices": [],
+        "joint": null,
+        "developer": true,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "NLLB device",
+        "about": "Whether the old NLLB engine uses the processor or the graphics card. No new runs use this engine.",
+        "read_only_reason": "The old NLLB engine takes no new runs."
+      },
+      {
+        "id": "G14",
+        "store": "environment",
+        "path": "SAROPA_NLLB_MODEL_DIR",
+        "group": "old_nllb",
+        "control": "readonly",
+        "choices": [],
+        "joint": null,
+        "developer": true,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "NLLB model folder",
+        "about": "Where the old NLLB model is stored. No new runs use this engine.",
+        "read_only_reason": "The old NLLB engine takes no new runs."
+      },
+      {
+        "id": "G15",
+        "store": "environment",
+        "path": "SAROPA_NLLB_PACKAGES_DIR",
+        "group": "old_nllb",
+        "control": "readonly",
+        "choices": [],
+        "joint": null,
+        "developer": true,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "NLLB packages folder",
+        "about": "Where the old NLLB engine's Python packages are stored. No new runs use this engine.",
+        "read_only_reason": "The old NLLB engine takes no new runs."
+      },
+      {
+        "id": "G16",
+        "store": "environment",
+        "path": "SAROPA_NLLB_MAX_INPUT_TOKENS",
+        "group": "old_nllb",
+        "control": "readonly",
+        "choices": [],
+        "joint": null,
+        "developer": true,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "NLLB input length",
+        "about": "The longest input the old NLLB engine accepts. No new runs use this engine.",
+        "read_only_reason": "The old NLLB engine takes no new runs."
+      },
+      {
+        "id": "G17",
+        "store": "environment",
+        "path": "SAROPA_NLLB_STRING_TIMEOUT",
+        "group": "old_nllb",
+        "control": "readonly",
+        "choices": [],
+        "joint": null,
+        "developer": true,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "NLLB time per text",
+        "about": "How long the old NLLB engine may spend on one text. No new runs use this engine.",
+        "read_only_reason": "The old NLLB engine takes no new runs."
+      },
+      {
+        "id": "G18",
+        "store": "environment",
+        "path": "SAROPA_QWEN_ALLOW_GLOBAL_KILL",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Old pipeline may stop every Ollama",
+        "about": "Lets the old translation pipeline stop every Ollama program on this PC. Other work using Ollama would stop too.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G19",
+        "store": "environment",
+        "path": "SAROPA_QWEN_REAP_ORPHANS",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Old pipeline stops leftover models",
+        "about": "Lets the old translation pipeline stop model programs left running. Other work using them would stop too.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G20",
+        "store": "environment",
+        "path": "SAROPA_I18N_MACHINE_TRANSLATE",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Old pipeline machine translation",
+        "about": "Turns machine translation in the old pipeline on or off. New runs do not use it.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G21",
+        "store": "environment",
+        "path": "OLLAMA_HOST",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Ollama address",
+        "about": "Where programs look for Ollama. The tool always uses this PC, so another address here can cause a conflict.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G22",
+        "store": "environment",
+        "path": "OLLAMA_MODELS",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Ollama models folder",
+        "about": "Where Ollama keeps its models. When it differs from the models folder chosen on screen, Ollama's folder is used.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G23",
+        "store": "environment",
+        "path": "OLLAMA_KEEP_ALIVE",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Ollama keep loaded",
+        "about": "How long Ollama keeps a model loaded for every program. The tool sets its own time for its runs.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G24",
+        "store": "environment",
+        "path": "OLLAMA_FLASH_ATTENTION",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Ollama flash attention",
+        "about": "Lets Ollama use a faster memory method on supported graphics cards. It changes speed, not translations.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G25",
+        "store": "environment",
+        "path": "OLLAMA_CONTEXT_LENGTH",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Ollama context length",
+        "about": "Ollama's default context length for every program. The tool sets its own size for its runs.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G26",
+        "store": "environment",
+        "path": "OLLAMA_KV_CACHE_TYPE",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Ollama cache type",
+        "about": "How Ollama stores its working memory. Smaller types save graphics card memory and can lower quality.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G27",
+        "store": "environment",
+        "path": "OLLAMA_MAX_LOADED_MODELS",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Ollama models loaded at once",
+        "about": "How many models Ollama keeps loaded at the same time. More models need more graphics card memory.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "G28",
+        "store": "environment",
+        "path": "OLLAMA_ORIGINS",
+        "group": "this_pc",
+        "control": "readonly",
+        "choices": [],
+        "joint": "pc_environment",
+        "developer": false,
+        "default": null,
+        "read_only": true,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Ollama allowed origins",
+        "about": "Which web pages may talk to Ollama. A wide value lets more programs use the engine.",
+        "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
+      },
+      {
+        "id": "H1",
+        "store": "extension",
+        "path": "ratePrompt",
+        "group": "reset_prompts",
+        "control": "button",
+        "choices": [],
+        "joint": null,
+        "developer": true,
+        "default": false,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": null,
+        "set_path": null,
+        "label": "Ask for a rating again",
+        "about": "Brings back the rating request after Don't Ask Again was clicked. Nothing else changes.",
+        "read_only_reason": null
       }
     ]
-  }
+  },
+  "effective": {
+    "B1": {
+      "value": null,
+      "source": "default"
+    },
+    "B2": {
+      "value": [
+        "de",
+        "es",
+        "fr",
+        "it",
+        "ja",
+        "ko",
+        "pt-BR",
+        "zh"
+      ],
+      "source": "saved"
+    },
+    "B3": {
+      "value": "qwen3:4b",
+      "source": "environment",
+      "variable": "SAROPA_QWEN_MODEL",
+      "screen": {
+        "value": {
+          "model": "qwen3-8b",
+          "version": "qwen3:8b"
+        },
+        "source": "saved"
+      }
+    },
+    "B4": {
+      "value": "qwen3:4b",
+      "source": "environment",
+      "variable": "SAROPA_QWEN_MODEL",
+      "screen": {
+        "value": null,
+        "source": "default"
+      }
+    },
+    "B5": {
+      "value": [
+        {
+          "term": "contact",
+          "translations": {
+            "de": "Kontakt"
+          },
+          "note": "address book entry"
+        }
+      ],
+      "source": "saved"
+    },
+    "B6": {
+      "value": [
+        "Saropa",
+        "Ollama"
+      ],
+      "source": "saved"
+    },
+    "B7": {
+      "value": "23:00",
+      "source": "saved"
+    },
+    "B8": {
+      "value": "06:30",
+      "source": "saved"
+    },
+    "B9": {
+      "value": [
+        "mon",
+        "tue",
+        "wed"
+      ],
+      "source": "saved"
+    },
+    "B10": {
+      "value": 5,
+      "source": "saved"
+    },
+    "B11": {
+      "value": 500,
+      "source": "saved"
+    },
+    "B12": {
+      "value": null,
+      "source": "default"
+    },
+    "B13": {
+      "value": 20,
+      "source": "saved"
+    },
+    "B14": {
+      "value": "D:\\models",
+      "source": "saved"
+    },
+    "B15": {
+      "value": "C:\\cache",
+      "source": "saved"
+    },
+    "B16": {
+      "value": null,
+      "source": "default"
+    },
+    "B17": {
+      "value": 4.0,
+      "source": "default"
+    },
+    "B18": {
+      "value": "while_running",
+      "source": "default"
+    },
+    "B19": {
+      "value": 300.0,
+      "source": "default"
+    },
+    "B20": {
+      "value": 536870912,
+      "source": "default"
+    },
+    "B21": {
+      "value": 15.0,
+      "source": "default"
+    },
+    "B22": {
+      "value": 120.0,
+      "source": "default"
+    },
+    "B23": {
+      "value": 1073741824,
+      "source": "default"
+    },
+    "B24": {
+      "value": 8000000000,
+      "source": "default"
+    },
+    "B25": {
+      "value": 6000000000,
+      "source": "default"
+    },
+    "B26": {
+      "value": 40.0,
+      "source": "default"
+    },
+    "B27": {
+      "value": 300.0,
+      "source": "default"
+    },
+    "B28": {
+      "value": 4.0,
+      "source": "default"
+    },
+    "B29": {
+      "value": true,
+      "source": "default"
+    },
+    "B30": {
+      "value": true,
+      "source": "default"
+    },
+    "B31": {
+      "value": true,
+      "source": "default"
+    },
+    "B32": {
+      "value": true,
+      "source": "default"
+    },
+    "B33": {
+      "value": 10,
+      "source": "default"
+    },
+    "B34": {
+      "value": 3,
+      "source": "default"
+    },
+    "B35": {
+      "value": "info",
+      "source": "default"
+    },
+    "B36": {
+      "value": 30,
+      "source": "default"
+    },
+    "B37": {
+      "value": null,
+      "source": "default"
+    },
+    "B38": {
+      "value": {
+        "*index-translate*": "index_translate",
+        "*Index-Translate*": "index_translate"
+      },
+      "source": "default"
+    },
+    "B39": {
+      "value": {
+        "base": "tag",
+        "per_kind": {
+          "brace": "raw",
+          "dollar": "raw",
+          "printf": "raw"
+        }
+      },
+      "source": "default"
+    },
+    "B40": {
+      "value": false,
+      "source": "default"
+    },
+    "B41": {
+      "value": {},
+      "source": "default"
+    },
+    "B42": {
+      "value": 0.1,
+      "source": "default"
+    },
+    "B43": {
+      "value": 0.3,
+      "source": "default"
+    },
+    "B44": {
+      "value": 42,
+      "source": "default"
+    },
+    "B45": {
+      "value": 2048,
+      "source": "default"
+    },
+    "B46": {
+      "value": "10m",
+      "source": "default"
+    },
+    "B47": {
+      "value": 200,
+      "source": "default"
+    },
+    "B48": {
+      "value": 300,
+      "source": "default"
+    },
+    "B49": {
+      "value": 11434,
+      "source": "default"
+    },
+    "B50": {
+      "value": true,
+      "source": "default"
+    },
+    "B51": {
+      "value": [],
+      "source": "default"
+    },
+    "B52": {
+      "value": {},
+      "source": "default"
+    },
+    "B53": {
+      "value": 1,
+      "source": "default"
+    },
+    "B54": {
+      "value": true,
+      "source": "default"
+    },
+    "B55": {
+      "value": 30,
+      "source": "default"
+    },
+    "B56": {
+      "value": null,
+      "source": "default"
+    },
+    "B57": {
+      "value": null,
+      "source": "default"
+    },
+    "B58": {
+      "value": false,
+      "source": "default"
+    },
+    "B59": {
+      "value": "user_directed",
+      "source": "default"
+    }
+  },
+  "overrides": [
+    {
+      "id": "G6",
+      "name": "SAROPA_QWEN_MODEL",
+      "value": "qwen3:4b",
+      "hidden": false,
+      "settings": [
+        "B3",
+        "B4"
+      ],
+      "beats": true,
+      "level": "attention",
+      "fix": "Remove SAROPA_QWEN_MODEL from this PC's environment variables to use the model chosen on Engines."
+    },
+    {
+      "id": "G22",
+      "name": "OLLAMA_MODELS",
+      "value": "D:\\models",
+      "hidden": false,
+      "settings": [
+        "B14"
+      ],
+      "beats": false,
+      "level": "ok",
+      "fix": null
+    }
+  ]
 }

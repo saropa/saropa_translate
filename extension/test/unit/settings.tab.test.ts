@@ -658,3 +658,302 @@ describe("setup fix click environment", () => {
     assert.equal(env.SAROPA_TRANSLATE_CLICK, "confirmed");
   });
 });
+
+// ---- settings UI plan steps 4 and 5: catalog groups, jump strip, search, (i) and one-click switches ----
+
+/** The settings data with one catalog row changed (a confirm-marked switch, say). */
+function withRow(id: string, change: Record<string, unknown>) {
+  const data = settingsData();
+  data.view.catalog.rows = data.view.catalog.rows.map((r: Any) => (r.id === id ? { ...r, ...change } : r));
+  return data;
+}
+/** One group of the state's catalog view. */
+const groupOf = (state: Any, id: string): Any => state.settings.catalog.find((g: Any) => g.id === id);
+/** One row of the state's catalog view, from whichever group holds it. */
+const rowOf = (state: Any, id: string): Any => state.settings.catalog.flatMap((g: Any) => g.rows).find((r: Any) => r.id === id);
+
+describe("settings catalog groups", () => {
+  it("shows the catalog's groups in its order, developer groups only with the developer option", () => {
+    const everyone = rig().state().settings.catalog.map((g: Any) => g.id);
+    assert.deepEqual(everyone, ["languages", "schedule", "limits", "notifications", "folders", "assistants", "screens", "updates", "this_pc"]);
+    const dev = rig({ dev: true }).state().settings.catalog.map((g: Any) => g.id);
+    assert.deepEqual(dev.slice(everyone.length), ["engine_tuning", "helper", "tool_location", "engine_address", "checked_projects",
+      "old_nllb", "reset_prompts"]);
+    // Engines and project rows are shown where they are used, never here.
+    assert.ok(!dev.includes("engines") && !dev.includes("project_run"));
+  });
+
+  it("every row has its label and (i) explanation from the catalog, and a control or a reason", () => {
+    for (const group of rig({ dev: true }).state().settings.catalog) {
+      for (const row of group.rows) {
+        assert.ok(row.label && row.about, row.id);
+        // A shown-only row says why: VS Code, per project, the tool's reason, or a PC variable.
+        if (row.kind === "value") {
+          assert.ok(row.where || row.reason || row.env, row.id);
+        }
+      }
+    }
+  });
+
+  it("picks show the value in use with the tool's default marked, and save by position", async () => {
+    const r = rig();
+    // B12 is not saved: "No limit" is chosen; B10 is saved as 5, which the list gains.
+    const hours = rowOf(r.state(), "B12");
+    assert.equal(hours.kind, "pick");
+    assert.equal(hours.options[hours.chosen], null);
+    const night = rowOf(r.state(), "B10");
+    assert.equal(night.options[night.chosen], 5);
+    assert.equal(night.options[night.defaultIndex], 6);
+    await r.op("pick", { id: "B12", index: hours.options.indexOf(4) });
+    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to, c.label]),
+      [["shared.limits.max_hours", 4, "Stop after this many hours"]]);
+    assert.equal(rowOf(r.state(), "B12").draft, true);
+    assert.deepEqual(groupOf(r.state(), "limits").reasons, ["draft"]);
+    assert.equal(groupOf(r.state(), "limits").level, "attention");
+    // A position the list does not have, or a row that is not a list, changes nothing.
+    await r.op("pick", { id: "B12", index: 99 });
+    await r.op("pick", { id: "B38", index: 0 });
+    assert.equal(r.state().settings.changes.length, 1);
+    assert.equal(r.runs.length, 0, "a pick waits for Save Changes");
+  });
+
+  it("the daily hours kept in two places are one list that writes both", async () => {
+    const r = rig();
+    assert.equal(rowOf(r.state(), "B17").kind, "pick");
+    assert.equal(rowOf(r.state(), "B28").kind, "value");
+    const daily = rowOf(r.state(), "B17");
+    await r.op("pick", { id: "B17", index: daily.options.indexOf(2) });
+    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to]).sort(),
+      [["shared.daemon.auto_pause.daily_cap_hours", 2], ["shared.daemon.daily_cap_hours", 2]]);
+  });
+
+  it("a list whose values are not the setting's kind is shown, never offered (the pause presets)", () => {
+    const pause = rowOf(rig().state(), "B19");
+    assert.equal(pause.kind, "value");
+    assert.equal(pause.value, 300);
+  });
+
+  it("Set on this PC lists only the variables that are set, yellow when one replaces a choice", () => {
+    const group = groupOf(rig().state(), "this_pc");
+    assert.deepEqual(group.rows.map((r: Any) => r.env.name), ["SAROPA_QWEN_MODEL", "OLLAMA_MODELS"]);
+    assert.equal(group.rows[0].env.level, "attention");
+    assert.match(group.rows[0].env.fix, /Remove SAROPA_QWEN_MODEL/);
+    assert.equal(group.level, "attention");
+    assert.deepEqual(group.reasons, ["override"]);
+  });
+
+  it("a row replaced by a PC variable names it and its fix", () => {
+    const data = settingsData();
+    data.view.overrides.push({ id: "G2", name: "SAROPA_TRANSLATE_LOCALE", value: "de", hidden: false, settings: ["B29"],
+      beats: true, level: "attention", fix: "Remove it." });
+    const row = rowOf(rig({ results: { settings: good("settings", data) } }).state(), "B29");
+    assert.deepEqual(row.override, { name: "SAROPA_TRANSLATE_LOCALE", fix: "Remove it." });
+  });
+
+  it("VS Code values are shown, gear options with their value, and say where they are changed", () => {
+    const r = rig();
+    const gear = rowOf(r.state(), "A14");
+    assert.equal(gear.kind, "value");
+    assert.equal(gear.value, false);
+    assert.equal(gear.where, "vscode");
+    // A VS Code value this tab cannot read yet shows no guess.
+    assert.equal(rowOf(r.state(), "A6").value, undefined);
+  });
+});
+
+describe("settings switches (one click)", () => {
+  it("one click saves at once, the row says saving then saved, and the settings are read again", async () => {
+    const r = rig();
+    assert.equal(rowOf(r.state(), "B29").kind, "toggle");
+    assert.equal(rowOf(r.state(), "B29").on, true);
+    const seen: Any[] = [];
+    (r.ctx as Any).refresh = () => seen.push(rowOf(r.state(), "B29").outcome?.phase || null);
+    await r.op("toggle", { id: "B29", on: false });
+    assert.deepEqual(r.runs.map((x) => x.args), [["settings", "set", "shared", "shared.daemon.auto_pause.require_ac", "false"]]);
+    assert.deepEqual(seen, ["saving", "saved"]);
+    assert.equal(rowOf(r.state(), "B29").outcome.line, "Saved.");
+    assert.deepEqual(r.requested, ["settings"]);
+    assert.equal(r.state().settings.changes.length, 0, "a switch never waits for Save Changes");
+  });
+
+  it("a switch with two named states saves the state's own value", async () => {
+    const r = rig();
+    await r.op("toggle", { id: "B18", on: false });
+    assert.deepEqual(r.runs[0].args.slice(3), ["shared.daemon.keep_awake", "\"never\""]);
+  });
+
+  it("a refusal shows the tool's own reason and log in the row, and the group turns red", async () => {
+    const r = rig({ outcome: { ok: false, code: 1, reason: "exit", message: "Refused: the value is not allowed.", log: "L1" } });
+    await r.op("toggle", { id: "B30", on: false });
+    const row = rowOf(r.state(), "B30");
+    assert.equal(row.outcome.level, "problem");
+    assert.equal(row.outcome.line, "Not saved. Refused: the value is not allowed.");
+    assert.equal(row.outcome.logRef, "ref1");
+    assert.equal(groupOf(r.state(), "notifications").level, "problem");
+    await r.op("dismissToggle", { id: "B30" });
+    assert.equal(rowOf(r.state(), "B30").outcome, null);
+  });
+
+  it("refuses unknown rows, non-switches, values that are not on or off, and developer rows without the option", async () => {
+    const r = rig();
+    await r.op("toggle", { id: "B10", on: true });
+    await r.op("toggle", { id: "B29", on: "yes" });
+    await r.op("toggle", { id: "Z1", on: true });
+    await r.op("toggle", { id: "B54", on: false });
+    assert.equal(r.runs.length, 0);
+    const dev = rig({ dev: true });
+    await dev.op("toggle", { id: "B54", on: false });
+    assert.deepEqual(dev.runs[0].args.slice(3), ["shared.engine.stream", "false"]);
+  });
+
+  it("a switch that widens what the tool may do asks in its row, saves only from the click, and shows the tool's refusal", async () => {
+    // Settings UI plan 4.7 item 4: confirm-marked switches open their inline bar first.
+    const data = withRow("B29", { confirm: "The PC may then translate on battery." });
+    const r = rig({ results: { settings: good("settings", data) },
+      outcome: { ok: false, code: 1, reason: "exit", message: "Refused in an agent session.", log: "L2" } });
+    // Off is not the default (on), so it widens: a question first.
+    await r.op("toggle", { id: "B29", on: false });
+    assert.equal(r.asked.length, 1);
+    assert.equal(r.asked[0].text, "The PC may then translate on battery.");
+    assert.equal(r.runs.length, 0, "nothing is saved before the click");
+    assert.equal(r.state().confirmItem, "B29");
+    assert.equal(r.state().confirmAt, "schedule");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["settings", "set", "shared", "shared.daemon.auto_pause.require_ac", "false"]);
+    assert.equal(rowOf(r.state(), "B29").outcome.line, "Not saved. Refused in an agent session.");
+    // Back to the default needs no question.
+    await r.op("toggle", { id: "B29", on: true });
+    assert.equal(r.asked.length, 1);
+    assert.equal(r.runs.length, 2);
+  });
+});
+
+describe("settings screen: navigation, search, (i) and switches", () => {
+  const sectionsOf = (root: FakeElement) => root.findAll((e) => e.tagName === "details" && e.classList.contains("set-section"));
+  const visible = (e: FakeElement) => {
+    for (let at: FakeElement | null = e; at; at = at.parentNode) {
+      if (at.hidden) { return false; }
+    }
+    return true;
+  };
+  /** Type into the search box, as a person does. */
+  const type = (l: ReturnType<typeof screen>, text: string) => {
+    const box = l.root.findAll((e) => e.tagName === "input" && e.classList.contains("set-search"))[0];
+    box.value = text;
+    box.dispatch("input");
+    return box;
+  };
+
+  it("the jump strip names every section with its status; a click opens it and puts the keyboard on its header", () => {
+    const l = screen(rig({ dev: true }).state());
+    const jumps = l.root.findAll((e) => e.classList.contains("set-jump-button"));
+    assert.equal(jumps.length, sectionsOf(l.root).length);
+    // The groups with a status carry its icon (a closed group never hides a warning).
+    const pcJump = jumps.find((j) => j.textContent.includes("Set on this PC"))!;
+    assert.equal(pcJump.findAll((e) => e.classList.contains("kit-status")).length, 1);
+    const target = sectionsOf(l.root).find((s) => s.getAttribute("data-section") === "notifications")!;
+    assert.equal(target.hasAttribute("open"), false);
+    jumps.find((j) => j.textContent.includes("Notifications"))!.click();
+    assert.equal(target.hasAttribute("open"), true);
+    assert.equal(l.win.document.activeElement?.tagName, "summary");
+  });
+
+  it("search shows only matching rows, opens their group, hides the rest and their jump buttons", () => {
+    const l = screen(rig().state());
+    type(l, "mains power");
+    const rows = l.root.findAll((e) => e.classList.contains("set-setting") && visible(e));
+    assert.deepEqual(rows.map((r) => r.getAttribute("data-row")), ["B29"]);
+    const schedule = sectionsOf(l.root).find((s) => s.getAttribute("data-section") === "schedule")!;
+    assert.equal(schedule.hasAttribute("open"), true);
+    const shownJumps = l.root.findAll((e) => e.classList.contains("set-jump-button") && visible(e));
+    // The status word is read out beside the name (screen readers), so the name is matched at the end.
+    assert.equal(shownJumps.length, 1);
+    assert.ok(shownJumps[0].textContent.endsWith("When translation runs"), shownJumps[0].textContent);
+  });
+
+  it("search matches the group name (its whole group shows) and the (i) explanation", () => {
+    const l = screen(rig().state());
+    type(l, "notifications");
+    const notifications = sectionsOf(l.root).find((s) => s.getAttribute("data-section") === "notifications")!;
+    const all = notifications.findAll((e) => e.classList.contains("set-setting"));
+    assert.ok(all.length > 3);
+    assert.ok(all.every(visible));
+    // A word found only in an explanation (the (i) text) still finds its row.
+    const row = rowOf(rig().state(), "B13");
+    const word = row.about.split(" ").find((w: string) => w.length > 6 && !row.label.toLowerCase().includes(w.toLowerCase()));
+    type(l, word);
+    assert.ok(l.root.findAll((e) => e.getAttribute("data-row") === "B13").every(visible), word);
+  });
+
+  it("no match names the search text with Clear Search, which shows everything again", () => {
+    const l = screen(rig().state());
+    const box = type(l, "zzzz nothing");
+    const nothing = l.root.findAll((e) => e.classList.contains("set-nothing"))[0];
+    assert.equal(visible(nothing), true);
+    assert.ok(nothing.textContent.includes("No setting matches \"zzzz nothing\"."), nothing.textContent);
+    assert.equal(sectionsOf(l.root).filter(visible).length, 0);
+    l.buttons("Clear Search")[0].click();
+    assert.equal(box.value, "");
+    assert.equal(visible(nothing), false);
+    assert.ok(sectionsOf(l.root).filter(visible).length > 5);
+    assert.equal(l.win.document.activeElement, box);
+  });
+
+  it("every drawn setting row has an (i) that opens its explanation inline, by keyboard-reachable button", async () => {
+    const r = rig({ dev: true });
+    const l = screen(r.state());
+    const rows = l.root.findAll((e) => e.classList.contains("set-setting"));
+    assert.ok(rows.length > 40, String(rows.length));
+    for (const row of rows) {
+      const info = row.findAll((e) => e.tagName === "button" && e.classList.contains("set-info"));
+      assert.equal(info.length, 1, row.getAttribute("data-row") || "");
+      assert.equal(info[0].getAttribute("aria-expanded"), "false");
+    }
+    const row = rows.find((r) => r.getAttribute("data-row") === "B13")!;
+    const info = row.findAll((e) => e.classList.contains("set-info"))[0];
+    const about = row.findAll((e) => e.classList.contains("set-about"))[0];
+    assert.equal(about.hidden, true);
+    info.focus();
+    info.click();
+    assert.equal(info.getAttribute("aria-expanded"), "true");
+    assert.equal(about.hidden, false);
+    assert.equal(info.getAttribute("aria-controls"), about.getAttribute("id"));
+    assert.ok(about.textContent.length > 20);
+    assert.equal(l.win.document.activeElement, info, "focus stays on the button");
+    // A new state that redraws the group (an unsaved pick in it) keeps the explanation open.
+    const hours = rowOf(r.state(), "B12");
+    await r.op("pick", { id: "B12", index: hours.options.indexOf(4) });
+    l.send({ type: "tab", tab: "settings", version: 2, state: r.state() });
+    const again = l.root.findAll((e) => e.getAttribute("data-row") === "B13")[0];
+    assert.notEqual(again, row, "the group was redrawn");
+    assert.equal(again.findAll((e) => e.classList.contains("set-about"))[0].hidden, false);
+  });
+
+  it("a switch click flips it and says Saving in its row at once, and sends one toggle", () => {
+    const l = screen(rig().state());
+    const row = l.root.findAll((e) => e.getAttribute("data-row") === "B29")[0];
+    const sw = row.findAll((e) => e.getAttribute("role") === "switch")[0];
+    assert.equal(sw.getAttribute("aria-checked"), "true");
+    sw.click();
+    assert.equal(sw.getAttribute("aria-checked"), "false");
+    assert.ok(row.textContent.includes("Saving…"));
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "toggle", args: { id: "B29", on: false } });
+  });
+
+  it("a pick sends its position; a refused switch shows its reason with Open Log; a switch question stands in its row", async () => {
+    const data = withRow("B29", { confirm: "The PC may then translate on battery." });
+    const r = rig({ results: { settings: good("settings", data) }, outcome: { ok: false, code: 1, reason: "exit", message: "Refused.", log: "L" } });
+    await r.op("toggle", { id: "B30", on: false });
+    await r.op("toggle", { id: "B29", on: false });
+    const l = screen({ ...r.state(), confirm: { id: "c1", text: "The PC may then translate on battery.", action: "Turn On" } });
+    const b30 = l.root.findAll((e) => e.getAttribute("data-row") === "B30")[0];
+    assert.ok(b30.textContent.includes("Not saved. Refused."));
+    assert.equal(b30.findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
+    const b29 = l.root.findAll((e) => e.getAttribute("data-row") === "B29")[0];
+    assert.equal(b29.findAll((e) => e.classList.contains("kit-confirm")).length, 1);
+    const select = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "pick-B13")[0];
+    select.value = "2";
+    select.dispatch("change");
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "pick", args: { id: "B13", index: 2 } });
+  });
+});

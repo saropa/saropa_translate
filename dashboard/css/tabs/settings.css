@@ -75,6 +75,94 @@
   .set-fact { grid-template-columns: 1fr; }
 }
 
+/*
+ * Settings UI plan steps 4 and 5: the jump strip, the catalog rows with their (i) explanation, and the
+ * one-click switch. Tokens only; the switch is drawn with the input and accent tokens, so it follows the
+ * theme like VS Code's own checkboxes.
+ */
+.set-search-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.set-jump-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.set-jump-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 8px;
+  font: inherit;
+  color: var(--screen-fg);
+  background: transparent;
+  border: 1px solid var(--screen-border);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.set-jump-button:hover { background: var(--screen-hover); }
+.set-jump-button:focus-visible, .set-switch:focus-visible, .set-info:focus-visible {
+  outline: 1px solid var(--screen-focus);
+  outline-offset: 1px;
+}
+.set-nothing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--screen-muted); }
+.set-intro { margin: 0; color: var(--screen-muted); max-width: 72ch; }
+.set-settings { display: grid; gap: 8px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.set-setting {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--screen-border);
+  border-radius: 2px;
+}
+.set-setting:last-child { border-bottom: 0; }
+.set-setting-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.set-setting-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.set-setting-label { overflow-wrap: anywhere; }
+.set-setting-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
+.set-about { margin: 0; padding: 4px 8px; max-width: 72ch; border-left: 2px solid var(--state-info); color: var(--screen-fg); }
+.set-value { overflow-wrap: anywhere; }
+.set-note { margin: 0; color: var(--screen-muted); }
+.set-row-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.set-row-status:empty { display: none; }
+/* Fix (headless render): the framed outcome line stacked its icon, words and close button in a narrow
+   column; in a row it reads as one line, like the setup fix outcome. */
+.set-row-status > .set-result { display: inline-flex; flex-direction: row; flex-wrap: wrap; align-items: center; }
+.set-override { display: grid; gap: 4px; }
+.set-extra { display: grid; gap: 8px; width: 100%; }
+/* The switch: a track with a thumb that moves to the right when on, and the word On or Off beside it. */
+.set-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px;
+  font: inherit;
+  color: var(--screen-fg);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.set-switch:disabled { cursor: default; opacity: 0.6; }
+.set-switch-track {
+  position: relative;
+  display: inline-block;
+  width: 28px;
+  height: 14px;
+  border: 1px solid var(--input-border);
+  border-radius: 8px;
+  background: var(--input-bg);
+}
+.set-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--screen-muted);
+  transition: left 150ms ease-out;
+}
+.set-switch[aria-checked="true"] .set-switch-track { background: var(--accent); border-color: var(--accent-border); }
+.set-switch[aria-checked="true"] .set-switch-thumb { left: 16px; background: var(--accent-fg); }
+@media (prefers-reduced-motion: reduce) {
+  .set-switch-thumb { transition: none; }
+}
+
 /* A fix's progress and outcome stand in its own row, beside the button that was clicked. */
 .set-running { display: inline-flex; align-items: center; gap: 6px; }
 .set-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; }

@@ -3,7 +3,13 @@
  *
  * The tab is a stack of sections. Each section is redrawn only when its own part of the state
  * changes, so a result that arrives never replaces another section, and keyboard focus is put back
- * after a redraw. All text goes in with textContent (through kit.el); folders are chosen by position.
+ * after a redraw. All text goes in with textContent (through kit.el); folders and list values are
+ * chosen by position.
+ *
+ * Settings UI plan steps 4 and 5: the setting sections are the groups of the tool's settings catalog,
+ * in its order, each with its status. A jump strip at the top names every section with its status
+ * icon; a search box filters rows by label, explanation and group name; every row has an (i) button
+ * that opens the catalog's explanation inline; every on/off row is a switch that saves on one click.
  */
 (function (root) {
   "use strict";
@@ -12,24 +18,44 @@
   const i18n = root.SaropaI18n;
   const t = i18n.t;
   const el = kit.el;
-  const ORDER = ["languages", "words", "schedule", "limits", "folders", "pc", "setup", "history", "dev"];
-  const TITLES = { languages: "settings.languages.title", words: "settings.words.title", schedule: "settings.schedule.title",
-    limits: "settings.limits.title", folders: "settings.folders.title", pc: "settings.pc.title", setup: "settings.setup.title",
-    history: "settings.history.title", dev: "settings.dev.title" };
-  // The groups that come from the settings check; the rest come from the PC check or are extras.
-  const SETTINGS_GROUPS = ["languages", "words", "schedule", "limits", "folders"];
+  // Sections that are not catalog groups: the PC facts, the setup list and the change history come after
+  // everyone's groups (plan 4.2 groups 10 and 11); the developer build tools come last.
+  const AFTER_GROUPS = ["pc", "setup", "history"];
+  const LAST = ["dev"];
+  const TITLES = { pc: "settings.pc.title", setup: "settings.setup.title", history: "settings.history.title",
+    dev: "settings.dev.build" };
+  // Units for numbers by catalog row id, so "6" reads "6 hours" (style guide 3.4: the number and its word
+  // come from one string). Rows not listed show the plain number.
+  const UNITS = { A4: "seconds", A6: "minutes", A7: "per_hour", B10: "hours", B11: "texts", B12: "hours", B13: "tries",
+    B17: "hours", B19: "seconds", B20: "bytes", B21: "percent", B22: "seconds", B23: "bytes", B24: "bytes", B25: "bytes",
+    B26: "percent", B27: "seconds", B28: "hours", B33: "percent", B34: "per_hour", B36: "days", B47: "characters",
+    B48: "seconds", B55: "seconds", C9: "texts", C10: "hours" };
+  // What an empty value means for a row, by id; other rows read "Not set" (or "Automatic" for a folder).
+  const EMPTY_WORDS = { B11: "settings.no_limit", B12: "settings.no_limit", B33: "settings.value.never",
+    C8: "settings.value.same_as_shared" };
 
   let holder = null;
   // The headline above everything (status, next step, check time).
   let head = null;
+  // The jump strip: one button per section with its status icon (plan 4.7 item 3).
+  let jump = null;
+  let jumpSignature = null;
   // The section order last put in the page, so sections move only when it changes.
   let placed = null;
   let top = null;
   let search = null;
   let searchBox = null;
   let nothing = null;
+  // The words of the empty-search message, which name the search text.
+  let nothingText = null;
   let sections = {};
   let signatures = {};
+  // The section ids in page order, as last placed (catalog groups change with the tool's catalog).
+  let order = [];
+  // Rows whose (i) explanation is open, by row id; kept across redraws so a new state never closes one.
+  let openInfo = {};
+  // Where a row's confirmation bar goes (a confirm-marked switch), by row id; rebuilt with each group.
+  let rowSlots = {};
   // True while the search box holds text, so closing the search can restore the user's own choices.
   let searching = false;
   let context = null;
@@ -88,6 +114,149 @@
   /** Send one edit to the controller. */
   function edit(path, value) {
     context.op("edit", { path: path, value: value });
+  }
+
+  // ------------------------------------------------------------ catalog rows (plan steps 4 and 5)
+
+  /** A number with its unit for a row ("6 hours", "8.0 GB"); the plain number when the row has none. */
+  function withUnit(id, value) {
+    const unit = UNITS[id];
+    if (!unit) { return kit.number(value); }
+    // Bytes read as gigabytes with one decimal, the way This PC shows memory.
+    if (unit === "bytes") { return t("settings.pc.gb", { value: gb(value) }); }
+    return kit.tp("settings.unit." + unit, value);
+  }
+
+  /**
+   * A row's value in words: on or off, a unit, a day list, a named choice, or "Not set". The tool's
+   * words for its own choices ("user_directed") never reach the screen; each has a screen string.
+   */
+  function valueWords(row, value) {
+    if (value === null || value === undefined) {
+      if (EMPTY_WORDS[row.id]) { return t(EMPTY_WORDS[row.id]); }
+      return t(row.control === "folder" ? "settings.automatic" : "settings.value.not_set");
+    }
+    if (typeof value === "boolean") { return t(value ? "settings.on" : "settings.off"); }
+    if (typeof value === "number") { return withUnit(row.id, value); }
+    if (Array.isArray(value)) {
+      if (!value.length) { return t("settings.empty_list"); }
+      // The overnight days read as day names; a list of objects (the glossary) as a count.
+      if (value.every(function (v) { return typeof v === "string"; })) {
+        return value.map(function (v) { return i18n.has("settings.day." + v) ? t("settings.day." + v) : v; }).join(", ");
+      }
+      return kit.tp("settings.value.entries", value.length);
+    }
+    if (typeof value === "object") {
+      const keys = Object.keys(value);
+      return keys.length ? kit.tp("settings.value.entries", keys.length) : t("settings.empty_list");
+    }
+    const text = String(value);
+    // A clock time reads on the 12-hour clock; "10m" reads as minutes.
+    if (/^\d\d:\d\d$/.test(text)) { return time12(text); }
+    const minutes = /^(\d+)m$/.exec(text);
+    if (minutes) { return kit.tp("settings.unit.minutes", Number(minutes[1])); }
+    // A row may word a choice its own way ("off" is "Nothing" for what assistants may do).
+    const own = "settings.choice." + row.id.toLowerCase() + "." + text;
+    if (i18n.has(own)) { return t(own); }
+    return i18n.has("settings.choice." + text) ? t("settings.choice." + text) : text;
+  }
+
+  /**
+   * The (i) button and the explanation it opens inline under the row (plan 4.7 item 2): a real button,
+   * so Enter and Space work; aria-expanded says whether it is open; focus stays on the button. The open
+   * state is kept by row id, so a redraw of the row keeps it open.
+   */
+  function infoParts(row) {
+    const aboutId = "set-about-" + row.id.replace(/[^A-Za-z0-9_-]/g, "_");
+    const about = el("p", { class: "set-about", id: aboutId, hidden: !openInfo[row.id], text: row.about });
+    const button = kit.iconButton("info", t("settings.info", { name: row.label }), function () {
+      const open = !openInfo[row.id];
+      openInfo[row.id] = open;
+      about.hidden = !open;
+      button.setAttribute("aria-expanded", String(open));
+    }, { class: "set-info" });
+    button.setAttribute("aria-expanded", String(Boolean(openInfo[row.id])));
+    button.setAttribute("aria-controls", aboutId);
+    button.setAttribute("data-focus", "info-" + row.id);
+    return { button: button, about: about };
+  }
+
+  /**
+   * The on/off switch of a row (plan 4.7 item 4). One click saves: the switch flips and the row says
+   * "Saving" at once (within 100 ms), before the extension answers; the next state shows the outcome. A
+   * switch that widens what the tool may do only asks first, so it says nothing until the question shows.
+   */
+  function switchControl(row, status) {
+    const word = el("span", { class: "set-switch-word", text: t(row.on ? "settings.on" : "settings.off") });
+    const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(row.on)),
+      "aria-label": row.label, dataset: { focus: "switch-" + row.id } }, [el("span", { class: "set-switch-track", "aria-hidden": "true" },
+      el("span", { class: "set-switch-thumb" })), word]);
+    // A save already running for this row: one click at a time.
+    node.disabled = Boolean(row.outcome && row.outcome.phase === "saving");
+    node.addEventListener("click", function () {
+      const next = !row.on;
+      const asks = Boolean(row.confirm) && next;
+      if (!asks) {
+        node.setAttribute("aria-checked", String(next));
+        word.textContent = t(next ? "settings.on" : "settings.off");
+        status.replaceChildren(kit.spinner(), el("span", { text: t("settings.saving") }));
+        node.disabled = true;
+      }
+      context.op("toggle", { id: row.id, on: next });
+    });
+    return node;
+  }
+
+  /** A switch's last outcome in its row: saving, saved, or the tool's refusal with Open Log and Dismiss. */
+  function toggleOutcome(row) {
+    const o = row.outcome;
+    if (!o) { return null; }
+    if (o.phase === "saving") { return [kit.spinner(), el("span", { text: t("settings.saving") })]; }
+    return kit.statusFrame(el("span", { class: "set-result", role: o.level === "problem" ? "alert" : "status" }, [
+      kit.status({ level: o.level, compact: true }).node,
+      el("span", { class: "set-result-text", text: o.line || "" }),
+      o.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { context.openRef(o.logRef); } }) : null,
+      kit.iconButton("close", t("settings.setup.dismiss"), function () { context.op("dismissToggle", { id: row.id }); })
+    ]), o.level);
+  }
+
+  /** A row's pick list; each choice is sent by position, and the tool's default says "recommended". */
+  function pickControl(row) {
+    const choices = row.options.map(function (value, i) {
+      const words = valueWords(row, value);
+      return [i, i === row.defaultIndex ? t("settings.recommended", { value: words }) : words];
+    });
+    const select = el("select", { class: "set-select", "aria-label": row.label, dataset: { focus: "pick-" + row.id } },
+      choices.map(function (c) { return el("option", { value: String(c[0]), selected: c[0] === row.chosen, text: c[1] }); }));
+    select.value = String(row.chosen);
+    select.addEventListener("change", function () { context.op("pick", { id: row.id, index: Number(select.value) }); });
+    return select;
+  }
+
+  /** A shown-only value, with why it is not changed here and, for VS Code values, a way to change them. */
+  function valueControl(row) {
+    const env = row.env;
+    let text;
+    if (env) {
+      // A key value never leaves the tool; the row says it is hidden instead.
+      text = env.hidden ? t("settings.value.hidden") : env.value;
+    } else if (row.where === "vscode" && row.value === undefined) {
+      text = null;
+    } else {
+      text = valueWords(row, row.value);
+    }
+    const note = row.reason ? row.reason : row.where ? t("settings.where." + row.where) : null;
+    return [text === null ? null : el("span", { class: "set-value", text: text }),
+      note ? el("span", { class: "set-note", text: note }) : null,
+      // VS Code values open VS Code's own settings until this tab has their controls (plan step 6).
+      row.where === "vscode" ? kit.button({ label: t("settings.open_vscode_settings"), kind: "link", icon: "settings-gear",
+        busyOnClick: false, onClick: function () { context.command("workbench.action.openSettings"); } }) : null];
+  }
+
+  /** The words a row is found by: its label, explanation and what it shows. */
+  function searchText(row) {
+    return [row.label, row.about, row.env ? row.env.name : ""].join(" ").toLowerCase();
   }
 
   /** A labelled <select>. choices: [[value, label]]; onPick gets the chosen value as text. */
@@ -244,26 +413,25 @@
         }, "hours")];
     },
 
-    limits: function (g) {
-      const limit = function (label, path, value, choices, fallback, focusId) {
-        return pick(t(label), [["", t(fallback)]].concat(choices.map(function (n) { return [n, kit.number(n)]; })),
-          value === null ? "" : value, function (v) { edit(path, v === "" ? null : Number(v)); }, focusId);
-      };
-      return [limit("settings.limits.texts", "shared.limits.max_strings", g.limits.texts, g.limits.textChoices, "settings.no_limit", "texts"),
-        limit("settings.limits.failures", "shared.limits.max_validation_failures", g.limits.failures, g.limits.failureChoices,
-          "settings.default", "failures")];
+    /**
+     * One folder row's list (B14-B16): Automatic, then the folders the tool found, each with its measured
+     * read speed once the drive test ran. Chosen by position, never by a typed path.
+     */
+    folder: function (g, role, label) {
+      const f = g.folders.filter(function (x) { return x.role === role; })[0];
+      if (!f) { return null; }
+      const choices = [[-1, t("settings.automatic")]].concat(f.choices.map(function (c, i) {
+        return [i, c.read === null ? c.folder : t("settings.folders.read", { folder: c.folder, speed: kit.number(c.read) })];
+      }));
+      const select = el("select", { class: "set-select", "aria-label": label, dataset: { focus: "folder-" + role } },
+        choices.map(function (c) { return el("option", { value: String(c[0]), selected: c[0] === f.chosen, text: c[1] }); }));
+      select.value = String(f.chosen);
+      select.addEventListener("change", function () { context.op("folder", { role: role, index: Number(select.value) }); });
+      return select;
     },
 
-    folders: function (g) {
-      const rows = g.folders.map(function (f) {
-        const choices = [[-1, t("settings.automatic")]].concat(f.choices.map(function (c, i) {
-          // The measured speed stands beside each folder once the drive test ran.
-          return [i, c.read === null ? c.folder : t("settings.folders.read", { folder: c.folder, speed: kit.number(c.read) })];
-        }));
-        return pick(t("settings.folders." + f.role), choices, f.chosen, function (v) {
-          context.op("folder", { role: f.role, index: Number(v) });
-        }, "folder-" + f.role);
-      });
+    /** The drive test under the folder rows: its button, what it does, and the speeds it measured. */
+    speed: function (g) {
       const speeds = g.speeds.map(function (s) {
         const fill = el("span", { class: "set-speed-fill" });
         fill.style.setProperty("width", s.share + "%");
@@ -272,10 +440,10 @@
             : el("span", { text: t("settings.speed.line", { read: kit.number(s.read), write: kit.number(s.write) }) }),
           s.skipped ? null : el("span", { class: "set-speed-bar", "aria-hidden": "true" }, fill)]);
       });
-      return rows.concat([
+      return [
         g.canTest ? el("div", { class: "set-row" }, [kit.button({ label: t("settings.speed.button"), icon: "dashboard",
           onClick: function () { context.op("testSpeed"); } }), el("span", { class: "kit-muted", text: t("settings.speed.note") })]) : null,
-        speeds.length ? el("ul", { class: "set-list" }, speeds) : null]);
+        speeds.length ? el("ul", { class: "set-list" }, speeds) : null];
     },
 
     pc: function (f) {
@@ -378,7 +546,8 @@
       }))];
     },
 
-    dev: function (dev) {
+    /** The background helper's state and signals, under the helper group's settings (plan 4.3). */
+    helper: function (dev) {
       const unknown = function () { return el("p", { class: "kit-muted", text: t("settings.dev.unknown") }); };
       const helper = dev.helper ? el("p", { class: "set-row" }, [
         el("span", { text: dev.helper.running
@@ -387,7 +556,13 @@
         kit.status({ level: dev.helper.running ? "ok" : "attention", compact: true }).node]) : unknown();
       const signals = dev.signals ? more("settings.dev.signals", t("settings.dev.signals"), dev.signals.length,
         dev.signals.map(function (s) { return el("li", { text: s.name + ": " + s.value }); })) : unknown();
-      const projects = !dev.projects ? unknown() : !dev.projects.length
+      return [el("h3", { text: t("settings.dev.helper") }), helper, signals];
+    },
+
+    /** The checked projects with their one-click Allow Changes, inside the "Changes allowed" row (E2). */
+    projects: function (dev) {
+      const unknown = function () { return el("p", { class: "kit-muted", text: t("settings.dev.unknown") }); };
+      return !dev.projects ? unknown() : !dev.projects.length
         ? el("p", { class: "kit-muted", text: t("settings.dev.projects_none") })
         : el("ul", { class: "set-list" }, dev.projects.map(function (p) {
           const level = p.approved ? "ok" : "attention";
@@ -407,13 +582,118 @@
               } }))
           ]), level);
         }));
-      const build = el("div", { class: "set-row" }, ["full", "check", "test", "package", "screens"].map(function (mode) {
+    },
+
+    /** The tool's own build steps (developer only), in the last section. */
+    dev: function () {
+      return [el("div", { class: "set-row" }, ["full", "check", "test", "package", "screens"].map(function (mode) {
         return kit.button({ label: t("settings.dev." + mode), onClick: function () { context.op("build", { mode: mode }); } });
-      }));
-      return [el("h3", { text: t("settings.dev.helper") }), helper, signals,
-        el("h3", { text: t("settings.dev.projects") }), projects, el("h3", { text: t("settings.dev.build") }), build];
+      }))];
     }
   };
+
+  // ------------------------------------------------------------ catalog groups
+
+  /** The line under a row whose choice a PC variable replaces, with the fix to copy (ruling O-S4). */
+  function overrideLine(o) {
+    return el("div", { class: "set-override" }, [
+      el("p", { class: "set-row" }, [kit.status({ level: "attention", compact: true }).node,
+        el("span", { text: t("settings.override", { name: o.name }) })]),
+      o.fix ? copyLine(o.fix) : null]);
+  }
+
+  /** The part an older control draws inside its catalog row (chips, folder lists, the project list). */
+  function bespoke(row, g, state) {
+    if (row.part === "languages") { return draw.languages(g); }
+    if (row.part === "words") { return draw.words(g); }
+    if (row.part.indexOf("folder:") === 0) { return draw.folder(g, row.part.slice(7), row.label); }
+    if (row.part === "projects") { return state.dev ? draw.projects(state.dev) : null; }
+    return null;
+  }
+
+  /**
+   * One setting row: its label, (i), control and the lines that belong to it (override, unsaved, the
+   * switch's outcome, its confirmation). Red or yellow only when the row itself is the reason.
+   */
+  function drawRow(row, g, state) {
+    const info = infoParts(row);
+    const status = el("span", { class: "set-row-status", role: "status" });
+    let control = null;
+    let below = null;
+    if (row.kind === "toggle") {
+      control = switchControl(row, status);
+      kit.append(status, toggleOutcome(row));
+    } else if (row.kind === "pick") {
+      control = pickControl(row);
+    } else if (row.kind === "value") {
+      control = valueControl(row);
+    } else {
+      below = bespoke(row, g, state);
+    }
+    rowSlots[row.id] = el("div", { class: "set-item-confirm" });
+    const refused = row.outcome && row.outcome.phase === "refused" ? row.outcome.level : null;
+    const level = refused || (row.override || (row.env && row.env.level === "attention") ? "attention" : null);
+    const node = el("li", { class: "set-setting", dataset: { row: row.id } }, [
+      el("div", { class: "set-setting-head" }, [el("span", { class: "set-setting-name" },
+        [el("span", { class: "set-setting-label", text: row.label }), info.button]),
+      el("span", { class: "set-setting-control" }, control)]),
+      info.about,
+      below,
+      row.override ? overrideLine(row.override) : null,
+      row.env && row.env.fix ? copyLine(row.env.fix) : null,
+      // An unsaved change stays marked in its row until Save Changes or Discard Changes.
+      row.draft ? el("p", { class: "set-note", text: t("settings.row.unsaved") }) : null,
+      status,
+      rowSlots[row.id]
+    ]);
+    if (level) { kit.statusFrame(node, level); }
+    return node;
+  }
+
+  /** The extra parts a group holds besides its rows: the schedule line, the drive test, the helper state. */
+  function groupExtras(id, g, state) {
+    if (id === "schedule") { return { before: draw.schedule(), after: null }; }
+    if (id === "folders") { return { before: null, after: draw.speed(g) }; }
+    if (id === "helper" && state.dev) { return { before: null, after: draw.helper(state.dev) }; }
+    return { before: null, after: null };
+  }
+
+  /**
+   * A whole catalog group: its explanation, extras and rows. Each row and extra is kept with the words it
+   * is found by, so the search can hide rows without redrawing.
+   */
+  function drawGroup(group, g, state) {
+    const section = sections[group.id];
+    const extras = groupExtras(group.id, g, state);
+    const found = [];
+    const rows = group.rows.map(function (row) {
+      const node = drawRow(row, g, state);
+      found.push({ node: node, text: searchText(row) });
+      return node;
+    });
+    const wrap = function (parts) {
+      if (!parts) { return null; }
+      const node = el("div", { class: "set-extra" }, parts);
+      found.push({ node: node, text: null });
+      return node;
+    };
+    const before = wrap(extras.before);
+    const after = wrap(extras.after);
+    section.rows = found;
+    section.text = (group.label + " " + group.about).toLowerCase();
+    return [el("p", { class: "set-intro", text: group.about }), before,
+      rows.length ? el("ul", { class: "set-settings" }, rows) : el("p", { class: "kit-muted", text: t("settings.group.empty") }),
+      after];
+  }
+
+  /** The part of the older view model a group's own parts read, so a group redraws only for its own data. */
+  function legacyFor(id, g, state) {
+    if (!g) { return null; }
+    if (id === "languages") { return { languages: g.languages, words: g.words }; }
+    if (id === "folders") { return { folders: g.folders, speeds: g.speeds, canTest: g.canTest }; }
+    if (id === "helper" || id === "checked_projects") { return state.dev || null; }
+    return null;
+  }
 
   // ------------------------------------------------------------ sections
 
@@ -448,14 +728,28 @@
     }
   }
 
-  /** One collapsible section. All start closed; the setup list opens itself while it has a step. */
-  function makeSection(id) {
+
+  /**
+   * One collapsible section, made the first time its id is needed (catalog groups come with the tool's
+   * catalog). All start closed; the setup list opens itself while it has a step.
+   */
+  function sectionFor(id, title) {
+    if (sections[id]) {
+      // A catalog group's name comes from the tool and can change with the message language.
+      if (sections[id].title !== title) {
+        sections[id].title = title;
+        sections[id].fold.update({ title: title });
+      }
+      return sections[id];
+    }
     const body = el("div", { class: "set-body" });
     const confirm = el("div", { class: "set-confirm" });
-    const part = kit.fold({ id: "settings." + id, title: t(TITLES[id]), class: "set-section", titleClass: "set-title",
+    const part = kit.fold({ id: "settings." + id, title: title, class: "set-section", titleClass: "set-title",
       children: [confirm, body] });
     part.node.dataset.section = id;
-    return { node: part.node, fold: part, body: body, confirm: confirm };
+    sections[id] = { node: part.node, fold: part, body: body, confirm: confirm, title: title, rows: null, text: null,
+      level: null };
+    return sections[id];
   }
 
   /** True while a fix runs or its outcome is on show, so the setup list stays where the click was. */
@@ -465,25 +759,27 @@
 
   /**
    * Each section's header: how many things it holds and its status, so a closed section never hides a
-   * warning or a failed check.
+   * warning or a failed check. A catalog group takes the level the controller worked out and says its
+   * first reason on the header.
    */
-  function paintSummaries(state) {
+  function paintSummaries(state, groups) {
     const settings = state.settings || {};
     const pc = state.pc || {};
-    const put = function (id, count, level, note) { sections[id].fold.update({ count: count, level: level, note: note || null }); };
+    const put = function (id, count, level, note) {
+      if (!sections[id]) { return; }
+      sections[id].level = level || null;
+      sections[id].fold.update({ count: count, level: level, note: note || null });
+    };
     // What a part's check says before its own content can: failed is red, still reading is neutral.
     const checkLevel = function (part, hasData) {
       return part.phase === "failed" ? "problem" : hasData ? null : "checking";
     };
-    const groups = settings.groups;
-    const bad = checkLevel(settings, Boolean(groups));
-    put("languages", groups ? groups.languages.selected.length : null,
-      bad || (groups.languages.selected.length ? "ok" : "attention"));
-    put("words", groups ? groups.words.length : null, bad || "ok");
-    // Overnight runs are not offered yet, so the closed header says they are off.
-    put("schedule", null, bad, groups ? t("settings.off") : null);
-    put("limits", null, bad || "ok");
-    put("folders", groups ? groups.folders.length : null, bad || "ok");
+    const bad = checkLevel(settings, Boolean(settings.groups));
+    groups.forEach(function (g) {
+      const reason = g.reasons[0];
+      put(g.id, null, bad || g.level, reason ? t("settings.reason_note." + reason) : null);
+    });
+    put("catalog", null, bad || (settings.groups ? "attention" : null));
     const facts = pc.facts;
     const missing = facts && facts.ollama && !facts.ollama.installed;
     put("pc", null, checkLevel(pc, Boolean(facts)) || (missing || !facts.python ? "attention" : "ok"));
@@ -495,28 +791,90 @@
     // The setup list is the tab's next step only while something in it is open.
     // Fix: fixing the last open item closed and moved the section, hiding the "Done" line.
     sections.setup.fold.defaultOpen(open.length > 0 || fixShown(state));
-    put("history", settings.history ? settings.history.length : null, groups && !settings.history ? "attention" : null);
-    const dev = state.dev;
-    const devWaits = dev && ((dev.helper && !dev.helper.running)
-      || (dev.projects || []).some(function (p) { return !p.approved; }));
-    put("dev", null, dev ? (devWaits || !dev.helper ? "attention" : "ok") : null);
+    put("history", settings.history ? settings.history.length : null, settings.groups && !settings.history ? "attention" : null);
+    put("dev", null, null);
   }
 
-  /** Hide sections with nothing to show, and those whose words do not hold the search text. */
+  /**
+   * The search (plan 4.7 item 1): a catalog group whose name or explanation holds the text shows all its
+   * rows; otherwise only the rows whose label or explanation holds it. Groups with a hit open; the others
+   * hide, and so do their jump buttons. The other sections match on their words. Clearing the box puts
+   * every section back as the user had it.
+   */
   function filter() {
-    const wanted = String(search.value || "").trim().toLowerCase();
+    const raw = String(search.value || "").trim();
+    const wanted = raw.toLowerCase();
     let shown = 0;
-    ORDER.forEach(function (id) {
+    order.forEach(function (id) {
       const section = sections[id];
-      const there = signatures[id] !== "null";
-      const hit = !wanted || section.node.textContent.toLowerCase().indexOf(wanted) >= 0;
+      const there = signatures[id] !== undefined && signatures[id] !== "null";
+      let hit;
+      if (section.rows) {
+        const whole = !wanted || section.text.indexOf(wanted) >= 0;
+        let any = false;
+        section.rows.forEach(function (r) {
+          // An extra (the drive test, the helper state) is matched on its own words.
+          const words = r.text === null ? r.node.textContent.toLowerCase() : r.text;
+          const on = whole || words.indexOf(wanted) >= 0;
+          r.node.hidden = !on;
+          any = any || on;
+        });
+        hit = whole || any;
+      } else {
+        hit = !wanted || section.node.textContent.toLowerCase().indexOf(wanted) >= 0;
+      }
       section.node.hidden = !there || !hit;
+      // The jump button of a hidden section hides with it.
+      Array.prototype.forEach.call(jump.querySelectorAll("li"), function (li) {
+        if (li.getAttribute("data-section") === id) { li.hidden = !there || !hit; }
+      });
       if (there && hit) { shown += 1; }
       // A search hit is shown open; clearing the search puts each section back as the user had it.
       if (wanted && hit) { section.fold.reveal(); } else if (!wanted && searching) { section.fold.restore(); }
     });
     searching = Boolean(wanted);
     nothing.hidden = !wanted || shown > 0;
+    nothingText.textContent = wanted ? t("settings.none_found_for", { text: raw }) : "";
+  }
+
+  /** Empty the search box and show everything again, with the keyboard back in the box. */
+  function clearSearch() {
+    search.value = "";
+    filter();
+    search.focus();
+  }
+
+  /**
+   * The jump strip (plan 4.7 item 3): every section by name with its status icon. A click opens the
+   * section, scrolls it into view and puts the keyboard on its header. Rebuilt only when a name, a
+   * status or the order changes, so a keyboard user moving along it keeps their place.
+   */
+  function paintJump() {
+    const entries = order.map(function (id) {
+      return { id: id, title: sections[id].title, level: sections[id].level || null };
+    });
+    const next = JSON.stringify(entries);
+    if (jumpSignature === next) { return; }
+    jumpSignature = next;
+    const active = root.document.activeElement;
+    const focus = active && active.getAttribute && jump.contains(active) ? active.getAttribute("data-focus") : null;
+    const list = el("ul", { class: "set-jump-list" }, entries.map(function (e) {
+      const button = el("button", { type: "button", class: "set-jump-button", dataset: { focus: "jump-" + e.id } }, [
+        e.level ? kit.status({ level: e.level, compact: true }).node : null, el("span", { text: e.title })]);
+      button.addEventListener("click", function () {
+        const section = sections[e.id];
+        section.fold.reveal();
+        if (typeof section.node.scrollIntoView === "function") { section.node.scrollIntoView({ block: "start" }); }
+        const header = section.node.saropaSection && section.node.saropaSection.head;
+        if (header && typeof header.focus === "function") { header.focus(); }
+      });
+      return el("li", { dataset: { section: e.id } }, button);
+    }));
+    jump.replaceChildren(list);
+    if (focus) {
+      const again = Array.prototype.find.call(jump.querySelectorAll("button"), function (n) { return n.getAttribute("data-focus") === focus; });
+      if (again) { again.focus(); }
+    }
   }
 
   /** The unsaved changes with the one primary button; empty when nothing changed. */
@@ -535,7 +893,8 @@
       el("div", { class: "set-item-head" }, [el("strong", { text: kit.tp("settings.changes", changes.length) }),
         kit.status({ level: "attention", compact: true }).node]),
       el("ul", { class: "set-lines" }, changes.map(function (c) {
-        return el("li", { text: t("settings.change_line", { what: pathName(c.path), from: words(c.from, c.path), to: words(c.to, c.path) }) });
+        // The catalog label names the change the way its row does; older paths keep the screen's names.
+        return el("li", { text: t("settings.change_line", { what: c.label || pathName(c.path), from: words(c.from, c.path), to: words(c.to, c.path) }) });
       })),
       el("div", { class: "kit-actions" }, [
         // While a confirmation is open its button is the one primary button.
@@ -544,17 +903,26 @@
     ]), "attention"));
   }
 
-  /** Put the confirmation bar in the section that asked for it; a setup fix's bar goes in its row. */
+  /**
+   * Put the confirmation bar where it was asked: a setup fix's and a switch's bar in their own row,
+   * every other one at the top of its section.
+   */
   function paintConfirm(state) {
-    ORDER.forEach(function (id) { sections[id].confirm.replaceChildren(); });
+    Object.keys(sections).forEach(function (id) { sections[id].confirm.replaceChildren(); });
     Object.keys(slots).forEach(function (id) { slots[id].replaceChildren(); });
+    Object.keys(rowSlots).forEach(function (id) { rowSlots[id].replaceChildren(); });
     const c = state.confirm;
     if (!c) { return; }
     const section = sections[state.confirmAt] || sections.setup;
     // A question must be seen, so its section opens (not remembered as the user's choice).
     section.fold.reveal();
     // Fix: the bar stood at the top of the section, away from the Fix button that was clicked.
-    const row = state.confirmAt === "setup" && state.confirmItem ? slots[state.confirmItem] : null;
+    const item = state.confirmItem;
+    const row = item ? (state.confirmAt === "setup" ? slots[item] : rowSlots[item]) : null;
+    if (row && row.parentNode) {
+      // The row may be hidden by a search; the question is shown anyway.
+      for (let at = row.parentNode; at && at !== section.node; at = at.parentNode) { at.hidden = false; }
+    }
     (row || section.confirm).appendChild(context.confirmBar({ id: c.id, text: c.text, label: c.action }));
   }
 
@@ -594,22 +962,37 @@
   /**
    * Put the sections in order. With setup items open, the setup list comes first, so its fix (the
    * tab's primary) is visible without scrolling; otherwise the usual order. Nodes move only when the
-   * order changes, so an open section or a half-typed word is kept.
+   * order changes, so an open section or a half-typed word is kept. A section no longer in the order
+   * (developer groups after the option is turned off) leaves the page.
    */
-  function placeSections(order) {
-    const key = order.join(",");
+  function placeSections(next) {
+    const key = next.join(",");
     if (placed === key) { return; }
     placed = key;
-    order.forEach(function (id) { holder.insertBefore(sections[id].node, nothing); });
+    Object.keys(sections).forEach(function (id) {
+      if (next.indexOf(id) < 0 && sections[id].node.parentNode) { sections[id].node.remove(); }
+    });
+    next.forEach(function (id) { holder.insertBefore(sections[id].node, nothing); });
   }
 
-  /** Put the headline, search box, save bar and sections into the tab (once, or again after the unavailable card). */
+  /** Put the headline, save bar, search box, jump strip and sections into the tab (once, or again after the unavailable card). */
   function frameUp() {
-    holder.replaceChildren(head, top, searchBox);
-    ORDER.forEach(function (id) { holder.appendChild(sections[id].node); });
+    holder.replaceChildren(head, top, searchBox, jump);
     holder.appendChild(nothing);
-    placed = ORDER.join(",");
+    placed = null;
+    jumpSignature = null;
     built = true;
+  }
+
+  /**
+   * The section ids in page order: everyone's catalog groups, the PC, setup and history sections, the
+   * developer groups, then the build tools. Without a catalog one placeholder section holds the first
+   * check, the failure mark or the line saying the tool sent no catalog.
+   */
+  function sectionOrder(groups, state) {
+    const everyone = groups.filter(function (g) { return !g.developer; }).map(function (g) { return g.id; });
+    const developer = groups.filter(function (g) { return g.developer; }).map(function (g) { return g.id; });
+    return (everyone.length ? everyone : ["catalog"]).concat(AFTER_GROUPS, developer, state.dev ? LAST : []);
   }
 
   /** Draw a whole state: the unavailable card, or each section from its own part. */
@@ -627,25 +1010,33 @@
     if (!built) { frameUp(); }
     paintHead(state);
     paintSave(state);
+    const settings = state.settings;
+    const groups = settings.catalog || [];
+    // Make the sections this state needs, named by the catalog or by the screen's own titles.
+    groups.forEach(function (g) { sectionFor(g.id, g.label); });
+    sectionFor("catalog", t("settings.title"));
+    AFTER_GROUPS.concat(LAST).forEach(function (id) { sectionFor(id, t(TITLES[id])); });
+    order = sectionOrder(groups, state);
     // A running or just finished fix keeps the setup list first, where the click was.
     const openItems = (state.pc && state.pc.setup ? state.pc.setup.open.length : 0) || fixShown(state);
-    placeSections(openItems ? ["setup"].concat(ORDER.filter(function (id) { return id !== "setup"; })) : ORDER);
-    const settings = state.settings;
-    SETTINGS_GROUPS.forEach(function (id) {
-      const data = settings.groups;
-      // The failure or loading note stands once, in the first group; the others wait hidden.
-      const first = id === SETTINGS_GROUPS[0];
-      let signature = null;
-      if (data) {
-        signature = { data: data[id], speeds: id === "folders" ? [data.speeds, data.canTest] : null,
-          failed: first && settings.phase === "failed" };
-      } else if (first) {
-        signature = { phase: settings.phase, line: settings.line };
-      }
-      paint(id, signature, function () {
-        return (first ? partNotes(settings, Boolean(data)) : []).concat(data ? draw[id](data) : []);
+    placeSections(openItems ? ["setup"].concat(order.filter(function (id) { return id !== "setup"; })) : order);
+    if (openItems) { order = ["setup"].concat(order.filter(function (id) { return id !== "setup"; })); }
+    // The switch and confirmation slots belong to the rows drawn now; a group that is not redrawn keeps its own.
+    groups.forEach(function (g, index) {
+      // The failure mark stands once, in the first group.
+      const first = index === 0;
+      const signature = { group: g, legacy: legacyFor(g.id, settings.groups, state), failed: first && settings.phase === "failed",
+        lastGood: first ? settings.lastGood || null : null };
+      paint(g.id, signature, function () {
+        return (first ? partNotes(settings, true) : []).concat(drawGroup(g, settings.groups, state));
       });
     });
+    // The placeholder: the first check, or the line for a tool that sent no catalog.
+    paint("catalog", groups.length ? null : { phase: settings.phase, line: settings.line, data: Boolean(settings.groups) },
+      function () {
+        return partNotes(settings, Boolean(settings.groups)).concat(settings.groups
+          ? [el("p", { class: "kit-muted", text: t("settings.catalog_missing") })] : []);
+      });
     const pc = state.pc;
     paint("pc", { phase: pc.phase, facts: pc.facts }, function () {
       return partNotes(pc, Boolean(pc.facts)).concat(pc.facts ? draw.pc(pc.facts) : []);
@@ -657,8 +1048,9 @@
     paint("setup", pc.facts ? { setup: pc.setup, at: pc.checkedAt || null, primaryOk: primaryOk, fix: fix } : null,
       function () { return draw.setup(pc, primaryOk, fix); });
     paint("history", settings.groups ? { history: settings.history } : null, function () { return draw.history(settings.history); });
-    paint("dev", state.dev || null, function () { return draw.dev(state.dev); });
-    paintSummaries(state);
+    paint("dev", state.dev ? { dev: true } : null, function () { return draw.dev(); });
+    paintSummaries(state, groups);
+    paintJump();
     paintConfirm(state);
     filter();
   }
@@ -669,17 +1061,26 @@
       signatures = {};
       sections = {};
       slots = {};
+      rowSlots = {};
+      openInfo = {};
+      order = [];
       built = false;
       searching = false;
       holder = el("div", { class: "kit-tab set-tab" });
       search = el("input", { type: "search", class: "set-input set-search", "aria-label": t("settings.find"), placeholder: t("settings.find") });
       search.addEventListener("input", function () { if (built) { filter(); } });
-      searchBox = el("div", {}, search);
+      // Escape in the box clears the search, as in VS Code's own settings search.
+      search.addEventListener("keydown", function (event) { if (event.key === "Escape" && search.value) { clearSearch(); } });
+      searchBox = el("div", { class: "set-search-box" }, search);
+      jump = el("nav", { class: "set-jump", "aria-label": t("settings.jump") });
+      jumpSignature = null;
       top = el("div", { class: "set-top" });
       head = el("div", { class: "set-head" });
       placed = null;
-      nothing = el("p", { class: "kit-muted", hidden: true, text: t("settings.none_found") });
-      ORDER.forEach(function (id) { sections[id] = makeSection(id); });
+      // No match names the search text and offers Clear Search (plan 4.7 item 1).
+      nothingText = el("span", {});
+      nothing = el("div", { class: "set-nothing", role: "status", hidden: true }, [kit.icon("search"), nothingText,
+        kit.button({ label: t("settings.clear_search"), icon: "close", busyOnClick: false, onClick: clearSearch })]);
       node.appendChild(holder);
       holder.appendChild(kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node);
     },

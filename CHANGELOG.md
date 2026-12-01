@@ -50,6 +50,13 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   starts closed, each header showing a count and a status color and icon, so a closed section warns of
   problems inside it. What you open or close is kept across rechecks, reopening the screen and
   restarting VS Code.
+- Added the new Setup > Settings layout: settings grouped as the settings catalog groups them, each
+  group with a green, yellow or red status and its reason, and a strip of buttons at the top that
+  opens and goes to any group. Every setting has an (i) button that opens a short explanation under
+  it, a search box finds settings by name, explanation or group (with Clear Search when nothing
+  matches), and on/off settings are switches that save on one click and say Saving, Saved or the
+  tool's reason in their own row. VS Code's own options and per-project choices are listed with
+  their current place to change them.
 
 ### Fixed
 

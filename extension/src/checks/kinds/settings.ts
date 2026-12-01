@@ -29,6 +29,21 @@ export interface CatalogRow {
   confirm: string | null;
   set_scope: "shared" | "project" | null;
   set_path: string | null;
+  /** The row's name and its (i) explanation in the tool's message language (settings UI plan 4.7 item 2). */
+  label?: string;
+  about?: string;
+  /** Why a read-only row is not changed on screen, in the tool's message language; null when it can be. */
+  read_only_reason?: string | null;
+}
+
+/** One group of the settings catalog (settings.v1 `catalog.groups[]`), in screen order. */
+export interface CatalogGroup {
+  id: string;
+  /** Where the group is shown: "settings" and "settings_developer" are Setup > Settings. */
+  place: string;
+  developer: boolean;
+  label: string;
+  about: string;
 }
 
 /** A setting's value in use and where it came from (settings.v1 `effective`). */
@@ -64,7 +79,7 @@ export interface SettingsView {
     storage?: { models?: string | null; cache?: string | null; tm?: string | null };
   };
   /** Absent from an older tool: the screen then allows no edit (the allow-list has nothing to read). */
-  catalog?: { groups: unknown[]; rows: CatalogRow[] };
+  catalog?: { groups: CatalogGroup[]; rows: CatalogRow[] };
   effective?: Record<string, EffectiveValue>;
   overrides?: EnvironmentOverride[];
 }

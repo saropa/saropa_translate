@@ -35,9 +35,10 @@ from hub.engines.gate import agent_variables  # noqa: E402
 from hub.settings import allowlist, catalog  # noqa: E402
 
 FIXTURE = _hub_env.REPO / "extension" / "test" / "fixtures" / "screens" / "settings.ok.json"
-# Catalog fields the extension's allow-list reads; the fixture carries exactly these per row.
+# Catalog fields the extension's allow-list and Settings screen read; the fixture carries exactly these per
+# row. Label, explanation and read-only reason were added for the screen's rows and (i) (plan steps 4, 5).
 FIXTURE_FIELDS = ("id", "store", "path", "group", "control", "choices", "joint", "developer", "default",
-                  "read_only", "confirm", "set_scope", "set_path")
+                  "read_only", "confirm", "set_scope", "set_path", "label", "about", "read_only_reason")
 
 
 class CheckTests(unittest.TestCase):
@@ -199,11 +200,18 @@ class ExtensionFixtureTests(unittest.TestCase):
     """The extension's settings fixture carries the catalog rows its allow-list reads, unchanged."""
 
     def test_fixture_rows_match_the_catalog(self):
-        """Every row settings set reaches, with the fields cleanValue reads, equal to settings show."""
+        """Every catalog row and group, with the fields the extension reads, equal to settings show.
+
+        All rows, not only those settings set reaches: the Settings screen draws every row of its groups
+        (read-only and VS Code rows too), so its tests need the whole catalog.
+        """
         l10n.configure(locale="en")
-        want = [{k: r[k] for k in FIXTURE_FIELDS} for r in catalog.as_data(l10n.t)["rows"] if r["set_path"]]
-        have = json.loads(FIXTURE.read_text(encoding="utf-8"))["catalog"]["rows"]
-        self.assertEqual(have, want, "regenerate catalog.rows in extension/test/fixtures/screens/settings.ok.json")
+        data = catalog.as_data(l10n.t)
+        want = [{k: r[k] for k in FIXTURE_FIELDS} for r in data["rows"]]
+        fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))["catalog"]
+        self.assertEqual(fixture["rows"], want, "regenerate catalog.rows in extension/test/fixtures/screens/settings.ok.json")
+        self.assertEqual(fixture["groups"], data["groups"],
+                         "regenerate catalog.groups in extension/test/fixtures/screens/settings.ok.json")
 
 
 if __name__ == "__main__":

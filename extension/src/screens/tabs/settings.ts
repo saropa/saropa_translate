@@ -3,10 +3,15 @@
  * their change history, this PC and its setup list with fixes, the drive speed test, and (developer
  * only) the background helper, the checked projects with write approval, and the tool's own build.
  *
+ * Layout (settings UI plan steps 4 and 5): the groups of the tool's settings catalog, each with its
+ * rows, status, unsaved-change and override marks; each row carries its catalog label and (i) text.
+ *
  * Rules:
- *   - the screen is untrusted: every value is checked here, and folders are chosen by position in a
- *     list this file offered, never by a path the screen sends;
- *   - a settings change is held as a draft until Save Changes, which shows what changes;
+ *   - the screen is untrusted: every value is checked here, and folders and list values are chosen by
+ *     position in a list this file offered, never by a value or path the screen sends;
+ *   - a settings change is held as a draft until Save Changes, which shows what changes; an on/off
+ *     row is the exception: its switch saves on one click and says the outcome in its row, and a
+ *     switch that widens what the tool may do asks inline first;
  *   - a fix, an approval, a removal of approval and the install file ask inline first; that click is
  *     the owner's typed "yes" (owner ruling O1);
  *   - a fix asks, runs and reports in its own setup row, so nothing happens off screen;
@@ -16,9 +21,10 @@
  */
 import { EnginesData } from "../../checks/kinds/engines";
 import { PcData, SetupItemData } from "../../checks/kinds/pc";
-import { CatalogRow, HistoryRecord, SettingsData } from "../../checks/kinds/settings";
+import { CatalogGroup, CatalogRow, EnvironmentOverride, HistoryRecord, SettingsData } from "../../checks/kinds/settings";
 import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
 import { approvalKey, approvalLabel, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
+import { GEAR_OPTIONS } from "../protocol";
 import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -51,6 +57,8 @@ const BUILD_MODES = ["full", "check", "test", "package", "screens"];
 const controls: ControlSpec[] = [
   { fn: "settings.show", label: "Settings", gate: "auto" },
   { fn: "settings.set", label: "Save Changes", gate: "write" },
+  // The same command from each on/off row's switch, saved on one click (settings UI plan 4.7 item 4).
+  { fn: "settings.set", label: "Setting switch", gate: "write" },
   { fn: "settings.history", label: "Change History", gate: "auto" },
   { fn: "pc_profile.check", label: "This PC", gate: "auto" },
   { fn: "pc_profile.write", label: "This PC", gate: "auto" },
@@ -97,6 +105,21 @@ interface Memory {
   folderResults?: FixLine[] | null;
   /** Stop was clicked during "create all": no further folder is started. */
   stopFolders?: boolean;
+  /** Each one-click toggle's last save, by catalog row id, shown in that row (plan 4.7 item 4). */
+  toggles?: Record<string, ToggleLine>;
+}
+
+/**
+ * How a one-click toggle's save went: saving while the command runs, then saved or refused with the
+ * tool's own reason and its log. Kept per row so the outcome stands beside the switch that was clicked.
+ */
+interface ToggleLine {
+  phase: "saving" | "saved" | "refused";
+  /** The value being saved or saved, so the switch shows the clicked state while the check catches up. */
+  value: unknown;
+  level: StatusLevel;
+  line: string | null;
+  logRef: string | null;
 }
 
 /** One fix's outcome line: its item, status, plain words and the log to open. */
@@ -111,7 +134,9 @@ interface FixLine {
 
 /** What a confirm click does. */
 type Pending = { op: "fix"; id: string } | { op: "fixFolders"; folders: { id: string; changes: string }[] } | { op: "approve" | "revoke"; name: string } | { op: "package" } | { op: "screens" }
-  | { op: "speed"; folders: string[] };
+  | { op: "speed"; folders: string[] }
+  // A confirm-marked toggle (a change that widens what the tool may do): saved only from its confirm click.
+  | { op: "toggle"; id: string; value: unknown };
 
 const memoryOf = (ctx: TabContext): Memory => ctx.memory as Memory;
 
@@ -331,6 +356,353 @@ function offered(data: SettingsData, path: string): number[] {
   return (row?.choices || []).filter((c): c is number => typeof c === "number");
 }
 
+// ------------------------------------------------------------ the catalog layout (settings UI plan steps 4, 5)
+
+/** The catalog places drawn on this tab: everyone's groups, then the developer groups (plan 4.2, 4.3). */
+const PLACE_SETTINGS = "settings";
+const PLACE_DEVELOPER = "settings_developer";
+
+/**
+ * Rows whose control is a part this tab already had (language chips, kept words, the folder picks, the
+ * checked projects). The row still gets its label and (i); the part is drawn inside it, so nothing that
+ * worked before is rewritten.
+ */
+const BESPOKE: Record<string, string> = { B2: "languages", B6: "words", B14: "folder:models", B15: "folder:cache",
+  B16: "folder:tm", E2: "projects" };
+
+/**
+ * Groups left off the tab. "automatic" holds only A9, which is shown only while automatic actions are
+ * paused (plan 4.2 group 9); that VS Code value is not readable here until the VS Code controls arrive
+ * (plan step 6), so the group would always be a guess.
+ */
+const HIDDEN_GROUPS = new Set(["automatic"]);
+
+/** The group that lists only the PC environment variables that are set (plan 4.2 group 10). */
+const SET_ON_PC = "this_pc";
+
+/** Prefix of every VS Code setting name in the catalog; the rest is the gear option key. */
+const VSCODE_PREFIX = "saropaTranslate.";
+
+/** One setting row as the screen draws it. */
+export interface RowView {
+  /** The catalog row id; an environment row adds ":" and the variable name (one id per variable). */
+  id: string;
+  label: string;
+  /** The (i) explanation from the catalog (plan 4.7 item 2), so screen and tool never disagree. */
+  about: string;
+  /** The catalog control, so the screen words an empty value the way the control means it. */
+  control: string;
+  /** toggle: one-click switch; pick: Save Changes list; value: shown only; bespoke: an older part of the tab. */
+  kind: "toggle" | "pick" | "value" | "bespoke";
+  /** bespoke: which part draws the row. */
+  part?: string;
+  /** toggle: on now (the clicked state while its save runs); confirm: the inline question, or null. */
+  on?: boolean;
+  confirm?: string | null;
+  /** toggle: the last save's outcome in the row (saving, saved, or the refusal with its log). */
+  outcome?: { phase: string; level: StatusLevel; line: string | null; logRef: string | null } | null;
+  /** pick: the values offered, the one chosen and the one the tool applies by default (-1: none). */
+  options?: unknown[];
+  chosen?: number;
+  defaultIndex?: number;
+  /** value: what applies, and why it is not changed here ("vscode", "project", "later") or the tool's reason. */
+  value?: unknown;
+  where?: "vscode" | "project" | "later" | null;
+  reason?: string | null;
+  /** An environment variable row: its name, value (null when hidden), status and the fix to copy. */
+  env?: { name: string; value: string | null; hidden: boolean; level: StatusLevel; fix: string | null } | null;
+  /** A PC environment variable used instead of this row's choice (plan principle 3, ruling O-S4). */
+  override?: { name: string; fix: string | null } | null;
+  /** The row has an unsaved change (its group turns yellow until Save Changes). */
+  draft: boolean;
+}
+
+/** One catalog group as the screen draws it: its rows and its status with the reasons for it. */
+export interface GroupView {
+  id: string;
+  label: string;
+  about: string;
+  developer: boolean;
+  level: StatusLevel;
+  /** Why the group is not green, as screen string codes ("draft", "override", "waits"...). */
+  reasons: string[];
+  rows: RowView[];
+}
+
+/** The value in use for a tool-side row: the effective value the tool reported, else the row default. */
+function effectiveOf(data: SettingsData, row: CatalogRow): unknown {
+  const e = data.view.effective?.[row.id];
+  return e ? e.value : row.default;
+}
+
+/**
+ * The PC variable used instead of this row's choice, or null. Either the overrides list names the row
+ * as beaten, or the effective value itself came from the environment (SAROPA_QWEN_MODEL today).
+ */
+function overrideFor(data: SettingsData, row: CatalogRow): RowView["override"] {
+  const o = (data.view.overrides || []).find((x) => x.beats && x.settings.includes(row.id));
+  if (o) {
+    return { name: o.name, fix: o.fix };
+  }
+  const e = data.view.effective?.[row.id];
+  return e?.source === "environment" && e.variable ? { name: e.variable, fix: null } : null;
+}
+
+/** An environment variable as a row's display; the tool already hid key values (hidden: true). */
+function envView(o: EnvironmentOverride): NonNullable<RowView["env"]> {
+  return { name: o.name, value: o.hidden ? null : o.value, hidden: o.hidden, level: o.level === "attention" ? "attention" : "ok", fix: o.fix };
+}
+
+/** True when the draft holds this row's path or a parent of it (the overnight window is one object). */
+function drafted(memory: Memory, path: string | null): boolean {
+  return !!path && Object.keys(memory.draft || {}).some((k) => k === path || path.startsWith(k + "."));
+}
+
+/**
+ * A toggle the screen can save on one click: the tool's shared settings, a switch with either a true or
+ * false value or exactly two named states (keep awake: while running, never). A toggle over a list (B51,
+ * per model) is not a plain switch and is left to its own screen.
+ */
+function oneClickToggle(row: CatalogRow): boolean {
+  const shape = row.choices.length ? row.choices.length === 2 : typeof row.default === "boolean";
+  return row.control === "toggle" && row.set_scope === "shared" && !!row.set_path && !row.read_only && shape;
+}
+
+/** Whether a toggle's value means on: the first named state, or true. */
+function toggleOn(row: CatalogRow, value: unknown): boolean {
+  return row.choices.length ? same(value, row.choices[0]) : value === true;
+}
+
+/** The value a toggle saves for on or off. */
+function toggleValue(row: CatalogRow, on: boolean): unknown {
+  return row.choices.length ? row.choices[on ? 0 : 1] : on;
+}
+
+/**
+ * The pick list of a row Save Changes may write, or null when the row has no usable list. A list whose
+ * values are another kind than the setting (the pause presets name a set of numbers that the tool does
+ * not map yet) is not offered, so a click can never save a word into a number.
+ */
+function pickOf(data: SettingsData, memory: Memory, row: CatalogRow): { options: unknown[]; chosen: number; defaultIndex: number } | null {
+  if (!savable(row) || !row.set_path || !["pick", "segments"].includes(row.control) || !row.choices.length) {
+    return null;
+  }
+  const kinds = new Set(row.choices.filter((c) => c !== null).map((c) => typeof c));
+  if (kinds.size !== 1 || (row.default !== null && !kinds.has(typeof row.default))) {
+    return null;
+  }
+  const raw = current(data, memory, row.set_path);
+  // Nothing saved: the value the tool applies by default ("No limit" only when that default is null).
+  // Fix: an unsaved progress step showed "Never" (the list's null) while the tool applies 10 percent.
+  const value = raw ?? effectiveOf(data, row);
+  const options = row.choices.some((c) => same(c, value)) ? [...row.choices] : [...row.choices, value];
+  return { options, chosen: options.findIndex((c) => same(c, value)), defaultIndex: options.findIndex((c) => same(c, row.default)) };
+}
+
+/** Why a row is shown but not changed on this tab, or null when another part of the row covers it. */
+function whereOf(row: CatalogRow): RowView["where"] {
+  if (row.store === "vscode") {
+    // VS Code's own settings get their controls here with plan step 6.
+    return "vscode";
+  }
+  if (row.set_scope === "project" || row.store === "project_file" || row.store === "projects") {
+    // Per-project choices are saved with plan step 8; until then they are shown here only.
+    return "project";
+  }
+  // A read-only row says the tool's own reason instead.
+  return row.read_only ? null : "later";
+}
+
+/** One catalog row as the screen draws it. */
+function rowView(ctx: TabContext, data: SettingsData, rows: readonly CatalogRow[], row: CatalogRow): RowView {
+  const memory = memoryOf(ctx);
+  const base = { id: row.id, label: row.label || row.id, about: row.about || "", control: row.control,
+    override: overrideFor(data, row), draft: drafted(memory, row.set_path) };
+  if (BESPOKE[row.id]) {
+    return { ...base, kind: "bespoke", part: BESPOKE[row.id] };
+  }
+  if (oneClickToggle(row)) {
+    const line = memory.toggles?.[row.id] || null;
+    // While its save runs, the switch shows the clicked state; afterwards the tool's value again.
+    const value = line?.phase === "saving" ? line.value : effectiveOf(data, row);
+    return { ...base, kind: "toggle", on: toggleOn(row, value), confirm: row.confirm,
+      outcome: line ? { phase: line.phase, level: line.level, line: line.line, logRef: line.logRef } : null };
+  }
+  // In a joint control only the first list is a control; a later member (B28 beside B17) is written with it.
+  const firstOfJoint = !row.joint || rows.find((r) => r.joint === row.joint && pickOf(data, memory, r)) === row;
+  const pick = firstOfJoint ? pickOf(data, memory, row) : null;
+  if (pick) {
+    return { ...base, kind: "pick", ...pick };
+  }
+  // VS Code's gear options are readable here; other VS Code values arrive with plan step 6.
+  const gear = row.path.startsWith(VSCODE_PREFIX) ? row.path.slice(VSCODE_PREFIX.length) : "";
+  const known = row.store === "vscode" ? (gear in GEAR_OPTIONS ? ctx.option(gear) : undefined) : effectiveOf(data, row);
+  const set = (data.view.overrides || []).find((o) => o.id === row.id);
+  return { ...base, kind: "value", value: known, where: whereOf(row), reason: row.read_only_reason ?? null,
+    env: row.store === "environment" && set ? envView(set) : null };
+}
+
+/** The rows of one group: the catalog's rows, or for "Set on this PC" one row per variable that is set. */
+function groupRows(ctx: TabContext, data: SettingsData, group: CatalogGroup): RowView[] {
+  const rows = data.view.catalog?.rows || [];
+  const mine = rows.filter((r) => r.group === group.id && (ctx.dev || !r.developer));
+  if (group.id !== SET_ON_PC) {
+    return mine.map((r) => rowView(ctx, data, rows, r));
+  }
+  // A variable that is not set changes nothing, so the list holds only what is set (one key service per row).
+  return (data.view.overrides || []).flatMap((o) => {
+    const row = mine.find((r) => r.id === o.id);
+    return row ? [{ ...rowView(ctx, data, rows, row), id: `${row.id}:${o.name}`, env: envView(o) }] : [];
+  });
+}
+
+/** The group's status and why: yellow for an unsaved change, an override or a waiting feature; red for a refusal. */
+function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, rows: RowView[]): { level: StatusLevel; reasons: string[] } {
+  const reasons: string[] = [];
+  let level: StatusLevel = "ok";
+  const add = (code: string, at: StatusLevel) => {
+    reasons.push(code);
+    // Red outranks yellow; yellow never lowers a red.
+    level = level === "problem" || at === "problem" ? "problem" : "attention";
+  };
+  if (rows.some((r) => r.outcome?.phase === "refused")) {
+    add("refused", "problem");
+  }
+  if (rows.some((r) => r.draft)) {
+    add("draft", "attention");
+  }
+  if (rows.some((r) => r.override || r.env?.level === "attention")) {
+    add("override", "attention");
+  }
+  const value = (id: string) => {
+    const row = data.view.catalog?.rows.find((r) => r.id === id);
+    return row ? current(data, memoryOf(ctx), row.set_path || "") ?? effectiveOf(data, row) : null;
+  };
+  // A group for every project needs at least one language to translate into.
+  if (group.id === "languages" && !list(value("B2")).length) {
+    add("no_language", "attention");
+  }
+  // Background runs wait on owner ruling O3; the group still saves (plan 4.2 group 2).
+  if (group.id === "schedule") {
+    add("waits", "attention");
+  }
+  // Assistants acting on their own is the widest access, so the group says it is on.
+  if (group.id === "assistants" && value("B59") === "unattended") {
+    add("unattended", "attention");
+  }
+  const pc = shown(ctx.check<PcData>("pc"));
+  if (group.id === "helper" && pc?.helper && !pc.helper.running) {
+    add("helper_stopped", "attention");
+  }
+  if (group.id === "checked_projects" && (shown(ctx.check<SettingsData>("settings"))?.projects || []).some((p) => !p.migration_approved)) {
+    add("not_approved", "attention");
+  }
+  return { level, reasons };
+}
+
+/**
+ * The catalog groups this tab shows, in catalog order, each with its rows and status (plan step 4). Null
+ * when the tool sent no catalog (an older tool): the screen then says so instead of guessing a list.
+ */
+export function catalogView(ctx: TabContext, data: SettingsData): GroupView[] | null {
+  const catalog = data.view.catalog;
+  if (!catalog || !Array.isArray(catalog.groups)) {
+    return null;
+  }
+  return catalog.groups
+    .filter((g) => (g.place === PLACE_SETTINGS || (ctx.dev && g.place === PLACE_DEVELOPER)) && !HIDDEN_GROUPS.has(g.id))
+    .map((g) => {
+      const rows = groupRows(ctx, data, g);
+      return { id: g.id, label: g.label, about: g.about, developer: g.developer, rows, ...groupStatus(ctx, data, g, rows) };
+    });
+}
+
+/**
+ * Save one toggle at once (plan 4.7 item 4): the row says saving, then saved or the tool's refusal with
+ * its log. Called from a click on the switch, or from the confirm click of a confirm-marked toggle; only
+ * the latter carries the click to the tool, which needs it for a change that widens what it may do.
+ */
+async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown): Promise<void> {
+  const memory = memoryOf(ctx);
+  const toggles = (memory.toggles = { ...(memory.toggles || {}) });
+  toggles[row.id] = { phase: "saving", value, level: "checking", line: null, logRef: null };
+  // The row shows the run at once; the redraw must not wait for the child.
+  ctx.refresh();
+  let outcome: RunOutcome;
+  try {
+    outcome = await ctx.run({ label: ctx.t("Saving settings"), script: "translate",
+      args: ["settings", "set", "shared", row.set_path!, JSON.stringify(value)], log: "always", resultInTab: true });
+  } catch (err) {
+    // A run that throws still ends in the row; the error text is code wording, so it is only logged.
+    ctx.log?.(`settings toggle ${row.id} threw: ${String((err as Error)?.message || err)}`);
+    memory.toggles = { ...memory.toggles, [row.id]: { phase: "refused", value, level: "problem", logRef: null,
+      line: ctx.t("Not saved. {reason} Try again.", { reason: ctx.t("The action did not finish.") }) } };
+    ctx.refresh();
+    return;
+  }
+  const logRef = outcome.log ? ctx.ref(outcome.log) : null;
+  let line: ToggleLine;
+  if (outcome.ok) {
+    line = { phase: "saved", value, level: "ok", line: ctx.t("Saved."), logRef: null };
+  } else if (outcome.reason === "busy" || outcome.reason === "disabled" || outcome.reason === "no_tool") {
+    // A run that never started is not a refusal by the tool: its summary says why, in yellow.
+    line = { phase: "refused", value, level: "attention", line: outcome.summary, logRef: null };
+  } else {
+    // The tool's own last message is the reason (a refused confirm click names the agent session).
+    const reason = outcome.message || outcome.summary;
+    ctx.log?.(`settings toggle ${row.id} refused (${outcome.reason} ${outcome.code ?? ""}): ${reason}; log: ${outcome.log || "none"}`);
+    line = { phase: "refused", value, level: "problem", logRef, line: ctx.t("Not saved. {reason}", { reason }) };
+  }
+  memory.toggles = { ...memory.toggles, [row.id]: line };
+  ctx.requestCheck("settings", "setting switched");
+  ctx.refresh();
+}
+
+/** A click on a switch: save at once, or first ask inline when the change widens what the tool may do. */
+async function toggle(ctx: TabContext, data: SettingsData, id: unknown, on: unknown): Promise<void> {
+  const row = data.view.catalog?.rows.find((r) => r.id === id);
+  // Only a one-click toggle the screen offered, with a real true or false; anything else changes nothing.
+  if (!row || !oneClickToggle(row) || typeof on !== "boolean" || (row.developer && !ctx.dev)) {
+    ctx.refresh();
+    return;
+  }
+  const value = toggleValue(row, on);
+  // Widening means a value that is neither unset nor the tool's default (the same rule settings set applies).
+  if (row.confirm && value !== null && !same(value, row.default)) {
+    // The button says what the click does (style guide: never "OK").
+    ask(ctx, row.group, row.confirm, on ? ctx.t("Turn On") : ctx.t("Turn Off"), { op: "toggle", id: row.id, value });
+    ctx.refresh();
+    return;
+  }
+  await saveToggle(ctx, row, value);
+}
+
+/**
+ * A pick from a catalog row's list, by its place in the list this tab offered. A joint control (the daily
+ * hours kept in two places) writes every member, so the two can never differ.
+ */
+function pickRow(ctx: TabContext, data: SettingsData, id: unknown, index: unknown): void {
+  const rows = data.view.catalog?.rows || [];
+  const row = rows.find((r) => r.id === id);
+  const pick = row ? pickOf(data, memoryOf(ctx), row) : null;
+  if (!row || !pick || !Number.isInteger(index) || (index as number) < 0 || (index as number) >= pick.options.length
+    || (row.developer && !ctx.dev)) {
+    return;
+  }
+  const chosen = pick.options[index as number];
+  const members = row.joint ? rows.filter((r) => r.joint === row.joint && savable(r) && r.set_path) : [row];
+  for (const member of members) {
+    const path = member.set_path!;
+    const saved = savedAt(data, path);
+    // Choosing the default while nothing is saved keeps nothing saved, so no change is listed.
+    const value = saved === null && same(chosen, member.default) ? null : chosen;
+    const clean = cleanValue(path, value, rows, saved);
+    if (clean !== undefined) {
+      edit(ctx, data, path, clean);
+    }
+  }
+}
+
 /** Keep a change in the draft, or drop it when it matches what is saved again. */
 function edit(ctx: TabContext, data: SettingsData, path: string, value: unknown): void {
   const memory = memoryOf(ctx);
@@ -475,9 +847,14 @@ function groups(ctx: TabContext, data: SettingsData) {
   };
 }
 
-/** The unsaved changes, for the summary beside Save Changes. */
+/**
+ * The unsaved changes, for the summary beside Save Changes. Each is named by its catalog label when the
+ * path is one row, so the summary uses the same words as the row; the screen falls back to its own names.
+ */
 function changes(data: SettingsData, memory: Memory) {
-  return Object.entries(memory.draft || {}).map(([path, to]) => ({ path, from: savedAt(data, path), to }));
+  const rows = data.view.catalog?.rows || [];
+  return Object.entries(memory.draft || {}).map(([path, to]) => ({ path, from: savedAt(data, path), to,
+    label: rows.find((r) => r.set_scope === "shared" && r.set_path === path)?.label || null }));
 }
 
 /** Newest first. */
@@ -567,6 +944,8 @@ function state(ctx: TabContext) {
     settings: {
       ...part(ctx, "settings", ctx.t("The settings could not be read.")),
       groups: data ? groups(ctx, data) : null,
+      // The catalog groups with their rows and status (plan step 4); null from an older tool.
+      catalog: data ? catalogView(ctx, data) : null,
       changes: data ? changes(data, memory) : [],
       history: data ? history(data.history) : null,
     },
@@ -871,8 +1250,9 @@ async function build(ctx: TabContext, mode: string): Promise<void> {
 /** Open the inline bar in the section that asked. */
 function ask(ctx: TabContext, at: string, text: string, action: string, data: Pending): void {
   memoryOf(ctx).confirmAt = at;
-  // Only a fix belongs to one row; every other question stands at the top of its section.
-  memoryOf(ctx).confirmItem = data.op === "fix" ? data.id : data.op === "fixFolders" ? ALL_FOLDERS : null;
+  // A fix and a confirm-marked toggle belong to one row, so their bar stands beside the click; every
+  // other question stands at the top of its section.
+  memoryOf(ctx).confirmItem = data.op === "fix" || data.op === "toggle" ? data.id : data.op === "fixFolders" ? ALL_FOLDERS : null;
   memoryOf(ctx).notice = null;
   ctx.askConfirm({ text, action, data });
 }
@@ -906,6 +1286,17 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     if (value !== undefined) {
       edit(ctx, data, a.path, value);
     }
+  } else if (op === "toggle" && data) {
+    // One click saves (plan 4.7 item 4); toggle() redraws itself, at once and when the save ends.
+    return toggle(ctx, data, a.id, a.on);
+  } else if (op === "pick" && data) {
+    // A catalog row's list, by position: the screen never sends a value of its own.
+    pickRow(ctx, data, a.id, a.index);
+  } else if (op === "dismissToggle" && typeof a.id === "string") {
+    // Closing one row's outcome line leaves the others.
+    const left = { ...(memory.toggles || {}) };
+    delete left[a.id];
+    memory.toggles = left;
   } else if (op === "folder" && data && ROLES.includes(a.role as Role) && Number.isInteger(a.index)) {
     const choices = folderChoices(a.role as Role, data, shown(ctx.check<PcData>("pc")), memory);
     const index = a.index as number;
@@ -1007,6 +1398,17 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
   } else if (pending.op === "speed") {
     await measureSpeed(ctx, pending.folders);
     return;
+  } else if (pending.op === "toggle") {
+    // The row is looked up again: the catalog may have changed since the bar opened.
+    const data = shown(ctx.check<SettingsData>("settings"));
+    const row = data?.view.catalog?.rows.find((r) => r.id === pending.id);
+    memoryOf(ctx).confirmItem = null;
+    if (row && oneClickToggle(row)) {
+      // Inside confirm() the run carries the click, which the tool needs for a widening change. The tool
+      // still refuses it in an agent session; that refusal is shown in the row (saveToggle).
+      await saveToggle(ctx, row, pending.value);
+      return;
+    }
   } else if (ctx.dev && (pending.op === "package" || pending.op === "screens")) {
     await build(ctx, pending.op);
     return;
