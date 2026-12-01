@@ -63,7 +63,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
-from hub.engines import actions, blobs, commands, eventlog, online, upgrade
+from hub.engines import actions, blob_origin, blobs, commands, eventlog, online, upgrade
 from hub.engines import nllb as nllb_disk
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
@@ -619,6 +619,13 @@ def _active_store() -> tuple[Path, str]:
     return active_store.resolve()
 
 
+def _origin_logs() -> list[Path]:
+    """The Ollama server logs read for "last used" in the unused-files preview (the log ``active_store`` reads, plus rotated ones)."""
+    from hub.pc_profile import active_store  # noqa: PLC0415 - reads Ollama's own files only
+
+    return blob_origin.server_logs(active_store._app_files(dict(os.environ), Path(os.path.expanduser("~")))[1])  # noqa: SLF001
+
+
 def _known_stores(root: Path) -> list:
     """Folders worth listing beside the active one: the variable, the per-user default and the hub's chosen folder."""
     chosen = engine_settings.load(root).ollama_models
@@ -709,6 +716,10 @@ def _blobs(args, root: Path) -> int:
         hidden = blobs.load_ignored(root)
         rows, cut = blobs.discover(store, _known_stores(root))
         found["stores"] = [r for r in rows if r["active"] or not any(model_store.same_folder(r["path"], h) for h in hidden)]
+        # The "before you delete" preview: where each unused file came from, read from the OTHER stores' manifests (all
+        # found stores, hidden ones too: hiding only declutters the list) and from the server log. Fields are added, none replaced.
+        found["orphans"] = blob_origin.annotate(found["orphans"], Path(found["blobs_dir"]),
+                                                [Path(r["path"]) for r in rows if not r["active"]], _origin_logs())
         found["search_cut"] = cut
         found["configured_folder"] = engine_settings.load(root).ollama_models
         found["active_store"] = str(store)

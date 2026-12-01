@@ -23,7 +23,7 @@ import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
 from hub.cli import engines as cli  # noqa: E402
-from hub.engines import blobs  # noqa: E402
+from hub.engines import blob_origin, blobs  # noqa: E402
 
 # Distinct 64-hex digests, so each synthetic blob has a valid sha256 file name.
 USED = "a" * 64
@@ -66,6 +66,8 @@ class StoreCase(unittest.TestCase):
         patch = mock.patch.object(blobs, "_free_bytes", lambda p: 10**13)
         patch.start()
         self.addCleanup(patch.stop)
+        # Server logs the preview may read: none unless a test writes one (never the real Ollama log).
+        self.logs: list[Path] = []
 
     def standard(self, store: Path | None = None) -> Path:
         """One used model (config + weights) and one orphan, both old."""
@@ -273,6 +275,83 @@ class UnusedModelTests(unittest.TestCase):
         self.assertEqual([r["tag"] for r in rows], ["old:1b"])
 
 
+class OriginPreviewTests(StoreCase):
+    """The "before you delete" preview: origin from other stores' manifests, last use from the server log."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.old = self.root / "old_store"
+
+    def write_log(self, *lines: str) -> Path:
+        """A synthetic server log in the temp folder."""
+        log = self.root / "logs" / "server.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(os.linesep.join(lines) + os.linesep, encoding="utf-8")
+        self.logs = [log]
+        return log
+
+    def test_origin_known_from_an_older_store_manifest_and_log(self) -> None:
+        s = self.standard()
+        # The same model survives in an older folder; its manifest names the orphan's digest.
+        make_manifest(self.old, "8b", [CONFIG, ORPHAN])
+        self.write_log(f"time=2026-10-02T09:00:00.1+11:00 level=INFO msg=load model=/m/blobs/sha256-{ORPHAN}",
+                       f"time=2026-10-20T09:00:00.1+11:00 level=INFO msg=load model=/m/blobs/sha256-{ORPHAN}",
+                       f"time=2026-11-01T09:00:00.1+11:00 level=INFO msg=other sha256-{USED}")
+        found = blobs.scan(s)
+        row = blob_origin.annotate(found["orphans"], Path(found["blobs_dir"]), [self.old], self.logs)[0]
+        self.assertEqual((row["model"], row["origin_known"], row["last_used"]), ("m:8b", True, "2026-10-20"))
+        self.assertRegex(row["modified"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertRegex(row["model_date"], r"^\d{4}-\d{2}-\d{2}$")
+        # Old fields stay.
+        self.assertEqual((row["bytes"], row["age_days"]), (5000, 10))
+
+    def test_origin_unknown_when_nothing_names_the_file(self) -> None:
+        s = self.standard()
+        row = blob_origin.annotate(blobs.scan(s)["orphans"], s / "blobs", [], [])[0]
+        self.assertEqual((row["model"], row["model_date"], row["last_used"], row["origin_known"]), (None, None, None, False))
+        self.assertIsNotNone(row["modified"])
+
+    def test_log_alone_gives_a_date_but_no_model(self) -> None:
+        s = self.standard()
+        self.write_log(f"time=2026-09-05T01:02:03Z level=INFO sha256:{ORPHAN}")
+        row = blob_origin.annotate(blobs.scan(s)["orphans"], s / "blobs", [], self.logs)[0]
+        self.assertEqual((row["model"], row["origin_known"], row["last_used"]), (None, False, "2026-09-05"))
+
+    def test_unreadable_other_manifest_is_skipped_not_fatal(self) -> None:
+        s = self.standard()
+        make_manifest(self.old, "bad", [CONFIG], text="{not json")
+        row = blob_origin.annotate(blobs.scan(s)["orphans"], s / "blobs", [self.old], [])[0]
+        self.assertFalse(row["origin_known"])
+
+    def test_partial_files_are_skipped_and_referenced_never_listed(self) -> None:
+        s = self.standard()
+        make_blob(s, "f" * 64, 700, name=f"sha256-{'f' * 64}-partial-0")
+        # A log line and an old manifest naming the USED digest must not turn it into an orphan.
+        make_manifest(self.old, "x", [CONFIG, USED])
+        self.write_log(f"time=2026-10-02T09:00:00Z sha256-{USED}")
+        found = blobs.scan(s)
+        rows = blob_origin.annotate(found["orphans"], Path(found["blobs_dir"]), [self.old], self.logs)
+        self.assertEqual([r["name"] for r in rows], [f"sha256-{ORPHAN}"])
+        self.assertEqual(found["partial_count"], 1)
+
+    def test_scan_json_adds_the_fields_and_keeps_the_old_ones(self) -> None:
+        self.standard()
+        make_manifest(self.old, "8b", [CONFIG, ORPHAN])
+        self.write_log(f"time=2026-10-20T09:00:00Z sha256-{ORPHAN}")
+        # The old folder is found as a store, so its manifest is read.
+        with mock.patch.object(blobs, "discover", lambda active, extra, **kw: (
+                [blobs.store_row(self.store, True), blobs.store_row(self.old, False)], False)):
+            _code, out, _ = self.run_cli("blobs", "--scan", "--format", "json")
+        row = json.loads(out)["orphans"][0]
+        self.assertEqual((row["name"], row["bytes"], row["model"], row["last_used"]), (f"sha256-{ORPHAN}", 5000, "m:8b", "2026-10-20"))
+
+    def test_delete_still_refuses_nothing_new(self) -> None:
+        # The preview reads only: a delete after an annotate removes exactly the orphan, as before.
+        s = self.standard()
+        blob_origin.annotate(blobs.scan(s)["orphans"], s / "blobs", [self.old], [])
+        self.assertEqual(blobs.delete(s)["removed"], [f"sha256-{ORPHAN}"])
+
+
 class CliTests(StoreCase):
     """The ``engines blobs`` subcommand: a mode flag is required, and each action needs its own."""
 
@@ -286,6 +365,7 @@ class CliTests(StoreCase):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(cli, "_active_store", lambda: (self.store, "env")), \
                 mock.patch.object(cli, "_known_stores", lambda root: []), \
+                mock.patch.object(cli, "_origin_logs", lambda: list(self.logs)), \
                 mock.patch.object(blobs, "fixed_roots", lambda: [self.root]), \
                 mock.patch.object(cli, "_unused_models", lambda a, r: [{"tag": "old:1b", "bytes": 9}]), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -478,6 +558,11 @@ class StrayCliTests(CliTests):
     def test_use_refuses_a_missing_folder(self) -> None:
         code, _, _ = self.run_cli("blobs", "--use", str(self.root / "nope"), "--format", "json")
         self.assertEqual(code, 2)
+
+
+# The preview's JSON test drives the same command runner as the CLI tests (one copy of the patching).
+OriginPreviewTests.parse = CliTests.parse
+OriginPreviewTests.run_cli = CliTests.run_cli
 
 
 if __name__ == "__main__":
