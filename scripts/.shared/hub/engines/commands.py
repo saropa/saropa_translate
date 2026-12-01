@@ -195,7 +195,9 @@ def engine_rows(status: Mapping, nllb: Mapping) -> list[dict]:
         {"id": ENGINE_OLLAMA, "name": "Ollama", "where": "local", "dev_only": False, "state": state,
          "detail": o_state, "version": ollama.get("version")},
         {"id": ENGINE_NLLB, "name": "NLLB", "where": "local", "dev_only": True,
-         "state": nllb_map.get(nllb.get("state"), "unknown"), "detail": nllb.get("state"), "version": None},
+         "state": nllb_map.get(nllb.get("state"), "unknown"), "detail": nllb.get("state"), "version": None,
+         # The folder the state was read from (None when unset), so the page can show the stored path.
+         "folder": nllb.get("folder")},
     ]
 
 

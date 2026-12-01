@@ -940,6 +940,11 @@ function groupRows(ctx: TabContext, data: SettingsData, group: CatalogGroup): Ro
 function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, rows: RowView[]): { level: StatusLevel; reasons: string[] } {
   const reasons: string[] = [];
   let level: StatusLevel = "ok";
+  // A reason that is plain information: the group says why in words but takes no warning color. Used for
+  // states the person cannot clear from here (a warning with no control that clears it is not a warning).
+  const info = (code: string) => {
+    reasons.push(code);
+  };
   const add = (code: string, at: StatusLevel) => {
     reasons.push(code);
     // Red outranks yellow; yellow never lowers a red.
@@ -967,8 +972,10 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
     add("no_language", "attention");
   }
   // Background runs wait on owner ruling O3; the group still saves (plan 4.2 group 2).
+  // Fix: this was a permanent yellow warning with nothing on the screen that clears it (the ruling is the
+  // owner's, not a setting), so it is information only.
   if (group.id === "schedule") {
-    add("waits", "attention");
+    info("waits");
   }
   // Assistants acting on their own is the widest access, so the group says it is on.
   // The open project's own choice counts too (C8), since it replaces the shared one there.
@@ -976,8 +983,10 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
     add("unattended", "attention");
   }
   const pc = shown(ctx.check<PcData>("pc"));
+  // Fix: the helper group (tool developers) has no control that starts the helper, so a stopped helper
+  // was a yellow warning nothing on screen could clear; it is information only, with its own state line.
   if (group.id === "helper" && pc?.helper && !pc.helper.running) {
-    add("helper_stopped", "attention");
+    info("helper_stopped");
   }
   if (group.id === "checked_projects" && (shown(ctx.check<SettingsData>("settings"))?.projects || []).some((p) => !p.migration_approved)) {
     add("not_approved", "attention");
@@ -1274,7 +1283,10 @@ function setupRow(item: SetupItemData, ctx: TabContext) {
     folder: isMissingFolder(item),
     admin: !!item.needs_admin,
     downloadBytes: item.download_bytes,
-    recheck: OUT_OF_DATE.has(item.detail),
+    // Fix: an item the person works on elsewhere (instructions, or a state the check could not read) had
+    // no control that clears it from this row, so it stayed yellow with nothing to press. Every item that
+    // is not a one-click fix now carries Check Again, which reads the setup again after the step is done.
+    recheck: OUT_OF_DATE.has(item.detail) || item.state !== "fixable",
   };
 }
 

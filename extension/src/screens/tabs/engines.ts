@@ -41,6 +41,12 @@ export interface ViewAction {
   params?: Record<string, string | number>;
   /** What the click does, so the label can say it (style guide 7.4 and 7.5): download, model run, online. */
   gate?: "download" | "model" | "online" | "write" | "delete";
+  /** A VS Code command the click runs on the screen's side, with no op (Open Folder, open another tab). */
+  command?: string;
+  /** The one argument handed to `command` (the tab to open). */
+  commandArg?: string;
+  /** The click scrolls to this part of the tab (a warning whose fix is the list further down). */
+  scrollTo?: string;
 }
 
 /** The out-of-date block of a node or row (owner ruling): command with Copy, run button, Re-check. */
@@ -77,6 +83,12 @@ export interface FlowNode {
   command: string | null;
   outdated: OutOfDate | null;
   /**
+   * The inline action that clears a warning which has no step of its own (Re-check, open the folder, go to
+   * the list that holds the fix). Owner rule: a warning without a control in the same card is not a
+   * warning. Never the tab's primary step.
+   */
+  clear?: ViewAction | null;
+  /**
    * The model in use, for the Model step only (owner ruling: the version is critical, so the step shows
    * the plain version plus tag, size, installed date and build). Null on the other steps.
    */
@@ -101,14 +113,28 @@ export function serviceName(id: string): string {
 export interface EngineRow {
   id: string;
   name: string;
-  /** "checking" until this row's own check has a result. */
-  level: StatusLevel;
+  /**
+   * "checking" until this row's own check has a result. Null is the neutral "not in use": no badge,
+   * no border, and the row never counts toward the tab's badge or "Needs attention" (legacy engines).
+   */
+  level: StatusLevel | null;
   word: string;
   detail: string;
   params: Record<string, string | number>;
   /** Online service rows: whether a key is stored, and the key actions. */
   key: null | { stored: boolean; canSet: boolean; canDelete: boolean };
   devOnly: boolean;
+  /** Inline actions of the row (a legacy engine: set its folder, hide it). Absent when there are none. */
+  actions?: ViewAction[];
+  /** The folder the row was pointed at, shown so the stored path is visible; null when none. */
+  folder?: string | null;
+}
+
+/** An engine the owner hid, kept in a short list so it can be shown again. */
+export interface HiddenEngine {
+  id: string;
+  name: string;
+  show: ViewAction;
 }
 
 /** One model row of the table. Measured numbers are null when not tested (shown gray, never 0). */
@@ -184,6 +210,8 @@ export interface EnginesView {
   upgrade: UpgradeCard | null;
   followUps: FollowUps | null;
   engines: EngineRow[];
+  /** Engines the owner hid; each has a Show action, so hiding is always reversible. */
+  hiddenEngines: HiddenEngine[];
   models: ModelRow[];
   /** Read Model Licenses on the models card; null until a model is downloaded. */
   readLicenses: ViewAction | null;
@@ -333,6 +361,47 @@ function ollamaNode(data: EnginesData): FlowNode {
   const known = release && release.update_available === false;
   return { ...base, level: "ok", word: "engines.node.ollama.running",
     detail: known ? "engines.node.ollama.current_detail" : "engines.node.ollama.running_detail", params: {}, next: null };
+}
+
+/** Re-check without the online lookup: reads the local state again. */
+const RECHECK_LOCAL: ViewAction = { op: "recheck", label: "engines.action.recheck" };
+
+/**
+ * Give a warning card the control that clears it. A node that is yellow or red but has no step of its own
+ * (no button, link or out-of-date block) would show a state the owner cannot act on; this adds the one
+ * inline action that moves it toward green. Cards that already have a step, and green or waiting cards,
+ * are left as they are.
+ */
+function withClearAction(n: FlowNode, upgradeDismissed: boolean): FlowNode {
+  if ((n.level !== "attention" && n.level !== "problem") || n.next || n.link || n.outdated) {
+    return n;
+  }
+  let clear: ViewAction | null = null;
+  if (n.id === "ollama") {
+    // Not read yet: reading again is the way out.
+    clear = RECHECK_LOCAL;
+  } else if (n.id === "models") {
+    if (n.word === "engines.node.models.too_big") {
+      // The fix is another model; the table of models below has the choice.
+      clear = { op: "scroll", label: "engines.action.choose_model", scrollTo: "models-list" };
+    } else if (n.word === "engines.node.models.old") {
+      // A better model is suggested: bring its card back when Not Now put it away, else go to it.
+      clear = upgradeDismissed ? { op: "showUpgrade", label: "engines.action.show_upgrade" }
+        : { op: "scroll", label: "engines.action.go_to_suggestion", scrollTo: "upgrade" };
+    } else {
+      clear = RECHECK_LOCAL;
+    }
+  } else if (n.id === "files") {
+    if (n.word === "engines.node.files.no_folder") {
+      clear = { op: "command", label: "engines.action.open_folder", command: "vscode.openFolder" };
+    } else if (n.word === "engines.node.files.failed") {
+      clear = RECHECK_LOCAL;
+    } else {
+      // No files, or only the source language: the Overview tab points at the files.
+      clear = { op: "command", label: "engines.action.open_overview", command: "saropaTranslate.openScreen", commandArg: "overview" };
+    }
+  }
+  return clear ? { ...n, clear } : n;
 }
 
 /** The models node: the default model, its state, a suggested upgrade, a newer build of the same tag. */
@@ -501,9 +570,11 @@ function versionOf(cli: EnginesData["cli"], tag: string): string {
  * The engine rows: each online service from the key list, NLLB for developers. Ollama gets no row
  * (owner ruling): the same status stood twice on the tab, here and on its step card.
  */
-function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<KeysData> | null, dev: boolean): { rows: EngineRow[]; note: string | null } {
+function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<KeysData> | null, dev: boolean,
+  nllbHidden = false): { rows: EngineRow[]; hidden: HiddenEngine[]; note: string | null } {
   const data = dataOf(engines);
   const rows: EngineRow[] = [];
+  const hidden: HiddenEngine[] = [];
   const cliRows = data?.cli.engines || [];
   const keyData = dataOf(keys);
   let note: string | null = null;
@@ -520,13 +591,21 @@ function engineRows(engines: CheckResult<EnginesData> | null, keys: CheckResult<
         params: { engine: k.engine }, key: { stored: k.stored, canSet: true, canDelete: k.stored }, devOnly: false });
     }
   }
-  // NLLB: status only, developer only (owner rule: no new NLLB runs).
+  // NLLB: legacy, status only, developer only (owner rule: no new NLLB runs). Fix: an unset model folder
+  // showed a permanent yellow "Needs attention" the owner could not clear. A legacy engine is never a
+  // warning: the row is neutral ("Not in use", level null, so it is outside every count), and it
+  // carries its own inline actions: set its folder, or hide it (reversible from the list below).
   const nllb = cliRows.find((r) => r.id === "nllb");
   if (dev && nllb) {
-    rows.push({ id: "nllb", name: "NLLB", level: nllb.state === "ready" ? "ok" : "attention", word: `engines.engine.${nllb.state}`,
-      detail: `engines.engine.nllb.${nllb.state}`, params: {}, key: null, devOnly: true });
+    if (nllbHidden) {
+      hidden.push({ id: "nllb", name: "NLLB", show: { op: "nllbShow", label: "engines.action.show_engine" } });
+    } else {
+      rows.push({ id: "nllb", name: "NLLB", level: null, word: "engines.engine.not_in_use",
+        detail: `engines.engine.nllb.${nllb.state}`, params: {}, key: null, devOnly: true, folder: nllb.folder || null,
+        actions: [{ op: "nllbFolder", label: "engines.action.set_model_folder" }, { op: "nllbHide", label: "engines.action.hide_engine" }] });
+    }
   }
-  return { rows, note };
+  return { rows, hidden, note };
 }
 
 /** What the controller needs from the context, so the builder is a pure function of its inputs. */
@@ -540,6 +619,8 @@ export interface ViewInput {
   dismissed: string | null;
   /** The last license reading, kept by the controller. */
   licenses?: LicenseResult | null;
+  /** True when the owner hid the legacy NLLB row (a saved setting, so it survives restarts). */
+  nllbHidden?: boolean;
 }
 
 /** The whole view model of the tab. */
@@ -547,7 +628,7 @@ export function buildView(input: ViewInput): EnginesView {
   const pre = input.prereq?.ok ? input.prereq.data : null;
   const empty: EnginesView = {
     status: "not_checked", blocked: false, checkedAt: null, unavailable: null, error: null, flow: [], primary: null, upgrade: null, followUps: null,
-    engines: engineRows(input.engines, input.keys, input.dev).rows, models: [],
+    engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden).rows, hiddenEngines: [], models: [],
     machine: { cardGb: null, freeText: null, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
     readLicenses: null, licenses: null, settings: null,
@@ -567,19 +648,19 @@ export function buildView(input: ViewInput): EnginesView {
   const oNode = ollamaNode(data);
   const ollamaUsable = cli.ollama.state === "running";
   const mNode = modelsNode(data, !ollamaUsable && !!oNode.blocks);
-  const flow = chain([oNode, mNode, filesNode(input.project, pre)]);
+  const flow = chain([oNode, mNode, filesNode(input.project, pre)]).map((n) => withClearAction(n, input.dismissed !== null));
   const upgrade = upgradeCard(data, models, input.dismissed);
   // One primary: the first node's next step in chain order, else the upgrade card's step.
   const firstStep = flow.find((n) => n.next && n.level !== "waiting")?.next || null;
   const primary = firstStep || upgrade?.step || null;
-  const { rows: engines, note } = engineRows(input.engines, input.keys, input.dev);
+  const { rows: engines, hidden: hiddenEngines, note } = engineRows(input.engines, input.keys, input.dev, input.nllbHidden);
   const worst = flow.some((n) => n.level === "problem") ? "problem" : flow.some((n) => n.level === "attention") || upgrade ? "attention" : "ok";
   const online = onlineState(data);
   const project = dataOf(input.project);
   return {
     // The ready node waits exactly when a step before it is unfinished.
     status: failed ? "failed" : worst, blocked: flow.some((n) => n.id === "ready" && n.level === "waiting"), checkedAt: input.engines?.at || null, unavailable: null, error: failed,
-    flow, primary, upgrade, followUps: followUps(data), engines, models,
+    flow, primary, upgrade, followUps: followUps(data), engines, hiddenEngines, models,
     machine: { cardGb: cli.card.total_gb, freeText: cli.disk.free_text, listDate: cli.model_list.date, listStale: cli.model_list.stale,
       listAge: cli.model_list.age_days },
     online, languages: (project?.languages || []).map((l) => ({ locale: l.locale, name: l.name })),
@@ -855,6 +936,13 @@ export const CONTROLS: ControlSpec[] = [
 
 /** The memory key of the suggestion set aside with Not Now. */
 const DISMISSED = "engines.dismissed";
+/**
+ * Saved VS Code settings (keys without "saropaTranslate."): the legacy NLLB model folder (which the
+ * extension hands to the tool as SAROPA_NLLB_MODEL_DIR, a path only; nothing runs) and whether the NLLB
+ * row is hidden. Saved settings, not tab memory, so both survive restarts.
+ */
+export const NLLB_DIR_SETTING = "nllbModelDir";
+export const NLLB_HIDDEN_SETTING = "nllbHidden";
 /** The memory key of the last license reading. */
 const LICENSES = "engines.licenses";
 
@@ -872,6 +960,7 @@ export const controller: TabController = {
       project: ctx.check<ProjectCheck>("project"), dev: ctx.dev,
       dismissed: typeof ctx.memory[DISMISSED] === "string" ? ctx.memory[DISMISSED] as string : null,
       licenses: (ctx.memory[LICENSES] as LicenseResult | undefined) || null,
+      nllbHidden: ctx.setting?.(NLLB_HIDDEN_SETTING) === true,
     });
     // The settings beside the models, from the tool's settings catalog (settings UI plan step 7).
     view.settings = settingsView(ctx, ctx.check<SettingsData>("settings"), ctx.check<EnginesData>("engines"),
@@ -907,6 +996,26 @@ export const controller: TabController = {
     }
     if (op === "showUpgrade") {
       delete ctx.memory[DISMISSED];
+      ctx.refresh();
+      return;
+    }
+    // The legacy NLLB row: hide it, show it again, or point it at its model folder. Each saves a VS Code
+    // setting (a path or a flag only; no model, download or run) and ends with a visible redraw.
+    if (op === "nllbHide" || op === "nllbShow") {
+      await ctx.updateSetting?.(NLLB_HIDDEN_SETTING, op === "nllbHide" ? true : undefined);
+      ctx.refresh();
+      return;
+    }
+    if (op === "nllbFolder") {
+      const picked = ctx.pickFile
+        ? await ctx.pickFile({ title: ctx.t("Choose the NLLB model folder"), action: ctx.t("Use This Folder"), folders: true,
+          folder: typeof ctx.setting?.(NLLB_DIR_SETTING) === "string" ? ctx.setting?.(NLLB_DIR_SETTING) as string : undefined })
+        : null;
+      if (picked) {
+        await ctx.updateSetting?.(NLLB_DIR_SETTING, picked);
+        // The tool reads the folder when the check runs, so the row shows the new state after this check.
+        ctx.requestCheck("engines", "nllb folder");
+      }
       ctx.refresh();
       return;
     }

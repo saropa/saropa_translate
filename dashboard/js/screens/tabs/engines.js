@@ -50,8 +50,20 @@
     return kit.button({
       label: actionLabel(ctx, action), kind: isPrimary ? "primary" : (kind || "secondary"), title: gateTitle,
       icon: action.gate === "download" ? "cloud-download" : action.gate === "model" ? "play" : action.gate === "online" ? "globe" : null,
-      onClick: function () { ctx.op(action.op, action.args || null); }
+      onClick: function () {
+        // A warning's inline fix may live outside this card: a host command, or the list further down.
+        if (action.command) { ctx.command(action.command, action.commandArg); return; }
+        if (action.scrollTo) { scrollToPart(action.scrollTo); return; }
+        ctx.op(action.op, action.args || null);
+      }
     });
+  }
+
+  /** Scroll to a part of the tab by name. */
+  function scrollToPart(name) {
+    // Parts carry the class made in create().part(); the tab has one mounted at a time.
+    const part = root.document.querySelector(".engines-part-" + name);
+    if (part && part.scrollIntoView) { part.scrollIntoView({ block: "start" }); }
   }
 
   /**
@@ -117,7 +129,7 @@
 
   /** True when a step has something to do: an out-of-date block, a next step or a page to open. */
   function hasStep(node) {
-    return node.level !== "waiting" && Boolean(node.outdated || node.next || node.link);
+    return node.level !== "waiting" && Boolean(node.outdated || node.next || node.link || node.clear);
   }
 
   /** A date as "Nov 2, 2026" in the screen's language; null for a missing or unreadable date. */
@@ -150,7 +162,9 @@
     return [node.command && node.next ? commandBox(ctx, node.command) : null,
       el("div", { class: "kit-actions" }, [
         node.next ? actionButton(ctx, view, node.next) : null,
-        node.link ? pageLink(ctx, node.link.label, node.link.url) : null
+        node.link ? pageLink(ctx, node.link.label, node.link.url) : null,
+        // The inline control of a warning that has no step of its own (always a secondary button).
+        node.clear ? actionButton(ctx, view, node.clear, "secondary") : null
       ])];
   }
 
@@ -335,8 +349,15 @@
     return el("div", { class: "engines-engine" }, [
       el("strong", { text: name }),
       el("span", { class: "engines-engine-detail", text: ctx.t(row.detail, row.params || {}) }),
+      // A neutral row (no level badge) says its state in words here, so "Not in use" is never silent.
+      row.level ? null : el("span", { class: "engines-small", text: ctx.t(row.word) }),
       row.devOnly ? el("span", { class: "engines-small", text: ctx.t("engines.engine.dev_only") }) : null,
-      row.key ? keyControls(ctx, row) : null
+      row.folder ? el("span", { class: "engines-small", text: ctx.t("engines.engine.folder", { folder: row.folder }) }) : null,
+      row.key ? keyControls(ctx, row) : null,
+      // Inline actions of the row (a legacy engine: set its folder, hide it); each ends in a visible redraw.
+      row.actions && row.actions.length ? el("div", { class: "kit-actions" }, row.actions.map(function (a) {
+        return kit.button({ label: ctx.t(a.label), kind: "link", onClick: function () { ctx.op(a.op, a.args || null); } });
+      })) : null
     ]);
   }
 
@@ -672,7 +693,7 @@
       about.node.hidden = blocked;
       if (blocked) {
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
-        ["error", "flow", "upgrade", "follow", "keysNote", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches"]
+        ["error", "flow", "upgrade", "follow", "keysNote", "hiddenEngines", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -710,6 +731,13 @@
         rows: shownEngines.map(function (r) {
           return { id: r.id, level: r.level, word: ctx.t(r.word), label: r.name, content: cached("engine:" + r.id, r, function () { return engineContent(ctx, r); }) };
         }) }] : []);
+      // Hidden engines stay reachable: one link each brings the row back (hiding is reversible).
+      redraw("hiddenEngines", view.hiddenEngines && view.hiddenEngines.length ? view.hiddenEngines : null, function (list) {
+        return el("div", { class: "engines-hidden" }, [el("span", { class: "kit-muted", text: ctx.t("engines.engine.hidden_title") }),
+          el("div", { class: "kit-actions" }, list.map(function (h) {
+            return kit.button({ label: ctx.t(h.show.label, { name: h.name }), kind: "link", onClick: function () { ctx.op(h.show.op, h.show.args || null); } });
+          }))]);
+      });
       redraw("keysNote", view.keysNote, function (key) { return el("p", { class: "kit-muted", text: ctx.t(key) }); });
       // The settings beside the models (settings UI plan 4.4): banners on top, switches by the keys.
       redraw("settingBanners", view.settings, function (s) { return settingBanners(ctx, s); });
@@ -782,6 +810,7 @@
         holder.appendChild(part("engines-list"));
         parts["engines-list"].appendChild(engines.node);
         holder.appendChild(part("keysNote"));
+        holder.appendChild(part("hiddenEngines"));
         holder.appendChild(part("settingSwitches"));
         holder.appendChild(part("models-list"));
         parts["models-list"].appendChild(models.node);

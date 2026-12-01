@@ -46,8 +46,20 @@ This version changes how releases reach Open VSX; the extension itself is unchan
 - The extension's README shows, under Getting started, a screenshot of Setup before it is finished,
   with a model download in progress.
 
+### Fixed
+
+- Setup > Engines no longer shows a permanent yellow "Needs attention" for the old NLLB engine. A legacy
+  engine is shown as "Not in use", is not counted, and offers Set Model Folder and Hide This Engine
+  (a hidden engine can be shown again from a link under the list).
+- Every yellow step on Setup > Engines now has a control in its own card that clears it (Re-check,
+  Open Folder, Open Overview, Choose a Smaller Model, Show the Suggestion). On Setup > Settings every
+  open setup item that is not a one-click fix has Re-check, and two notes that nothing on screen could
+  clear (background runs not available yet, helper not running) are plain information, not warnings.
+
 ### Internal
 
+- New saved settings `saropaTranslate.nllbModelDir` (a path only, handed to the read-only status check as
+  `SAROPA_NLLB_MODEL_DIR`) and `saropaTranslate.nllbHidden`. The `engines status` NLLB row reports its `folder`.
 - Open VSX is published by a GitHub Actions workflow (`.github/workflows/release.yml`) with trusted
   publishing, from the `.vsix` on the GitHub release. `publish.py` no longer needs `OVSX_PAT` once the
   workflow is committed, and reports Open VSX as handled by GitHub Actions, not as published.

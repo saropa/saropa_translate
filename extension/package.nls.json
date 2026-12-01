@@ -19,6 +19,8 @@
   "config.title": "Saropa Translate",
   "config.repoPath": "Where the Saropa Translate tool itself is (not your project): its saropa_translate download (it holds `dashboard/` and `scripts/translate.py`; the extension runs Python from it). The command **Saropa Translate: Set the translation tool location** sets it.",
   "config.flags": "Country shown beside a language, as language to country code, for example `{\"en\": \"gb\"}`. Also chosen on Setup > Settings.",
+  "config.nllbModelDir": "Folder of the old NLLB engine's model. A path only: it is read to show the engine's status, and nothing is run or downloaded. Set it from Setup > Engines.",
+  "config.nllbHidden": "Hide the old NLLB engine on Setup > Engines. Show it again from the list under Online services.",
   "config.setup.onlineModelCheck": "Look online once a day for newer versions of Ollama and the models (version numbers only; nothing is downloaded).",
   "config.dataPath": "Folder where the tool keeps its settings, check results and background helper files. Empty: `SAROPA_TRANSLATE_SETTINGS_DIR`, then `%LOCALAPPDATA%\\saropa-translate`. Also chosen on Setup > Settings.",
   "config.pythonPath": "Python command the extension uses to run the tool. Empty: `py -3` on Windows, `python3` elsewhere.",

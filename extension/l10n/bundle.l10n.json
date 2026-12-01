@@ -77,6 +77,7 @@
   "Choose a proposal to approve or reject": "Choose a proposal to approve or reject",
   "Choose a setup item to fix": "Choose a setup item to fix",
   "Choose the English translation file": "Choose the English translation file",
+  "Choose the NLLB model folder": "Choose the NLLB model folder",
   "Choosing {version} for one language": "Choosing {version} for one language",
   "Click to open Overview.": "Click to open Overview.",
   "Compare the meaning of {languages} with English? This runs a model on this PC.": "Compare the meaning of {languages} with English? This runs a model on this PC.",

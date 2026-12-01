@@ -893,7 +893,9 @@
       const reason = g.reasons[0];
       put(g.id, null, bad || g.level, reason ? t("settings.reason_note." + reason) : null);
     });
-    put("catalog", null, bad || (settings.groups ? "attention" : null));
+    // The placeholder section only says the tool sent no catalog (nothing on screen clears that), so it is
+    // information, never a warning color.
+    put("catalog", null, bad || null);
     const facts = pc.facts;
     const missing = facts && facts.ollama && !facts.ollama.installed;
     put("pc", null, checkLevel(pc, Boolean(facts)) || (missing || !facts.python ? "attention" : "ok"));
