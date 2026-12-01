@@ -45,6 +45,31 @@ FIX_KINDS = (CREATE_FOLDER, WRITE_SETTING, SET_USER_ENV, DOWNLOAD_MODEL, RUN_INS
 # answered the typed prompt of ``setup fix``. Nothing else applies a fix.
 CONFIRMATIONS = ("click", "cli")
 
+class Step(str):
+    """One instruction line; ``copy_text`` is the literal the person pastes, or None for plain prose.
+
+    Why a ``str`` subclass: instruction lines are compared, joined and printed as text in many
+    places (CLI, tests, the profile gaps), so a step must stay a string. The marker rides on the
+    line itself, so the one place that writes a line also says whether it is pasteable: a command,
+    a folder path or an environment variable name. Every screen draws Copy only when it is set;
+    a prose step ("Click Apply.") has nothing to paste and so no Copy button.
+    """
+
+    copy_text: str | None = None
+
+    def __new__(cls, text: str, copy_text: str | None = None) -> "Step":
+        """Build the line; *copy_text* None marks a step that is an instruction, not pasteable text."""
+        obj = super().__new__(cls, text)
+        obj.copy_text = copy_text
+        return obj
+
+
+def steps_as_dicts(lines: list[str]) -> list[dict]:
+    """The wire form of instruction lines: ``{"text", "copy"}`` where copy is the pasteable literal or None."""
+    # A plain str (a line from code that predates the marker) is prose: no Copy is drawn for it.
+    return [{"text": str(line), "copy": getattr(line, "copy_text", None)} for line in lines]
+
+
 State = Literal["ok", "fixable", "instructions", "unknown"]
 Confirmation = Literal["click", "cli"]
 
@@ -83,11 +108,21 @@ class SetupItem:
     fix_kind: str | None = None
     fix_args: dict = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        """Make every instruction line a ``Step``, so each one answers "is this pasteable?".
+
+        Why here: lines come from many builders; a plain string is prose (copy_text None), and a
+        builder that marked a literal keeps its mark. The frozen item is set through object.__setattr__.
+        """
+        object.__setattr__(self, "instructions",
+                           [line if isinstance(line, Step) else Step(line) for line in self.instructions])
+
     def as_dict(self) -> dict:
         """JSON-ready form for the screens and ``setup check --json``."""
         return {"item_id": self.item_id, "state": self.state, "detail": self.detail,
                 "params": dict(self.params), "preview": list(self.preview),
-                "instructions": list(self.instructions), "needs_admin": self.needs_admin,
+                "instructions": [str(line) for line in self.instructions],
+                "steps": steps_as_dicts(self.instructions), "needs_admin": self.needs_admin,
                 "download_bytes": self.download_bytes, "fix_kind": self.fix_kind}
 
 

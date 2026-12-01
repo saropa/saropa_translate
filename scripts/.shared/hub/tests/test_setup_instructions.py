@@ -150,5 +150,60 @@ class AdminTests(unittest.TestCase):
         self.assertNotIn("reg delete", text)
 
 
+class CopyMarkerTests(unittest.TestCase):
+    """Only literal text (a command, a path, a variable name) is marked copyable; prose steps are not."""
+
+    def items(self, profile):
+        """Setup items of *profile* in an English context."""
+        ctx = SetupContext(localizer=Localizer(locale="en", read_os=False))
+        return check_all(profile, {"paths": {"root": tempfile.gettempdir()}}, ctx)
+
+    def test_sysmem_steps_are_all_prose(self):
+        """The NVIDIA steps ("Click Apply.", the click path) have nothing to paste."""
+        item = find_item(self.items(load("profile_admin")), "gpu.sysmem_fallback")
+        self.assertTrue(item.instructions)
+        for step in item.instructions:
+            self.assertIsNone(step.copy_text, step)
+
+    def test_network_commands_copy_only_the_command(self):
+        """The reg command is copyable without its lead-in; click paths and the restart are prose."""
+        item = find_item(self.items(load("profile_admin")), "ollama.network_exposed")
+        copyable = [s.copy_text for s in item.instructions if s.copy_text]
+        self.assertEqual(copyable, [f'reg delete "{MACHINE_KEY}" /v OLLAMA_HOST /f'])
+        self.assertGreater(len(item.instructions), len(copyable))
+
+    def test_wire_form_carries_the_marker(self):
+        """as_dict sends steps with a copy field; the plain instructions stay strings."""
+        item = find_item(self.items(load("profile_admin")), "ollama.network_exposed")
+        data = item.as_dict()
+        self.assertEqual([d["text"] for d in data["steps"]], data["instructions"])
+        self.assertTrue(any(d["copy"] for d in data["steps"]))
+        self.assertTrue(any(d["copy"] is None for d in data["steps"]))
+
+    def test_context_length_names_the_variable_to_copy(self):
+        """The 4096 warning: the click path is prose, the variable name is the one copyable step."""
+        profile = load("profile_admin")
+        profile["ollama_settings"]["app"]["context_length"] = 32768
+        item = find_item(self.items(profile), "ollama.context_length")
+        self.assertEqual(item.state, INSTRUCTIONS)
+        copyable = [s.copy_text for s in item.instructions if s.copy_text]
+        self.assertEqual(copyable, ["OLLAMA_CONTEXT_LENGTH"])
+
+    def test_model_folder_warnings_are_one_item(self):
+        """Several stores plus an app/active mismatch give one item, with the folder as the copyable step."""
+        profile = load("profile_ok")
+        profile["ollama_settings"]["app"]["models"] = r"F:\Ollama"
+        items = self.items(profile)
+        ids = [i.item_id for i in items]
+        self.assertNotIn("store.multiple", ids)
+        self.assertNotIn("ollama.app_store_mismatch", ids)
+        item = find_item(items, "ollama.store_conflict")
+        self.assertIsNotNone(item)
+        copyable = [s.copy_text for s in item.instructions if s.copy_text]
+        self.assertEqual(len(copyable), 1)
+        # The advice step itself is prose: nothing in it is meant to be pasted.
+        self.assertIsNone(item.instructions[0].copy_text)
+
+
 if __name__ == "__main__":
     unittest.main()

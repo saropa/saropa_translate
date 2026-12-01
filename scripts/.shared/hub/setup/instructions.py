@@ -11,13 +11,27 @@ where the hub's WS18 probes cover macOS.
 """
 from __future__ import annotations
 
-from .items import SetupContext
+from .items import SetupContext, Step
 
 # Registry keys that hold environment variables, one place each (Windows).
 MACHINE_ENV_KEY = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 USER_ENV_KEY = r"HKCU\Environment"
 # The address Ollama listens on when it is not exposed (local only).
 LOCAL_HOST = "127.0.0.1:11434"
+
+
+def _cmd(ctx: SetupContext, key: str, command: str, **params) -> Step:
+    """A step whose line holds a literal command: the line is shown, *command* is what Copy puts on the clipboard.
+
+    Why the command is built in code, not in the catalog: it is not translatable text, and the
+    clipboard must hold exactly the command, without the "Run:" lead-in of the shown line.
+    """
+    return Step(ctx.t(key, **params), command)
+
+
+def _reg_delete(regkey: str, name: str) -> str:
+    """The reg command that removes variable *name* from *regkey*; one spelling for every scope."""
+    return f'reg delete "{regkey}" /v {name} /f'
 
 
 def _windows(ctx: SetupContext, plat: str) -> bool:
@@ -43,11 +57,14 @@ def machine_env_set(ctx: SetupContext, plat: str, name: str, value: str) -> list
     # Windows: setx /M writes the System scope and needs an elevated prompt.
     if _windows(ctx, plat):
         return [admin_prompt(ctx),
-                ctx.t("setup.instr.machine_env.set", name=name, value=value),
-                ctx.t("setup.instr.machine_env.or_remove", regkey=MACHINE_ENV_KEY, name=name),
+                _cmd(ctx, "setup.instr.machine_env.set", f'setx {name} "{value}" /M',
+                     name=name, value=value),
+                _cmd(ctx, "setup.instr.machine_env.or_remove", _reg_delete(MACHINE_ENV_KEY, name),
+                     regkey=MACHINE_ENV_KEY, name=name),
                 restart_ollama(ctx, plat)]
     # macOS has no Machine scope in the profile; launchctl sets the GUI session value.
-    return [ctx.t("setup.instr.launchctl.set", name=name, value=value),
+    return [_cmd(ctx, "setup.instr.launchctl.set", f'launchctl setenv {name} "{value}"',
+                 name=name, value=value),
             restart_ollama(ctx, plat)]
 
 
@@ -56,25 +73,28 @@ def machine_env_remove(ctx: SetupContext, plat: str, name: str) -> list[str]:
     # Windows: delete the value from the System environment key in an elevated prompt.
     if _windows(ctx, plat):
         return [admin_prompt(ctx),
-                ctx.t("setup.instr.machine_env.remove", regkey=MACHINE_ENV_KEY, name=name)]
-    return [ctx.t("setup.instr.launchctl.unset", name=name)]
+                _cmd(ctx, "setup.instr.machine_env.remove", _reg_delete(MACHINE_ENV_KEY, name),
+                     regkey=MACHINE_ENV_KEY, name=name)]
+    return [_cmd(ctx, "setup.instr.launchctl.unset", f"launchctl unsetenv {name}", name=name)]
 
 
 def user_env_remove(ctx: SetupContext, plat: str, name: str) -> list[str]:
     """Remove a user-scope variable; no administrator rights needed."""
     # Windows: the per-user environment key, no elevation needed.
     if _windows(ctx, plat):
-        return [ctx.t("setup.instr.user_env.remove", regkey=USER_ENV_KEY, name=name)]
-    return [ctx.t("setup.instr.launchctl.unset", name=name)]
+        return [_cmd(ctx, "setup.instr.user_env.remove", _reg_delete(USER_ENV_KEY, name),
+                     regkey=USER_ENV_KEY, name=name)]
+    return [_cmd(ctx, "setup.instr.launchctl.unset", f"launchctl unsetenv {name}", name=name)]
 
 
 def user_env_set(ctx: SetupContext, plat: str, name: str, value: str) -> list[str]:
     """Set a user-scope variable by hand (shown when the hub has no writer)."""
     # Windows: setx without /M writes the user scope.
     if _windows(ctx, plat):
-        return [ctx.t("setup.instr.user_env.set", name=name, value=value),
+        return [_cmd(ctx, "setup.instr.user_env.set", f'setx {name} "{value}"', name=name, value=value),
                 restart_ollama(ctx, plat)]
-    return [ctx.t("setup.instr.launchctl.set", name=name, value=value),
+    return [_cmd(ctx, "setup.instr.launchctl.set", f'launchctl setenv {name} "{value}"',
+                 name=name, value=value),
             restart_ollama(ctx, plat)]
 
 
@@ -114,7 +134,8 @@ def network_exposure(ctx: SetupContext, plat: str, app_expose: bool,
 
 def pull_command(ctx: SetupContext, tag: str, size_text: str) -> list[str]:
     """Download a model by hand (shown when the hub has no download client)."""
-    return [ctx.t("setup.instr.pull", tag=tag, size=size_text)]
+    # The command alone is copied; the size note stays in the shown line only.
+    return [_cmd(ctx, "setup.instr.pull", f"ollama pull {tag}", tag=tag, size=size_text)]
 
 
 def free_space(ctx: SetupContext, size_text: str, free_text: str) -> str:
@@ -211,7 +232,42 @@ def remove_project_variable(ctx: SetupContext, plat: str, scope: str, current: s
     return lines
 
 
+def context_length(ctx: SetupContext, plat: str, sent: int) -> list[str]:
+    """Bring Ollama's default context length down to what the hub sends (the warning's own fix).
+
+    Why steps and not the gap's one joined sentence: the app switch is a click path (prose, nothing
+    to paste), while the variable's name or unset command is literal text, so only that step is
+    marked copyable.
+    """
+    if _windows(ctx, plat):
+        return [ctx.t("setup.instr.context.app.windows", sent=sent),
+                ctx.t("setup.instr.context.var.windows"),
+                Step("OLLAMA_CONTEXT_LENGTH", "OLLAMA_CONTEXT_LENGTH"),
+                restart_ollama(ctx, plat)]
+    return [ctx.t("setup.instr.context.app.macos", sent=sent),
+            _cmd(ctx, "setup.instr.launchctl.unset", "launchctl unsetenv OLLAMA_CONTEXT_LENGTH",
+                 name="OLLAMA_CONTEXT_LENGTH"),
+            restart_ollama(ctx, plat)]
+
+
+def store_conflict(ctx: SetupContext, fix_text: str, folder: str | None) -> list[str]:
+    """The Ollama app and server disagree on the model folder: set one folder in both places.
+
+    *fix_text* is the profile gap's own advice (already localized; it carries the never-delete and
+    never-move rules). *folder* is the store the server uses, else the hub's active store: the one
+    path worth pasting into Ollama Settings > Model location and OLLAMA_MODELS. Nothing here opens
+    or edits Ollama's settings (owner ruling R30): the hub only shows how.
+    """
+    lines: list[str] = [Step(fix_text)]
+    # The folder is its own step so Copy puts exactly the path on the clipboard.
+    if folder:
+        lines.append(ctx.t("setup.instr.store.folder_lead"))
+        lines.append(Step(folder, folder))
+    return lines
+
+
 def from_profile(ctx: SetupContext, fix_text: str) -> list[str]:
     """A WS18 gap without a dedicated setup item: its own "what to do" text."""
     # The text is already localized: WS18 renders it from the ``profile`` catalog area.
-    return [ctx.t("setup.instr.from_profile", fix=fix_text)]
+    # Prose: a gap's advice is a sentence to follow, with nothing literal to paste.
+    return [Step(ctx.t("setup.instr.from_profile", fix=fix_text))]

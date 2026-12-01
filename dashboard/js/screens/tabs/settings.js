@@ -399,15 +399,30 @@
     return el("li", { class: "set-chip" }, [extra, el("span", { text: text }), remove]);
   }
 
-  /** A selectable command or instruction line with its Copy button; the button says what happened. */
-  function copyLine(text) {
+  /**
+   * A selectable command line with its Copy button; the button says what happened. *copyText* is what is
+   * copied when it differs from the shown *text* (a line with a lead-in before the command).
+   */
+  function copyLine(text, copyText) {
     const button = kit.button({ label: t("settings.copy"), icon: "copy", busyOnClick: false, onClick: function () {
       const say = function (key) { button.querySelectorAll(".btn-label")[0].textContent = t(key); };
       const clip = root.navigator && root.navigator.clipboard;
       if (!clip) { say("settings.copy_failed"); return; }
-      clip.writeText(text).then(function () { say("settings.copied"); }, function () { say("settings.copy_failed"); });
+      clip.writeText(copyText || text).then(function () { say("settings.copied"); }, function () { say("settings.copy_failed"); });
     } });
     return el("div", { class: "set-copy" }, [el("code", { class: "kit-path", text: text }), button]);
+  }
+
+  /**
+   * One step of a fix. A step marked copyable (its `copy` is the command, folder path or variable name to
+   * paste) draws as code with Copy, and Copy puts exactly that literal on the clipboard. Any other step
+   * is an instruction to follow ("Click Apply."): plain text, no Copy, because nothing is meant to be pasted.
+   */
+  function stepLine(step) {
+    // Prose: the person reads and does it; a Copy button here would imply it can be pasted somewhere.
+    if (!step.copy) { return el("p", { class: "set-step", text: step.text }); }
+    // The line is shown once, as code; Copy puts the literal alone on the clipboard (no "Run:" lead-in).
+    return copyLine(step.text, step.copy);
   }
 
   /** A small closed list inside a section (the shared collapsible part). */
@@ -621,7 +636,7 @@
           // A fix shows what it changes; a step the person follows can be copied. Choosing a model is a
           // control on Setup > Engines, so it gets a button there instead of a command to copy.
           item.fixable ? el("ul", { class: "set-lines" }, item.preview.map(function (l) { return el("li", { text: l }); }))
-            : item.choose ? null : item.instructions.map(copyLine),
+            : item.choose ? null : (item.steps || []).map(stepLine),
           el("div", { class: "set-row" }, [
             // Fix: this item showed "python scripts/translate.py models table", a path an installed
             // copy does not have; the button opens the tab where the model is chosen.
@@ -675,11 +690,19 @@
     /** The background helper's state and signals, under the helper group's settings (plan 4.3). */
     helper: function (dev) {
       const unknown = function () { return el("p", { class: "kit-muted", text: t("settings.dev.unknown") }); };
-      const helper = dev.helper ? el("p", { class: "set-row" }, [
-        el("span", { text: dev.helper.running
-          ? t("settings.dev.helper_running", { state: dev.helper.state || t("kit.unknown"), jobs: dev.helper.jobs })
-          : t("settings.dev.helper_stopped") }),
-        kit.status({ level: dev.helper.running ? "ok" : "attention", compact: true }).node]) : unknown();
+      // One warning signal (the badge) and its fix in the same card: a stopped helper gets Start, a running
+      // one gets Stop, and a failed click's reason shows under them instead of a dead button.
+      const h = dev.helper;
+      const helper = h ? el("div", {}, [
+        el("p", { class: "set-row" }, [
+          el("span", { text: h.running
+            ? t("settings.dev.helper_running", { state: h.state || t("kit.unknown"), jobs: h.jobs })
+            : t("settings.dev.helper_stopped") }),
+          kit.status({ level: h.running ? "ok" : "attention", compact: true }).node]),
+        h.running
+          ? kit.button({ label: t("settings.dev.helper_stop"), disabled: h.busy, onClick: function () { context.op("helperStop"); } })
+          : kit.button({ label: t("settings.dev.helper_start"), disabled: h.busy, onClick: function () { context.op("helperStart"); } }),
+        h.notice ? el("p", { class: "kit-muted", text: h.notice }) : null]) : unknown();
       const signals = dev.signals ? more("settings.dev.signals", t("settings.dev.signals"), dev.signals.length,
         dev.signals.map(function (s) { return el("li", { text: s.name + ": " + s.value }); })) : unknown();
       return [el("h3", { text: t("settings.dev.helper") }), helper, signals];
@@ -729,7 +752,9 @@
     return el("div", { class: "set-override" }, [
       el("p", { class: "set-row" }, [kit.status({ level: "attention", compact: true }).node,
         el("span", { text: t("settings.override", { name: o.name }) })]),
-      o.fix ? copyLine(o.fix) : null]);
+      // Fix (7.11): the warning always comes with its fix. The tool's command to copy when it sent one;
+      // otherwise one plain sentence saying what to do and where.
+      o.fix ? copyLine(o.fix) : el("p", { class: "kit-muted", text: t("settings.override_fix", { name: o.name }) })]);
   }
 
   /** The part an older control draws inside its catalog row (chips, folder lists, the project list). */
@@ -931,7 +956,10 @@
     put("catalog", null, bad || null);
     const facts = pc.facts;
     const missing = facts && facts.ollama && !facts.ollama.installed;
-    put("pc", null, checkLevel(pc, Boolean(facts)) || (missing || !facts.python ? "attention" : "ok"));
+    // Fix (7.11): a missing Ollama or Python used to mark this section yellow, but this section holds only
+    // facts and no control that clears them; the Setup section below carries the warning with its Fix button.
+    // So here it stays green (or neutral while reading), never a warning without its fix.
+    put("pc", null, checkLevel(pc, Boolean(facts)) || "ok");
     const setup = pc.setup;
     const open = setup ? setup.open : [];
     // The worst open item sets the header: red only when an item itself is red.
@@ -940,7 +968,9 @@
     // The setup list is the tab's next step only while something in it is open.
     // Fix: fixing the last open item closed and moved the section, hiding the "Done" line.
     sections.setup.fold.defaultOpen(open.length > 0 || fixShown(state));
-    put("history", settings.history ? settings.history.length : null, settings.groups && !settings.history ? "attention" : null);
+    // Fix (7.11): an unreadable history was a yellow warning, but nothing in this section can clear it (the
+    // history is read with the settings check), so it is plain information: the section says it, no warning.
+    put("history", settings.history ? settings.history.length : null, null);
     put("dev", null, null);
   }
 
@@ -1033,7 +1063,9 @@
     if (state.notice) {
       // Icon only: the notice carries no colored border on top of its icon.
       top.appendChild(el("p", { class: "set-notice", role: "status" },
-        [kit.status({ level: "attention", compact: true }).node, el("span", { text: state.notice }),
+        // Fix (7.11): a notice reports what just happened (often "Saved."); it is information, not a state a
+        // control here clears, so it carries the neutral marker. Notices that need an act name it in words.
+        [kit.status({ level: "neutral", compact: true }).node, el("span", { text: state.notice }),
           // A refused approval change keeps its log reachable (the run bar is gone by now).
           state.noticeLogRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
             onClick: function () { context.openRef(state.noticeLogRef); } }) : null]));

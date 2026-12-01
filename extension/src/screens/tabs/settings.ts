@@ -27,6 +27,7 @@ import { CatalogGroup, CatalogRow, EnvironmentOverride, HistoryRecord, SettingsD
 import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
 import { approvalKey, approvalLabel, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
 import { GEAR_OPTIONS } from "../protocol";
+import { helperClick } from "./helperClick";
 import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -91,10 +92,22 @@ const controls: ControlSpec[] = [
   { fn: "publish.dry_run", label: "Preview Release", gate: "dev" },
 ];
 
+/** One clicked value kept on screen: `saved` flips once the write succeeded; `at` is the check time at the click. */
+interface HeldValue {
+  value: unknown;
+  saved: boolean;
+  at: string | null;
+}
+
 /** What the tab keeps between calls (TabContext.memory). */
 interface Memory {
-  /** Unsaved changes: dotted setting path to new value (null means "back to the default"). */
-  draft?: Record<string, unknown>;
+  /**
+   * Values just chosen, by setting path (a dotted tool path or a full VS Code name). Every control saves on
+   * its first interaction, so there is no unsaved draft; this only keeps the clicked value on screen while
+   * the save runs and, for a tool setting, until a newer settings check re-reads the file. Without it the
+   * control jumped back to the old value when "Saving" ended, which read as a lost click.
+   */
+  held?: Record<string, HeldValue>;
   /** The last drive test report (profile_storage --json). */
   speed?: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   /** A line about the last click that the run bar cannot show (a refused or failed save). */
@@ -241,10 +254,17 @@ function savedValue(ctx: TabContext, data: SettingsData, path: string): unknown 
   return path.startsWith(VSCODE_PREFIX) ? vscodeValue(ctx, path) : savedAt(data, path);
 }
 
-/** The value the controls show: the unsaved one when there is one. */
+/**
+ * The value the controls show: the one just clicked while its save runs, and (tool settings only) after it
+ * succeeded until a newer settings check arrives; otherwise the saved value. A VS Code setting is read
+ * live, so once written it needs no hold (and a hold would hide a later change made in VS Code itself).
+ */
 function current(ctx: TabContext, data: SettingsData, path: string): unknown {
-  const draft = memoryOf(ctx).draft || {};
-  return path in draft ? draft[path] : savedValue(ctx, data, path);
+  const held = (memoryOf(ctx).held || {})[path];
+  if (held && (!held.saved || (!path.startsWith(VSCODE_PREFIX) && held.at === (ctx.check<SettingsData>("settings")?.at ?? null)))) {
+    return held.value;
+  }
+  return savedValue(ctx, data, path);
 }
 
 /** A string list, whatever the file held. */
@@ -753,7 +773,7 @@ async function chooseOllama(ctx: TabContext, data: SettingsData): Promise<void> 
   const picked = ctx.pickFile ? await ctx.pickFile({ title: row.label || row.id, folders: true,
     action: ctx.t("Use This Folder") }) : null;
   if (!picked || !PICKED_PATH.test(picked)) {
-    rowLine(ctx, row.id, "attention", ctx.t("Nothing was chosen, so nothing changed."));
+    rowLine(ctx, row.id, "attention", ctx.t("Nothing was chosen, so nothing changed. Use the button again to choose."));
     ctx.refresh();
     return;
   }
@@ -1085,8 +1105,9 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
     add("unattended", "attention");
   }
   const pc = shown(ctx.check<PcData>("pc"));
-  // Fix: the helper group (tool developers) has no control that starts the helper, so a stopped helper
-  // was a yellow warning nothing on screen could clear; it is information only, with its own state line.
+  // A stopped helper is information on the group header: the one warning marker is the state badge inside
+  // the group, beside its Start Background Helper button (one warning level, its fix in the same card).
+  // The group is drawn for tool developers only, the same gate as the button and its helperStart op.
   if (group.id === "helper" && pc?.helper && !pc.helper.running) {
     info("helper_stopped");
   }
@@ -1284,7 +1305,7 @@ async function choosePath(ctx: TabContext, data: SettingsData, id: unknown): Pro
   const memory = memoryOf(ctx);
   if (!picked || cleanVscode(row, picked) === undefined) {
     memory.toggles = { ...(memory.toggles || {}), [row.id]: { phase: "refused", value: null, level: "attention", logRef: null,
-      line: ctx.t("Nothing was chosen, so nothing changed.") } };
+      line: ctx.t("Nothing was chosen, so nothing changed. Use the button again to choose.") } };
     ctx.refresh();
     return;
   }
@@ -1380,6 +1401,11 @@ function setupRow(item: SetupItemData, ctx: TabContext) {
     // does not have); the screen shows a button to Setup > Engines instead, so no command is sent.
     choose: item.detail === CHOOSE_MODEL_DETAIL,
     instructions: item.detail === CHOOSE_MODEL_DETAIL ? [] : item.instructions || [],
+    // Each step says whether it is text to paste (copy set) or an instruction to follow (copy null), so the
+    // screen draws Copy only where something is meant to be pasted. An item from a hub without the marker
+    // falls back to prose steps: no Copy is better than a Copy on a sentence.
+    steps: item.detail === CHOOSE_MODEL_DETAIL ? []
+      : item.steps || (item.instructions || []).map((text) => ({ text, copy: null })),
     // An administrator-only change is never run from here: instructions with Copy instead.
     fixable: item.state === "fixable" && !item.needs_admin,
     // A missing folder the "create all" button covers.
@@ -1500,7 +1526,10 @@ function developer(ctx: TabContext) {
   const projects = shown(ctx.check<SettingsData>("settings"))?.projects ?? null;
   return {
     helper: pc?.helper ? { running: pc.helper.running, state: pc.helper.status?.daemon?.state || null,
-      jobs: (pc.helper.status?.jobs || []).length } : null,
+      jobs: (pc.helper.status?.jobs || []).length,
+      // The Start/Stop click's own state, so the card shows a disabled button while it works and the
+      // failure reason inline (the stopped warning must always come with its fix).
+      busy: Boolean(ctx.memory.helperBusy), notice: (ctx.memory.helperNotice as string | undefined) || "" } : null,
     signals: pc?.signals ? Object.entries(pc.signals).map(([name, v]) => ({ name, value: JSON.stringify(v) })) : null,
     // Each row's button is one click (owner ruling): it carries a one-click token for the other state.
     // Without a token (a host that issues none) the screen falls back to the row's op, which only
@@ -1797,7 +1826,7 @@ async function save(ctx: TabContext): Promise<void> {
         await ctx.updateSetting(vscodeKey(row)!, same(value, row.default) ? undefined : value);
       } catch (err) {
         ctx.log?.(`settings save ${path} failed: ${String((err as Error)?.message || err)}`);
-        memory.notice = ctx.t("Some changes were not saved. They are still listed here.");
+        memory.notice = ctx.t("Some changes were not saved. They are still listed here. Use Save Changes to try again.");
         break;
       }
       const rest = { ...memory.draft };
@@ -1810,7 +1839,7 @@ async function save(ctx: TabContext): Promise<void> {
       args: ["settings", "set", "shared", path, JSON.stringify(value)], log: "always" });
     if (!outcome.ok) {
       noteRefusal(ctx, outcome);
-      memory.notice = memory.notice || ctx.t("Some changes were not saved. They are still listed here.");
+      memory.notice = memory.notice || ctx.t("Some changes were not saved. They are still listed here. Use Save Changes to try again.");
       break;
     }
     const left = { ...memory.draft };
@@ -1849,7 +1878,8 @@ async function testSpeed(ctx: TabContext): Promise<void> {
   // Without the preview nothing may be written: the failed run is on the run bar, or the notice says it.
   if (!outcome.ok || typeof size !== "number" || !Array.isArray(preview?.candidates)) {
     if (outcome.ok) {
-      memory.notice = ctx.t("The folders could not be checked, so nothing was written.");
+      // Fix (7.11): the notice names the act that retries it.
+      memory.notice = ctx.t("The folders could not be checked, so nothing was written. Use Test Drive Speed to try again.");
     }
     ctx.refresh();
     return;
@@ -1967,7 +1997,7 @@ async function addProtected(ctx: TabContext, data: SettingsData): Promise<void> 
   const picked = ctx.pickFile ? await ctx.pickFile({ title: row.label || row.id, folders: true,
     action: ctx.t("Protect This Folder") }) : null;
   if (!picked || !PICKED_PATH.test(picked)) {
-    rowLine(ctx, row.id, "attention", ctx.t("Nothing was chosen, so nothing changed."));
+    rowLine(ctx, row.id, "attention", ctx.t("Nothing was chosen, so nothing changed. Use the button again to choose."));
     ctx.refresh();
     return;
   }
@@ -2161,6 +2191,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     if (ctx.dev) {
       memory.notice = approvalStaleLine(ctx);
     }
+  } else if ((op === "helperStart" || op === "helperStop") && ctx.dev) {
+    // The fix for the "helper not running" warning: same click as the Translate tab (shared module).
+    await helperClick(ctx, op === "helperStart");
+    return;
   } else if (op === "release" && ctx.dev) {
     // Writes the install file into the tool folder and runs every test, so it asks first. It uploads nothing.
     ask(ctx, "dev", ctx.t("Preview the release? Every check and test runs and the install file is made in the tool folder. Nothing is pushed or uploaded."),
@@ -2298,6 +2332,8 @@ export const controller: TabController = {
         return "speed";
       case "build":
       case "release":
+      case "helperStart":
+      case "helperStop":
         return "section:dev";
       case "approve":
       case "revoke":

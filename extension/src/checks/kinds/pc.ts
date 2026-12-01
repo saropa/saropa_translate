@@ -17,6 +17,8 @@ export interface SetupItemData {
   params: Record<string, unknown>;
   preview: string[];
   instructions: string[];
+  /** The same lines with a marker: `copy` is the literal to paste (command, path, variable name), null for prose. */
+  steps?: { text: string; copy: string | null }[];
   needs_admin: boolean;
   download_bytes: number | null;
   fix_kind: string | null;
