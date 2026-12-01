@@ -284,7 +284,8 @@ describe("run bar", () => {
     const bar = one(l.screen, "run-bar");
     assert.ok(bar.classList.contains("phase-done"));
     assert.equal(one(bar, "run-label").textContent, "Check finished: 162 broken, 51 missing");
-    assert.equal(one(bar, "run-log").textContent, "Log:reports\\20261201_140500_saropa_translate.log");
+    // The path is not printed; Open Log is the one way to the log (each fact once).
+    assert.ok(one(bar, "run-log").hidden);
     assert.ok(!visible(buttonsNamed(bar, "Stop")[0]));
     buttonsNamed(bar, "Open Log")[0].click();
     assert.deepEqual(l.posted.at(-1), { type: "openLog", runId: "r1" });
@@ -787,6 +788,23 @@ describe("approval line (one click each way)", () => {
     }
     // Not busy: the button is free.
     assert.equal(buttonOf(kit.approvalLine({ state: "needed", switch: { allowed: false, token: "t4" } })).disabled, false);
+  });
+
+  it("the click shows Allowing... at once, and a busy redraw keeps it", () => {
+    const { kit } = load();
+    const line = kit.approvalLine({ state: "needed", switch: { allowed: false, token: "t5" }, onSwitch: () => undefined });
+    buttonOf(line).fire("click");
+    assert.match(buttonOf(line).textContent, /Allowing\.\.\./);
+    const redrawn = kit.approvalLine({ state: "needed", switch: { allowed: false, token: "t5", busy: true }, onSwitch: () => undefined });
+    assert.match(buttonOf(redrawn).textContent, /Allowing\.\.\./);
+  });
+
+  it("the approval rows draw a plain icon, never a bordered status pill", () => {
+    const { kit } = load();
+    for (const sw of [{ allowed: true, token: "a" }, { allowed: false, token: "b" }]) {
+      const line = kit.approvalLine({ state: "needed", switch: sw, onSwitch: () => undefined });
+      assert.equal(line.querySelectorAll(".kit-status").length, 0);
+    }
   });
 
   it("without a token Allow Changes still answers: its op asks the extension to say why", () => {

@@ -1436,8 +1436,9 @@
     const waiting = Boolean(s.disabled) || Boolean(sw && sw.busy);
     if (sw && sw.allowed) {
       return el("div", { class: "kit-approval" }, [
-        el("p", { class: "kit-approval-text" }, [status({ level: "ok" }).node, el("span", { text: t("kit.approval.allowed") })]),
-        button({ label: t("kit.approval.disallow"), kind: "secondary", disabled: waiting,
+        // A plain icon, not a bordered pill: the card already carries its own status edge (one signal).
+        el("p", { class: "kit-approval-text" }, [icon("pass", { tone: "ok" }), el("span", { text: t("kit.approval.allowed") })]),
+        button({ label: sw.busy ? t("kit.approval.disallowing") : t("kit.approval.disallow"), kind: "secondary", disabled: waiting,
           onClick: function (event) { switchClick(event, sw, s); } })
       ]);
     }
@@ -1446,10 +1447,11 @@
       return null;
     }
     return el("div", { class: "kit-approval" }, [
-      el("p", { class: "kit-approval-text" }, [status({ level: "attention" }).node,
+      // Plain icon, no pill outline: the warning is the icon plus its sentence, and the fix button is beside it.
+      el("p", { class: "kit-approval-text" }, [icon("warning", { tone: "warn" }),
         el("span", { text: needed ? s.text || t("kit.approval.text") : t("kit.approval.read_only") })]),
       // With a switch token the click allows at once; without one (an older host) the tab's own op runs.
-      needed ? button({ label: t("kit.approval.button"), kind: s.primary === false ? "secondary" : "primary",
+      needed ? button({ label: sw && sw.busy ? t("kit.approval.allowing") : t("kit.approval.button"), kind: s.primary === false ? "secondary" : "primary",
         disabled: waiting, onClick: sw ? function (event) { switchClick(event, sw, s); } : s.onAllow }) : null
     ]);
   }
@@ -1464,6 +1466,11 @@
       // The busy look the click put on is taken off again: nothing was sent, so nothing will answer.
       if (event.currentTarget) { setBusy(event.currentTarget, false); }
       return;
+    }
+    // The label changes with the click (not on the later redraw), so the click is seen within 100 ms.
+    if (event && event.currentTarget) {
+      const label = event.currentTarget.querySelectorAll(".btn-label")[0];
+      if (label) { label.textContent = sw.allowed ? t("kit.approval.disallowing") : t("kit.approval.allowing"); }
     }
     if (typeof spec.onSwitch === "function") {
       spec.onSwitch(sw.token);

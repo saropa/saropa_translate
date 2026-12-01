@@ -38,7 +38,7 @@ describe("status component", () => {
       assert.ok(card.classList.contains("kit-framed") && card.classList.contains("level-" + level));
     }
     const css = fs.readFileSync(path.join(DASHBOARD, "css", "screens.css"), "utf8");
-    assert.ok(/\.kit-framed\.level-ok[\s\S]*?border: 1px solid var\(--status-color\)/.test(css));
+    assert.ok(/\.kit-framed\.level-ok[\s\S]*?border-left: 3px solid var\(--status-color\)/.test(css));
   });
 
   it("kit tones map to levels; none means no status", () => {

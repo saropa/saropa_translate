@@ -938,8 +938,11 @@ body.vscode-high-contrast .screen-tab.is-active { border-bottom-width: 2px; }
 .kit-status .codicon { color: var(--status-color); }
 .kit-status.is-compact { padding: 0 3px; }
 .kit-framed.level-ok, .kit-framed.level-attention, .kit-framed.level-problem, .kit-framed.level-checking, .kit-framed.level-neutral {
-  border: 1px solid var(--status-color);
-  border-left-width: 3px;
+  /* One status edge: the colored left bar alone. A full outline on top of it was a second border
+     around the same status (owner ruling: one container, one signal). Other sides keep their width
+     but are transparent so the layout does not shift. */
+  border: 1px solid transparent;
+  border-left: 3px solid var(--status-color);
 }
 /* High contrast gives every control its own edge; a status edge keeps the status color. */
 body.vscode-high-contrast .kit-framed.kit-framed { border-color: var(--status-color); }

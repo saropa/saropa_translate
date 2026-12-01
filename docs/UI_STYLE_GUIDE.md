@@ -282,6 +282,19 @@ the matching colored codicon (`extension/src/screens/status.ts`) with the word i
 9. **Every click responds within 100 ms** with a visible change (pressed state, spinner, row change).
 10. **Nothing is written into the project by a check.** Checks write only into the tool's own data
     folder.
+11. **No warning without its fix.** Any warning, "needs attention", "not running", "not allowed" or
+    "not set" state (icon, badge, pill, header note or group note) must show, in the same card, the one
+    action that clears it: a button named for the act ("Start Background Helper", "Allow Changes", "Choose
+    Folder…") or, where no button can do it, one plain sentence saying exactly what to do and where. A bare
+    "Not running" or "Some projects do not allow changes" is a defect. If nothing on screen or outside it
+    can clear the state, it is neutral info (gray, no warning icon, no count in badges). Before adding any
+    attention-level status, name what clears it and draw that control next to it. Related: 4 (Needs
+    attention), 5.4, memory rule "one warning level".
+12. **A click's success is not repeated.** After a one-click action whose result the screen already shows
+    (Allow Changes turning the row to "allowed"), no green result box follows: the changed row is the
+    answer. Only a refusal gets a result line. The button itself says what is happening ("Allowing...")
+    at the click, and the screen takes the new state when the write succeeds, not after the re-check. A
+    status-framed card keeps only its colored left edge; a row inside it uses a plain icon, not a pill.
 
 ## 8. Checklist before a screen goes to the owner
 
@@ -293,3 +306,4 @@ the matching colored codicon (`extension/src/screens/status.ts`) with the word i
 - [ ] No raw color value outside the token file (a test greps the CSS)
 - [ ] No pop-up dialog, terminal or output panel opened by any path (a test checks the calls)
 - [ ] Every command-line function on the tab has its control (the inventory test)
+- [ ] Every warning on the tab names its fix and has the control inline (7.11); list each warning and its fix in the hand-over
