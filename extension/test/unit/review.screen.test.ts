@@ -119,7 +119,7 @@ describe("review screen", () => {
     primaries(s.screen)[0].click();
     const op = s.ops().pop()!;
     assert.equal(op.op, "redo");
-    assert.deepEqual(op.args, { chip: "old_engine", ids: [], model: "qwen3:8b" });
+    assert.deepEqual(op.args, { chip: "old_engine", ids: [], model: "qwen3:8b", oldModel: "", source: "" });
   });
 
   it("a chip switches the list, the button and the picker; redone texts show old and new", () => {

@@ -117,5 +117,11 @@
     "id": "fx",
     "text": "Translate 114 texts in 3 languages with Qwen 3 8B (qwen3:8b)? The files in this project are changed. A backup is kept.",
     "action": "Translate 114 Texts"
+  },
+  "run": {
+    "limit": null,
+    "model": "",
+    "models": [],
+    "picked": 0
   }
 }

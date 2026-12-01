@@ -28,6 +28,19 @@ export type InventoryTab = (typeof INVENTORY_TABS)[number];
  */
 export type Reach = "control" | "auto" | "missing" | "none" | "unoffered" | "blocked";
 
+/**
+ * One command-line flag a screen passes (flag-level pinning, owner rule R34). The audit of command
+ * flags found flags no control reached; each one closed is named here with the source file under src/
+ * that builds it, and test/unit/inventory.test.ts checks that the command really has the flag and that
+ * the file really passes it. A flag cannot be listed without a control that sends it.
+ */
+export interface InventoryFlag {
+  /** The flag as the command line spells it, such as "--limit". */
+  flag: string;
+  /** The source file under src/ that puts it on the command line. */
+  by: string;
+}
+
 /** One command-line function. */
 export interface InventoryEntry {
   id: string;
@@ -45,6 +58,8 @@ export interface InventoryEntry {
   by?: string;
   /** Why there is no control, or what holds it back. */
   note?: string;
+  /** The optional flags a screen passes for this function (see InventoryFlag). */
+  flags?: readonly InventoryFlag[];
 }
 
 /** Short constructors, so each row below stays one line. */
@@ -113,7 +128,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
 
   // ---- Run > Translate ----
   control("run.dry_run", "translate"),
-  control("run.real", "translate", { also: ["overview"], note: "a real run: only the user's click gives the go-ahead" }),
+  // Translate's run card narrows one run: a small batch, the ticked texts of the preview, one installed model.
+  control("run.real", "translate", { also: ["overview"], note: "a real run: only the user's click gives the go-ahead",
+    flags: [{ flag: "--limit", by: "screens/tabs/translate.ts" }, { flag: "--key", by: "screens/tabs/translate.ts" },
+      { flag: "--model", by: "screens/tabs/translate.ts" }] }),
   control("variants", "translate"),
   auto("manifest.check", "translate"),
   auto("manifest.dry_run", "translate"),
@@ -139,15 +157,23 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("redo.attention", "review"),
   // Read only, so it runs by itself and warns developers when the old generator would undo texts.
   auto("redo.check", "review", { dev: true }),
-  control("redo.preview", "review"),
-  control("redo.run", "review", { note: "a real run: only the user's click gives the go-ahead" }),
-  auto("redo.review", "review", { by: "redo.attention" }),
+  // The model picker, "Made by" (the old model) and "Old text found in" (the source) narrow the chosen texts.
+  control("redo.preview", "review", { flags: [{ flag: "--model", by: "screens/tabs/reviewModel.ts" },
+    { flag: "--old-model", by: "screens/tabs/reviewModel.ts" }, { flag: "--source", by: "screens/tabs/reviewModel.ts" }] }),
+  control("redo.run", "review", { note: "a real run: only the user's click gives the go-ahead",
+    flags: [{ flag: "--model", by: "screens/tabs/reviewModel.ts" }, { flag: "--old-model", by: "screens/tabs/reviewModel.ts" },
+      { flag: "--source", by: "screens/tabs/reviewModel.ts" }] }),
+  // The Earlier Redos card reads by itself when opened or filtered: one redo or all, and one decision.
+  control("redo.review", "review", { flags: [{ flag: "--run", by: "screens/tabs/reviewModel.ts" },
+    { flag: "--all", by: "screens/tabs/reviewModel.ts" }, { flag: "--decision", by: "screens/tabs/reviewModel.ts" }] }),
   control("redo.keep", "review"),
   control("redo.restore", "review"),
   control("redo.dismiss", "review"),
   control("import_overrides", "review"),
-  // Restore From Backup: the preview loads itself, then the inline confirmation.
-  control("restore", "review"),
+  // Restore From Backup: the preview loads itself, tick single texts, then the inline confirmation. Ticked
+  // texts go on as --key, --locale and --resource, so one text can be put back alone.
+  control("restore", "review", { flags: [{ flag: "--key", by: "screens/tabs/reviewModel.ts" },
+    { flag: "--locale", by: "screens/tabs/reviewModel.ts" }, { flag: "--resource", by: "screens/tabs/reviewModel.ts" }] }),
 
   // ---- Run > Benchmark ----
   control("bench_run.dry_run", "benchmark"),

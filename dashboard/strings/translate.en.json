@@ -69,6 +69,15 @@
   "translate.preview.title": "First texts to be translated",
   "translate.preview.more": "{count} more not listed.",
   "translate.preview.empty": "No language is ticked.",
+  "translate.preview.pick": "Translate only: {text}",
+  "translate.preview.pick_hint": "Tick texts to translate only those. Leave all unticked to translate everything.",
+  "translate.preview.picked.one": "{count} text ticked. Only it is translated.",
+  "translate.preview.picked.other": "{count} texts ticked. Only they are translated.",
+
+  "translate.limit.label": "Try a small batch first",
+  "translate.model.label": "Model for this run",
+  "translate.model.each": "Each language's chosen model",
+  "translate.model.option": "{name}, {size} GB",
 
   "translate.result.counting": "Counting what was written",
   "translate.result.finished": "{written} texts written.",

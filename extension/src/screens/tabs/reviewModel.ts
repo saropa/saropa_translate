@@ -638,19 +638,81 @@ export function dismissArgs(project: string, selectFile: string): string[] {
   return ["redo", "dismiss", project, "--select", selectFile, "--reason", SCREEN_REASON];
 }
 
+/** Where a redo's old text was found (hub/redo/find.py SOURCES): the tool's own records, an old cache, or nowhere. */
+export const REDO_SOURCES = ["hub", "old_cache", "none"] as const;
+export type RedoSource = (typeof REDO_SOURCES)[number];
+
+/**
+ * What narrows a redo beyond the chosen texts: the old model that made them and where their old text was
+ * found (redo --old-model and --source). Both are filters over the chosen texts, so null means no filter.
+ */
+export interface RedoNarrow {
+  /** An old model's tag as the tool recorded it; matched as a pattern by the command. */
+  oldModel: string | null;
+  source: RedoSource | null;
+}
+
+/** No narrowing: the chosen texts as they are. */
+export const NO_NARROW: RedoNarrow = { oldModel: null, source: null };
+
 /** The redo engines and the chosen model, shared by preview and run so both plan the same thing. */
-function redoTail(selectFile: string, model: string | null): string[] {
-  return [...REDO_ENGINES.flatMap((e) => ["--engine", e]), "--select", selectFile, ...(model ? ["--model", model] : [])];
+function redoTail(selectFile: string, model: string | null, narrow: RedoNarrow): string[] {
+  return [...REDO_ENGINES.flatMap((e) => ["--engine", e]), "--select", selectFile,
+    // "=" keeps a model tag that starts with "-" from reading as an option.
+    ...(narrow.oldModel ? [`--old-model=${narrow.oldModel}`] : []),
+    ...(narrow.source ? ["--source", narrow.source] : []),
+    ...(model ? ["--model", model] : [])];
 }
 
 /** The preview of a model redo (no model runs; ends with the facts line the confirmation names). */
-export function redoPreviewArgs(project: string, selectFile: string, model: string | null): string[] {
-  return ["redo", "preview", project, ...redoTail(selectFile, model), "--page-facts"];
+export function redoPreviewArgs(project: string, selectFile: string, model: string | null, narrow: RedoNarrow = NO_NARROW): string[] {
+  return ["redo", "preview", project, ...redoTail(selectFile, model, narrow), "--page-facts"];
 }
 
 /** The model redo itself (runs only after the inline confirmation; it alone carries the go-ahead). */
-export function redoRunArgs(project: string, selectFile: string, model: string | null): string[] {
-  return ["redo", "run", project, ...redoTail(selectFile, model)];
+export function redoRunArgs(project: string, selectFile: string, model: string | null, narrow: RedoNarrow = NO_NARROW): string[] {
+  return ["redo", "run", project, ...redoTail(selectFile, model, narrow)];
+}
+
+/** The decisions of an earlier redo (hub/redo/journal.py): not decided yet, kept, or put back. */
+export const REDO_DECISIONS = ["pending", "kept", "restored"] as const;
+export type RedoDecision = (typeof REDO_DECISIONS)[number];
+
+/**
+ * The earlier redos of one run (or of every run when `run` is empty), optionally only those with one
+ * decision (read only; redo review --run, --all and --decision).
+ */
+export function redoReviewArgs(project: string, run: string, decision: RedoDecision | null): string[] {
+  // "=" keeps a run id that starts with "-" from reading as an option.
+  return ["redo", "review", project, ...(run ? [`--run=${run}`] : ["--all"]), ...(decision ? ["--decision", decision] : []),
+    "--format", "json"];
+}
+
+/** One earlier redo (redo-review.v1 entries[]). */
+export interface PastRedo {
+  number: number;
+  decision: RedoDecision;
+  runId: string;
+  key: string;
+  locale: string;
+  english: string;
+  oldValue: string;
+  newValue: string;
+}
+
+/** The earlier redos; null when the output is not redo-review.v1. */
+export function parsePastRedos(raw: unknown): PastRedo[] | null {
+  const data = record(raw);
+  if (!data || data.schema !== "redo-review.v1" || !Array.isArray(data.entries)) {
+    return null;
+  }
+  const text = (v: unknown): string => (typeof v === "string" ? v : "");
+  return data.entries.map(record).filter((e): e is Record<string, unknown> => !!e).map((e) => ({
+    number: typeof e.number === "number" ? e.number : 0,
+    decision: (REDO_DECISIONS as readonly string[]).includes(String(e.decision)) ? e.decision as RedoDecision : "pending",
+    runId: text(e.run_id), key: text(e.key), locale: text(e.locale), english: text(e.english),
+    oldValue: text(e.old_value), newValue: text(e.new_value),
+  }));
 }
 
 /** With translation runs off, Redo marks the texts to redo in the next run (levels queue). */

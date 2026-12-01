@@ -123,6 +123,10 @@
     let model = null;
     // Row ids whose maker is shown once on their group instead of on the row (rebuilt on every list draw).
     let madeShared = {};
+    // The redo's optional filters: the old model that made the texts ("" for any) and where their old
+    // text was found ("" for anywhere). Both only narrow the texts already chosen.
+    let oldModel = "";
+    let source = "";
     let editing = null;
     // The open Add to Glossary bar (one row at a time, like the editor): its row id, typed texts and node.
     let glossing = null;
@@ -133,6 +137,8 @@
     let restoreProtected = false;
     // The backup whose preview was last asked for, so an open section asks once and not on every state.
     let restoreAsked = null;
+    // The earlier redos: the filters last sent, so a redraw does not ask again for the same read.
+    let pastAsked = null;
     const contents = {};
     const p = {};
 
@@ -190,6 +196,7 @@
       p.loading = el("div", { class: "review-loading", role: "status", hidden: true });
       p.stricterUnknown = el("p", { class: "kit-muted review-stricter-unknown", hidden: true, text: t("review.stricter.unknown") });
       buildRestore();
+      buildPast();
       p.approval = el("div", { class: "review-approval", hidden: true });
       p.notice = el("div", { class: "review-notice", role: "status", hidden: true });
       p.confirm = el("div", { class: "review-confirm" });
@@ -212,9 +219,17 @@
       p.modelSelect = el("select", { class: "review-model-select" });
       p.modelSelect.addEventListener("change", function () { model = p.modelSelect.value || null; });
       kit.append(p.modelBox, [el("span", { class: "review-model-label", text: t("review.model.label") }), p.modelSelect]);
+      // Made by / Found in: narrow a redo to the texts one old model made, or found in one place.
+      p.oldSelect = el("select", { class: "review-model-select review-old-select" });
+      p.oldSelect.addEventListener("change", function () { oldModel = p.oldSelect.value; });
+      p.sourceSelect = el("select", { class: "review-model-select review-source-select" });
+      p.sourceSelect.addEventListener("change", function () { source = p.sourceSelect.value; });
+      p.narrowBox = el("div", { class: "review-narrow", hidden: true }, [
+        el("label", { class: "review-model" }, [el("span", { class: "review-model-label", text: t("review.narrow.made_by") }), p.oldSelect]),
+        el("label", { class: "review-model" }, [el("span", { class: "review-model-label", text: t("review.narrow.found_in") }), p.sourceSelect])]);
       p.primary = kit.primary("", function () { primaryClick(); });
       p.bulk = el("div", { class: "review-bulk", role: "group", "aria-label": t("review.bulk.label") });
-      p.actions = el("div", { class: "kit-actions review-actions" }, [p.modelBox, p.primary, p.bulk]);
+      p.actions = el("div", { class: "kit-actions review-actions" }, [p.modelBox, p.narrowBox, p.primary, p.bulk]);
       // One line saying what the group on screen holds, so "Locked" and the rest need no documentation.
       p.hint = el("p", { class: "kit-muted review-chip-hint" });
       p.hidden = el("p", { class: "kit-muted review-hidden", hidden: true });
@@ -244,7 +259,7 @@
       // The rarer actions below the list are secondary: one closed section.
       p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: [p.more, p.moreSlot] });
       kit.append(p.body, [p.chips.node, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
-      kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.confirm, p.loading, p.body, p.restore]);
+      kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.confirm, p.loading, p.body, p.restore, p.past]);
       node.appendChild(p.holder);
     }
 
@@ -281,6 +296,76 @@
           el("div", { class: "kit-actions" }, [p.restoreButton]), p.restoreSlot] });
       p.restore = p.restoreFold.node;
       p.restore.hidden = true;
+    }
+
+    // ---------------------------------------------------------------- earlier redos
+
+    /** The collapsed card of earlier redos; opening it, or changing a filter, reads them by itself. */
+    function buildPast() {
+      p.pastRun = el("select", { class: "review-pick-select review-past-run" });
+      p.pastRun.addEventListener("change", function () { askPast(true); });
+      p.pastDecision = el("select", { class: "review-pick-select review-past-decision" });
+      p.pastDecision.addEventListener("change", function () { askPast(true); });
+      p.pastStatus = el("div", { class: "review-restore-status", role: "status" });
+      p.pastList = el("ul", { class: "review-restore-list" });
+      p.pastSlot = kit.runSlot("past");
+      p.pastFold = kit.fold({ id: "review.past", title: t("review.past.title"), class: "review-restore",
+        titleClass: "review-restore-title", onToggle: function (open) {
+          // Opening reads the list again, so it is never older than the click.
+          if (open) { pastAsked = null; askPast(false); }
+        },
+        children: [
+          el("p", { class: "kit-muted", text: t("review.past.hint") }),
+          el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.past.run") }), p.pastRun]),
+          el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.past.decision") }), p.pastDecision]),
+          p.pastStatus, p.pastList, p.pastSlot] });
+      p.past = p.pastFold.node;
+      p.past.hidden = true;
+    }
+
+    /** Ask for the earlier redos with the filters as they stand; `changed` is true when a filter was touched. */
+    function askPast(changed) {
+      const key = JSON.stringify([p.pastRun.value, p.pastDecision.value]);
+      if (!changed && pastAsked === key) { return; }
+      pastAsked = key;
+      ctx.op("pastOpen", { run: p.pastRun.value, decision: p.pastDecision.value });
+    }
+
+    /** The earlier redos with their filters, drawn from the view model. */
+    function drawPast() {
+      const r = state && state.status === "ready" ? state.past : null;
+      p.past.hidden = !r;
+      if (!r) { return; }
+      p.pastRun.replaceChildren(el("option", { value: "", text: t("review.past.every_run") }));
+      r.runs.forEach(function (run) {
+        p.pastRun.appendChild(el("option", { value: run.run, text: run.at ? when(run.at) : run.run }));
+      });
+      p.pastRun.value = r.run;
+      p.pastDecision.replaceChildren(el("option", { value: "", text: t("review.past.any") }));
+      ["pending", "kept", "restored"].forEach(function (id) {
+        p.pastDecision.appendChild(el("option", { value: id, text: t("review.past.decision." + id) }));
+      });
+      p.pastDecision.value = r.decision;
+      p.pastStatus.replaceChildren();
+      const say = function (level, text) {
+        kit.append(p.pastStatus, [kit.status({ level: level }).node, el("span", { text: text })]);
+      };
+      if (r.loading) { say("checking", t("review.past.loading")); }
+      else if (r.error) { say("problem", r.error); }
+      else if (r.entries && !r.entries.length) { say("ok", t("review.past.empty")); }
+      p.pastList.replaceChildren();
+      (r.entries || []).forEach(function (e) {
+        const where = t("review.restore.where", { language: languageName(e.locale), key: e.key });
+        p.pastList.appendChild(el("li", { class: "review-restore-item" }, [
+          el("div", { class: "review-restore-text" }, [
+            el("p", { class: "review-id", text: where }),
+            el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.past.was") }),
+              el("span", { class: "review-text", dir: "auto", text: e.oldValue })]),
+            el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.past.became") }),
+              el("span", { class: "review-text", dir: "auto", text: e.newValue })])]),
+          kit.status({ level: e.decision === "pending" ? "attention" : "ok", word: t("review.past.decision." + e.decision) }).node]));
+      });
+      p.pastFold.update({ count: r.entries ? r.entries.length : null, level: r.error ? "problem" : null });
     }
 
     /**
@@ -549,13 +634,18 @@
       return { label: tp("review.primary.unlock", n), op: "unlock" };
     }
 
+    /** What a redo sends besides the texts: the model and the two filters (checked again by the extension). */
+    function redoExtra() {
+      return { model: model, oldModel: oldModel, source: source };
+    }
+
     /** The primary click: the op of the chip, with the model for a redo. */
     function primaryClick() {
       const spec = primarySpec();
       if (!spec) {
         return;
       }
-      act(spec.op, null, spec.op === "redo" ? { model: model } : null);
+      act(spec.op, null, spec.op === "redo" ? redoExtra() : null);
     }
 
     /** The model picker: installed models, the current default first and selected (handover item 6). */
@@ -581,6 +671,25 @@
       });
       p.modelSelect.value = keep;
       model = keep || null;
+      drawNarrow(show);
+    }
+
+    /** The "Made by" and "Found in" filters; shown where the model picker is, with "Any" first. */
+    function drawNarrow(show) {
+      p.narrowBox.hidden = !show;
+      const makers = state.oldModels || [];
+      // A maker that left the list is no longer chosen.
+      if (!makers.some(function (m) { return m.tag === oldModel; })) { oldModel = ""; }
+      p.oldSelect.replaceChildren(el("option", { value: "", text: t("review.narrow.any") }));
+      makers.forEach(function (m) { p.oldSelect.appendChild(el("option", { value: m.tag, text: modelName(m) })); });
+      p.oldSelect.value = oldModel;
+      p.sourceSelect.replaceChildren(el("option", { value: "", text: t("review.narrow.anywhere") }));
+      ["hub", "old_cache", "none"].forEach(function (id) {
+        p.sourceSelect.appendChild(el("option", { value: id, text: t("review.narrow.source." + id) }));
+      });
+      p.sourceSelect.value = source;
+      // With only one maker listed there is nothing to choose between.
+      p.oldSelect.parentNode.hidden = makers.length < 2;
     }
 
     /** The primary button, the bulk buttons for ticked rows, and the links below the list. */
@@ -654,7 +763,7 @@
         inline.push(kit.button({ label: t("review.row.keep"), onClick: one("keep") }));
         inline.push(kit.button({ label: t("review.row.edit"), busyOnClick: false, onClick: function () { startEdit(row); } }));
         inline.push(kit.button({ label: state.translation ? t("review.row.redo") : t("review.row.queue"),
-          onClick: one("redo", { model: model }) }));
+          onClick: one("redo", redoExtra()) }));
       }
       const locked = row.chips.indexOf("locked") >= 0;
       // Every row carries the same words, so each button's spoken name adds the row's English.
@@ -681,7 +790,7 @@
       const menu = kit.menu({ label: t("review.row.menu", { text: row.english }), items: allItems, onSelect: function (id) {
         if (id === "edit") { startEdit(row); return; }
         if (id === "glossary") { startGlossary(row); return; }
-        act(id, [row.id], id === "redo" ? { model: model } : null);
+        act(id, [row.id], id === "redo" ? redoExtra() : null);
       } });
       menu.attach(holder);
       // With every action inline there is nothing in the menu, so its button is left out.
@@ -959,6 +1068,7 @@
         drawScope();
         drawNotice();
         drawRestore();
+        drawPast();
         if (!ready || state.everyLoading) {
           placeNotice();
           drawConfirm();

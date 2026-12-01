@@ -166,6 +166,29 @@ describe("translate screen states", () => {
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
   });
 
+  it("the batch size, the run's model and each preview text send their own ops", () => {
+    const l = show("preview", { run: { limit: null, model: "", picked: 0,
+      models: [{ tag: "qwen3:8b", name: "Qwen 3 8B", size_gb: 5.2, installed: true, build: null, date: null }] } });
+    const limit = l.panel.querySelectorAll("input.translate-limit")[0];
+    limit.value = "5";
+    limit.dispatch("change");
+    const select = l.panel.querySelectorAll("select.translate-model-select")[0];
+    // "Each language's chosen model" first, then the installed model.
+    assert.equal(select.querySelectorAll("option").length, 2);
+    select.value = "qwen3:8b";
+    select.dispatch("change");
+    const pick = l.panel.querySelectorAll("input.translate-pick")[0];
+    pick.checked = true;
+    pick.dispatch("change");
+    const sent = l.posted.filter((m) => m.type === "op");
+    assert.deepEqual(sent.map((m) => m.op), ["runLimit", "runModel", "pickText"]);
+    assert.deepEqual(sent[0].args, { value: "5" });
+    assert.deepEqual(sent[1].args, { tag: "qwen3:8b" });
+    assert.equal((sent[2].args as { on: boolean }).on, true);
+    // Nothing starts from these fields: no confirmation was asked for.
+    assert.equal(l.posted.filter((m) => m.type === "confirm").length, 0);
+  });
+
   it("with a confirm bar open its action is the only primary, and the click confirms by id", () => {
     const l = show("ready", { confirm: { id: "c1", text: "Translate 114 texts?", action: "Translate 114 Texts" } });
     const all = primaries(l.panel);
