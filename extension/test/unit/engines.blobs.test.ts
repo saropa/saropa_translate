@@ -16,6 +16,9 @@ import { t } from "./helpers";
 const ACTIVE = "F:\\Ollama";
 const STRAY = "D:\\OllamaModels";
 
+/** The Recycle Bin has room: Delete goes there. */
+const BIN = { mode: "trash" as const, reason: "", free_bytes: 50_000_000_000 };
+
 /** A scan with unused blobs in the active store, one stray store and one unused model. */
 function scan(over: Partial<BlobsScan> = {}): BlobsScan {
   return {
@@ -23,9 +26,10 @@ function scan(over: Partial<BlobsScan> = {}): BlobsScan {
     orphans: [{ name: `sha256-${"a".repeat(64)}`, bytes: 4_900_000_000, age_days: 40 }, { name: `sha256-${"b".repeat(64)}`, bytes: 4_400_000_000, age_days: 12 }],
     orphan_count: 2, orphan_bytes: 9_300_000_000, partial_count: 0, unreadable: [], blocked: "",
     stores: [
-      { path: ACTIVE, drive: "F:", bytes: 11_800_000_000, blob_count: 14, active: true, holds_program: false, in_project: false },
-      { path: STRAY, drive: "D:", bytes: 4_700_000_000, blob_count: 5, active: false, holds_program: false, in_project: false },
+      { path: ACTIVE, drive: "F:", bytes: 11_800_000_000, blob_count: 14, active: true, holds_program: false, in_project: false, trash: BIN },
+      { path: STRAY, drive: "D:", bytes: 4_700_000_000, blob_count: 5, active: false, holds_program: false, in_project: false, trash: BIN },
     ],
+    trash: BIN,
     search_cut: false, configured_folder: null, unused_models: [{ tag: "old:1b", bytes: 1_000_000_000 }], ...over,
   };
 }
@@ -100,6 +104,32 @@ describe("unused Ollama files", () => {
     assert.equal(v.outcome?.text, "Freed 9.3 GB: 2 unused files deleted.");
     assert.equal(v.result, null);
     assert.deepEqual(h.checks, ["engines"]);
+  });
+
+  it("says Delete would be permanent when the Recycle Bin cannot take it, offers Move, and sends --permanent only then", async () => {
+    const full = { mode: "permanent" as const, reason: "too_big", free_bytes: 1_000_000_000 };
+    const h = harness((args) => (args.includes("--delete") ? { json: { summary: "Deleted permanently." } } : scanAnswer({ trash: full })(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
+    const ask = blobsView(h.ctx).ask!;
+    assert.deepEqual(ask.say, { key: "engines.blobs.ask_delete_permanent.too_big", params: { size: "9.3 GB" } });
+    assert.deepEqual(ask.alt, { op: "blobsAsk", args: { kind: "move" }, label: "engines.blobs.move" });
+    await runBlobsPending({ kind: "blobs", ask: { what: "delete", path: null, dest: null, permanent: true, reason: "too_big" } }, h.ctx);
+    assert.deepEqual(h.runs[1].args, ["engines", "blobs", "--delete", "--permanent", "--format", "json"]);
+    // A scan that carries no plan at all is treated as permanent too (unknown), never as a bin that has room.
+    const bare = harness(scanAnswer({ trash: undefined }));
+    await scanned(bare);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, bare.ctx);
+    assert.equal((blobsView(bare.ctx).ask!.say.key), "engines.blobs.ask_delete_permanent.unknown");
+  });
+
+  it("a confirm op without a click token changes nothing", async () => {
+    const h = harness(scanAnswer());
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
+    await handleBlobsOp("blobsDo", null, h.ctx);
+    assert.equal(h.runs.length, 1);
+    assert.ok(blobsView(h.ctx).ask);
   });
 
   it("moves to the folder picked, asks with that folder, and a cancelled picker asks nothing", async () => {

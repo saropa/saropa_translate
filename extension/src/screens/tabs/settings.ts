@@ -712,7 +712,18 @@ const OLLAMA_ROW = "B61";
  * Engines (engines.py _use_steps), so both places show the same line; the tool itself changes nothing.
  */
 export function ollamaCommand(folder: string, platform: string = process.platform): string {
-  return platform === "win32" ? `setx OLLAMA_MODELS "${folder}"` : `export OLLAMA_MODELS="${folder}"`;
+  if (platform !== "win32") {
+    // POSIX: single quotes are literal, so $, a backtick and " stay text; a ' inside is written '\'' (close, escaped, reopen).
+    return `export OLLAMA_MODELS='${folder.replace(/'/g, "'\\''")}'`;
+  }
+  // Windows: a plain name keeps the setx line (a " cannot occur in a Windows path; it works in cmd and PowerShell).
+  // A name with $, a backtick, %, ' or a trailing backslash would be expanded or mis-parsed by one of those
+  // shells, so the PowerShell form with a literal single-quoted string (' doubled) is given; in cmd it fails
+  // instead of running anything. Same rule as commands.ollama_models_command in the tool.
+  if (/[$`%']/.test(folder) || folder.endsWith("\\")) {
+    return `[Environment]::SetEnvironmentVariable('OLLAMA_MODELS', '${folder.replace(/'/g, "''")}', 'User')`;
+  }
+  return `setx OLLAMA_MODELS "${folder}"`;
 }
 
 /** The Ollama model folder row (B61) when this tab may change it. */
