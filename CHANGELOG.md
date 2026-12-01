@@ -56,6 +56,11 @@ This version shows each Setup action's progress, errors and questions inside the
   button you clicked, with its Open Log link, instead of in a banner under the headline. Examples: a
   language row's menu choice on Overview, one text's button on Problems or Review, Create Regional
   English on Translate, Compare Models on Benchmark, a setup fix or a settings switch on Settings.
+- On Setup > Settings, each fact now shows once and each status has one signal. A ready PC is stated
+  only in the headline, not again in the setup section. A model that is not installed shows its size
+  only on the Download Model button. Setup items, project rows, fix results and the override line keep
+  their icon or word and lose the colored border. Python and Ollama are no longer badged in This PC,
+  since the setup list reports them. The "Start with the first item below" line is removed.
 
 ### Fixed
 
