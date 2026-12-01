@@ -185,25 +185,29 @@ describe("settings controller", () => {
     assert.equal(pre("no_tool").unavailable.settings, true);
   });
 
-  it("holds changes as a draft, drops one that matches again, and saves each", async () => {
+  it("saves every edit at once, keeps the clicked value until a newer check, and says Saved", async () => {
     const r = rig();
     await r.op("edit", { path: "shared.languages", value: ["de"] });
-    await r.op("edit", { path: "shared.limits.max_strings", value: 100 });
-    await r.op("edit", { path: "shared.limits.max_strings", value: 500 });
-    assert.equal(r.state().settings.changes.length, 1);
-    assert.equal(r.runs.length, 0, "editing writes nothing");
-    await r.op("save");
+    // One command per edit, written on the first interaction: there is no draft and no Save Changes.
     assert.deepEqual(r.runs.map((x) => x.args), [["settings", "set", "shared", "shared.languages", "[\"de\"]"]]);
-    assert.equal(r.state().settings.changes.length, 0);
     assert.deepEqual(r.requested, ["settings", "pc"]);
+    assert.equal(r.state().notice, "Saved.");
+    assert.equal(r.state().settings.changes, undefined, "the unsaved-changes list is gone");
+    // The clicked value stands while the settings check shown is the one from the click (no jump back).
+    assert.deepEqual(r.state().settings.groups.languages.selected, ["de"]);
+    // Choosing what is shown already writes nothing.
+    await r.op("edit", { path: "shared.languages", value: ["de"] });
+    assert.equal(r.runs.length, 1);
+    await r.op("edit", { path: "shared.limits.max_strings", value: 100 });
+    assert.equal(r.runs.length, 2);
   });
 
-  it("keeps the changes and says so when a save fails", async () => {
-    const r = rig({ outcome: { ok: false, code: 1 } });
+  it("a failed save shows the real reason and the control goes back to the saved value", async () => {
+    const r = rig({ outcome: { ok: false, code: 1, message: "disk full" } });
+    const before = r.state().settings.groups.words;
     await r.op("edit", { path: "shared.do_not_translate", value: ["Saropa"] });
-    await r.op("save");
-    assert.equal(r.state().settings.changes.length, 1);
-    assert.match(r.state().notice, /not saved/);
+    assert.match(r.state().notice, /^Not saved. disk full/);
+    assert.deepEqual(r.state().settings.groups.words, before, "a refused save is not shown as saved");
   });
 
   it("refuses bad values and paths from the screen", async () => {
@@ -215,17 +219,17 @@ describe("settings controller", () => {
     const r = rig();
     await r.op("folder", { role: "models", index: 99 });
     await r.op("edit", { path: "shared.storage.models", value: "C:\\anywhere" });
-    assert.equal(r.state().settings.changes.length, 0);
-    // A folder is chosen by its place in the offered list.
+    assert.equal(r.runs.length, 0, "a refused value writes nothing");
+    // A folder is chosen by its place in the offered list, and saves at once.
     await r.op("folder", { role: "models", index: -1 });
-    assert.equal(r.state().settings.changes[0].to, null);
+    assert.deepEqual(r.runs.map((x) => x.args.slice(-2)), [["shared.storage.models", "null"]]);
   });
 
   // Settings UI plan step 3: the screen allows what the tool's catalog allows, by control.
   it("allows every savable catalog row and refuses read-only, confirm, folder and button rows", () => {
     const rows = catalogRows();
     const by = (id: string) => rows.find((r) => r.id === id)!;
-    // Read only (benchmark results, engine address), confirm-marked, a folder and a button: never by Save Changes.
+    // Read only (benchmark results, engine address), confirm-marked, a folder and a button: never by the generic edit.
     for (const id of ["B38", "B49", "B58", "B14", "B37"]) {
       assert.equal(cleanValue(by(id).set_path!, by(id).default ?? true, rows), undefined, id);
     }
@@ -258,12 +262,12 @@ describe("settings controller", () => {
   });
 
   it("allows going back to a saved value that is not one of the offered choices", async () => {
-    // The fixture saved 20 failed tries, which the catalog does not offer; picking it again drops the draft.
+    // The fixture saved 20 failed tries, which the catalog does not offer; picking it again is still allowed.
     const r = rig();
     await r.op("edit", { path: "shared.limits.max_validation_failures", value: 5 });
-    assert.equal(r.state().settings.changes.length, 1);
+    assert.equal(r.runs.length, 1);
     await r.op("edit", { path: "shared.limits.max_validation_failures", value: 20 });
-    assert.equal(r.state().settings.changes.length, 0);
+    assert.equal(r.runs.length, 2, "going back to the saved value is a save too");
     // The pick list is the catalog's, plus the saved value.
     assert.deepEqual(r.state().settings.groups.limits.failureChoices, [1, 3, 5, 10, 20]);
   });
@@ -554,15 +558,16 @@ function screen(state: unknown, frame: Record<string, unknown> = {}) {
 }
 
 describe("settings screen", () => {
-  it("draws every section, with Save Changes as the one primary only after a change", async () => {
+  it("draws every section, with no Save Changes or Discard Changes at any time", async () => {
     const r = rig({ dev: true });
     const clean = screen(r.state());
     assert.equal(clean.buttons("Save Changes").length, 0);
     await r.op("edit", { path: "shared.languages", value: ["de"] });
     const changed = screen(r.state());
-    assert.equal(changed.root.findAll((e) => e.classList.contains("btn-primary")).length, 1);
-    changed.buttons("Save Changes")[0].click();
-    assert.deepEqual(changed.posted.at(-1), { type: "op", tab: "settings", op: "save", args: null });
+    // Every setting saves on its first use, so no bar of unsaved changes is ever drawn.
+    assert.equal(changed.buttons("Save Changes").length, 0);
+    assert.equal(changed.buttons("Discard Changes").length, 0);
+    assert.ok(changed.root.textContent.includes("Saved."), "the outcome of the save is on screen");
     for (const words of ["This PC", "Setup check", "Change History", "Developer", "Test Drive Speed", "Download Model, 6.6 GB"]) {
       assert.ok(changed.root.textContent.includes(words), words);
     }
@@ -862,16 +867,19 @@ describe("settings catalog groups", () => {
     assert.equal(night.options[night.chosen], 5);
     assert.equal(night.options[night.defaultIndex], 6);
     await r.op("pick", { id: "B12", index: hours.options.indexOf(4) });
-    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to, c.label]),
-      [["shared.limits.max_hours", 4, "Stop after this many hours"]]);
-    assert.equal(rowOf(r.state(), "B12").draft, true);
-    assert.deepEqual(groupOf(r.state(), "limits").reasons, ["draft"]);
-    assert.equal(groupOf(r.state(), "limits").level, "attention");
+    // A pick saves on its first change: one command, and the outcome stands in the row.
+    assert.deepEqual(r.runs.map((x) => x.args), [["settings", "set", "shared", "shared.limits.max_hours", "4"]]);
+    const saved = rowOf(r.state(), "B12");
+    assert.equal(saved.outcome.phase, "saved");
+    assert.equal(saved.outcome.line, "Saved.");
+    // The clicked value stays shown until a newer settings check arrives (no jump back to "No limit").
+    assert.equal(saved.options[saved.chosen], 4);
+    assert.equal(saved.draft, undefined);
+    assert.ok(!groupOf(r.state(), "limits").reasons.includes("draft"));
     // A position the list does not have, or a row that is not a list, changes nothing.
     await r.op("pick", { id: "B12", index: 99 });
     await r.op("pick", { id: "B38", index: 0 });
-    assert.equal(r.state().settings.changes.length, 1);
-    assert.equal(r.runs.length, 0, "a pick waits for Save Changes");
+    assert.equal(r.runs.length, 1, "only the real choice was written");
   });
 
   it("the daily hours kept in two places are one list that writes both", async () => {
@@ -880,8 +888,8 @@ describe("settings catalog groups", () => {
     assert.equal(rowOf(r.state(), "B28").kind, "value");
     const daily = rowOf(r.state(), "B17");
     await r.op("pick", { id: "B17", index: daily.options.indexOf(2) });
-    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to]).sort(),
-      [["shared.daemon.auto_pause.daily_cap_hours", 2], ["shared.daemon.daily_cap_hours", 2]]);
+    assert.deepEqual(r.runs.map((x) => x.args.slice(3)).sort(),
+      [["shared.daemon.auto_pause.daily_cap_hours", "2"], ["shared.daemon.daily_cap_hours", "2"]]);
   });
 
   it("a list whose values are not the setting's kind is shown, never offered (the pause presets)", () => {
@@ -930,7 +938,7 @@ describe("settings switches (one click)", () => {
     assert.deepEqual(seen, ["saving", "saved"]);
     assert.equal(rowOf(r.state(), "B29").outcome.line, "Saved.");
     assert.deepEqual(r.requested, ["settings"]);
-    assert.equal(r.state().settings.changes.length, 0, "a switch never waits for Save Changes");
+    assert.equal(r.state().settings.changes, undefined, "no unsaved-changes list exists");
   });
 
   it("a switch with two named states saves the state's own value", async () => {
@@ -1042,30 +1050,48 @@ describe("VS Code settings on the tab (settings UI plan step 6)", () => {
     assert.equal(groupOf(r.state(), "screens").level, "problem");
   });
 
-  it("lists join Save Changes; the per-hour list writes VS Code and the tool together", async () => {
+  it("the per-hour list writes VS Code and the tool together, on the first change", async () => {
     const r = rig({ vscode: vscodeDefaults() });
     const perHour = rowOf(r.state(), "A7");
     await r.op("pick", { id: "A7", index: perHour.options.indexOf(5) });
-    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to, c.label]).sort(),
-      [["saropaTranslate.toast.maxPerHour", 5, "At most this many per hour"], ["shared.daemon.alerts.max_per_hour", 5, "Job notifications per hour"]]);
-    assert.equal(r.written.length, 0, "a list waits for Save Changes");
-    await r.op("save");
+    // Both stores are written from the one change; no Save Changes step.
     assert.deepEqual(r.written, [["toast.maxPerHour", 5]]);
     assert.deepEqual(r.runs.map((x) => x.args), [["settings", "set", "shared", "shared.daemon.alerts.max_per_hour", "5"]]);
-    assert.equal(r.state().settings.changes.length, 0);
+    assert.equal(rowOf(r.state(), "A7").outcome.line, "Saved.");
   });
 
-  it("only VS Code changes: Save Changes says Saved; a refused one keeps the change listed", async () => {
+  it("a VS Code list saves at once with Saved in its row; a refused one says so and shows the real value", async () => {
     const r = rig({ vscode: vscodeDefaults() });
     await r.op("pick", { id: "A6", index: rowOf(r.state(), "A6").options.indexOf(30) });
-    await r.op("save");
     assert.deepEqual(r.written, [["toast.batchMinutes", 30]]);
-    assert.equal(r.state().notice, "Saved.");
+    assert.equal(rowOf(r.state(), "A6").outcome.line, "Saved.");
     const bad = rig({ vscode: vscodeDefaults(), vscodeFails: true });
-    await bad.op("pick", { id: "A6", index: rowOf(bad.state(), "A6").options.indexOf(30) });
-    await bad.op("save");
-    assert.equal(bad.state().settings.changes.length, 1);
-    assert.equal(bad.state().notice, "Some changes were not saved. They are still listed here. Use Save Changes to try again.");
+    const before = rowOf(bad.state(), "A6");
+    await bad.op("pick", { id: "A6", index: before.options.indexOf(30) });
+    const after = rowOf(bad.state(), "A6");
+    assert.equal(after.outcome.level, "problem");
+    assert.equal(after.outcome.line, "Not saved. VS Code did not save the setting. Try again.");
+    // The list goes back to the value that is really saved, not the refused click.
+    assert.equal(after.options[after.chosen], before.options[before.chosen]);
+  });
+
+  it("a list shows Saving in its row while the write runs", async () => {
+    const r = rig();
+    const hours = rowOf(r.state(), "B12");
+    const seen: Any[] = [];
+    (r.ctx as Any).refresh = () => seen.push(rowOf(r.state(), "B12").outcome?.phase || null);
+    await r.op("pick", { id: "B12", index: hours.options.indexOf(4) });
+    assert.ok(seen.includes("saving") && seen.at(-1) === "saved", seen.join(","));
+  });
+
+  it("a refused tool save shows the tool's reason in the row and the list returns to the saved value", async () => {
+    const r = rig({ outcome: { ok: false, code: 1, reason: "exit", message: "Refused: not allowed.", log: "L1" } });
+    const hours = rowOf(r.state(), "B12");
+    await r.op("pick", { id: "B12", index: hours.options.indexOf(4) });
+    const row = rowOf(r.state(), "B12");
+    assert.equal(row.outcome.level, "problem");
+    assert.match(row.outcome.line, /^Not saved. Refused: not allowed./);
+    assert.equal(row.options[row.chosen], null, "the refused choice is not shown as saved");
   });
 
   it("the tool data folder comes from VS Code's picker and asks in its row first; Cancel says nothing changed", async () => {
@@ -1086,29 +1112,28 @@ describe("VS Code settings on the tab (settings UI plan step 6)", () => {
     assert.equal(plain.picks.length, 0);
   });
 
-  it("the Python program goes into the draft; Use Automatic puts the default back", async () => {
+  it("the Python program saves at once; Use Automatic puts the default back", async () => {
     const vscode = { ...vscodeDefaults(), pythonPath: "C:\\Python\\python.exe" };
     const r = rig({ dev: true, vscode, picked: "D:\\Py\\python.exe" });
     await r.op("choosePath", { id: "A3" });
     assert.equal(r.picks[0].folders, false);
-    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to]), [["saropaTranslate.pythonPath", "D:\\Py\\python.exe"]]);
+    assert.deepEqual(r.written, [["pythonPath", "D:\\Py\\python.exe"]]);
     await r.op("resetPath", { id: "A3" });
-    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to]), [["saropaTranslate.pythonPath", ""]]);
-    await r.op("save");
     // "" is the package.json default, so nothing is kept in the settings file.
-    assert.deepEqual(r.written, [["pythonPath", undefined]]);
+    assert.deepEqual(r.written[1], ["pythonPath", undefined]);
   });
 
-  it("a flag per language goes into the draft; only offered languages and two-letter countries", async () => {
+  it("a flag per language saves at once; only offered languages and two-letter countries", async () => {
     const r = rig({ vscode: vscodeDefaults() });
     await r.op("flag", { locale: "pt-BR", country: "pt" });
     await r.op("flag", { locale: "xx", country: "gb" });
     await r.op("flag", { locale: "de", country: "GBR" });
-    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to]), [["saropaTranslate.flags", { "pt-BR": "pt" }]]);
+    assert.deepEqual(r.written, [["flags", { "pt-BR": "pt" }]]);
     assert.equal(rowOf(r.state(), "A10").flags.find((f: Any) => f.locale === "pt-BR").country, "pt");
-    // Back to the usual flag: the draft matches VS Code again and goes.
+    assert.equal(rowOf(r.state(), "A10").outcome.line, "Saved.");
+    // Back to the usual flag saves again (the default object is written as nothing).
     await r.op("flag", { locale: "pt-BR", country: null });
-    assert.equal(r.state().settings.changes.length, 0);
+    assert.equal(r.written.length, 2);
   });
 
   it("automatic actions show only while paused; Resume asks in its row and saves them on", async () => {
@@ -1323,7 +1348,6 @@ describe("notifications: one set of values (plan 4.6 item 1)", () => {
     assert.equal(step.options[step.chosen], 25);
     assert.equal(step.options[step.defaultIndex], 25);
     await r.op("pick", { id: "B33", index: 3 });
-    await r.op("save");
     assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "shared.daemon.alerts.progress_pct", "0"]);
     // A saved 0 reads as Never on the screen.
     const l = screen(rig({ results: { settings: good("settings", withEffective({ B33: 0 })) } }).state());
@@ -1333,7 +1357,7 @@ describe("notifications: one set of values (plan 4.6 item 1)", () => {
 });
 
 describe("message language (plan 4.6 item 2)", () => {
-  it("B1 is a pick: Same as VS Code (null, recommended) or English; a choice joins Save Changes", async () => {
+  it("B1 is a pick: Same as VS Code (null, recommended) or English; a choice saves at once", async () => {
     const r = rig();
     const b1 = rowOf(r.state(), "B1");
     assert.equal(b1.kind, "pick");
@@ -1344,7 +1368,6 @@ describe("message language (plan 4.6 item 2)", () => {
     const select = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "pick-B1")[0];
     assert.equal(select.findAll((e) => e.tagName === "option")[0].textContent, "Same as VS Code (recommended)");
     await r.op("pick", { id: "B1", index: 1 });
-    await r.op("save");
     assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "ui_locale", "\"en\""]);
   });
 });
@@ -1662,7 +1685,7 @@ describe("settings tab: every warning names its fix (7.11)", () => {
   const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "settings.en.json"), "utf8")) as Record<string, string>;
   // Reasons that raise a yellow or red group level; "waits" and "helper_stopped" are information or
   // already carry their button name and are checked separately below.
-  for (const code of ["paused", "draft", "override", "refused", "no_language", "unattended", "not_approved", "helper_stopped"]) {
+  for (const code of ["paused", "override", "refused", "no_language", "unattended", "not_approved", "helper_stopped"]) {
     it(`reason note "${code}" says what to do`, () => {
       const note = strings[`settings.reason_note.${code}`];
       assert.match(note, /\b(Use|Add|Remove|Pick|Change)\b/, note);

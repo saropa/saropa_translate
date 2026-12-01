@@ -250,7 +250,14 @@
     // One save at a time per row, and none while the project does not allow changes.
     select.disabled = Boolean(row.disabled || (row.outcome && row.outcome.phase === "saving"));
     select.addEventListener("change", function () {
-      if (!row.project) { context.op("pick", { id: row.id, index: Number(select.value) }); return; }
+      if (!row.project) {
+        // Every list saves on its first change: the row says "Saving" before the extension answers, then
+        // Saved or the tool's real error (the outcome note); the list waits meanwhile so a second save cannot overlap.
+        status.replaceChildren(kit.spinner(), el("span", { text: t("settings.saving") }));
+        select.disabled = true;
+        context.op("pick", { id: row.id, index: Number(select.value) });
+        return;
+      }
       // A confirm-marked cap asks first, so only a plain choice says "Saving" at once.
       const value = row.options[Number(select.value)];
       if (!(row.confirm && value !== null)) {
@@ -354,7 +361,7 @@
 
   /**
    * The flag beside each language (A10): one pick per language, "Usual flag" or a shipped country,
-   * each with its picture. A pick joins Save Changes like the other lists.
+   * each with its picture. A pick saves on change, with its outcome in the row.
    */
   function flagsControl(row) {
     const shipped = (root.SaropaFlags && root.SaropaFlags.SHIPPED) || [];
@@ -372,7 +379,6 @@
 
   /** Resume Automatic Actions (plan gap G9): its question opens in this row; the click saves. */
   function actionControl(row) {
-    // Secondary: Save Changes stays the tab's one primary button (style guide).
     return kit.button({ label: t("settings.resume_automatic"), icon: "debug-start",
       onClick: function () { context.op("resume", { id: row.id }); } });
   }
@@ -783,8 +789,8 @@
       kit.append(status, toggleOutcome(row));
     } else if (row.kind === "pick") {
       control = pickControl(row, status);
-      // A project choice saves at once, so its outcome stands in the row like a switch's.
-      if (row.project) { kit.append(status, toggleOutcome(row)); }
+      // Every list saves at once, so its outcome stands in the row like a switch's.
+      kit.append(status, toggleOutcome(row));
     } else if (row.kind === "protected") {
       below = protectedControl(row);
       kit.append(status, toggleOutcome(row));
@@ -797,6 +803,8 @@
       kit.append(status, toggleOutcome(row));
     } else if (row.kind === "flags") {
       below = flagsControl(row);
+      // A flag choice saves at once, so its outcome stands in the row.
+      kit.append(status, toggleOutcome(row));
     } else if (row.kind === "value") {
       control = valueControl(row);
     } else {
@@ -816,8 +824,6 @@
       below,
       row.override ? overrideLine(row.override) : null,
       row.env && row.env.fix ? copyLine(row.env.fix) : null,
-      // An unsaved change stays marked in its row until Save Changes or Discard Changes.
-      row.draft ? el("p", { class: "set-note", text: t("settings.row.unsaved") }) : null,
       rowSlots[row.id]
     ]);
     return node;
@@ -1059,9 +1065,11 @@
     }
   }
 
-  /** The unsaved changes with the one primary button; empty when nothing changed. */
+  /**
+   * The line about the last click and the run bar of a setting with no row of its own (a language chip,
+   * a time, a folder list). Every setting saves on its first use, so there is no save bar any more.
+   */
   function paintSave(state) {
-    const changes = (state.settings && state.settings.changes) || [];
     top.replaceChildren();
     if (state.notice) {
       // Icon only: the notice carries no colored border on top of its icon.
@@ -1073,21 +1081,8 @@
           state.noticeLogRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
             onClick: function () { context.openRef(state.noticeLogRef); } }) : null]));
     }
-    if (!changes.length) { return; }
-    top.appendChild(kit.statusFrame(el("div", { class: "set-save" }, [
-      el("div", { class: "set-item-head" }, [el("strong", { text: kit.tp("settings.changes", changes.length) }),
-        kit.status({ level: "attention", compact: true }).node]),
-      el("ul", { class: "set-lines" }, changes.map(function (c) {
-        // The catalog label names the change the way its row does; older paths keep the screen's names.
-        return el("li", { text: t("settings.change_line", { what: c.label || pathName(c.path), from: words(c.from, c.path), to: words(c.to, c.path) }) });
-      })),
-      el("div", { class: "kit-actions" }, [
-        // While a confirmation is open its button is the one primary button.
-        state.confirm ? null : kit.primary(t("settings.save"), function () { context.op("save"); }),
-        kit.button({ label: t("settings.discard"), onClick: function () { context.op("discard"); } })]),
-      // Saving's progress or failure appears under Save Changes, inside the bar.
-      kit.runSlot("save")
-    ]), "attention"));
+    // The run bar of a row-less save (anchor "save") stands under the notice.
+    top.appendChild(kit.runSlot("save"));
   }
 
   /**
@@ -1115,15 +1110,14 @@
 
   /**
    * The tab's headline: status, one line on what to do, and the check time (visual pass 1: the tab had
-   * no status, headline or check time). Left out while unsaved changes exist, since the save bar right
-   * under it then says the same count and holds Save Changes, and while nothing has been read yet,
-   * since the first-check rows speak then.
+   * no status, headline or check time). Left out while nothing has been read yet, since the first-check rows
+   * speak then.
    */
   function paintHead(state) {
     head.replaceChildren();
     const settings = state.settings || {};
     const pc = state.pc || {};
-    if ((settings.changes || []).length || (settings.phase === "loading" && pc.phase === "loading")) { return; }
+    if (settings.phase === "loading" && pc.phase === "loading") { return; }
     const open = (pc.setup && pc.setup.open) || [];
     const serious = open.some(function (i) { return i.level === "problem"; });
     // A failed part: its own failure card (plain line, the fix, log path, Open Log) is the headline, so
@@ -1228,8 +1222,8 @@
     paint("pc", { phase: pc.phase, facts: pc.facts }, function () {
       return partNotes(pc, Boolean(pc.facts)).concat(pc.facts ? draw.pc(pc.facts) : []);
     });
-    // The first fix is the tab's primary only when no save bar or confirmation holds the primary.
-    const primaryOk = !(settings.changes || []).length && !state.confirm;
+    // The first fix is the tab's primary only when no confirmation holds the primary.
+    const primaryOk = !state.confirm;
     const fix = { fixing: state.fixing || null, result: state.fixResult || null, folderRun: state.folderRun || null,
       folderResults: state.folderResults || [] };
     // A setup list with nothing open, nothing fine and no fix outcome or run to show would draw an empty
