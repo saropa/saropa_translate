@@ -23,7 +23,7 @@ export type SectionId = typeof SECTION_IDS[number];
 /**
  * Which tabs each screen holds, in display order (owner ruling: Setup is about the tooling only; the open
  * folder needs no page). Issues sits beside Problems: the tool's own record of what it found, kept per
- * project in its data folder (owner requirement, plans/issues_page_per_project.md).
+ * project in its data folder (owner requirement, plans/history/2026.12/2026.12.01/issues_page_per_project.md).
  */
 export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   setup: ["engines", "settings"],
