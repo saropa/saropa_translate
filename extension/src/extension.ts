@@ -58,10 +58,11 @@ import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
 import { GEAR_OPTIONS, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
-import { RunService } from "./screens/runService";
+import { RunService, killTree } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
 import { ServiceRouter } from "./screens/services";
 import { LookupContext, LookupService } from "./services/lookup";
+import { HelperService } from "./services/helper";
 import { RenderService } from "./services/render";
 import { buildScreenHtml, makeNonce } from "./webviewHtml";
 import { SaropaTranslateApi } from "./suiteApi";
@@ -121,6 +122,8 @@ class Extension {
   private readonly scheduler: Scheduler;
   /** User-started runs from the screens (contract C-C). */
   private readonly runs: RunService;
+  /** Starts and stops the background helper (Translate tab, daemon.serve). */
+  private readonly helperService: HelperService;
   /** The three screens (Setup, Audit, Run). */
   private readonly screens: ScreenHost;
   /** The open screen panels, to know whether the user can see a result (no notification then). */
@@ -197,6 +200,8 @@ class Extension {
       onChange: (section, run) => this.runChanged(section, run),
       disabled: () => fixtures !== null, newId,
     });
+    this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
+      log: (l) => this.log.appendLine(l), kill: (child) => killTree(child, undefined) });
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
       // Integrator fix: both services were made without their deps. RenderService then answered
@@ -233,6 +238,9 @@ class Extension {
       },
       // Setup > Settings shows this extension's VS Code settings with real controls (settings UI plan
       // step 6, owner ruling O-S1). Reading gives the value in use, the package.json default included.
+      // The Start Background Helper button on Translate (inventory row daemon.serve). The starter never sets
+      // the owner go-ahead; a stopped window takes the helper it started with it (disposed below).
+      helper: this.helperService,
       readSetting: (key) => this.config().get<unknown>(key),
       writeSetting: (key, value) => this.writeOwnSetting(key, value),
     });
@@ -1086,7 +1094,7 @@ class Extension {
       // A Python installed meanwhile is noticed when the window comes back (plan 4.2, no "check again" button).
       vscode.window.onDidChangeWindowState((state) => { if (state.focused) { this.scheduler.focus(); } }),
       ...hoverProviders(),
-      { dispose: () => { this.screens.dispose(); this.runs.dispose(); this.scheduler.dispose(); } },
+      { dispose: () => { this.screens.dispose(); this.runs.dispose(); this.scheduler.dispose(); this.helperService.dispose(); } },
       { dispose: () => this.suite.dispose() });
     // Siblings are joined after start-up settles too: none of it is needed for the first drawing.
     const timer = setTimeout(() => {

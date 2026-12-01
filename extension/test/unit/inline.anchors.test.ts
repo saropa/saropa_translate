@@ -140,6 +140,8 @@ describe("every tab anchors its controls to their own card", () => {
     }
     assert.equal(at(settings, "addProtected"), "row:B60");
     assert.equal(at(settings, "removeProtected", { index: 0 }), "row:B60");
+    assert.equal(at(settings, "chooseOllama"), "row:B61");
+    assert.equal(at(settings, "clearOllama"), "row:B61");
     assert.equal(at(settings, "save"), "save");
     assert.equal(at(settings, "testSpeed"), "speed");
     assert.equal(at(settings, "build", { mode: "full" }), "section:dev");

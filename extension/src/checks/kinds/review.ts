@@ -14,13 +14,17 @@
  *   - `restore <folder> --json`: the backups under Restore From Backup;
  *   - `redo check <folder> --format json`: the old generator warning (developer functions).
  *
+ * The two lists named by Narrow the list's choices (reviewFilters.ts) are read with them: `levels preview
+ * --since/--check`, and a second `levels list --has-finding/--source-changed` while one of those is on.
+ *
  * It also works out where an export goes (logFile.logRoot): the project's reports\ folder, or the
  * tool's own for a protected project, which is never written.
  */
 import { isProtectedFolder, logRoot } from "../../logFile";
-import { AttentionData, ReviewCheck, attentionArgs, levelsListArgs, oldGeneratorArgs, parseApproval, parseAttention,
-  parseBackups, parseLevels, parseOldGenerator, parsePreview, previewArgs, projectsListArgs,
-  restoreListArgs } from "../../screens/tabs/reviewModel";
+import { filtersOf, rememberChecks } from "../../screens/tabs/reviewFilters";
+import { AttentionData, LevelsData, ReviewCheck, attentionArgs, levelsListArgs, oldGeneratorArgs, parseApproval,
+  parseAttention, parseBackups, parseLevels, parseOldGenerator, parsePreview, parsePreviewChecks, previewArgs,
+  projectsListArgs, restoreListArgs } from "../../screens/tabs/reviewModel";
 import { CheckContext, CheckDefinition, CheckFailed, CliResult } from "../types";
 
 /** A cached list older than this is read again when the tab opens (redo decisions live in the tool's data). */
@@ -56,8 +60,16 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
     throw new CheckFailed(failLine("list of texts to review", a), output(a));
   }
   ctx.progress({ step: "review_levels", label: "Reading approved and locked texts", done: 1, total: 6 });
+  const filters = filtersOf(folder);
   const l = await ctx.cli(levelsListArgs(folder));
   const levels = l.code === 0 ? parseLevels(l.json ?? l.stdout) : null;
+  // Narrow the list: the problem and English-changed filters make the tool list fewer texts, so they are
+  // read as a second list and used for the approved and locked groups only (the whole list stays whole).
+  let narrowed: LevelsData | null | undefined;
+  if (filters.hasFinding || filters.sourceChanged) {
+    const n = await ctx.cli(levelsListArgs(folder, filters));
+    narrowed = n.code === 0 ? parseLevels(n.json ?? n.stdout) : null;
+  }
   ctx.progress({ step: "review_approval", label: "Reading whether this project may be changed", done: 2, total: 6 });
   const p = await ctx.cli(projectsListArgs());
   const approval = p.code === 0 ? parseApproval(p.json ?? p.stdout, folder) : { approved: null, name: null };
@@ -71,16 +83,19 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
     exportFolder = null;
   }
   ctx.progress({ step: "review_stricter", label: "Checking stored texts against newer checks", done: 3, total: 6 });
-  const s = await ctx.cli(previewArgs(folder));
+  const s = await ctx.cli(previewArgs(folder, filters));
   // Exit 1 means "some texts fail": the list is still there.
   const stricter = s.code === 0 || s.code === 1 ? parsePreview(s.json ?? s.stdout) : null;
+  // The picker of Narrow the list offers the checks this list named.
+  rememberChecks(folder, parsePreviewChecks(s.json ?? s.stdout));
   ctx.progress({ step: "review_backups", label: "Reading the backups", done: 4, total: 6 });
   const b = await ctx.cli(restoreListArgs(folder));
   const backups = b.code === 0 ? parseBackups(b.json ?? b.stdout) : null;
   ctx.progress({ step: "review_generator", label: "Looking for an old generator", done: 5, total: 6 });
   const g = await ctx.cli(oldGeneratorArgs(folder));
   const oldGenerator = g.code === 0 ? parseOldGenerator(g.json ?? g.stdout) : null;
-  return { attention, levels, approval, exportFolder, stricter, backups, oldGenerator };
+  return { attention, levels, approval, exportFolder, stricter, backups, oldGenerator,
+    ...(narrowed !== undefined ? { narrowed } : {}) };
 }
 
 export const kind: CheckDefinition<ReviewCheck> = {

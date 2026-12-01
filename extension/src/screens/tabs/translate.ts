@@ -15,13 +15,19 @@
  *   - the screen gets data (numbers, codes, names); its sentences come from translate.en.json. Only
  *     confirm bars and refusal lines are written here.
  *
+ * The run card also narrows one run (run --limit, --key and --model): a small batch first, only the
+ * texts ticked in the preview, and one installed model for this run only. The choices live in tab
+ * memory, are checked again at the click, and reach the command only through runArgs().
+ *
  * No vscode import.
  */
 import { CheckResult, EnginesStatus, ProjectCheck } from "../../checks/types";
+import { PcData } from "../../checks/kinds/pc";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
   changeApproval } from "../approval";
 import { TabContext, TabController } from "../tab";
+import { HelperControl } from "../../services/helper";
 import { StatusLevel } from "../status";
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
   translateSettingsView } from "./projectSettings";
@@ -77,6 +83,8 @@ export interface ResultView {
   line: string;
   /** The run's log, shown on the card of a run that did not finish. */
   log: string | null;
+  /** The token Open Log sends back, so the result card carries its own log button. */
+  logRef: string | null;
 }
 
 /** The tab's view model. */
@@ -103,19 +111,52 @@ export interface TranslateState {
   /** Texts waiting in all languages, and in the ticked ones. */
   total: number;
   selected: { texts: number; languages: number };
-  preview: { open: boolean; rows: { language: string; text: string; english: string }[]; more: number };
+  // `key` is the text's ID (sent back when its box is ticked); `picked` is whether its box is ticked.
+  preview: { open: boolean; rows: { language: string; text: string; english: string; key: string; picked: boolean }[]; more: number };
+  /**
+   * What narrows the next run: a small batch size, one installed model for this run only, and how many
+   * texts are ticked in the preview. `models` lists only installed models; "" means each language's own.
+   */
+  run: { limit: number | null; model: string; models: ModelView[]; picked: number };
   /** Languages of the run under way, so their rows can show it. */
   running: string[] | null;
   result: ResultView | null;
-  regional: (RegionalFacts & { names: Record<string, string> }) | null;
+  /**
+   * `off` are the regional languages the user unticked: only the ticked ones are written (variants --locale).
+   * Shown as ticks only when there is more than one regional language to choose from.
+   */
+  regional: (RegionalFacts & { names: Record<string, string>; off: string[] }) | null;
   regionalError: LogView | null;
   manifest: { stale: boolean; differences: { id: "list" | "texts" | "format" | "language"; name: string }[] } | null;
   manifestError: LogView | null;
+  /**
+   * Where the text list is written when the user chose a folder or a file by hand (manifest --arb-dir and
+   * --template). Null means the tool finds both itself; the picker buttons are offered only with a picker.
+   */
+  manifestPlace: { folder: string | null; template: string | null; canPick: boolean };
+  /** The background helper (daemon serve): whether to offer Start and Stop, and what it is doing. */
+  helper: HelperView;
   /**
    * The project choices of this place (settings UI plan 4.5: tone, online services, reuse, background
    * runs), from the settings catalog; null until the tool sent it.
    */
   settings: TranslateSettingsView | null;
+}
+
+/**
+ * The background helper as the Translate screen shows it. `running` is null while the status is unknown
+ * (not checked yet), so the card never claims "stopped" it has not seen.
+ */
+export interface HelperView {
+  /** False in a host with no starter (tests, older hosts): the card then shows the state and no button. */
+  canStart: boolean;
+  running: boolean | null;
+  /** True when this window started it, so Stop can end it; a helper started elsewhere has to be stopped there. */
+  ownedHere: boolean;
+  /** The click is being acted on: the buttons wait. */
+  busy: boolean;
+  /** Plain line about the last click that did not work; "" otherwise. */
+  notice: string;
 }
 
 /** What a run of this tab leaves in memory until the check after it has been read. */
@@ -136,7 +177,7 @@ interface Ended {
 
 /** What a confirm bar of this tab carries (kept in the extension, never sent). */
 type ConfirmData =
-  | { kind: "translate"; locales: string[]; total: number }
+  | { kind: "translate"; locales: string[]; total: number; narrow: RunNarrow }
   | { kind: "regional" }
   | { kind: "manifest" }
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
@@ -155,6 +196,52 @@ function unticked(ctx: TabContext): Set<string> {
   const set = held || new Set<string>();
   ctx.memory.unticked = set;
   return set;
+}
+
+/** What narrows one translation run (run --limit, --key, --model); all empty means the whole plan. */
+export interface RunNarrow {
+  /** Translate at most this many texts; null for no limit. */
+  limit: number | null;
+  /** Text IDs ticked in the preview (matched in every ticked language). */
+  keys: string[];
+  /** An installed model's tag for this run only; "" keeps each language's own model. */
+  model: string;
+}
+
+/** The ticked preview texts, kept by ID (a set, so one tick is one text). */
+function pickedKeys(ctx: TabContext): Set<string> {
+  const held = ctx.memory.pickedKeys as Set<string> | undefined;
+  const set = held || new Set<string>();
+  ctx.memory.pickedKeys = set;
+  return set;
+}
+
+/** Installed models the run card may offer, from the engine status (a model not downloaded is offered on Engines). */
+function installedModels(ctx: TabContext): ModelView[] {
+  const engines = dataOf(ctx.check<EnginesStatus>("engines"));
+  return (engines?.models || []).filter((m) => m.installed).map((m) => modelView(engines, m.tag));
+}
+
+/**
+ * The narrowing as it stands. Re-checked on every read: a limit must be a whole number from 1 up to
+ * the waiting texts, and a model must be one the engine reports installed, so a stale or forged value
+ * from the screen never reaches the command.
+ */
+export function runNarrow(ctx: TabContext, waiting: number): RunNarrow {
+  const raw = ctx.memory.runLimit;
+  const limit = typeof raw === "number" && Number.isInteger(raw) && raw >= 1 ? Math.min(raw, Math.max(waiting, 1)) : null;
+  const wanted = typeof ctx.memory.runModel === "string" ? ctx.memory.runModel : "";
+  const model = installedModels(ctx).some((m) => m.tag === wanted) ? wanted : "";
+  return { limit, keys: [...pickedKeys(ctx)].sort(), model };
+}
+
+/** The command line of one translation run, with the narrowing as its own flags. */
+export function runArgs(project: string, locales: readonly string[], narrow: RunNarrow): string[] {
+  return ["run", project, ...locales.flatMap((l) => ["--locale", l]),
+    ...(narrow.limit !== null ? ["--limit", String(narrow.limit)] : []),
+    // "=" keeps a text ID that starts with "-" from reading as an option.
+    ...narrow.keys.map((k) => `--key=${k}`),
+    ...(narrow.model ? ["--model", narrow.model] : [])];
 }
 
 /** Language names by tag, from the project check; a tag with no name shows as itself. */
@@ -269,7 +356,8 @@ function previewRows(ctx: TabContext, rows: LanguageRow[]): TranslateState["prev
     .flatMap((p) => p.preview).slice(0, PREVIEW_SHOWN);
   return {
     open: true,
-    rows: shown.map((s) => ({ language: names.get(s.locale) || s.locale, text: s.key,
+    rows: shown.map((s) => ({ language: names.get(s.locale) || s.locale, text: s.key, key: s.key,
+      picked: pickedKeys(ctx).has(s.key),
       english: english.get(`${s.resource}\u001f${s.key}\u001f${s.locale}`) || "" })),
     more: Math.max(0, texts - shown.length),
   };
@@ -284,7 +372,7 @@ function resultView(ctx: TabContext, rows: LanguageRow[]): ResultView | null {
   if (ended.view) {
     return ended.view;
   }
-  const base = { kind: ended.kind, written: 0, left: 0, line: ended.line, log: ended.log };
+  const base = { kind: ended.kind, written: 0, left: 0, line: ended.line, log: ended.log, logRef: ended.log ? ctx.ref(ended.log) : null };
   const check = ctx.check<TranslateFacts>("flutter");
   // The check on hand when the run ended says nothing about what the run wrote.
   if (!check || check.at === ended.previous) {
@@ -340,6 +428,35 @@ function logView(ctx: TabContext, log: string | undefined): LogView {
   return { log: log || null, logRef: log ? ctx.ref(log) : null };
 }
 
+/** The regional languages the user unticked, limited to the ones that still exist. */
+function regionalOff(ctx: TabContext, locales: readonly string[]): string[] {
+  const held = ctx.memory.regionalOff as Set<string> | undefined;
+  return locales.filter((l) => held?.has(l));
+}
+
+/** The regional languages a click on Create Regional English writes: every one that is still ticked. */
+function regionalTicked(ctx: TabContext): string[] {
+  const locales = dataOf(ctx.check<TranslateFacts>("flutter"))?.regional?.locales || [];
+  const off = new Set(regionalOff(ctx, locales));
+  return locales.filter((l) => !off.has(l));
+}
+
+/** The folder and template the user chose for the text list; null for each one the tool finds itself. */
+function manifestPlace(ctx: TabContext): { folder: string | null; template: string | null } {
+  return { folder: (ctx.memory.manifestFolder as string | undefined) || null,
+    template: (ctx.memory.manifestTemplate as string | undefined) || null };
+}
+
+/** The helper card's data: the last status check, and whether this window started the helper. */
+function helperView(ctx: TabContext): HelperView {
+  const pc = dataOf(ctx.check<PcData>("pc"));
+  const owned = !!ctx.helper?.owned();
+  // The window's own child counts as running at once; the status check catches up a moment later.
+  const known = pc ? !!pc.helper?.running : null;
+  return { canStart: !!ctx.helper, running: owned ? true : known, ownedHere: owned,
+    busy: !!ctx.memory.helperBusy, notice: (ctx.memory.helperNotice as string | undefined) || "" };
+}
+
 /** The whole view model. */
 export function translateState(ctx: TabContext): TranslateState {
   const check = ctx.check<TranslateFacts>("flutter");
@@ -371,12 +488,16 @@ export function translateState(ctx: TabContext): TranslateState {
     total: rows.reduce((n, r) => n + r.total, 0),
     selected: { texts: picked.texts, languages: picked.locales.length },
     preview: previewRows(ctx, rows),
+    run: { limit: runNarrow(ctx, picked.texts).limit, model: runNarrow(ctx, picked.texts).model, models: installedModels(ctx),
+      picked: pickedKeys(ctx).size },
     running: (ctx.memory.running as string[] | undefined) || null,
     result: resultView(ctx, rows),
-    regional: facts?.regional ? { ...facts.regional, names: Object.fromEntries(names) } : null,
+    regional: facts?.regional ? { ...facts.regional, names: Object.fromEntries(names), off: regionalOff(ctx, facts.regional.locales) } : null,
     regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog) : null,
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
     manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog) : null,
+    manifestPlace: { folder: manifestPlace(ctx).folder, template: manifestPlace(ctx).template, canPick: !!ctx.pickFile },
+    helper: helperView(ctx),
     settings: translateSettingsView(ctx),
   };
 }
@@ -397,21 +518,40 @@ function askTranslate(ctx: TabContext): void {
     ctx.refresh();
     return;
   }
-  const model = engine.models.map((m) => `${m.name} (${m.tag})`).join(", ");
+  // The model is named once, in the engine card, so the question does not repeat it; only a model picked for
+  // this run alone is named, because the engine card does not show it.
+  const narrow = runNarrow(ctx, picked.texts);
+  const chosen = narrow.model ? installedModels(ctx).find((m) => m.tag === narrow.model) : undefined;
+  const model = chosen ? `${chosen.name} (${chosen.tag})` : "";
   // The run also creates language files that do not exist yet (an extension with only package.nls.json);
   // the bar says so, so no file appears in the project unannounced.
   // Only the files of the ticked languages: an unticked language's file is not created by this run.
   const tickedLocales = new Set(picked.locales);
   const files = (dataOf(ctx.check<TranslateFacts>("flutter"))?.create || []).filter((c) => tickedLocales.has(c.locale)).length;
-  const args = { count: n(picked.texts), languages: n(picked.locales.length), model, files: n(files) };
-  // One file gets its own sentence, so the bar never reads "1 ... files".
-  const text = files === 1
-    ? ctx.t("Translate {count} texts in {languages} languages with {model}? 1 missing language file is created and the files in this project are changed. A backup is kept.", args)
-    : files
-    ? ctx.t("Translate {count} texts in {languages} languages with {model}? {files} missing language files are created and the files in this project are changed. A backup is kept.", args)
-    : ctx.t("Translate {count} texts in {languages} languages with {model}? The files in this project are changed. A backup is kept.", args);
-  const action = picked.texts === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", args);
-  const data: ConfirmData = { kind: "translate", locales: picked.locales, total: picked.texts };
+  // Ticked texts name what runs; a small batch caps it. Both are counted in texts, not in languages.
+  const texts = narrow.keys.length ? narrow.keys.length : picked.texts;
+  const count = narrow.limit !== null ? Math.min(narrow.limit, texts) : texts;
+  const args = { count: n(count), languages: n(picked.locales.length), files: n(files), model };
+  let text: string;
+  if (narrow.limit !== null || narrow.keys.length) {
+    // A narrowed run has its own sentence; the files line follows only when files would be created.
+    const head = narrow.keys.length
+      ? ctx.t("Translate {count} chosen texts in {languages} languages? The files in this project are changed. A backup is kept.", args)
+      : ctx.t("Translate the first {count} texts in {languages} languages? The files in this project are changed. A backup is kept.", args);
+    const withFiles = files === 1 ? `${head} ${ctx.t("1 missing language file is created.")}`
+      : files ? `${head} ${ctx.t("{files} missing language files are created.", args)}` : head;
+    text = model ? `${withFiles} ${ctx.t("This run uses {model}.", args)}` : withFiles;
+  } else {
+    // One file gets its own sentence, so the bar never reads "1 ... files".
+    text = files === 1
+      ? ctx.t("Translate {count} texts in {languages} languages? 1 missing language file is created and the files in this project are changed. A backup is kept.", args)
+      : files
+      ? ctx.t("Translate {count} texts in {languages} languages? {files} missing language files are created and the files in this project are changed. A backup is kept.", args)
+      : ctx.t("Translate {count} texts in {languages} languages? The files in this project are changed. A backup is kept.", args);
+    if (model) text = `${text} ${ctx.t("This run uses {model}.", args)}`;
+  }
+  const action = count === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", args);
+  const data: ConfirmData = { kind: "translate", locales: picked.locales, total: picked.texts, narrow };
   ctx.askConfirm({ text, action, data });
 }
 
@@ -424,7 +564,13 @@ function askRegional(ctx: TabContext): void {
     return;
   }
   const names = languageNames(ctx);
-  const languages = regional.locales.map((l) => names.get(l) || l).join(", ");
+  // Only the ticked languages are written; none ticked has nothing to ask (the button is off then).
+  const ticked = regionalTicked(ctx);
+  if (!ticked.length) {
+    ctx.refresh();
+    return;
+  }
+  const languages = ticked.map((l) => names.get(l) || l).join(", ");
   ctx.askConfirm({
     text: ctx.t("Write regional English for {languages} by spelling rules? No model runs. A backup is kept.", { languages }),
     action: ctx.t("Create Regional English"),
@@ -434,13 +580,17 @@ function askRegional(ctx: TabContext): void {
 
 /** Ask before writing the Flutter text list. */
 function askManifest(ctx: TabContext): void {
-  // An up to date list, or a project that may not be written, has nothing to ask.
-  if (!dataOf(ctx.check<TranslateFacts>("flutter"))?.manifest?.stale || approvalState(ctx) !== "ok_or_unknown") {
+  // An up to date list, or a project that may not be written, has nothing to ask. A folder or file chosen
+  // by hand is not what the check read, so it always counts as something to write.
+  const place = manifestPlace(ctx);
+  const chosen = !!(place.folder || place.template);
+  if (!(dataOf(ctx.check<TranslateFacts>("flutter"))?.manifest?.stale || chosen) || approvalState(ctx) !== "ok_or_unknown") {
     ctx.refresh();
     return;
   }
   ctx.askConfirm({
-    text: ctx.t("Write the new Flutter text list file in this project?"),
+    text: chosen ? ctx.t("Write the Flutter text list in this project using the folder and file you chose?")
+      : ctx.t("Write the new Flutter text list file in this project?"),
     action: ctx.t("Update Flutter Text List"),
     data: { kind: "manifest" } as ConfirmData,
   });
@@ -496,6 +646,50 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
   ctx.refresh();
 }
 
+/**
+ * Pick the folder with the translation files (manifest --arb-dir) or the English file (--template) by
+ * hand, for a project whose layout the tool does not find. VS Code's own picker, opened only from this
+ * click; a cancelled picker changes nothing and the card says so.
+ */
+async function pickManifestPlace(ctx: TabContext, folder: boolean): Promise<void> {
+  const picked = ctx.pickFile ? await ctx.pickFile(folder
+    ? { title: ctx.t("Choose the folder with the translation files"), action: ctx.t("Use This Folder"), folders: true,
+      folder: ctx.project?.folder }
+    : { title: ctx.t("Choose the English translation file"), action: ctx.t("Use This File"),
+      filters: { [ctx.t("Translation files")]: ["arb", "json"] }, folder: ctx.project?.folder }) : null;
+  if (picked) {
+    ctx.memory[folder ? "manifestFolder" : "manifestTemplate"] = picked;
+  }
+  ctx.refresh();
+}
+
+/**
+ * Start or stop the background helper from its own click. Neither sets the owner go-ahead: Start only
+ * builds and launches `daemon serve`, and the helper asks for the go-ahead itself before a model job.
+ * The result is always on the card: a failure line, or the state after the status check catches up.
+ */
+async function helperClick(ctx: TabContext, start: boolean): Promise<void> {
+  const helper: HelperControl | undefined = ctx.helper;
+  if (!helper) {
+    // A host without a starter: say so instead of a dead click.
+    ctx.memory.helperNotice = ctx.t("The background helper cannot be started from here.");
+    ctx.refresh();
+    return;
+  }
+  ctx.memory.helperBusy = true;
+  ctx.memory.helperNotice = "";
+  ctx.refresh();
+  const outcome = start ? await helper.start() : await helper.stop();
+  ctx.memory.helperBusy = false;
+  // The starter answers with a code; each plain line is a literal here so the language bundle holds it.
+  ctx.memory.helperNotice = outcome.why === "no_tool" ? ctx.t("The Saropa Translate tool files are not on this PC.")
+    : outcome.why === "not_started" ? ctx.t("The background helper could not be started. Check that Python is installed.")
+    : outcome.why === "elsewhere" ? ctx.t("This helper was started somewhere else. Stop it there.") : "";
+  // The helper's own status decides what the card says next.
+  ctx.requestCheck("pc", start ? "helper started" : "helper stopped");
+  ctx.refresh();
+}
+
 /** Start the run behind a clicked confirm bar and keep how it ended. */
 async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | ProjectSettingPending>): Promise<void> {
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
@@ -513,7 +707,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     const rows = languageRows(ctx);
     const picked = selection(rows);
     // The ticks or counts moved while the bar was open: ask again about what would really run.
-    if (picked.texts !== data.total || picked.locales.join() !== data.locales.join()) {
+    // The batch size, ticked texts or model count too: the bar named what they were when it opened.
+    if (picked.texts !== data.total || picked.locales.join() !== data.locales.join()
+      || JSON.stringify(runNarrow(ctx, picked.texts)) !== JSON.stringify(data.narrow)) {
       askTranslate(ctx);
       return;
     }
@@ -525,14 +721,26 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     locales = picked.locales;
     before = picked.texts;
     label = ctx.t("Translating {count} texts", { count: n(before) });
-    args = ["run", facts.project, ...locales.flatMap((l) => ["--locale", l])];
+    // The narrowing is read again here: the bar may have been open while the engine or the list changed.
+    args = runArgs(facts.project, locales, runNarrow(ctx, picked.texts));
   } else if (data.kind === "regional") {
     label = ctx.t("Writing regional English");
     before = facts.regional?.writes || 0;
-    args = ["variants", facts.project];
+    // Fix: every regional language was always written. --locale limits the run to the ticked ones; it is
+    // left out when all are ticked, so an untouched card runs the same command as before.
+    const ticked = regionalTicked(ctx);
+    if (!ticked.length) {
+      ctx.refresh();
+      return;
+    }
+    args = ["variants", facts.project, ...(ticked.length < (facts.regional?.locales.length || 0) ? ticked.flatMap((l) => ["--locale", l]) : [])];
   } else {
     label = ctx.t("Updating the Flutter text list");
-    args = ["manifest", facts.project];
+    // A folder or file picked by hand goes to the tool as --arb-dir / --template (absolute, so it wins
+    // over the project's own l10n.yaml); without a choice the tool finds both itself.
+    const place = manifestPlace(ctx);
+    args = ["manifest", facts.project, ...(place.folder ? ["--arb-dir", place.folder] : []),
+      ...(place.template ? ["--template", place.template] : [])];
   }
   // A new run replaces the last result; its rows show it while it goes.
   delete ctx.memory.ended;
@@ -547,6 +755,12 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.
     ctx.memory.running = outcome.reason === "busy" ? underWay : undefined;
+    // A batch that went is done: its size and ticked texts would otherwise narrow the next run by surprise.
+    // A refused start keeps them, since nothing ran.
+    if (outcome.reason !== "busy" && outcome.reason !== "no_tool" && outcome.reason !== "disabled") {
+      delete ctx.memory.runLimit;
+      pickedKeys(ctx).clear();
+    }
   }
   // A refused start has the tool's own plain sentence; a run that failed says why only in its log
   // (its summary can quote the command's raw last line).
@@ -555,7 +769,7 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     line: refused ? outcome.summary : "", log: outcome.log ?? null, locales, before };
   // Nothing ran at all: there is nothing to count, only the reason to show.
   if (refused) {
-    ended.view = { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: outcome.summary, log: null };
+    ended.view = { kind: data.kind, level: "problem", phase: "failed", written: 0, left: 0, line: outcome.summary, log: null, logRef: null };
   }
   ctx.memory.ended = ended;
   // The run service asks for the project check; this tab's own facts are asked for here.
@@ -569,7 +783,7 @@ export const controller: TabController = {
   // The prerequisite check comes first: without Python nothing else can run (plan 4A.2).
   // The review check says whether the project may be written at all. projconf and settings feed the
   // project choices (settings UI plan 4.5): the tone per language, and the catalog and registry values.
-  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings"],
+  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc"],
   controls: [
     { fn: "run.dry_run", label: "Preview Texts", gate: "read" },
     { fn: "run.real", label: "Translate Texts", gate: "model" },
@@ -577,6 +791,8 @@ export const controller: TabController = {
     { fn: "manifest.check", label: "Flutter text list status", gate: "auto" },
     { fn: "manifest.dry_run", label: "Flutter text list differences", gate: "auto" },
     { fn: "manifest.write", label: "Update Flutter Text List", gate: "write" },
+    // The helper starts from a click and never carries the owner go-ahead; jobs it runs still ask for it.
+    { fn: "daemon.serve", label: "Start Background Helper", gate: "write" },
     { fn: "engines.status", label: "Engine checklist", gate: "auto" },
     { fn: "projects.approve", label: "Allow Changes", gate: "write" },
     // The project choices (settings UI plan 4.5): tone (the tool's copy), online services and reuse
@@ -597,11 +813,22 @@ export const controller: TabController = {
   anchor: (op, args) => {
     switch (op) {
       case "translate":
+      case "runLimit":
+      case "runModel":
+      case "pickText":
         return "translate";
       case "regional":
         return "regional";
       case "manifest":
+      case "manifestFolder":
+      case "manifestTemplate":
+      case "manifestReset":
         return "list";
+      case "regionalTick":
+        return "regional";
+      case "helperStart":
+      case "helperStop":
+        return "helper";
       case "approveProject":
         return "approval";
       case "projectSetting":
@@ -625,8 +852,57 @@ export const controller: TabController = {
         }
       }
       ctx.refresh();
+    } else if (op === "regionalTick") {
+      // Ticked is the default, so only the unticked regional languages are remembered.
+      const { locale, on } = (args || {}) as { locale?: unknown; on?: unknown };
+      if (typeof locale === "string") {
+        const off = (ctx.memory.regionalOff as Set<string> | undefined) || new Set<string>();
+        ctx.memory.regionalOff = off;
+        if (on) {
+          off.delete(locale);
+        } else {
+          off.add(locale);
+        }
+      }
+      ctx.refresh();
+    } else if (op === "manifestFolder" || op === "manifestTemplate") {
+      await pickManifestPlace(ctx, op === "manifestFolder");
+    } else if (op === "manifestReset") {
+      // Back to letting the tool find the folder and the file.
+      delete ctx.memory.manifestFolder;
+      delete ctx.memory.manifestTemplate;
+      ctx.refresh();
+    } else if (op === "helperStart" || op === "helperStop") {
+      await helperClick(ctx, op === "helperStart");
     } else if (op === "preview") {
       ctx.memory.preview = !ctx.memory.preview;
+      ctx.refresh();
+    } else if (op === "runLimit") {
+      // "Try a small batch first": a whole number, or empty for no limit (checked again by runNarrow).
+      const raw = (args as { value?: unknown } | null)?.value;
+      const value = typeof raw === "string" ? Number(raw.trim()) : raw;
+      if (raw === "" || raw === null || raw === undefined || typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+        delete ctx.memory.runLimit;
+      } else {
+        ctx.memory.runLimit = value;
+      }
+      ctx.refresh();
+    } else if (op === "runModel") {
+      // One installed model for this run only; anything else (including "") means each language's own.
+      const tag = (args as { tag?: unknown } | null)?.tag;
+      ctx.memory.runModel = typeof tag === "string" && installedModels(ctx).some((m) => m.tag === tag) ? tag : "";
+      ctx.refresh();
+    } else if (op === "pickText") {
+      // Tick or untick one text of the preview; only an ID the preview shows is kept.
+      const { key, on } = (args || {}) as { key?: unknown; on?: unknown };
+      if (typeof key === "string") {
+        const shown = previewRows(ctx, languageRows(ctx)).rows.some((r) => r.key === key);
+        if (on && shown) {
+          pickedKeys(ctx).add(key);
+        } else {
+          pickedKeys(ctx).delete(key);
+        }
+      }
       ctx.refresh();
     } else if (op === "translate") {
       askTranslate(ctx);
@@ -674,7 +950,7 @@ export const controller: TabController = {
       const line = approvalRefusal(ctx, state);
       // Shown as a start that was refused, so the click ends in something visible.
       ctx.memory.ended = { kind: data.kind, previous: null, ok: false, stopped: false, line, log: null, locales: [], before: 0,
-        view: { kind: data.kind, level: "attention", phase: "failed", written: 0, left: 0, line, log: null } } as Ended;
+        view: { kind: data.kind, level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null } } as Ended;
       ctx.refresh();
       return;
     }

@@ -9,6 +9,8 @@
   "settings.group.notifications.about": "Choose which events show a notification and how often. Every event is still listed on its screen, whatever is chosen here.",
   "settings.group.folders.label": "Folders",
   "settings.group.folders.about": "Choose where models, working files and translation memory are kept. Automatic picks a folder on this PC that has enough space.",
+  "settings.group.ollama.label": "Ollama",
+  "settings.group.ollama.about": "Choose the folder Ollama keeps its models in. The tool only records the folder. Ollama has to be restarted by you to use it.",
   "settings.group.assistants.label": "Assistants and other Saropa tools",
   "settings.group.assistants.about": "Choose what AI assistants in VS Code may do with this tool. Other Saropa extensions can also be told about broken texts.",
   "settings.group.screens.label": "Screens and checks",
@@ -208,6 +210,8 @@
 
   "settings.row.b60.label": "More folders never changed by this tool",
   "settings.row.b60.about": "Folders the tool must never write into, chosen with the folder picker. saropa_lints is always protected and is not part of this list.",
+  "settings.row.b61.label": "Ollama model folder",
+  "settings.row.b61.about": "The folder you chose for Ollama's models. This only saves the folder. Ollama uses it after it is restarted with OLLAMA_MODELS set to this folder.",
   "settings.row.c1.label": "This project's languages, kept by the tool",
   "settings.row.c1.about": "The project's languages as the tool keeps them while changes to the project are not allowed. Once they are, the project's own settings file holds them.",
   "settings.row.c2.label": "This project's glossary, kept by the tool",

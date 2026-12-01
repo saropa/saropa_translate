@@ -167,7 +167,10 @@ describe("overview screen", () => {
     const de = rows[2];
     assert.equal(one(de, "ov-row-name").textContent, "German");
     assert.equal(one(de, "ov-row-pct").textContent, "98% complete");
-    assert.ok(de.classList.contains("level-problem"));
+    // One signal per status: the badge word; no colored border class on the row.
+    assert.ok(!de.classList.contains("level-problem"));
+    // Only non-zero counts (German has no warnings or missing texts in the fixture sum shown here).
+    assert.ok(!one(de, "ov-row-counts").textContent.includes(": 0"), "no zero counts");
     assert.equal(one(de, "kit-status-word").textContent, "Broken texts");
     assert.ok(byClass(de, "kit-flag").length === 1, "a flag");
     const button = one(de, "kit-menu-button");
@@ -183,6 +186,17 @@ describe("overview screen", () => {
     one(it_, "kit-menu-button").click();
     const itItems = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
     assert.deepEqual(itItems, ["Translate Missing Texts", "Open Problems", "Export Report", "Remove Language"]);
+  });
+
+  it("drops the headline translate button when the finish card starts the same run, and bans Almost", () => {
+    const l = load();
+    const base = state();
+    l.tab({ ...base, primary: { kind: "translate_missing", count: 12 } });
+    const finish = byClass(l.panel, "ov-card").find((c) => c.getAttribute("data-card") === "finish")!;
+    assert.ok(finish.textContent.includes("Few texts left"));
+    assert.ok(!finish.textContent.includes("Almost"));
+    assert.equal(l.panel.findAll((el) => el.tagName === "button" && /Translate 12 Missing Texts/.test(el.textContent)).length, 0,
+      "the card carries the action");
   });
 
   it("sorts A to Z or by completeness, remembers the choice and keeps the row nodes", () => {
@@ -360,6 +374,11 @@ describe("overview files", () => {
       "add_to_list", "remove_language"]) {
       assert.ok(keys.includes("overview.menu." + item), item);
     }
+    for (const dead of ["overview.row.counts", "overview.row.clean", "overview.headline.counts"]) {
+      assert.ok(!keys.includes(dead), dead + " was replaced by overview.count.*");
+    }
+    assert.ok(!JSON.stringify(JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "overview.en.json"), "utf8")))
+      .includes("bar at the top"), "progress is in the card, not a bar elsewhere");
     for (const level of ["ok", "attention", "problem"]) {
       assert.ok(keys.includes("overview.row.word." + level), level);
     }

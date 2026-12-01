@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 
 import { MAX_FILES, ReportsFs, listFiles, readLogHead, runReports } from "../../src/checks/kinds/reports";
 import { CheckContext, CliResult } from "../../src/checks/types";
+import { DEFAULT_GATE, gateOptionsOf, parseGate, setGateOptions } from "../../src/screens/tabs/gateOptions";
 import { FIXTURES } from "./helpers";
 
 const PROJECT = path.resolve("my_app");
@@ -73,8 +74,13 @@ describe("reports check", () => {
     const { ctx, calls } = context({ "guard status": "guard.installed", "guard remove": "guard.installed",
       coverage_report: "coverage-readme.preview" });
     const data = await runReports(ctx, folder(["report.html"]));
+    // The last call is the release check under the standard rules (no gate flag is passed by default).
     assert.deepEqual(calls, [["guard", PROJECT, "status", "--json"], ["guard", PROJECT, "remove", "--preview", "--json"],
-      ["coverage_report", "--readme", "--project", PROJECT, "--preview", "--json"]]);
+      ["coverage_report", "--readme", "--project", PROJECT, "--preview", "--json"],
+      ["catalog_check", PROJECT, "--format", "json"]]);
+    // A tool that prints nothing for the gate leaves it unknown, never "nothing blocks".
+    assert.equal(data.gate, null);
+    assert.deepEqual(data.gateOptions, { everyProblem: false, missing: false, orphans: false });
     assert.equal(data.folder, path.join(PROJECT, "reports"));
     assert.equal(data.toolReports, path.join(TOOL, "reports"));
     assert.equal(data.guard?.installed, true);
@@ -88,9 +94,42 @@ describe("reports check", () => {
     assert.equal(data.guard, null);
     assert.equal(data.guardChange, null);
     assert.equal(data.readme, null);
-    // Without a status there is no change to preview.
-    assert.equal(calls.length, 2);
+    // Without a status there is no change to preview: the README preview and the release check remain.
+    assert.equal(calls.length, 3);
     assert.equal(data.files.length, 1);
     assert.deepEqual(fsx.listed, [path.join(TOOL, "reports")]);
+  });
+});
+
+describe("reports check: the release check rules", () => {
+  const ok = JSON.stringify({ schema: "catalog-check.v1", ok: false, checked: 4,
+    counts: { failing: 2, missing: 1, orphans: 0, repeated: 0 } });
+  /** The gate's own answer: exit 1 (something would block) with the document on stdout. */
+  const gateAnswer = (): CliResult => ({ code: 1, stdout: ok, stderr: "", json: JSON.parse(ok), reason: "exit" });
+
+  it("passes each ticked rule to catalog_check and reads the document it prints on exit 1", async () => {
+    const dir = path.resolve("gate_project");
+    setGateOptions(dir, { everyProblem: true, missing: true, orphans: true });
+    const calls: string[][] = [];
+    const ctx = { project: { name: "g", folder: dir }, repo: TOOL, python: ["py"], cli: (args: string[]) => {
+      calls.push(args);
+      return Promise.resolve(args[0] === "catalog_check" ? gateAnswer() : answer(null));
+    } } as unknown as CheckContext;
+    const data = await runReports(ctx, folder([]));
+    assert.deepEqual(calls.find((c) => c[0] === "catalog_check"),
+      ["catalog_check", dir, "--format", "json", "--fail-on", "any", "--fail-on-missing", "--fail-on-orphans"]);
+    assert.equal(data.gate?.ok, false);
+    assert.equal(data.gate?.counts.failing, 2);
+    assert.deepEqual(data.gateOptions, { everyProblem: true, missing: true, orphans: true });
+    // Another project keeps the standard rules.
+    assert.deepEqual(gateOptionsOf(path.resolve("other_project")), DEFAULT_GATE);
+  });
+
+  it("refuses a document that is not catalog-check.v1 or has a count that is not a number", () => {
+    assert.equal(parseGate({ schema: "other", ok: true, checked: 1, counts: {} }), null);
+    assert.equal(parseGate({ schema: "catalog-check.v1", ok: true, checked: 1,
+      counts: { failing: "0", missing: 0, orphans: 0, repeated: 0 } }), null);
+    assert.equal(parseGate(null), null);
+    assert.equal(parseGate(JSON.parse(ok))?.counts.missing, 1);
   });
 });

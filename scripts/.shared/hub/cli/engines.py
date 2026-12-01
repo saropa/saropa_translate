@@ -12,7 +12,7 @@ Command (``scripts/translate.py engines ...``)::
     engines old-strings  [--project NAME ...] [--old-model GLOB ...] [--format text|json]
     engines ollama install|update|start [--format text|jsonl]
     engines nllb-folder PATH [--format text|json]
-    engines blobs        (--scan | --delete | --move FOLDER | --ignore PATH | --use PATH) [--store PATH] [--dry-run]
+    engines blobs        (--scan | --delete | --move FOLDER | --ignore PATH | --use PATH) [--store PATH] [--permanent] [--dry-run]
                          [--format text|json]
 
 * ``status`` (read only, offline): Ollama up or down and its version, the
@@ -45,7 +45,9 @@ Command (``scripts/translate.py engines ...``)::
   (``hub.engines.blobs``). ``--dry-run`` reports and changes nothing. Unused models are removed with ``remove``.
   ``--scan`` also lists every Ollama store on the fixed drives (shallow, read only). ``--store PATH`` points
   ``--delete``/``--move`` at a stray (non-active) store's model folders instead of the active store's unused blobs;
-  the active store itself is never touched whole. ``--ignore PATH`` hides a store for good. ``--use PATH`` records
+  the active store itself is never touched whole, and a ``--store`` the scan does not list is refused.
+  ``--delete`` sends files to the Recycle Bin (Windows) when the bin has room and refuses otherwise; ``--permanent``
+  (with ``--delete`` only) deletes for good. ``--ignore PATH`` hides a store for good. ``--use PATH`` records
   the folder as the hub's configured Ollama model folder and prints the steps; Ollama is never started or restarted.
 
 Every check, download, trial and default change is logged
@@ -63,7 +65,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
-from hub.engines import actions, blobs, commands, eventlog, online, upgrade
+from hub.engines import actions, blob_origin, blobs, commands, eventlog, online, trash, upgrade
 from hub.engines import nllb as nllb_disk
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
@@ -188,6 +190,7 @@ def configure(parser) -> None:
             mode.add_argument("--ignore", default=None, metavar="PATH", help=t("engines.opt.blobs_ignore"))
             mode.add_argument("--use", default=None, metavar="PATH", help=t("engines.opt.blobs_use"))
             p.add_argument("--store", default=None, metavar="PATH", help=t("engines.opt.blobs_store"))
+            p.add_argument("--permanent", action="store_true", help=t("engines.opt.blobs_permanent"))
             p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.blobs_dry"))
         if name == "old-strings":
             p.add_argument("--project", action="append", default=[], metavar="NAME", help=t("engines.opt.project"))
@@ -619,16 +622,29 @@ def _active_store() -> tuple[Path, str]:
     return active_store.resolve()
 
 
+def _origin_logs() -> list[Path]:
+    """The Ollama server logs read for "last used" in the unused-files preview (the log ``active_store`` reads, plus rotated ones)."""
+    from hub.pc_profile import active_store  # noqa: PLC0415 - reads Ollama's own files only
+
+    return blob_origin.server_logs(active_store._app_files(dict(os.environ), Path(os.path.expanduser("~")))[1])  # noqa: SLF001
+
+
 def _known_stores(root: Path) -> list:
     """Folders worth listing beside the active one: the variable, the per-user default and the hub's chosen folder."""
     chosen = engine_settings.load(root).ollama_models
     return [os.environ.get("OLLAMA_MODELS"), Path.home() / ".ollama" / "models", chosen]
 
 
+def _protected_stores(root: Path) -> list:
+    """Folders Ollama may read at its next start (any source) plus the hub's chosen one: never deleted or moved whole."""
+    from hub.pc_profile import active_store  # noqa: PLC0415
+
+    return [*active_store.all_named(), engine_settings.load(root).ollama_models]
+
+
 def _use_steps(folder: str) -> dict:
     """What the person does to make Ollama read *folder*; the hub itself changes nothing of Ollama's."""
-    windows = _platform() == commands.WINDOWS
-    line = f'setx OLLAMA_MODELS "{folder}"' if windows else f'export OLLAMA_MODELS="{folder}"'
+    line = commands.ollama_models_command(folder, _platform() == commands.WINDOWS)
     return {"command": line, "steps": [t("engines.blobs.use.step_set", folder=folder), t("engines.blobs.use.step_move"),
                                        t("engines.blobs.use.step_restart")]}
 
@@ -709,7 +725,15 @@ def _blobs(args, root: Path) -> int:
         hidden = blobs.load_ignored(root)
         rows, cut = blobs.discover(store, _known_stores(root))
         found["stores"] = [r for r in rows if r["active"] or not any(model_store.same_folder(r["path"], h) for h in hidden)]
+        # The "before you delete" preview: where each unused file came from, read from the OTHER stores' manifests (all
+        # found stores, hidden ones too: hiding only declutters the list) and from the server log. Fields are added, none replaced.
+        found["orphans"] = blob_origin.annotate(found["orphans"], Path(found["blobs_dir"]),
+                                                [Path(r["path"]) for r in rows if not r["active"]], _origin_logs())
         found["search_cut"] = cut
+        # What Delete would do for each target: Recycle Bin when the bin has room, else permanent (and why).
+        found["trash"] = trash.plan(Path(found["blobs_dir"]), found["orphan_bytes"])
+        for r in found["stores"]:
+            r["trash"] = trash.plan(Path(r["path"]), r["bytes"])
         found["configured_folder"] = engine_settings.load(root).ollama_models
         found["active_store"] = str(store)
         eventlog.write("engines.blobs.scan", {"stores": len(found["stores"]), "orphans": found["orphan_count"], "bytes": found["orphan_bytes"],
@@ -734,6 +758,11 @@ def _blobs(args, root: Path) -> int:
                    state=t("engines.blobs.store.active") if st["active"] else t("engines.blobs.store.stray")))
         return _common.OK
     moving = args.move is not None
+    # Permanent delete is its own flag, and only for --delete: no other mode may carry it.
+    if args.permanent and not args.delete:
+        return _blobs_refused(args, blobs.Refused("permanent_needs_delete", ""))
+    # Delete goes to the Recycle Bin unless --permanent; a bin that cannot take it refuses instead of deleting for good.
+    to_trash = bool(args.delete) and not args.permanent
     label = t("engines.progress.blobs_move" if moving else "engines.progress.blobs_delete")
     step = "blobs_move" if moving else "blobs_delete"
 
@@ -742,14 +771,20 @@ def _blobs(args, root: Path) -> int:
         _common.progress(label, done=done // MB, total=total // MB, item=name[:19] or None, step=step)
 
     try:
+        if args.store:
+            # Only a store the scan lists may be acted on whole (no typed path, drive root or look-alike folder).
+            blobs.require_listed(Path(args.store), store, _known_stores(root))
+        protect = _protected_stores(root)
         if args.store and moving:
-            result = blobs.move_store(Path(args.store), store, Path(args.move), dry_run=args.dry_run, progress=progress)
+            result = blobs.move_store(Path(args.store), store, Path(args.move), dry_run=args.dry_run, protect=protect,
+                                      progress=progress)
         elif args.store:
-            result = blobs.delete_store(Path(args.store), store, dry_run=args.dry_run, progress=progress)
+            result = blobs.delete_store(Path(args.store), store, dry_run=args.dry_run, to_trash=to_trash, protect=protect,
+                                        progress=progress)
         elif moving:
             result = blobs.move(store, Path(args.move), dry_run=args.dry_run, progress=progress)
         else:
-            result = blobs.delete(store, dry_run=args.dry_run, progress=progress)
+            result = blobs.delete(store, dry_run=args.dry_run, to_trash=to_trash, progress=progress)
     except blobs.Refused as exc:
         return _blobs_refused(args, exc)
     except OSError as exc:
@@ -766,6 +801,9 @@ def _blobs(args, root: Path) -> int:
         summary = t("engines.blobs.dry", count=result["count"], size=size)
     elif moving:
         summary = t("engines.blobs.moved", size=size, count=result["count"], destination=result["destination"])
+    elif result.get("trashed"):
+        # The space comes back only when the bin is emptied: said in the verdict itself.
+        summary = t("engines.blobs.trashed", size=size, count=result["count"])
     else:
         summary = t("engines.blobs.deleted", size=size, count=result["count"])
     # A partly failed run says so after the verdict: the files left behind are still listed by the next scan.

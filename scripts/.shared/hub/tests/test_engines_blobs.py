@@ -10,6 +10,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -23,7 +24,7 @@ import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
 from hub.cli import engines as cli  # noqa: E402
-from hub.engines import blobs  # noqa: E402
+from hub.engines import blob_origin, blobs, commands, trash  # noqa: E402
 
 # Distinct 64-hex digests, so each synthetic blob has a valid sha256 file name.
 USED = "a" * 64
@@ -54,6 +55,23 @@ def make_manifest(store: Path, tag: str, digests: list[str], *, v2: bool = False
     return path
 
 
+BIN_ROOM = {"mode": "trash", "reason": "", "free_bytes": 10**12}
+
+
+def fake_send(path: Path) -> int:
+    """Stands in for the Shell: removes the item and records it, so no test touches the real Recycle Bin."""
+    FAKE_BIN.append(path.name)
+    if path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+    return 0
+
+
+# Names the fake bin received, in order (reset per test by StoreCase.setUp).
+FAKE_BIN: list[str] = []
+
+
 class StoreCase(unittest.TestCase):
     """A temp folder per test, with the clock fixed so ages are exact."""
 
@@ -66,6 +84,15 @@ class StoreCase(unittest.TestCase):
         patch = mock.patch.object(blobs, "_free_bytes", lambda p: 10**13)
         patch.start()
         self.addCleanup(patch.stop)
+        # The Recycle Bin is always a fake with room; individual tests replace the plan to simulate a full bin.
+        FAKE_BIN.clear()
+        for target, value in ((trash, "_send"), (trash, "plan")):
+            replacement = fake_send if value == "_send" else (lambda p, need: dict(BIN_ROOM))
+            patcher = mock.patch.object(target, value, replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        # Server logs the preview may read: none unless a test writes one (never the real Ollama log).
+        self.logs: list[Path] = []
 
     def standard(self, store: Path | None = None) -> Path:
         """One used model (config + weights) and one orphan, both old."""
@@ -265,6 +292,166 @@ class MoveTests(StoreCase):
         self.assertEqual(ctx.exception.code, "busy")
 
 
+class SafetyTests(StoreCase):
+    """Defects found in review: raced manifests, capital digests, links, half copies, relative destinations."""
+
+    def test_manifest_written_after_the_scan_protects_its_blob(self) -> None:
+        s = self.standard()
+        real = blobs.scan
+
+        def scan_then_pull_finishes(store):
+            found = real(store)
+            # A pull finishes between the scan and the removal: its manifest now names the orphan.
+            make_manifest(s, "fresh", [CONFIG, ORPHAN])
+            return found
+
+        with mock.patch.object(blobs, "scan", scan_then_pull_finishes):
+            r = blobs.delete(s)
+        self.assertEqual(r["count"], 0)
+        self.assertEqual(len(r["failed"]), 1)
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_manifest_with_capital_hex_still_protects_the_blob(self) -> None:
+        make_manifest(self.store, "caps", [CONFIG.upper(), ORPHAN.upper()])
+        make_blob(self.store, CONFIG, 10)
+        make_blob(self.store, ORPHAN, 50)
+        self.assertEqual(blobs.scan(self.store)["orphan_count"], 0)
+
+    def test_move_removes_the_half_copy_when_the_copy_fails(self) -> None:
+        s = self.standard()
+        dest = self.root / "dest"
+        with mock.patch.object(blobs, "CHUNK", 1000):
+            real_replace = os.replace
+
+            def broken(a, b):
+                raise OSError("disk full")
+
+            with mock.patch.object(os, "replace", broken):
+                r = blobs.move(s, dest)
+            self.assertEqual(os.replace, real_replace)
+        self.assertEqual(len(r["failed"]), 1)
+        self.assertEqual([p.name for p in dest.iterdir()], [])
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_relative_destination_is_refused(self) -> None:
+        s = self.standard()
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.move(s, Path("relative"))
+        self.assertEqual(ctx.exception.code, "dest_relative")
+
+    def test_trash_route_is_refused_when_the_bin_cannot_take_it(self) -> None:
+        s = self.standard()
+        with mock.patch.object(trash, "plan", lambda p, need: {"mode": "permanent", "reason": "too_big", "free_bytes": 1}):
+            with self.assertRaises(blobs.Refused) as ctx:
+                blobs.delete(s, to_trash=True)
+        self.assertEqual((ctx.exception.code, ctx.exception.detail), ("trash_unavailable", "too_big"))
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_trash_delete_uses_the_bin_and_reports_it(self) -> None:
+        s = self.standard()
+        r = blobs.delete(s, to_trash=True)
+        self.assertTrue(r["trashed"])
+        self.assertEqual(FAKE_BIN, [f"sha256-{ORPHAN}"])
+        self.assertTrue((s / "blobs" / f"sha256-{USED}").exists())
+
+    def test_link_inside_a_stray_store_is_refused(self) -> None:
+        self.standard()
+        stray = self.root / "OllamaModels"
+        make_manifest(stray, "old", [CONFIG, USED2])
+        make_blob(stray, CONFIG, 10)
+        elsewhere = self.root / "precious"
+        elsewhere.mkdir()
+        (elsewhere / "keep.txt").write_text("keep", encoding="utf-8")
+        link = stray / "blobs" / "sub"
+        try:
+            os.symlink(elsewhere, link, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not permitted on this machine")
+        with self.assertRaises(blobs.Refused) as ctx:
+            blobs.delete_store(stray, self.store)
+        self.assertEqual(ctx.exception.code, "link_inside")
+        self.assertTrue((elsewhere / "keep.txt").exists())
+
+    def test_require_listed_refuses_an_unlisted_folder_and_accepts_a_listed_one(self) -> None:
+        self.standard()
+        stray = self.root / "OllamaModels"
+        make_manifest(stray, "old", [CONFIG, USED2])
+        make_blob(stray, USED2, 50)
+        blobs.require_listed(stray, self.store, [], roots=[self.root])
+        with tempfile.TemporaryDirectory() as other:
+            odd = Path(other) / "odd"
+            make_blob(odd, USED2, 5)
+            with self.assertRaises(blobs.Refused) as ctx:
+                blobs.require_listed(odd, self.store, [], roots=[self.root])
+            self.assertEqual(ctx.exception.code, "not_listed")
+
+    def test_protected_folder_is_refused_whole(self) -> None:
+        self.standard()
+        stray = self.root / "OllamaModels"
+        make_manifest(stray, "old", [CONFIG, USED2])
+        make_blob(stray, USED2, 50)
+        with self.assertRaises(blobs.Refused):
+            blobs.delete_store(stray, self.store, protect=[str(stray)])
+        with self.assertRaises(blobs.Refused):
+            blobs.move_store(stray, self.store, self.root / "dest", protect=[str(stray)])
+
+
+class QuotingTests(unittest.TestCase):
+    """``commands.ollama_models_command``: a folder name is text in the pasted line, never shell code."""
+
+    def test_posix_names_are_single_quoted(self) -> None:
+        f = commands.ollama_models_command
+        self.assertEqual(f("/a b/$(id)", False), "export OLLAMA_MODELS='/a b/$(id)'")
+        self.assertEqual(f("/a`id`", False), "export OLLAMA_MODELS='/a`id`'")
+        self.assertEqual(f('/a"b', False), "export OLLAMA_MODELS='/a\"b'")
+        self.assertEqual(f("/it's", False), "export OLLAMA_MODELS='/it'\\''s'")
+        self.assertEqual(f("/plain", False), "export OLLAMA_MODELS='/plain'")
+
+    def test_windows_plain_name_keeps_setx_and_risky_names_get_the_literal_form(self) -> None:
+        f = commands.ollama_models_command
+        self.assertEqual(f("D:\\my models", True), 'setx OLLAMA_MODELS "D:\\my models"')
+        literal = "[Environment]::SetEnvironmentVariable('OLLAMA_MODELS', '%s', 'User')"
+        self.assertEqual(f("D:\\a$b", True), literal % "D:\\a$b")
+        self.assertEqual(f("D:\\a`b", True), literal % "D:\\a`b")
+        self.assertEqual(f("D:\\it's", True), literal % "D:\\it''s")
+        self.assertEqual(f("D:\\100%", True), literal % "D:\\100%")
+        self.assertEqual(f("D:\\m\\", True), literal % "D:\\m\\")
+
+
+class TrashTests(unittest.TestCase):
+    """``trash.plan``: the Recycle Bin is trusted only when it can hold the item; nothing real is queried."""
+
+    def plan(self, state: dict, need: int, *, available: bool = True) -> dict:
+        with mock.patch.object(trash, "available", lambda: available), \
+                mock.patch.object(trash, "_bin_state", lambda root: state):
+            return trash.plan(Path("C:\\x"), need)
+
+    def test_room_means_trash(self) -> None:
+        r = self.plan({"fixed": True, "enabled": True, "capacity": 100, "used": 20, "assumed": False}, 80)
+        self.assertEqual((r["mode"], r["reason"], r["free_bytes"]), ("trash", "", 80))
+
+    def test_item_over_the_free_room_is_permanent(self) -> None:
+        r = self.plan({"fixed": True, "enabled": True, "capacity": 100, "used": 20, "assumed": False}, 81)
+        self.assertEqual((r["mode"], r["reason"]), ("permanent", "too_big"))
+
+    def test_switched_off_removable_unreadable_and_other_platforms(self) -> None:
+        base = {"fixed": True, "enabled": True, "capacity": 100, "used": 0, "assumed": False}
+        self.assertEqual(self.plan({**base, "enabled": False}, 1)["reason"], "disabled")
+        self.assertEqual(self.plan({**base, "fixed": False}, 1)["reason"], "not_fixed")
+        self.assertEqual(self.plan({**base, "used": None}, 1)["reason"], "unknown")
+        self.assertEqual(self.plan(base, 1, available=False)["reason"], "platform")
+
+    def test_send_fails_when_the_item_is_still_there(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "x"
+            f.write_bytes(b"1")
+            # A Shell that says "done" but leaves the file is not believed.
+            with mock.patch.object(trash, "_send", lambda p: 0), self.assertRaises(OSError):
+                trash.send(f)
+            with mock.patch.object(trash, "_send", lambda p: 5), self.assertRaises(OSError):
+                trash.send(f)
+
+
 class UnusedModelTests(unittest.TestCase):
     def test_keeps_default_hub_and_registry_models(self) -> None:
         installed = [{"tag": "qwen3:8b", "size_bytes": 5}, {"tag": "old:1b", "size_bytes": 9}, {"tag": "reg:2b", "size_bytes": 7},
@@ -273,8 +460,88 @@ class UnusedModelTests(unittest.TestCase):
         self.assertEqual([r["tag"] for r in rows], ["old:1b"])
 
 
+class OriginPreviewTests(StoreCase):
+    """The "before you delete" preview: origin from other stores' manifests, last use from the server log."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.old = self.root / "old_store"
+
+    def write_log(self, *lines: str) -> Path:
+        """A synthetic server log in the temp folder."""
+        log = self.root / "logs" / "server.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(os.linesep.join(lines) + os.linesep, encoding="utf-8")
+        self.logs = [log]
+        return log
+
+    def test_origin_known_from_an_older_store_manifest_and_log(self) -> None:
+        s = self.standard()
+        # The same model survives in an older folder; its manifest names the orphan's digest.
+        make_manifest(self.old, "8b", [CONFIG, ORPHAN])
+        self.write_log(f"time=2026-10-02T09:00:00.1+11:00 level=INFO msg=load model=/m/blobs/sha256-{ORPHAN}",
+                       f"time=2026-10-20T09:00:00.1+11:00 level=INFO msg=load model=/m/blobs/sha256-{ORPHAN}",
+                       f"time=2026-11-01T09:00:00.1+11:00 level=INFO msg=other sha256-{USED}")
+        found = blobs.scan(s)
+        row = blob_origin.annotate(found["orphans"], Path(found["blobs_dir"]), [self.old], self.logs)[0]
+        self.assertEqual((row["model"], row["origin_known"], row["last_used"]), ("m:8b", True, "2026-10-20"))
+        self.assertRegex(row["modified"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertRegex(row["model_date"], r"^\d{4}-\d{2}-\d{2}$")
+        # Old fields stay.
+        self.assertEqual((row["bytes"], row["age_days"]), (5000, 10))
+
+    def test_origin_unknown_when_nothing_names_the_file(self) -> None:
+        s = self.standard()
+        row = blob_origin.annotate(blobs.scan(s)["orphans"], s / "blobs", [], [])[0]
+        self.assertEqual((row["model"], row["model_date"], row["last_used"], row["origin_known"]), (None, None, None, False))
+        self.assertIsNotNone(row["modified"])
+
+    def test_log_alone_gives_a_date_but_no_model(self) -> None:
+        s = self.standard()
+        self.write_log(f"time=2026-09-05T01:02:03Z level=INFO sha256:{ORPHAN}")
+        row = blob_origin.annotate(blobs.scan(s)["orphans"], s / "blobs", [], self.logs)[0]
+        self.assertEqual((row["model"], row["origin_known"], row["last_used"]), (None, False, "2026-09-05"))
+
+    def test_unreadable_other_manifest_is_skipped_not_fatal(self) -> None:
+        s = self.standard()
+        make_manifest(self.old, "bad", [CONFIG], text="{not json")
+        row = blob_origin.annotate(blobs.scan(s)["orphans"], s / "blobs", [self.old], [])[0]
+        self.assertFalse(row["origin_known"])
+
+    def test_partial_files_are_skipped_and_referenced_never_listed(self) -> None:
+        s = self.standard()
+        make_blob(s, "f" * 64, 700, name=f"sha256-{'f' * 64}-partial-0")
+        # A log line and an old manifest naming the USED digest must not turn it into an orphan.
+        make_manifest(self.old, "x", [CONFIG, USED])
+        self.write_log(f"time=2026-10-02T09:00:00Z sha256-{USED}")
+        found = blobs.scan(s)
+        rows = blob_origin.annotate(found["orphans"], Path(found["blobs_dir"]), [self.old], self.logs)
+        self.assertEqual([r["name"] for r in rows], [f"sha256-{ORPHAN}"])
+        self.assertEqual(found["partial_count"], 1)
+
+    def test_scan_json_adds_the_fields_and_keeps_the_old_ones(self) -> None:
+        self.standard()
+        make_manifest(self.old, "8b", [CONFIG, ORPHAN])
+        self.write_log(f"time=2026-10-20T09:00:00Z sha256-{ORPHAN}")
+        # The old folder is found as a store, so its manifest is read.
+        with mock.patch.object(blobs, "discover", lambda active, extra, **kw: (
+                [blobs.store_row(self.store, True), blobs.store_row(self.old, False)], False)):
+            _code, out, _ = self.run_cli("blobs", "--scan", "--format", "json")
+        row = json.loads(out)["orphans"][0]
+        self.assertEqual((row["name"], row["bytes"], row["model"], row["last_used"]), (f"sha256-{ORPHAN}", 5000, "m:8b", "2026-10-20"))
+
+    def test_delete_still_refuses_nothing_new(self) -> None:
+        # The preview reads only: a delete after an annotate removes exactly the orphan, as before.
+        s = self.standard()
+        blob_origin.annotate(blobs.scan(s)["orphans"], s / "blobs", [self.old], [])
+        self.assertEqual(blobs.delete(s)["removed"], [f"sha256-{ORPHAN}"])
+
+
 class CliTests(StoreCase):
     """The ``engines blobs`` subcommand: a mode flag is required, and each action needs its own."""
+
+    # Other folders the run treats as in use (a test sets this to simulate the app setting or the variable).
+    protected: list = []
 
     def parse(self, *argv: str) -> argparse.Namespace:
         parser = argparse.ArgumentParser()
@@ -286,6 +553,8 @@ class CliTests(StoreCase):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(cli, "_active_store", lambda: (self.store, "env")), \
                 mock.patch.object(cli, "_known_stores", lambda root: []), \
+                mock.patch.object(cli, "_protected_stores", lambda root: self.protected), \
+                mock.patch.object(cli, "_origin_logs", lambda: list(self.logs)), \
                 mock.patch.object(blobs, "fixed_roots", lambda: [self.root]), \
                 mock.patch.object(cli, "_unused_models", lambda a, r: [{"tag": "old:1b", "bytes": 9}]), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -314,8 +583,47 @@ class CliTests(StoreCase):
         s = self.standard()
         code, out, _ = self.run_cli("blobs", "--delete", "--format", "json")
         self.assertEqual(code, 0)
-        self.assertIn("Freed", json.loads(out)["summary"])
+        # Delete goes to the Recycle Bin by default, and the line says the space returns only when it is emptied.
+        self.assertIn("Moved to the Recycle Bin. Empty it to free", json.loads(out)["summary"])
+        self.assertEqual(FAKE_BIN, [f"sha256-{ORPHAN}"])
         self.assertFalse((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_permanent_delete_needs_its_flag_and_says_so(self) -> None:
+        s = self.standard()
+        code, out, _ = self.run_cli("blobs", "--delete", "--permanent", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertIn("Deleted permanently.", json.loads(out)["summary"])
+        self.assertEqual(FAKE_BIN, [])
+        self.assertFalse((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_full_bin_refuses_instead_of_deleting_for_good(self) -> None:
+        s = self.standard()
+        full = {"mode": "permanent", "reason": "too_big", "free_bytes": 10}
+        with mock.patch.object(trash, "plan", lambda p, need: dict(full)):
+            code, out, _ = self.run_cli("blobs", "--delete", "--format", "json")
+        self.assertEqual(code, 2)
+        self.assertIn("--permanent", json.loads(out)["summary"])
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_permanent_without_delete_is_refused(self) -> None:
+        s = self.standard()
+        code, _, _ = self.run_cli("blobs", "--move", str(self.root / "elsewhere"), "--permanent", "--format", "json")
+        self.assertEqual(code, 2)
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_relative_or_empty_move_destination_is_refused(self) -> None:
+        s = self.standard()
+        for dest in ("", "relative/dir"):
+            code, _, _ = self.run_cli("blobs", "--move", dest, "--format", "json")
+            self.assertEqual(code, 2, dest)
+        self.assertTrue((s / "blobs" / f"sha256-{ORPHAN}").exists())
+
+    def test_scan_carries_the_trash_plan_for_each_target(self) -> None:
+        self.standard()
+        _, out, _ = self.run_cli("blobs", "--scan", "--format", "json")
+        doc = json.loads(out)
+        self.assertEqual(doc["trash"]["mode"], "trash")
+        self.assertTrue(all("trash" in row for row in doc["stores"]))
 
     def test_refusal_exits_2_with_summary(self) -> None:
         s = self.standard()
@@ -455,9 +763,9 @@ class StrayCliTests(CliTests):
         self.assertEqual([s["path"] for s in json.loads(out)["stores"]], [str(self.store)])
 
     def test_delete_with_store_flag_acts_on_that_store_only(self) -> None:
-        code, out, _ = self.run_cli("blobs", "--delete", "--store", str(self.stray), "--format", "json")
+        code, out, _ = self.run_cli("blobs", "--delete", "--permanent", "--store", str(self.stray), "--format", "json")
         self.assertEqual(code, 0)
-        self.assertIn("Freed", json.loads(out)["summary"])
+        self.assertIn("Deleted permanently", json.loads(out)["summary"])
         self.assertFalse((self.stray / "blobs").exists())
         self.assertTrue((self.store / "blobs" / f"sha256-{ORPHAN}").exists())
 
@@ -465,6 +773,34 @@ class StrayCliTests(CliTests):
         code, _out, _ = self.run_cli("blobs", "--delete", "--store", str(self.store), "--format", "json")
         self.assertEqual(code, 2)
         self.assertTrue((self.store / "blobs" / f"sha256-{USED}").exists())
+
+    def test_store_flag_to_the_recycle_bin_sends_each_model_folder(self) -> None:
+        code, out, _ = self.run_cli("blobs", "--delete", "--store", str(self.stray), "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertIn("Moved to the Recycle Bin", json.loads(out)["summary"])
+        self.assertEqual(sorted(FAKE_BIN), ["blobs", "manifests"])
+        self.assertFalse((self.stray / "blobs").exists())
+
+    def test_store_flag_outside_the_scan_list_is_refused(self) -> None:
+        # Holds a blobs folder, but sits outside every searched drive root and every known location.
+        with tempfile.TemporaryDirectory() as other:
+            stranger = Path(other) / "SomeOtherApp"
+            make_blob(stranger, USED2, 50)
+            for extra in ((), ("--permanent",)):
+                code, out, _ = self.run_cli("blobs", "--delete", *extra, "--store", str(stranger), "--format", "json")
+                self.assertEqual(code, 2)
+                self.assertIn("not one of the Ollama folders", json.loads(out)["summary"])
+            self.assertTrue((stranger / "blobs" / f"sha256-{USED2}").exists())
+
+    def test_store_flag_naming_a_folder_the_app_or_variable_uses_is_refused(self) -> None:
+        # The server log names only the last start's folder; the next start may read this one.
+        self.protected = [str(self.stray)]
+        try:
+            code, _, _ = self.run_cli("blobs", "--delete", "--permanent", "--store", str(self.stray), "--format", "json")
+        finally:
+            self.protected = []
+        self.assertEqual(code, 2)
+        self.assertTrue((self.stray / "blobs" / f"sha256-{USED2}").exists())
 
     def test_use_records_the_folder_and_shows_steps(self) -> None:
         code, out, _ = self.run_cli("blobs", "--use", str(self.stray), "--format", "json")
@@ -478,6 +814,11 @@ class StrayCliTests(CliTests):
     def test_use_refuses_a_missing_folder(self) -> None:
         code, _, _ = self.run_cli("blobs", "--use", str(self.root / "nope"), "--format", "json")
         self.assertEqual(code, 2)
+
+
+# The preview's JSON test drives the same command runner as the CLI tests (one copy of the patching).
+OriginPreviewTests.parse = CliTests.parse
+OriginPreviewTests.run_cli = CliTests.run_cli
 
 
 if __name__ == "__main__":

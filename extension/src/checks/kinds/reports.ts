@@ -3,6 +3,8 @@
  * reports folder, the commit check (guard.v1) and the README progress table (coverage-readme.v1).
  * Release readiness is not here: it comes from the project check, which this kind follows.
  *
+ * It also reads the release check (`catalog_check`) under the rules ticked on the screen (gateOptions.ts).
+ *
  * Read only. The commit check and the README table are asked with previews, so the screen can say
  * what each button would change before it is clicked, and the click can ask for confirmation at once.
  * One unreadable part never hides the others: each is null on its own, the rest is still shown.
@@ -13,6 +15,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { isProtectedFolder, LOG_FOLDER } from "../../logFile";
+import { gateArgs, gateOptionsOf, parseGate } from "../../screens/tabs/gateOptions";
 import { CheckContext, CheckDefinition, CliResult, CoverageReadme, GuardStatus, ReportFile, ReportsData } from "../types";
 
 /** The most files the screen lists (one control each, at most seven in a card); older ones stay in the folder. */
@@ -120,7 +123,11 @@ export async function runReports(ctx: CheckContext, fsx: ReportsFs = REAL_FS): P
     : null;
   const readme = doc<CoverageReadme>(await ctx.cli(["coverage_report", "--readme", "--project", project, "--preview", "--json"]),
     "coverage-readme.v1");
-  return { folder, toolReports, files: listed.files, total: listed.total, guard, guardChange, readme };
+  // The release check under the rules the user ticked. Exit 1 (something would block) still prints the
+  // document, so only a missing or malformed document leaves it null.
+  const gateOptions = gateOptionsOf(project);
+  const gate = parseGate((await ctx.cli(gateArgs(project, gateOptions))).json);
+  return { folder, toolReports, files: listed.files, total: listed.total, guard, guardChange, readme, gate, gateOptions };
 }
 
 // Release readiness follows the project check; a minute-old list is refreshed when the tab opens.

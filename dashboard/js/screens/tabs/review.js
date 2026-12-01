@@ -70,7 +70,8 @@
       return t("review.made.by", { who: t("review.made.qwen_unknown") });
     }
     if (m.kind === "model") {
-      return t("review.made.by", { who: modelName(m.model) });
+      // Name and version only: the size is the model picker's fact, not every row's.
+      return t("review.made.by", { who: modelName(m.model && m.model.size ? Object.assign({}, m.model, { size: "" }) : m.model) });
     }
     const key = "review.engine." + m.engine;
     return m.engine !== "unknown" && i18n.has(key) ? t("review.made.by", { who: t(key) }) : t("review.made.not_recorded");
@@ -120,6 +121,12 @@
     let state = null;
     let chip = null;
     let model = null;
+    // Row ids whose maker is shown once on their group instead of on the row (rebuilt on every list draw).
+    let madeShared = {};
+    // The redo's optional filters: the old model that made the texts ("" for any) and where their old
+    // text was found ("" for anywhere). Both only narrow the texts already chosen.
+    let oldModel = "";
+    let source = "";
     let editing = null;
     // The open Add to Glossary bar (one row at a time, like the editor): its row id, typed texts and node.
     let glossing = null;
@@ -130,6 +137,8 @@
     let restoreProtected = false;
     // The backup whose preview was last asked for, so an open section asks once and not on every state.
     let restoreAsked = null;
+    // The earlier redos: the filters last sent, so a redraw does not ask again for the same read.
+    let pastAsked = null;
     const contents = {};
     const p = {};
 
@@ -187,6 +196,7 @@
       p.loading = el("div", { class: "review-loading", role: "status", hidden: true });
       p.stricterUnknown = el("p", { class: "kit-muted review-stricter-unknown", hidden: true, text: t("review.stricter.unknown") });
       buildRestore();
+      buildPast();
       p.approval = el("div", { class: "review-approval", hidden: true });
       p.notice = el("div", { class: "review-notice", role: "status", hidden: true });
       p.confirm = el("div", { class: "review-confirm" });
@@ -205,13 +215,22 @@
         drawList(true);
         drawActions();
       } });
+      buildNarrow();
       p.modelBox = el("label", { class: "review-model", hidden: true });
       p.modelSelect = el("select", { class: "review-model-select" });
       p.modelSelect.addEventListener("change", function () { model = p.modelSelect.value || null; });
       kit.append(p.modelBox, [el("span", { class: "review-model-label", text: t("review.model.label") }), p.modelSelect]);
+      // Made by / Found in: narrow a redo to the texts one old model made, or found in one place.
+      p.oldSelect = el("select", { class: "review-model-select review-old-select" });
+      p.oldSelect.addEventListener("change", function () { oldModel = p.oldSelect.value; });
+      p.sourceSelect = el("select", { class: "review-model-select review-source-select" });
+      p.sourceSelect.addEventListener("change", function () { source = p.sourceSelect.value; });
+      p.narrowBox = el("div", { class: "review-narrow", hidden: true }, [
+        el("label", { class: "review-model" }, [el("span", { class: "review-model-label", text: t("review.narrow.made_by") }), p.oldSelect]),
+        el("label", { class: "review-model" }, [el("span", { class: "review-model-label", text: t("review.narrow.found_in") }), p.sourceSelect])]);
       p.primary = kit.primary("", function () { primaryClick(); });
       p.bulk = el("div", { class: "review-bulk", role: "group", "aria-label": t("review.bulk.label") });
-      p.actions = el("div", { class: "kit-actions review-actions" }, [p.modelBox, p.primary, p.bulk]);
+      p.actions = el("div", { class: "kit-actions review-actions" }, [p.modelBox, p.narrowBox, p.primary, p.bulk]);
       // One line saying what the group on screen holds, so "Locked" and the rest need no documentation.
       p.hint = el("p", { class: "kit-muted review-chip-hint" });
       p.hidden = el("p", { class: "kit-muted review-hidden", hidden: true });
@@ -240,8 +259,8 @@
       kit.append(p.more, [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn]);
       // The rarer actions below the list are secondary: one closed section.
       p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: [p.more, p.moreSlot] });
-      kit.append(p.body, [p.chips.node, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
-      kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.confirm, p.loading, p.body, p.restore]);
+      kit.append(p.body, [p.narrow.node, p.chips.node, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
+      kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.confirm, p.loading, p.body, p.restore, p.past]);
       node.appendChild(p.holder);
     }
 
@@ -278,6 +297,76 @@
           el("div", { class: "kit-actions" }, [p.restoreButton]), p.restoreSlot] });
       p.restore = p.restoreFold.node;
       p.restore.hidden = true;
+    }
+
+    // ---------------------------------------------------------------- earlier redos
+
+    /** The collapsed card of earlier redos; opening it, or changing a filter, reads them by itself. */
+    function buildPast() {
+      p.pastRun = el("select", { class: "review-pick-select review-past-run" });
+      p.pastRun.addEventListener("change", function () { askPast(true); });
+      p.pastDecision = el("select", { class: "review-pick-select review-past-decision" });
+      p.pastDecision.addEventListener("change", function () { askPast(true); });
+      p.pastStatus = el("div", { class: "review-restore-status", role: "status" });
+      p.pastList = el("ul", { class: "review-restore-list" });
+      p.pastSlot = kit.runSlot("past");
+      p.pastFold = kit.fold({ id: "review.past", title: t("review.past.title"), class: "review-restore",
+        titleClass: "review-restore-title", onToggle: function (open) {
+          // Opening reads the list again, so it is never older than the click.
+          if (open) { pastAsked = null; askPast(false); }
+        },
+        children: [
+          el("p", { class: "kit-muted", text: t("review.past.hint") }),
+          el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.past.run") }), p.pastRun]),
+          el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.past.decision") }), p.pastDecision]),
+          p.pastStatus, p.pastList, p.pastSlot] });
+      p.past = p.pastFold.node;
+      p.past.hidden = true;
+    }
+
+    /** Ask for the earlier redos with the filters as they stand; `changed` is true when a filter was touched. */
+    function askPast(changed) {
+      const key = JSON.stringify([p.pastRun.value, p.pastDecision.value]);
+      if (!changed && pastAsked === key) { return; }
+      pastAsked = key;
+      ctx.op("pastOpen", { run: p.pastRun.value, decision: p.pastDecision.value });
+    }
+
+    /** The earlier redos with their filters, drawn from the view model. */
+    function drawPast() {
+      const r = state && state.status === "ready" ? state.past : null;
+      p.past.hidden = !r;
+      if (!r) { return; }
+      p.pastRun.replaceChildren(el("option", { value: "", text: t("review.past.every_run") }));
+      r.runs.forEach(function (run) {
+        p.pastRun.appendChild(el("option", { value: run.run, text: run.at ? when(run.at) : run.run }));
+      });
+      p.pastRun.value = r.run;
+      p.pastDecision.replaceChildren(el("option", { value: "", text: t("review.past.any") }));
+      ["pending", "kept", "restored"].forEach(function (id) {
+        p.pastDecision.appendChild(el("option", { value: id, text: t("review.past.decision." + id) }));
+      });
+      p.pastDecision.value = r.decision;
+      p.pastStatus.replaceChildren();
+      const say = function (level, text) {
+        kit.append(p.pastStatus, [kit.status({ level: level }).node, el("span", { text: text })]);
+      };
+      if (r.loading) { say("checking", t("review.past.loading")); }
+      else if (r.error) { say("problem", r.error); }
+      else if (r.entries && !r.entries.length) { say("ok", t("review.past.empty")); }
+      p.pastList.replaceChildren();
+      (r.entries || []).forEach(function (e) {
+        const where = t("review.restore.where", { language: languageName(e.locale), key: e.key });
+        p.pastList.appendChild(el("li", { class: "review-restore-item" }, [
+          el("div", { class: "review-restore-text" }, [
+            el("p", { class: "review-id", text: where }),
+            el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.past.was") }),
+              el("span", { class: "review-text", dir: "auto", text: e.oldValue })]),
+            el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.past.became") }),
+              el("span", { class: "review-text", dir: "auto", text: e.newValue })])]),
+          kit.status({ level: e.decision === "pending" ? "attention" : "ok", word: t("review.past.decision." + e.decision) }).node]));
+      });
+      p.pastFold.update({ count: r.entries ? r.entries.length : null, level: r.error ? "problem" : null });
     }
 
     /**
@@ -374,7 +463,7 @@
             el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.restore.before") }),
               el("span", { class: "review-text", dir: "auto", text: shown(item.before) })])]),
           kit.status({ level: level, word: t("review.restore.status." + item.status) }).node]);
-        kit.statusFrame(entry, level);
+        // The badge is the row's one status signal; no colored border on top of it.
         p.restoreList.appendChild(entry);
         if (item.id === heldId && can) { box.focus(); }
       });
@@ -417,6 +506,8 @@
         // "The list below" is only said when there is one.
         p.top.appendChild(kit.failure({ line: state.failure.line, log: state.failure.log,
           fix: t(state.status === "ready" ? "review.failed.fix" : "review.failed.fix_none"),
+          // The check can be run again from the card itself, not only from the header's refresh icon.
+          retry: { label: t("kit.failure.retry"), onClick: function () { ctx.send({ type: "refresh" }); } },
           onOpenLog: state.failure.logRef ? function () { ctx.openRef(state.failure.logRef); } : null }));
       }
       if (state.status !== "ready") {
@@ -430,7 +521,8 @@
       // A failed recheck already says so in red; the last good list keeps a plain headline.
       const tone = state.lastGood ? "info" : !state.total ? "ok" : heldBack ? "bad" : "warn";
       p.headline = state.total
-        ? kit.headline({ tone: tone, title: tp("review.head.waiting", state.total), detail: t("review.head.how"),
+        ? kit.headline({ tone: tone, title: tp("review.head.waiting", state.total),
+          // No how-to paragraph: the hint under the chips says what the button does for the group on screen.
           checkedAt: state.lastGood ? null : state.checkedAt })
         : kit.headline({ tone: tone, title: t("review.head.nothing"), detail: t("review.head.nothing_detail"),
           checkedAt: state.lastGood ? null : state.checkedAt });
@@ -459,18 +551,63 @@
       p.headline.appendChild(p.approval);
     }
 
+    /**
+     * Narrow the list (levels --since, --check, --has-finding, --source-changed): one closed part above the
+     * chips. Each choice is sent at once; the lists are read again under it.
+     */
+    function buildNarrow() {
+      const send = function (field, value) { ctx.op("narrow", { field: field, value: value }); };
+      const tick = function (field, label) {
+        const box = el("input", { type: "checkbox" });
+        box.addEventListener("change", function () { send(field, box.checked); });
+        return { box: box, node: el("label", { class: "review-narrow-tick" }, [box, el("span", { text: label })]) };
+      };
+      p.nFinding = tick("hasFinding", t("review.narrow.has_finding"));
+      p.nChanged = tick("sourceChanged", t("review.narrow.source_changed"));
+      p.nSince = el("input", { type: "text", inputmode: "numeric", class: "review-narrow-since", "aria-label": t("review.narrow.since") });
+      p.nSince.addEventListener("change", function () { send("since", p.nSince.value); });
+      p.nCheck = el("select", { class: "review-narrow-select", "aria-label": t("review.narrow.check") });
+      p.nCheck.addEventListener("change", function () { send("check", p.nCheck.value); });
+      p.nClear = kit.button({ label: t("review.narrow.clear"), kind: "link", onClick: function () { send("clear", true); } });
+      p.narrow = kit.fold({ id: "review.narrow", title: t("review.narrow.title"), class: "review-narrow", children: [
+        el("p", { class: "kit-muted", text: t("review.narrow.body") }),
+        el("div", { class: "review-narrow-row" }, [p.nFinding.node, p.nChanged.node]),
+        el("div", { class: "review-narrow-row" }, [
+          el("label", { class: "review-narrow-tick" }, [el("span", { text: t("review.narrow.since") }), p.nSince]),
+          el("label", { class: "review-narrow-tick" }, [el("span", { text: t("review.narrow.check") }), p.nCheck])]),
+        p.nClear] });
+      p.narrow.node.hidden = true;
+    }
+
+    /** Show the choices made; hidden for every project (it lists by level only). */
+    function drawNarrow() {
+      const n = state.narrow;
+      p.narrow.node.hidden = !(state.status === "ready" && n && state.scope !== "every");
+      if (p.narrow.node.hidden) { return; }
+      p.nFinding.box.checked = Boolean(n.hasFinding);
+      p.nChanged.box.checked = Boolean(n.sourceChanged);
+      // A box being typed in keeps its text; the change event sends it.
+      if (root.document.activeElement !== p.nSince) { p.nSince.value = n.since; }
+      p.nCheck.replaceChildren.apply(p.nCheck, [el("option", { value: "", text: t("review.narrow.check.any") })].concat(
+        n.checks.map(function (id) { return el("option", { value: id, text: id }); })));
+      p.nCheck.value = n.check;
+      p.nClear.hidden = !n.on;
+      // A narrowed list must show itself: the part opens, so the chips below are not read as the whole list.
+      if (n.on) { p.narrow.reveal(); }
+    }
+
     /** The picker, the old generator warning (developers) and the spinner while every project is read. */
     function drawScope() {
       const ready = state.status === "ready";
       p.scopeBox.hidden = !ready;
       p.scope.value = state.scope || "this";
+      drawNarrow();
       const files = ready ? state.oldGenerator : null;
       p.generator.hidden = !files;
       p.generator.replaceChildren();
       if (files) {
-        kit.statusFrame(p.generator, "attention");
-        kit.append(p.generator, [kit.status({ level: "attention" }).node,
-          el("span", { class: "review-notice-text", text: t("review.generator", { files: files.join(", ") }) })]);
+        // Developer information with nothing to click: a plain muted line, not a warning with no fix.
+        kit.append(p.generator, [el("span", { class: "review-notice-text kit-muted", text: t("review.generator", { files: files.join(", ") }) })]);
       }
       p.loading.hidden = !(ready && state.everyLoading);
       p.loading.replaceChildren();
@@ -544,13 +681,18 @@
       return { label: tp("review.primary.unlock", n), op: "unlock" };
     }
 
+    /** What a redo sends besides the texts: the model and the two filters (checked again by the extension). */
+    function redoExtra() {
+      return { model: model, oldModel: oldModel, source: source };
+    }
+
     /** The primary click: the op of the chip, with the model for a redo. */
     function primaryClick() {
       const spec = primarySpec();
       if (!spec) {
         return;
       }
-      act(spec.op, null, spec.op === "redo" ? { model: model } : null);
+      act(spec.op, null, spec.op === "redo" ? redoExtra() : null);
     }
 
     /** The model picker: installed models, the current default first and selected (handover item 6). */
@@ -576,6 +718,25 @@
       });
       p.modelSelect.value = keep;
       model = keep || null;
+      drawNarrow(show);
+    }
+
+    /** The "Made by" and "Found in" filters; shown where the model picker is, with "Any" first. */
+    function drawNarrow(show) {
+      p.narrowBox.hidden = !show;
+      const makers = state.oldModels || [];
+      // A maker that left the list is no longer chosen.
+      if (!makers.some(function (m) { return m.tag === oldModel; })) { oldModel = ""; }
+      p.oldSelect.replaceChildren(el("option", { value: "", text: t("review.narrow.any") }));
+      makers.forEach(function (m) { p.oldSelect.appendChild(el("option", { value: m.tag, text: modelName(m) })); });
+      p.oldSelect.value = oldModel;
+      p.sourceSelect.replaceChildren(el("option", { value: "", text: t("review.narrow.anywhere") }));
+      ["hub", "old_cache", "none"].forEach(function (id) {
+        p.sourceSelect.appendChild(el("option", { value: id, text: t("review.narrow.source." + id) }));
+      });
+      p.sourceSelect.value = source;
+      // With only one maker listed there is nothing to choose between.
+      p.oldSelect.parentNode.hidden = makers.length < 2;
     }
 
     /** The primary button, the bulk buttons for ticked rows, and the links below the list. */
@@ -649,7 +810,7 @@
         inline.push(kit.button({ label: t("review.row.keep"), onClick: one("keep") }));
         inline.push(kit.button({ label: t("review.row.edit"), busyOnClick: false, onClick: function () { startEdit(row); } }));
         inline.push(kit.button({ label: state.translation ? t("review.row.redo") : t("review.row.queue"),
-          onClick: one("redo", { model: model }) }));
+          onClick: one("redo", redoExtra()) }));
       }
       const locked = row.chips.indexOf("locked") >= 0;
       // Every row carries the same words, so each button's spoken name adds the row's English.
@@ -657,7 +818,9 @@
         const word = button.querySelectorAll(".btn-label")[0].textContent;
         button.setAttribute("aria-label", t("review.row.aria", { action: word, text: row.english }));
       });
-      const menu = kit.menu({ label: t("review.row.menu", { text: row.english }), items: [
+      // An action with its own inline button is not listed in the menu again (the same words twice per row).
+      const inlineWords = inline.map(function (button) { return button.querySelectorAll(".btn-label")[0].textContent; });
+      const allItems = [
         { id: "keep", label: t("review.row.keep"), hidden: every() || row.redone || !redoChip },
         { id: "edit", label: t("review.row.edit"), hidden: every() || locked },
         { id: "redo", label: state.translation && !every() ? t("review.row.redo") : t("review.row.queue"), hidden: row.redone || locked || row.chips.indexOf("approved") >= 0 },
@@ -669,13 +832,17 @@
         { id: "useEnglish", label: t("review.row.use_english"), hidden: locked || row.value === null },
         // A glossary entry belongs to the open project (settings UI plan 4.5), so not over every project.
         { id: "glossary", label: t("review.row.glossary"), hidden: every() || !row.english }
-      ], onSelect: function (id) {
+      ];
+      allItems.forEach(function (item) { if (inlineWords.indexOf(item.label) >= 0) { item.hidden = true; } });
+      const menu = kit.menu({ label: t("review.row.menu", { text: row.english }), items: allItems, onSelect: function (id) {
         if (id === "edit") { startEdit(row); return; }
         if (id === "glossary") { startGlossary(row); return; }
-        act(id, [row.id], id === "redo" ? { model: model } : null);
+        act(id, [row.id], id === "redo" ? redoExtra() : null);
       } });
       menu.attach(holder);
-      return el("div", { class: "review-row-actions" }, inline.concat([menu.button]));
+      // With every action inline there is nothing in the menu, so its button is left out.
+      const anyMenu = allItems.some(function (item) { return !item.hidden; });
+      return el("div", { class: "review-row-actions" }, anyMenu ? inline.concat([menu.button]) : inline);
     }
 
     /** Open the inline editor of a row (plan 5.5 Edit: in the row, checked as the user types). */
@@ -801,7 +968,8 @@
       const head = el("div", { class: "review-row-head" }, [
         // The group header already names the language; the flag keeps the name for screen readers.
         kit.flag(row.locale, { label: languageName(row.locale) }),
-        el("span", { class: "review-made", text: madeByText(row.madeBy) })
+        // When every row of the group has the same maker, the group header says it once instead.
+        madeShared[row.id] ? null : el("span", { class: "review-made", text: madeByText(row.madeBy) })
       ]);
       const english = el("p", { class: "review-english" }, [el("span", { class: "review-tag", text: t("review.row.english") }),
         el("span", { class: "review-text", dir: "auto", text: row.english })]);
@@ -826,7 +994,10 @@
       const bar = glossing && glossing.id === row.id ? glossaryBar(row) : null;
       kit.append(holder, [head, english, texts, el("p", { class: "review-id", text: row.key }),
         editing && editing.id === row.id ? null : rowActions(row, holder), bar,
-        note ? kit.statusFrame(el("p", { class: "review-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note })]), "ok")
+        note ? kit.statusFrame(el("p", { class: "review-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
+          // The change waits in the tool's copy until saved: the button that saves is in the line.
+          kit.button({ label: t("review.note.save"), kind: "link", busyOnClick: false,
+            onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok")
           : null,
         // This row's run bar, question and notice appear here, under the button that was clicked.
         kit.runSlot("row:" + row.id)]);
@@ -836,7 +1007,7 @@
     /** The content of a row, made again only when the row or its editing state changed. */
     function contentOf(row) {
       // The glossary bar and the row's green line are part of what the content shows.
-      const sig = JSON.stringify([row, chip, state.translation, editing && editing.id === row.id, glossing && glossing.id === row.id,
+      const sig = JSON.stringify([row, chip, madeShared[row.id] || false, state.translation, editing && editing.id === row.id, glossing && glossing.id === row.id,
         (state.notes || {})[row.id] || null]);
       const known = contents[row.id];
       if (known && known.sig === sig) {
@@ -857,6 +1028,20 @@
       const errors = state.errors || {};
       const locales = {};
       const projects = {};
+      // The maker of each group's rows: one shared text is shown once on the group, not on every row.
+      const makers = {};
+      const groupKey = function (row) { return row.project ? row.locale + "|" + row.project : row.locale; };
+      rows.forEach(function (row) {
+        const k = groupKey(row);
+        const text = madeByText(row.madeBy);
+        makers[k] = makers[k] === undefined || makers[k] === text ? text : null;
+      });
+      madeShared = {};
+      rows.forEach(function (row) {
+        // A single row has nothing to share with, so it keeps its own line.
+        const same = rows.filter(function (r) { return groupKey(r) === groupKey(row); }).length > 1;
+        if (same && makers[groupKey(row)]) { madeShared[row.id] = true; }
+      });
       rows.forEach(function (row) {
         // Over every project a group is one project's language, so two projects never mix.
         const key = row.project ? row.locale + "|" + row.project : row.locale;
@@ -875,7 +1060,8 @@
       const tone = chipTone(chip, rows.length) === "bad" ? "bad" : ACTION_CHIPS.indexOf(chip) >= 0 ? "warn" : null;
       // The first language starts open and the rest closed; each header keeps its count and status.
       p.list.update(order.map(function (code, i) {
-        return { id: code, title: languageName(locales[code]), detail: projects[code] || locales[code], tone: tone, collapsed: i > 0,
+        const made = makers[code] && byLang[code].length > 1 ? makers[code] : null;
+        return { id: code, title: languageName(locales[code]), detail: (projects[code] || locales[code]) + (made ? " · " + made : ""), tone: tone, collapsed: i > 0,
           rows: byLang[code] };
       }));
       // A new chip starts with nothing ticked: a selection of another chip's rows must not carry over.
@@ -929,6 +1115,7 @@
         drawScope();
         drawNotice();
         drawRestore();
+        drawPast();
         if (!ready || state.everyLoading) {
           placeNotice();
           drawConfirm();

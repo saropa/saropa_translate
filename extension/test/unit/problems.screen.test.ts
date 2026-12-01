@@ -106,7 +106,7 @@ describe("Problems screen: the list", () => {
     assert.ok(s.panel().findAll((el) => el.classList.contains("kit-skeleton")).length);
     s.show(model());
     const text = s.panel().textContent;
-    assert.ok(text.includes("9 broken texts"));
+    assert.ok(text.includes("Broken texts need fixing"));
     assert.ok(text.includes("Placeholder changed"));
     assert.ok(text.includes("The translation lost or renamed a value the app fills in"));
     const ids = rowIds(s.panel());
@@ -129,8 +129,8 @@ describe("Problems screen: the list", () => {
     assert.ok(text.includes("Unused texts") && text.includes("Maybe still used"));
     const maybe = row(s.panel(), unusedId("lib/l10n/app_en.arb", "status_archived"));
     assert.ok(maybe.textContent.includes("Maybe used"));
-    assert.ok(maybe.textContent.includes("Why: the app builds a text name while it runs"));
-    assert.ok(maybe.textContent.includes("Next: check whether the app still shows this text"));
+    assert.ok(maybe.textContent.includes("The app builds a text name while it runs"));
+    assert.ok(maybe.textContent.includes("Check whether the app still shows this text"));
     const removes = (node: FakeElement) => node.findAll((el) => el.tagName === "button" && el.textContent === "Remove");
     assert.equal(removes(maybe).length, 0);
     assert.equal(removes(row(s.panel(), unusedId("lib/l10n/app_en.arb", "oldBanner"))).length, 1);
@@ -314,7 +314,7 @@ describe("Problems screen: other states", () => {
     const s = screen();
     s.show(model());
     const b = buttons(s.panel(), "Remove 2 Bad Translations")[0];
-    assert.ok(s.panel().textContent.includes("2 of 4,200 translations the old tool saved fail the checks."));
+    assert.ok(s.panel().textContent.includes("Of 4,200 translations the old tool saved, some fail the checks."));
     b.click();
     assert.equal(s.ops().pop()!.op, "forgetBad");
   });
@@ -373,7 +373,7 @@ describe("Problems screen: Allow This Difference and Add to Glossary (settings U
     buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Allow This Difference")[0].click();
     const r = row(s.panel(), "p-07a8a3536d3d47fe");
     assert.ok(r.textContent.includes("Allowed differences in length"));
-    assert.ok(r.textContent.includes("Save to Project on Overview"));
+    assert.ok(r.textContent.includes("until it is saved to the project"));
     // The (i) button opens the catalog's explanation inline and says so to a screen reader.
     const info = r.findAll((el) => el.tagName === "button" && el.classList.contains("set-info"))[0];
     assert.equal(info.getAttribute("aria-expanded"), "false");
@@ -424,7 +424,7 @@ describe("Problems screen: Allow This Difference and Add to Glossary (settings U
   it("the outcome stands in the row: a green line after it went through, red with the reason when refused", () => {
     const s = screen();
     const m = withSettings();
-    s.show({ ...m, notes: { "p-07a8a3536d3d47fe": "Difference allowed. Save to Project on Overview writes it into the project." },
+    s.show({ ...m, notes: { "p-07a8a3536d3d47fe": "Difference allowed. Not saved to the project yet." },
       errors: { "p-49665fd5d8e4caa7": "The value is not valid for this op." } });
     const ok = row(s.panel(), "p-07a8a3536d3d47fe").findAll((el) => el.classList.contains("pr-note"))[0];
     assert.ok(ok.textContent.includes("Difference allowed."));

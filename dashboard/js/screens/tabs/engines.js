@@ -634,6 +634,23 @@
     });
   }
 
+  /**
+   * One unused file for the preview: size and change day with age, then where it came from and when it was last used.
+   * An origin no source names is said plainly ("Origin unknown"), never guessed.
+   */
+  function blobsFile(ctx, i) {
+    const facts = i.modified
+      ? kit.tp("engines.blobs.file_facts", i.days, { size: i.sizeText, date: i.modified })
+      : i.sizeText + " · " + kit.tp("engines.blobs.age", i.days, { count: i.days });
+    const origin = i.model
+      ? ctx.t("engines.blobs.origin_known", { model: i.model, date: i.modelDate || "" })
+      : ctx.t("engines.blobs.origin_unknown");
+    const used = i.lastUsed ? ctx.t("engines.blobs.last_used", { date: i.lastUsed }) : ctx.t("engines.blobs.last_used_none");
+    return el("li", { class: "engines-blobs-file" }, [
+      el("span", { class: "engines-blobs-path", text: i.name }), el("span", { text: " " + facts }),
+      el("div", { class: "kit-muted", text: origin + " · " + used })]);
+  }
+
   /** One store: its path and facts once, then its actions. */
   function blobsStore(ctx, s) {
     const facts = [kit.tp("engines.blobs.store_facts", s.count, { size: s.sizeText, drive: s.drive }),
@@ -657,9 +674,11 @@
       // The store in use: its unused blobs (count and size said once), why they cannot change, their actions.
       children.push(r.unused ? el("p", { text: blobsSay(ctx, r.unused.say) }) : el("p", { class: "kit-muted", text: ctx.t("engines.blobs.none") }));
       if (r.unused) {
-        children.push(el("ul", { class: "engines-blobs-list" }, r.unused.items.map(function (i) {
-          return el("li", { text: i.name + " · " + i.sizeText + " · " + kit.tp("engines.blobs.age", i.days, { count: i.days }) });
-        }).concat(r.unused.more ? [el("li", { class: "kit-muted", text: ctx.t("engines.blobs.more", { count: r.unused.more }) })] : [])));
+        // Collapsed: the facts a person wants before deleting. Each file is one list item with each fact once.
+        children.push(el("details", { class: "engines-blobs-why" }, [el("summary", { text: ctx.t("engines.blobs.why_title") }),
+          el("p", { class: "kit-muted", text: ctx.t("engines.blobs.why_note") }),
+          el("ul", { class: "engines-blobs-list" }, r.unused.items.map(function (i) { return blobsFile(ctx, i); })
+            .concat(r.unused.more ? [el("li", { class: "kit-muted", text: ctx.t("engines.blobs.more", { count: r.unused.more }) })] : []))]));
       }
       if (r.blocked) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.blocked) })); }
       if (r.partial) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.partial) })); }

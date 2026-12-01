@@ -146,6 +146,30 @@ describe("review model: command lines", () => {
     assert.ok(preview.includes("--model"));
   });
 
+  it("redo can be narrowed to one old model and one place its old text was found", () => {
+    const narrow: m.RedoNarrow = { oldModel: "qwen3:8b", source: "old_cache" };
+    for (const args of [m.redoPreviewArgs("D:\p", "sel.json", null, narrow), m.redoRunArgs("D:\p", "sel.json", null, narrow)]) {
+      assert.ok(args.includes("--old-model=qwen3:8b"));
+      assert.deepEqual(args.slice(args.indexOf("--source"), args.indexOf("--source") + 2), ["--source", "old_cache"]);
+    }
+    // No narrowing: neither flag is sent.
+    const plain = m.redoRunArgs("D:\p", "sel.json", null);
+    assert.ok(!plain.some((x) => x.startsWith("--old-model")) && !plain.includes("--source"));
+  });
+
+  it("earlier redos are read for one run or all of them, and for one decision", () => {
+    assert.deepEqual(m.redoReviewArgs("D:\p", "", null), ["redo", "review", "D:\p", "--all", "--format", "json"]);
+    assert.deepEqual(m.redoReviewArgs("D:\p", "run-1", "kept"),
+      ["redo", "review", "D:\p", "--run=run-1", "--decision", "kept", "--format", "json"]);
+    const parsed = m.parsePastRedos({ schema: "redo-review.v1", entries: [{ number: 3, decision: "restored", run_id: "run-1",
+      key: "k", locale: "de", english: "E", old_value: "a", new_value: "b" }, { decision: "odd" }] });
+    assert.deepEqual(parsed![0], { number: 3, decision: "restored", runId: "run-1", key: "k", locale: "de", english: "E",
+      oldValue: "a", newValue: "b" });
+    // An unknown decision reads as not decided; another document is not an answer.
+    assert.equal(parsed![1].decision, "pending");
+    assert.equal(m.parsePastRedos({ schema: "restore.v1" }), null);
+  });
+
   it("an edited text goes after --, so a leading dash is never an option", () => {
     const args = m.editArgs("D:\\p", { resource: "lib/app_de.arb", key: "k", locale: "de" }, "-5 Grad");
     assert.deepEqual(args.slice(-5), ["--", "D:\\p", "k", "de", "-5 Grad"]);

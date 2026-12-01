@@ -210,6 +210,7 @@ GROUPS: tuple[Group, ...] = (
     Group("limits", PLACE_SETTINGS),
     Group("notifications", PLACE_SETTINGS),
     Group("folders", PLACE_SETTINGS),
+    Group("ollama", PLACE_SETTINGS),
     Group("assistants", PLACE_SETTINGS),
     Group("screens", PLACE_SETTINGS),
     Group("updates", PLACE_SETTINGS),
@@ -405,6 +406,10 @@ def _shared_rows() -> list[Row]:
         # removed here.
         Row("B60", s, data_paths.PROTECTED_SETTING, "folders", "list",
             fields.default(fields.SHARED, data_paths.PROTECTED_SETTING), "hub.settings.fields.SHARED"),
+        # The model folder chosen for Ollama (stores the path only; Ollama reads it from OLLAMA_MODELS after a
+        # restart the person does). One value: Setup > Engines "Use this folder for Ollama" writes the same row.
+        Row("B61", s, "engine.ollama_models", "ollama", "folder", copy.deepcopy(engine["ollama_models"]),
+            "hub.engines.settings.DEFAULTS['ollama_models']"),
     ]
     return rows
 

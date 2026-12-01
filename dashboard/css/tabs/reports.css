@@ -52,3 +52,7 @@
   background: var(--screen-code-bg);
   font-family: var(--vscode-editor-font-family, monospace);
 }
+
+/* The optional-page ticks and the release-check rule ticks: one wrapping row of label + box pairs. */
+.reports-ticks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.reports-tick { display: inline-flex; align-items: center; gap: 6px; }

@@ -119,7 +119,7 @@ describe("review screen", () => {
     primaries(s.screen)[0].click();
     const op = s.ops().pop()!;
     assert.equal(op.op, "redo");
-    assert.deepEqual(op.args, { chip: "old_engine", ids: [], model: "qwen3:8b" });
+    assert.deepEqual(op.args, { chip: "old_engine", ids: [], model: "qwen3:8b", oldModel: "", source: "" });
   });
 
   it("a chip switches the list, the button and the picker; redone texts show old and new", () => {
@@ -286,7 +286,7 @@ describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
     s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Add to Glossary")[0].click();
     const bar = byClass(s.screen, "review-bar")[0];
     assert.ok(bar.textContent.includes("This project's glossary, kept by the tool"));
-    assert.ok(bar.textContent.includes("Save to Project on Overview"));
+    assert.ok(bar.textContent.includes("until it is saved to the project"));
     const info = bar.findAll((el) => el.classList.contains("set-info"))[0];
     info.click();
     assert.equal(info.getAttribute("aria-expanded"), "true");
@@ -310,7 +310,7 @@ describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
     const v = viewOf(READY) as { rows: { id: string; chips: string[] }[]; defaultChip: string };
     // A row of the chip the tab opens on, so the line is on screen.
     const id = v.rows.find((r) => r.chips.includes(v.defaultChip))!.id;
-    s.tab({ ...v, notes: { [id]: "Added to the glossary. Save to Project on Overview writes it into the project." } });
+    s.tab({ ...v, notes: { [id]: "Added to the glossary. Not saved to the project yet." } });
     const note = byClass(s.screen, "review-note").find((n) => shown(n))!;
     assert.ok(note.textContent.includes("Added to the glossary."));
     assert.ok(note.classList.contains("level-ok"));

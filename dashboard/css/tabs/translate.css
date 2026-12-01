@@ -50,6 +50,25 @@
 .translate-row-model { flex: 1 1 140px; overflow-wrap: anywhere; }
 
 .translate-actions { display: grid; gap: 4px; }
+
+/* Batch size and model of one run: the same input tokens as the Review model picker. */
+.translate-option { display: inline-flex; align-items: center; gap: 8px; color: var(--screen-muted); }
+.translate-limit,
+.translate-model-select {
+  min-width: 0;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  color: var(--input-fg);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 2px;
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+}
+.translate-limit { width: 80px; }
+.translate-limit:focus,
+.translate-model-select:focus { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
 .translate-preview-row {
   display: flex;
   flex-wrap: wrap;

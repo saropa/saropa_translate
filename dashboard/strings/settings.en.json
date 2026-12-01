@@ -16,7 +16,6 @@
 
   "settings.head.ok": "Settings are saved and this PC is ready",
   "settings.head.failed_detail": "The last good values are shown. The check runs again by itself.",
-  "settings.head.fix": "Start with the first item below.",
 
   "settings.save": "Save Changes",
   "settings.discard": "Discard Changes",
@@ -98,7 +97,6 @@
   "settings.pc.none": "None found",
 
   "settings.setup.title": "Setup check",
-  "settings.setup.ready": "This PC is ready",
   "settings.setup.attention.one": "{count} thing on this PC needs attention",
   "settings.setup.attention.other": "{count} things on this PC need attention",
   "settings.setup.unavailable": "The setup list could not be read.",
@@ -138,7 +136,7 @@
   "settings.item.setup.nvidia_smi.unknown": "Whether nvidia-smi is available could not be checked.",
   "settings.item.setup.models.none_selected": "No translation model is chosen.",
   "settings.item.setup.models.installed": "The chosen model {version} is installed.",
-  "settings.item.setup.models.missing": "The chosen model {version} is not installed ({size}).",
+  "settings.item.setup.models.missing": "The chosen model {version} is not installed.",
   "settings.item.setup.models.blob_missing": "Model {version} is incomplete: its largest file is missing ({size}).",
   "settings.item.setup.models.unknown": "Whether {version} is installed could not be checked.",
   "settings.item.setup.env.models_differ": "The model folder variable has different values: {values}.",
@@ -174,6 +172,7 @@
   "settings.dev.test": "Test Only",
   "settings.dev.package": "Make Install File",
   "settings.dev.screens": "Capture Screens",
+  "settings.dev.release": "Preview Release",
   "settings.dev.unknown": "Could not be read.",
 
   "settings.title": "Settings",
@@ -211,6 +210,9 @@
   "settings.protected.fixed": "Always protected",
   "settings.protected.from_pc": "Set on this PC",
   "settings.protected.add": "Add Folder…",
+  "settings.ollama.own": "Ollama's own choice",
+  "settings.ollama.clear": "Clear",
+  "settings.ollama.hint": "Restart Ollama with OLLAMA_MODELS set to this folder for it to take effect.",
   "settings.value.hidden": "Set (value hidden)",
   "settings.value.entries.one": "{count} entry",
   "settings.value.entries.other": "{count} entries",

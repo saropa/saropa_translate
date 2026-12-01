@@ -38,13 +38,16 @@ import { ApprovalSwitch, approvalLabel, approvalOpLine, approvalStaleLine, appro
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController, stubState } from "../tab";
 import {
-  ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, RestorePreview, ReviewCheck, Row, allRows,
+  ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, PastRedo, REDO_DECISIONS,
+  REDO_SOURCES, RedoDecision, RedoNarrow, RedoSource, RestorePreview, ReviewCheck, Row, allRows,
   chipCounts, defaultChip, detectAllArgs, detectArgs, dismissArgs, editArgs, everyLevelArgs, everyRows,
-  exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, madeBy, modelLabel, modelPicker, overridesFromFile,
-  parseRestorePreview, pick, previewFacts, queueArgs, redoPreviewArgs, redoRunArgs, restorable, restoreArgs, restoreCalls,
-  restorePreviewArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
+  exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, madeBy, modelLabel, modelParts, modelPicker, overridesFromFile,
+  parsePastRedos, parseRestorePreview, pick, previewFacts, queueArgs, redoPreviewArgs, redoReviewArgs, redoRunArgs,
+  restorable, restoreArgs, restoreCalls, restorePreviewArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
 } from "./reviewModel";
 // The glossary value and the projconf command line are shared with Problems: one definition of each.
+import { NO_FILTERS, ReviewFilters, cleanCheck, cleanSince, filtersOf, knownChecks, narrowed as narrowedOn,
+  setFilters } from "./reviewFilters";
 import { ActionSetting, actionSettings, glossaryValue, oneLine, projconfArgs } from "./problemsModel";
 
 // ---- what the screen gets ---------------------------------------------------------------------
@@ -105,6 +108,20 @@ export interface Notice {
   anchor?: string;
 }
 
+/** The earlier redos card: the runs to pick from, the filters as they stand, and the entries read for them. */
+export interface PastView {
+  /** Runs that have entries, newest first; `at` is the time the run id carries ("" when it carries none). */
+  runs: { run: string; at: string }[];
+  /** The picked run, "" for every run. */
+  run: string;
+  /** The picked decision, "" for any. */
+  decision: RedoDecision | "";
+  loading: boolean;
+  error: string | null;
+  /** null until the first read of the filters as they stand. */
+  entries: PastRedo[] | null;
+}
+
 /** The tab's whole view model (sent as JSON; the host adds `confirm`). */
 export interface ReviewView {
   /** not_checked: skeleton rows; ready: the list; unavailable: the prerequisite card. */
@@ -129,6 +146,10 @@ export interface ReviewView {
   /** Rows per chip left out of `rows` (more than MAX_ROWS). */
   hidden: Partial<Record<ChipId, number>>;
   models: ModelPicker;
+  /** The old models of the redoable texts, for the redo's "Made by" filter (redo --old-model). */
+  oldModels: { tag: string; name: string; version: string; size: string }[];
+  /** Earlier redos with their run and decision filters (redo review --run, --all, --decision); null in the every-project view. */
+  past: PastView | null;
   /** Texts whose English changed and are not marked yet. */
   markChanged: number;
   busy: string[];
@@ -145,6 +166,8 @@ export interface ReviewView {
   oldGenerator: string[] | null;
   /** Add to Glossary's name and (i) text from the settings catalog (C2); null: the screen's plain words. */
   glossary: ActionSetting | null;
+  /** Narrow the list: the choices made, and the checks the picker offers. Not shown for every project. */
+  narrow: { since: string; check: string; hasFinding: boolean; sourceChanged: boolean; checks: string[]; on: boolean };
   /** Rows whose Add to Glossary went through: the green line shown in that row, by row id. */
   notes: Record<string, string>;
 }
@@ -212,6 +235,8 @@ interface Memory {
   notice: Notice | null;
   scope: Scope;
   restore: { run: string; preview: RestorePreview | null; loading: boolean; error: string | null };
+  /** The earlier redos: the filters, what was read for them and every run seen so far (a filtered read lists fewer). */
+  past: { run: string; decision: RedoDecision | ""; entries: PastRedo[] | null; loading: boolean; error: string | null; runs: string[] };
   /** The green line of a row whose Add to Glossary went through, by row id. */
   notes: Record<string, string>;
 }
@@ -233,6 +258,7 @@ function mem(ctx: TabContext): Memory {
   // This project is the default every time another folder is opened (memory is cleared then).
   m.scope = m.scope || "this";
   m.restore = m.restore || { run: "", preview: null, loading: false, error: null };
+  m.past = m.past || { run: "", decision: "", entries: null, loading: false, error: null, runs: [] };
   m.notes = m.notes || {};
   return m as Memory;
 }
@@ -296,6 +322,43 @@ function restoreView(ctx: TabContext, data: ReviewCheck | null): RestoreView | n
   };
 }
 
+/** The time a run id carries ("run-20261201T143005Z-ab12cd34"), as ISO text; "" when it carries none. */
+function runAt(run: string): string {
+  const m = /(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(run);
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : "";
+}
+
+/** The earlier redos card's view. */
+function pastView(ctx: TabContext): PastView | null {
+  const m = mem(ctx);
+  if (m.scope === "every") {
+    return null;
+  }
+  // Newest first: the run ids start with their time, so a reverse sort is a newest-first sort.
+  const runs = [...m.past.runs].sort().reverse().map((run) => ({ run, at: runAt(run) }));
+  return { runs, run: m.past.run, decision: m.past.decision, loading: m.past.loading, error: m.past.error, entries: m.past.entries };
+}
+
+/** The distinct models that made the redoable texts of the list, for the "Made by" filter. */
+function oldModelsOf(rows: readonly Row[]): ReviewView["oldModels"] {
+  const tags = new Set<string>();
+  for (const r of rows) {
+    // Approved and locked texts are never redone by a machine, so their makers are not offered.
+    if (r.model && !r.chips.includes("approved") && !r.chips.includes("locked")) {
+      tags.add(r.model);
+    }
+  }
+  return [...tags].sort().map((tag) => modelParts(tag));
+}
+
+/** Narrow the list as the screen draws it. Empty text means "not narrowed" (the screen sends text). */
+function narrowView(ctx: TabContext): ReviewView["narrow"] {
+  const folder = ctx.project?.folder || "";
+  const f = filtersOf(folder);
+  return { since: f.since ?? "", check: f.check ?? "", hasFinding: f.hasFinding, sourceChanged: f.sourceChanged,
+    checks: knownChecks(folder), on: narrowedOn(f) };
+}
+
 /** The whole view model. */
 function state(ctx: TabContext): ReviewView {
   const m = mem(ctx);
@@ -333,7 +396,7 @@ function state(ctx: TabContext): ReviewView {
     translation: ctx.translation,
     chips: chips.map((id) => ({ id, count: counts[id] })), defaultChip: defaultChip(counts),
     total: waiting(rows), rows: shown.map(rowView), hidden,
-    models: modelPicker(enginesData(ctx)), markChanged: unmarkedEnglishChanged((every ? all?.levels : data?.levels) ?? null),
+    models: modelPicker(enginesData(ctx)), oldModels: oldModelsOf(rows), past: pastView(ctx), markChanged: unmarkedEnglishChanged((every ? all?.levels : data?.levels) ?? null),
     // A click with an outdated approval token changed nothing: the notice says so (no dead click).
     busy: m.busy, errors: m.errors, notice: sw?.stale ? { tone: "attention", text: approvalStaleLine(ctx, approvalLabel(ctx, sw.allowed)) } : m.notice,
     scope: m.scope, everyLoading: every && !all && !everyResult,
@@ -341,6 +404,7 @@ function state(ctx: TabContext): ReviewView {
     restore: restoreView(ctx, data),
     oldGenerator: ctx.dev && !every && data?.oldGenerator?.length ? data.oldGenerator : null,
     glossary: actionSettings(settingsData(ctx)).glossary,
+    narrow: narrowView(ctx),
     notes: { ...m.notes },
   };
 }
@@ -477,7 +541,7 @@ type Action =
   | { op: "edit"; id: string; value: string }
   | { op: "detect" }
   | { op: "restore"; ids: string[] }
-  | { op: "redo"; ids: string[]; model: string | null; count: number }
+  | { op: "redo"; ids: string[]; model: string | null; narrow: RedoNarrow; count: number }
   | { op: "queue"; ids: string[] }
   | { op: "import"; file: string; count: number }
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
@@ -548,7 +612,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
       const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
       // The one run that loads a model: the owner go-ahead goes to this child only, from this click.
       await runFor(ctx, chosen, pl(a.count, t("Redoing 1 text"), t("Redoing {count} texts", { count: a.count })),
-        redoRunArgs(name!, temp, a.model),
+        redoRunArgs(name!, temp, a.model, a.narrow),
         { writesProject: true, ownerGo: true, temp });
       return;
     }
@@ -688,6 +752,38 @@ async function loadRestore(ctx: TabContext, wanted: string): Promise<void> {
   ctx.refresh();
 }
 
+/**
+ * Read the earlier redos for the filters (read only). The card asks by itself when opened or when a filter
+ * changes. The run must be one this card has seen and the decision one the tool knows: the webview cannot
+ * name any other.
+ */
+async function loadPast(ctx: TabContext, args: unknown): Promise<void> {
+  const m = mem(ctx);
+  const folder = ctx.project?.folder;
+  const a = (args || {}) as Record<string, unknown>;
+  if (!folder || m.past.loading) {
+    ctx.refresh();
+    return;
+  }
+  const run = typeof a.run === "string" && m.past.runs.includes(a.run) ? a.run : "";
+  const decision = (REDO_DECISIONS as readonly unknown[]).includes(a.decision) ? a.decision as RedoDecision : "";
+  m.past = { ...m.past, run, decision, entries: null, loading: true, error: null };
+  ctx.refresh();
+  // `auto`: opening the card or changing a filter reads by itself; it is not a use of the tool.
+  const outcome = await ctx.run({ label: ctx.t("Reading the earlier redos"), script: "translate",
+    args: redoReviewArgs(folder, run, decision || null), log: "onFailure", auto: true });
+  const entries = outcome.ok ? parsePastRedos(outcome.json) : null;
+  // The runs the card offers come from reads of every run, so a filtered read never shortens the list.
+  const seen = new Set(m.past.runs);
+  for (const e of entries ?? []) {
+    if (e.runId) {
+      seen.add(e.runId);
+    }
+  }
+  m.past = { run, decision, entries, loading: false, error: entries ? null : outcome.summary, runs: [...seen] };
+  ctx.refresh();
+}
+
 /** Restore the ticked texts of the previewed backup (none ticked: all that can be): ask first. */
 function askRestore(ctx: TabContext, args: unknown): void {
   const t = ctx.t;
@@ -738,6 +834,18 @@ function chosenModel(ctx: TabContext, args: unknown): string | null {
   return wanted;
 }
 
+/**
+ * The redo's "Made by" and "Found in" filters from the screen's choice. A maker is passed on only when
+ * one of the listed texts has it, and a place only when it is one the tool knows, so the webview cannot
+ * name anything else.
+ */
+function chosenNarrow(ctx: TabContext, args: unknown): RedoNarrow {
+  const a = (args || {}) as Record<string, unknown>;
+  const oldModel = typeof a.oldModel === "string" && oldModelsOf(rowsNow(ctx).rows).some((m) => m.tag === a.oldModel) ? a.oldModel : null;
+  const source = (REDO_SOURCES as readonly unknown[]).includes(a.source) ? a.source as RedoSource : null;
+  return { oldModel, source };
+}
+
 /** Redo: preview the chosen rows (no model), then ask. With translation runs off, mark them for the next run. */
 async function redo(ctx: TabContext, args: unknown): Promise<void> {
   const t = ctx.t;
@@ -762,6 +870,7 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
     return;
   }
   const model = chosenModel(ctx, args);
+  const narrow = chosenNarrow(ctx, args);
   const temp = reviewHooks.writeTemp("select.json", selectionJson(chosen));
   const m = mem(ctx);
   m.notice = null;
@@ -773,7 +882,7 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
     // The preview names the count the run will really do and what the project's own generator would undo.
     const outcome = await ctx.run({ label: pl(chosen.length, t("Preparing the redo of 1 text"),
       t("Preparing the redo of {count} texts", { count: chosen.length })),
-      script: "translate", args: redoPreviewArgs(name, temp, model), log: "always" });
+      script: "translate", args: redoPreviewArgs(name, temp, model, narrow), log: "always" });
     if (outcome.ok && outcome.log) {
       try {
         facts = previewFacts(reviewHooks.readText(outcome.log));
@@ -810,7 +919,7 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
     notify(ctx, { tone: "attention", text: t("Changes to this project are not approved yet. Use Allow Changes first.") });
     return;
   }
-  ctx.askConfirm({ text, action: pl(count, t("Redo 1 Text"), t("Redo {count} Texts", { count })), data: { op: "redo", ids: chosen.map((r) => r.id), model, count } });
+  ctx.askConfirm({ text, action: pl(count, t("Redo 1 Text"), t("Redo {count} Texts", { count })), data: { op: "redo", ids: chosen.map((r) => r.id), model, narrow, count } });
 }
 
 /** Import Corrections: pick the file, turn it into corrections, preview, then ask. */
@@ -945,7 +1054,7 @@ async function addToGlossary(ctx: TabContext, a: Record<string, unknown>): Promi
     const outcome = await ctx.run({ label: t("Adding {term} to the glossary", { term }), script: "translate",
       args: projconfArgs(folder, "add-glossary", glossaryValue(term, row.locale, translation)), log: "onFailure" });
     if (outcome.ok) {
-      m.notes[row.id] = t("Added to the glossary. Save to Project on Overview writes it into the project.");
+      m.notes[row.id] = t("Added to the glossary. Not saved to the project yet.");
       // Overview's project settings show the glossary; read them again.
       ctx.requestCheck("projconf", "add-glossary");
     } else {
@@ -980,6 +1089,27 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return;
   }
   switch (op) {
+    case "narrow": {
+      // One choice of Narrow the list; the lists are read again under it. The screen is untrusted, so
+      // only the four known fields are taken, each cleaned.
+      const f = filtersOf(folder);
+      const next: ReviewFilters = { ...f };
+      if (a.field === "since") {
+        next.since = cleanSince(a.value);
+      } else if (a.field === "check") {
+        next.check = cleanCheck(a.value);
+      } else if (a.field === "hasFinding") {
+        next.hasFinding = a.value === true;
+      } else if (a.field === "sourceChanged") {
+        next.sourceChanged = a.value === true;
+      } else if (a.field === "clear") {
+        Object.assign(next, NO_FILTERS);
+      }
+      setFilters(folder, next);
+      ctx.requestCheck("review", "narrow the list changed");
+      ctx.refresh();
+      return;
+    }
     case "scope": {
       const scope: Scope = a.scope === "every" ? "every" : "this";
       mem(ctx).scope = scope;
@@ -995,6 +1125,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "restoreBackup":
       askRestore(ctx, args);
       return;
+    case "pastOpen":
+      return loadPast(ctx, args);
     case "redo":
       return redo(ctx, args);
     case "keep": {
@@ -1171,6 +1303,8 @@ const controls: ControlSpec[] = [
   { fn: "redo.keep", label: "Keep New", gate: "write" },
   { fn: "redo.dismiss", label: "Keep", gate: "write" },
   { fn: "redo.restore", label: "Restore Old", gate: "write" },
+  // The Earlier Redos card: a read, asked for by opening it or changing its run or decision.
+  { fn: "redo.review", label: "Earlier Redos", gate: "auto" },
   { fn: "set.value", label: "Edit", gate: "write" },
   { fn: "levels.approve", label: "Approve", gate: "write" },
   { fn: "levels.block", label: "Lock", gate: "write" },
@@ -1182,6 +1316,11 @@ const controls: ControlSpec[] = [
   // Matches the button the screen shows and Settings' developer control: one wording, "Allow Changes".
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
   { fn: "levels.preview", label: "Fails a newer check", gate: "auto" },
+  // Narrow the list (flags --since, --check, --has-finding, --source-changed of levels).
+  { fn: "levels.since", label: "Only checks added since", gate: "read" },
+  { fn: "levels.check", label: "Only this check", gate: "read" },
+  { fn: "levels.has_finding", label: "Only texts with a problem", gate: "read" },
+  { fn: "levels.source_changed", label: "Only texts whose English changed", gate: "read" },
   { fn: "levels.all_projects", label: "Projects: Every project", gate: "write" },
   { fn: "restore", label: "Restore From Backup", gate: "write" },
   { fn: "redo.check", label: "Old generator warning", gate: "auto" },
@@ -1233,6 +1372,8 @@ export const controller: TabController = {
       case "restoreOpen":
       case "restoreBackup":
         return "restore";
+      case "pastOpen":
+        return "past";
       case "approveProject":
         return "approval";
       case "dismissNotice":

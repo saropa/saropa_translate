@@ -74,47 +74,65 @@
       {
         "language": "German",
         "text": "settingsTitle",
-        "english": "Settings"
+        "english": "Settings",
+        "key": "settingsTitle",
+        "picked": false
       },
       {
         "language": "German",
         "text": "saveButton",
-        "english": ""
+        "english": "",
+        "key": "saveButton",
+        "picked": false
       },
       {
         "language": "German",
         "text": "cancelButton",
-        "english": ""
+        "english": "",
+        "key": "cancelButton",
+        "picked": false
       },
       {
         "language": "Japanese",
         "text": "settingsTitle",
-        "english": ""
+        "english": "",
+        "key": "settingsTitle",
+        "picked": false
       },
       {
         "language": "Japanese",
         "text": "saveButton",
-        "english": ""
+        "english": "",
+        "key": "saveButton",
+        "picked": false
       },
       {
         "language": "Japanese",
         "text": "cancelButton",
-        "english": ""
+        "english": "",
+        "key": "cancelButton",
+        "picked": false
       },
       {
         "language": "Portuguese (Brazil)",
         "text": "settingsTitle",
-        "english": ""
+        "english": "",
+        "key": "settingsTitle",
+        "picked": false
       },
       {
         "language": "Portuguese (Brazil)",
         "text": "saveButton",
-        "english": ""
+        "english": "",
+        "key": "saveButton",
+        "picked": false
       },
       {
         "language": "Portuguese (Brazil)",
         "text": "cancelButton",
-        "english": ""
+        "english": "",
+        "key": "cancelButton",
+        "picked": false
       }
     ],
     "more": 105
@@ -158,5 +176,11 @@
       }
     ]
   },
-  "manifestError": null
+  "manifestError": null,
+  "run": {
+    "limit": null,
+    "model": "",
+    "models": [],
+    "picked": 0
+  }
 }
