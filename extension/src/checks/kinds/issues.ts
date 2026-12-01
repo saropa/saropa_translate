@@ -11,8 +11,8 @@
  */
 import { CheckContext, CheckDefinition, CheckFailed, CliResult } from "../types";
 
-/** The issue statuses of issues.v1, in the order the screen lists them. */
-export const ISSUE_STATUSES = ["open", "reopened", "closed"] as const;
+/** The issue statuses of issues.v1, in the order the screen lists them ("ignored": known and accepted, not counted). */
+export const ISSUE_STATUSES = ["open", "reopened", "ignored", "closed"] as const;
 export type IssueStatus = typeof ISSUE_STATUSES[number];
 
 /** The sources of issues.v1 (where an issue comes from), in the screen's group order. */
@@ -30,10 +30,13 @@ export interface IssueSample {
 /** One history row (`--number` only): oldest first. */
 export interface IssueEvent {
   at: string;
-  action: "opened" | "closed" | "reopened" | "note" | string;
+  action: "opened" | "closed" | "reopened" | "note" | "ignored" | "unignored" | string;
   reason: string | null;
   actor: string | null;
-  /** Extra data of the event as the tool stores it (a note event: `{note}`), already decoded; null when none. */
+  /**
+   * Extra data of the event as the tool stores it, already decoded; null when none. A note event:
+   * `{note}`; ignored and unignored: `{ignore_reason}`; the closing of an ignored issue: `{ignore_reason, ignored_by}`.
+   */
   detail: Record<string, unknown> | null;
 }
 
@@ -61,6 +64,10 @@ export interface Issue {
   close_reason: "check_passed" | "value_changed" | "marked_fixed" | string | null;
   closed_by: string | null;
   note: string | null;
+  /** Set while the issue is ignored (contract: who ignored it, when, and why); null otherwise or from an older tool. */
+  ignored_at?: string | null;
+  ignored_by?: string | null;
+  ignore_reason?: string | null;
   events: IssueEvent[] | null;
 }
 
@@ -70,14 +77,15 @@ export interface IssuesDoc {
   generated_at: string;
   project: { id: string };
   error: { reason_key: string; reason: string } | null;
-  summary: { open: number; reopened: number; closed: number; broken: number; warning: number };
+  /** `broken` and `warning` count open and reopened issues only: an ignored issue never counts. */
+  summary: { open: number; reopened: number; ignored?: number; closed: number; broken: number; warning: number };
   issues: Issue[];
 }
 
-/** issues-change.v1 (`issues sync|add|note|close <folder> ... --json`). */
+/** issues-change.v1 (`issues sync|add|note|close|ignore|unignore <folder> ... --json`). */
 export interface IssuesChange {
   schema: "issues-change.v1";
-  action: "sync" | "add" | "note" | "close" | string;
+  action: "sync" | "add" | "note" | "close" | "ignore" | "unignore" | string;
   ok: boolean;
   reason_key: string | null;
   reason: string | null;
@@ -121,7 +129,7 @@ export function parseIssues(result: CliResult): IssuesDoc {
   return result.json;
 }
 
-/** True for an issues-change.v1 document (sync, add, note, close answers). */
+/** True for an issues-change.v1 document (sync, add, note, close, ignore, unignore answers). */
 export function isChange(json: unknown): json is IssuesChange {
   const doc = json as IssuesChange | null;
   return !!doc && typeof doc === "object" && doc.schema === "issues-change.v1" && typeof doc.ok === "boolean";

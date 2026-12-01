@@ -240,4 +240,46 @@ describe("Issues screen", () => {
     s.panel().findAll((el) => el.tagName === "button" && el.textContent === "Open Report")[0].click();
     assert.equal((s.posted.filter((x) => x.type === "openRef").pop() as { ref: string }).ref, m.qa!.rows[0].ref);
   });
+
+  it("Ignored has its own segment; Open leaves ignored issues out", () => {
+    const s = screen();
+    s.show(model({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } }));
+    assert.deepEqual(rowNumbers(s.panel()), [3]);
+    const chip = (label: string) => s.panel().findAll((el) => el.classList.contains("kit-chip") && el.textContent.startsWith(label))[0];
+    chip("Ignored").click();
+    assert.deepEqual(rowNumbers(s.panel()), [4]);
+    chip("All").click();
+    assert.deepEqual(rowNumbers(s.panel()), [3, 4]);
+  });
+
+  it("Ignore opens an inline reason field; Ignore Issue sends the reason, Cancel closes the field", () => {
+    const s = screen();
+    s.show(model({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } }));
+    const reason = () => s.panel().findAll((el) => el.tagName === "input" && el.getAttribute("aria-label") === "Why ignore this issue" && shown(el))[0];
+    assert.equal(reason(), undefined, "the field is hidden until Ignore is clicked");
+    buttons(s.panel(), "Ignore")[0].click();
+    reason().value = "Brand name";
+    reason().fire("input");
+    buttons(s.panel(), "Ignore Issue")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "ignore", args: { number: 3, reason: "Brand name" } });
+    buttons(s.panel(), "Cancel")[0].click();
+    assert.equal(reason(), undefined);
+    assert.equal(buttons(s.panel(), "Ignore").length, 1);
+  });
+
+  it("an ignored issue's card: neutral status, its reason, and Stop Ignoring", () => {
+    const s = screen();
+    const r = issuesRig({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } });
+    r.ctx.memory.selected = 4;
+    s.show(JSON.parse(JSON.stringify(r.state())));
+    const text = s.panel().textContent;
+    assert.ok(text.includes("Placeholder renamed on purpose for German grammar"));
+    assert.ok(text.includes("Ignored on purpose."));
+    assert.equal(buttons(s.panel(), "Ignore").length, 0);
+    assert.equal(buttons(s.panel(), "Fix in Problems").length, 0, "no fix pushed for an accepted issue");
+    const card = s.panel().findAll((el) => el.getAttribute("data-anchor") === "detail-card")[0];
+    assert.ok(card.classList.contains("level-neutral"));
+    buttons(s.panel(), "Stop Ignoring")[0].click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "issues", op: "unignore", args: { number: 4 } });
+  });
 });

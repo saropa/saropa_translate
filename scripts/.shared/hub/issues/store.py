@@ -11,14 +11,17 @@ Tables:
 
 ``schema_version``
     One row, the layout version. A database without it (but with other
-    tables) or with another version is refused, never guessed at.
+    tables) or with a newer or unknown version is refused, never guessed
+    at. An older version this module knows is migrated in place, in one
+    transaction, without dropping any row (:data:`_MIGRATIONS`).
 ``counters``
     The next issue number of each project. Numbers are never reused: a
     closed issue keeps its number, and a reopened one gets it back.
 ``issues``
     One row per (project, signature). See ``docs/contracts/issues.v1.md``.
 ``events``
-    Append-only history of each issue (opened, closed, reopened, note).
+    Append-only history of each issue (opened, closed, reopened, note,
+    ignored, unignored).
 
 Unlike the check's JSON caches, this is not a cache: it is the only record of
 which issues the tool already raised. A damaged database is therefore an
@@ -39,14 +42,17 @@ from pathlib import Path
 
 FOLDER = "issues"
 DB_NAME = "issues.db"
-# Bumped when the table layout changes; an older or newer file is refused, not misread.
-SCHEMA_VERSION = 1
+# Bumped when the table layout changes; an older known file is migrated, a newer one refused, not misread.
+# 2: the ignore columns (ignored_at, ignored_by, ignore_reason) and the "ignored" status.
+SCHEMA_VERSION = 2
 # Waiting time (ms) for another writer before a write gives up with an error.
 BUSY_MS = 5000
 
 STATUS_OPEN, STATUS_CLOSED, STATUS_REOPENED = "open", "closed", "reopened"
-STATUSES = (STATUS_OPEN, STATUS_REOPENED, STATUS_CLOSED)
-# Statuses an issue is "active" in: shown as needing work.
+# A known, accepted problem a person chose to ignore: still re-detected, never counted as open.
+STATUS_IGNORED = "ignored"
+STATUSES = (STATUS_OPEN, STATUS_REOPENED, STATUS_IGNORED, STATUS_CLOSED)
+# Statuses an issue is "active" in: shown as needing work (ignored is deliberately not one).
 ACTIVE = (STATUS_OPEN, STATUS_REOPENED)
 SEVERITY_BROKEN, SEVERITY_WARNING = "broken", "warning"
 SEVERITIES = (SEVERITY_BROKEN, SEVERITY_WARNING)
@@ -54,6 +60,10 @@ ORIGIN_AUTO, ORIGIN_MANUAL = "auto", "manual"
 
 # Event actions (the ``action`` column of ``events``).
 EVENT_OPENED, EVENT_CLOSED, EVENT_REOPENED, EVENT_NOTE = "opened", "closed", "reopened", "note"
+EVENT_IGNORED, EVENT_UNIGNORED = "ignored", "unignored"
+
+# Columns added by layout 2 (the ignore state); also what the 1 -> 2 migration adds.
+_IGNORE_COLUMNS = ("ignored_at", "ignored_by", "ignore_reason")
 
 # Columns stored as JSON text; decoded on read.
 _JSON_COLUMNS = ("title_params", "samples")
@@ -86,6 +96,9 @@ _SCHEMA = (
         closed_by TEXT,
         note TEXT,
         watch_value TEXT,
+        ignored_at TEXT,
+        ignored_by TEXT,
+        ignore_reason TEXT,
         UNIQUE (project, number),
         UNIQUE (project, signature)
     )""",
@@ -197,6 +210,13 @@ class Store:
                     raise IssuesStoreError(f"event detail of issue {issue_id} is not JSON") from exc
         return rows
 
+    def last_action(self, issue_id: int, actions: tuple[str, ...]) -> str | None:
+        """The newest event action of one issue among *actions*, or None when it has none of them."""
+        marks = ", ".join("?" for _ in actions)
+        row = self._run(f"SELECT action FROM events WHERE issue_id = ? AND action IN ({marks}) ORDER BY id DESC LIMIT 1",
+                        (issue_id, *actions)).fetchone()
+        return row["action"] if row else None
+
     def insert(self, project: str, fields: dict, *, at: str, actor: str | None = None) -> dict:
         """A new issue with the project's next number, and its ``opened`` event; returns the row.
 
@@ -268,10 +288,55 @@ def _check_layout(conn: sqlite3.Connection, *, create: bool) -> bool:
     if "schema_version" not in tables:
         raise IssuesStoreError("not an issue database (no schema_version table)")
     rows = conn.execute("SELECT version FROM schema_version").fetchall()
-    # Exactly one row with our version; anything else would be misread.
+    # An older layout this module knows how to bring forward: migrate it in place, then re-validate.
+    if len(rows) == 1 and rows[0][0] in _MIGRATIONS:
+        _migrate(conn)
+        rows = conn.execute("SELECT version FROM schema_version").fetchall()
+    # Exactly one row with our version; anything else (newer, unknown, several rows) would be misread.
     if len(rows) != 1 or rows[0][0] != SCHEMA_VERSION:
         raise IssuesStoreError(f"issue database layout {[r[0] for r in rows]} is not {SCHEMA_VERSION}")
     return True
+
+
+def _migrate_1_to_2(conn: sqlite3.Connection) -> None:
+    """Layout 1 -> 2: add the ignore columns (nullable, so every existing row keeps all its data).
+
+    Only columns that are missing are added: a database laid out by a newer
+    build of the same tables but stamped 1 (or a half-finished earlier run)
+    must not fail with "duplicate column".
+    """
+    have = {r[1] for r in conn.execute("PRAGMA table_info(issues)")}
+    for name in _IGNORE_COLUMNS:
+        # ADD COLUMN keeps every row; an existing column is left as it is.
+        if name not in have:
+            conn.execute(f"ALTER TABLE issues ADD COLUMN {name} TEXT")
+
+
+# Migration from each older layout to the next one; applied in order up to SCHEMA_VERSION.
+_MIGRATIONS = {1: _migrate_1_to_2}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Bring an older layout up to SCHEMA_VERSION in one write transaction (all steps or none).
+
+    The version is read again under the write lock: two processes opening the
+    same old database together must not both migrate it (the second one then
+    finds it current and does nothing).
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        version = conn.execute("SELECT version FROM schema_version").fetchone()[0]
+        # Step by step, so a database two versions behind runs every migration in between.
+        while version in _MIGRATIONS:
+            _MIGRATIONS[version](conn)
+            version += 1
+        conn.execute("UPDATE schema_version SET version = ?", (version,))
+        conn.execute("COMMIT")
+    except sqlite3.Error as exc:
+        # A failed migration leaves the old layout untouched (and readable by the older build).
+        with contextlib.suppress(sqlite3.Error):
+            conn.execute("ROLLBACK")
+        raise IssuesStoreError(f"migration of the issue database failed: {type(exc).__name__}: {exc}") from exc
 
 
 def open_store(hub: Path, *, create: bool = True) -> Store | None:

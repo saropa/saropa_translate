@@ -7,13 +7,18 @@ Commands (``scripts/translate.py issues ...``)::
     issues add   <folder> --resource FILE --key ID --locale TAG --title TEXT [--note TEXT] [--by WHO] [--json]
     issues note  <folder> NUMBER --text TEXT [--by WHO] [--json]
     issues close <folder> NUMBER [--by WHO] [--json]
+    issues ignore <folder> NUMBER --reason TEXT [--by WHO] [--json]
+    issues unignore <folder> NUMBER [--by WHO] [--json]
 
 The database is the tool's own (``hub.issues.store``), in its data folder;
 nothing is written into the project. ``list`` prints ``issues.v1``; the
 other actions print ``issues-change.v1``. ``sync`` without ``--check`` runs
 the project check, which updates the issues itself; with ``--check`` it
 reads a saved ``project-check.v1`` result instead. ``close`` closes only
-hand-added issues: an automatic one closes when its check passes.
+hand-added issues: an automatic one closes when its check passes. ``ignore``
+marks a known, accepted issue ignored (any origin): it stays on the list,
+is still updated by checks, but no longer counts as open; ``unignore``
+restores it.
 
 Exit codes: 0 done; 1 refused or the database cannot be used (the JSON
 document is still printed); 2 used wrongly (nothing on stdout).
@@ -45,16 +50,19 @@ ERROR_CHECK_FILE = "issues.error.check_file"
 ERROR_NOT_RELATIVE = "issues.error.not_relative"
 ERROR_NO_PROJECT = "issues.error.no_project"
 ERROR_CHECK_FAILED = "issues.error.check_failed"
+ERROR_NO_REASON = "issues.error.no_reason"
+# Longest ignore reason kept (a short line or two; the screen asks for one line).
+MAX_REASON = 500
 # Issue fields printed as they are stored, in contract order.
 _FIELDS = ("number", "signature", "source", "rule", "locale", "resource", "key", "title_key", "title_params",
            "severity", "status", "origin", "count", "samples", "opened_at", "last_seen_at", "last_checked_at",
-           "closed_at", "close_reason", "closed_by", "note")
+           "closed_at", "close_reason", "closed_by", "note", "ignored_at", "ignored_by", "ignore_reason")
 # Fields stored as "" when they do not apply; printed as null (contracts README: no "" for unknown).
 _OPTIONAL_TEXT = ("locale", "resource", "key")
 
 
 def configure(parser) -> None:
-    """The five actions and their options."""
+    """The seven actions and their options."""
     actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
     listing = actions.add_parser("list", help=t("issues.list.help"))
     listing.add_argument("folder", help=t("issues.opt.folder"))
@@ -78,10 +86,17 @@ def configure(parser) -> None:
     closing = actions.add_parser("close", help=t("issues.close.help"))
     closing.add_argument("folder", help=t("issues.opt.folder"))
     closing.add_argument("number", type=int, help=t("issues.opt.number"))
+    ignoring = actions.add_parser("ignore", help=t("issues.ignore.help"))
+    ignoring.add_argument("folder", help=t("issues.opt.folder"))
+    ignoring.add_argument("number", type=int, help=t("issues.opt.number"))
+    ignoring.add_argument("--reason", required=True, help=t("issues.opt.reason"))
+    unignoring = actions.add_parser("unignore", help=t("issues.unignore.help"))
+    unignoring.add_argument("folder", help=t("issues.opt.folder"))
+    unignoring.add_argument("number", type=int, help=t("issues.opt.number"))
     # Every action prints JSON on request; the hand-change actions name who made them.
-    for child in (listing, syncing, adding, noting, closing):
+    for child in (listing, syncing, adding, noting, closing, ignoring, unignoring):
         child.add_argument("--json", action="store_true", help=t("issues.opt.json"))
-    for child in (adding, noting, closing):
+    for child in (adding, noting, closing, ignoring, unignoring):
         child.add_argument("--by", default=DEFAULT_ACTOR, help=t("issues.opt.by"))
 
 
@@ -189,6 +204,10 @@ def run(args) -> int:
         return run_add(args, hub, folder)
     if args.action == "note":
         return run_note(args, hub, folder)
+    if args.action == "ignore":
+        return run_ignore(args, hub, folder)
+    if args.action == "unignore":
+        return run_unignore(args, hub, folder)
     return run_close(args, hub, folder)
 
 
@@ -231,7 +250,8 @@ def _print_list(doc: dict, args) -> None:
         print(t("issues.summary.line", number=item["number"], status=item["status"], severity=item["severity"],
                 title=item["title"], count=item["count"]))
     summary = doc["summary"]
-    print(t("issues.summary.counts", open=summary["open"], reopened=summary["reopened"], closed=summary["closed"]))
+    print(t("issues.summary.counts", open=summary["open"], reopened=summary["reopened"], ignored=summary["ignored"],
+            closed=summary["closed"]))
 
 
 def run_sync(args, hub: Path, folder: Path) -> int:
@@ -313,4 +333,40 @@ def run_close(args, hub: Path, folder: Path) -> int:
         return _print_change(_change_doc("close", folder, reason_key=ERROR_STORE), args, str(exc))
     issue = issue_view(outcome.issue) if outcome.issue is not None else None
     return _print_change(_change_doc("close", folder, changes=outcome.changes, issue=issue,
+                                     reason_key=outcome.reason_key), args)
+
+
+def _reason_text(value: str) -> str | None:
+    """The ignore reason trimmed, or None when empty or too long (a usage error: nothing is written)."""
+    text = (value or "").strip()
+    # An ignore without a reason is exactly what the reason is there to prevent; a page of text is not a reason.
+    if not text or len(text) > MAX_REASON:
+        return None
+    return text
+
+
+def run_ignore(args, hub: Path, folder: Path) -> int:
+    """``ignore``: mark a known, accepted issue ignored with a reason (it stops counting as open)."""
+    reason = _reason_text(args.reason)
+    # Refused before the database is opened, like an absolute path for add.
+    if reason is None:
+        _common.err(t(ERROR_NO_REASON, max=MAX_REASON))
+        return _common.USAGE
+    try:
+        outcome = _sync.ignore_issue(hub, folder, args.number, reason=reason, at=_audit.utc_stamp(), actor=args.by)
+    except _store.IssuesStoreError as exc:
+        return _print_change(_change_doc("ignore", folder, reason_key=ERROR_STORE), args, str(exc))
+    issue = issue_view(outcome.issue) if outcome.issue is not None else None
+    return _print_change(_change_doc("ignore", folder, changes=outcome.changes, issue=issue,
+                                     reason_key=outcome.reason_key), args)
+
+
+def run_unignore(args, hub: Path, folder: Path) -> int:
+    """``unignore``: stop ignoring an issue; it counts as open (or back again) once more."""
+    try:
+        outcome = _sync.unignore_issue(hub, folder, args.number, at=_audit.utc_stamp(), actor=args.by)
+    except _store.IssuesStoreError as exc:
+        return _print_change(_change_doc("unignore", folder, reason_key=ERROR_STORE), args, str(exc))
+    issue = issue_view(outcome.issue) if outcome.issue is not None else None
+    return _print_change(_change_doc("unignore", folder, changes=outcome.changes, issue=issue,
                                      reason_key=outcome.reason_key), args)

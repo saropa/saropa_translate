@@ -8,6 +8,7 @@
   "summary": {
     "open": 1,
     "reopened": 0,
+    "ignored": 0,
     "closed": 0,
     "broken": 0,
     "warning": 1
@@ -44,6 +45,9 @@
       "close_reason": null,
       "closed_by": null,
       "note": null,
+      "ignored_at": null,
+      "ignored_by": null,
+      "ignore_reason": null,
       "title": "Translation problem (missing) in de",
       "events": [
         {

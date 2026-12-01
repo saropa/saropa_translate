@@ -8,6 +8,7 @@
   "summary": {
     "open": 5,
     "reopened": 1,
+    "ignored": 0,
     "closed": 0,
     "broken": 3,
     "warning": 3
@@ -41,6 +42,9 @@
       "close_reason": null,
       "closed_by": null,
       "note": null,
+      "ignored_at": null,
+      "ignored_by": null,
+      "ignore_reason": null,
       "title": "Project setting rule C8.3 does not pass",
       "events": null
     },
@@ -75,6 +79,9 @@
       "close_reason": null,
       "closed_by": null,
       "note": null,
+      "ignored_at": null,
+      "ignored_by": null,
+      "ignore_reason": null,
       "title": "Translation problem (garbage) in fr",
       "events": null
     },
@@ -109,6 +116,9 @@
       "close_reason": null,
       "closed_by": null,
       "note": null,
+      "ignored_at": null,
+      "ignored_by": null,
+      "ignore_reason": null,
       "title": "Translation problem (missing) in de",
       "events": null
     },
@@ -143,6 +153,9 @@
       "close_reason": null,
       "closed_by": null,
       "note": null,
+      "ignored_at": null,
+      "ignored_by": null,
+      "ignore_reason": null,
       "title": "Translation problem (placeholder_changed) in de",
       "events": null
     },
@@ -176,6 +189,9 @@
       "close_reason": null,
       "closed_by": null,
       "note": null,
+      "ignored_at": null,
+      "ignored_by": null,
+      "ignore_reason": null,
       "title": "English texts no code uses in lib/l10n/app_en.arb",
       "events": null
     },
@@ -209,6 +225,9 @@
       "close_reason": null,
       "closed_by": null,
       "note": null,
+      "ignored_at": null,
+      "ignored_by": null,
+      "ignore_reason": null,
       "title": "Too formal for a button",
       "events": null
     }

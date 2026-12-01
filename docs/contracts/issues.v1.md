@@ -14,6 +14,8 @@ project; nothing depends on any project's bug files.
 | `add <folder> --resource FILE --key ID --locale TAG --title TEXT [--note TEXT] [--by WHO]` | `issues-change.v1` | A hand-made issue about one text. `FILE` is the project-relative language file; an absolute path or one with `..` exits 2 |
 | `note <folder> NUMBER --text TEXT [--by WHO]` | `issues-change.v1` | Replaces the note; adds a `note` event |
 | `close <folder> NUMBER [--by WHO]` | `issues-change.v1` | "Mark fixed" for a hand-made issue. An automatic issue is refused (`issues.refuse.auto_close`) |
+| `ignore <folder> NUMBER --reason TEXT [--by WHO]` | `issues-change.v1` | Ignores an `open` or `reopened` issue of any origin (see Lifecycle). An empty reason or one over 500 characters exits 2 |
+| `unignore <folder> NUMBER [--by WHO]` | `issues-change.v1` | Stops ignoring: back to `reopened` when its last `opened`/`reopened` event was a reopen, else `open` |
 
 `<folder>` is a project folder or a registered project name. `--by` defaults to `user`.
 
@@ -30,10 +32,10 @@ project is found again whether or not it is registered.
 
 | Table | Content |
 |---|---|
-| `schema_version` | One row, the layout version (`1`). A database without it, or with another version, is refused |
+| `schema_version` | One row, the layout version (`2`). A database without it, or with a newer or unknown version, is refused. Layout `1` is migrated in place on open, in one transaction: the ignore columns are added (null), no row is changed or dropped; a failed migration leaves the file at `1` |
 | `counters` | Next issue number per project. Numbers are never reused |
 | `issues` | One row per (project, signature); fields below, plus `watch_value` (a hand-made issue's text value when it was added; never printed) |
-| `events` | Append-only history per issue: `at`, `action` (`opened`, `closed`, `reopened`, `note`), `reason`, `actor`, `detail` |
+| `events` | Append-only history per issue: `at`, `action` (`opened`, `closed`, `reopened`, `note`, `ignored`, `unignored`), `reason`, `actor`, `detail` (`note`: `{note}`; `ignored` and `unignored`: `{ignore_reason}`; a `closed` event of an ignored issue: `{ignore_reason, ignored_by}`; otherwise null) |
 
 A database that does not exist yet is empty. A damaged or foreign database is an error
 (`issues.error.store`), never an empty list: reading it as empty would raise every old issue again.
@@ -75,6 +77,12 @@ The tool applies it on every sync; one sync is one transaction.
 | `close` on a manual issue | `closed`, `close_reason` `marked_fixed`, `closed_by` the `--by` value |
 | `add` of a text with an open manual issue | The same issue; no duplicate |
 | `add` of a text whose manual issue is closed | `reopened` (`added_again`) |
+| `ignore` | `ignored`, `ignored_at`, `ignored_by`, `ignore_reason` set, `ignored` event. Refused when closed (`issues.refuse.already_closed`) or already ignored (`issues.refuse.already_ignored`) |
+| Ignored issue seen again | Updated as an open issue (`count`, `samples`, ...), status stays `ignored`, no event: never raised as new, never counted as open |
+| Ignored issue absent, its source ran completely | `closed` as above, ignore fields cleared; the `closed` event's `detail` keeps the ignore reason |
+| `unignore` | Status restored, ignore fields cleared, `unignored` event. Refused when not ignored (`issues.refuse.not_ignored`) |
+| `add` of a text whose manual issue is ignored | The same issue, still ignored |
+| `close` on an ignored manual issue | Closed as above; ignore fields cleared, reason in the event's `detail` |
 
 The project check passes its uncut problem rows, so a check whose document is cut still closes only
 what is really gone.
@@ -87,7 +95,7 @@ what is really gone.
 | `generated_at` | time | |
 | `project` | object | `id`: the folder id |
 | `error` | object or null | `reason_key` (`issues.error.store`), `reason`; when set, `issues` is `[]` and exit is 1. A screen must not show this as "no issues" |
-| `summary` | object | `open`, `reopened`, `closed` (counts by status over every issue of the project, before `--status`); `broken`, `warning` (open and reopened issues by severity) |
+| `summary` | object | `open`, `reopened`, `ignored`, `closed` (counts by status over every issue of the project, before `--status`); `broken`, `warning` (open and reopened issues by severity; ignored issues are not counted) |
 | `issues` | list | By number |
 
 ### `issues[]`
@@ -102,7 +110,7 @@ what is really gone.
 | `title_params` | object | Parameters of the title |
 | `title` | string | The title in the UI language |
 | `severity` | string | `broken`, `warning` |
-| `status` | string | `open`, `reopened`, `closed` |
+| `status` | string | `open`, `reopened`, `ignored`, `closed` |
 | `origin` | string | `auto`, `manual` |
 | `count` | integer | Rows behind the issue (exact) |
 | `samples` | list | At most 20. `texts`, `unused`, `extra`, `manual`: `{resource, key, line}` (project-relative file, line from 1 or null); `settings`: `{evidence}`; `saved`: `[]` |
@@ -110,6 +118,7 @@ what is really gone.
 | `last_seen_at`, `last_checked_at` | time or null | Last sighting; last time its source ran |
 | `closed_at`, `close_reason`, `closed_by` | time, string, string, or null | Set while closed. Reasons: `check_passed`, `value_changed`, `marked_fixed` |
 | `note` | string or null | |
+| `ignored_at`, `ignored_by`, `ignore_reason` | time, string, string, or null | Set while `ignored` |
 | `events` | list or null | With `--number`: `{at, action, reason, actor, detail}` oldest first; otherwise null |
 
 ## `issues-change.v1`
@@ -118,15 +127,16 @@ what is really gone.
 |---|---|---|
 | `schema` | `"issues-change.v1"` | |
 | `generated_at` | time | |
-| `action` | string | `sync`, `add`, `note`, `close` |
+| `action` | string | `sync`, `add`, `note`, `close`, `ignore`, `unignore` |
 | `project` | object | `id` |
 | `ok` | boolean | false when refused or failed |
-| `reason_key`, `reason` | string or null | Set when `ok` is false: `issues.refuse.not_found`, `issues.refuse.auto_close`, `issues.refuse.already_closed`, `issues.error.store`, `issues.error.check_file`, `issues.error.check_failed` |
-| `changes` | object | `opened`, `reopened`, `closed`, `updated`: issue numbers, ascending |
+| `reason_key`, `reason` | string or null | Set when `ok` is false: `issues.refuse.not_found`, `issues.refuse.auto_close`, `issues.refuse.already_closed`, `issues.refuse.already_ignored`, `issues.refuse.not_ignored`, `issues.error.store`, `issues.error.check_file`, `issues.error.check_failed` |
+| `changes` | object | `opened`, `reopened`, `closed`, `updated`: issue numbers, ascending (`ignore` and `unignore` list their issue under `updated`) |
 | `sources_ran` | list | `sync`: the sources that ran (sorted); `[]` otherwise |
-| `issue` | object or null | `add`, `note`, `close`: the issue as in `issues[]` (`events` null) |
+| `issue` | object or null | `add`, `note`, `close`, `ignore`, `unignore`: the issue as in `issues[]` (`events` null) |
 
 ## Fixtures
 
 `issues.ok.json` (settings, texts, unused and manual issues, one reopened), `.one.json` (`--number`, with
-events), `.empty.json`, `.error.json`; `issues-change.sync.json`, `.add.json`, `.refused.json`.
+events), `.ignored.json` (an ignored broken issue beside an open warning), `.empty.json`, `.error.json`;
+`issues-change.sync.json`, `.add.json`, `.refused.json`, `.ignore.json`.

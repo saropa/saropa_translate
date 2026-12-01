@@ -32,6 +32,13 @@ Rules, applied by the tool alone:
   check fires on the text; it reopens a closed one when a check fires on the
   text again. Otherwise only an explicit "mark fixed" (:func:`close_manual`)
   closes it, recording who.
+* An ignored issue (:func:`ignore_issue`) is a known, accepted problem. Seen
+  again, it only updates count, samples and last-seen time, exactly like an
+  open one, and keeps its ``ignored`` status: the signature keeps it ignored,
+  so it is never raised again as new and never counts as open. Absent from a
+  complete run of its source, it closes by the normal rule; the ignore reason
+  goes into the ``closed`` event's detail and the ignore fields are cleared.
+  :func:`unignore_issue` restores it to open (or reopened).
 
 All changes of one sync are one transaction.
 """
@@ -308,6 +315,19 @@ def _reopen_fields() -> dict:
     return {"status": _store.STATUS_REOPENED, "closed_at": None, "close_reason": None, "closed_by": None}
 
 
+def _clear_ignore() -> dict:
+    """The columns that end an ignore (set on unignore and on any closing)."""
+    return {"ignored_at": None, "ignored_by": None, "ignore_reason": None}
+
+
+def _ignore_detail(row: dict) -> dict | None:
+    """The ``detail`` of a closing event: the ignore reason when the issue was ignored, so history keeps it."""
+    # Only an ignored issue has a reason to carry over; any other closing has no detail.
+    if row["status"] != _store.STATUS_IGNORED:
+        return None
+    return {"ignore_reason": row.get("ignore_reason"), "ignored_by": row.get("ignored_by")}
+
+
 def _apply_auto(db: _store.Store, project: str, scan: Scan, existing: dict[str, dict], at: str,
                 result: Result) -> None:
     """Open, update, reopen and close the automatic issues of one scan."""
@@ -328,7 +348,8 @@ def _apply_auto(db: _store.Store, project: str, scan: Scan, existing: dict[str, 
                          actor=ACTOR_TOOL)
             result.reopened.append(row["number"])
             continue
-        # Still there: refresh what it covers, nothing new.
+        # Still there: refresh what it covers, nothing new. An ignored issue goes through here too and keeps
+        # its status (the candidate fields never touch it), so a re-detection never re-surfaces it.
         db.update(row["id"], _candidate_fields(cand, at))
         result.updated.append(row["number"])
     for sig, row in existing.items():
@@ -341,13 +362,14 @@ def _apply_auto(db: _store.Store, project: str, scan: Scan, existing: dict[str, 
         # A cut list or a crashed rule proves nothing about this issue.
         if row["source"] in scan.partial or sig in scan.keep:
             continue
-        # Absent from a complete run of its source: the check passed.
-        if row["status"] in _store.ACTIVE:
+        # Absent from a complete run of its source: the check passed. An ignored issue closes the same way
+        # (the problem is gone, so there is nothing left to ignore); its reason moves into the history.
+        if row["status"] in _store.ACTIVE or row["status"] == _store.STATUS_IGNORED:
             db.update(row["id"], {"status": _store.STATUS_CLOSED, "closed_at": at,
                                   "close_reason": REASON_CHECK_PASSED, "closed_by": ACTOR_TOOL,
-                                  "last_checked_at": at})
+                                  "last_checked_at": at, **_clear_ignore()})
             db.add_event(row["id"], at=at, action=_store.EVENT_CLOSED, reason=REASON_CHECK_PASSED,
-                         actor=ACTOR_TOOL)
+                         actor=ACTOR_TOOL, detail=_ignore_detail(row))
             result.closed.append(row["number"])
         else:
             # Already closed and still passing: only the time it was last confirmed.
@@ -432,6 +454,8 @@ class Outcome:
 REFUSE_NOT_FOUND = "issues.refuse.not_found"
 REFUSE_AUTO = "issues.refuse.auto_close"
 REFUSE_CLOSED = "issues.refuse.already_closed"
+REFUSE_IGNORED = "issues.refuse.already_ignored"
+REFUSE_NOT_IGNORED = "issues.refuse.not_ignored"
 
 
 def add_manual(hub: Path, folder: Path, *, resource: str, key: str, locale: str, title: str, at: str,
@@ -446,8 +470,10 @@ def add_manual(hub: Path, folder: Path, *, resource: str, key: str, locale: str,
     result = Result()
     with _store.open_store(hub) as db, db.transaction():
         row = db.by_signature(project, sig)
-        # The same text was reported before and is still open: the same issue, no duplicate.
-        if row is not None and row["status"] in _store.ACTIVE:
+        # The same text was reported before and is still open (or ignored): the same issue, no duplicate.
+        # An ignored one must not fall through to the reopen branch below: that would end the ignore
+        # silently and leave its fields set. A person ends an ignore only with "Stop Ignoring".
+        if row is not None and row["status"] != _store.STATUS_CLOSED:
             return Outcome(row, result)
         # Reported before and closed: reopened under its number, with the new title and value.
         if row is not None:
@@ -497,10 +523,60 @@ def close_manual(hub: Path, folder: Path, number: int, *, at: str, actor: str) -
         # Closing twice would add a misleading second history row.
         if row["status"] == _store.STATUS_CLOSED:
             return Outcome(row, result, REFUSE_CLOSED)
+        # An ignored hand-made issue may still be marked fixed; the ignore ends with it and its reason is kept.
         db.update(row["id"], {"status": _store.STATUS_CLOSED, "closed_at": at,
-                              "close_reason": REASON_MARKED_FIXED, "closed_by": actor})
-        db.add_event(row["id"], at=at, action=_store.EVENT_CLOSED, reason=REASON_MARKED_FIXED, actor=actor)
+                              "close_reason": REASON_MARKED_FIXED, "closed_by": actor, **_clear_ignore()})
+        db.add_event(row["id"], at=at, action=_store.EVENT_CLOSED, reason=REASON_MARKED_FIXED, actor=actor,
+                     detail=_ignore_detail(row))
         result.closed.append(number)
+        return Outcome(db.by_number(project, number), result)
+
+
+def ignore_issue(hub: Path, folder: Path, number: int, *, reason: str, at: str, actor: str) -> Outcome:
+    """Mark an open (or reopened) issue ignored with a reason, recording who and when (any origin).
+
+    The issue keeps its number and signature; later checks still update it
+    but never count it as open (see the module text).
+    """
+    project = folder_id(folder)
+    result = Result()
+    with _store.open_store(hub) as db, db.transaction():
+        row = db.by_number(project, number)
+        # No such issue in this project.
+        if row is None:
+            return Outcome(None, result, REFUSE_NOT_FOUND)
+        # A closed issue has nothing left to ignore; it reopens by itself if the problem comes back.
+        if row["status"] == _store.STATUS_CLOSED:
+            return Outcome(row, result, REFUSE_CLOSED)
+        # Ignoring twice would overwrite who and why without a reason to; the first ignore stands.
+        if row["status"] == _store.STATUS_IGNORED:
+            return Outcome(row, result, REFUSE_IGNORED)
+        db.update(row["id"], {"status": _store.STATUS_IGNORED, "ignored_at": at, "ignored_by": actor,
+                              "ignore_reason": reason})
+        db.add_event(row["id"], at=at, action=_store.EVENT_IGNORED, actor=actor, detail={"ignore_reason": reason})
+        result.updated.append(number)
+        return Outcome(db.by_number(project, number), result)
+
+
+def unignore_issue(hub: Path, folder: Path, number: int, *, at: str, actor: str) -> Outcome:
+    """Stop ignoring an issue: back to ``reopened`` when its last lifecycle event was a reopen, else ``open``."""
+    project = folder_id(folder)
+    result = Result()
+    with _store.open_store(hub) as db, db.transaction():
+        row = db.by_number(project, number)
+        # No such issue in this project.
+        if row is None:
+            return Outcome(None, result, REFUSE_NOT_FOUND)
+        # Only an ignored issue can stop being ignored; anything else would change a status by accident.
+        if row["status"] != _store.STATUS_IGNORED:
+            return Outcome(row, result, REFUSE_NOT_IGNORED)
+        # Restore the status it had: a "back again" issue stays marked as back again.
+        last = db.last_action(row["id"], (_store.EVENT_OPENED, _store.EVENT_REOPENED))
+        status = _store.STATUS_REOPENED if last == _store.EVENT_REOPENED else _store.STATUS_OPEN
+        db.update(row["id"], {"status": status, **_clear_ignore()})
+        db.add_event(row["id"], at=at, action=_store.EVENT_UNIGNORED, actor=actor,
+                     detail={"ignore_reason": row.get("ignore_reason")})
+        result.updated.append(number)
         return Outcome(db.by_number(project, number), result)
 
 

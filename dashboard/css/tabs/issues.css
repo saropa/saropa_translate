@@ -99,3 +99,9 @@
 .is-confirm-top[hidden] { display: none; }
 .is-confirm-box { display: grid; gap: 8px; }
 .is-qa-change { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Ignore: the inline reason field (one line, full width) and an ignored issue's reason line. Plain parts of
+   the detail card: the card's neutral frame is the one status signal, so no border or color of their own. */
+.is-ignore { gap: 8px; }
+.is-reason { width: 100%; }
+.is-ignored { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; overflow-wrap: anywhere; }

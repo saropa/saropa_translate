@@ -26,7 +26,7 @@ export interface IssueRowView {
   titleParams: Record<string, string>;
   title: string;
   severity: "broken" | "warning";
-  status: "open" | "reopened" | "closed";
+  status: "open" | "reopened" | "ignored" | "closed";
   origin: "auto" | "manual";
   count: number;
   resource: string | null;
@@ -35,6 +35,10 @@ export interface IssueRowView {
   lastSeenAt: string | null;
   closedAt: string | null;
   closeReason: string | null;
+  /** Who ignored the issue, when and why; null unless it is ignored. */
+  ignoredAt: string | null;
+  ignoredBy: string | null;
+  ignoreReason: string | null;
 }
 
 /** One example of the selected issue: what to show, and a token that opens the place (null: nothing to open). */
@@ -51,6 +55,8 @@ export interface EventView {
   action: string;
   reason: string | null;
   actor: string | null;
+  /** The ignore reason an ignored, unignored or closing event carries; null for every other event. */
+  ignoreReason: string | null;
 }
 
 /** The one next step of an issue (style guide 3.2: what to do next). */
@@ -62,7 +68,9 @@ export type NextStep =
   /** Texts only a language file has: open the first example and remove or add it by hand. */
   | { kind: "example"; ref: string | null }
   /** Fixed: nothing to do. */
-  | { kind: "none" };
+  | { kind: "none" }
+  /** Ignored on purpose: nothing to fix; Stop Ignoring is the only way back. */
+  | { kind: "ignored" };
 
 /** The selected issue with what only the detail card shows. */
 export interface IssueDetailView extends IssueRowView {
@@ -75,11 +83,15 @@ export interface IssueDetailView extends IssueRowView {
   next: NextStep;
   /** Mark Fixed is offered: a hand-made issue that is not closed (the tool refuses it for the rest). */
   canClose: boolean;
+  /** Ignore is offered: an open or reopened issue of any origin (the tool refuses closed and ignored ones). */
+  canIgnore: boolean;
+  /** Stop Ignoring is offered: the issue is ignored. */
+  canUnignore: boolean;
 }
 
 /** The outcome of the last click of one card; the screen words the code, `text` is the tool's line. */
 export interface IssueNote {
-  code: "added" | "noted" | "closed" | "synced" | "refused" | "failed" | "gone" | "empty" | "invalid";
+  code: "added" | "noted" | "closed" | "ignored" | "unignored" | "synced" | "refused" | "failed" | "gone" | "empty" | "invalid";
   text?: string;
   number?: number;
 }
@@ -104,7 +116,8 @@ export interface IssuesState {
   stale: boolean;
   /** The project check could not update the record: the line, shown with Update Issue List. */
   syncError: string | null;
-  summary: { open: number; reopened: number; closed: number; broken: number; warning: number };
+  /** Counts from the tool; `broken` and `warning` leave ignored issues out, so an ignored issue never colors the card. */
+  summary: { open: number; reopened: number; ignored: number; closed: number; broken: number; warning: number };
   /** The one status of the summary card: red with a broken issue open, yellow with a warning open, else green. */
   level: "ok" | "attention" | "problem";
   issues: IssueRowView[];
@@ -115,8 +128,8 @@ export interface IssuesState {
   form: { languages: FormLanguage[]; note: IssueNote | null };
   /** The outcome lines of the detail card and of Update Issue List. */
   notes: { detail: IssueNote | null; sync: IssueNote | null };
-  /** Which change an open confirmation belongs to ("close" is Mark Fixed). */
-  pending: "close" | "qaClose" | null;
+  /** Which change an open confirmation belongs to ("close" is Mark Fixed, "ignore" is Ignore). */
+  pending: "close" | "ignore" | "qaClose" | null;
   /** A number to select and show, from another tab (Problems' issue link), once per sequence number. */
   focus: { seq: number; number: number } | null;
   /** Busy parts: a write under way in the form, the detail card or the summary (spinner, no second click). */
@@ -133,9 +146,14 @@ function severityOf(value: string): IssueRowView["severity"] {
   return value === "broken" ? "broken" : "warning";
 }
 
-/** Statuses as the contract has them; an unknown one counts as open, so it is never hidden as fixed. */
+/** Statuses as the contract has them; an unknown one counts as open, so it is never hidden as fixed or ignored. */
 function statusOf(value: string): IssueRowView["status"] {
-  return value === "reopened" || value === "closed" ? value : "open";
+  return value === "reopened" || value === "closed" || value === "ignored" ? value : "open";
+}
+
+/** True for an issue that needs work: open or back again (ignored and fixed ones do not). */
+export function isActive(row: Pick<IssueRowView, "status">): boolean {
+  return row.status === "open" || row.status === "reopened";
 }
 
 /** The title parameters as plain strings (the tool sends numbers for counts). */
@@ -169,6 +187,8 @@ export function issueRow(issue: Issue, names: Map<string, string>): IssueRowView
     severity: severityOf(issue.severity), status: statusOf(issue.status), origin: issue.origin === "manual" ? "manual" : "auto",
     count: issue.count, resource: issue.resource, key: issue.key,
     openedAt: issue.opened_at, lastSeenAt: issue.last_seen_at, closedAt: issue.closed_at, closeReason: issue.close_reason,
+    // An older tool sends no ignore fields: undefined reads as "not ignored".
+    ignoredAt: issue.ignored_at ?? null, ignoredBy: issue.ignored_by ?? null, ignoreReason: issue.ignore_reason ?? null,
   };
 }
 
@@ -218,14 +238,24 @@ export function sampleViews(samples: IssueSample[], ref: SampleRef): SampleView[
  */
 export function historyOf(issue: Issue, events: IssueEvent[] | null): EventView[] {
   if (events) {
-    return events.map((e) => ({ at: e.at, action: e.action, reason: e.reason, actor: e.actor }));
+    return events.map((e) => ({ at: e.at, action: e.action, reason: e.reason, actor: e.actor, ignoreReason: ignoreReasonOf(e.detail) }));
   }
-  const out: EventView[] = [{ at: issue.opened_at, action: "opened", reason: null, actor: issue.origin === "manual" ? "user" : "tool" }];
+  const out: EventView[] = [{ at: issue.opened_at, action: "opened", reason: null, actor: issue.origin === "manual" ? "user" : "tool", ignoreReason: null }];
   // A closed issue's closing is in the list's own fields; a reopened one says so without its date.
   if (issue.status === "closed" && issue.closed_at) {
-    out.push({ at: issue.closed_at, action: "closed", reason: issue.close_reason, actor: issue.closed_by });
+    out.push({ at: issue.closed_at, action: "closed", reason: issue.close_reason, actor: issue.closed_by, ignoreReason: null });
+  }
+  // An ignored issue's ignore is in the list's own fields too, so the card shows it before the full history.
+  if (issue.status === "ignored" && issue.ignored_at) {
+    out.push({ at: issue.ignored_at, action: "ignored", reason: null, actor: issue.ignored_by ?? null, ignoreReason: issue.ignore_reason ?? null });
   }
   return out;
+}
+
+/** The ignore reason an event's detail carries, or null (only text is taken; anything else is not a reason). */
+function ignoreReasonOf(detail: Record<string, unknown> | null): string | null {
+  const value = detail ? detail.ignore_reason : null;
+  return typeof value === "string" && value ? value : null;
 }
 
 /**
@@ -236,6 +266,10 @@ export function historyOf(issue: Issue, events: IssueEvent[] | null): EventView[
 export function nextStep(issue: IssueRowView, samples: SampleView[]): NextStep {
   if (issue.status === "closed") {
     return { kind: "none" };
+  }
+  // Ignored on purpose: no fix is offered, so the card does not push work the person declined.
+  if (issue.status === "ignored") {
+    return { kind: "ignored" };
   }
   switch (issue.source) {
     case "texts": {
@@ -274,6 +308,16 @@ export function nextStep(issue: IssueRowView, samples: SampleView[]): NextStep {
 /** True when Mark Fixed may be offered: only a hand-made issue that is still open (contract: auto issues refuse). */
 export function canMarkFixed(issue: Pick<IssueRowView, "origin" | "status">): boolean {
   return issue.origin === "manual" && issue.status !== "closed";
+}
+
+/** True when Ignore may be offered: an issue that needs work, of any origin (contract: closed and ignored refuse). */
+export function canIgnore(issue: Pick<IssueRowView, "status">): boolean {
+  return isActive(issue);
+}
+
+/** True when Stop Ignoring may be offered: the issue is ignored. */
+export function canUnignore(issue: Pick<IssueRowView, "status">): boolean {
+  return issue.status === "ignored";
 }
 
 /** The focus another tab hands the Issues tab: an issue number, checked (untrusted shape). */
@@ -414,4 +458,14 @@ export function noteArgs(folder: string, number: number, text: string): string[]
 /** `issues close <folder> N --json`: Mark Fixed for a hand-made issue (the tool refuses an automatic one). */
 export function closeArgs(folder: string, number: number): string[] {
   return ["issues", "close", folder, String(number), "--json"];
+}
+
+/** `issues ignore <folder> N --reason R --json`: ignore a known, accepted issue (the `=` form keeps "-x" a value). */
+export function ignoreArgs(folder: string, number: number, reason: string): string[] {
+  return ["issues", "ignore", folder, String(number), `--reason=${reason}`, "--json"];
+}
+
+/** `issues unignore <folder> N --json`: Stop Ignoring; the issue counts as open (or back again) once more. */
+export function unignoreArgs(folder: string, number: number): string[] {
+  return ["issues", "unignore", folder, String(number), "--json"];
 }

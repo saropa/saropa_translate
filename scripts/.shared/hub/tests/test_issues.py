@@ -9,7 +9,10 @@ numbers are never reused; that a damaged database is an error and never an
 empty list; that manual issues close only on a changed value or an explicit
 "mark fixed", and that an automatic one cannot be closed by hand; that only
 project-relative paths are stored; and that the project check updates the
-issues itself, while a broken database never fails the check.
+issues itself, while a broken database never fails the check. For ignore:
+an ignored issue is still updated by checks but keeps its status and never
+counts as open, closes by the normal rule with its reason in history, and
+is restored by unignore; a layout-1 database is migrated with no row lost.
 
 Synthetic data only; the tool data folder and every project are temp folders.
 """
@@ -298,7 +301,7 @@ class StoreTests(_Base):
                     other.execute("BEGIN IMMEDIATE")
                     for statement in store._SCHEMA:
                         other.execute(statement)
-                    other.execute("INSERT INTO schema_version (version) VALUES (1)")
+                    other.execute("INSERT INTO schema_version (version) VALUES (?)", (store.SCHEMA_VERSION,))
                     other.execute("COMMIT")
                 return mine.execute(sql, *args)
 
@@ -436,6 +439,173 @@ class CliTests(_Base):
         """Neither a folder nor a registered name: exit 2, nothing on stdout."""
         code, out, _err = self.cli("list", str(self.project / "nope"), "--json")
         self.assertEqual((code, out), (2, ""))
+
+
+class IgnoreTests(_Base):
+    """Ignore and Stop Ignoring: a known, accepted issue stays known but stops counting as open."""
+
+    def ignore(self, number: str, *extra: str) -> tuple[int, dict]:
+        """``issues ignore`` through the CLI; returns (exit, document)."""
+        code, out, err = self.cli("ignore", str(self.project), number, "--json", *extra)
+        self.assertTrue(out, err)
+        return code, json.loads(out)
+
+    def test_ignore_records_reason_who_and_when_and_leaves_the_counts(self):
+        """Ignored: status, reason, who and an ignored event; the summary no longer counts it as broken."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        code, doc = self.ignore("1", "--reason", "Brand name, kept in English", "--by", "reviewer")
+        issue = doc["issue"]
+        self.assertEqual((code, doc["action"], doc["changes"]["updated"]), (0, "ignore", [1]))
+        self.assertEqual((issue["status"], issue["ignore_reason"], issue["ignored_by"]),
+                         ("ignored", "Brand name, kept in English", "reviewer"))
+        self.assertTrue(issue["ignored_at"])
+        _code, out, _err = self.cli("list", str(self.project), "--json")
+        summary = json.loads(out)["summary"]
+        self.assertEqual((summary["open"], summary["ignored"], summary["broken"], summary["warning"]), (0, 1, 0, 0))
+        _code, out, _err = self.cli("list", str(self.project), "--status", "ignored", "--json")
+        self.assertEqual([i["number"] for i in json.loads(out)["issues"]], [1])
+        _row, events = sync.issue_events(self.hub, self.project, 1)
+        self.assertEqual((events[-1]["action"], events[-1]["actor"], events[-1]["detail"]),
+                         ("ignored", "reviewer", {"ignore_reason": "Brand name, kept in English"}))
+
+    def test_redetected_while_ignored_updates_but_stays_ignored(self):
+        """Seen again: count, samples and last-seen move on; status stays ignored; no new number or event."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        sync.ignore_issue(self.hub, self.project, 1, reason="known", at=T2, actor="user")
+        again = self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a"),
+                                                            problem("garbage", "de", "b")]), T3)
+        self.assertEqual((again.opened, again.reopened, again.updated), ([], [], [1]))
+        (row,) = self.rows()
+        self.assertEqual((row["status"], row["count"], row["last_seen_at"], row["ignore_reason"]),
+                         ("ignored", 2, T3, "known"))
+        _row, events = sync.issue_events(self.hub, self.project, 1)
+        self.assertEqual([e["action"] for e in events], ["opened", "ignored"])
+
+    def test_gone_while_ignored_closes_with_the_reason_in_history(self):
+        """Absent from a complete run: closed by the normal rule, ignore fields cleared, reason in the event."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        sync.ignore_issue(self.hub, self.project, 1, reason="known", at=T2, actor="user")
+        # A run that did not cover the source changes nothing.
+        self.assertEqual(self.sync(check_doc(self.project, state="failed"), T3).closed, [])
+        self.assertEqual(self.rows()[0]["status"], "ignored")
+        self.assertEqual(self.sync(check_doc(self.project), T3).closed, [1])
+        row = self.rows()[0]
+        self.assertEqual((row["status"], row["close_reason"], row["ignore_reason"], row["ignored_at"]),
+                         ("closed", "check_passed", None, None))
+        _row, events = sync.issue_events(self.hub, self.project, 1)
+        self.assertEqual((events[-1]["action"], events[-1]["detail"]),
+                         ("closed", {"ignore_reason": "known", "ignored_by": "user"}))
+
+    def test_unignore_restores_open_or_back_again(self):
+        """Stop Ignoring: open again (reopened when it had come back), fields cleared, an unignored event."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        sync.ignore_issue(self.hub, self.project, 1, reason="known", at=T2, actor="user")
+        code, out, _err = self.cli("unignore", str(self.project), "1", "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["issue"]["status"], doc["issue"]["ignore_reason"]), (0, "open", None))
+        # Closed, back again, ignored, restored: "reopened" is kept.
+        self.sync(check_doc(self.project), T2)
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T3)
+        sync.ignore_issue(self.hub, self.project, 1, reason="known", at=T3, actor="user")
+        outcome = sync.unignore_issue(self.hub, self.project, 1, at=T4, actor="user")
+        self.assertEqual(outcome.issue["status"], "reopened")
+        _row, events = sync.issue_events(self.hub, self.project, 1)
+        self.assertEqual(events[-1]["action"], "unignored")
+
+    def test_refusals_and_usage(self):
+        """Unknown, closed or already ignored: refused with a reason_key; no reason: usage error, nothing written."""
+        code, doc = self.ignore("9", "--reason", "x")
+        self.assertEqual((code, doc["reason_key"]), (1, "issues.refuse.not_found"))
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        code, out, err = self.cli("ignore", str(self.project), "1", "--reason", "   ", "--json")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("reason", err)
+        self.assertEqual(self.rows()[0]["status"], "open")
+        code, out, _err = self.cli("unignore", str(self.project), "1", "--json")
+        self.assertEqual((code, json.loads(out)["reason_key"]), (1, "issues.refuse.not_ignored"))
+        self.ignore("1", "--reason", "known")
+        code, doc = self.ignore("1", "--reason", "again")
+        self.assertEqual((code, doc["reason_key"], doc["issue"]["ignore_reason"]),
+                         (1, "issues.refuse.already_ignored", "known"))
+        self.sync(check_doc(self.project), T2)
+        code, doc = self.ignore("1", "--reason", "x")
+        self.assertEqual((code, doc["reason_key"]), (1, "issues.refuse.already_closed"))
+
+    def test_manual_issue_stays_ignored_when_added_again(self):
+        """add of an ignored hand-made issue's text returns it unchanged; Mark Fixed still works and ends the ignore."""
+        sync.add_manual(self.hub, self.project, resource="lib/l10n/app_de.arb", key="bye", locale="de",
+                        title="t", at=T1, actor="user", value="Tschuess")
+        sync.ignore_issue(self.hub, self.project, 1, reason="fine", at=T2, actor="user")
+        again = sync.add_manual(self.hub, self.project, resource="lib/l10n/app_de.arb", key="bye", locale="de",
+                                title="t", at=T3, actor="user", value="Tschuess")
+        self.assertEqual((again.issue["status"], again.changes.reopened), ("ignored", []))
+        closed = sync.close_manual(self.hub, self.project, 1, at=T4, actor="user")
+        self.assertEqual((closed.issue["status"], closed.issue["ignore_reason"]), ("closed", None))
+
+
+class MigrationTests(_Base):
+    """A layout-1 database (the previous release) is brought to the current layout with nothing lost."""
+
+    def make_v1(self) -> None:
+        """A database exactly as layout 1 created it, with one issue, its counter and its event."""
+        v1_issues = store._SCHEMA[2]
+        for name in store._IGNORE_COLUMNS:
+            # Layout 1 had none of the ignore columns.
+            v1_issues = v1_issues.replace(f"        {name} TEXT,\n", "")
+        self.assertNotIn("ignored_at", v1_issues)
+        path = store.db_path(self.hub)
+        path.parent.mkdir(parents=True)
+        project = sync.folder_id(self.project)
+        conn = sqlite3.connect(path)
+        for statement in (store._SCHEMA[0], store._SCHEMA[1], v1_issues, *store._SCHEMA[3:]):
+            conn.execute(statement)
+        conn.execute("INSERT INTO schema_version (version) VALUES (1)")
+        conn.execute("INSERT INTO counters (project, next_number) VALUES (?, 2)", (project,))
+        conn.execute("""INSERT INTO issues (project, number, signature, source, rule, locale, title_key, title_params,
+                        severity, status, origin, count, samples, opened_at, note)
+                        VALUES (?, 1, ?, 'texts', 'garbage', 'de', 'issues.title.texts', '{}', 'broken', 'open',
+                        'auto', 3, '[]', ?, 'kept note')""",
+                     (project, signatures.signature("texts", "garbage", "de"), T1))
+        conn.execute("INSERT INTO events (issue_id, at, action, actor) VALUES (1, ?, 'opened', 'tool')", (T1,))
+        conn.commit()
+        conn.close()
+
+    def test_v1_is_migrated_without_losing_data(self):
+        """Opening a layout-1 file adds the ignore columns, stamps the current version, and keeps every row."""
+        self.make_v1()
+        (row,) = self.rows()
+        self.assertEqual((row["number"], row["count"], row["note"], row["status"], row["ignore_reason"]),
+                         (1, 3, "kept note", "open", None))
+        conn = sqlite3.connect(store.db_path(self.hub))
+        self.assertEqual(conn.execute("SELECT version FROM schema_version").fetchall(), [(store.SCHEMA_VERSION,)])
+        self.assertEqual(conn.execute("SELECT next_number FROM counters").fetchall(), [(2,)])
+        conn.close()
+        _row, events = sync.issue_events(self.hub, self.project, 1)
+        self.assertEqual([e["action"] for e in events], ["opened"])
+        # The migrated database works for the new action, the old signature still matches, numbering goes on.
+        self.assertEqual(sync.ignore_issue(self.hub, self.project, 1, reason="r", at=T2, actor="u").issue["status"],
+                         "ignored")
+        result = self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a"),
+                                                             problem("garbage", "fr", "a")]), T3)
+        self.assertEqual((result.opened, result.updated), ([2], [1]))
+
+    def test_failed_migration_changes_nothing(self):
+        """A migration error rolls back: the file stays at layout 1 with its rows, and the error is raised."""
+        self.make_v1()
+
+        def broken(conn):
+            """A first step that works, then one that fails, to prove the first is undone too."""
+            conn.execute("ALTER TABLE issues ADD COLUMN x TEXT")
+            conn.execute("SELECT * FROM missing_table")
+
+        with mock.patch.dict(store._MIGRATIONS, {1: broken}):
+            with self.assertRaises(store.IssuesStoreError):
+                self.rows()
+        conn = sqlite3.connect(store.db_path(self.hub))
+        self.assertEqual(conn.execute("SELECT version FROM schema_version").fetchall(), [(1,)])
+        self.assertNotIn("x", {r[1] for r in conn.execute("PRAGMA table_info(issues)")})
+        self.assertEqual(conn.execute("SELECT count(*) FROM issues").fetchone(), (1,))
+        conn.close()
 
 
 ENGLISH = {"@@locale": "en", "hello": "Hello {name}", "@hello": {"placeholders": {"name": {"type": "String"}}},
