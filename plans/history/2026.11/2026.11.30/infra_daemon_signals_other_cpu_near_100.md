@@ -225,3 +225,32 @@ a shell for several days. No system process exceeded 1 GiB.
 - After a sleep shorter than the 10-minute history but longer than a rule's window, one new sample
   satisfies that window.
 - The extension status bar shows the catalog text of the reason code, so it does not show Ollama's share.
+
+---
+
+## Addendum (2026-11-30): editor background processes under `busy_process`
+
+The owner approved letting through the processes an editor starts on its own. On this PC the `dart.exe`
+processes that matched the rule were VS Code's `flutter daemon` and the saropa_lints analysis server, both
+started through `cmd.exe`. `is_editor_background` now reads the command line of a `dart.exe` that would
+block and lets it through for these signatures only:
+
+- `language-server` with `--protocol=lsp` and `--client-id=`
+- `tooling-daemon --machine`
+- `devtools --machine --allow-embedding`, and `devtools --no-launch-browser`
+- `flutter_tools.snapshot daemon`
+- `saropa_lints[-version]/bin/lsp_server.dart` with no further arguments
+
+An unreadable command line still blocks. Other images are matched as before. The command line is read with
+`NtQueryInformationProcess` (`ProcessCommandLineInformation`).
+
+Tests: `test_daemon_windows.py` and `test_daemon_admission.py` 57 passed, 1 skipped;
+`test_l10n_hardcoded.py` 11 passed.
+
+Live: the real reader returned the command line of all 12 running `dart.exe` processes and all 12 matched.
+`daemon signals` still reported `busy_process`, with `python.exe` as the only entry. The matched processes
+were a `publish.py` run in a VS Code terminal (real work) and `python.exe -` processes under `bash.exe`
+started 2026-11-26 to 2026-11-28 that had used 4984 to 23391 CPU seconds. Python matching was not changed.
+
+Unverified: `daemon serve` was not started; no real build was started to watch it block; editors other than
+VS Code and an AOT `dartaotruntime.exe` server were not observed.

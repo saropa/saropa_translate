@@ -3,8 +3,8 @@
 Why: the Win32 calls can run only on the owner's PC (LOCAL-VERIFY), but
 everything around them can be checked here: QUNS values by name, the idle
 tick wrap, PDH instance names to processes with our own and Ollama's memory
-excluded, the busy-process rule (image and parent chain, never command
-line, V7), CPU minus the daemon's own, unknown readings as None, the
+excluded, the busy-process rule (image and parent chain, with editor
+background servers let through by command line), CPU minus the daemon's own, unknown readings as None, the
 keep-awake flags (system only, D25), a second instance refused (with a real
 ``flock`` on Linux), PID reuse detection by start time, the abandoned GPU
 mutex, and the Job Object's kill-on-close flag.
@@ -28,6 +28,44 @@ from daemon import signals as sg  # noqa: E402
 from daemon import signals_windows as sw  # noqa: E402
 
 P = sw.Proc
+
+# SDK program path used by the command lines below (shape as seen with VS Code open).
+_DART = r"D:\tools\flutter\bin\cache\dart-sdk\bin\dart.exe"
+_SNAPSHOT = f'"{_DART}" ' r'"D:\tools\flutter\bin\cache\flutter_tools.snapshot" '
+# Command lines of background servers an editor starts on its own: never busy.
+EDITOR_BACKGROUND = (
+    _DART + " --old_gen_heap_size=3072 language-server --protocol=lsp --client-id=VS-Code --client-version=3.146.0",
+    _DART + " tooling-daemon --machine",
+    _DART + " devtools --machine --allow-embedding --dtd-uri ws://127.0.0.1:59892/abc=",
+    _DART + " devtools --no-launch-browser",
+    f'"{_DART}"  ' r'--packages="D:\tools\flutter\packages\flutter_tools\.dart_tool\package_config.json"  '
+    r'"D:\tools\flutter\bin\cache\flutter_tools.snapshot" "daemon" ',
+    f'"{_DART}"  ' r"--packages=d:\src\saropa_lints\.dart_tool\package_config.json "
+    r"d:\src\saropa_lints\bin\lsp_server.dart ",
+    f'"{_DART}"  ' r"--packages=d:\src\app\.dart_tool\package_config.json "
+    r"D:\tools\Pub\Cache\hosted\pub.dev\saropa_lints-17.2.0\bin\lsp_server.dart",
+)
+# Real work, and look-alikes of the signatures above: all stay busy.
+STILL_BUSY = (
+    _DART + " test",
+    _DART + " analyze",
+    _DART + " run build_runner build",
+    _DART + r" test test\language-server\tooling-daemon_test.dart",
+    _SNAPSHOT + '"build" "apk"',
+    _SNAPSHOT + '"test"',
+    _SNAPSHOT + '"analyze"',
+    _SNAPSHOT + '"pub" "publish"',
+    _DART + " devtools",
+    _DART + " language-server",
+    _DART + " tooling-daemon",
+    _DART + r" run d:\src\saropa_lints\bin\lsp_server.dart",
+    _DART + r" d:\src\saropa_lints\bin\lsp_server.dart --extra",
+    _DART + r" d:\src\other\bin\lsp_server.dart",
+    _DART + r" d:\src\saropa_lints\bin\publish.dart",
+    _DART,
+    "",
+    None,
+)
 
 
 class FakeNative:
@@ -76,6 +114,60 @@ class HelperTests(unittest.TestCase):
         # PID loops and gaps end the chain instead of hanging.
         loop = [P(20, 21, "dart.exe"), P(21, 20, "cmd.exe")]
         self.assertEqual(sw.busy_processes(loop, own_pid=1), ("dart.exe",))
+
+    def test_editor_background_signatures(self):
+        """Editor servers are recognized; real work, look-alikes and unreadable lines are not."""
+        for line in EDITOR_BACKGROUND:
+            with self.subTest(line=line):
+                self.assertTrue(sw.is_editor_background("dart.exe", line))
+        for line in STILL_BUSY:
+            with self.subTest(line=line):
+                self.assertFalse(sw.is_editor_background("dart.exe", line))
+        # Only dart.exe: the same words on another program change nothing.
+        self.assertFalse(sw.is_editor_background("python.exe", EDITOR_BACKGROUND[1]))
+
+    def test_busy_processes_skips_editor_background(self):
+        """The VS Code tree: servers under cmd.exe pass; a build in its terminal still blocks."""
+        editor = [P(1, 0, "Code.exe"), P(2, 1, "cmd.exe"), P(3, 2, "dart.exe")]
+        # A command typed in the integrated terminal: Code.exe, then the terminal's shell.
+        terminal = [P(4, 1, "pwsh.exe"), P(5, 4, "dart.exe")]
+        for line in EDITOR_BACKGROUND:
+            with self.subTest(line=line):
+                self.assertEqual(sw.busy_processes(editor, 99, {3: line}.get), ())
+                # An editor server beside a real test run does not hide the test run.
+                lines = {3: line, 5: _DART + " test"}
+                self.assertEqual(sw.busy_processes(editor + terminal, 99, lines.get), ("dart.exe",))
+        for line in STILL_BUSY:
+            with self.subTest(line=line):
+                self.assertEqual(sw.busy_processes(editor, 99, {3: line}.get), ("dart.exe",))
+        # No reader at all: nothing can be proven, so it blocks.
+        self.assertEqual(sw.busy_processes(editor, 99), ("dart.exe",))
+        # A child of an ignored server is judged on its own command line.
+        child = editor + [P(6, 3, "dart.exe")]
+        lines = {3: EDITOR_BACKGROUND[4], 6: _DART + " analyze"}
+        self.assertEqual(sw.busy_processes(child, 99, lines.get), ("dart.exe",))
+        # Only dart.exe command lines are ever read.
+        asked: list[int] = []
+        sw.busy_processes([P(1, 0, "cmd.exe"), P(2, 1, "python.exe"), P(3, 1, "node.exe")], 99, asked.append)
+        self.assertEqual(asked, [])
+
+    def test_snapshot_reads_command_lines(self):
+        """``read`` passes the native reader through; a reader that fails leaves the process busy."""
+        procs = [P(1, 0, "cmd.exe"), P(2, 1, "dart.exe")]
+        rows = [(EDITOR_BACKGROUND[1], ()), (_DART + " test", ("dart.exe",)), (OSError("denied"), ("dart.exe",))]
+        for line, busy in rows:
+            with self.subTest(line=line):
+
+                class Native(FakeNative):
+                    """The base fake's readers take no argument; this one takes the process id."""
+
+                    def process_command_line(self, pid):
+                        if isinstance(line, Exception):
+                            raise line
+                        return line
+
+                snap = sw.WindowsSignals(env.fake_clock(), native=Native(processes=procs), own_pid=77).read()
+                self.assertEqual(snap.busy_processes, busy)
 
     def test_cpu_meter_subtracts_own_share(self):
         times = iter([(0.0, 0.0), (1.0, 2.0)])   # 1 s of own CPU over 2 s wall on 2 CPUs = 25%

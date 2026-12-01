@@ -22,7 +22,7 @@ Raw calls (plan 6.4):
 | CPU | PDH ``\\Processor(_Total)\\% Processor Time`` minus the daemon's own (``time.process_time``) |
 | Ollama CPU (reported only) | ``kernel32.GetProcessTimes`` of each Ollama process over the same interval and scale |
 | power | ``kernel32.GetSystemPowerStatus`` |
-| busy processes | Toolhelp32 snapshot: image name and parent of every process |
+| busy processes | Toolhelp32 snapshot: image name and parent of every process; ``ntdll.NtQueryInformationProcess`` for the command line of a ``dart.exe`` that would block |
 | keep awake | ``kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`` (display may sleep, D25) |
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
 from . import clock as _clock
@@ -62,13 +62,20 @@ OWN_GPU_IMAGES = OLLAMA_IMAGES
 # resident on the card) agreed with the adapter's own local figure (3106 vs 3025 MiB).
 GPU_PROCESS_COUNTER = "\\GPU Process Memory(*)\\Local Usage"
 # Busy processes (plan 6.4: flutter, dart analyze, dart test, npm run compile,
-# publish scripts) are found by image and parent chain, never by command
-# line (V7): one of these images whose ancestors include a shell was started
-# from a terminal (a build, test or publish). The same image under the editor
-# (the Dart analysis server under Code.exe) is not a build.
+# publish scripts) are found by image and parent chain: one of these images
+# whose ancestors include a shell was started from a terminal (a build, test or
+# publish). Exception: an editor also starts some background servers through
+# cmd.exe, so a dart.exe that would block is let through when its command line
+# is one of the known server signatures (``is_editor_background``).
 TOOL_IMAGES = frozenset({"dart.exe", "dartaotruntime.exe", "flutter.exe", "node.exe", "npm.exe", "npx.exe",
                          "python.exe", "py.exe", "pythonw.exe", "msbuild.exe", "gradle.exe", "java.exe"})
 SHELL_IMAGES = frozenset({"cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "wsl.exe", "windowsterminal.exe"})
+# One argument of a Windows command line: quoted and unquoted parts with no space between
+# them ('--packages="a b"' is one argument). Escaped quotes do not occur in these paths.
+_ARG = re.compile(r'(?:"[^"]*"|[^\s"])+')
+# The saropa_lints analysis server's script, from a source checkout or the pub cache
+# ("saropa_lints-17.2.0"). Anchored on both folders so another lsp_server.dart still blocks.
+_LINTS_LSP = re.compile(r"[\\/]saropa_lints(-\d[\w.+-]*)?[\\/]bin[\\/]lsp_server\.dart$", re.IGNORECASE)
 # PDH GPU Process Memory instance names: "pid_1234_luid_0x..._phys_0".
 _PDH_PID = re.compile(r"^pid_(\d+)_")
 
@@ -129,8 +136,51 @@ def ancestors(pid: int, procs: Mapping[int, Proc], limit: int = 32) -> list[Proc
     return chain
 
 
-def busy_processes(procs: Iterable[Proc], own_pid: int) -> tuple[str, ...]:
-    """Tool processes started from a terminal, excluding the daemon's own tree (sorted image names)."""
+def is_editor_background(image: str, command_line: str | None) -> bool:
+    """True when this is a background server an editor starts on its own, not a build, test or publish.
+
+    Only dart.exe, and only the signatures seen on the owner's PC with VS Code
+    open. Each is matched on the shape of the arguments, so ``dart test``,
+    ``dart analyze``, ``flutter build`` and the like never match, even when a
+    path or an argument contains one of these words. An unknown command line is
+    False: the process keeps counting as busy.
+    """
+    # Other programs are not covered, and without a command line nothing can be proven.
+    if image.lower() != "dart.exe" or not command_line:
+        return False
+    # Drop the quotes (they differ between cmd.exe and the editor) and the program path.
+    args = [a.replace('"', "") for a in _ARG.findall(command_line)][1:]
+    # Skip the Dart VM options before the command or script (--packages=, --old_gen_heap_size=).
+    while args and args[0].startswith("--"):
+        args = args[1:]
+    # Nothing but the program and its options: not a known server.
+    if not args:
+        return False
+    head, rest = args[0], args[1:]
+    # Dart analysis server as an editor runs it: LSP protocol plus the editor's client id.
+    if head == "language-server":
+        return "--protocol=lsp" in rest and any(a.startswith("--client-id=") for a in rest)
+    # Dart Tooling Daemon in machine mode.
+    if head == "tooling-daemon":
+        return rest == ["--machine"]
+    # DevTools server: embedded in the editor, or started by the Flutter daemon with no browser.
+    if head == "devtools":
+        return rest == ["--no-launch-browser"] or ("--machine" in rest and "--allow-embedding" in rest)
+    # Flutter device daemon ("flutter daemon"): the tool snapshot with that one argument.
+    if re.split(r"[\\/]", head)[-1].lower() == "flutter_tools.snapshot":
+        return rest == ["daemon"]
+    # saropa_lints analysis server: the script alone, with no further arguments.
+    return not rest and _LINTS_LSP.search(head) is not None
+
+
+def busy_processes(procs: Iterable[Proc], own_pid: int,
+                   command_line: Callable[[int], str | None] | None = None) -> tuple[str, ...]:
+    """Tool processes started from a terminal, excluding the daemon's own tree (sorted image names).
+
+    *command_line* reads one process's command line (None when it cannot); it is
+    asked only about a dart.exe that would otherwise block, to let editor
+    background servers through. Without it every such process blocks.
+    """
     table = {p.pid: p for p in procs}
     own = {own_pid} | {p.pid for p in ancestors(own_pid, table)}
     found = set()
@@ -140,6 +190,11 @@ def busy_processes(procs: Iterable[Proc], own_pid: int) -> tuple[str, ...]:
         chain = ancestors(proc.pid, table)
         # Started under a shell, and not one of the daemon's own ancestors' children chain.
         if any(a.image.lower() in SHELL_IMAGES for a in chain) and not any(a.pid == own_pid for a in chain):
+            # An editor's own server under cmd.exe is not a build. Read the command line only
+            # for dart.exe, so no other program's arguments are ever looked at.
+            if (command_line is not None and proc.image.lower() == "dart.exe"
+                    and is_editor_background(proc.image, command_line(proc.pid))):
+                continue
             found.add(proc.image)
     return tuple(sorted(found))
 
@@ -306,7 +361,10 @@ class WindowsSignals:
             other_cpu_pct=cpu,
             ollama_cpu_pct=self._ollama_pct,
             on_ac=self._try(self.native.on_ac),
-            busy_processes=busy_processes(procs, self.own_pid) if procs is not None else None,
+            # A command line that cannot be read comes back None, which keeps the process busy.
+            busy_processes=busy_processes(procs, self.own_pid,
+                                          lambda pid: self._try(self.native.process_command_line, pid))
+            if procs is not None else None,
         )
 
 
@@ -525,6 +583,43 @@ class Win32Native:
             k32.CloseHandle(wt.HANDLE(handle))
         # FILETIME counts 100-nanosecond units in two 32-bit halves.
         return sum((f.dwHighDateTime << 32) + f.dwLowDateTime for f in (kernel, user)) / 1e7
+
+    def process_command_line(self, pid: int) -> str:
+        """The command line of process *pid*; raises when it cannot be opened or queried.
+
+        ``NtQueryInformationProcess`` with ProcessCommandLineInformation
+        (Windows 8.1 and later) needs only the limited query right and returns
+        a UNICODE_STRING with its text in the same buffer.
+        """
+        ct, wt = self.ctypes, self.wt
+        k32 = self.kernel32
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        PROCESS_COMMAND_LINE_INFORMATION = 60
+
+        class UNICODE_STRING(ct.Structure):
+            _fields_ = [("Length", wt.USHORT), ("MaximumLength", wt.USHORT), ("Buffer", ct.c_void_p)]
+
+        query = ct.windll.ntdll.NtQueryInformationProcess
+        k32.OpenProcess.restype = wt.HANDLE
+        handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        # Gone, or protected from this user.
+        if not handle:
+            raise OSError("OpenProcess failed")
+        try:
+            # First call only asks how large the buffer must be (it fails and sets the size).
+            size = wt.ULONG(0)
+            query(wt.HANDLE(handle), PROCESS_COMMAND_LINE_INFORMATION, None, 0, ct.byref(size))
+            if not size.value:
+                raise OSError("NtQueryInformationProcess gave no size")
+            buf = ct.create_string_buffer(size.value)
+            # A negative NTSTATUS is an error.
+            if query(wt.HANDLE(handle), PROCESS_COMMAND_LINE_INFORMATION, buf, size, ct.byref(size)) < 0:
+                raise OSError("NtQueryInformationProcess failed")
+        finally:
+            k32.CloseHandle(wt.HANDLE(handle))
+        text = UNICODE_STRING.from_buffer(buf)
+        # Length is in bytes; the text is not necessarily null terminated.
+        return ct.wstring_at(text.Buffer, text.Length // 2) if text.Buffer else ""
 
     def processes(self) -> list[Proc]:
         """Every process: id, parent id, image name (Toolhelp32 snapshot)."""
