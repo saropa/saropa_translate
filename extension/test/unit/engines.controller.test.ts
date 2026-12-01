@@ -276,7 +276,9 @@ describe("engines view: models and the upgrade", () => {
   it("one suggested upgrade, and the model in use is not flagged", () => {
     const models = view("outdated").models;
     // The same model the upgrade card offers, and no other row.
-    assert.deepEqual(models.filter((m) => m.level === "attention").map((m) => m.tag), [view("outdated").upgrade!.suggested.tag]);
+    // Neutral, not "attention": an optional offer is information, never a yellow warning.
+    assert.deepEqual(models.filter((m) => m.level === "neutral").map((m) => m.tag), [view("outdated").upgrade!.suggested.tag]);
+    assert.equal(models.filter((m) => m.level === "attention").length, 0);
     assert.equal(models.filter((m) => m.role === "suggested").length, 1);
     const used = models.find((m) => m.inUse)!;
     assert.deepEqual([used.level, used.word], [null, null]);
@@ -301,6 +303,21 @@ describe("engines view: models and the upgrade", () => {
     assert.equal(dl.command, "ollama pull qwen3.5:9b");
     // With Ollama fine, the upgrade is the one primary.
     assert.equal(view("download").primary?.op, "download");
+  });
+
+  it("an optional upgrade is neutral: not a warning on the step, the screen or the tab count", () => {
+    const v = view("outdated");
+    assert.ok(v.upgrade);
+    const models = v.flow.find((n) => n.id === "models")!;
+    // The step names the offer but is not yellow, and it does not block the chain.
+    assert.equal(models.level, "neutral");
+    assert.equal(models.word, "engines.node.models.old");
+    // The offer alone leaves the screen green with no tab count; only an unfinished step warns.
+    if (!v.flow.some((n) => n.level === "attention" || n.level === "problem")) {
+      assert.equal(v.status, "ok");
+      assert.equal(controller.count!(context("outdated").ctx), null);
+      assert.equal(controller.level!(context("outdated").ctx), null);
+    }
   });
 
   it("Not Now hides the card for that suggestion; its row can bring it back", async () => {
@@ -365,6 +382,71 @@ describe("engines view: every engine on screen", () => {
     }
   });
 
+  it("every yellow or red model row carries its own fix: a button, or a plain sentence", () => {
+    // Fix under test: a row badge (Suggested upgrade, In use but not on this PC, fit not known) used to
+    // be clearable only from the "..." menu or from another card, so the badge showed with no control.
+    for (const state of ["current", "outdated", "changed", "offline-off", "not-installed", "stopped", "running", "download", "trial"]) {
+      for (const m of view(state).models) {
+        if (m.level === "attention" || m.level === "problem") {
+          assert.ok(m.fix || m.fixText, `${state}/${m.tag} has a warning badge and no fix`);
+        } else {
+          assert.equal(m.fix, null, `${state}/${m.tag} has no warning, so no fix is drawn`);
+        }
+      }
+    }
+  });
+
+  it("the suggested row is a neutral offer (no fix on it); the step links to the card, or brings it back after Not Now", async () => {
+    const c = context("outdated");
+    const before = (controller.state(c.ctx) as EnginesView);
+    const row = before.models.find((m) => m.role === "suggested");
+    if (row) {
+      // Neutral: not a warning, so the row draws no fix; the flow step carries the link to the card.
+      assert.equal(row.level, "neutral");
+      assert.equal(row.fix, null);
+      const step = before.flow.find((n) => n.id === "models")!;
+      assert.deepEqual([step.clear?.op, step.clear?.scrollTo], ["scroll", "upgrade"]);
+      await controller.handle("notNow", { tag: row.tag }, c.ctx);
+      const after = (controller.state(c.ctx) as EnginesView);
+      assert.equal(after.flow.find((n) => n.id === "models")!.clear?.op, "showUpgrade");
+      assert.ok(after.models.find((m) => m.tag === row.tag)!.actions.some((a) => a.op === "showUpgrade"));
+    }
+  });
+
+  it("a default model that is not installed offers its Download on the row", () => {
+    const v = view("not-installed");
+    const row = v.models.find((m) => m.inUse)!;
+    assert.ok(row.level === "attention" || row.level === "problem");
+    assert.equal(row.fix?.op, "download");
+  });
+
+  it("a failed key check is red with a Re-check on the same row; a checking row has none", () => {
+    const failed = context("current");
+    failed.checks.set("keys", { kind: "keys", at: AT, ok: false, data: null, lastGood: null, error: { line: "x" } });
+    const row = (controller.state(failed.ctx) as EnginesView).engines.find((e) => e.id === "services")!;
+    assert.equal(row.level, "problem");
+    assert.deepEqual((row.actions || []).map((a) => a.op), ["recheck"]);
+    const waiting = context("current");
+    waiting.checks.delete("keys");
+    const checking = (controller.state(waiting.ctx) as EnginesView).engines.find((e) => e.id === "services")!;
+    assert.equal(checking.level, "checking");
+    assert.equal(checking.actions, undefined);
+  });
+
+  it("an online lookup that did not get through offers Look Online Now again, so its warning has its fix", () => {
+    const base = fixtureData("current");
+    const failed = context("current", { data: null });
+    failed.checks.set("engines", { kind: "engines", at: AT, ok: true, lastGood: null,
+      data: { ...base, onlineOn: true, onlineError: "no route", onlineResult: null } as EnginesData });
+    assert.equal((controller.state(failed.ctx) as EnginesView).online.lookNow?.op, "recheck");
+    const offline = context("current");
+    offline.checks.set("engines", { kind: "engines", at: AT, ok: true, lastGood: null,
+      data: { ...base, onlineOn: true, onlineError: null, onlineResult: { ...(base.onlineResult || {}), offline: true, checked_at: AT } } as unknown as EnginesData });
+    const v = controller.state(offline.ctx) as EnginesView;
+    assert.equal(v.online.state, "offline");
+    assert.equal(v.online.lookNow?.op, "recheck");
+  });
+
   it("a failed engine check does not hide the service rows", () => {
     const c = context("current");
     c.checks.set("engines", { kind: "engines", at: AT, ok: false, data: null, lastGood: null, error: { line: "x" } });
@@ -412,11 +494,10 @@ describe("engines actions", () => {
     assert.equal(c.refreshed(), 1);
   });
 
-  it("download, trial, make default, go back and remove run their engines actions", async () => {
+  it("download, trial, go back and remove run their engines actions", async () => {
     const cases: [string, unknown, string[], boolean][] = [
       ["download", { kind: "download", tag: "qwen3.5:9b", update: false }, ["engines", "pull", "qwen3.5:9b", "--format", "jsonl"], true],
       ["outdated", { kind: "trial", tag: "qwen3.5:9b" }, ["engines", "trial", "--new", "qwen3.5:9b", "--size", "20", "--format", "json"], true],
-      ["trial", { kind: "makeDefault", tag: "qwen3.5:9b" }, ["engines", "make-default", "qwen3.5:9b", "--format", "json"], false],
       ["changed", { kind: "goBack" }, ["engines", "go-back", "--format", "json"], false],
       ["changed", { kind: "remove", tag: "qwen3:8b" }, ["engines", "remove", "qwen3:8b", "--format", "json"], true],
     ];
@@ -427,6 +508,59 @@ describe("engines actions", () => {
       assert.equal(!!c.runs[0].ownerGo, ownerGo, args.join(" "));
       assert.ok(c.requested.includes("engines"));
     }
+  });
+
+  // Owner ruling: Make Default applies on one click. Safety is visible feedback plus an inline Undo.
+  it("make default runs on one click with no confirmation and no owner go-ahead", async () => {
+    const c = context("trial");
+    await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, c.ctx);
+    assert.equal(c.asked.length, 0);
+    assert.equal(c.runs.length, 1);
+    assert.deepEqual(c.runs[0].args, ["engines", "make-default", "qwen3.5:9b", "--format", "json"]);
+    // Setting a default loads, downloads and runs nothing.
+    assert.notEqual(c.runs[0].ownerGo, true);
+    assert.ok(c.requested.includes("engines"));
+  });
+
+  it("after make default the card says what the default is now and offers Undo back to the old one", async () => {
+    const c = context("trial");
+    const before = view("trial").upgrade!.current;
+    await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, c.ctx);
+    const v = controller.state(c.ctx) as EnginesView;
+    assert.equal(v.defaultChange?.version, "Qwen 3.5, 9B");
+    assert.equal(v.defaultChange?.undo?.op, "undoDefault");
+    assert.deepEqual(v.defaultChange?.undo?.args, { tag: before.tag });
+    assert.equal(v.defaultChange?.undo?.params?.version, before.version);
+    // Undo is itself one click, runs make-default on the previous model, and leaves a notice for the reverse.
+    await controller.handle("undoDefault", { tag: before.tag }, c.ctx);
+    assert.deepEqual(c.runs[1].args, ["engines", "make-default", before.tag, "--format", "json"]);
+    assert.equal(c.asked.length, 0);
+    assert.notEqual(c.runs[1].ownerGo, true);
+  });
+
+  it("the make default notice clears on Dismiss and on the next change; a failed save leaves none", async () => {
+    const c = context("trial");
+    await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, c.ctx);
+    await controller.handle("dismissDefault", null, c.ctx);
+    assert.equal((controller.state(c.ctx) as EnginesView).defaultChange, null);
+    await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, c.ctx);
+    assert.ok((controller.state(c.ctx) as EnginesView).defaultChange);
+    // Any other confirmed change (here Go Back) retires the notice so Undo cannot overwrite newer work.
+    const d = context("trial", { clicked: true, data: { kind: "goBack" } });
+    d.ctx.memory = c.ctx.memory;
+    await controller.confirm!("c1", d.ctx);
+    assert.equal((controller.state(d.ctx) as EnginesView).defaultChange, null);
+    const f = context("trial", { outcome: { ok: false, code: 1, reason: "exit", summary: "failed" } });
+    await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, f.ctx);
+    assert.equal((controller.state(f.ctx) as EnginesView).defaultChange, null);
+  });
+
+  it("make default of a model the status does not list runs nothing and still redraws", async () => {
+    const c = context("trial");
+    await controller.handle("makeDefault", { tag: "no-such:1b" }, c.ctx);
+    assert.equal(c.runs.length, 0);
+    assert.equal(c.asked.length, 0);
+    assert.ok(c.refreshed() >= 1);
   });
 
   it("remove never offers the default model", async () => {
@@ -481,7 +615,9 @@ describe("engines actions", () => {
 
   it("the tab count and level follow the open steps", () => {
     assert.equal(controller.count(context("current").ctx), null);
-    assert.ok((controller.count(context("outdated").ctx) || 0) >= 2);
+    // "outdated" has an out-of-date Ollama step and an optional upgrade; only the step counts.
+    assert.equal(controller.count(context("outdated").ctx), view("outdated").flow.filter((n) => n.level === "attention" || n.level === "problem").length);
+    assert.ok((controller.count(context("outdated").ctx) || 0) >= 1);
     assert.equal(controller.level!(context("stopped").ctx), "attention");
   });
 
@@ -526,7 +662,8 @@ describe("engines controller: run bars, failures and confirmations belong to the
     assert.equal(at("recheck", null), "flow");
     assert.equal(at("keySet", { engine: "deepl", key: "x" }), "engines");
     assert.equal(at("useForLanguage", { tag: "qwen3:8b", locale: "de" }), "table");
-    // Settings rows draw their own outcome line, so they name no card.
+    // Settings rows draw their own outcome line, so they name no card; only a switch that asks first
+    // (its question needs a place) is anchored, to the settings card (see engines.screen.test.ts).
     assert.equal(at("setting", {}), null);
   });
 
@@ -649,5 +786,49 @@ describe("engines view: old NLLB row and the version on every row", () => {
     c.ctx.pickFile = async () => "F:/x";
     await controller.handle("nllbFolder", {}, c.ctx);
     assert.equal(c.runs.length, 0);
+  });
+});
+
+// ---- per-step check time and card Recheck -----------------------------------------------------------
+
+describe("engines per-step check time", () => {
+  /** The build inputs of a fixture state, with the engine and project results replaceable. */
+  function inputs(state: string, over: Partial<Record<"engines" | "project", CheckResult<unknown>>> = {}) {
+    const c = context(state);
+    return { prereq: c.ctx.check("prereq"), engines: over.engines ?? c.ctx.check("engines"), keys: c.ctx.check("keys"),
+      project: over.project ?? c.ctx.check("project"), dev: false, dismissed: null } as Parameters<typeof buildView>[0];
+  }
+
+  it("steps carry the time of their own check; Ready has none and no Recheck", () => {
+    const v = buildView(inputs("current"));
+    const by = (id: string) => v.flow.find((n) => n.id === id)!;
+    assert.equal(by("ollama").checkedAt, v.checkedAt);
+    assert.equal(by("models").checkFailed, false);
+    assert.equal(by("ready").checkedAt, null);
+    assert.equal(by("ready").recheckCard, null);
+    assert.deepEqual(by("files").recheckCard, { op: "recheckCard", label: "engines.action.recheck_card", args: { kind: "project" } });
+    assert.deepEqual(by("ollama").recheckCard?.args, { kind: "engines" });
+  });
+
+  it("a failed engine check stamps its last good time and flags the step as failed", () => {
+    const good = context("current").ctx.check("engines")!;
+    const failed = { kind: "engines", at: "2026-11-30T15:00:00.000Z", ok: false, error: { line: "x", log: null }, lastGood: good } as unknown as CheckResult<unknown>;
+    const v = buildView(inputs("current", { engines: failed }));
+    const o = v.flow.find((n) => n.id === "ollama")!;
+    assert.equal(v.status, "failed");
+    assert.equal(o.checkedAt, good.ok ? good.at : null);
+    assert.equal(o.checkFailed, true);
+  });
+
+  it("card Recheck asks for only the named read-only check: no run, and an unknown kind asks for nothing", async () => {
+    const c = context("current");
+    await controller.handle("recheckCard", { kind: "project" }, c.ctx);
+    await controller.handle("recheckCard", { kind: "engines" }, c.ctx);
+    await controller.handle("recheckCard", { kind: "translate" }, c.ctx);
+    assert.deepEqual(c.requested, ["project", "engines"]);
+    assert.equal(c.runs.length, 0, "no script run (no online lookup, download, Ollama start or translation)");
+    // Every click, accepted or refused, sends the state again so the button's busy spinner always ends
+    // (a check that cannot start emits no result, and nothing else would redraw the card).
+    assert.equal(c.refreshed(), 3);
   });
 });
