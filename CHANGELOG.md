@@ -37,7 +37,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.2.3] - Unreleased
+## [0.2.3] - 2026-11-30
 
 Screens are calmer: sections fold, each warning is marked once, and fixable setup steps are yellow instead of red. Allow Changes and its new Disallow Changes are one click each and work when you click them, only one model upgrade is suggested, and model clicks are no longer wrongly refused. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-3)
 
