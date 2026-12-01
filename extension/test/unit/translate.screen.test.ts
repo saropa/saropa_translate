@@ -301,3 +301,35 @@ describe("translate screen: helper, regional ticks and the text list place", () 
     assert.deepEqual(chosen.posted[chosen.posted.length - 1], { type: "op", tab: "translate", op: "manifestReset", args: null });
   });
 });
+
+describe("translate screen: language handed over from Problems", () => {
+  it("shows the one-line note, opens the list and scrolls the row into view once; sends no op", () => {
+    const scrolled: string[] = [];
+    // The fake DOM has no scrollIntoView; record the calls to prove the row is brought into view.
+    (FakeElement.prototype as unknown as { scrollIntoView: () => void }).scrollIntoView = function (this: FakeElement) {
+      scrolled.push(String(this.dataset?.locale));
+    };
+    try {
+      const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+      const lang = base.languages[0];
+      const l = show("ready", { focus: { locale: lang.locale, name: lang.name, seq: 1 } });
+      assert.ok(l.panel.textContent.includes("Language set from Problems: " + lang.name));
+      assert.deepEqual(scrolled, [lang.locale]);
+      const before = l.posted.length;
+      // The same request again (a redraw) neither scrolls again nor sends anything.
+      l.send({ type: "tab", tab: "translate", version: 2, state: { ...base, focus: { locale: lang.locale, name: lang.name, seq: 1 } } });
+      assert.deepEqual(scrolled, [lang.locale]);
+      assert.equal(l.posted.length, before);
+      // A new request scrolls again.
+      l.send({ type: "tab", tab: "translate", version: 3, state: { ...base, focus: { locale: lang.locale, name: lang.name, seq: 2 } } });
+      assert.equal(scrolled.length, 2);
+    } finally {
+      delete (FakeElement.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it("shows no note without a focus", () => {
+    const l = show("ready");
+    assert.ok(!l.panel.textContent.includes("Language set from Problems"));
+  });
+});
