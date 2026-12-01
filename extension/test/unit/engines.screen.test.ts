@@ -670,7 +670,7 @@ describe("engines screen: warnings on the Engines tab keep their fix in view", (
   it("a service row says its key state once: the badge names it, the sentence says what to do", () => {
     const l = showing("current");
     const text = enginesGroup(l).node.textContent;
-    assert.ok(text.includes("Add a key to use this service."));
+    assert.ok(text.includes("Add a service key to use this service."));
     assert.equal(text.includes("No service key stored."), false);
   });
 });
