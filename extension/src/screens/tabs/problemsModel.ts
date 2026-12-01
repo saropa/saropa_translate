@@ -188,6 +188,8 @@ export interface ProblemsState {
   /** `approve`: the notice says changes are not allowed yet and carries the Allow Changes button. */
   /** `approveToken`: the button's one-click token (TabContext.oneClick); its click allows at once. */
   notice: { tone: "ok" | "warn" | "bad"; text: string; undo: boolean; approve?: boolean; approveToken?: string;
+    /** The card whose action made this line: the screen draws the line there, not at the top. */
+    anchor?: string;
     /** The log of a failed approval change, for the notice's Open Log. */
     logRef?: string } | null;
   /** Saved bad translations of the old tool, or null when unknown. */

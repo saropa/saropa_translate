@@ -51,6 +51,11 @@ This version shows each Setup action's progress, errors and questions inside the
   with the one being tried; when the default (the comparison model) is not downloaded, the message names
   it, says it is the comparison model, and gives its download command. The card that started the trial
   also offers that download (command with Copy, plus a Download button).
+- On Settings, Overview, Problems, Reports, Review, Translate and Benchmark, a failure, progress line,
+  result, notice or question for an action now appears inside the card, section or row that owns the
+  button you clicked, with its Open Log link, instead of in a banner under the headline. Examples: a
+  language row's menu choice on Overview, one text's button on Problems or Review, Create Regional
+  English on Translate, Compare Models on Benchmark, a setup fix or a settings switch on Settings.
 
 ### Updated
 
@@ -64,7 +69,17 @@ This version shows each Setup action's progress, errors and questions inside the
   confirmation. `TabController.anchor(op, args, ctx)` names the card of each op; the host fills the
   anchor on runs, confirmations and a thrown click's failure report. `SaropaFrame.placeRun` moves the run
   bar into its slot (and back to the header when the card is not drawn), and the host calls it after each
-  tab redraw. Only the Engines tab names anchors so far; other tabs keep the bar in the header until they do.
+  tab redraw. Every tab names anchors now (Engines, Settings, Overview, Problems, Reports, Review,
+  Translate, Benchmark); an op that starts no run names none.
+- `kit.runSlot(anchor)` makes the slot and `kit.confirmPlacer(holder, top, build)` keeps a tab's open
+  question inside the slot of its anchor across redraws (the top box is the fallback). `TabContext.anchor`
+  is the card of the click being handled; Problems and Review store it with their notice line so the line
+  is drawn in that card (`notice.anchor`). A one-click button (Allow Changes, a project row's approval)
+  is anchored through `TabController.anchor("oneClick", key)`. Problems and Review give each row its own
+  slot (`row:<id>`); a button for several rows names the action bar (`actions`).
+- Fix to the Engines mechanism: `SaropaFrame.placeRun` and the Engines confirmation looked for the slot
+  with `NodeList.filter`, which a browser does not have, so the bar never moved in a real page; both copy
+  the list to an array first.
 - `hub.engines.ollama.ModelNotPulled` (a `LoadRefused` subclass) carries the missing tag;
   `translate engines trial` words the refusal by role through `engines.trial.missing_old` and
   `engines.trial.missing_new`.

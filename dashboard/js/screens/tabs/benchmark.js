@@ -279,6 +279,8 @@
   let rows = {};
   let last = null;
   let drawn = {};
+  // Keeps the open question inside the slot of its card across redraws (kit.confirmPlacer).
+  let placeConfirm = null;
 
   /** The fixed places of the tab, in order; each is filled on its own so one never hides another. */
   function build() {
@@ -295,6 +297,8 @@
     parts.dev = devFold.body;
     rows = {};
     drawn = {};
+    // The question goes into the slot of its card; the kit bar's "label" is the extension's "action" (kit.confirmPlacer).
+    placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return parts.confirm; }, null);
     holder.replaceChildren.apply(holder, Object.keys(parts).map(function (k) { return k === "dev" ? devFold.node : parts[k]; }));
   }
 
@@ -342,7 +346,9 @@
         choices(state, ctx, locked),
         el("p", { class: "bench-count", role: "status", text: count }),
         state.translation ? null : el("p", { class: "kit-muted", text: t("benchmark.off") }),
-        el("div", { class: "kit-actions" }, [run, preview])
+        el("div", { class: "kit-actions" }, [run, preview]),
+        // The comparison's run bar and its "send N requests" question appear here, beside the buttons.
+        kit.runSlot("setup")
       ];
     });
     kit.statusFrame(parts.setup, state.translation ? null : "attention");
@@ -417,7 +423,9 @@
         models.length ? fold("results", t("benchmark.results.by_model"), list, { count: models.length,
           level: models.some(function (m) { return m.verdict === "fail"; }) ? "problem" : passed < models.length ? "attention" : "ok" }) : null,
         models.length ? fold("table", t("benchmark.table.title"), table(models, ctx), { class: "bench-as-table" }) : null,
-        tools(result, ctx, locked)
+        tools(result, ctx, locked),
+        // The tools' run bar and file-write questions appear under the tools that started them.
+        kit.runSlot("results")
       ];
     });
   }
@@ -458,10 +466,6 @@
       el("p", { class: "kit-muted" }, kit.relTime(state.checkedAt, "kit.state.last_good"))] : null;
     });
     drawSetup(state, ctx, locked);
-    redraw("confirm", state.confirm || null, function () {
-      // The kit's bar names its button "label"; the extension sends it as "action".
-      return state.confirm ? ctx.confirmBar(Object.assign({}, state.confirm, { label: state.confirm.action })) : null;
-    });
     redraw("note", state.note, function () {
       const n = state.note;
       if (!n) { return null; }
@@ -471,6 +475,9 @@
         [kit.status({ level: n.level, compact: true }).node, el("span", { text: t(n.key, params) })]), n.level);
     });
     drawResults(state, ctx, locked);
+    // The question opens inside the card of the button clicked (its slot exists only after the cards
+    // are drawn, so this runs after them); the top box is only the fallback for an unanchored one.
+    placeConfirm(ctx, state.confirm || null);
     devFold.node.hidden = !state.dev;
     devFold.update({ title: t("benchmark.dev.title") });
     redraw("dev", [state.dev, locked], function () {

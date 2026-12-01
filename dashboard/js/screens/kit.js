@@ -1558,6 +1558,43 @@
     return node;
   }
 
+  /**
+   * The place inside a card where its run bar (progress, failure, result, Open Log) and its inline
+   * confirmation appear, next to the button that was clicked. The frame moves the run bar into the
+   * slot with the same data-anchor (frame.placeRun). Empty, it takes no room. Shared by every tab so
+   * an action's outcome is never drawn in a banner at the top of the screen, out of view.
+   */
+  function runSlot(anchor) {
+    return el("div", { class: "run-slot kit-slot", dataset: { anchor: anchor } });
+  }
+
+  /**
+   * Keeps one tab's open confirmation bar inside the slot of the card that asked (ConfirmView.anchor).
+   * `holder` is the tab's root (searched for slots); `top` is the fallback box, used when the question
+   * names no card or the card is not drawn, so a question is never lost. place(ctx, confirm) is called on
+   * every update: the bar is rebuilt only when the question changes or its slot was replaced by a redraw,
+   * which keeps the keyboard focus on its button. `build(c)` may return a custom bar (default: ctx.confirmBar).
+   */
+  function confirmPlacer(holder, top, build) {
+    let node = null;
+    let key = null;
+    return function place(ctx, c) {
+      const next = c || null;
+      const nextKey = JSON.stringify(next);
+      const slotNode = next && next.anchor
+        ? Array.prototype.slice.call(holder().querySelectorAll(".run-slot")).filter(function (n) { return n.dataset.anchor === next.anchor; })[0] : null;
+      const target = slotNode || top();
+      if (key === nextKey && node && node.parentNode === target) { return; }
+      if (node && node.parentNode) { node.remove(); }
+      node = null;
+      key = nextKey;
+      if (top()) { top().hidden = !(next && target === top()); }
+      if (!next) { return; }
+      node = build ? build(next) : ctx.confirmBar({ id: next.id, text: next.text, label: next.action });
+      target.appendChild(node);
+    };
+  }
+
   // ---------------------------------------------------------------- numbers that move
 
   /**
@@ -1767,7 +1804,7 @@
     groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections,
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
     unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
-    confirmBar: confirmBar, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,
+    confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,
     number: number, pct: pct, tp: tp, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, toneIcon: toneIcon,
     reducedMotion: reducedMotion, nextFrame: nextFrame, later: later, setNow: setNow, now: now

@@ -589,6 +589,30 @@ export const controller: TabController = {
   // The number of texts waiting; none when everything is translated or not yet counted.
   count: (ctx) => languageRows(ctx).reduce((sum, r) => sum + r.total, 0) || null,
   level: (ctx) => (languageRows(ctx).some((r) => r.total > 0) ? "attention" : null),
+  /**
+   * The card that owns each control, so its run bar, failure and question open beside the clicked
+   * button instead of at the top of the screen. The approval button's one-click key maps to the
+   * approval line; the project choices share one card.
+   */
+  anchor: (op, args) => {
+    switch (op) {
+      case "translate":
+        return "translate";
+      case "regional":
+        return "regional";
+      case "manifest":
+        return "list";
+      case "approveProject":
+        return "approval";
+      case "projectSetting":
+        return "settings";
+      case "oneClick":
+        // `args` is the one-click key; the approval button's key starts with "approval".
+        return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
+      default:
+        return null;
+    }
+  },
   handle: async (op, args, ctx) => {
     if (op === "tick") {
       const { locale, on } = (args || {}) as { locale?: unknown; on?: unknown };

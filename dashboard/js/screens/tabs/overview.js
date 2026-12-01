@@ -81,7 +81,9 @@
     return [kit.approvalLine({ state: state.approval, primary: !state.confirm, disabled: Boolean(state.busy),
       switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
       onAllow: function () { ctx.op("approveProject", null); } }),
-      resultLine(state.approvalResult, "approval", ctx)];
+      resultLine(state.approvalResult, "approval", ctx),
+      // The approval change's progress or failure appears under the button that was clicked.
+      kit.runSlot("approval")];
   }
 
   // ---------------------------------------------------------------- cards that replace the result
@@ -125,6 +127,8 @@
       card("attention", t("overview.no_files.title"), t("overview.no_files.why"),
         [kit.primary(t("overview.no_files.pick"), function () { ctx.op("pickSource"); }, { icon: "folder-opened" })], formats),
       resultLine(state.result, "general", ctx),
+      // Progress or failure of Choose Translation File appears here, under its button.
+      kit.runSlot("general"),
       // The settings check runs without translation files too (a .resx project has notes).
       notesBlock(state.notes)
     ]);
@@ -188,6 +192,8 @@
         el("div", null, [approval, addLanguage(state, ctx, state.approval !== "needed"), englishUnused(state, ctx)])),
       confirmFor(state, "general", ctx),
       resultLine(state.result, "general", ctx),
+      // Progress or failure of Add Language appears here, under its button.
+      kit.runSlot("general"),
       saveBar(state, ctx),
       // An English-only project's settings notes (an l10n.yaml without a missing-texts file).
       notesBlock(state.notes)
@@ -277,6 +283,8 @@
     c.running = el("p", { class: "ov-card-running" }, [kit.spinner(), el("span", { text: t("overview.card.running") })]);
     c.actions = el("div", { class: "kit-actions" });
     c.slot = el("div", { class: "ov-slot" });
+    // Where this card's run bar (progress, failure) appears, under its button.
+    c.runSlot = kit.runSlot("card:" + id);
     c.status = kit.status({});
     c.node = el("article", { class: "kit-card ov-card", dataset: { card: id } }, [
       el("h3", { class: "kit-headline-title" }, [c.status.node, el("span", { text: t("overview.card." + id + ".title") })]),
@@ -315,7 +323,8 @@
       // action showed twice. While this card's question is open, the bar's button is the only one.
       c.actions.hidden = Boolean(state.confirm) && state.confirmFor === "card:" + id;
       c.slot.replaceChildren();
-      kit.append(c.slot, [confirmFor(state, "card:" + id, ctx), resultLine(data.result, "card:" + id, ctx)]);
+      // The persistent run slot is re-appended, so a run bar inside it survives the redraw of the line.
+      kit.append(c.slot, [confirmFor(state, "card:" + id, ctx), resultLine(data.result, "card:" + id, ctx), c.runSlot]);
     };
     return c;
   }
@@ -353,6 +362,8 @@
     r.status = kit.status({});
     r.busy = el("span", { class: "ov-row-busy", hidden: true }, kit.spinner());
     r.slot = el("div", { class: "ov-slot" });
+    // Where this language's run bar (progress, failure) appears, under its row.
+    r.runSlot = kit.runSlot("lang:" + locale);
     r.menu = kit.menu({ label: "", items: [], onSelect: function (item) { ctx.op("menu", { locale: locale, item: item }); } });
     r.node = el("li", { class: "ov-row", tabindex: "0", dataset: { locale: locale } }, [
       el("div", { class: "ov-row-main" }, [
@@ -397,7 +408,8 @@
         }));
       }
       r.slot.replaceChildren();
-      kit.append(r.slot, [confirmFor(state, "lang:" + row.locale, ctx), resultLine(row.result, "lang:" + row.locale, ctx)]);
+      // The persistent run slot is re-appended, so a run bar inside it survives the redraw of the line.
+      kit.append(r.slot, [confirmFor(state, "lang:" + row.locale, ctx), resultLine(row.result, "lang:" + row.locale, ctx), r.runSlot]);
     };
     return r;
   }
@@ -406,7 +418,7 @@
   function saveBar(state, ctx) {
     const save = state.config && state.config.save;
     if (!save) {
-      return el("div", { class: "ov-save-holder" }, [confirmFor(state, "save", ctx), resultLine(state.saveResult, "save", ctx)]);
+      return el("div", { class: "ov-save-holder" }, [confirmFor(state, "save", ctx), resultLine(state.saveResult, "save", ctx), kit.runSlot("save")]);
     }
     // While the project may not be written the bar keeps saying what is unsaved, without its button.
     const blocked = state.approval === "needed" || state.approval === "read_only";
@@ -420,7 +432,9 @@
         : el("div", { class: "kit-actions" }, kit.button({ label: t("overview.save.button"), icon: "save", onClick: function () { ctx.op("save"); } })),
       confirmFor(state, "save", ctx),
       // With no button, the reason a stale Save click did not start shows here.
-      blocked ? resultLine(state.saveResult, "save", ctx) : null
+      blocked ? resultLine(state.saveResult, "save", ctx) : null,
+      // Progress or failure of Save to Project appears under its button.
+      kit.runSlot("save")
     ]), "attention");
   }
 
@@ -628,7 +642,8 @@
     const refused = rows.some(function (r) { return r.outcome && r.outcome.level === "problem"; });
     v.settingsFold.update({ title: ps.title, level: refused ? "problem" : ps.copyHeld ? "attention" : "ok" });
     v.settings.replaceChildren();
-    kit.append(v.settings, projectSettingsContent(ps, ctx));
+    // The persistent slot shows a choice's saving spinner or failure inside the settings section.
+    kit.append(v.settings, [projectSettingsContent(ps, ctx), v.settingsSlot]);
     // A click's outcome must not sit in a closed section.
     if (rows.some(function (r) { return r.outcome; })) { v.settingsFold.reveal(); }
   }
@@ -638,6 +653,8 @@
     const v = {};
     v.headline = makeHeadline(ctx);
     v.general = el("div", { class: "ov-slot" });
+    // Where the run bar of the language and file changes (Add Language, Check Every Project) appears.
+    v.generalSlot = kit.runSlot("general");
     v.cards = el("div", { class: "ov-cards" });
     // Suggestions are extra steps beside the headline's one, so they start closed.
     v.cardsFold = kit.fold({ id: "fold.overview.suggestions", title: t("overview.section.suggestions"), titleClass: "ov-section-title",
@@ -675,6 +692,7 @@
     v.devFold = kit.fold({ id: "fold.overview.dev", title: t("overview.dev.title"), children: v.dev });
     // The project choices (settings UI plan 4.5): closed by default, under the language list they change.
     v.settings = el("div", { class: "ov-project-settings-body" });
+    v.settingsSlot = kit.runSlot("settings");
     v.settingsKey = null;
     v.settingsFold = kit.fold({ id: "fold.overview.project_settings", title: "", titleClass: "ov-section-title",
       class: "ov-project-settings", children: v.settings });
@@ -711,7 +729,7 @@
   function updateResult(v, state, ctx) {
     v.headline.update(state);
     v.general.replaceChildren();
-    kit.append(v.general, [confirmFor(state, "general", ctx), resultLine(state.result, "general", ctx)]);
+    kit.append(v.general, [confirmFor(state, "general", ctx), resultLine(state.result, "general", ctx), v.generalSlot]);
     // Cards keyed by id: a card that stays keeps its node; one that no longer applies leaves.
     const seenCards = {};
     state.cards.forEach(function (data) {

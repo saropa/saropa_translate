@@ -2127,6 +2127,45 @@ export const controller: TabController = {
   count: (ctx) => (shown(ctx.check<PcData>("pc"))?.setup ? openItems(ctx).length : null),
   // The badge takes the worst open item's level, so it is red only when a row below is red.
   level: (ctx) => (openItems(ctx).some((i) => setupLevel(i.detail) === "problem") ? "problem" : "attention"),
+  /**
+   * The card that owns each control, so its run bar, failure and question render beside the clicked
+   * control instead of at the top of the screen: a setup fix names its item (or the create-all line), a
+   * catalog row names itself, Save Changes and the drive test name their own places, and a section's
+   * buttons (Re-check, the build steps) name the section.
+   */
+  anchor(op, args) {
+    const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+    switch (op) {
+      case "fix":
+        return typeof a.id === "string" ? "fix:" + a.id : null;
+      case "fixFolders":
+        return "fix:" + ALL_FOLDERS;
+      case "recheck":
+        return "section:setup";
+      case "toggle":
+      case "projectPick":
+      case "choosePath":
+      case "resume":
+        return typeof a.id === "string" ? "row:" + a.id : null;
+      case "addProtected":
+      case "removeProtected":
+        return "row:" + PROTECTED_ROW;
+      case "save":
+        return "save";
+      case "testSpeed":
+        return "speed";
+      case "build":
+        return "section:dev";
+      case "approve":
+      case "revoke":
+        return typeof a.name === "string" ? "approval:" + a.name : null;
+      case "oneClick":
+        // `args` is the one-click key; a project row's approval key is "approval:<name>", the anchor too.
+        return typeof args === "string" && args.startsWith("approval:") ? args : null;
+      default:
+        return null;
+    }
+  },
   handle,
   confirm,
 };

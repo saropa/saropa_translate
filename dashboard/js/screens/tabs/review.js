@@ -123,7 +123,8 @@
     let editing = null;
     // The open Add to Glossary bar (one row at a time, like the editor): its row id, typed texts and node.
     let glossing = null;
-    let confirmId = null;
+    // Keeps the open question inside the card that asked it across redraws (kit.confirmPlacer).
+    let placeConfirm = null;
     // Ticked texts of the backup preview, and whether a person's texts may be put back too (off by default).
     let restoreTicked = {};
     let restoreProtected = false;
@@ -189,6 +190,13 @@
       p.approval = el("div", { class: "review-approval", hidden: true });
       p.notice = el("div", { class: "review-notice", role: "status", hidden: true });
       p.confirm = el("div", { class: "review-confirm" });
+      placeConfirm = kit.confirmPlacer(function () { return p.holder; }, function () { return p.confirm; }, null);
+      // The action bar's, the more-actions section's, the backup section's and the approval line's slots:
+      // each holds the run bar, question and notice of the buttons beside it.
+      p.actionsSlot = kit.runSlot("actions");
+      p.moreSlot = kit.runSlot("more");
+      p.restoreSlot = kit.runSlot("restore");
+      p.approvalSlot = kit.runSlot("approval");
       p.body = el("div", { class: "review-body", hidden: true });
       p.chips = kit.chips({ label: t("review.chips.label"), items: [], onSelect: function (id) {
         chip = id;
@@ -222,8 +230,8 @@
         foldId: "review", onSelect: function () { drawActions(); } });
       p.more = el("div", { class: "review-more" });
       // Every project: the whole group at once, for the changes that are not the primary button.
-      p.allEnglish = kit.button({ label: "", kind: "link", icon: "discard", onClick: function () { act("useEnglish", []); } });
-      p.allApprove = kit.button({ label: "", kind: "link", icon: "check", onClick: function () { act("approve", []); } });
+      p.allEnglish = kit.button({ label: "", kind: "link", icon: "discard", onClick: function () { act("useEnglish", [], { from: "more" }); } });
+      p.allApprove = kit.button({ label: "", kind: "link", icon: "check", onClick: function () { act("approve", [], { from: "more" }); } });
       p.mark = kit.button({ label: "", kind: "link", icon: "history", onClick: function () { ctx.op("markChanged", null); } });
       p.importBtn = kit.button({ label: t("review.more.import"), kind: "link", icon: "cloud-download",
         onClick: function () { ctx.op("import", null); } });
@@ -231,8 +239,8 @@
         onClick: function () { act("export"); } });
       kit.append(p.more, [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn]);
       // The rarer actions below the list are secondary: one closed section.
-      p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: p.more });
-      kit.append(p.body, [p.chips.node, p.hint, p.stricterUnknown, p.actions, p.hidden, p.list.node, p.moreFold.node]);
+      p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: [p.more, p.moreSlot] });
+      kit.append(p.body, [p.chips.node, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
       kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.confirm, p.loading, p.body, p.restore]);
       node.appendChild(p.holder);
     }
@@ -267,7 +275,7 @@
           el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.restore.run") }), p.restoreRun]),
           p.restoreStatus, p.restoreList,
           el("label", { class: "review-restore-option" }, [personal, el("span", { text: t("review.restore.personal") })]),
-          el("div", { class: "kit-actions" }, [p.restoreButton])] });
+          el("div", { class: "kit-actions" }, [p.restoreButton]), p.restoreSlot] });
       p.restore = p.restoreFold.node;
       p.restore.hidden = true;
     }
@@ -446,7 +454,7 @@
       // The switch's click sends its one-click token as a confirm.
       p.approval.replaceChildren(kit.approvalLine({ state: allowed ? "ok" : "needed", text: t("review.approval.text"),
         primary: !state.confirm, switch: sw, onSwitch: function (token) { ctx.confirm(token); },
-        onAllow: function () { ctx.op("approveProject", null); } }));
+        onAllow: function () { ctx.op("approveProject", null); } }), p.approvalSlot);
       // Inside the headline card, so the approval does not add a fourth card above the fold.
       p.headline.appendChild(p.approval);
     }
@@ -486,22 +494,27 @@
         kit.iconButton("close", t("review.notice.dismiss"), function () { ctx.op("dismissNotice", null); })]);
     }
 
-    /** The inline confirmation bar, made again only when a new question arrives (focus stays on it). */
+    /**
+     * The inline confirmation bar, inside the card of the button that asked (a row, the action bar, the
+     * more-actions or backup section); the box under the headline is the fallback. Made again only when
+     * the question changes or its slot was replaced, so focus stays on its button.
+     */
     function drawConfirm() {
-      const c = state.confirm;
-      if (!c) {
-        confirmId = null;
-        p.confirm.replaceChildren();
-        return;
-      }
-      if (c.id === confirmId) {
-        return;
-      }
-      confirmId = c.id;
-      p.confirm.replaceChildren(ctx.confirmBar({ id: c.id, text: c.text, label: c.action }));
-      // The bar sits above the list; a question asked from the section below must be seen.
-      if (p.confirm.scrollIntoView) {
-        p.confirm.scrollIntoView({ block: "nearest" });
+      placeConfirm(ctx, state.confirm || null);
+    }
+
+    /**
+     * Move the notice line into the card of the action that made it (state.notice.anchor), or back under
+     * the headline. The notice is one kept node, so moving it costs nothing.
+     */
+    function placeNotice() {
+      const anchor = state.notice && state.notice.anchor ? state.notice.anchor : null;
+      const slot = anchor ? Array.prototype.slice.call(p.holder.querySelectorAll(".run-slot"))
+        .filter(function (node) { return node.dataset.anchor === anchor; })[0] : null;
+      if (slot) {
+        if (p.notice.parentNode !== slot) { slot.appendChild(p.notice); }
+      } else if (p.notice.parentNode !== p.holder) {
+        p.holder.insertBefore(p.notice, p.confirm);
       }
     }
 
@@ -814,7 +827,9 @@
       kit.append(holder, [head, english, texts, el("p", { class: "review-id", text: row.key }),
         editing && editing.id === row.id ? null : rowActions(row, holder), bar,
         note ? kit.statusFrame(el("p", { class: "review-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note })]), "ok")
-          : null]);
+          : null,
+        // This row's run bar, question and notice appear here, under the button that was clicked.
+        kit.runSlot("row:" + row.id)]);
       return holder;
     }
 
@@ -913,14 +928,18 @@
         drawApproval();
         drawScope();
         drawNotice();
-        drawConfirm();
         drawRestore();
         if (!ready || state.everyLoading) {
+          placeNotice();
+          drawConfirm();
           return;
         }
         chooseChip();
         drawList(false);
         drawActions();
+        // The cards' slots exist now: the notice and the question go to the card that owns them.
+        placeNotice();
+        drawConfirm();
       },
       /** The frame changed: only the first-check words follow it. */
       frame: function (frameState) {

@@ -209,7 +209,8 @@
       : state.approvalDone
         ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "ok", compact: true }).node,
           el("span", { class: "translate-grow", text: state.approvalDone })]) : null;
-    return line || error ? el("div", { class: "translate-approval" }, [line, error]) : null;
+    // The slot shows the approval change's progress or failure beside the button that was clicked.
+    return line || error ? el("div", { class: "translate-approval" }, [line, error, kit.runSlot("approval")]) : null;
   }
 
   /** The headline above the list: how much waits, or that nothing does. */
@@ -381,7 +382,9 @@
       r.errors ? el("p", { text: t("translate.regional.errors", { count: kit.number(r.errors) }) }) : null,
       changes.length ? kit.fold({ id: "translate.regional.changes", title: t("translate.regional.preview"), count: changes.length,
         class: "translate-details", children: el("ul", { class: "translate-preview-list" }, changes) }).node : null,
-      view.regionalButton ? el("div", { class: "kit-actions" }, view.regionalButton) : null
+      view.regionalButton ? el("div", { class: "kit-actions" }, view.regionalButton) : null,
+      // Progress, failure and the question of Create Regional English appear here, under its button.
+      kit.runSlot("regional")
       // With nothing to translate, a waiting regional update is the next step, so it opens.
     ], waiting && state.total === 0, r.writes || null));
   }
@@ -410,7 +413,9 @@
         m.stale ? el("ul", { class: "translate-checks" }, m.differences.map(function (d) {
           return el("li", { text: t("translate.list.diff." + d.id, { language: d.name }) });
         })) : null,
-        view.listButton ? el("div", { class: "kit-actions" }, view.listButton) : null
+        view.listButton ? el("div", { class: "kit-actions" }, view.listButton) : null,
+        // Progress, failure and the question of Update Flutter Text List appear here, under its button.
+        kit.runSlot("list")
       ], m.stale && state.total === 0 && !regionalWaits, m.stale ? m.differences.length : null));
   }
 
@@ -564,7 +569,9 @@
     const refused = rows.some(function (r) { return r.outcome && r.outcome.level === "problem"; });
     const open = settingAsks() || rows.some(function (r) { return r.outcome; });
     const fold = kit.fold({ id: "translate.settings", title: s.title, titleClass: "translate-title", level: refused ? "problem" : "ok",
-      class: "kit-card translate-card translate-settings", children: settingsContent(s) });
+      class: "kit-card translate-card translate-settings",
+      // The slot shows a choice's saving spinner or failure inside the card whose row was changed.
+      children: settingsContent(s).concat([kit.runSlot("settings")]) });
     // An inline question or a click's outcome must not sit in a closed card.
     if (open) { fold.reveal(); }
     view.settings.replaceChildren(fold.node);
@@ -597,17 +604,13 @@
       .forEach(function (node) { setPrimary(node, node === chosen); });
   }
 
-  /** The inline confirm bar, drawn once per question so focus stays on it. */
+  /**
+   * The inline confirm bar, drawn inside the card of the button that asked (the slot named by its
+   * anchor), once per question so focus stays on it. The top box is the fallback for an unanchored one.
+   */
   function drawConfirm() {
     // A project choice's question is drawn in its own row (drawSettings), not here.
-    const confirm = settingAsks() ? null : state.confirm || null;
-    const id = confirm ? confirm.id : null;
-    if (id === view.confirmId) { return; }
-    view.confirmId = id;
-    view.confirm.replaceChildren();
-    if (confirm) {
-      view.confirm.appendChild(ctx.confirmBar({ id: confirm.id, text: confirm.text, label: confirm.action }));
-    }
+    view.placeConfirm(ctx, settingAsks() ? null : state.confirm || null);
   }
 
   /** The not-available card and its one button. */
@@ -660,10 +663,11 @@
     /** Build the boxes once. */
     mount: function (node, context) {
       ctx = context;
-      view = { rows: {}, confirmId: null, approvalButton: null, review: null, regionalButton: null, listButton: null, settingsKey: null };
+      view = { rows: {}, approvalButton: null, review: null, regionalButton: null, listButton: null, settingsKey: null };
       ["whole", "failure", "headline", "result", "engine", "preview", "confirm", "regional", "textList", "settings"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
+      view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
       view.list = el("ul", { class: "translate-list" });
       view.languagesFold = kit.fold({ id: "translate.languages", title: t("translate.lang.title"), titleClass: "translate-title",
         class: "translate-languages", children: view.list });
@@ -672,7 +676,9 @@
       view.previewButton = kit.button({ label: t("translate.preview.open"), onClick: function () { ctx.op("preview"); } });
       view.goLine = el("p", { class: "kit-muted" });
       view.actions = el("div", { class: "translate-actions" }, [
-        el("div", { class: "kit-actions" }, [view.go, view.previewButton]), view.goLine]);
+        el("div", { class: "kit-actions" }, [view.go, view.previewButton]), view.goLine,
+        // The translation's run bar (progress, Stop, failure) and its question open here, under Translate.
+        kit.runSlot("translate")]);
       // The button and its question come before the long lists, in view at 1280 x 800.
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.result, view.actions,
         // The project choices come after the work itself: they change how later runs go.

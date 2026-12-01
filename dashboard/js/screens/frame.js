@@ -256,7 +256,8 @@
     function slotOf(run) {
       const panel = run && run.anchor && tabs[run.tab] ? tabs[run.tab].panel : null;
       if (!panel) { return null; }
-      return panel.querySelectorAll(".run-slot").filter(function (slot) { return slot.dataset.anchor === run.anchor; })[0] || null;
+      // A browser NodeList has no filter(); copy it to an array first (the bar never moved in a real page).
+      return Array.prototype.slice.call(panel.querySelectorAll(".run-slot")).filter(function (slot) { return slot.dataset.anchor === run.anchor; })[0] || null;
     }
 
     /**

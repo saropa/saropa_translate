@@ -66,6 +66,15 @@
   const ALL_FOLDERS = "all folders";
   // Where each setup row takes its confirmation bar, by item id; rebuilt with the list.
   let slots = {};
+  // The confirmation bar now drawn (paintConfirm removes just this node before drawing the next).
+  let confirmNode = null;
+
+  /** A row-level box for a confirmation bar and a run bar, as a card slot named by anchor. */
+  function slotBox(anchor) {
+    const box = kit.runSlot(anchor);
+    box.classList.add("set-item-confirm");
+    return box;
+  }
 
   /** The language's name in the screen's language; the code when the browser has none. */
   function languageName(code) {
@@ -545,6 +554,8 @@
       return [
         g.canTest ? el("div", { class: "set-row" }, [kit.button({ label: t("settings.speed.button"), icon: "dashboard",
           onClick: function () { context.op("testSpeed"); } }), el("span", { class: "kit-muted", text: t("settings.speed.note") })]) : null,
+        // The drive test's run bar (progress, failure) appears under its button.
+        kit.runSlot("speed"),
         speeds.length ? el("ul", { class: "set-list" }, speeds) : null];
     },
 
@@ -589,7 +600,8 @@
         if (isPrimary) { primaryUsed = true; }
         const running = fix.fixing === item.id;
         // The confirmation for this row's fix goes here, beside the button that asked.
-        slots[item.id] = el("div", { class: "set-item-confirm" });
+        // The same box also takes the fix's run bar (progress, failure), so both stay beside the button.
+        slots[item.id] = slotBox("fix:" + item.id);
         return kit.statusFrame(el("li", { class: "set-item", dataset: { id: item.id } }, [
           el("div", { class: "set-item-head" }, [el("span", { text: sentence(item) }),
             kit.status({ level: item.level, word: item.state === "unknown" ? t("settings.setup.unknown_word") : undefined }).node]),
@@ -625,7 +637,7 @@
       // A recheck can drop the row while its fix still runs; the progress and Stop must not go with it.
       const orphan = fix.fixing && !fix.folderRun && !listed(fix.fixing) ? runningLine() : null;
       // Two or more missing folders: one button for all of them, its question, count and outcomes.
-      slots[ALL_FOLDERS] = el("div", { class: "set-item-confirm" });
+      slots[ALL_FOLDERS] = slotBox("fix:" + ALL_FOLDERS);
       const folders = s.open.filter(function (i) { return i.folder; }).length;
       const all = fix.folderRun
         ? runningLine(t("settings.setup.creating", { done: fix.folderRun.done, total: fix.folderRun.total }), true, true)
@@ -681,7 +693,9 @@
                 if (p.token && event && event.isTrusted === false) { kit.clearBusy(event.currentTarget.parentNode); return; }
                 if (p.token) { context.confirm(p.token); return; }
                 context.op(p.approved ? "revoke" : "approve", { name: p.name });
-              } }))
+              } })),
+            // The approval change's progress or failure appears in this project's row.
+            kit.runSlot("approval:" + p.name)
           ]), level);
         }));
     },
@@ -743,7 +757,8 @@
     } else {
       below = bespoke(row, g, state);
     }
-    rowSlots[row.id] = el("div", { class: "set-item-confirm" });
+    // The same box also takes the row's saving spinner or failure (its run bar), beside its control.
+    rowSlots[row.id] = slotBox("row:" + row.id);
     const refused = row.outcome && row.outcome.phase === "refused" ? row.outcome.level : null;
     const level = refused || (row.override || (row.env && row.env.level === "attention") ? "attention" : null);
     // A job kind switch (B30-B32) stands indented under the master switch it depends on.
@@ -857,7 +872,9 @@
       return sections[id];
     }
     const body = el("div", { class: "set-body" });
-    const confirm = el("div", { class: "set-confirm" });
+    // Also the home of the run bar of a button in this section (a build step, Re-check).
+    const confirm = kit.runSlot("section:" + id);
+    confirm.classList.add("set-confirm");
     const part = kit.fold({ id: "settings." + id, title: title, class: "set-section", titleClass: "set-title",
       children: [confirm, body] });
     part.node.dataset.section = id;
@@ -1013,7 +1030,9 @@
       el("div", { class: "kit-actions" }, [
         // While a confirmation is open its button is the one primary button.
         state.confirm ? null : kit.primary(t("settings.save"), function () { context.op("save"); }),
-        kit.button({ label: t("settings.discard"), onClick: function () { context.op("discard"); } })])
+        kit.button({ label: t("settings.discard"), onClick: function () { context.op("discard"); } })]),
+      // Saving's progress or failure appears under Save Changes, inside the bar.
+      kit.runSlot("save")
     ]), "attention"));
   }
 
@@ -1022,9 +1041,8 @@
    * every other one at the top of its section.
    */
   function paintConfirm(state) {
-    Object.keys(sections).forEach(function (id) { sections[id].confirm.replaceChildren(); });
-    Object.keys(slots).forEach(function (id) { slots[id].replaceChildren(); });
-    Object.keys(rowSlots).forEach(function (id) { rowSlots[id].replaceChildren(); });
+    // Only the bar goes: the same boxes may hold a run bar, which the frame places and must not lose.
+    if (confirmNode) { confirmNode.remove(); confirmNode = null; }
     const c = state.confirm;
     if (!c) { return; }
     const section = sections[state.confirmAt] || sections.setup;
@@ -1037,7 +1055,8 @@
       // The row may be hidden by a search; the question is shown anyway.
       for (let at = row.parentNode; at && at !== section.node; at = at.parentNode) { at.hidden = false; }
     }
-    (row || section.confirm).appendChild(context.confirmBar({ id: c.id, text: c.text, label: c.action }));
+    confirmNode = context.confirmBar({ id: c.id, text: c.text, label: c.action });
+    (row || section.confirm).appendChild(confirmNode);
   }
 
   /**
