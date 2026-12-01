@@ -21,7 +21,8 @@ Tables:
     One row per (project, signature). See ``docs/contracts/issues.v1.md``.
 ``events``
     Append-only history of each issue (opened, closed, reopened, note,
-    ignored, unignored).
+    ignored, unignored). The trend per check is read from here too: every
+    event a sync writes carries that sync's one time stamp.
 
 Unlike the check's JSON caches, this is not a cache: it is the only record of
 which issues the tool already raised. A damaged database is therefore an
@@ -209,6 +210,18 @@ class Store:
                     # A history row the tool did not write is damage, never silently dropped.
                     raise IssuesStoreError(f"event detail of issue {issue_id} is not JSON") from exc
         return rows
+
+    def project_events(self, project: str) -> list[dict]:
+        """Every event of every issue of the project, oldest first, with its issue's origin (no detail).
+
+        For the trend (``sync.trend``): the whole history is replayed to know
+        how many issues were active after each check, so no event is left out.
+        ``detail`` is not read: the trend never needs it, and skipping it keeps
+        a long history cheap.
+        """
+        return self._run("SELECT e.id, e.issue_id, e.at, e.action, e.reason, i.origin FROM events e "
+                         "JOIN issues i ON i.id = e.issue_id WHERE i.project = ? ORDER BY e.id",
+                         (project,)).fetchall()
 
     def last_action(self, issue_id: int, actions: tuple[str, ...]) -> str | None:
         """The newest event action of one issue among *actions*, or None when it has none of them."""

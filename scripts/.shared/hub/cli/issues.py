@@ -11,7 +11,8 @@ Commands (``scripts/translate.py issues ...``)::
     issues unignore <folder> NUMBER [--by WHO] [--json]
 
 The database is the tool's own (``hub.issues.store``), in its data folder;
-nothing is written into the project. ``list`` prints ``issues.v1``; the
+nothing is written into the project. ``list`` prints ``issues.v1`` (with
+the project's trend per check, read from the event history); the
 other actions print ``issues-change.v1``. ``sync`` without ``--check`` runs
 the project check, which updates the issues itself; with ``--check`` it
 reads a saved ``project-check.v1`` result instead. ``close`` closes only
@@ -214,8 +215,10 @@ def run(args) -> int:
 def run_list(args, hub: Path, folder: Path) -> int:
     """``list``: every issue (or one with its history), filtered by status."""
     doc = {"schema": LIST_SCHEMA, "generated_at": _audit.utc_stamp(), "project": {"id": folder_id(folder)},
-           "error": None, "summary": _summary([]), "issues": []}
+           "error": None, "summary": _summary([]), "issues": [], "trend": []}
     try:
+        # The project's trend per check (whole project, also with --number), read before the filter applies.
+        doc["trend"] = _sync.trend(hub, folder)
         # One issue asked for: it alone, with its history.
         if args.number is not None:
             row, events = _sync.issue_events(hub, folder, args.number)
@@ -224,8 +227,9 @@ def run_list(args, hub: Path, folder: Path) -> int:
             rows = _sync.list_issues(hub, folder)
             views = [issue_view(r) for r in rows]
     except _store.IssuesStoreError as exc:
-        # A damaged database is said, never shown as "no issues".
+        # A damaged database is said, never shown as "no issues" (nor as a trend with no checks).
         doc["error"] = {"reason_key": ERROR_STORE, "reason": t(ERROR_STORE)}
+        doc["trend"] = []
         _print_list(doc, args)
         _common.err(t("issues.summary.error", line=t(ERROR_STORE), detail=str(exc)))
         return _common.FAILED
@@ -252,6 +256,11 @@ def _print_list(doc: dict, args) -> None:
     summary = doc["summary"]
     print(t("issues.summary.counts", open=summary["open"], reopened=summary["reopened"], ignored=summary["ignored"],
             closed=summary["closed"]))
+    trend = doc.get("trend") or []
+    # Two points are the least a trend says anything with (the screen hides it below that too).
+    if len(trend) >= 2:
+        print(t("issues.summary.trend", checks=len(trend), opened=sum(p["opened"] for p in trend),
+                fixed=sum(p["fixed"] for p in trend)))
 
 
 def run_sync(args, hub: Path, folder: Path) -> int:

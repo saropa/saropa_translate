@@ -207,6 +207,33 @@ describe("Issues screen", () => {
     assert.deepEqual(primaries(s.panel()), []);
   });
 
+  it("the summary card draws the trend inside itself: bars up for opened, down for fixed, the totals in words", () => {
+    const s = screen();
+    s.show(model());
+    const words = "8 opened, 3 fixed in the last 3 checks that changed this list";
+    const svgs = s.panel().findAll((el) => el.tagName === "svg" && el.classList.contains("is-trend-svg"));
+    assert.equal(svgs.length, 1);
+    // The chart's accessible name is the same sentence shown under it (style guide 6.3: a text alternative).
+    assert.equal(svgs[0].getAttribute("role"), "img");
+    assert.equal(svgs[0].getAttribute("aria-label"), words);
+    assert.ok(s.panel().findAll((el) => el.classList.contains("is-trend-words") && el.textContent === words).length === 1);
+    // Three checks: three opened bars; the first check fixed nothing, so two fixed bars.
+    assert.equal(svgs[0].findAll((el) => el.classList.contains("is-trend-opened")).length, 3);
+    assert.equal(svgs[0].findAll((el) => el.classList.contains("is-trend-fixed")).length, 2);
+    // Inside the summary card, with no box or status marker of its own.
+    const card = s.panel().findAll((el) => el.tagName === "section" && el.getAttribute("aria-label") === "Issues in this project")[0];
+    assert.ok(card.findAll((el) => el === svgs[0]).length === 1);
+    assert.equal(svgs[0].parentNode!.classList.contains("is-card"), false);
+    assert.equal(svgs[0].parentNode!.findAll((el) => el.classList.contains("kit-status")).length, 0);
+  });
+
+  it("fewer than two checks: one plain line instead of the trend", () => {
+    const s = screen();
+    s.show(model({ checks: { issues: passed("issues", fixture("issues.empty.json")) } }));
+    assert.ok(s.panel().textContent.includes("A trend appears after two checks that change this list."));
+    assert.equal(s.panel().findAll((el) => el.tagName === "svg" && el.classList.contains("is-trend-svg")).length, 0);
+  });
+
   it("Report an Issue sends what was typed, with the language file filled in for the language", () => {
     const s = screen();
     s.show(model());

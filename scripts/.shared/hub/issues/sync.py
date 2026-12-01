@@ -44,6 +44,7 @@ All changes of one sync are one transaction.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -588,6 +589,118 @@ def list_issues(hub: Path, folder: Path) -> list[dict]:
         return []
     with db:
         return db.issues(folder_id(folder))
+
+
+# Trend window (issues.v1 ``trend``): the newest checks, at most this many, and none older than this many days.
+TREND_CHECKS = 14
+TREND_DAYS = 30
+# Close reasons the tool writes during a check (a person's "mark fixed" is not a check).
+_CHECK_CLOSE_REASONS = (REASON_CHECK_PASSED, REASON_VALUE_CHANGED)
+
+
+def _check_effect(event: dict) -> str | None:
+    """``"opened"``, ``"fixed"`` or None: what one event says about the check that wrote it.
+
+    Only events a sync writes count, told apart by what only a sync writes
+    (never by the actor, which ``--by`` lets a person set to anything): the
+    ``opened`` event of an automatic issue, a reopen with ``check_fired``, and
+    a close with ``check_passed`` or ``value_changed``. A hand-made issue's
+    ``opened``, a reopen by ``add`` and a "mark fixed" are a person's actions,
+    not checks, so they make no trend point.
+    """
+    action, reason = event["action"], event["reason"]
+    # New (an automatic issue is only ever opened by a check) or back again (fired by a check).
+    if (action == _store.EVENT_OPENED and event["origin"] == _store.ORIGIN_AUTO) or (
+            action == _store.EVENT_REOPENED and reason == REASON_CHECK_FIRED):
+        return "opened"
+    # Closed by the tool during a check: the problem went away (or the named text was edited).
+    if action == _store.EVENT_CLOSED and reason in _CHECK_CLOSE_REASONS:
+        return "fixed"
+    return None
+
+
+def _after(event: dict, current: str | None) -> str | None:
+    """The issue's state after *event*: ``"active"``, ``"ignored"``, ``"closed"``, or *current* when unchanged."""
+    action = event["action"]
+    # Opened, back again, or no longer ignored: needs work (counted in open_total).
+    if action in (_store.EVENT_OPENED, _store.EVENT_REOPENED, _store.EVENT_UNIGNORED):
+        return "active"
+    # Ignored: known and accepted, so it leaves open_total exactly as summary.broken/warning leave it out.
+    if action == _store.EVENT_IGNORED:
+        return "ignored"
+    # Closed by a check or by hand: no longer open either way.
+    if action == _store.EVENT_CLOSED:
+        return "closed"
+    # A note (or an action this build does not know) changes no state.
+    return current
+
+
+def trend_points(events: list[dict], *, now: _dt.datetime, checks: int = TREND_CHECKS,
+                 days: int = TREND_DAYS) -> list[dict]:
+    """The trend of one project from its events (oldest first): one point per check that changed something.
+
+    A check is the group of sync events with one time stamp (one sync is one
+    transaction with one ``at``). A check that changed nothing writes no
+    event, so it is not a point; the events table cannot tell it apart from
+    no check at all, and a table of its own was not worth adding for a 0/0
+    bar. ``open_total`` is the number of open and reopened issues right after
+    the check, found by replaying every event of the project (person actions
+    included: an ignore between two checks lowers it). Window: the last
+    *checks* points that are at most *days* old, whichever gives fewer.
+    """
+    state: dict[int, str | None] = {}
+    points: list[dict] = []
+    by_at: dict[str, dict] = {}
+    active = 0
+    for event in events:
+        before = state.get(event["issue_id"])
+        after = _after(event, before)
+        state[event["issue_id"]] = after
+        # A running count instead of a recount per event: a long history stays linear.
+        active += (after == "active") - (before == "active")
+        effect = _check_effect(event)
+        # A person's action only moves the replayed state (seen in the next check's total), never a point.
+        if effect is None:
+            continue
+        point = by_at.get(event["at"])
+        # First event of this check: a new point.
+        if point is None:
+            point = {"checked_at": event["at"], "opened": 0, "fixed": 0, "open_total": 0}
+            by_at[event["at"]] = point
+            points.append(point)
+        point[effect] += 1
+        # The total after the check's latest event so far; its last event leaves the final one.
+        point["open_total"] = active
+    cutoff = now - _dt.timedelta(days=days)
+    # Older than the day window (or an unreadable time): left out before the newest *checks* are taken.
+    recent = [p for p in points if (_when(p["checked_at"]) or cutoff - _dt.timedelta(seconds=1)) >= cutoff]
+    return recent[-checks:]
+
+
+def _when(stamp: str) -> _dt.datetime | None:
+    """A stored ``YYYY-MM-DDTHH:MM:SSZ`` time as an aware datetime; None when it cannot be read.
+
+    ``Z`` is replaced by ``+00:00`` because ``fromisoformat`` accepts ``Z`` only
+    from Python 3.11 on; the cloud interpreter may be older.
+    """
+    try:
+        when = _dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        # A time the tool did not write: left out of the window rather than guessed.
+        return None
+    # A time without a zone is read as UTC, as the tool writes every time in UTC.
+    return when if when.tzinfo is not None else when.replace(tzinfo=_dt.timezone.utc)
+
+
+def trend(hub: Path, folder: Path, *, now: _dt.datetime | None = None) -> list[dict]:
+    """The project's trend points (:func:`trend_points`); empty when nothing was ever recorded."""
+    db = _store.open_store(hub, create=False)
+    # No database yet: no check ever changed anything.
+    if db is None:
+        return []
+    with db:
+        events = db.project_events(folder_id(folder))
+    return trend_points(events, now=now or _dt.datetime.now(_dt.timezone.utc))
 
 
 def issue_events(hub: Path, folder: Path, number: int) -> tuple[dict | None, list[dict]]:

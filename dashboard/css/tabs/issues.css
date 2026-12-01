@@ -90,6 +90,17 @@
 .is-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
 .is-sync { display: grid; gap: 8px; }
 
+/* The summary's trend strip: a plain part of the summary card (no border, no background, no status color, so
+   the card's frame stays its one status signal). Opened bars above the line in the text color, fixed bars below
+   it in the muted color: position tells them apart, the sentence under the strip says the numbers. The svg
+   never grows past the card, so 380 px does not scroll sideways. */
+.is-trend { display: grid; gap: 4px; min-width: 0; }
+.is-trend-svg { display: block; max-width: 100%; height: 32px; }
+.is-trend-opened { fill: var(--screen-fg); }
+.is-trend-fixed { fill: var(--screen-muted); }
+.is-trend-base { stroke: var(--screen-border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.is-trend-words, .is-trend-none { margin: 0; color: var(--screen-muted); overflow-wrap: anywhere; }
+
 /* The form: one column of labeled fields. */
 .is-fields { display: grid; gap: 8px; min-width: 0; }
 .is-fields[hidden] { display: none; }

@@ -97,6 +97,23 @@ what is really gone.
 | `error` | object or null | `reason_key` (`issues.error.store`), `reason`; when set, `issues` is `[]` and exit is 1. A screen must not show this as "no issues" |
 | `summary` | object | `open`, `reopened`, `ignored`, `closed` (counts by status over every issue of the project, before `--status`); `broken`, `warning` (open and reopened issues by severity; ignored issues are not counted) |
 | `issues` | list | By number |
+| `trend` | list | The project's recent checks, oldest first (see below); `[]` when none, or when `error` is set. The whole project, whatever `--status` or `--number` |
+
+### `trend[]`
+
+Read from `events`; no table of its own. A check is the group of events one sync wrote (one
+transaction, one `at`). Only events a sync writes make a point: the `opened` event of an automatic
+issue, a `reopened` event with reason `check_fired`, and a `closed` event with reason `check_passed`
+or `value_changed`. A hand-made issue's `opened`, a reopen by `add` (`added_again`), a Mark Fixed
+(`marked_fixed`), `note`, `ignored` and `unignored` make no point. A check that changed nothing
+writes no event and is not a point. Window: the newest 14 points that are at most 30 days old.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `checked_at` | time | The check's `at` |
+| `opened` | integer | Issues opened or reopened by that check |
+| `fixed` | integer | Issues the tool closed in that check (an ignored issue that closed included) |
+| `open_total` | integer | Open and reopened issues right after that check, from a replay of every event of the project (ignored issues not counted; person actions before the check included) |
 
 ### `issues[]`
 
@@ -137,6 +154,6 @@ what is really gone.
 
 ## Fixtures
 
-`issues.ok.json` (settings, texts, unused and manual issues, one reopened), `.one.json` (`--number`, with
+`issues.ok.json` (settings, texts, unused and manual issues, one reopened; a trend of three checks), `.one.json` (`--number`, with
 events), `.ignored.json` (an ignored broken issue beside an open warning), `.empty.json`, `.error.json`;
 `issues-change.sync.json`, `.add.json`, `.refused.json`, `.ignore.json`.

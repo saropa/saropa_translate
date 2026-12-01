@@ -33,7 +33,7 @@ import { ControlSpec, TabContext, TabController } from "../tab";
 import {
   IssueNote, IssueRowView, IssuesState, addArgs, canIgnore, canMarkFixed, canUnignore, closeArgs, fieldLine, formLanguages,
   historyOf, ignoreArgs, isActive, issueRows, languageNames, nextStep, noteArgs, noteText, oneIssueArgs, parseIssueFocus,
-  relativeFile, rowLanguages, sampleViews, summaryLevel, syncArgs, unignoreArgs,
+  relativeFile, rowLanguages, sampleViews, summaryLevel, syncArgs, trendView, unignoreArgs,
 } from "./issuesModel";
 import { buildQa, qaCloseArgs, qaCloseChanges } from "./problemsModel";
 
@@ -165,6 +165,8 @@ export function issuesState(ctx: TabContext): IssuesState {
     status: "not_checked", checkedAt: null, stale: false,
     syncError: syncLine && projectResult && mem.syncedAt !== projectResult.at ? syncLine : null,
     summary: doc?.summary ? { ...NO_SUMMARY, ...doc.summary } : { ...NO_SUMMARY }, level: "ok",
+    // The trend comes with the same list read; under a failure it is the last good list's, like the rows.
+    trend: trendView(doc),
     issues: rows, languages: rowLanguages(rows), selected: null, detail: null,
     form: { languages: formLanguages(check, config, doc, names), note: mem.formNote },
     notes: { detail: mem.detailNote, sync: mem.syncNote }, pending: mem.pending,

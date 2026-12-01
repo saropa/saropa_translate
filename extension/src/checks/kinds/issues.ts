@@ -71,6 +71,17 @@ export interface Issue {
   events: IssueEvent[] | null;
 }
 
+/**
+ * One point of issues.v1 `trend[]`: one check that changed the list (a check that changed nothing is no
+ * point), with the issues it opened or brought back, the ones the tool closed, and the open total after it.
+ */
+export interface IssueTrendPoint {
+  checked_at: string;
+  opened: number;
+  fixed: number;
+  open_total: number;
+}
+
 /** issues.v1 (`issues list <folder> --json`). */
 export interface IssuesDoc {
   schema: "issues.v1";
@@ -80,6 +91,8 @@ export interface IssuesDoc {
   /** `broken` and `warning` count open and reopened issues only: an ignored issue never counts. */
   summary: { open: number; reopened: number; ignored?: number; closed: number; broken: number; warning: number };
   issues: Issue[];
+  /** The recent checks, oldest first; absent from an older tool (read as no trend). */
+  trend?: IssueTrendPoint[];
 }
 
 /** issues-change.v1 (`issues sync|add|note|close|ignore|unignore <folder> ... --json`). */
