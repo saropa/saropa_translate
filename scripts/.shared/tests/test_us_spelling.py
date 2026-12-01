@@ -274,5 +274,35 @@ class TriePatternEquivalenceTests(unittest.TestCase):
                 )
 
 
+class TestReportColor(unittest.TestCase):
+    """The report's color follows the hub's one rule (NO_COLOR, terminal or not)."""
+
+    def _report(self, color_on: bool) -> str:
+        """The printed report for one hit with color switched on or off."""
+        import contextlib
+        import io
+        from unittest import mock
+
+        import us_spelling as sp
+        from i18n import term_color
+
+        hit = sp.SpellingHit(file=Path("a.py"), line_number=3, line_text="x = 1",
+                             uk_word="colour", us_word="color")  # cspell:disable-line
+        out = io.StringIO()
+        with mock.patch.object(term_color, "_USE_COLOR", color_on), contextlib.redirect_stdout(out):
+            sp.print_spelling_report([hit])
+        return out.getvalue()
+
+    def test_no_escape_codes_without_color(self) -> None:
+        """Fix: escape codes were printed into pipes, log files and NO_COLOR consoles."""
+        text = self._report(False)
+        self.assertNotIn("\033[", text)
+        self.assertIn("color", text)
+
+    def test_escape_codes_on_a_color_terminal(self) -> None:
+        """A color console still gets the red and green words."""
+        self.assertIn("\033[31m", self._report(True))
+
+
 if __name__ == "__main__":
     unittest.main()

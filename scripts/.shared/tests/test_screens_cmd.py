@@ -199,7 +199,9 @@ class DispatchTests(unittest.TestCase):
         with mock.patch.object(build, "run_step", return_value=(0, 0.0)) as step, mock.patch("builtins.print"):
             self.assertEqual(build.main(["screens", "--tabs", "overview"]), 0)
         step.assert_called_once_with("screens", ["--tabs", "overview"])
-        with mock.patch.object(build, "run_step", return_value=(1, 0.0)), mock.patch("builtins.print"):
+        # No console, so the failure is not asked about (a console run would prompt Ignore/Retry/Abort).
+        with mock.patch.object(build, "run_step", return_value=(1, 0.0)), mock.patch("builtins.print"), \
+                mock.patch.object(build, "stdin_is_console", return_value=False):
             self.assertEqual(build.main(["screens"]), 5)
 
     def test_bad_choice_stops_before_anything_opens(self):
