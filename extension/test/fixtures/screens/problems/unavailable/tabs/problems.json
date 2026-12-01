@@ -44,6 +44,12 @@
   "focus": null,
   "dev": false,
   "translation": true,
+  "settings": {
+    "parity": null,
+    "identical": null,
+    "glossary": null
+  },
+  "notes": {},
   "unavailable": {
     "title": "No translation files found",
     "why": "Problems appear here once the folder has translation files.",

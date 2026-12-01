@@ -73,5 +73,11 @@
   "qaPreview": null,
   "focus": null,
   "dev": false,
-  "translation": true
+  "translation": true,
+  "settings": {
+    "parity": null,
+    "identical": null,
+    "glossary": null
+  },
+  "notes": {}
 }

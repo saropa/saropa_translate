@@ -25,7 +25,9 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Callable
+from pathlib import Path
 
+import data_paths as _data_paths
 from hub.keystore import optin as _cloud
 from hub.keystore import store as _keystore
 from hub.project_config import schema as _config_schema
@@ -206,6 +208,30 @@ def _parity_exceptions(value: object, where: str, resources: set[str] | None = N
     return [p.replace("parity_exceptions", where, 1) for p in problems]
 
 
+def _protected_folders(value: object, where: str) -> list[str]:
+    """Distinct absolute folder paths the tool must never change (settings UI ruling O-S5).
+
+    Absolute only: a relative path would protect a different folder depending
+    on where the tool runs. The list only adds protection; saropa_lints is
+    protected in code whether or not it is listed here.
+    """
+    if not isinstance(value, list):
+        return [f"{where}: must be a list of folder paths"]
+    problems: list[str] = []
+    seen: set[str] = set()
+    for i, folder in enumerate(value):
+        if not isinstance(folder, str) or not folder.strip() or not folder.isprintable():
+            problems.append(f"{where}[{i}]: must be a folder path")
+        elif not Path(folder.strip()).is_absolute():
+            problems.append(f"{where}[{i}]: {folder!r} must be a full path such as D:\\src\\project")
+        elif folder.strip().casefold() in seen:
+            # Windows folder names ignore case, so two spellings are one folder.
+            problems.append(f"{where}[{i}]: {folder!r} is listed twice")
+        else:
+            seen.add(folder.strip().casefold())
+    return problems
+
+
 def _flag(value: object, where: str) -> list[str]:
     """A real boolean; the strings "true" and "false" are refused (WS20 opt-in reads ``is True``)."""
     if not isinstance(value, bool):
@@ -273,6 +299,9 @@ SHARED: dict[str, tuple[object, Validator]] = {
     _keystore.ENV_SETTING: (_keystore.ENV_DEFAULT, _flag),
     # WS25 (ruling D36): what LLM agents may do through translate.py mcp; default user_directed.
     "agents": ({"access": "user_directed"}, _agents),
+    # Settings UI ruling O-S5: more folders never changed by the tool, read by target_paths.is_protected
+    # through data_paths (which names the setting, since it is read before the hub package is importable).
+    _data_paths.PROTECTED_SETTING: ([], _protected_folders),
 }
 # Top-level fields of the shared settings file outside ``shared``.
 TOP: dict[str, tuple[object, Validator]] = {"ui_locale": (None, _ui_locale)}

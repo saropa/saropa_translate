@@ -114,7 +114,11 @@ class ShowTests(_Case):
         doc = self.show()
         self.assertEqual(sorted(doc), sorted(_fixture("project-config.ok.json")))
         self.assertEqual(doc["saved"], {"exists": False, "file": None, "in_hub": False})
-        self.assertEqual(doc["config"], {"locales": ["de", "pt-BR"], "dnt_terms": [], "english_only": []})
+        self.assertEqual({k: doc["config"][k] for k in ("locales", "dnt_terms", "english_only")},
+                         {"locales": ["de", "pt-BR"], "dnt_terms": [], "english_only": []})
+        # Plan step 8: nothing chosen yet, so every project choice shows its default.
+        self.assertEqual((doc["config"]["language_names"], doc["config"]["register"], doc["config"]["varieties"]),
+                         ({}, {}, {}))
         self.assertEqual(doc["detected"]["resources"][0],
                          {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
                           "pattern": "lib/l10n/app_{file_tag}.arb", "locales": ["de", "pt-BR"]})
@@ -319,6 +323,88 @@ class SaveTests(_Case):
         code, doc, _err = self.cli("save", "--apply", "--json", folder=empty)
         self.assertEqual((code, doc), (0, _fixture("project-config-save.empty.json")))
         self.assertEqual(list(empty.iterdir()), [])
+
+
+class ChoiceTests(_Case):
+    """Settings UI plan step 8: the project choices placed where they are used, kept in the tool's copy.
+
+    Why: each op changes only the tool's copy (the project is never written by ``change``), refuses a value
+    the screen could not have offered, and Save to Project writes the result into an approved project.
+    """
+
+    def test_language_name_tone_and_varieties(self):
+        """A variety name and a tone per listed language; empty goes back to Not set."""
+        before = _snapshot(self.project)
+        self.assertEqual(self.change("add-locale", "pt")[0], 0)
+        self.assertEqual(self.show()["config"]["varieties"]["pt"], ["Brazilian Portuguese", "European Portuguese"])
+        code, doc = self.change("set-language-name", "pt=Brazilian Portuguese")
+        self.assertEqual((code, doc["applied"]), (0, True))
+        self.assertEqual(doc["view"]["config"]["language_names"], {"pt": "Brazilian Portuguese"})
+        self.assertEqual(self.change("set-register", "de=formal")[0], 0)
+        self.assertEqual(self.change("set-register", "pt=informal")[0], 0)
+        self.assertEqual(self.show()["config"]["register"], {"de": "formal", "pt": "informal"})
+        self.assertEqual(self.change("set-register", "pt=")[0], 0)
+        self.assertEqual(self.change("set-register", "de=")[0], 0)
+        self.assertEqual(self.show()["config"]["register"], {})
+        self.assertEqual(self.change("set-language-name", "pt=")[0], 0)
+        self.assertEqual(self.show()["config"]["language_names"], {})
+        self.assertEqual(_snapshot(self.project), before)
+
+    def test_values_a_screen_never_offers_are_refused(self):
+        """Unlisted language, unknown tone, a name with a line break, a JSON value that is not an entry."""
+        for op, value in (("set-language-name", "ja=Japanese"), ("set-register", "de=casual"),
+                          ("set-register", "de"), ("set-language-name", "de=Ger\nman"),
+                          ("english-variants", "explode"), ("add-parity-exception", '{"key": "a"}'),
+                          ("add-parity-exception", '{"key": "a", "reason": "r", "scope": "x"}'),
+                          ("add-identical-allowed", "[1]"), ("add-glossary", '{"term": ""}')):
+            with self.subTest(op=op, value=value):
+                code, doc = self.change(op, value)
+                self.assertEqual((code, doc["applied"]), (1, False))
+                self.assertEqual(doc["refused"][0]["reason_key"], "projconf.refused.invalid_value")
+        self.assertFalse(self.copy_file().exists())
+
+    def test_hand_written_tone_rules_are_kept(self):
+        """A general tone stays the first rule; a per-language pick is added after it and removed again."""
+        _write(self.project / SETTINGS, {"schema": "project-config.v1", "name": "my_app", "locales": ["de"],
+                                         "register": "informal", "resources": [
+                                             {"name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
+                                              "pattern": "lib/l10n/app_{file_tag}.arb"}]})
+        self.approve()
+        self.change("set-register", "de=formal")
+        config = self.show()["config"]
+        self.assertEqual((config["register_all"], config["register"]), ("informal", {"de": "formal"}))
+        self.change("set-register", "de=")
+        self.assertEqual(self.show()["config"]["register_all"], "informal")
+        self.assertEqual(self.save()[0], 0)
+        self.assertEqual(self.settings()["register"], "informal")
+
+    def test_differences_english_variants_and_glossary_save_into_the_project(self):
+        """Allowed differences are dated by the tool; the save writes every choice into the approved project."""
+        self.approve()
+        code, doc = self.change("add-parity-exception", '{"key": "hello", "reason": "a link is dropped on purpose"}')
+        self.assertEqual((code, doc["applied"]), (0, True))
+        self.assertEqual(self.change("add-parity-exception", '{"key": "hello", "reason": "again"}')[1]["applied"], False)
+        self.change("add-identical-allowed", '{"key": "brand", "locales": ["de"]}')
+        self.change("english-variants", "add-keep:brand_*")
+        self.change("english-variants", "add-phrase:Labor Day")
+        self.change("english-variants", "disable")
+        self.change("add-glossary", '{"term": "Saropa", "translations": {"de": "Saropa"}}')
+        self.change("add-glossary", '{"term": "Saropa", "translations": {"pt-BR": "Saropa"}, "note": "brand"}')
+        code, preview = self.save("--preview")
+        fields = {row["field"] for row in preview["diff"]}
+        self.assertTrue({"parity_exceptions", "identical_allowed", "english_variants", "glossary"} <= fields, fields)
+        self.assertEqual(self.save()[0], 0)
+        written = self.settings()
+        self.assertEqual(written["parity_exceptions"][0]["key"], "hello")
+        self.assertRegex(written["parity_exceptions"][0]["approved_on"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertEqual(written["identical_allowed"], [{"key": "brand", "locales": ["de"]}])
+        self.assertEqual(written["english_variants"],
+                         {"keep_us_keys": ["brand_*"], "protected_phrases": ["Labor Day"], "enabled": False})
+        self.assertEqual(written["glossary"], [{"term": "Saropa", "translations": {"de": "Saropa", "pt-BR": "Saropa"},
+                                                "note": "brand"}])
+        loaded = project_config.load(self.project, "my_app")
+        self.assertTrue(loaded.parity_exception("app", "hello", "de"))
+        self.assertFalse(loaded.english_variants.enabled)
 
 
 if __name__ == "__main__":

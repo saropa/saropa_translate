@@ -15,7 +15,7 @@ import * as path from "path";
 
 import { Timers, REAL_TIMERS } from "../checks/watch";
 import { pythonCommand } from "../fallback";
-import { childEnvFor } from "../pageGate";
+import { childEnvFor, withDisplayLanguage } from "../pageGate";
 import { SETTINGS_ENV, repoRoot } from "../paths";
 import { LineSplitter } from "../progressLine";
 import { LineService } from "./render";
@@ -199,13 +199,27 @@ export class LookupClient {
   }
 }
 
+/**
+ * VS Code's display language, or null under plain node (the unit tests have no "vscode" module), where
+ * the child environment is then left as it is.
+ */
+function displayLanguage(): string | null {
+  try {
+    // Required here, not at the top, for the same reason as vscodeContext().
+    return (require("vscode") as typeof import("vscode")).env.language || null;
+  } catch {
+    return null;
+  }
+}
+
 /** The one client of the extension host, so the hover and the screens share the loaded files. */
 let shared: LookupClient | null = null;
 
 /** The shared client, made on first use. */
 export function sharedClient(): LookupClient {
   shared = shared || new LookupClient({
-    spawn: nodeSpawn, env: () => process.env, timers: REAL_TIMERS, timeoutMs: LOOKUP_TIMEOUT_MS,
+    // VS Code's display language as the language of the tool's messages (settings UI plan 4.6 item 2).
+    spawn: nodeSpawn, env: () => withDisplayLanguage(process.env, displayLanguage()), timers: REAL_TIMERS, timeoutMs: LOOKUP_TIMEOUT_MS,
     log: (line) => console.log(`[saropa-translate] ${line}`),
   });
   return shared;

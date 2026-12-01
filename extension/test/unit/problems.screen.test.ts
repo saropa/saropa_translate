@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 
 import { ProblemsState, unusedId } from "../../src/screens/tabs/problemsModel";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
-import { DASHBOARD } from "./helpers";
+import { DASHBOARD, FIXTURES as FIXTURES_DIR } from "./helpers";
 import { fixture, labelCheck, passed, rig } from "./problemsFixtures";
 
 const NOW = new Date(2026, 10, 30, 14, 5, 0).getTime();
@@ -376,5 +376,90 @@ describe("Problems screen: suspicious short labels", () => {
     const toggle = s.panel().findAll((el) => el.classList.contains("kit-group-toggle") && el.textContent.includes("Suspicious short labels"))[0];
     toggle.click();
     assert.ok(rowIds(s.panel()).includes("p-label-ok"));
+  });
+});
+
+describe("Problems screen: Allow This Difference and Add to Glossary (settings UI plan 4.5)", () => {
+  /** The view model with the settings catalog read (labels and (i) texts of D4, D5 and C2). */
+  function withSettings(): ProblemsState {
+    const view = JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, "screens", "settings.ok.json"), "utf8"));
+    return model({ checks: { settings: passed("settings", { view, history: null, projects: null }) } });
+  }
+
+  it("Allow This Difference opens a bar with the catalog name, its (i) and a reason box, and sends the reason", () => {
+    const s = screen();
+    s.show(withSettings());
+    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Allow This Difference")[0].click();
+    const r = row(s.panel(), "p-07a8a3536d3d47fe");
+    assert.ok(r.textContent.includes("Allowed differences in length"));
+    assert.ok(r.textContent.includes("Save to Project on Overview"));
+    // The (i) button opens the catalog's explanation inline and says so to a screen reader.
+    const info = r.findAll((el) => el.tagName === "button" && el.classList.contains("set-info"))[0];
+    assert.equal(info.getAttribute("aria-expanded"), "false");
+    info.click();
+    assert.equal(info.getAttribute("aria-expanded"), "true");
+    assert.ok(shown(r.findAll((el) => el.classList.contains("set-about"))[0]));
+    const box = r.findAll((el) => el.tagName === "input" && el.classList.contains("pr-bar-input"))[0];
+    box.value = "No name in German";
+    box.dispatch("input");
+    // A state arriving while typing keeps the bar and its text.
+    s.show(withSettings());
+    const again = row(s.panel(), "p-07a8a3536d3d47fe").findAll((el) => el.tagName === "input" && el.classList.contains("pr-bar-input"))[0];
+    assert.equal(again.value, "No name in German");
+    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Allow This Difference").pop()!.click();
+    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "allowDiff", args: { id: "p-07a8a3536d3d47fe", reason: "No name in German" } });
+  });
+
+  it("a same-as-English row asks for no reason; plain words stand in without the settings check", () => {
+    const s = screen();
+    s.show(model());
+    openGroups(s.panel());
+    buttons(row(s.panel(), "p-395ab343889d3764"), "Allow This Difference")[0].click();
+    const r = row(s.panel(), "p-395ab343889d3764");
+    assert.ok(r.textContent.includes("Allowed to match English"));
+    assert.equal(r.findAll((el) => el.classList.contains("pr-bar-input")).length, 0);
+    assert.equal(r.findAll((el) => el.classList.contains("set-info")).length, 0);
+    buttons(r, "Allow This Difference").pop()!.click();
+    assert.deepEqual(s.ops().pop()!.args, { id: "p-395ab343889d3764" });
+  });
+
+  it("Add to Glossary from the menu prefills the English and the translation, and sends both", () => {
+    const s = screen();
+    s.show(withSettings());
+    const target = row(s.panel(), "p-07a8a3536d3d47fe");
+    target.fire("contextmenu", { clientX: 10, clientY: 10 } as never);
+    s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Add to Glossary")[0].click();
+    const r = row(s.panel(), "p-07a8a3536d3d47fe");
+    assert.ok(r.textContent.includes("This project's glossary, kept by the tool"));
+    const boxes = r.findAll((el) => el.tagName === "input" && el.classList.contains("pr-bar-input"));
+    assert.deepEqual(boxes.map((b) => b.value), ["Hello {name}", "Hallo"]);
+    assert.equal(boxes[1].getAttribute("lang"), "de");
+    boxes[0].value = "Hello";
+    boxes[0].dispatch("input");
+    buttons(r, "Add to Glossary")[0].click();
+    assert.deepEqual(s.ops().pop()!.args, { id: "p-07a8a3536d3d47fe", term: "Hello", translation: "Hallo" });
+  });
+
+  it("the outcome stands in the row: a green line after it went through, red with the reason when refused", () => {
+    const s = screen();
+    const m = withSettings();
+    s.show({ ...m, notes: { "p-07a8a3536d3d47fe": "Difference allowed. Save to Project on Overview writes it into the project." },
+      errors: { "p-49665fd5d8e4caa7": "The value is not valid for this op." } });
+    const ok = row(s.panel(), "p-07a8a3536d3d47fe").findAll((el) => el.classList.contains("pr-note"))[0];
+    assert.ok(ok.textContent.includes("Difference allowed."));
+    assert.ok(ok.classList.contains("level-ok"));
+    const red = row(s.panel(), "p-49665fd5d8e4caa7");
+    assert.ok(red.classList.contains("is-error"));
+    assert.ok(red.textContent.includes("The value is not valid for this op."));
+  });
+
+  it("every new string is in the catalog", () => {
+    const catalog = strings();
+    for (const key of ["problems.button.allowDiff", "problems.action.allow_diff", "problems.action.glossary", "problems.bar.info",
+      "problems.bar.copy", "problems.allow.title_parity", "problems.allow.title_identical", "problems.allow.what_parity",
+      "problems.allow.what_identical", "problems.allow.reason", "problems.allow.save", "problems.glossary.title",
+      "problems.glossary.term", "problems.glossary.translation", "problems.glossary.save"]) {
+      assert.ok(catalog[key], key);
+    }
   });
 });

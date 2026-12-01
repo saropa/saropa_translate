@@ -63,14 +63,28 @@ class CheckTests(unittest.TestCase):
                 self.assertEqual(verdict.confirm, ())
 
     def test_read_only_rows_and_parents_holding_them_are_refused(self):
-        """Benchmark results, the engine address and project-file copies; a parent that includes one."""
+        """Benchmark results, the engine address; a parent that includes one."""
         for scope, path in (("shared", "shared.engine.adapters"), ("shared", "shared.engine.port"),
-                            ("shared", "shared.engine"), ("shared", "shared.engine.per_model.qwen"),
-                            ("project:app", "settings.locales"), ("project:app", "settings.parity_exceptions")):
+                            ("shared", "shared.engine"), ("shared", "shared.engine.per_model.qwen")):
             with self.subTest(path=path):
                 verdict = allowlist.check(scope, path, {})
                 self.assertTrue(verdict.problems)
                 self.assertTrue(all("cannot be changed here" in p for p in verdict.problems))
+
+    def test_project_copies_pass_the_allow_list(self):
+        """Ruling O-S2 (plan step 8): the copies of project-file fields are changeable again.
+
+        The store decides by the project's approval whether the copy or the project's own file is the home.
+        """
+        for path in ("settings.locales", "settings.glossary", "settings.do_not_translate",
+                     "settings.parity_exceptions"):
+            with self.subTest(path=path):
+                self.assertEqual(allowlist.check("project:app", path, []), allowlist.Verdict())
+
+    def test_protected_folders_pass_and_never_need_a_confirmation(self):
+        """Ruling O-S5: adding a protected folder only narrows what the tool may do."""
+        verdict = allowlist.check("shared", "shared.protected_folders", ["D:\\src\\other"])
+        self.assertEqual(verdict, allowlist.Verdict())
 
     def test_unknown_paths_and_keys_are_refused(self):
         """A path the catalog does not name, and a key inside an allowed parent that is not a setting."""

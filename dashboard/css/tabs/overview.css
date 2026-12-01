@@ -205,3 +205,17 @@
 }
 body.vscode-reduce-motion .ov-meter-part,
 body.vscode-reduce-motion .ov-result.is-leaving { transition: none; }
+
+/*
+ * The project choices (settings UI plan 4.5). The rows reuse the shared set-* row, (i) and switch
+ * styles of settings.css; only the layout of the picks and ticks is this tab's own. Tokens only; rows
+ * wrap so nothing scrolls sideways at 380 px.
+ */
+.ov-project-settings-body { display: grid; gap: 8px; }
+.ov-project-settings-body > p { margin: 0; }
+.ov-setting-body { display: grid; gap: 8px; }
+.ov-setting-picks { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.ov-setting-picks .set-label { display: inline-flex; align-items: center; gap: 4px; }
+.ov-setting-ticks { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ov-setting-tick { display: inline-flex; align-items: center; gap: 4px; }
+.ov-setting-note { display: flex; align-items: center; gap: 6px; color: var(--screen-muted); }

@@ -110,5 +110,17 @@
   "translate.list.diff.format": "The list file's layout is old",
   "translate.list.diff.language": "{language} changed",
   "translate.list.button": "Update Flutter Text List",
-  "translate.list.failed": "The Flutter text list could not be checked."
+  "translate.list.failed": "The Flutter text list could not be checked.",
+  "translate.settings.info": "What {name} does",
+  "translate.settings.on": "On",
+  "translate.settings.off": "Off",
+  "translate.settings.saving": "Saving…",
+  "translate.settings.not_set": "Not set",
+  "translate.settings.pick_for": "Choice for {language}",
+  "translate.settings.tone.formal": "Formal",
+  "translate.settings.tone.informal": "Informal",
+  "translate.settings.reuse.exact": "Exact matches",
+  "translate.settings.reuse.off": "Off",
+  "translate.settings.reuse.same": "Same as above",
+  "translate.settings.reason.not_allowed": "Changes to this project are not allowed yet. Allow Changes on the Overview tab to change this."
 }

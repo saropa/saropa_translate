@@ -1,9 +1,12 @@
-/* Toast limits (WS13 task 5, plan 8.2): batching, the hourly cap, the severity filter, snooze, job events. */
+/*
+ * Toast limits (WS13 task 5, plan 8.2): batching, the hourly cap, the severity filter, snooze, job events,
+ * and the merged job notification values (settings UI plan 4.6 item 1: A8 master, B30-B32 kinds, B33 step).
+ */
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LimitOptions, Notice, NoticeGate, RunEnds, ToastEvent, ToastLimiter, alertSeverity, brokenByLanguage, newBrokenText,
-  runEndedText, statusEvents } from "../../src/notifier";
+import { LimitOptions, MILESTONES, Notice, NoticeGate, RunEnds, ToastEvent, ToastLimiter, alertSeverity, brokenByLanguage,
+  jobAlertChoices, milestones, newBrokenText, runEndedText, statusEvents } from "../../src/notifier";
 import { ProjectCheck } from "../../src/checks/types";
 import { RunState } from "../../src/screens/protocol";
 import { JobRow, StatusDoc } from "../../src/types";
@@ -70,6 +73,32 @@ describe("plan 8.2 limits", () => {
     assert.equal(limiter({ jobs: false }).l.offer(job), null);
   });
 
+  it("each job kind follows its own switch (B30-B32) under the master switch (A8)", () => {
+    const event = (job: ToastEvent["job"]): ToastEvent => ({ source: "job", job, severity: "info", text: String(job) });
+    // Master on, one kind off: only that kind stays out.
+    assert.equal(limiter({ start: false }).l.offer(event("start")), null);
+    assert.ok(limiter({ start: false }).l.offer(event("finish")));
+    assert.equal(limiter({ finish: false }).l.offer(event("finish")), null);
+    assert.equal(limiter({ failure: false }).l.offer(event("failure")), null);
+    assert.ok(limiter({ start: false, finish: false, failure: false }).l.offer(event("progress")));
+    // Master off: every kind stays out, whatever the kind switches say.
+    for (const kind of ["start", "finish", "failure", "progress"] as const) {
+      assert.equal(limiter({ jobs: false, start: true, finish: true, failure: true }).l.offer(event(kind)), null, kind);
+    }
+  });
+
+  it("reads B30-B33 from the settings check, with the tool's defaults before the first check", () => {
+    const all = { start: true, finish: true, failure: true };
+    assert.deepEqual(jobAlertChoices(null), { ...all, progressPct: 25 });
+    assert.deepEqual(jobAlertChoices({}), { ...all, progressPct: 25 });
+    assert.deepEqual(jobAlertChoices({ B30: { value: false }, B32: { value: false }, B33: { value: 10 } }),
+      { start: false, finish: true, failure: false, progressPct: 10 });
+    assert.equal(jobAlertChoices({ B33: { value: 0 } }).progressPct, null);
+    assert.equal(jobAlertChoices({ B33: { value: null } }).progressPct, null);
+    // A value of the wrong kind falls back to the default.
+    assert.deepEqual(jobAlertChoices({ B31: { value: "no" }, B33: { value: "x" } }), { ...all, progressPct: 25 });
+  });
+
   it("a summary takes the most severe event's level and text", () => {
     const { clock, l } = limiter();
     l.offer(hard("first"));
@@ -119,6 +148,32 @@ describe("events from status changes", () => {
     const jump = statusEvents(doc([{ done: 10 }]), doc([{ done: 80 }]), t);
     assert.equal(jump.length, 1);
     assert.ok(jump[0].text.includes("75%"));
+  });
+
+  it("progress follows the tool's step (B33): every 10 percent, or none for Never (null or 0)", () => {
+    assert.deepEqual(milestones(10), [10, 20, 30, 40, 50, 60, 70, 80, 90]);
+    assert.deepEqual(milestones(50), [50]);
+    assert.deepEqual([milestones(null), milestones(0), milestones(-5)], [[], [], []]);
+    assert.deepEqual(MILESTONES, [25, 50, 75]);
+    assert.equal(statusEvents(doc([{ done: 9 }]), doc([{ done: 10 }]), t, 10)[0].text, "Translating app_one (de): 10% done.");
+    assert.deepEqual(statusEvents(doc([{ done: 9 }]), doc([{ done: 80 }]), t, null), []);
+    assert.deepEqual(statusEvents(doc([{ done: 9 }]), doc([{ done: 80 }]), t, 0), []);
+  });
+
+  it("a job leaving the queue, or first seen running, gives a started event; a resume does not", () => {
+    const started = statusEvents(doc([{ state: "queued" }]), doc([{ state: "running" }]), t);
+    assert.deepEqual(started, [{ source: "job", job: "start", severity: "info", text: "Translation started: app_one (de)." }]);
+    assert.equal(statusEvents(doc([]), doc([{ state: "running" }]), t)[0].job, "start");
+    assert.deepEqual(statusEvents(doc([]), doc([{ state: "queued" }]), t), []);
+    assert.deepEqual(statusEvents(doc([{ state: "paused" }]), doc([{ state: "running" }]), t), []);
+    assert.equal(statusEvents(doc([{}]), doc([{ state: "done", done: 100 }]), t)[0].job, "finish");
+    assert.equal(statusEvents(doc([{}]), doc([{ state: "failed" }]), t)[0].job, "failure");
+  });
+
+  it("daemon job alerts are not offered again: the job events say the same", () => {
+    const job = { time: "t1", severity: "info" as const, code: "job_finished", text: "finished" };
+    const other = { time: "t2", severity: "error" as const, code: "engine_down", text: "engine down" };
+    assert.deepEqual(statusEvents(doc([]), doc([], [job, other]), t), [{ source: "alert", severity: "hard", text: "engine down" }]);
   });
 
   it("new daemon alerts only, mapped to the 8.2 scale", () => {

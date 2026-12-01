@@ -11,6 +11,14 @@ Changes the copy held in the tool's data folder. The project is not written.
 | `add-english-only`, `remove-english-only` | a key or key pattern that stays English |
 | `set-source` | a project-relative English file (one of `detected.candidates`, or any translation file) |
 | `add-resource` | a manifest file from `detected.unlisted`; it is added with every language of the settings |
+| `set-language-name` | `TAG=Name` (a listed language, a name on one line of at most 60 characters); `TAG=` removes it |
+| `set-register` | `TAG=formal` or `TAG=informal` (a listed language); `TAG=` is Not set. Rules written by hand stay |
+| `english-variants` | `enable`, `disable`, or `add-keep:`, `remove-keep:`, `add-phrase:`, `remove-phrase:` then the pattern or phrase |
+| `add-parity-exception` | JSON `{"key", "reason", "resource"?, "locales"?}`; the reason is required and the tool writes `approved_on` (today) |
+| `add-identical-allowed` | JSON `{"key", "resource"?, "locales"?}` |
+| `add-glossary` | JSON `{"term", "translations"?: {tag: text}, "note"?}`; an existing term merges its translations |
+
+The last six were added for the settings UI plan step 8. Save to Project writes them with the rest.
 
 Exit code: `0` changed or already so; `1` refused (document printed); `2` usage.
 

@@ -549,3 +549,49 @@ describe("review tab: every project and restore", () => {
     assert.deepEqual(r.runs.map((x) => !!x.auto), [true, false, true]);
   });
 });
+
+describe("Add to Glossary on a reviewed text (settings UI plan 4.5)", () => {
+  const ID = m.itemId({ resource: "lib/l10n/app_de.arb", key: "buttonSave", locale: "de" });
+
+  it("runs projconf add-glossary with the typed term and the row language's translation, then says so in the row", async () => {
+    const r = rig();
+    await controller.handle("glossary", { id: ID, term: "Save \"all\"", translation: "Speichern" }, r.ctx);
+    assert.equal(r.runs.length, 1);
+    assert.deepEqual(r.runs[0].args, ["projconf", FOLDER, "change", "--op", "add-glossary",
+      '--value={"term":"Save \\"all\\"","translations":{"de":"Speichern"}}', "--json"]);
+    // The tool's copy only: no project write, so no approval or owner go-ahead is involved.
+    assert.ok(!r.runs[0].writesProject && !r.runs[0].ownerGo && !r.runs[0].click);
+    const v = r.view();
+    assert.match(v.notes[ID], /Save to Project on Overview/);
+    assert.ok(!v.busy.includes(ID) && !v.errors[ID]);
+    assert.deepEqual(r.requested, ["projconf"]);
+    assert.ok(controller.controls.some((c) => c.fn === "projconf.change" && c.label === "Add to Glossary"));
+    assert.ok(controller.watches!.includes("settings") && !controller.checks.includes("settings"));
+  });
+
+  it("a refusal turns the row red with the tool's reason", async () => {
+    const r = rig({ answer: () => ({ ok: false, code: 1, summary: "The value is not valid for this op." }) });
+    await controller.handle("glossary", { id: ID, term: "Save", translation: "" }, r.ctx);
+    assert.deepEqual(r.runs[0].args.slice(5), ['--value={"term":"Save"}', "--json"]);
+    assert.equal(r.view().errors[ID], "The value is not valid for this op.");
+    assert.equal(r.view().notes[ID], undefined);
+  });
+
+  it("an empty term, a two-line translation or a gone row runs nothing and says why", async () => {
+    const r = rig();
+    await controller.handle("glossary", { id: ID, term: " ", translation: "x" }, r.ctx);
+    assert.match(r.view().errors[ID], /English term/);
+    await controller.handle("glossary", { id: ID, term: "Save", translation: "a\nb" }, r.ctx);
+    assert.match(r.view().errors[ID], /one short line/);
+    await controller.handle("glossary", { id: "gone", term: "Save" }, r.ctx);
+    assert.match(r.view().notice!.text, /no longer in the list/);
+    assert.equal(r.runs.length, 0);
+  });
+
+  it("names the action from the catalog (C2) once the settings were read, plain words before", () => {
+    const view = fixture("settings.ok.json");
+    const r = rig({ checks: { settings: ok("settings", { view, history: null, projects: null }) } });
+    assert.equal(r.view().glossary!.id, "C2");
+    assert.equal(rig().view().glossary, null);
+  });
+});

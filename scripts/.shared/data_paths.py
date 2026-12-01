@@ -49,6 +49,45 @@ def _hub_root() -> Path:
     return module.hub_root()
 
 
+# Settings UI ruling O-S5: the shared setting (``settings/shared.json`` ``shared.<name>``) that lists more
+# folders the tool must never change. Spelled here because target_paths reads it before the rest of the
+# tool is importable; hub.settings.fields and the catalog use this name.
+PROTECTED_SETTING = "protected_folders"
+# The last read of the setting: (file, mtime_ns, size) and its folders, so is_protected stays cheap.
+_protected_cache: tuple[tuple, tuple[str, ...]] | None = None
+
+
+def protected_folders() -> tuple[str, ...]:
+    """The folders the person added on Setup > Settings > Folders as never changed (ruling O-S5).
+
+    Read straight from the shared settings file with the standard library
+    only. A missing, damaged or wrongly shaped file gives no extra folders:
+    the folders protected in code (saropa_lints) and by the environment
+    variable stay protected either way, so a damaged file never unprotects them.
+    """
+    global _protected_cache  # noqa: PLW0603 - one small cache for a function called on every write check
+    import json  # noqa: PLC0415 - only this reader needs it
+
+    path = _hub_root() / "settings" / "shared.json"
+    try:
+        stat = path.stat()
+    except OSError:
+        return ()
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    # Same file as last time: the same folders, without reading it again.
+    if _protected_cache is not None and _protected_cache[0] == key:
+        return _protected_cache[1]
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        items = raw["shared"].get(PROTECTED_SETTING, [])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        items = []
+    # Only real, non-empty text paths count; anything else is ignored rather than guessed at.
+    folders = tuple(x.strip() for x in items if isinstance(x, str) and x.strip()) if isinstance(items, list) else ()
+    _protected_cache = (key, folders)
+    return folders
+
+
 def writable_root() -> Path:
     """The folder that takes the tool's own data (not created here)."""
     # A bundled copy is wiped on update; a checkout keeps its data beside the code.

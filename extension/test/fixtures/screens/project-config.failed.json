@@ -18,7 +18,19 @@
   "config": {
     "locales": [],
     "dnt_terms": [],
-    "english_only": []
+    "english_only": [],
+    "language_names": {},
+    "register": {},
+    "register_all": null,
+    "english_variants": {
+      "enabled": true,
+      "keep_us_keys": [],
+      "protected_phrases": []
+    },
+    "parity_exceptions": [],
+    "identical_allowed": [],
+    "glossary": [],
+    "varieties": {}
   },
   "names": {},
   "available": [

@@ -6,7 +6,7 @@
   "projconf.change.help": "change the copy held by the tool; the project is not written",
   "projconf.save.help": "write the settings into the project, after a preview",
   "projconf.opt.op": "what to change",
-  "projconf.opt.value": "the language, word, text or file",
+  "projconf.opt.value": "the language, word, text or file; TAG=NAME for set-language-name, TAG=formal|informal for set-register, enable, disable or add-keep:PATTERN for english-variants, a JSON object for the add-parity-exception, add-identical-allowed and add-glossary ops",
   "projconf.opt.preview": "show what would change; write nothing",
   "projconf.opt.apply": "write into the project",
   "projconf.refused.not_approved": "Writing into this project is not approved yet.",

@@ -74,5 +74,53 @@ class ProtectedOutputTests(unittest.TestCase):
                 self.assertEqual(self.target_paths.main(args), code, args)
 
 
+class SettingsProtectedFoldersTests(unittest.TestCase):
+    """Ruling O-S5 (plan step 9): folders added on Setup > Settings > Folders are protected too.
+
+    Why: the list is read by the one rule every write path uses (target_paths.is_protected); it only adds
+    protection, so saropa_lints stays protected whatever the list holds, and a damaged settings file never
+    removes protection. All in a temporary tool data folder.
+    """
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name).resolve()
+        patcher = mock.patch.dict("os.environ", {"SAROPA_TRANSLATE_SETTINGS_DIR": str(self.tmp / "data")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.target_paths = _target_paths()
+        self.shared = self.tmp / "data" / "settings" / "shared.json"
+
+    def change(self, value) -> str:
+        """``settings set shared shared.protected_folders`` through the store; returns its status."""
+        from hub import settings  # noqa: PLC0415
+        return settings.apply_change({"scope": "shared", "path": "shared.protected_folders", "value": value},
+                                     self.tmp / "data").status
+
+    def test_added_folder_is_protected_and_removable(self):
+        """Saved through settings set, read by is_protected; removing it lifts only that protection."""
+        mine = self.tmp / "mine"
+        self.assertFalse(self.target_paths.is_protected(mine / "a.json"))
+        self.assertEqual(self.change([str(mine)]), "applied")
+        self.assertTrue(self.target_paths.is_protected(mine / "a.json"))
+        self.assertEqual(self.change([]), "applied")
+        self.assertFalse(self.target_paths.is_protected(mine / "a.json"))
+        self.assertTrue(self.target_paths.is_protected(self.tmp / "saropa_lints" / "x"))
+
+    def test_relative_or_repeated_folders_are_refused(self):
+        """A relative path or the same folder twice is invalid; nothing is saved."""
+        self.assertEqual(self.change(["relative/folder"]), "invalid")
+        self.assertEqual(self.change([str(self.tmp / "a"), str(self.tmp / "A")]), "invalid")
+        self.assertFalse(self.shared.exists())
+
+    def test_damaged_file_keeps_saropa_lints_protected(self):
+        """Unreadable settings add nothing and take nothing away."""
+        self.shared.parent.mkdir(parents=True)
+        self.shared.write_text("{ not json", encoding="utf-8")
+        self.assertTrue(self.target_paths.is_protected(self.tmp / "saropa_lints"))
+        self.assertFalse(self.target_paths.is_protected(self.tmp / "other"))
+
+
 if __name__ == "__main__":
     unittest.main()

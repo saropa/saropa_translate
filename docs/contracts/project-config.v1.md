@@ -34,7 +34,19 @@ settings in force leave out, so their missing language files are never reported 
 is the sentence that says how to add one (`change --op add-resource`). Shown only; the settings are
 never changed by `show`.
 
-`config`: `{locales: [tag], dnt_terms: [string], english_only: [key pattern]}`.
+`config`: `{locales: [tag], dnt_terms: [string], english_only: [key pattern], language_names, register,
+register_all, english_variants, parity_exceptions, identical_allowed, glossary, varieties}`. The fields
+after `english_only` were added for the settings UI plan step 8 (additive):
+
+| Field | Meaning |
+|---|---|
+| `language_names` | `{tag: name}`: the variety the prompt names for a language (`pt`: `Brazilian Portuguese`) |
+| `register` | `{tag: "formal" \| "informal"}`: the tone of each language set from a screen (one-language rules) |
+| `register_all` | the tone for every text (the plain form, or a rule with no scope), or null |
+| `english_variants` | `{enabled, keep_us_keys: [pattern], protected_phrases: [text]}` with defaults filled in |
+| `parity_exceptions`, `identical_allowed` | the key patterns of each list, each once |
+| `glossary` | `[{term, translations: {tag: text}, note}]` |
+| `varieties` | `{tag: [name]}` for each listed language whose bare tag does not say which variety (pt, zh, es, fr) |
 
 When nothing is found and nothing is saved, all lists are empty.
 

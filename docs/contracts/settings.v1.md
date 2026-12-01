@@ -10,7 +10,7 @@ changes nothing. Read only. Exit `0`; `1` a damaged settings file (nothing on st
 | `schema` | `"settings.v1"` |
 | `ui_locale` | string or null |
 | `shared` | object, every section below |
-| `projects` | list of `{name, editable, editable_reason, settings, config_findings}` |
+| `projects` | list of `{name, editable, editable_reason, copy_editable, active, run_locales, settings, config_findings}` (`copy_editable`, `active`, `run_locales` added by settings UI plan step 8) |
 | `keys` | list of `{engine_id, status}` (`present`, `absent`); never a key |
 | `source` | `{shared, projects, keys}` (descriptive strings; `keys` is `"key store not available"` off Windows) |
 | `catalog` | `{groups, rows}`: every setting a person can change, from `hub/settings/catalog.py` (added for the settings UI plan, step 1; additive) |
@@ -62,7 +62,7 @@ Blank variables count as unset. The owner go-ahead is not a setting and is never
 Changes only what the catalog allows (settings UI plan step 3, `hub/settings/allowlist.py`): a path that
 is a changeable row's `set_path`, a path inside one (one language of a per-language map), or a parent
 whose every row is changeable (an object of those rows, or null to reset them). Read-only rows (benchmark
-results, the engine address, the project-file copies `settings.locales` and the like) and unknown paths
+results, the engine address) and unknown paths
 are refused with exit `1` before any file is read. A new value for a row with a `confirm` sentence that
 is not null and not the row default needs a yes: the screen's confirm click (`SAROPA_TRANSLATE_CLICK`),
 `--yes`, or `yes` typed at a console; an agent session is always refused. The extension's `cleanValue`
@@ -82,6 +82,13 @@ reads the same `set_path` list from `settings show`.
 | `daemon` | background helper settings | `{}` |
 | `engine` | engine settings | `{}` |
 | `tm` | `{database, export_repo}`, strings or null | `{"database": null, "export_repo": null}` |
+| `protected_folders` | list of full folder paths the tool must never change (ruling O-S5; saropa_lints is protected in code and never listed) | `[]` |
+
+Ruling O-S2 (plan step 8): `settings.locales`, `settings.glossary`, `settings.do_not_translate` and
+`settings.parity_exceptions` of a project are the tool's copies of its settings file. They are written
+only while the project is not approved (`copy_editable: true`); for an approved project they are
+refused (`invalid`), because the project's own file is their home (`projconf change`). Every other
+project section still needs the approval and otherwise returns a change set.
 
 `projects[].settings`: `locales`, `glossary`, `do_not_translate`, `parity_exceptions`,
 `allow_cloud_engines` (boolean), `tm` (`{share, locales}`). `editable_reason` is null or

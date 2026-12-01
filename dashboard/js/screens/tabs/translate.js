@@ -414,6 +414,162 @@
       ], m.stale && state.total === 0 && !regionalWaits, m.stale ? m.differences.length : null));
   }
 
+  // ------------------------------------------------------------ project choices (settings UI plan 4.5)
+
+  /**
+   * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
+   * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set, focus kept on the button.
+   */
+  function settingName(s) {
+    const aboutId = "translate-about-" + s.id.replace(/[^A-Za-z0-9_-]/g, "_");
+    const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: s.about });
+    const button = kit.iconButton("info", t("translate.settings.info", { name: s.label }), function () {
+      about.hidden = !about.hidden;
+      button.setAttribute("aria-expanded", String(!about.hidden));
+    }, { class: "set-info" });
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", aboutId);
+    return { head: el("span", { class: "set-setting-name" }, [el("span", { class: "set-setting-label", text: s.label }), button]), about: about };
+  }
+
+  /** A save's outcome in its row: saving, saved, or the tool's refusal with Open Log. */
+  function settingOutcome(o) {
+    if (!o) { return null; }
+    if (o.phase === "saving") { return el("span", { class: "set-row-status", role: "status" }, [kit.spinner(), el("span", { text: t("translate.settings.saving") })]); }
+    return kit.statusFrame(el("span", { class: "set-result", role: o.level === "problem" ? "alert" : "status" }, [
+      kit.status({ level: o.level, compact: true }).node, el("span", { class: "set-result-text", text: o.line || "" }),
+      o.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { ctx.openRef(o.logRef); } }) : null]), o.level);
+  }
+
+  /**
+   * One setting row: name and (i) with the control in the head, then the explanation, the body (picks),
+   * the reason a row is off, an inline question that belongs to it, and its outcome.
+   */
+  function choiceRow(s, control, body, extra) {
+    const name = settingName(s);
+    return el("div", { class: "set-setting translate-setting", dataset: { row: s.id } }, [
+      el("div", { class: "set-setting-head" }, [name.head, control ? el("span", { class: "set-setting-control" }, control) : null]),
+      name.about, body || null,
+      // A row the tool will not save yet says why, in plain words (changes are not allowed yet).
+      s.off ? el("p", { class: "set-off" }, [kit.icon("circle-slash"), el("span", { text: t("translate.settings.reason." + s.off) })]) : null,
+      extra || null,
+      el("span", { class: "set-row-status", role: "status" }, settingOutcome(s.outcome))]);
+  }
+
+  /**
+   * An on/off setting as a switch that saves on one click (settings UI plan 4.7 item 4). A switch that
+   * widens what the tool may do (`confirm`) only asks first, so it does not flip until the answer.
+   */
+  function settingSwitch(s, confirm) {
+    const word = el("span", { class: "set-switch-word", text: t(s.on ? "translate.settings.on" : "translate.settings.off") });
+    const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(s.on)), "aria-label": s.label },
+      [el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })), word]);
+    // Off for a row the tool will not save, and while its own save runs (a second click would race it).
+    node.disabled = Boolean(s.off) || Boolean(s.outcome && s.outcome.phase === "saving");
+    node.addEventListener("click", function () {
+      const next = !s.on;
+      if (!(confirm && next)) {
+        node.setAttribute("aria-checked", String(next));
+        word.textContent = t(next ? "translate.settings.on" : "translate.settings.off");
+        node.disabled = true;
+      }
+      ctx.op("projectSetting", { id: s.id, on: next });
+    });
+    return node;
+  }
+
+  /** A labelled pick; choices are [value, words]. */
+  function settingPick(id, locale, name, choices, value, disabled, valueKey) {
+    const select = el("select", { class: "set-select", dataset: { focus: "translate-" + id + "-" + locale },
+      "aria-label": t("translate.settings.pick_for", { language: name }) }, choices.map(function (c) {
+      return el("option", { value: c[0], text: c[1] });
+    }));
+    select.value = value;
+    select.disabled = Boolean(disabled);
+    select.addEventListener("change", function () {
+      const args = { id: id, locale: locale };
+      args[valueKey || "value"] = select.value;
+      ctx.op("projectSetting", args);
+    });
+    return el("label", { class: "set-field" }, [el("span", { class: "set-label" }, [kit.flag(locale), el("span", { text: name })]), select]);
+  }
+
+  /** Two to four buttons, one pressed (the plan's "segments"); a click on another saves it. */
+  function segments(s, items) {
+    return el("div", { class: "translate-segments", role: "group", "aria-label": s.label }, items.map(function (item) {
+      const pressed = item[0] === s.value;
+      const button = el("button", { type: "button", class: "translate-segment" + (pressed ? " is-on" : ""), "aria-pressed": String(pressed),
+        text: item[1] });
+      button.disabled = Boolean(s.off) || Boolean(s.outcome && s.outcome.phase === "saving");
+      button.addEventListener("click", function () {
+        // The pressed one is already in use: nothing to save, and nothing is sent.
+        if (pressed) { return; }
+        button.disabled = true;
+        ctx.op("projectSetting", { id: s.id, value: item[0] });
+      });
+      return button;
+    }));
+  }
+
+  /** The inline question of the online services switch, drawn in its own row (no modal). */
+  function settingConfirm(s) {
+    const c = state.confirm;
+    return c && s && state.settings && state.settings.confirmId === c.id ? ctx.confirmBar({ id: c.id, text: c.text, label: c.action }) : null;
+  }
+
+  /** True while the open question belongs to the project choices (it is drawn there, not on top). */
+  function settingAsks() {
+    return Boolean(state.confirm && state.settings && state.settings.confirmId === state.confirm.id);
+  }
+
+  /** The project choices' content, from state.settings. */
+  function settingsContent(s) {
+    const tones = [["formal", t("translate.settings.tone.formal")], ["informal", t("translate.settings.tone.informal")],
+      ["", t("translate.settings.not_set")]];
+    const reuse = [["exact", t("translate.settings.reuse.exact")], ["off", t("translate.settings.reuse.off")]];
+    const perLanguage = [["same", t("translate.settings.reuse.same")]].concat(reuse);
+    return [
+      el("p", { class: "kit-muted", text: s.about }),
+      s.tone ? choiceRow(s.tone, null, el("div", { class: "translate-setting-picks" }, s.tone.items.map(function (i) {
+        return settingPick(s.tone.id, i.locale, i.name, tones, i.value, s.tone.outcome && s.tone.outcome.phase === "saving");
+      }))) : null,
+      s.cloud ? choiceRow(s.cloud, settingSwitch(s.cloud, true), null, settingConfirm(s.cloud)) : null,
+      s.reuse ? choiceRow(s.reuse, null, segments(s.reuse, reuse)) : null,
+      // The per-language choice is background to the one above, so it sits in a closed disclosure.
+      s.reuseLocales ? kit.fold({ id: "translate.settings.reuse_locales", title: s.reuseLocales.label, class: "translate-details",
+        children: choiceRow(s.reuseLocales, null, el("div", { class: "translate-setting-picks" }, s.reuseLocales.items.map(function (i) {
+          return settingPick(s.reuseLocales.id, i.locale, i.name, perLanguage, i.value,
+            s.reuseLocales.off || (s.reuseLocales.outcome && s.reuseLocales.outcome.phase === "saving"));
+        }))) }).node : null,
+      s.active ? choiceRow(s.active, settingSwitch(s.active, false), null) : null
+    ];
+  }
+
+  /**
+   * The project choices card: redrawn only when it changed (so an open pick is not closed by a run's
+   * progress), red after a refusal, else green. A question or an outcome inside opens it.
+   */
+  function drawSettings() {
+    const s = state.settings;
+    if (!s) {
+      view.settings.replaceChildren();
+      view.settingsKey = null;
+      return;
+    }
+    const key = JSON.stringify([s, settingAsks() ? state.confirm.id : null]);
+    if (key === view.settingsKey) { return; }
+    view.settingsKey = key;
+    const rows = [s.tone, s.cloud, s.reuse, s.reuseLocales, s.active].filter(Boolean);
+    const refused = rows.some(function (r) { return r.outcome && r.outcome.level === "problem"; });
+    const open = settingAsks() || rows.some(function (r) { return r.outcome; });
+    const fold = kit.fold({ id: "translate.settings", title: s.title, titleClass: "translate-title", level: refused ? "problem" : "ok",
+      class: "kit-card translate-card translate-settings", children: settingsContent(s) });
+    // An inline question or a click's outcome must not sit in a closed card.
+    if (open) { fold.reveal(); }
+    view.settings.replaceChildren(fold.node);
+  }
+
   /** Make node the tab's primary button or not. */
   function setPrimary(node, on) {
     if (!node) { return; }
@@ -443,7 +599,8 @@
 
   /** The inline confirm bar, drawn once per question so focus stays on it. */
   function drawConfirm() {
-    const confirm = state.confirm || null;
+    // A project choice's question is drawn in its own row (drawSettings), not here.
+    const confirm = settingAsks() ? null : state.confirm || null;
     const id = confirm ? confirm.id : null;
     if (id === view.confirmId) { return; }
     view.confirmId = id;
@@ -494,6 +651,7 @@
     drawResult();
     drawRegional();
     drawList();
+    drawSettings();
     drawConfirm();
     pickPrimary();
   }
@@ -502,8 +660,8 @@
     /** Build the boxes once. */
     mount: function (node, context) {
       ctx = context;
-      view = { rows: {}, confirmId: null, approvalButton: null, review: null, regionalButton: null, listButton: null };
-      ["whole", "failure", "headline", "result", "engine", "preview", "confirm", "regional", "textList"].forEach(function (name) {
+      view = { rows: {}, confirmId: null, approvalButton: null, review: null, regionalButton: null, listButton: null, settingsKey: null };
+      ["whole", "failure", "headline", "result", "engine", "preview", "confirm", "regional", "textList", "settings"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
       view.list = el("ul", { class: "translate-list" });
@@ -517,7 +675,8 @@
         el("div", { class: "kit-actions" }, [view.go, view.previewButton]), view.goLine]);
       // The button and its question come before the long lists, in view at 1280 x 800.
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.result, view.actions,
-        view.confirm, view.preview, view.engine, view.languages, view.regional, view.textList]);
+        // The project choices come after the work itself: they change how later runs go.
+        view.confirm, view.preview, view.engine, view.languages, view.regional, view.textList, view.settings]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
       view.whole.appendChild(kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking).node);

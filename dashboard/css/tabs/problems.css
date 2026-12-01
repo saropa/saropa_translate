@@ -18,7 +18,7 @@
 }
 .pr-toolbar[hidden] { display: none; }
 .pr-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pr-search, .pr-group-by, .pr-edit-input {
+.pr-search, .pr-group-by, .pr-edit-input, .pr-bar-input {
   box-sizing: border-box;
   min-height: 26px;
   padding: 3px 6px;
@@ -29,7 +29,7 @@
   font: inherit;
 }
 .pr-search { width: 200px; max-width: 100%; }
-.pr-search:focus, .pr-group-by:focus, .pr-edit-input:focus { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
+.pr-search:focus, .pr-group-by:focus, .pr-edit-input:focus, .pr-bar-input:focus { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
 .pr-group-label { display: inline-flex; align-items: center; gap: 6px; color: var(--screen-muted); }
 
 /* The notice line (the last action's result, with Undo) and the focus note. */
@@ -130,6 +130,12 @@
   background: var(--screen-card);
 }
 .pr-picker-title { margin: 0; font-weight: 600; }
+/* The inline bars of Allow This Difference and Add to Glossary: a title with its (i), one-line boxes. */
+.pr-bar-head { display: flex; align-items: center; gap: 4px; }
+.pr-bar-field { display: grid; gap: 2px; }
+.pr-bar-input { width: 100%; max-width: 60ch; }
+/* The green line a row keeps after its change went through (the status frame adds border and color). */
+.pr-note { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; padding: 4px 8px; }
 .pr-reasons { display: grid; gap: 4px; }
 .pr-reason { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .pr-reason input:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 2px; }

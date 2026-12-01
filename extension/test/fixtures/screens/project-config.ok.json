@@ -55,7 +55,32 @@
     ],
     "english_only": [
       "demo*"
-    ]
+    ],
+    "language_names": {},
+    "register": {},
+    "register_all": null,
+    "english_variants": {
+      "enabled": true,
+      "keep_us_keys": [],
+      "protected_phrases": []
+    },
+    "parity_exceptions": [],
+    "identical_allowed": [],
+    "glossary": [],
+    "varieties": {
+      "es": [
+        "European Spanish",
+        "Latin American Spanish"
+      ],
+      "fr": [
+        "European French",
+        "Canadian French"
+      ],
+      "zh": [
+        "Simplified Chinese",
+        "Traditional Chinese"
+      ]
+    }
   },
   "names": {
     "de": "German",

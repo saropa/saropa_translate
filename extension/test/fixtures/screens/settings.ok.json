@@ -55,7 +55,8 @@
     "tm": {
       "database": null,
       "export_repo": null
-    }
+    },
+    "protected_folders": []
   },
   "projects": [
     {
@@ -84,7 +85,10 @@
           "locales": {}
         }
       },
-      "config_findings": []
+      "config_findings": [],
+      "copy_editable": false,
+      "active": true,
+      "run_locales": []
     },
     {
       "name": "old_site",
@@ -109,7 +113,10 @@
           "severity": "high",
           "detail": "the registered project folder does not exist"
         }
-      ]
+      ],
+      "copy_editable": true,
+      "active": true,
+      "run_locales": []
     }
   ],
   "keys": [],
@@ -1360,7 +1367,7 @@
         ],
         "joint": null,
         "developer": false,
-        "default": 10,
+        "default": 25,
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
@@ -1920,76 +1927,94 @@
         "read_only_reason": null
       },
       {
-        "id": "C1",
-        "store": "project_tool",
-        "path": "locales",
-        "group": "project_overview",
-        "control": "readonly",
+        "id": "B60",
+        "store": "shared",
+        "path": "protected_folders",
+        "group": "folders",
+        "control": "list",
         "choices": [],
         "joint": null,
         "developer": false,
         "default": [],
-        "read_only": true,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": "shared",
+        "set_path": "shared.protected_folders",
+        "label": "More folders never changed by this tool",
+        "about": "Folders the tool must never write into, chosen with the folder picker. saropa_lints is always protected and is not part of this list.",
+        "read_only_reason": null
+      },
+      {
+        "id": "C1",
+        "store": "project_tool",
+        "path": "locales",
+        "group": "project_overview",
+        "control": "checklist",
+        "choices": [],
+        "joint": "project_languages",
+        "developer": false,
+        "default": [],
+        "read_only": false,
         "confirm": null,
         "set_scope": "project",
         "set_path": "settings.locales",
-        "label": "Copy of this project's languages",
-        "about": "An old copy of the project's languages kept by the tool. The project's own settings file is used instead.",
-        "read_only_reason": "Kept in the project's own settings file."
+        "label": "This project's languages, kept by the tool",
+        "about": "The project's languages as the tool keeps them while changes to the project are not allowed. Once they are, the project's own settings file holds them.",
+        "read_only_reason": null
       },
       {
         "id": "C2",
         "store": "project_tool",
         "path": "glossary",
-        "group": "project_overview",
-        "control": "readonly",
+        "group": "project_problems",
+        "control": "list",
         "choices": [],
-        "joint": null,
+        "joint": "project_glossary",
         "developer": false,
         "default": [],
-        "read_only": true,
+        "read_only": false,
         "confirm": null,
         "set_scope": "project",
         "set_path": "settings.glossary",
-        "label": "Copy of this project's glossary",
-        "about": "An old copy of the project's glossary kept by the tool. The project's own settings file is used instead.",
-        "read_only_reason": "Kept in the project's own settings file."
+        "label": "This project's glossary, kept by the tool",
+        "about": "The project's glossary as the tool keeps it while changes to the project are not allowed. Once they are, the project's own settings file holds it.",
+        "read_only_reason": null
       },
       {
         "id": "C3",
         "store": "project_tool",
         "path": "do_not_translate",
-        "group": "project_overview",
-        "control": "readonly",
+        "group": "project_problems",
+        "control": "list",
         "choices": [],
-        "joint": null,
+        "joint": "english_words",
         "developer": false,
         "default": [],
-        "read_only": true,
+        "read_only": false,
         "confirm": null,
         "set_scope": "project",
         "set_path": "settings.do_not_translate",
-        "label": "Copy of this project's English words",
-        "about": "An old copy of the words this project keeps in English. The project's own settings file is used instead.",
-        "read_only_reason": "Kept in the project's own settings file."
+        "label": "This project's English words, kept by the tool",
+        "about": "The words this project keeps in English, kept by the tool while changes to the project are not allowed. Once they are, the project's own settings file holds them.",
+        "read_only_reason": null
       },
       {
         "id": "C4",
         "store": "project_tool",
         "path": "parity_exceptions",
-        "group": "project_overview",
-        "control": "readonly",
+        "group": "project_problems",
+        "control": "list",
         "choices": [],
-        "joint": null,
+        "joint": "allow_difference",
         "developer": false,
         "default": [],
-        "read_only": true,
+        "read_only": false,
         "confirm": null,
         "set_scope": "project",
         "set_path": "settings.parity_exceptions",
-        "label": "Copy of this project's allowed differences",
-        "about": "An old copy of the differences this project allows. The project's own settings file is used instead.",
-        "read_only_reason": "Kept in the project's own settings file."
+        "label": "This project's allowed differences, kept by the tool",
+        "about": "The differences this project allows, kept by the tool while changes to the project are not allowed. Once they are, the project's own settings file holds them.",
+        "read_only_reason": null
       },
       {
         "id": "C5",
@@ -2166,7 +2191,7 @@
         "group": "project_overview",
         "control": "checklist",
         "choices": [],
-        "joint": null,
+        "joint": "project_languages",
         "developer": false,
         "default": null,
         "read_only": false,
@@ -2238,7 +2263,7 @@
         "group": "project_problems",
         "control": "list",
         "choices": [],
-        "joint": null,
+        "joint": "english_words",
         "developer": false,
         "default": [],
         "read_only": false,
@@ -3124,7 +3149,7 @@
       "source": "default"
     },
     "B33": {
-      "value": 10,
+      "value": 25,
       "source": "default"
     },
     "B34": {
@@ -3239,6 +3264,10 @@
     },
     "B59": {
       "value": "user_directed",
+      "source": "default"
+    },
+    "B60": {
+      "value": [],
       "source": "default"
     }
   },

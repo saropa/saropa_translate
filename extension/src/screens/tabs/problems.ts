@@ -20,6 +20,12 @@
  *   Close Fixed Reports    findings qa-close --dry-run, then for real (Reported Bugs chip; inline confirm)
  *   Allow Changes          projects approve --yes                   (the notice's button when changes to the
  *                                                                    project are not allowed yet; inline confirm)
+ *   Allow This Difference  projconf change --op add-parity-exception (reason required) | add-identical-allowed
+ *                                                                   (inline bar in the row; settings UI plan 4.5)
+ *   Add to Glossary        projconf change --op add-glossary        (inline bar with term and translation; O-S2)
+ *
+ * The two projconf rows change the tool's copy of the project settings only; Save to Project on
+ * Overview writes them into the project, as for Always Keep in English.
  *
  * Every write into the project's files names it by its registered name and needs changes allowed
  * (hub.write.approval); the tab checks that first so a refused write never looks like a broken row.
@@ -34,14 +40,16 @@ import * as os from "os";
 import * as path from "path";
 
 import { RepairsData } from "../../checks/kinds/repairs";
+import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult, PrereqData, ProjectCheck } from "../../checks/types";
 import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { approvalLabel, approvalOpLine, approvalRefusal, approvalStaleLine, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
-  FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, dismissLabelArgs, dismissedItems, restoreLabelArgs, buildBad, buildGroups, buildQa, buildRows, forgetBadArgs, hideKnownArgs,
-  meaningArgs, parseFocus, projconfArgs, qaCloseArgs, qaCloseChanges, removeArgs, removeUnusedArgs, repairApplyArgs,
+  FocusArgs, LABEL_KIND, LabelItem, ProblemsState, RowView, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
+  buildBad, buildGroups, buildQa, buildRows, forgetBadArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
+  meaningArgs, oneLine, parityExceptionValue, parseFocus, projconfArgs, qaCloseArgs, qaCloseChanges, removeArgs, removeUnusedArgs, repairApplyArgs,
   repairApplyResult, setValueArgs, shrinkKnownArgs, unacceptArgs,
 } from "./problemsModel";
 
@@ -56,6 +64,9 @@ const CONTROLS: ControlSpec[] = [
   { fn: "set.remove", label: "Remove Translation", gate: "delete" },
   { fn: "keyscan.remove", label: "Remove Unused Text", gate: "delete" },
   { fn: "projconf.change", label: "Always Keep in English", gate: "write" },
+  // Settings UI plan 4.5: the project lists placed on the row they are about (tool's copy; Save to Project writes them).
+  { fn: "projconf.change", label: "Allow This Difference", gate: "write" },
+  { fn: "projconf.change", label: "Add to Glossary", gate: "write" },
   { fn: "catalog_check.init_baseline", label: "Hide Known Problems", gate: "write" },
   { fn: "bad_translations.purge", label: "Remove Bad Translations", gate: "delete" },
   { fn: "semantic_check", label: "Check Meaning", gate: "model" },
@@ -109,6 +120,8 @@ interface Memory {
   focusSeq: number;
   /** Tokens already issued per file and line, so a redraw does not ask the store again. */
   refs: Map<string, string>;
+  /** The green line of a row whose Allow This Difference or Add to Glossary went through, by row id. */
+  notes: Record<string, string>;
 }
 
 /** How the last undoable action is undone. */
@@ -144,11 +157,22 @@ function memoryOf(ctx: TabContext): Memory {
   m.focus ??= null;
   m.focusSeq ??= 0;
   m.refs ??= new Map();
+  m.notes ??= {};
   return m as Memory;
 }
 
 /** The newest usable project check: this run's data, or the last good one when this run failed. */
 function projectData(result: CheckResult<ProjectCheck> | null): ProjectCheck | null {
+  if (!result) {
+    return null;
+  }
+  return result.ok ? result.data : result.lastGood?.data || null;
+}
+
+/** The newest settings check data (this run's, or the last good one beside a failure), or null. */
+function settingsData(ctx: TabContext): SettingsData | null {
+  const result = ctx.check<SettingsData>("settings");
+  // Nothing read yet: the row actions use their plain words.
   if (!result) {
     return null;
   }
@@ -243,6 +267,9 @@ export function problemsState(ctx: TabContext): ProblemsState {
     qa: buildQa(repairs?.qa || null, (file) => refFor(ctx, mem, path.join(repairs!.qa!.root, file))),
     qaPreview: mem.qaPreview, focus: mem.focus ? { ...mem.focus, seq: mem.focusSeq } : null,
     dev: ctx.dev, translation: ctx.translation,
+    // Watched, not run: the catalog texts appear once any screen has read the settings (plain words until then).
+    settings: actionSettings(settingsData(ctx)),
+    notes: { ...mem.notes },
   };
   const unavailable = unavailableFor(ctx, prereq, result?.ok ? data : null);
   if (unavailable) {
@@ -593,6 +620,84 @@ async function doKeep(ctx: TabContext, row: RowView, word: string | null): Promi
   { kind: "keep", op: word ? "remove-dnt" : "remove-english-only", value });
 }
 
+/**
+ * One projconf change for one row (Allow This Difference, Add to Glossary): the row shows a spinner,
+ * then a green line in the row or turns red with the tool's reason. The tool's copy of the project
+ * settings changes only, so no project approval is needed (Save to Project writes it later).
+ */
+async function projconfRow(ctx: TabContext, row: RowView, op: "add-parity-exception" | "add-identical-allowed" | "add-glossary",
+  value: string, label: string, done: string): Promise<boolean> {
+  const mem = memoryOf(ctx);
+  delete mem.notes[row.id];
+  startRows(ctx, mem, [row.id]);
+  const outcome = await ctx.run({ label, script: "translate", args: projconfArgs(ctx.project?.folder || "", op, value), log: "onFailure" });
+  // The row stays on the list either way: the outcome belongs in it (the next check drops it if silenced).
+  endRows(ctx, mem, [], outcome.ok ? {} : { [row.id]: outcome.summary || ctx.t("The setting could not be changed.") }, [row.id]);
+  if (outcome.ok) {
+    mem.notes[row.id] = done;
+    // Same as Always Keep in English: Overview's settings and this list are read again.
+    ctx.requestCheck("projconf", op);
+    ctx.requestCheck("project", op);
+  }
+  ctx.refresh();
+  return outcome.ok;
+}
+
+/**
+ * Allow This Difference: a parity exception (catalog D4, the reason required, dated by the tool) or a
+ * text allowed to match English (D5), scoped to the row's language. A row without the action, or a
+ * parity row without a reason, is refused in the row before anything runs.
+ */
+async function doAllow(ctx: TabContext, row: RowView, reasonArg: unknown): Promise<void> {
+  const mem = memoryOf(ctx);
+  // The screen offers the bar only on rows with a list; a forged op still gets a visible answer.
+  if (!row.allow) {
+    mem.errors[row.id] = ctx.t("This difference cannot be allowed here.");
+    ctx.refresh();
+    return;
+  }
+  if (row.allow === "parity") {
+    const reason = oneLine(reasonArg);
+    // The reason is the record of why the difference is fine (the tool refuses one without it).
+    if (!reason) {
+      mem.errors[row.id] = ctx.t("Type a short reason first, on one line.");
+      ctx.refresh();
+      return;
+    }
+    await projconfRow(ctx, row, "add-parity-exception", parityExceptionValue(row.key, row.locale, reason),
+      ctx.t("Allowing this difference"), ctx.t("Difference allowed. Save to Project on Overview writes it into the project."));
+    return;
+  }
+  await projconfRow(ctx, row, "add-identical-allowed", identicalAllowedValue(row.key, row.locale),
+    ctx.t("Allowing this text to match English"), ctx.t("Allowed to match English. Save to Project on Overview writes it into the project."));
+}
+
+/**
+ * Add to Glossary: the English term (editable) and the row language's translation (optional) into the
+ * project's glossary (ruling O-S2: the project's settings file is its home; the tool keeps the copy
+ * until Save to Project).
+ */
+async function doGlossary(ctx: TabContext, row: RowView, termArg: unknown, translationArg: unknown): Promise<void> {
+  const mem = memoryOf(ctx);
+  const term = oneLine(termArg);
+  // The term is required; the tool refuses an empty one.
+  if (!term) {
+    mem.errors[row.id] = ctx.t("Type the English term first, on one line.");
+    ctx.refresh();
+    return;
+  }
+  // An empty translation is left out (the term alone is still a glossary entry); a multi-line one is refused.
+  const typed = typeof translationArg === "string" ? translationArg.trim() : "";
+  const translation = typed ? oneLine(typed) : null;
+  if (typed && !translation) {
+    mem.errors[row.id] = ctx.t("The translation must be one short line.");
+    ctx.refresh();
+    return;
+  }
+  await projconfRow(ctx, row, "add-glossary", glossaryValue(term, row.locale, translation),
+    ctx.t("Adding {term} to the glossary", { term }), ctx.t("Added to the glossary. Save to Project on Overview writes it into the project."));
+}
+
 /** Undo the last It's Fine or Keep in English. */
 async function doUndo(ctx: TabContext): Promise<void> {
   const mem = memoryOf(ctx);
@@ -800,6 +905,22 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await doKeep(ctx, row, op === "keepWord" && typeof word === "string" ? word : null);
       return;
     }
+    case "allowDiff":
+    case "glossary": {
+      // No writeBlocked here: both change the tool's copy only, like Always Keep in English.
+      const row = rowOf(ctx, args);
+      if (!row) {
+        setNotice(ctx, "warn", t("That text is no longer on the list."));
+        return;
+      }
+      const a = record(args);
+      if (op === "allowDiff") {
+        await doAllow(ctx, row, a.reason);
+      } else {
+        await doGlossary(ctx, row, a.term, a.translation);
+      }
+      return;
+    }
     case "remove": {
       if (writeBlocked(ctx)) {
         return;
@@ -925,6 +1046,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
   section: "audit",
   // The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
   checks: ["prereq", "project", "repairs"],
+  // The settings catalog names Allow This Difference and Add to Glossary with their (i) texts once it is read.
+  watches: ["settings"],
   controls: CONTROLS,
   state: problemsState,
   count: problemCount,

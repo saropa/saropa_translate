@@ -275,3 +275,50 @@ describe("review screen: a failed backup preview", () => {
     assert.equal(asked(), 1);
   });
 });
+
+describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
+  it("the row menu opens a bar prefilled with the English and the translation, with the catalog (i), and sends both", () => {
+    const s = load();
+    const view = fixture("settings.ok.json");
+    s.tab(viewOf({ ...READY, settings: ok("settings", { view, history: null, projects: null }) }));
+    const holder = byClass(s.screen, "review-row").find((r) => shown(r))!;
+    holder.fire("contextmenu", { clientX: 5, clientY: 5 } as never);
+    s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Add to Glossary")[0].click();
+    const bar = byClass(s.screen, "review-bar")[0];
+    assert.ok(bar.textContent.includes("This project's glossary, kept by the tool"));
+    assert.ok(bar.textContent.includes("Save to Project on Overview"));
+    const info = bar.findAll((el) => el.classList.contains("set-info"))[0];
+    info.click();
+    assert.equal(info.getAttribute("aria-expanded"), "true");
+    const boxes = bar.findAll((el) => el.tagName === "input");
+    assert.equal(boxes.length, 2);
+    const english = boxes[0].value;
+    assert.ok(english.length > 0);
+    boxes[1].value = "Neu";
+    boxes[1].dispatch("input");
+    // A state arriving while typing keeps the bar and its text.
+    s.tab(viewOf({ ...READY, settings: ok("settings", { view, history: null, projects: null }) }));
+    assert.equal(byClass(s.screen, "review-bar")[0].findAll((el) => el.tagName === "input")[1].value, "Neu");
+    buttons(byClass(s.screen, "review-bar")[0], "Add to Glossary")[0].click();
+    const op = s.ops().pop()!;
+    assert.equal(op.op, "glossary");
+    assert.deepEqual({ ...(op.args as object), id: undefined }, { id: undefined, term: english, translation: "Neu" });
+  });
+
+  it("a green line stands in the row after it went through, and the bar closes", () => {
+    const s = load();
+    const v = viewOf(READY) as { rows: { id: string; chips: string[] }[]; defaultChip: string };
+    // A row of the chip the tab opens on, so the line is on screen.
+    const id = v.rows.find((r) => r.chips.includes(v.defaultChip))!.id;
+    s.tab({ ...v, notes: { [id]: "Added to the glossary. Save to Project on Overview writes it into the project." } });
+    const note = byClass(s.screen, "review-note").find((n) => shown(n))!;
+    assert.ok(note.textContent.includes("Added to the glossary."));
+    assert.ok(note.classList.contains("level-ok"));
+    // Every string the bar names is in the catalog.
+    const catalog = strings();
+    for (const key of ["review.row.glossary", "review.bar.info", "review.bar.copy", "review.glossary.title", "review.glossary.term",
+      "review.glossary.translation", "review.glossary.save"]) {
+      assert.ok(catalog[key], key);
+    }
+  });
+});

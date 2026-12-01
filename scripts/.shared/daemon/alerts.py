@@ -4,7 +4,7 @@ Every alert goes into the status document (the Jobs and alerts page) and
 the log. ``toast`` says whether the extension shows it as a notification:
 
 * start, finish and failure toast when their setting is on;
-* progress toasts every ``progress_pct`` percent (10 by default), at most
+* progress toasts every ``progress_pct`` percent (25 by default), at most
   ``max_per_hour`` in a rolling hour (plan 8.2: at most 3 toasts per hour).
   Start, finish and failure are not held back by that limit: a finished or
   failed job is always shown.

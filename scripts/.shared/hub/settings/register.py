@@ -108,6 +108,46 @@ def set_approval(root: Path, name: str, approved: bool) -> registry.RegisteredPr
     return entry
 
 
+def _set_field(root: Path, name: str, field_name: str, value: object) -> registry.RegisteredProject:
+    """Write one field of one registry entry, keeping every other field and entry; returns the new entry.
+
+    Raises LookupError when *name* is not registered and
+    registry.RegistryError when the registry is damaged or the new value
+    breaks the registry schema (checked by reading the result back).
+    """
+    projects = registry.load(root)
+    # Only a registered project has fields to change.
+    if registry.find(projects, name) is None:
+        raise LookupError(name)
+    target = paths.registry_file(root)
+    assert target is not None  # load() found entries, so the file exists
+    try:
+        data = read_object(target, label=target.name) or {}
+    except JsonFileError as exc:
+        raise registry.RegistryError(str(exc)) from exc
+    data["projects"][name][field_name] = value
+    # Checked before writing, with the reader's own rules, so a bad value never reaches the file.
+    registry._entry(target.name, name, data["projects"][name])
+    write_json_atomic(target, data)
+    entry = registry.find(registry.load(root), name)
+    assert entry is not None  # written just above
+    return entry
+
+
+def set_active(root: Path, name: str, active: bool) -> registry.RegisteredProject:
+    """Include or leave out project *name* in checks and background runs (settings UI plan row E1).
+
+    Only the tool's own registry is written; nothing in the project. Not an
+    approval: it never lets the tool write into the project (ruling D30).
+    """
+    return _set_field(root, name, "active", bool(active))
+
+
+def set_locales(root: Path, name: str, locales: list[str]) -> registry.RegisteredProject:
+    """Limit background runs of project *name* to *locales*; empty means every language (plan row E3)."""
+    return _set_field(root, name, "locales", list(locales))
+
+
 def add(root: Path, folder: Path, name: str | None = None, *, hub_config: bool = False) -> AddResult:
     """Register *folder* under *name* (default: the folder name) in the hub at *root*.
 

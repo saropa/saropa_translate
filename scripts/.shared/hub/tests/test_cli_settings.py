@@ -73,7 +73,7 @@ class ViewTests(_Hub):
         self.assertIsNone(view["ui_locale"])
         self.assertEqual(set(view["shared"]), {"languages", "model_selection", "glossary", "do_not_translate",
                                                "schedule", "limits", "storage", "daemon", "engine", "tm", "keys_from_env",
-                                               "agents"})
+                                               "agents", "protected_folders"})
         self.assertEqual(view["shared"]["languages"], ["fr"])
         # WS25 (D36): an agent may act when the user directs it, by default.
         self.assertEqual(view["shared"]["agents"], {"access": "user_directed"})
@@ -266,35 +266,55 @@ class ProjectChangeTests(_Hub):
     def test_editable_project_writes_hub_file(self):
         """Applied to settings/projects/<name>.json; the project folder is never written."""
         before = sorted(p.as_posix() for p in SEEDED.rglob("*"))
-        result = self.change("project:seeded_app", "settings.locales", ["de", "fr"])
+        result = self.change("project:seeded_app", "settings.tm.share", "off")
         self.assertEqual(result.status, settings.APPLIED)
         self.assertIn("settings/projects/seeded_app.json", self.files())
         seeded = next(p for p in settings.view(self.root)["projects"] if p["name"] == "seeded_app")
-        self.assertEqual(seeded["settings"]["locales"], ["de", "fr"])
+        self.assertEqual(seeded["settings"]["tm"]["share"], "off")
         self.assertEqual(settings.history(self.root)[0]["scope"], "project:seeded_app")
         self.assertEqual(sorted(p.as_posix() for p in SEEDED.rglob("*")), before)
 
     def test_not_editable_returns_change_set_and_writes_nothing(self):
         """locked_app: status change_set with the D35 payload; no file, no history."""
-        result = self.change("project:locked_app", "settings.do_not_translate", ["Saropa", "Kykto"], "brand")
+        result = self.change("project:locked_app", "settings.tm.share", "off", "brand")
         self.assertEqual(result.status, settings.CHANGE_SET)
         self.assertEqual(result.change_set, {
-            "kind": settings.CHANGE_SET_KIND, "project": "locked_app", "path": "settings.do_not_translate",
-            "old": ["Saropa"], "new": ["Saropa", "Kykto"], "reason": "brand",
+            "kind": settings.CHANGE_SET_KIND, "project": "locked_app", "path": "settings.tm.share",
+            "old": "exact", "new": "off", "reason": "brand",
             "requested_at": "2026-12-01T10:00:00Z", "requested_by": "test", "why": settings.NOT_APPROVED})
         self.assertEqual(self.files(), ["registry.json"])
 
+    def test_copies_are_kept_only_while_changes_are_not_allowed(self):
+        """Ruling O-S2 (plan step 8): an unapproved project's copy is kept in the tool's folder.
+
+        An approved project refuses it, because its own settings file is then the home. The project folder
+        is never written either way.
+        """
+        before = sorted(p.as_posix() for p in SEEDED.rglob("*"))
+        kept = self.change("project:locked_app", "settings.do_not_translate", ["Saropa", "Kykto"], "brand")
+        self.assertEqual(kept.status, settings.APPLIED, kept.problems)
+        self.assertIn("settings/projects/locked_app.json", self.files())
+        locked = next(p for p in settings.view(self.root)["projects"] if p["name"] == "locked_app")
+        self.assertEqual(locked["settings"]["do_not_translate"], ["Saropa", "Kykto"])
+        self.assertTrue(locked["copy_editable"])
+        home = self.change("project:seeded_app", "settings.locales", ["de", "fr"])
+        self.assertEqual(home.status, settings.INVALID)
+        self.assertIn("project's own settings file", home.problems[0])
+        self.assertNotIn("settings/projects/seeded_app.json", self.files())
+        self.assertEqual(sorted(p.as_posix() for p in SEEDED.rglob("*")), before)
+
     def test_invalid_project_values(self):
         """Parity exceptions need a date and a real resource; cloud opt-in needs a real boolean."""
-        cases = [("settings.parity_exceptions", [{"key": "x"}], "approved_on: required"),
-                 ("settings.parity_exceptions", [{"key": "x", "approved_on": "2026-11-01", "resource": "web"}],
-                  "not a resource name"),
-                 ("settings.allow_cloud_engines", "true", "true or false"),
-                 ("settings.locales", ["xx yy"], "locale tag"),
-                 ("settings.engine", "x", "unknown project setting")]
-        for path, value, text in cases:
+        # The copies are checked on the project that keeps them in the tool's folder (not approved, O-S2).
+        cases = [("locked_app", "settings.parity_exceptions", [{"key": "x"}], "approved_on: required"),
+                 ("locked_app", "settings.parity_exceptions",
+                  [{"key": "x", "approved_on": "2026-11-01", "resource": "web"}], "not a resource name"),
+                 ("seeded_app", "settings.allow_cloud_engines", "true", "true or false"),
+                 ("locked_app", "settings.locales", ["xx yy"], "locale tag"),
+                 ("seeded_app", "settings.engine", "x", "unknown project setting")]
+        for name, path, value, text in cases:
             with self.subTest(path=path):
-                result = self.change("project:seeded_app", path, value)
+                result = self.change(f"project:{name}", path, value)
                 self.assertEqual(result.status, settings.INVALID)
                 self.assertTrue(any(text in p for p in result.problems), result.problems)
         self.assertEqual(self.change("project:nope", "settings.locales", []).status, settings.INVALID)

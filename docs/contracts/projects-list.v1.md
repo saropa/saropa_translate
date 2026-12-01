@@ -12,3 +12,9 @@ Exit `0`; `1` damaged registry (nothing on stdout).
 ## Fixtures
 
 `projects-list.ok.json`, `projects-list.empty.json`.
+
+## Changing `active` and `locales`
+
+`translate.py projects set-active NAME on|off` and `translate.py projects set-locales NAME [TAG ...]`
+(settings UI plan step 8, rows E1 and E3) write only the tool's registry. No tag means every language;
+`en` or a value that is not a language tag is refused (exit `1`); an unknown name exits `2`.

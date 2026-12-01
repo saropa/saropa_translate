@@ -15,9 +15,15 @@
  *     every alert stays on the live page in the browser and every finding on Audit > Problems);
  *   - severity filter: saropaTranslate.toast.minSeverity (default hard) for findings and daemon alerts;
  *   - buttons: Show findings, Snooze 24 h, Pause automatic actions.
- * Job events (success, failure, progress at 25/50/75%) are WS13's routine call on the open 6.9 detail
- * "whether the toast limits apply to job alerts": they pass the severity filter when
- * saropaTranslate.toast.jobs is on, and they share the batching and the hourly cap.
+ * Job events (started, finished, failed, progress every few percent) are WS13's routine call on the
+ * open 6.9 detail "whether the toast limits apply to job alerts": they skip the severity filter and
+ * share the batching and the hourly cap.
+ *
+ * One set of values (settings UI plan 4.6 item 1, gap G3): a job event shows only when the VS Code
+ * switch saropaTranslate.toast.jobs (A8, the master switch) AND the tool's own switch for its kind
+ * (shared.daemon.alerts.start / finish / failure, B30-B32) are on; progress comes every
+ * shared.daemon.alerts.progress_pct percent (B33; null or 0 is never). The daemon writes the same job
+ * events as alerts (codes starting "job_"); those are not offered again, so one event never shows twice.
  *
  * Everything here is pure with an injected clock, so the limits have unit tests.
  */
@@ -129,11 +135,16 @@ export function runEndedText(run: RunState, t: Translate): string {
 export type Severity = "hard" | "soft" | "info";
 const RANK: Record<Severity, number> = { hard: 2, soft: 1, info: 0 };
 
+/** The kind of a job event, matched to its own on/off switch (B30-B32; progress has its step, B33). */
+export type JobKind = "start" | "finish" | "failure" | "progress";
+
 /** One thing worth telling the user. */
 export interface ToastEvent {
   source: "job" | "alert";
   severity: Severity;
   text: string;
+  /** A job event's kind, so the limiter can apply that kind's switch; absent on an alert. */
+  job?: JobKind;
 }
 
 /** One toast to show (extension.ts maps severity to error, warning or information). */
@@ -147,13 +158,69 @@ export interface LimitOptions {
   batchMinutes: number;
   maxPerHour: number;
   minSeverity: Severity;
+  /** A8, the master switch for every job event. */
   jobs: boolean;
+  /**
+   * B30-B32, each kind's own switch under A8. Optional so a caller that predates the merge keeps every
+   * kind on (the tool's defaults are all on).
+   */
+  start?: boolean;
+  finish?: boolean;
+  failure?: boolean;
+}
+
+/** The tool's default progress step in percent (B33; daemon/settings.py DEFAULTS). */
+export const DEFAULT_PROGRESS_PCT = 25;
+
+/** The tool's own job notification choices (B30-B33) as the notifications use them. */
+export interface JobAlertChoices {
+  start: boolean;
+  finish: boolean;
+  failure: boolean;
+  /** Percent between progress notifications; null is never. */
+  progressPct: number | null;
+}
+
+/**
+ * B30-B33 from the latest settings check's `effective` values (settings.v1, keyed by catalog id). A
+ * value that is missing or of the wrong kind falls back to the tool's default (all on, every 25
+ * percent), so the notifications work the same before the first settings check. A progress step of 0
+ * or null means never.
+ */
+export function jobAlertChoices(effective: Record<string, { value: unknown } | undefined> | null | undefined): JobAlertChoices {
+  const value = (id: string): unknown => effective?.[id]?.value;
+  const flag = (id: string): boolean => {
+    const v = value(id);
+    return typeof v === "boolean" ? v : true;
+  };
+  const step = value("B33");
+  // A number: that step, with 0 (or less) meaning never; null: never; absent or another kind (no check
+  // yet, an older tool): the default step.
+  const progressPct = typeof step === "number" ? (step > 0 ? step : null)
+    : step === null && effective?.B33 ? null : DEFAULT_PROGRESS_PCT;
+  return { start: flag("B30"), finish: flag("B31"), failure: flag("B32"), progressPct };
 }
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-/** Progress milestones that give a job event (percent of total). */
-export const MILESTONES = [25, 50, 75];
+/**
+ * Progress milestones that give a job event (percent of total): every `step` percent below 100. 100 is
+ * the job finishing, which has its own event. Null, 0 or anything that is not a positive number means
+ * no progress events ("Never" on Settings).
+ */
+export function milestones(step: number | null | undefined): number[] {
+  if (typeof step !== "number" || !Number.isFinite(step) || step <= 0) {
+    return [];
+  }
+  const out: number[] = [];
+  for (let m = step; m < 100; m += step) {
+    out.push(m);
+  }
+  return out;
+}
+
+/** The milestones at the default step (25, 50, 75), kept for callers that name them. */
+export const MILESTONES = milestones(DEFAULT_PROGRESS_PCT);
 
 /** Applies the plan 8.2 limits to a stream of events. */
 export class ToastLimiter {
@@ -207,10 +274,21 @@ export class ToastLimiter {
     return this.pending.length;
   }
 
-  /** The severity filter, with job events governed by their own switch. */
+  /**
+   * The severity filter, with job events governed by their own switches: the master switch (A8) and,
+   * under it, the switch of the event's kind (B30-B32). Progress has no switch of its own; its step
+   * (B33) already decided whether the event was made.
+   */
   private passes(event: ToastEvent): boolean {
     if (event.source === "job") {
-      return this.options.jobs;
+      const o = this.options;
+      // The master switch off silences every job event, whatever the kind switches say.
+      if (!o.jobs) {
+        return false;
+      }
+      // An unset kind switch counts as on, the tool's default.
+      return event.job === "start" ? o.start !== false : event.job === "finish" ? o.finish !== false
+        : event.job === "failure" ? o.failure !== false : true;
     }
     return RANK[event.severity] >= RANK[this.options.minSeverity];
   }
@@ -230,37 +308,65 @@ function percent(job: JobRow): number {
   return job.total > 0 ? Math.floor((job.done * 100) / job.total) : 0;
 }
 
-/** The events between two status documents: job ends, progress milestones and new daemon alerts. */
-export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Translate): ToastEvent[] {
+/**
+ * The state a job waits in before it first runs (hub/report/ops_views.py JOB_STATES). "paused" to
+ * "running" is a resume, not a start, so it is not listed.
+ */
+const QUEUED = "queued";
+
+/** Daemon alerts about jobs (daemon/alerts.py job_started, job_finished...): the job events say the same. */
+const JOB_ALERT_PREFIX = "job_";
+
+/**
+ * The events between two status documents: job starts, ends, progress milestones every `progressPct`
+ * percent (B33; null or 0 is never) and new daemon alerts that are not job alerts.
+ */
+export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Translate,
+                             progressPct: number | null = DEFAULT_PROGRESS_PCT): ToastEvent[] {
   // The first document after start has no "before": nothing changed that the user has not seen.
   if (!before) {
     return [];
   }
   const out: ToastEvent[] = [];
+  const steps = milestones(progressPct);
   const old = new Map((before.jobs || []).map((j) => [j.job_id, j]));
   for (const job of after.jobs || []) {
     const prev = old.get(job.job_id);
-    // A job first seen in this document has no transition yet.
+    const where = { project: job.project, locales: (job.locales || []).join(", ") };
+    const started = () => out.push({ source: "job", job: "start", severity: "info",
+      text: t("Translation started: {project} ({locales}).", where) });
+    // A job first seen in this document: only a start can be told (it was queued and began between two
+    // polls). A job that is still queued, or already ended, has no start the user missed.
     if (!prev) {
+      if (job.state === "running") {
+        started();
+      }
       continue;
     }
-    const where = { project: job.project, locales: (job.locales || []).join(", ") };
     if (prev.state !== job.state && job.state === "done") {
-      out.push({ source: "job", severity: "info", text: t("Translation finished: {project} ({locales}), {done} of {total}.",
+      out.push({ source: "job", job: "finish", severity: "info", text: t("Translation finished: {project} ({locales}), {done} of {total}.",
         { ...where, done: job.done, total: job.total }) });
     } else if (prev.state !== job.state && job.state === "failed") {
-      out.push({ source: "job", severity: "hard", text: t("Translation failed: {project} ({locales}). Open the report in the browser to see the job.", where) });
+      out.push({ source: "job", job: "failure", severity: "hard",
+        text: t("Translation failed: {project} ({locales}). Open the report in the browser to see the job.", where) });
+    } else if (prev.state === QUEUED && job.state === "running") {
+      // Queued before, running now: the job started (B30).
+      started();
     } else if (job.state === "running") {
-      const crossed = MILESTONES.filter((m) => percent(prev) < m && percent(job) >= m);
+      const crossed = steps.filter((m) => percent(prev) < m && percent(job) >= m);
       // One event per poll at most, naming the highest milestone passed.
       if (crossed.length) {
-        out.push({ source: "job", severity: "info", text: t("Translating {project} ({locales}): {pct}% done.",
+        out.push({ source: "job", job: "progress", severity: "info", text: t("Translating {project} ({locales}): {pct}% done.",
           { ...where, pct: crossed[crossed.length - 1] }) });
       }
     }
   }
   const seen = new Set((before.alerts || []).map(alertId));
   for (const alert of after.alerts || []) {
+    // A job alert repeats a job event above, which has its own switches; offering it too would notify twice.
+    if (String(alert.code || "").startsWith(JOB_ALERT_PREFIX)) {
+      continue;
+    }
     if (!seen.has(alertId(alert))) {
       out.push({ source: "alert", severity: alertSeverity(alert.severity), text: alert.text });
     }

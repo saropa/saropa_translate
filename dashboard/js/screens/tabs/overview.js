@@ -10,7 +10,9 @@
  *   - the language list: flag, name, completeness bar, status, a "..." menu (also right-click and
  *     Shift+F10), sorted A to Z or by completeness (remembered), with Add Language beside it;
  *   - the Save to Project bar, only after a change;
- *   - the animated chart of progress over time (js/progress.js) and the project settings notes.
+ *   - the animated chart of progress over time (js/progress.js) and the project settings notes;
+ *   - the project choices (settings UI plan 4.5): each row with its catalog name and (i) explanation,
+ *     its control, and its saving, saved or refused line.
  *
  * Why the parts are kept and updated rather than rebuilt: a count that rolls, a bar that grows and a
  * row that moves only show change when the node stays (style guide 6.1). The inline confirm bar sits
@@ -482,6 +484,155 @@
     kit.append(holder, [notesBlock(state.notes)]);
   }
 
+  // ---------------------------------------------------------------- project choices (settings UI plan 4.5)
+
+  /**
+   * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
+   * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set, focus kept on the button.
+   */
+  function settingName(s) {
+    const aboutId = "ov-about-" + s.id.replace(/[^A-Za-z0-9_-]/g, "_");
+    const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: s.about });
+    const button = kit.iconButton("info", t("overview.settings.info", { name: s.label }), function () {
+      about.hidden = !about.hidden;
+      button.setAttribute("aria-expanded", String(!about.hidden));
+    }, { class: "set-info" });
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", aboutId);
+    return { head: el("span", { class: "set-setting-name" }, [el("span", { class: "set-setting-label", text: s.label }), button]), about: about };
+  }
+
+  /** A save's outcome in its row: saving, saved, or the tool's refusal with Open Log. */
+  function settingOutcome(o, ctx) {
+    if (!o) { return null; }
+    if (o.phase === "saving") { return el("span", { class: "set-row-status", role: "status" }, [kit.spinner(), el("span", { text: t("overview.settings.saving") })]); }
+    return kit.statusFrame(el("span", { class: "set-result", role: o.level === "problem" ? "alert" : "status" }, [
+      kit.status({ level: o.level, compact: true }).node, el("span", { class: "set-result-text", text: o.line || "" }),
+      o.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { ctx.openRef(o.logRef); } }) : null]), o.level);
+  }
+
+  /**
+   * One setting row with its (i): built from one settingName call so the button opens its own text.
+   * control sits in the head (a switch); body sits under it (picks, lists, ticks).
+   */
+  function choiceRow(s, control, body, ctx) {
+    const name = settingName(s);
+    return el("div", { class: "set-setting ov-setting", dataset: { row: s.id } }, [
+      el("div", { class: "set-setting-head" }, [name.head, control ? el("span", { class: "set-setting-control" }, control) : null]),
+      name.about, body || null, el("span", { class: "set-row-status", role: "status" }, settingOutcome(s.outcome, ctx))]);
+  }
+
+  /**
+   * An on/off setting as a switch that saves on one click (settings UI plan 4.7 item 4): it flips and
+   * says Saving at once, so the click is seen before the tool answers.
+   */
+  function settingSwitch(s, ctx) {
+    const word = el("span", { class: "set-switch-word", text: t(s.on ? "overview.settings.on" : "overview.settings.off") });
+    const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(s.on)), "aria-label": s.label },
+      [el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })), word]);
+    // A second click while the first saves would race it.
+    node.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
+    node.addEventListener("click", function () {
+      const next = !s.on;
+      node.setAttribute("aria-checked", String(next));
+      word.textContent = t(next ? "overview.settings.on" : "overview.settings.off");
+      node.disabled = true;
+      ctx.op("projectSetting", { id: s.id, on: next });
+    });
+    return node;
+  }
+
+  /**
+   * A list of free words (US spelling keys or phrases): chips with Remove, and a short text box with
+   * Add, like the words kept in English on Setup > Settings. The words are the user's own, so nothing
+   * can offer them as a pick.
+   */
+  function wordList(s, ctx) {
+    // Each list says what it takes (a text name or pattern, or a phrase), as a whole catalog key.
+    const hint = s.id === "D10" ? t("overview.settings.new_keep") : t("overview.settings.new_phrase");
+    const input = el("input", { type: "text", class: "set-input", maxlength: "100", dataset: { focus: "ov-word-" + s.id },
+      "aria-label": hint, placeholder: hint });
+    const add = function () {
+      const word = String(input.value || "").trim();
+      // An empty box sends nothing; the button still looks pressed only for a real word.
+      if (word) { ctx.op("projectSetting", { id: s.id, add: word }); }
+    };
+    input.addEventListener("keydown", function (event) { if (event.key === "Enter") { add(); } });
+    return el("div", { class: "ov-setting-body" }, [
+      s.items.length ? el("ul", { class: "set-chips" }, s.items.map(function (word) {
+        return el("li", { class: "set-chip" }, [el("span", { text: word }),
+          kit.iconButton("close", t("overview.settings.remove", { name: word }), function () {
+            ctx.op("projectSetting", { id: s.id, remove: word });
+          }, { class: "set-chip-remove" })]);
+      })) : el("p", { class: "kit-muted", text: t("overview.settings.none") }),
+      el("div", { class: "set-row" }, [input, kit.button({ label: t("overview.settings.add"), icon: "add", busyOnClick: false, onClick: add })])]);
+  }
+
+  /** Which variety per ambiguous language (D9): a pick of the offered names plus Not set. */
+  function varietyPicks(s, ctx) {
+    return el("div", { class: "ov-setting-body ov-setting-picks" }, s.items.map(function (item) {
+      const select = el("select", { class: "set-select", dataset: { focus: "ov-variety-" + item.locale },
+        "aria-label": t("overview.settings.variety_of", { language: item.name }) },
+      [el("option", { value: "", text: t("overview.settings.not_set") })].concat(item.choices.map(function (c) {
+        return el("option", { value: c, text: c });
+      })));
+      select.value = item.chosen || "";
+      select.addEventListener("change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, value: select.value }); });
+      return el("label", { class: "set-field" }, [el("span", { class: "set-label" }, [kit.flag(item.locale), el("span", { text: item.name })]), select]);
+    }));
+  }
+
+  /** Languages in background runs (E3): a tick under each language; none ticked means every language. */
+  function runTicks(s, ctx) {
+    const none = !s.items.some(function (i) { return i.on; });
+    return el("div", { class: "ov-setting-body" }, [
+      el("div", { class: "ov-setting-ticks" }, s.items.map(function (item) {
+        const box = el("input", { type: "checkbox", dataset: { focus: "ov-run-" + item.locale } });
+        box.checked = Boolean(item.on);
+        box.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
+        box.addEventListener("change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, on: box.checked }); });
+        return el("label", { class: "ov-setting-tick" }, [box, kit.flag(item.locale), el("span", { text: item.name })]);
+      })),
+      // The rule in plain words, so no ticks never reads as no languages.
+      none ? el("p", { class: "kit-muted", text: t("overview.settings.all_languages") }) : null]);
+  }
+
+  /** The project choices section's content, from state.projectSettings. */
+  function projectSettingsContent(ps, ctx) {
+    return [
+      el("p", { class: "kit-muted", text: ps.about }),
+      // Ruling O-S2: while changes are not allowed the tool keeps the choices, and the screen says so.
+      ps.copyHeld ? el("p", { class: "ov-setting-note" }, [kit.icon("info"), el("span", { text: t("overview.settings.copy_held") })]) : null,
+      ps.varieties ? choiceRow(ps.varieties, null, varietyPicks(ps.varieties, ctx), ctx) : null,
+      ps.variants ? choiceRow(ps.variants, settingSwitch(ps.variants, ctx), null, ctx) : null,
+      ps.keepKeys ? choiceRow(ps.keepKeys, null, wordList(ps.keepKeys, ctx), ctx) : null,
+      ps.phrases ? choiceRow(ps.phrases, null, wordList(ps.phrases, ctx), ctx) : null,
+      ps.runLocales ? choiceRow(ps.runLocales, null, runTicks(ps.runLocales, ctx), ctx) : null
+    ];
+  }
+
+  /**
+   * Redraw the project choices only when they changed, so a word being typed is not wiped by an
+   * unrelated update (a recheck of something else). The header shows red after a refusal, yellow while
+   * the tool keeps the copy, else green.
+   */
+  function updateProjectSettings(v, state, ctx) {
+    const ps = state.projectSettings;
+    v.settingsFold.node.hidden = !ps;
+    if (!ps) { v.settingsKey = null; return; }
+    const key = JSON.stringify(ps);
+    if (key === v.settingsKey) { return; }
+    v.settingsKey = key;
+    const rows = [ps.varieties, ps.variants, ps.keepKeys, ps.phrases, ps.runLocales].filter(Boolean);
+    const refused = rows.some(function (r) { return r.outcome && r.outcome.level === "problem"; });
+    v.settingsFold.update({ title: ps.title, level: refused ? "problem" : ps.copyHeld ? "attention" : "ok" });
+    v.settings.replaceChildren();
+    kit.append(v.settings, projectSettingsContent(ps, ctx));
+    // A click's outcome must not sit in a closed section.
+    if (rows.some(function (r) { return r.outcome; })) { v.settingsFold.reveal(); }
+  }
+
   /** The whole result: headline, cards, languages, save bar, chart, notes. Built once, then updated. */
   function makeResult(ctx) {
     const v = {};
@@ -522,10 +673,15 @@
     v.progressFold = kit.fold({ id: "fold.overview.progress", title: t("overview.section.progress"), titleClass: "ov-section-title",
       class: "ov-progress-section", children: v.progressHolder });
     v.devFold = kit.fold({ id: "fold.overview.dev", title: t("overview.dev.title"), children: v.dev });
+    // The project choices (settings UI plan 4.5): closed by default, under the language list they change.
+    v.settings = el("div", { class: "ov-project-settings-body" });
+    v.settingsKey = null;
+    v.settingsFold = kit.fold({ id: "fold.overview.project_settings", title: "", titleClass: "ov-section-title",
+      class: "ov-project-settings", children: v.settings });
     v.node = el("div", { class: "ov-result-view" }, [
       v.headline.node, v.general, v.save,
       el("div", { class: "ov-main" }, [v.languagesFold.node, v.progressFold.node]),
-      v.sourceFold.node, v.cardsFold.node, v.notes, v.devFold.node]);
+      v.settingsFold.node, v.sourceFold.node, v.cardsFold.node, v.notes, v.devFold.node]);
     return v;
   }
 
@@ -592,6 +748,7 @@
       v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
     }
     notesPart(state, v.notes);
+    updateProjectSettings(v, state, ctx);
     updateFolds(v, state);
     v.dev.replaceChildren();
     if (state.dev) {

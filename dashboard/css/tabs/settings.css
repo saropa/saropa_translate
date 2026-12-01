@@ -168,3 +168,13 @@
 .set-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; }
 .set-result-text { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .set-item-confirm:empty { display: none; }
+
+/* A job kind switch (B30-B32) stands indented under the master switch it depends on, with a guide line. */
+.set-setting-sub { margin-left: 16px; border-left: 2px solid var(--screen-border); }
+/* A disabled pick (a project that does not allow changes) looks inactive; its reason stands beside it. */
+.set-select:disabled { cursor: default; opacity: 0.6; }
+/* The protected folders: one line each, saropa_lints first with its lock, Remove at the end of a line. */
+.set-protected { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.set-protected-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.set-protected-line > .kit-path { overflow-wrap: anywhere; min-width: 0; }
+.set-protected-fixed { color: var(--screen-muted); }

@@ -49,7 +49,9 @@ const good = (kind: CheckKind, data: unknown): CheckResult => ({ kind, at: "2026
 /** A tab context that records runs, confirmations and requested checks. */
 function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, CheckResult>>; outcome?: Partial<RunOutcome>;
   /** VS Code's settings as the host reads them (settings UI plan step 6); absent: an older host. */
-  vscode?: Record<string, unknown>; vscodeFails?: boolean; picked?: string | null } = {}) {
+  vscode?: Record<string, unknown>; vscodeFails?: boolean; picked?: string | null;
+  /** The open project (C8-C11 rows); absent: no folder open. */
+  project?: { name: string; folder: string } } = {}) {
   const results = { settings: good("settings", settingsData()), pc: good("pc", pcData()), ...options.results };
   // What the tab wrote into VS Code's settings, in order; undefined means "back to the default".
   const written: [string, unknown][] = [];
@@ -62,7 +64,7 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   const staleKeys = new Set<string>();
   const busyKeys = new Set<string>();
   const ctx = {
-    t, tab: "settings", project: null, dev: !!options.dev, translation: true, option: () => false,
+    t, tab: "settings", project: options.project ?? null, dev: !!options.dev, translation: true, option: () => false,
     check: (kind: CheckKind) => results[kind] || null,
     requestCheck: (kind: CheckKind) => { requested.push(kind); },
     run: (r: { args: string[]; script: string; ownerGo?: boolean }) => {
@@ -1125,5 +1127,251 @@ describe("settings screen: navigation, search, (i) and switches", () => {
     select.value = "2";
     select.dispatch("change");
     assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "pick", args: { id: "B13", index: 2 } });
+  });
+});
+
+// ------------------------------------------------------------ settings UI plan step 9 and step 8 rows C8-C11
+
+/** The settings with some effective values replaced (what the tool reports in use). */
+function withEffective(values: Record<string, unknown>, data = settingsData()) {
+  for (const [id, value] of Object.entries(values)) {
+    data.view.effective[id] = { value, source: "saved" };
+  }
+  return data;
+}
+/** The open project my_app (allows changes) or old_site (does not), as the window gives it. */
+const MY_APP = { name: "my_app", folder: "D:\\src\\my_app" };
+const OLD_SITE = { name: "old_site", folder: "D:\\src\\old_site" };
+/** The row ids of one group in drawn order. */
+const idsOf = (state: Any, group: string): string[] => groupOf(state, group).rows.map((r: Any) => r.id);
+
+describe("notifications: one set of values (plan 4.6 item 1)", () => {
+  it("the job kind switches stand right under the master switch, as its parts", () => {
+    const ids = idsOf(rig({ vscode: vscodeDefaults() }).state(), "notifications");
+    assert.deepEqual(ids.slice(ids.indexOf("A8"), ids.indexOf("A8") + 4), ["A8", "B30", "B31", "B32"]);
+    const b30 = rowOf(rig({ vscode: vscodeDefaults() }).state(), "B30");
+    assert.equal(b30.kind, "toggle");
+    assert.equal(b30.sub, true);
+    assert.ok(!b30.disabled);
+  });
+
+  it("with the master switch off the kinds are disabled with a reason, and a click saves nothing", async () => {
+    const r = rig({ vscode: { ...vscodeDefaults(), "toast.jobs": false } });
+    const b31 = rowOf(r.state(), "B31");
+    assert.equal(b31.disabled, true);
+    assert.match(b31.reason, /Turn on "Notify about translation jobs" first\./);
+    await r.op("toggle", { id: "B31", on: false });
+    assert.equal(r.runs.length, 0);
+    assert.equal(rowOf(r.state(), "B31").outcome.line, b31.reason);
+    const l = screen(r.state());
+    const row = l.root.findAll((e) => e.getAttribute("data-row") === "B31")[0];
+    assert.ok(row.classList.contains("set-setting-sub"));
+    assert.equal(row.findAll((e) => e.getAttribute("role") === "switch")[0].disabled, true);
+  });
+
+  it("with the master switch on a kind saves at once into the tool's settings", async () => {
+    const r = rig({ vscode: vscodeDefaults() });
+    await r.op("toggle", { id: "B30", on: false });
+    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "shared.daemon.alerts.start", "false"]);
+    assert.equal(rowOf(r.state(), "B30").outcome.line, "Saved.");
+  });
+
+  it("progress every 10, 25, 50 percent or Never, 25 recommended; Never is saved as 0", async () => {
+    const r = rig();
+    const step = rowOf(r.state(), "B33");
+    assert.equal(step.kind, "pick");
+    assert.deepEqual(step.options, [10, 25, 50, 0]);
+    assert.equal(step.options[step.chosen], 25);
+    assert.equal(step.options[step.defaultIndex], 25);
+    await r.op("pick", { id: "B33", index: 3 });
+    await r.op("save");
+    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "shared.daemon.alerts.progress_pct", "0"]);
+    // A saved 0 reads as Never on the screen.
+    const l = screen(rig({ results: { settings: good("settings", withEffective({ B33: 0 })) } }).state());
+    const select = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "pick-B33")[0];
+    assert.equal(select.findAll((e) => e.tagName === "option").map((o) => o.textContent).at(-1), "Never");
+  });
+});
+
+describe("message language (plan 4.6 item 2)", () => {
+  it("B1 is a pick: Same as VS Code (null, recommended) or English; a choice joins Save Changes", async () => {
+    const r = rig();
+    const b1 = rowOf(r.state(), "B1");
+    assert.equal(b1.kind, "pick");
+    assert.deepEqual(b1.options, [null, "en"]);
+    assert.equal(b1.chosen, 0);
+    assert.equal(b1.defaultIndex, 0);
+    const l = screen(r.state());
+    const select = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "pick-B1")[0];
+    assert.equal(select.findAll((e) => e.tagName === "option")[0].textContent, "Same as VS Code (recommended)");
+    await r.op("pick", { id: "B1", index: 1 });
+    await r.op("save");
+    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "ui_locale", "\"en\""]);
+  });
+});
+
+describe("daily hours and helper defaults (plan 4.6 item 4, gap G4)", () => {
+  it("unsaved night hours and failed tries show the values the tool applies, marked recommended", () => {
+    const data = settingsData();
+    delete data.view.shared.schedule.max_gpu_hours_per_night;
+    delete data.view.shared.limits.max_validation_failures;
+    data.view.effective.B10 = { value: 6, source: "default" };
+    data.view.effective.B13 = { value: 3, source: "default" };
+    const s = rig({ results: { settings: good("settings", data) } }).state();
+    for (const [id, value] of [["B10", 6], ["B13", 3], ["B17", 4]] as const) {
+      const row = rowOf(s, id);
+      assert.equal(row.options[row.chosen], value, id);
+      assert.equal(row.chosen, row.defaultIndex, id);
+    }
+    // B28 is written by B17's list and says so.
+    assert.equal(rowOf(s, "B28").where, "joint");
+  });
+});
+
+describe("protected folders (ruling O-S5)", () => {
+  it("saropa_lints first and never removable, saved folders with Remove, PC folders read only", () => {
+    const data = withEffective({ B60: ["D:\\private", "D:\\src\\saropa_lints\\extra"] });
+    data.view.overrides.push({ id: "G4", name: "SAROPA_TRANSLATE_PROTECTED", value: ["E:\\one", "F:\\two"].join(path.delimiter),
+      hidden: false, settings: [], beats: false, level: "ok", fix: null });
+    const r = rig({ results: { settings: good("settings", data) } });
+    const row = rowOf(r.state(), "B60");
+    assert.equal(row.kind, "protected");
+    assert.deepEqual(row.protect, { builtIn: "saropa_lints", env: ["E:\\one", "F:\\two"],
+      saved: [{ folder: "D:\\private", removable: true }, { folder: "D:\\src\\saropa_lints\\extra", removable: false }] });
+    const l = screen(r.state());
+    const b60 = l.root.findAll((e) => e.getAttribute("data-row") === "B60")[0];
+    assert.ok(b60.textContent.includes("saropa_lints (always protected)"));
+    assert.equal(b60.findAll((e) => e.tagName === "button" && e.textContent === "Remove").length, 1);
+    assert.ok(b60.textContent.includes("E:\\one") && b60.textContent.includes("Set on this PC"));
+    b60.findAll((e) => e.tagName === "button" && e.textContent === "Remove")[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "removeProtected", args: { index: 0 } });
+    b60.findAll((e) => e.tagName === "button" && e.textContent === "Add Folder…")[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "addProtected", args: {} });
+  });
+
+  it("Add Folder… uses VS Code's folder picker and saves the list at once; Cancel leaves a line", async () => {
+    const r = rig({ picked: "D:\\private" });
+    await r.op("addProtected", {});
+    assert.equal(r.picks.at(-1).folders, true);
+    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "shared.protected_folders", JSON.stringify(["D:\\private"])]);
+    assert.equal(rowOf(r.state(), "B60").outcome.line, "Saved.");
+    const cancel = rig();
+    await cancel.op("addProtected", {});
+    assert.equal(cancel.runs.length, 0);
+    assert.equal(rowOf(cancel.state(), "B60").outcome.line, "Nothing was chosen, so nothing changed.");
+  });
+
+  it("a folder already protected or inside saropa_lints is not added; a refusal stands in the row", async () => {
+    const inside = rig({ picked: "D:\\src\\saropa_lints\\lib" });
+    await inside.op("addProtected", {});
+    assert.equal(inside.runs.length, 0);
+    assert.match(rowOf(inside.state(), "B60").outcome.line, /always protected/);
+    const twice = rig({ picked: "d:\\private\\", results: { settings: good("settings", withEffective({ B60: ["D:\\private"] })) } });
+    await twice.op("addProtected", {});
+    assert.equal(twice.runs.length, 0);
+    const refused = rig({ picked: "D:\\x", outcome: { ok: false, code: 1, reason: "exit", message: "Refused.", log: "L" } });
+    await refused.op("addProtected", {});
+    assert.equal(rowOf(refused.state(), "B60").outcome.line, "Not saved. Refused.");
+    assert.equal(groupOf(refused.state(), "folders").level, "problem");
+  });
+
+  it("Remove saves the rest by position; a saropa_lints folder is never removed, whatever the click", async () => {
+    const r = rig({ results: { settings: good("settings", withEffective({ B60: ["D:\\a", "D:\\src\\saropa_lints\\x"] })) } });
+    await r.op("removeProtected", { index: 1 });
+    assert.equal(r.runs.length, 0);
+    assert.match(rowOf(r.state(), "B60").outcome.line, /cannot be removed/);
+    await r.op("removeProtected", { index: 0 });
+    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "shared.protected_folders", JSON.stringify(["D:\\src\\saropa_lints\\x"])]);
+    await r.op("removeProtected", { index: 9 });
+    await r.op("removeProtected", { index: "0" });
+    assert.equal(r.runs.length, 1);
+  });
+});
+
+describe("assistants in the open project (step 8, C8-C11)", () => {
+  /** The settings with the open project's own assistant choices. */
+  const withAgents = (agents: Record<string, unknown>, name = "my_app") => {
+    const data = settingsData();
+    const entry = data.view.projects.find((p: Any) => p.name === name);
+    entry.settings.agents = agents;
+    return data;
+  };
+
+  it("without an open project the row says so, and the caps are not shown", () => {
+    const s = rig().state();
+    const c8 = rowOf(s, "C8");
+    assert.equal(c8.kind, "value");
+    assert.equal(c8.where, "no_project");
+    assert.deepEqual(idsOf(s, "assistants").filter((id) => /^C(9|10|11)$/.test(id)), []);
+    const l = screen(s);
+    const row = l.root.findAll((e) => e.getAttribute("data-row") === "C8")[0];
+    assert.ok(row.textContent.includes("Open a project folder to choose this for it."));
+  });
+
+  it("C8 picks Same as above or a level and saves at once into the project", async () => {
+    const r = rig({ project: MY_APP });
+    const c8 = rowOf(r.state(), "C8");
+    assert.equal(c8.kind, "pick");
+    assert.equal(c8.project, "my_app");
+    assert.deepEqual(c8.options, [null, "off", "read", "ask", "user_directed", "unattended"]);
+    assert.equal(c8.chosen, 0);
+    assert.equal(c8.defaultIndex, 0);
+    await r.op("projectPick", { id: "C8", index: 2 });
+    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "project:my_app", "settings.agents.access", "\"read\""]);
+    assert.equal(rowOf(r.state(), "C8").outcome.line, "Saved.");
+    // The screen sends the position and says Saving at once.
+    const l = screen(rig({ project: MY_APP }).state());
+    const select = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "pick-C8")[0];
+    assert.equal(select.findAll((e) => e.tagName === "option")[0].textContent, "Same as for all projects (recommended)");
+    select.value = "2";
+    select.dispatch("change");
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "projectPick", args: { id: "C8", index: 2 } });
+    assert.ok(l.root.findAll((e) => e.getAttribute("data-row") === "C8")[0].textContent.includes("Saving…"));
+  });
+
+  it("the caps show only when assistants act on their own there, ask in their row and save from the click", async () => {
+    const r = rig({ project: MY_APP, results: { settings: good("settings", withAgents({ access: "unattended" })) } });
+    assert.deepEqual(idsOf(r.state(), "assistants").slice(-4), ["C8", "C9", "C10", "C11"]);
+    assert.equal(groupOf(r.state(), "assistants").reasons.includes("unattended"), true);
+    const c9 = rowOf(r.state(), "C9");
+    assert.deepEqual(c9.options, [null, 100, 500, 1000]);
+    await r.op("projectPick", { id: "C9", index: 2 });
+    assert.equal(r.runs.length, 0, "a widening cap waits for its confirm click");
+    assert.equal(r.asked.at(-1)!.text, "Assistants may then translate this project on their own, within these limits.");
+    await r.click();
+    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "project:my_app", "settings.agents.unattended.max_strings", "500"]);
+    // Going back to Not set only narrows, so it saves at once.
+    const back = rig({ project: MY_APP, results: { settings: good("settings", withAgents({ access: "unattended", unattended: { window: "idle" } })) } });
+    await back.op("projectPick", { id: "C11", index: 0 });
+    assert.deepEqual(back.runs.at(-1)!.args, ["settings", "set", "project:my_app", "settings.agents.unattended.window", "null"]);
+    // The shared level counts when the project follows it.
+    const shared = settingsData();
+    shared.view.effective.B59 = { value: "unattended", source: "saved" };
+    shared.view.shared.agents = { access: "unattended" };
+    assert.ok(idsOf(rig({ project: MY_APP, results: { settings: good("settings", shared) } }).state(), "assistants").includes("C10"));
+  });
+
+  it("a project that does not allow changes draws the picks disabled with the plain reason and runs nothing", async () => {
+    const r = rig({ project: OLD_SITE, results: { settings: good("settings", withAgents({ access: "unattended" }, "old_site")) } });
+    const c8 = rowOf(r.state(), "C8");
+    assert.equal(c8.disabled, true);
+    assert.equal(c8.reason, "old_site does not allow changes yet. Allow Changes on the Overview tab first.");
+    assert.equal(rowOf(r.state(), "C9").disabled, true);
+    await r.op("projectPick", { id: "C8", index: 1 });
+    await r.op("projectPick", { id: "C9", index: 1 });
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.asked.length, 0);
+    assert.equal(rowOf(r.state(), "C8").outcome.line, c8.reason);
+    const l = screen(r.state());
+    const select = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "pick-C8")[0];
+    assert.equal(select.disabled, true);
+    assert.ok(l.root.findAll((e) => e.getAttribute("data-row") === "C8")[0].textContent.includes("does not allow changes yet"));
+  });
+
+  it("a refusal from the tool stands in the row with its log", async () => {
+    const r = rig({ project: MY_APP, outcome: { ok: false, code: 1, reason: "exit", message: "Refused.", log: "L" } });
+    await r.op("projectPick", { id: "C8", index: 1 });
+    assert.equal(rowOf(r.state(), "C8").outcome.line, "Not saved. Refused.");
+    assert.equal(rowOf(r.state(), "C8").outcome.logRef, "ref1");
   });
 });

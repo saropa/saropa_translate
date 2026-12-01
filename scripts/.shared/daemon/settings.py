@@ -15,7 +15,7 @@ Where each value lives in the C15 shared block:
 | daily GPU-hours cap | ``daemon.daily_cap_hours`` | 4 |
 | keep the PC awake | ``daemon.keep_awake`` (``while_running`` or ``never``) | ``while_running``; the display may sleep (D25) |
 | auto-pause thresholds | ``daemon.auto_pause`` (the ``admission.Thresholds`` fields) | plan 6.4 starting values |
-| job toasts | ``daemon.alerts`` (``start``, ``finish``, ``failure``, ``progress_pct``, ``max_per_hour``) | all on, every 10 percent, 3 progress toasts per hour (plan 8.2) |
+| job toasts | ``daemon.alerts`` (``start``, ``finish``, ``failure``, ``progress_pct``, ``max_per_hour``) | all on, every 25 percent (settings UI plan 4.6 item 1: the step the notifications name), 3 progress toasts per hour (plan 8.2) |
 | logs | ``daemon.logs`` (``level``, ``keep_days``) | ``info``, 30 days, JSON lines in ``logs\\`` under the hub folder |
 
 No project is selected for overnight runs until the user picks one: an
@@ -38,7 +38,7 @@ DEFAULTS: dict = {
     "daily_cap_hours": 4.0,
     "keep_awake": "while_running",
     "auto_pause": {},          # empty: every admission.Thresholds default
-    "alerts": {"start": True, "finish": True, "failure": True, "progress_pct": 10, "max_per_hour": 3},
+    "alerts": {"start": True, "finish": True, "failure": True, "progress_pct": 25, "max_per_hour": 3},
     "logs": {"level": "info", "keep_days": 30},
 }
 _THRESHOLDS = {f.name: f.type for f in fields(admission.Thresholds)}
@@ -51,7 +51,8 @@ class AlertSettings:
     start: bool = True
     finish: bool = True
     failure: bool = True
-    progress_pct: int = 10
+    # 25, not 10: one progress step for the helper and the extension's notifications (settings UI plan 4.6 item 1).
+    progress_pct: int = 25
     max_per_hour: int = 3
 
 

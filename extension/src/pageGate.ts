@@ -147,3 +147,26 @@ export function childEnvFor(base: Record<string, string | undefined>, ownerGo: b
   }
   return out;
 }
+
+/** The variable that names the language of the tool's own messages (hub/l10n/resolve.py). */
+export const LOCALE_ENV = "SAROPA_TRANSLATE_LOCALE";
+
+/**
+ * The environment a child starts from, with VS Code's display language as the language of the tool's
+ * messages (settings UI plan 4.6 item 2, gap G8). Python resolves the language as: the tool's own
+ * setting (B1), then this variable, then the OS, so a language chosen on Setup > Settings still wins.
+ * A variable the user already set on the PC is the user's own choice and is kept as it is; the name is
+ * compared in upper case, the way Windows and Python's os.environ treat it. An empty language (a host
+ * that gives none) changes nothing. Returns a copy: the extension host's own environment is never changed.
+ */
+export function withDisplayLanguage(base: Record<string, string | undefined>,
+                                    language: string | null | undefined): Record<string, string | undefined> {
+  const out = { ...base };
+  const tag = typeof language === "string" ? language.trim() : "";
+  // No language from the host, or the user's own value on the PC: leave the environment as it is.
+  if (!tag || Object.keys(out).some((k) => k.toUpperCase() === LOCALE_ENV && out[k] !== undefined && out[k] !== "")) {
+    return out;
+  }
+  out[LOCALE_ENV] = tag;
+  return out;
+}

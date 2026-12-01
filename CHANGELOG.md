@@ -75,6 +75,23 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   and, for developers, Thinking off and a per-model switch for running partly from main memory.
   Each has an (i) explanation from the settings catalog and shows Saving, Saved or the tool's reason
   in its row.
+- Added project choices where they are used. Audit > Overview: which Portuguese, Chinese, Spanish or
+  French each language means, British and other English from rules, texts and phrases that keep US
+  spelling, and the languages in background runs. Run > Translate: tone per language, whether online
+  services may receive the project's texts (asks first), reuse of translations from other projects
+  (all and per language) and whether the project takes part in background runs. Audit > Problems:
+  Allow This Difference (with a reason, dated by the tool) and Add to Glossary; Run > Review: Add to
+  Glossary. Setup > Settings > Assistants: what assistants may do in the open project and their limits
+  when acting on their own (asks first). Each row has its (i) explanation and says Saving, Saved or the
+  reason in the row; choices that need changes allowed say so. Project choices are kept by the tool
+  until changes to the project are allowed, then Save to Project writes them into the project. New
+  commands: `projconf change` ops `set-language-name`, `set-register`, `english-variants`,
+  `add-parity-exception`, `add-identical-allowed`, `add-glossary`, and `projects set-active` and
+  `projects set-locales`.
+- Added more protected folders on Setup > Settings > Folders: Add Folder... picks a folder the tool
+  must never change, each with Remove. saropa_lints is always protected and cannot be removed; folders
+  from SAROPA_TRANSLATE_PROTECTED are listed as set on this PC. The setting is
+  `shared.protected_folders`, read by every write check.
 
 ### Fixed
 
@@ -147,6 +164,15 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
 
 ### Updated
 
+- Job notifications use one set of choices: "Notify about translation jobs" turns them all on or off,
+  and the started, finished and failed switches under it and the progress step (now every 25 percent by
+  default, or Never) decide each kind. The helper's own job alerts no longer show a second
+  notification for the same job.
+- Messages from the tool now follow VS Code's display language unless a language is chosen on Setup >
+  Settings or set on this PC.
+- `settings set project:<name>` saves the tool's copies of a project's languages, words kept in
+  English, glossary and allowed differences again while the project does not allow changes; once it
+  does, the project's own settings file is their home and these are refused there.
 - Added a Full Release History link to the top of the changelog, and changed the extension's homepage
   link to saropa.com/developers.
 - Ollama's status is now shown only on its step card on Setup > Engines: its second row in the

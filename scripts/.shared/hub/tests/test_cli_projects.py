@@ -259,5 +259,47 @@ class CliTests(_Folders):
         self.assertIn("projects add", out)
 
 
+class RegistryFieldTests(_Folders):
+    """Settings UI plan step 8: ``projects set-active`` and ``set-locales`` (rows E1 and E3).
+
+    Why: both write only the tool's own registry (never the project and never the approval), and a tag that
+    is not a target language is refused rather than saved as a limit that matches nothing.
+    """
+
+    def setUp(self):
+        """Register the project first."""
+        super().setUp()
+        self.assertEqual(self.cli("projects", "add", str(self.project))[0], 0)
+
+    def entry(self) -> dict:
+        """The project's row of ``projects list --json``."""
+        code, out, _ = self.cli("projects", "list", "--json")
+        self.assertEqual(code, 0)
+        return json.loads(out)["projects"][0]
+
+    def test_active_and_locales_round_trip(self):
+        """Off, then on; a limit, then every language; the approval never changes."""
+        before = sorted(p.as_posix() for p in self.project.rglob("*"))
+        self.assertEqual(self.cli("projects", "set-active", "app", "off")[0], 0)
+        self.assertFalse(self.entry()["active"])
+        self.assertEqual(self.cli("projects", "set-active", "app", "on")[0], 0)
+        self.assertTrue(self.entry()["active"])
+        self.assertEqual(self.cli("projects", "set-locales", "app", "de", "pt-BR")[0], 0)
+        self.assertEqual(self.entry()["locales"], ["de", "pt-BR"])
+        code, out, _ = self.cli("projects", "set-locales", "app")
+        self.assertEqual((code, self.entry()["locales"]), (0, []))
+        self.assertIn("every language", out)
+        self.assertFalse(self.entry()["migration_approved"])
+        self.assertEqual(sorted(p.as_posix() for p in self.project.rglob("*")), before)
+
+    def test_refusals(self):
+        """An unknown project is a usage error; English or a non-tag is refused with nothing written."""
+        self.assertEqual(self.cli("projects", "set-active", "nope", "on")[0], 2)
+        code, _, err = self.cli("projects", "set-locales", "app", "en", "x y")
+        self.assertEqual(code, 1)
+        self.assertIn("en, x y", err)
+        self.assertEqual(self.entry()["locales"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

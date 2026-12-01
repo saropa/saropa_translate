@@ -270,6 +270,55 @@ export interface ConfigDiff {
 }
 
 /**
+ * The settings in force of a project-config.v1 document (`config`). The first three are the original
+ * fields; the optional rest were added for the settings UI plan step 8 (additive, so a tool older than
+ * that sends none of them and the screens then draw no row for them).
+ */
+export interface ProjectConfigFields {
+  locales: string[];
+  dnt_terms: string[];
+  english_only: string[];
+  /** D9: the variety the prompt names for a language ({pt: "Brazilian Portuguese"}). */
+  language_names?: Record<string, string>;
+  /** D8: the tone of each language set from a screen. */
+  register?: Record<string, "formal" | "informal" | string>;
+  /** D8: the tone for every text (the plain form, or a rule with no scope), or null. */
+  register_all?: string | null;
+  /** D10-D12: regional English from rules, with defaults filled in by the tool. */
+  english_variants?: { enabled: boolean; keep_us_keys: string[]; protected_phrases: string[] };
+  /** D4 and D5: the key patterns of each list, each once. */
+  parity_exceptions?: string[];
+  identical_allowed?: string[];
+  /** The project's glossary rows. */
+  glossary?: { term: string; translations: Record<string, string>; note: string | null }[];
+  /** D9: the names offered for each listed language whose bare tag does not say which variety (pt, zh, es, fr). */
+  varieties?: Record<string, string[]>;
+}
+
+/**
+ * One project of settings.v1 `projects[]` (`settings show --json`), the fields the project choices on
+ * Audit > Overview and Run > Translate read. `copy_editable`, `active` and `run_locales` came with the
+ * settings UI plan step 8, so they are optional for an older tool.
+ */
+export interface SettingsProject {
+  name: string;
+  /** True when `settings set project:<name>` saves (the project is approved); else it returns a change set. */
+  editable: boolean;
+  editable_reason: string | null;
+  /** True while the project is not approved: the tool keeps its copy of the project's settings (ruling O-S2). */
+  copy_editable?: boolean;
+  /** E1: the project takes part in checks and background runs. */
+  active?: boolean;
+  /** E3: background runs are limited to these languages; empty means every language. */
+  run_locales?: string[];
+  settings: {
+    allow_cloud_engines?: boolean;
+    tm?: { share?: string; locales?: Record<string, string> };
+    [key: string]: unknown;
+  };
+}
+
+/**
  * project-config.v1 (`translate.py projconf <folder> show --json`).
  *
  * Fix (owner ruling, W2-2): `detected.resources` was typed as string[] and `names`, `available` and
@@ -287,7 +336,7 @@ export interface ProjectConfig {
      * tool older than this field sends none.
      */
     unlisted?: { file: string; adapter: string; locales: string[]; next: string }[] };
-  config: { locales: string[]; dnt_terms: string[]; english_only: string[] };
+  config: ProjectConfigFields;
   /** Language tag to English name, for every tag in the document. */
   names: Record<string, string>;
   /** Every language that can be added, sorted by name. */

@@ -59,3 +59,27 @@
 }
 .translate-preview-lang { font-weight: 600; min-width: 96px; }
 .translate-details { margin-bottom: 4px; }
+
+/*
+ * The project choices (settings UI plan 4.5). Rows reuse the shared set-* styles of settings.css; the
+ * picks wrap into columns and the segments are a row of plain buttons, the pressed one in the accent
+ * color like a switch that is on. Tokens only.
+ */
+.translate-settings .kit-fold-body { display: grid; gap: 8px; }
+.translate-settings .kit-fold-body > p { margin: 0; }
+.translate-setting-picks { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.translate-setting-picks .set-label { display: inline-flex; align-items: center; gap: 4px; }
+.translate-segments { display: inline-flex; flex-wrap: wrap; gap: 0; }
+.translate-segment {
+  min-height: 24px;
+  padding: 2px 10px;
+  font: inherit;
+  color: var(--screen-fg);
+  background: transparent;
+  border: 1px solid var(--screen-border);
+  cursor: pointer;
+}
+.translate-segment + .translate-segment { border-left: 0; }
+.translate-segment.is-on { color: var(--accent-fg); background: var(--accent); border-color: var(--accent-border); }
+.translate-segment:disabled { cursor: default; opacity: 0.6; }
+.translate-segment:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 1px; }

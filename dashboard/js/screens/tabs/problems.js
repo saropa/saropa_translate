@@ -31,7 +31,8 @@
   const SEVERITIES = ["broken", "warning", "missing", "unused"];
   const SEVERITY_TONES = { broken: "bad", warning: "warn", missing: "missing", unused: "warn" };
   // Which actions show as buttons on a row (the rest are in its menu), in this order.
-  const ROW_BUTTONS = ["fix", "edit", "fine", "removeUnused"];
+  // Allow This Difference is a button: on a placeholder or same-as-English row it is often the answer.
+  const ROW_BUTTONS = ["fix", "edit", "fine", "allowDiff", "removeUnused"];
   // Kind of an uncertain text from the unused scan (problemsModel.ts MAYBE_USED): never offered for removal.
   const MAYBE_USED = "maybe_used";
   // The reasons "It's Fine" offers (ids the extension maps to the stored reason), the first is the default.
@@ -80,6 +81,8 @@
     // Row parts kept across redraws: an open editor, an open picker, the row's menu.
     const editors = {};
     const pickers = {};
+    // Open inline bars of Allow This Difference and Add to Glossary, by row id (kept across redraws).
+    const bars = {};
     const menus = {};
     const parts = {};
 
@@ -546,7 +549,9 @@
     /** Draw the list, keeping an edit field's focus and caret across the redraw. */
     function drawList() {
       const active = root.document.activeElement;
-      const editing = active && active.classList && active.classList.contains("pr-edit-input") ? active : null;
+      // The inline bars' boxes keep focus and caret the same way as the edit field.
+      const editing = active && active.classList && (active.classList.contains("pr-edit-input") || active.classList.contains("pr-bar-input"))
+        ? active : null;
       const caret = editing && typeof editing.selectionStart === "number" ? [editing.selectionStart, editing.selectionEnd] : null;
       // A redraw rebuilds each row's buttons, so the focused one is named now and found again after.
       const held = !editing && active && active.dataset && active.dataset.act ? { row: active.dataset.row, act: active.dataset.act } : null;
@@ -597,7 +602,7 @@
     function forgetGoneRows() {
       const ids = {};
       (state.rows || []).forEach(function (r) { ids[r.id] = true; });
-      [editors, pickers].forEach(function (store) {
+      [editors, pickers, bars].forEach(function (store) {
         Object.keys(store).forEach(function (id) {
           if (!ids[id]) {
             if (store[id].preview) { store[id].preview.destroy(); }
@@ -632,6 +637,8 @@
         if (action === "fine") { add("fine", "check", t("problems.action.fine")); }
         if (action === "keepText") { add("keepText", "lock", t("problems.action.keep_text")); }
         if (action === "keepWord") { add("keepWord", "lock", t("problems.action.keep_word")); }
+        if (action === "allowDiff") { add("allowDiff", "pass", t("problems.action.allow_diff")); }
+        if (action === "glossary") { add("glossary", "book", t("problems.action.glossary")); }
         if (action === "remove") { add("remove", "trash", t("problems.action.remove")); }
         if (action === "removeUnused") { add("removeUnused", "trash", t("problems.action.remove_unused")); }
         if (action === "meaning") { add("meaning", "beaker", t("problems.action.meaning")); }
@@ -658,6 +665,9 @@
       // Edit, It's Fine and Keep a Word open their own small form inside the row.
       if (action === "edit") { editors[row.id] = editors[row.id] || { value: row.value || "" }; }
       if (action === "fine" || action === "keepWord") { pickers[row.id] = { kind: action, reason: FINE_REASONS[0] }; }
+      // The two project-list bars start from the row's own texts: the English as the term, the translation as is.
+      if (action === "allowDiff") { bars[row.id] = { kind: "allowDiff", reason: "" }; }
+      if (action === "glossary") { bars[row.id] = { kind: "glossary", term: row.english, translation: row.value || "" }; }
       drawList();
       focusForm(row.id);
     }
@@ -667,7 +677,9 @@
       const editor = editors[id];
       if (editor && editor.input) { editor.input.focus(); return; }
       const picker = pickers[id];
-      if (picker && picker.first) { picker.first.focus(); }
+      if (picker && picker.first) { picker.first.focus(); return; }
+      const bar = bars[id];
+      if (bar && bar.first) { bar.first.focus(); }
     }
 
     /** The content of one row: language, English, translation, the safe fix, actions and open forms. */
@@ -726,8 +738,13 @@
         onSelect: function (id) { rowAction(currentRow(row.id) || row, id); } }));
       menu.update(items);
       buttons.push(mark(menu.button, "menu"));
+      // A bar whose change went through closes; its green line takes its place in the row.
+      const note = (state.notes || {})[row.id] || null;
+      if (note && bars[row.id] && bars[row.id].sent) { delete bars[row.id]; }
       return el("div", { class: "pr-row" }, [head, el("div", { class: "pr-lines-box" }, lines),
-        el("div", { class: "pr-row-actions" }, buttons), editorFor(row), pickerFor(row)]);
+        el("div", { class: "pr-row-actions" }, buttons), editorFor(row), pickerFor(row), barFor(row),
+        note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note })]), "ok")
+          : null]);
     }
 
     /** The newest copy of a row (a menu chosen after a redraw acts on current data). */
@@ -813,6 +830,96 @@
           ctx.op("fine", { ids: [row.id], reason: picker.reason });
           delete pickers[row.id];
         } }), close])]));
+    }
+
+    /**
+     * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
+     * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set. Without a catalog text (the
+     * settings were not read yet) the bar's plain title stands alone.
+     */
+    function settingTitle(rowId, setting, fallback) {
+      const label = setting ? setting.label : fallback;
+      const title = el("span", { class: "pr-picker-title", text: label });
+      if (!setting || !setting.about) {
+        return { head: el("div", { class: "pr-bar-head" }, [title]), about: null };
+      }
+      const aboutId = "pr-about-" + String(rowId).replace(/[^A-Za-z0-9_-]/g, "_") + "-" + setting.id;
+      const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: setting.about });
+      const button = kit.iconButton("info", t("problems.bar.info", { name: label }), function () {
+        about.hidden = !about.hidden;
+        button.setAttribute("aria-expanded", String(!about.hidden));
+      }, { class: "set-info" });
+      button.setAttribute("aria-expanded", "false");
+      button.setAttribute("aria-controls", aboutId);
+      return { head: el("div", { class: "pr-bar-head set-setting-name" }, [title, button]), about: about };
+    }
+
+    /** A one-line box of a bar that keeps its typed text in the bar (redraws reuse the node). */
+    function barInput(bar, field, label, lang) {
+      const input = el("input", { type: "text", class: "pr-bar-input", maxlength: "300", "aria-label": label, lang: lang || null });
+      input.value = bar[field] || "";
+      input.addEventListener("input", function () { bar[field] = input.value; });
+      return el("label", { class: "pr-bar-field" }, [el("span", { class: "pr-label", text: label }), input]);
+    }
+
+    /**
+     * The inline bar of Allow This Difference (a reason for a placeholder or link difference; none for a
+     * text that may match English) or Add to Glossary (the English term and this language's translation).
+     * Its button names the action and sends it; the outcome comes back into the row (never a modal).
+     */
+    function barFor(row) {
+      const bar = bars[row.id];
+      if (!bar) { return null; }
+      // Built once per opening, so typed text, focus and caret survive every redraw.
+      if (bar.node) { return bar.node; }
+      const settings = state.settings || {};
+      const lang = languageName(row.locale);
+      const close = kit.button({ label: t("problems.edit.cancel"), kind: "link", onClick: function () {
+        delete bars[row.id];
+        drawList();
+        // Allow This Difference has its own button; Add to Glossary is opened from the menu.
+        focusRowButton(row.id, bar.kind === "allowDiff" ? "allowDiff" : "menu");
+      } });
+      let parts;
+      let send;
+      if (bar.kind === "allowDiff") {
+        const parity = row.allow === "parity";
+        const title = settingTitle(row.id, parity ? settings.parity : settings.identical,
+          t(parity ? "problems.allow.title_parity" : "problems.allow.title_identical"));
+        // Only a placeholder or link difference records why (catalog D4); a same-as-English text needs none (D5).
+        const field = parity ? barInput(bar, "reason", t("problems.allow.reason"), null) : null;
+        send = function () {
+          bar.sent = true;
+          ctx.op("allowDiff", parity ? { id: row.id, reason: bar.reason || "" } : { id: row.id });
+        };
+        parts = [title.head, title.about,
+          el("p", { class: "kit-muted", text: t(parity ? "problems.allow.what_parity" : "problems.allow.what_identical", { language: lang, id: row.key }) }),
+          field];
+        bar.save = kit.button({ label: t("problems.allow.save"), icon: "pass", onClick: send });
+        bar.first = field ? field.querySelectorAll("input")[0] : bar.save;
+      } else {
+        const title = settingTitle(row.id, settings.glossary, t("problems.glossary.title"));
+        const term = barInput(bar, "term", t("problems.glossary.term"), "en");
+        const translation = barInput(bar, "translation", t("problems.glossary.translation", { language: lang }), row.locale);
+        send = function () {
+          bar.sent = true;
+          ctx.op("glossary", { id: row.id, term: bar.term || "", translation: bar.translation || "" });
+        };
+        parts = [title.head, title.about, term, translation];
+        bar.save = kit.button({ label: t("problems.glossary.save"), icon: "book", onClick: send });
+        bar.first = term.querySelectorAll("input")[0];
+      }
+      // Where the change lands: the tool keeps it until Save to Project writes it into the project.
+      parts.push(el("p", { class: "kit-muted", text: t("problems.bar.copy") }));
+      parts.push(el("div", { class: "kit-actions" }, [bar.save, close]));
+      bar.node = el("div", { class: "pr-picker pr-bar", role: "group", "aria-label": bar.kind === "allowDiff"
+        ? t("problems.action.allow_diff") : t("problems.action.glossary") }, parts);
+      bar.node.addEventListener("keydown", function (event) {
+        // Escape leaves the bar the way Cancel does; Enter in a box sends, as in a one-line form.
+        if (event.key === "Escape") { close.click(); }
+        if (event.key === "Enter" && event.target && String(event.target.tagName).toLowerCase() === "input") { send(); }
+      });
+      return bar.node;
     }
 
     // ------------------------------------------------------------ actions bar

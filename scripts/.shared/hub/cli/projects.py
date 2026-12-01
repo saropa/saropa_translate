@@ -15,6 +15,11 @@ edit of ``migration_approved`` in the registry. It refuses in an agent
 session and for protected folders (saropa_lints), and asks for a typed
 ``yes`` unless ``--yes`` is given or the run carries the extension's
 confirm-click signal (owner ruling O1). ``revoke NAME`` sets the approval back to false.
+
+``set-active NAME on|off`` and ``set-locales NAME [TAG ...]`` (settings UI
+plan step 8, rows E1 and E3) change the tool's own registry only: whether
+the project takes part in checks and background runs, and which languages
+those runs cover (no tag: every language). Neither is an approval.
 """
 from __future__ import annotations
 
@@ -23,12 +28,15 @@ import sys
 
 from hub.engines.gate import _target_paths, agent_variables
 from hub.l10n import t
+from hub.project_config.schema import LOCALE_TAG
 from hub.settings import register, registry
 
 from . import _common
 
 NAME = "projects"
 HELP = "projects.help"
+# The two words of set-active, in one place (the screens send them).
+ON_OFF = ("on", "off")
 
 
 def configure(parser) -> None:
@@ -47,6 +55,14 @@ def configure(parser) -> None:
     approve.add_argument("--yes", action="store_true", help=t("projects.opt.yes"))
     revoke = actions.add_parser("revoke", help=t("projects.revoke.help"))
     revoke.add_argument("name", metavar="NAME", help=t("projects.opt.registered"))
+    # Settings UI plan step 8: the project list rows E1 and E3, changed where they are used (Run > Translate,
+    # Audit > Overview). Both write only the tool's own registry, never the project.
+    active = actions.add_parser("set-active", help=t("projects.set_active.help"))
+    active.add_argument("name", metavar="NAME", help=t("projects.opt.registered"))
+    active.add_argument("state", choices=ON_OFF, help=t("projects.opt.state"))
+    limit = actions.add_parser("set-locales", help=t("projects.set_locales.help"))
+    limit.add_argument("name", metavar="NAME", help=t("projects.opt.registered"))
+    limit.add_argument("locales", nargs="*", metavar="TAG", help=t("projects.opt.locales"))
 
 
 def _confirmed(args, name: str) -> bool:
@@ -87,6 +103,37 @@ def _approval(root, args, approved: bool) -> int:
             return _common.FAILED
     register.set_approval(root, entry.name, approved)
     print(t("projects.approve.done" if approved else "projects.revoke.done", name=entry.name))
+    return _common.OK
+
+
+def _set_active(root, args) -> int:
+    """``set-active NAME on|off``: include the project in checks and background runs, or leave it out."""
+    entry = registry.find(registry.load(root), args.name)
+    if entry is None:
+        _common.err(t("projects.approve.unknown", name=args.name))
+        return _common.USAGE
+    register.set_active(root, entry.name, args.state == ON_OFF[0])
+    print(t("projects.set_active.on" if args.state == ON_OFF[0] else "projects.set_active.off", name=entry.name))
+    return _common.OK
+
+
+def _set_locales(root, args) -> int:
+    """``set-locales NAME [TAG ...]``: limit background runs to these languages; no tag means every language."""
+    entry = registry.find(registry.load(root), args.name)
+    if entry is None:
+        _common.err(t("projects.approve.unknown", name=args.name))
+        return _common.USAGE
+    tags = list(dict.fromkeys(args.locales))
+    # The same tag rule as everywhere else: a typo never becomes a limit that matches nothing.
+    bad = [tag for tag in tags if not LOCALE_TAG.match(tag) or tag.lower() == "en"]
+    if bad:
+        _common.err(t("projects.set_locales.invalid", tags=", ".join(bad)))
+        return _common.FAILED
+    register.set_locales(root, entry.name, tags)
+    if tags:
+        print(t("projects.set_locales.some", name=entry.name, locales=", ".join(tags)))
+    else:
+        print(t("projects.set_locales.all", name=entry.name))
     return _common.OK
 
 
@@ -132,6 +179,11 @@ def run(args) -> int:
         # The owner's approval switch (D30); see _approval for its gates.
         if args.action in ("approve", "revoke"):
             return _approval(root, args, args.action == "approve")
+        # Plan step 8: the tool's own registry fields, no approval needed (nothing is written into the project).
+        if args.action == "set-active":
+            return _set_active(root, args)
+        if args.action == "set-locales":
+            return _set_locales(root, args)
         if args.name and len(args.folders) > 1:
             _common.err(t("projects.add.name_one"))
             return _common.USAGE

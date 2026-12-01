@@ -1,7 +1,8 @@
 /*
  * Run > Translate (plan 5.3 and 7.7): what is missing per language, whether the engine is ready, and
- * the one button that translates. Also regional English (spelling rules, no model) and the Flutter
- * text list.
+ * the one button that translates. Also regional English (spelling rules, no model), the Flutter
+ * text list, and the project choices of catalog group project_run (settings UI plan 4.5,
+ * projectSettings.ts): tone, online services, reuse and background runs.
  *
  * Rules:
  *   - the tab fills itself from read-only checks; there is no Check button and nothing to type;
@@ -22,6 +23,8 @@ import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalR
   changeApproval } from "../approval";
 import { TabContext, TabController } from "../tab";
 import { StatusLevel } from "../status";
+import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
+  translateSettingsView } from "./projectSettings";
 
 /** Preview rows shown in all. */
 const PREVIEW_SHOWN = 20;
@@ -108,6 +111,11 @@ export interface TranslateState {
   regionalError: LogView | null;
   manifest: { stale: boolean; differences: { id: "list" | "texts" | "format" | "language"; name: string }[] } | null;
   manifestError: LogView | null;
+  /**
+   * The project choices of this place (settings UI plan 4.5: tone, online services, reuse, background
+   * runs), from the settings catalog; null until the tool sent it.
+   */
+  settings: TranslateSettingsView | null;
 }
 
 /** What a run of this tab leaves in memory until the check after it has been read. */
@@ -132,7 +140,9 @@ type ConfirmData =
   | { kind: "regional" }
   | { kind: "manifest" }
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
-  | { kind: "approve"; name: string; allow: boolean };
+  | { kind: "approve"; name: string; allow: boolean }
+  /** A widening project choice (C5, online services), saved only from this click (projectSettings.ts). */
+  | ProjectSettingPending;
 
 /** The data of a check: this run's, else the last good one kept beside a failure. */
 function dataOf<T>(result: CheckResult<T> | null): T | null {
@@ -367,6 +377,7 @@ export function translateState(ctx: TabContext): TranslateState {
     regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog) : null,
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
     manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog) : null,
+    settings: translateSettingsView(ctx),
   };
 }
 
@@ -486,7 +497,7 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
 }
 
 /** Start the run behind a clicked confirm bar and keep how it ended. */
-async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" }>): Promise<void> {
+async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | ProjectSettingPending>): Promise<void> {
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
   if (!facts) {
     ctx.refresh();
@@ -556,8 +567,9 @@ export const controller: TabController = {
   id: "translate",
   section: "run",
   // The prerequisite check comes first: without Python nothing else can run (plan 4A.2).
-  // The review check says whether the project may be written at all.
-  checks: ["prereq", "project", "engines", "flutter", "review"],
+  // The review check says whether the project may be written at all. projconf and settings feed the
+  // project choices (settings UI plan 4.5): the tone per language, and the catalog and registry values.
+  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings"],
   controls: [
     { fn: "run.dry_run", label: "Preview Texts", gate: "read" },
     { fn: "run.real", label: "Translate Texts", gate: "model" },
@@ -567,6 +579,11 @@ export const controller: TabController = {
     { fn: "manifest.write", label: "Update Flutter Text List", gate: "write" },
     { fn: "engines.status", label: "Engine checklist", gate: "auto" },
     { fn: "projects.approve", label: "Allow Changes", gate: "write" },
+    // The project choices (settings UI plan 4.5): tone (the tool's copy), online services and reuse
+    // (the tool's per-project settings), background runs (the registry).
+    { fn: "projconf.change", label: "Tone", gate: "write" },
+    { fn: "settings.set", label: "Project Run Settings", gate: "write" },
+    { fn: "projects.set_active", label: "Include This Project in Background Runs", gate: "write" },
   ],
   state: (ctx) => translateState(ctx),
   // The number of texts waiting; none when everything is translated or not yet counted.
@@ -593,6 +610,9 @@ export const controller: TabController = {
       askRegional(ctx);
     } else if (op === "manifest") {
       askManifest(ctx);
+    } else if (op === "projectSetting") {
+      // The project choices save from their own clicks, each with its outcome in its row.
+      await handleTranslateSetting(args, ctx);
     } else if (op === "approveProject") {
       // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
       // button's one-click token does. The screen sends the op only when it had no token (the folder
@@ -608,9 +628,16 @@ export const controller: TabController = {
   },
   confirm: async (_confirmId, ctx) => {
     const data = ctx.confirmData() as ConfirmData | null;
+    // Any answer ends the project choice's question, so its bar is no longer drawn in its row.
+    forgetSettingConfirm(ctx);
     // Only a redeemed click carries data; anything else runs nothing.
     if (!ctx.clicked || !data) {
       ctx.refresh();
+      return;
+    }
+    if (data.kind === "projectSetting") {
+      // Online services (C5): saved from this click only; the tool still checks the approval and the click.
+      await confirmTranslateSetting(data, ctx);
       return;
     }
     if (data.kind === "approve") {

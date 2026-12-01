@@ -120,7 +120,8 @@ describe("Problems view model", () => {
     const broken = s.rows.find((x) => x.kind === "placeholder_changed")!;
     assert.ok(!broken.actions.includes("keepWord"));
     const missing = s.rows.find((x) => x.severity === "missing")!;
-    assert.deepEqual(missing.actions.filter((a) => a !== "where"), ["edit", "keepText"]);
+    // A missing text can still get a glossary entry (settings UI plan 4.5); it has no difference to allow.
+    assert.deepEqual(missing.actions.filter((a) => a !== "where"), ["edit", "keepText", "glossary"]);
   });
 
   it("offers Check Meaning only with developer functions", () => {

@@ -74,6 +74,9 @@ SHARED_HEAD = "shared"    # shared rows are ``shared.<path>``; the top-level ui_
 PROJECT_HEAD = "settings"  # per-project rows are ``settings.<path>``
 # The one models-store row written through ``settings set`` (store.py hands it to hub.models).
 _MODEL_SELECTION = "model_selection"
+# Per-project tool settings that copy project-file fields (rows C1-C4, ruling O-S2), in row order: written
+# only while the project does not allow changes (store.py), since the project's own file is their home.
+PROJECT_COPIES = ("locales", "glossary", "do_not_translate", "parity_exceptions")
 
 # Status of an environment override row (plan 4.2 group 10), in the screens' status words:
 # "attention" draws yellow (the variable replaces a screen choice or is risky), "ok" is a plain fact.
@@ -276,6 +279,8 @@ def _shared_rows() -> list[Row]:
     from hub.mcp import access  # noqa: PLC0415
     from hub.memory import tm_settings  # noqa: PLC0415
 
+    import data_paths  # noqa: PLC0415  (scripts/.shared on sys.path; names the protected folders setting)
+
     from . import fields  # noqa: PLC0415
 
     thresholds = admission.Thresholds()
@@ -392,6 +397,11 @@ def _shared_rows() -> list[Row]:
             "hub.keystore.store.ENV_DEFAULT", confirm="keys_from_env"),
         Row("B59", s, "agents.access", "assistants", "pick", access.DEFAULT, "hub.mcp.access.DEFAULT",
             choices=access.LEVELS),
+        # Ruling O-S5 (plan step 9): more folders the tool must never change, added with the folder picker.
+        # saropa_lints is protected in code (target_paths) and is never part of this list, so it cannot be
+        # removed here.
+        Row("B60", s, data_paths.PROTECTED_SETTING, "folders", "list",
+            fields.default(fields.SHARED, data_paths.PROTECTED_SETTING), "hub.settings.fields.SHARED"),
     ]
     return rows
 
@@ -407,13 +417,14 @@ def _project_rows() -> list[Row]:
     schema_src = "hub.project_config.schema"
     registry_src = "hub.settings.registry"
     return [
-        # Ruling O-S2: the project's own file is the home; these copies are shown, not edited.
-        Row("C1", c, "locales", "project_overview", CONTROL_READONLY, [], fields_src, read_only="project_copy"),
-        Row("C2", c, "glossary", "project_overview", CONTROL_READONLY, [], fields_src, read_only="project_copy"),
-        Row("C3", c, "do_not_translate", "project_overview", CONTROL_READONLY, [], fields_src,
-            read_only="project_copy"),
-        Row("C4", c, "parity_exceptions", "project_overview", CONTROL_READONLY, [], fields_src,
-            read_only="project_copy"),
+        # Ruling O-S2: the project's own file is the home; the tool keeps these copies only while changes to
+        # the project are not allowed (store.py refuses them once they are). Plan step 8 allows them again.
+        # Each copy shares one control with its home in the project file (joint), in the home's group: one choice,
+        # two places, and the control writes whichever one applies.
+        Row("C1", c, PROJECT_COPIES[0], "project_overview", "checklist", [], fields_src, joint="project_languages"),
+        Row("C2", c, PROJECT_COPIES[1], "project_problems", "list", [], fields_src, joint="project_glossary"),
+        Row("C3", c, PROJECT_COPIES[2], "project_problems", "list", [], fields_src, joint="english_words"),
+        Row("C4", c, PROJECT_COPIES[3], "project_problems", "list", [], fields_src, joint="allow_difference"),
         # Lets online services receive the project's texts, so it confirms first.
         Row("C5", c, optin.SETTING, "project_run", CONTROL_TOGGLE, optin.DEFAULT, "hub.keystore.optin.DEFAULT",
             confirm="cloud_engines"),
@@ -433,11 +444,11 @@ def _project_rows() -> list[Row]:
             "hub.mcp.access.PROJECT_DEFAULT", choices=access.CAP_WINDOWS, joint="unattended", confirm="unattended"),
         Row("D1", d, "name", "project_overview", CONTROL_READONLY, None, schema_src, read_only="header"),
         # Null: detected from the project's files.
-        Row("D2", d, "locales", "project_overview", "checklist", None, schema_src),
+        Row("D2", d, "locales", "project_overview", "checklist", None, schema_src, joint="project_languages"),
         Row("D3", d, "resources", "project_overview", "folder", None, schema_src),
         Row("D4", d, "parity_exceptions", "project_problems", "button", [], schema_src, joint="allow_difference"),
         Row("D5", d, "identical_allowed", "project_problems", "button", [], schema_src, joint="allow_difference"),
-        Row("D6", d, "dnt_terms", "project_problems", "list", [], schema_src),
+        Row("D6", d, "dnt_terms", "project_problems", "list", [], schema_src, joint="english_words"),
         Row("D7", d, "english_only", "project_problems", "button", [], schema_src),
         Row("D8", d, "register", "project_run", "pick", None, schema_src, choices=("formal", "informal", None)),
         Row("D9", d, "language_names", "project_overview", "pick", {}, schema_src),

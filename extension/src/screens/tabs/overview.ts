@@ -13,7 +13,10 @@
  *     problems, export, remove), showing only what applies;
  *   - add a language (a pick list of names, never a text box), find the translation files with VS
  *     Code's picker only when detection fails, and a Save to Project bar only after a change;
- *   - the animated chart of progress over time (dashboard/js/progress.js) and the settings notes.
+ *   - the animated chart of progress over time (dashboard/js/progress.js) and the settings notes;
+ *   - the project choices of catalog group project_overview (settings UI plan 4.5, projectSettings.ts):
+ *     which variety of a language, regional English from rules, the US spelling lists and the
+ *     languages in background runs, each with its (i) explanation and its outcome in its row.
  *
  * When the project's changes are not approved yet, the headline offers Allow Changes as the one primary
  * action and every button that would write the project is left out (screens/approval.ts).
@@ -36,6 +39,7 @@ import { RunOutcome } from "../runService";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { TabId } from "../protocol";
+import { OverviewSettingsView, handleOverviewSetting, overviewSettingsView } from "./projectSettings";
 
 // ---- view model (the screen's js/screens/tabs/overview.js draws exactly this) ----------------------
 
@@ -164,6 +168,11 @@ export interface OverviewState {
   dev: boolean;
   /** True while this tab's run is under way (buttons that start runs wait). */
   busy: boolean;
+  /**
+   * The project choices of this place (settings UI plan 4.5: varieties, regional English, US spelling
+   * lists, languages in background runs), from the settings catalog; null until the tool sent it.
+   */
+  projectSettings: OverviewSettingsView | null;
 }
 
 // ---- the memory the controller keeps between calls -------------------------------------------------
@@ -478,6 +487,9 @@ export function overviewState(ctx: TabContext): OverviewState {
     config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
     saveResult: m.results?.save || null, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
     translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
+    // Built in every view, so the choices follow the same checks as the rest; the screen draws them
+    // in the result view beside the language list.
+    projectSettings: overviewSettingsView(ctx),
   };
   const prereq = pre?.ok ? pre.data : null;
   // A missing prerequisite wins: nothing else can run until it is fixed (plan 4A.2 step 1).
@@ -540,6 +552,8 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "projconf.change", label: "Add Language", gate: "write" },
   { fn: "projconf.save", label: "Save to Project", gate: "write" },
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
+  // The project choices (settings UI plan 4.5): languages in background runs, a registry-only write.
+  { fn: "projects.set_locales", label: "Languages in Background Runs", gate: "write" },
   { fn: "run.real", label: "Translate Missing Texts", gate: "model" },
   { fn: "repair.preview", label: "Write Safe Fixes", gate: "read" },
   { fn: "repair.apply", label: "Write Safe Fixes", gate: "write" },
@@ -974,8 +988,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
   return {
     id: "overview",
     section: "audit",
-    // The prerequisite first (plan 4A.2); review only to pick the primary action and the per-language counts.
-    checks: ["prereq", "project", "history", "projconf", "review"],
+    // The prerequisite first (plan 4A.2); review only to pick the primary action and the per-language counts;
+    // settings for the catalog text and the registry values of the project choices (settings UI plan 4.5).
+    checks: ["prereq", "project", "history", "projconf", "review", "settings"],
     controls: CONTROLS,
     state: (ctx) => overviewState(ctx),
     // The Problems tab carries the problem count; Overview's own tab shows none.
@@ -1043,6 +1058,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         }
         case "pickSource":
           await pickSource(ctx);
+          return;
+        case "projectSetting":
+          // The project choices save from their own clicks, each with its outcome in its row.
+          await handleOverviewSetting(args, ctx);
           return;
         case "save":
           askSave(ctx);

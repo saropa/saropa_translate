@@ -42,7 +42,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(s.keep_awake, "while_running")
         self.assertEqual(s.schedule, sch.Schedule.default())
         self.assertEqual(s.limits, {"max_strings": None, "max_gpu_hours": None, "max_attempts": 3})
-        self.assertEqual((s.alerts.progress_pct, s.alerts.max_per_hour), (10, 3))
+        self.assertEqual((s.alerts.progress_pct, s.alerts.max_per_hour), (25, 3))
         self.assertEqual((s.logs.level, s.logs.keep_days), ("info", 30))
 
     def test_check_refuses_bad_values(self):
@@ -100,7 +100,8 @@ class AlertTests(unittest.TestCase):
     """Progress steps, the toast budget and the end alerts."""
 
     def test_progress_steps_and_hourly_limit(self):
-        a = al.Alerter()
+        # Every 10 percent (not the default 25) so the hourly limit is reached within one job.
+        a = al.Alerter(cfg.AlertSettings(progress_pct=10))
         now = env.START
         fired = []
         for done in range(1, 100):

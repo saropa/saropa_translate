@@ -31,8 +31,9 @@
     B26: "percent", B27: "seconds", B28: "hours", B33: "percent", B34: "per_hour", B36: "days", B47: "characters",
     B48: "seconds", B55: "seconds", C9: "texts", C10: "hours" };
   // What an empty value means for a row, by id; other rows read "Not set" (or "Automatic" for a folder).
+  // B1: no saved message language follows VS Code's display language (settings UI plan 4.6 item 2).
   const EMPTY_WORDS = { B11: "settings.no_limit", B12: "settings.no_limit", B33: "settings.value.never",
-    C8: "settings.value.same_as_shared" };
+    C8: "settings.value.same_as_shared", B1: "settings.value.same_as_vscode" };
 
   let holder = null;
   // The headline above everything (status, next step, check time).
@@ -136,6 +137,10 @@
       if (EMPTY_WORDS[row.id]) { return t(EMPTY_WORDS[row.id]); }
       return t(row.control === "folder" ? "settings.automatic" : "settings.value.not_set");
     }
+    // The progress step saves "Never" as 0, the value the tool reads as no progress notifications.
+    if (row.id === "B33" && value === 0) { return t("settings.value.never"); }
+    // A message language reads as its name ("English"), not its tag.
+    if (row.id === "B1" && typeof value === "string") { return languageName(value); }
     if (typeof value === "boolean") { return t(value ? "settings.on" : "settings.off"); }
     if (typeof value === "number") { return withUnit(row.id, value); }
     if (Array.isArray(value)) {
@@ -223,8 +228,12 @@
     ]), o.level);
   }
 
-  /** A row's pick list; each choice is sent by position, and the tool's default says "recommended". */
-  function pickControl(row) {
+  /**
+   * A row's pick list; each choice is sent by position, and the tool's default says "recommended". A
+   * choice for the open project (C8-C11) saves at once: the row says "Saving" before the extension
+   * answers, and a project that does not allow changes draws the list disabled with its reason.
+   */
+  function pickControl(row, status) {
     const choices = row.options.map(function (value, i) {
       const words = valueWords(row, value);
       return [i, i === row.defaultIndex ? t("settings.recommended", { value: words }) : words];
@@ -232,8 +241,45 @@
     const select = el("select", { class: "set-select", "aria-label": row.label, dataset: { focus: "pick-" + row.id } },
       choices.map(function (c) { return el("option", { value: String(c[0]), selected: c[0] === row.chosen, text: c[1] }); }));
     select.value = String(row.chosen);
-    select.addEventListener("change", function () { context.op("pick", { id: row.id, index: Number(select.value) }); });
-    return select;
+    // One save at a time per row, and none while the project does not allow changes.
+    select.disabled = Boolean(row.disabled || (row.outcome && row.outcome.phase === "saving"));
+    select.addEventListener("change", function () {
+      if (!row.project) { context.op("pick", { id: row.id, index: Number(select.value) }); return; }
+      // A confirm-marked cap asks first, so only a plain choice says "Saving" at once.
+      const value = row.options[Number(select.value)];
+      if (!(row.confirm && value !== null)) {
+        status.replaceChildren(kit.spinner(), el("span", { text: t("settings.saving") }));
+        select.disabled = true;
+      }
+      context.op("projectPick", { id: row.id, index: Number(select.value) });
+    });
+    return [select, row.disabled && row.reason ? el("span", { class: "set-note", text: row.reason }) : null];
+  }
+
+  /**
+   * The protected folders (ruling O-S5): saropa_lints first, always protected and never removable;
+   * each saved folder with Remove (by position, never by path); Add Folder..., which opens VS Code's
+   * folder picker; then the folders the PC environment adds, read only. Each click saves at once and
+   * says the outcome in the row.
+   */
+  function protectedControl(row) {
+    const p = row.protect;
+    const busy = Boolean(row.outcome && row.outcome.phase === "saving");
+    const lines = [el("li", { class: "set-protected-line set-protected-fixed" }, [kit.icon("lock"),
+      el("span", { text: t("settings.protected.always", { name: p.builtIn }) })])];
+    p.saved.forEach(function (s, i) {
+      lines.push(el("li", { class: "set-protected-line" }, [el("code", { class: "kit-path", text: s.folder }),
+        s.removable ? kit.button({ label: t("settings.protected.remove"), kind: "link", icon: "close", disabled: busy,
+          busyOnClick: false, onClick: function () { context.op("removeProtected", { index: i }); } })
+          : el("span", { class: "set-note", text: t("settings.protected.fixed") })]));
+    });
+    p.env.forEach(function (folder) {
+      lines.push(el("li", { class: "set-protected-line" }, [el("code", { class: "kit-path", text: folder }),
+        el("span", { class: "set-note", text: t("settings.protected.from_pc") })]));
+    });
+    return [el("ul", { class: "set-protected" }, lines),
+      el("div", { class: "set-row" }, kit.button({ label: t("settings.protected.add"), icon: "new-folder", disabled: busy,
+        onClick: function () { context.op("addProtected", {}); } }))];
   }
 
   /** A shown-only value, with why it is not changed here and, for VS Code values, a way to change them. */
@@ -243,7 +289,8 @@
     if (env) {
       // A key value never leaves the tool; the row says it is hidden instead.
       text = env.hidden ? t("settings.value.hidden") : env.value;
-    } else if (row.where === "vscode" && row.value === undefined) {
+    } else if ((row.where === "vscode" && row.value === undefined) || row.where === "no_project") {
+      // Nothing to show: a VS Code value this host cannot read, or a project choice with no project open.
       text = null;
     } else {
       text = valueWords(row, row.value);
@@ -676,7 +723,12 @@
       control = switchControl(row, status);
       kit.append(status, toggleOutcome(row));
     } else if (row.kind === "pick") {
-      control = pickControl(row);
+      control = pickControl(row, status);
+      // A project choice saves at once, so its outcome stands in the row like a switch's.
+      if (row.project) { kit.append(status, toggleOutcome(row)); }
+    } else if (row.kind === "protected") {
+      below = protectedControl(row);
+      kit.append(status, toggleOutcome(row));
     } else if (row.kind === "path" || row.kind === "action") {
       // A chosen folder or Resume says its outcome in the row like a switch does.
       control = row.kind === "path" ? pathControl(row) : actionControl(row);
@@ -691,7 +743,8 @@
     rowSlots[row.id] = el("div", { class: "set-item-confirm" });
     const refused = row.outcome && row.outcome.phase === "refused" ? row.outcome.level : null;
     const level = refused || (row.override || (row.env && row.env.level === "attention") ? "attention" : null);
-    const node = el("li", { class: "set-setting", dataset: { row: row.id } }, [
+    // A job kind switch (B30-B32) stands indented under the master switch it depends on.
+    const node = el("li", { class: row.sub ? "set-setting set-setting-sub" : "set-setting", dataset: { row: row.id } }, [
       el("div", { class: "set-setting-head" }, [el("span", { class: "set-setting-name" },
         [el("span", { class: "set-setting-label", text: row.label }), info.button]),
       el("span", { class: "set-setting-control" }, control)]),

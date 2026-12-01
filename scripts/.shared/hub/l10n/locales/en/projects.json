@@ -32,5 +32,14 @@
   "projects.approve.canceled": "Not approved; nothing changed.",
   "projects.approve.done": "Approved: the hub may now change the translation files of {name}.",
   "projects.revoke.done": "Approval taken back: the hub no longer changes the translation files of {name}.",
-  "projects.opt.json": "Print the list as JSON."
+  "projects.opt.json": "Print the list as JSON.",
+  "projects.set_active.help": "Include a project in checks and background runs (on), or leave it out (off).",
+  "projects.set_locales.help": "Limit background runs of a project to some languages; no language means all of them.",
+  "projects.opt.state": "on or off.",
+  "projects.opt.locales": "Language tags such as de or pt-BR; none for every language.",
+  "projects.set_active.on": "{name} takes part in checks and background runs.",
+  "projects.set_active.off": "{name} is left out of checks and background runs.",
+  "projects.set_locales.some": "Background runs of {name} cover only: {locales}.",
+  "projects.set_locales.all": "Background runs of {name} cover every language.",
+  "projects.set_locales.invalid": "Not a language tag that can be translated into: {tags}"
 }

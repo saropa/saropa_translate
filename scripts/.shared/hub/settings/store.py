@@ -14,6 +14,12 @@ only, and only for a project whose migration the owner approved
 the change is refused and returned as a change set that the owner's session
 files as a bug (ruling D35); nothing is written. This library never writes
 into another project's folder.
+
+Exception (settings UI ruling O-S2): the copies of the project-file fields
+(``catalog.PROJECT_COPIES``: languages, glossary, words kept in English,
+allowed differences) are written to the hub-side file only while the
+project is NOT approved, and refused once it is, because the project's own
+file is then their home.
 """
 from __future__ import annotations
 
@@ -173,6 +179,11 @@ def _project_view(root, entry: registry.RegisteredProject) -> dict:
             settings[name] = copy.deepcopy(value)
     return {"name": entry.name, "editable": entry.migration_approved,
             "editable_reason": None if entry.migration_approved else NOT_APPROVED,
+            # Settings UI plan step 8 (ruling O-S2): the tool's copies of the project-file fields are written
+            # only while changes to the project are not allowed; the screen says which home is in use.
+            "copy_editable": not entry.migration_approved,
+            # The project list fields shown where they are used (rows E1 and E3): runs and their languages.
+            "active": entry.active, "run_locales": list(entry.locales),
             "settings": settings, "config_findings": findings}
 
 
@@ -411,6 +422,12 @@ def _apply_project(base, name: str, parts: list[str], value: object, reason: str
         known = ", ".join(f"{_PROJECT_HEAD}.{n}" for n in fields.PROJECT)
         return ChangeResult(INVALID, scope, path, [f"path: unknown project setting; known: {known}"])
     section = parts[1]
+    # Ruling O-S2: the project's own file is the home of its languages, words, glossary and allowed
+    # differences. The tool keeps its copy only while changes to the project are not allowed, so once they
+    # are, the copy is no longer written and the change belongs in the project's file (projconf).
+    copy_section = section in catalog.PROJECT_COPIES
+    if copy_section and entry.migration_approved:
+        return ChangeResult(INVALID, scope, path, [t("cli.settings.project_home", path=path, name=name)])
     current_view = _project_view(base, entry)["settings"]
     current = current_view[section]
     updated, problem = _updated(current, parts[2:], value, fields.default(fields.PROJECT, section))
@@ -429,8 +446,9 @@ def _apply_project(base, name: str, parts: list[str], value: object, reason: str
     if updated == current:
         return ChangeResult(UNCHANGED, scope, path, [], old, new)
     # Not approved for migration: nothing is written; the owner's session
-    # files the change set as a bug in the hub (D35).
-    if not entry.migration_approved:
+    # files the change set as a bug in the hub (D35). The copies of O-S2 are the exception: the tool's
+    # folder is exactly where they are kept while the project does not allow changes.
+    if not entry.migration_approved and not copy_section:
         change_set = {"kind": CHANGE_SET_KIND, "project": name, "path": path, "old": old, "new": new,
                       "reason": reason, "requested_at": _stamp(moment), "requested_by": actor,
                       "why": NOT_APPROVED}

@@ -33,8 +33,8 @@ import { Bridge } from "./bridge";
 import { DaemonClient, readSession } from "./daemonClient";
 import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
-import { LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage, newBrokenText, runEndedText,
-  statusEvents } from "./notifier";
+import { JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage, jobAlertChoices,
+  newBrokenText, runEndedText, statusEvents } from "./notifier";
 import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo, repoRoot,
   sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
@@ -46,12 +46,13 @@ import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHRO
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
 import { CheckCache } from "./checks/cache";
 import { KINDS } from "./checks/kinds";
+import { SettingsData } from "./checks/kinds/settings";
 import { Scheduler, runCheckChild } from "./checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckKind, CheckResult, PrereqData, ProjectCheck, ProjectRef } from "./checks/types";
 import { REAL_TIMERS } from "./checks/watch";
 import { hoverProviders } from "./hover";
 import { LOG_FOLDER, isProtectedFolder, logRoot, writeLog } from "./logFile";
-import { childEnvFor } from "./pageGate";
+import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
@@ -186,7 +187,8 @@ class Extension {
     this.runs = new RunService({
       t, repo: () => this.repo(), buildRepo: () => this.buildRepo(), python: () => this.python(),
       logRoot: (tab) => this.logRootFor(tab),
-      env: () => process.env, now: () => new Date(), suspendWatch: () => this.scheduler.suspendWatch(),
+      // Runs say their messages in VS Code's language (plan 4.6 item 2); the go-ahead is still removed per run.
+      env: () => this.childBase(), now: () => new Date(), suspendWatch: () => this.scheduler.suspendWatch(),
       requestCheck: (kind, reason) => this.scheduler.request(kind, reason),
       onChange: (section, run) => this.runChanged(section, run),
       disabled: () => fixtures !== null, newId,
@@ -197,7 +199,9 @@ class Extension {
       // "not available yet" to every preview, and LookupService guessed the folder from the active
       // editor instead of using this window's project (the same folder the screens show).
       services: new ServiceRouter({
-        render: new RenderService({ repo: () => this.repo(), python: () => this.python(), log: (l) => this.log.appendLine(l) }),
+        render: new RenderService({ repo: () => this.repo(), python: () => this.python(), log: (l) => this.log.appendLine(l),
+          // The preview child's messages in VS Code's language too (plan 4.6 item 2).
+          env: () => this.childBase() }),
         lookup: new LookupService(() => this.lookupContext()),
       }),
       project: () => this.projectRef(), dev: () => this.developerFunctions(), translation: TRANSLATION_FEATURES,
@@ -307,7 +311,7 @@ class Extension {
     const repo = this.repo();
     const python = this.python();
     // Both conditions false: a check never hands on the owner go-ahead (contract C-C).
-    const env = { ...childEnvFor(process.env, false, false), [PROGRESS_ENV]: PROGRESS_VALUE, PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
+    const env = { ...childEnvFor(this.childBase(), false, false), [PROGRESS_ENV]: PROGRESS_VALUE, PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
     const cwd = repo || this.projectFolder() || os.homedir();
     const child = (args: string[]) => runCheckChild(spawn, python[0], [...python.slice(1), ...args], { cwd, env, timeoutMs: CHECK_TIMEOUT_MS, progress });
     this.log.appendLine(`check ${kind}: context for ${this.projectFolder() || "no folder"}`);
@@ -689,7 +693,7 @@ class Extension {
     let problem = "";
     try {
       const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window,
-        title: t("Saropa: writing the report") }, () => runner(python[0], args, childEnv(process.env), 120_000));
+        title: t("Saropa: writing the report") }, () => runner(python[0], args, childEnv(this.childBase()), 120_000));
       // Exit 1 still writes the page, in its error state.
       if (result.code === 0 || result.code === 1) {
         await vscode.env.openExternal(vscode.Uri.file(path.join(out, "report.html")));
@@ -938,6 +942,15 @@ class Extension {
     return isRepo(path.join(this.context.extensionPath, "tool"), fs.existsSync);
   }
 
+  /**
+   * The environment every child starts from: the extension host's own, with VS Code's display language
+   * as the language of the tool's messages unless the PC already names one (settings UI plan 4.6 item 2,
+   * gap G8). Each call site still removes what it must (childEnvFor, childEnv).
+   */
+  private childBase(): Record<string, string | undefined> {
+    return withDisplayLanguage(process.env, vscode.env.language);
+  }
+
   private python(): string[] {
     return pythonCommand(this.config().get<string>("pythonPath", ""), process.platform);
   }
@@ -947,10 +960,27 @@ class Extension {
     return this.config().get<boolean>("setup.checkUpdates", true);
   }
 
+  /**
+   * The notification limits: VS Code's own options (A5-A8; A7 and B34 are written together by one list)
+   * and the tool's job notification switches B30-B32 under the master switch A8 (settings UI plan 4.6
+   * item 1, gap G3), read from the latest settings check.
+   */
   private limits(): LimitOptions {
     const c = this.config();
+    const jobs = this.jobAlerts();
     return { batchMinutes: c.get<number>("toast.batchMinutes", 10), maxPerHour: c.get<number>("toast.maxPerHour", 3),
-      minSeverity: c.get<Severity>("toast.minSeverity", "hard"), jobs: c.get<boolean>("toast.jobs", true) };
+      minSeverity: c.get<Severity>("toast.minSeverity", "hard"), jobs: c.get<boolean>("toast.jobs", true),
+      start: jobs.start, finish: jobs.finish, failure: jobs.failure };
+  }
+
+  /**
+   * B30-B33 as the tool reported them in use (settings check `effective`), or the tool's defaults
+   * before the first settings check (jobAlertChoices). The last good check counts while a recheck fails.
+   */
+  private jobAlerts(): JobAlertChoices {
+    // The limiter is made in the constructor before the scheduler exists; the defaults apply until then.
+    const scheduler = this.scheduler as Scheduler | undefined;
+    return jobAlertChoices(goodData<SettingsData>(scheduler ? scheduler.get("settings") : null)?.data.view.effective);
   }
 
   // ---- start ---------------------------------------------------------------
@@ -1032,6 +1062,10 @@ class Extension {
     this.seedBroken();
     // Counts, icons, badge and status bar follow every check, whether or not a screen is open.
     const results = this.scheduler.onResult((result) => {
+      // New tool settings may change the job notification switches (B30-B32), so the limits follow them.
+      if (TRANSLATION_FEATURES && result.kind === "settings") {
+        this.limiter.configure(this.limits());
+      }
       this.recordTool(result);
       this.suite.checkDone(result, this.projectFolder());
       this.noticeNewBroken(result);
@@ -1256,7 +1290,8 @@ class Extension {
     } catch (err) {
       failure = err instanceof HubError ? err : new HubError(String(err), "offline");
     }
-    for (const event of doc ? statusEvents(this.lastStatus, doc, t) : []) {
+    // Progress comes every B33 percent (none when the tool says never).
+    for (const event of doc ? statusEvents(this.lastStatus, doc, t, this.jobAlerts().progressPct) : []) {
       this.showToast(this.limiter.offer(event));
     }
     this.lastStatus = doc;
@@ -1445,7 +1480,7 @@ class Extension {
     let output = "";
     try {
       // The same child environment as the report: the owner go-ahead is never passed on.
-      const result = await runner(cmd.file, cmd.args, childEnv(process.env), 60_000);
+      const result = await runner(cmd.file, cmd.args, childEnv(this.childBase()), 60_000);
       output = result.stdout;
       items = parseItems(result.stdout);
     } catch (err) {

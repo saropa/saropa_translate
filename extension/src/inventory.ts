@@ -159,8 +159,13 @@ export const INVENTORY: readonly InventoryEntry[] = [
 
   // ---- The open project's settings, where they are used (there is no Project tab) ----
   auto("projconf.show", "overview"),
-  control("projconf.change", "overview", { also: ["problems"] }),
+  // Review adds glossary entries with it too (settings UI plan 4.5: Add to Glossary on a reviewed text);
+  // Translate sets the tone per language with it (settings UI plan 4.5, D8).
+  control("projconf.change", "overview", { also: ["problems", "review", "translate"] }),
   control("projconf.save", "overview"),
+  // The project's registry entry, where it is used (settings UI plan 4.5): E3 on Overview, E1 on Translate.
+  control("projects.set_locales", "overview"),
+  control("projects.set_active", "translate"),
 
   // ---- Setup > Settings, developer only ----
   control("projects.list", "settings", { dev: true }),
@@ -215,8 +220,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("profile_storage.dry_run", "settings", { by: "profile_storage.measure" }),
   control("profile_storage.measure", "settings"),
   auto("settings.show", "settings"),
-  // Engines saves the settings beside the models with it too (settings UI plan 4.4).
-  control("settings.set", "settings", { also: ["engines"] }),
+  // Engines saves the settings beside the models with it too (settings UI plan 4.4); Translate saves the
+  // project's online services and reuse choices with it (settings UI plan 4.5, C5-C7).
+  control("settings.set", "settings", { also: ["engines", "translate"] }),
   auto("settings.history", "settings"),
   auto("daemon.status", "settings", { dev: true }),
   auto("daemon.signals", "settings", { dev: true }),

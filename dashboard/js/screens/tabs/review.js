@@ -121,6 +121,8 @@
     let chip = null;
     let model = null;
     let editing = null;
+    // The open Add to Glossary bar (one row at a time, like the editor): its row id, typed texts and node.
+    let glossing = null;
     let confirmId = null;
     // Ticked texts of the backup preview, and whether a person's texts may be put back too (off by default).
     let restoreTicked = {};
@@ -651,9 +653,12 @@
         { id: "approve", label: t("review.row.approve"), hidden: locked || row.chips.indexOf("approved") >= 0 },
         { id: "lock", label: t("review.row.lock"), hidden: locked },
         { id: "unlock", label: t("review.row.unlock"), hidden: !locked },
-        { id: "useEnglish", label: t("review.row.use_english"), hidden: locked || row.value === null }
+        { id: "useEnglish", label: t("review.row.use_english"), hidden: locked || row.value === null },
+        // A glossary entry belongs to the open project (settings UI plan 4.5), so not over every project.
+        { id: "glossary", label: t("review.row.glossary"), hidden: every() || !row.english }
       ], onSelect: function (id) {
         if (id === "edit") { startEdit(row); return; }
+        if (id === "glossary") { startGlossary(row); return; }
         act(id, [row.id], id === "redo" ? { model: model } : null);
       } });
       menu.attach(holder);
@@ -665,6 +670,77 @@
       editing = { id: row.id, value: row.value || "" };
       delete contents[row.id];
       drawList(false);
+    }
+
+    /** Open the Add to Glossary bar of a row, prefilled with its English and its translation. */
+    function startGlossary(row) {
+      glossing = { id: row.id, term: row.english, translation: row.value || "", sent: false, node: null };
+      delete contents[row.id];
+      drawList(false);
+      kit.nextFrame(function () { if (glossing && glossing.first) { glossing.first.focus(); } });
+    }
+
+    /**
+     * A setting's name with its (i) button, which opens the catalog's explanation inline under it (settings
+     * UI plan 4.7 item 2): a real button (Enter and Space), aria-expanded set. Without a catalog text (the
+     * settings were not read yet) the plain title stands alone.
+     */
+    function settingTitle(rowId, setting, fallback) {
+      const label = setting ? setting.label : fallback;
+      const title = el("span", { class: "review-bar-title", text: label });
+      if (!setting || !setting.about) {
+        return { head: el("div", { class: "review-bar-head" }, [title]), about: null };
+      }
+      const aboutId = "review-about-" + String(rowId).replace(/[^A-Za-z0-9_-]/g, "_") + "-" + setting.id;
+      const about = el("p", { class: "set-about", id: aboutId, hidden: true, text: setting.about });
+      const button = kit.iconButton("info", t("review.bar.info", { name: label }), function () {
+        about.hidden = !about.hidden;
+        button.setAttribute("aria-expanded", String(!about.hidden));
+      }, { class: "set-info" });
+      button.setAttribute("aria-expanded", "false");
+      button.setAttribute("aria-controls", aboutId);
+      return { head: el("div", { class: "review-bar-head set-setting-name" }, [title, button]), about: about };
+    }
+
+    /**
+     * The Add to Glossary bar in the row: the English term and this language's translation, each one line
+     * and editable, a button that names the action, and Cancel. Built once per opening so typed text
+     * survives redraws; the outcome comes back into the row (green line, or red with the tool's reason).
+     */
+    function glossaryBar(row) {
+      if (glossing.node) { return glossing.node; }
+      const bar = glossing;
+      const box = function (field, label, lang) {
+        const input = el("input", { type: "text", class: "review-edit-box review-bar-input", maxlength: "300", "aria-label": label, lang: lang });
+        input.value = bar[field] || "";
+        input.addEventListener("input", function () { bar[field] = input.value; });
+        return { input: input, node: el("label", { class: "review-bar-field" }, [el("span", { class: "review-tag", text: label }), input]) };
+      };
+      const title = settingTitle(row.id, state.glossary, t("review.glossary.title"));
+      const term = box("term", t("review.glossary.term"), "en");
+      const translation = box("translation", t("review.glossary.translation", { language: languageName(row.locale) }), row.locale);
+      const send = function () {
+        bar.sent = true;
+        ctx.op("glossary", { id: row.id, term: bar.term || "", translation: bar.translation || "" });
+      };
+      const cancel = function () {
+        glossing = null;
+        delete contents[row.id];
+        drawList(false);
+      };
+      bar.first = term.input;
+      bar.node = el("div", { class: "review-edit review-bar", role: "group", "aria-label": t("review.row.glossary") }, [
+        title.head, title.about, term.node, translation.node,
+        // Where the change lands: the tool keeps it until Save to Project writes it into the project.
+        el("p", { class: "kit-muted", text: t("review.bar.copy") }),
+        el("div", { class: "kit-actions" }, [kit.button({ label: t("review.glossary.save"), icon: "book", onClick: send }),
+          kit.button({ label: t("review.edit.cancel"), kind: "link", onClick: cancel })])]);
+      bar.node.addEventListener("keydown", function (event) {
+        // Escape leaves the bar without saving; Enter in a box sends, as in a one-line form.
+        if (event.key === "Escape") { cancel(); }
+        if (event.key === "Enter" && event.target && String(event.target.tagName).toLowerCase() === "input") { send(); }
+      });
+      return bar.node;
     }
 
     /** The inline editor: a text box, a placeholder warning while typing, Save Text and Cancel. */
@@ -731,14 +807,22 @@
           row.value === null ? el("span", { class: "review-text kit-muted", text: t("review.row.none") })
             : el("span", { class: "review-text", dir: "auto", text: row.value })]);
       }
+      // A glossary bar whose change went through closes; the green line takes its place.
+      const note = (state.notes || {})[row.id] || null;
+      if (note && glossing && glossing.id === row.id && glossing.sent) { glossing = null; }
+      const bar = glossing && glossing.id === row.id ? glossaryBar(row) : null;
       kit.append(holder, [head, english, texts, el("p", { class: "review-id", text: row.key }),
-        editing && editing.id === row.id ? null : rowActions(row, holder)]);
+        editing && editing.id === row.id ? null : rowActions(row, holder), bar,
+        note ? kit.statusFrame(el("p", { class: "review-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note })]), "ok")
+          : null]);
       return holder;
     }
 
     /** The content of a row, made again only when the row or its editing state changed. */
     function contentOf(row) {
-      const sig = JSON.stringify([row, chip, state.translation, editing && editing.id === row.id]);
+      // The glossary bar and the row's green line are part of what the content shows.
+      const sig = JSON.stringify([row, chip, state.translation, editing && editing.id === row.id, glossing && glossing.id === row.id,
+        (state.notes || {})[row.id] || null]);
       const known = contents[row.id];
       if (known && known.sig === sig) {
         return known.node;

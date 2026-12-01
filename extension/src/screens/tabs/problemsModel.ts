@@ -12,6 +12,7 @@
 import * as crypto from "crypto";
 
 import { BadTranslations, QaItem, QaView, RepairsData } from "../../checks/kinds/repairs";
+import { CatalogRow, SettingsData } from "../../checks/kinds/settings";
 import { ProblemKind, ProblemSeverity, ProjectCheck } from "../../checks/types";
 
 /** One problem row of project-check.v1 (`checks` is in the contract; checks/types.ts predates it). */
@@ -21,7 +22,11 @@ export type Problem = ProjectCheck["problems"][number] & { checks?: string[] };
 export type Repair = RepairsData["repairs"][number];
 
 /** What a row offers; the screen turns each id into its button or menu entry. */
-export type RowAction = "fix" | "edit" | "fine" | "keepText" | "keepWord" | "remove" | "removeUnused" | "where" | "meaning";
+export type RowAction = "fix" | "edit" | "fine" | "keepText" | "keepWord" | "remove" | "removeUnused" | "where" | "meaning"
+  /** Allow This Difference (settings UI plan 4.5): a parity exception (D4) or a text allowed to match English (D5). */
+  | "allowDiff"
+  /** Add to Glossary (settings UI plan 4.5, ruling O-S2): one fixed translation in the project's glossary. */
+  | "glossary";
 
 /** The severities in their fixed order, worst first (contract: groups and rows follow it). */
 export const SEVERITIES: readonly (ProblemSeverity)[] = ["broken", "warning", "missing", "unused"];
@@ -116,6 +121,12 @@ export interface RowView {
   dynamic: boolean;
   /** Words of the English that "Always Keep a Word in English" offers, in order. */
   words: string[];
+  /**
+   * Which project list "Allow This Difference" adds the row to: "parity" (a lost or extra placeholder or
+   * link, catalog D4, a reason required) or "identical" (left the same as English, catalog D5); null when
+   * the row offers no such action.
+   */
+  allow: AllowKind | null;
   actions: RowAction[];
 }
 
@@ -189,6 +200,10 @@ export interface ProblemsState {
   dev: boolean;
   /** Model runs are allowed (owner ruling O2); Check Meaning also needs developer functions. */
   translation: boolean;
+  /** Names and (i) texts of Allow This Difference and Add to Glossary from the settings catalog (plain words when null). */
+  settings: ActionSettings;
+  /** Rows whose Allow This Difference or Add to Glossary went through: the green line shown in that row. */
+  notes: Record<string, string>;
 }
 
 /** Where to land when the tab is opened from elsewhere (openScreen("problems", args)). */
@@ -263,6 +278,36 @@ export function keepWords(english: string): string[] {
   return words;
 }
 
+/** The two project lists "Allow This Difference" writes to (settings UI plan 4.5). */
+export type AllowKind = "parity" | "identical";
+
+/** The validator check whose span count mismatch a parity exception (D4) silences. */
+const PARITY_CHECK = "parity.count";
+/** The validator check whose "same as English" finding an identical-allowed entry (D5) silences. */
+const IDENTICAL_CHECK = "english.leftover";
+/** Kinds a parity.count finding lands in that a parity exception covers (brand names keep their own action). */
+const PARITY_KINDS: readonly ProblemKind[] = ["placeholder_changed", "markup_broken"];
+
+/**
+ * Which "Allow This Difference" list fits a problem, or null. Decided by the row's check ids when the
+ * tool sent them (a placeholder_changed row from brace.imbalance is not a count difference, so an
+ * exception would not silence it); an older check without ids falls back to the kind alone.
+ */
+export function allowKindOf(p: Pick<Problem, "kind" | "severity" | "checks">): AllowKind | null {
+  const checks = p.checks || [];
+  // A missing text has no translation to differ, so neither list applies.
+  if (p.severity === "missing") {
+    return null;
+  }
+  if ((PARITY_KINDS as readonly string[]).includes(p.kind) && (!checks.length || checks.includes(PARITY_CHECK))) {
+    return "parity";
+  }
+  if (p.kind === "english_left" && (!checks.length || checks.includes(IDENTICAL_CHECK))) {
+    return "identical";
+  }
+  return null;
+}
+
 /** The actions a problem row offers, worst-fit last; the screen shows the first ones as buttons. */
 export function problemActions(p: Problem, repair: Repair | null, dev: boolean): RowAction[] {
   const actions: RowAction[] = [];
@@ -279,6 +324,14 @@ export function problemActions(p: Problem, repair: Repair | null, dev: boolean):
   }
   if ((KEEP_KINDS as readonly string[]).includes(p.kind) && keepWords(p.english).length) {
     actions.push("keepWord");
+  }
+  // Allow This Difference only where one of the two project lists silences the row's own check.
+  if (allowKindOf(p)) {
+    actions.push("allowDiff");
+  }
+  // A glossary entry needs an English term to start from; every problem row of a text has one.
+  if (p.english.trim()) {
+    actions.push("glossary");
   }
   // A missing text has no translation to remove.
   if (p.severity !== "missing") {
@@ -313,6 +366,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
         needsReview: !!repair.needs_review } : null,
       dynamic: false,
       words: (KEEP_KINDS as readonly string[]).includes(p.kind) ? keepWords(p.english) : [],
+      allow: allowKindOf(p),
       actions: problemActions(p, repair, dev),
     };
   });
@@ -336,7 +390,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       // A document from an older tool has no reason: "dynamic_prefix" was the only uncertain case then. A certain
       // text in an English-only project carries "english_only", so the screen says to remove it by hand.
       detail: u.dynamic ? (u.reason || "dynamic_prefix") : englishOnly ? ENGLISH_ONLY_DETAIL : "", known: false, where,
-      repair: null, dynamic: !!u.dynamic, words: [], actions: u.dynamic ? (where.length ? ["where"] : []) : certain,
+      repair: null, dynamic: !!u.dynamic, words: [], allow: null, actions: u.dynamic ? (where.length ? ["where"] : []) : certain,
     });
   }
   // Texts Saropa Lints found in code: a warning each, whose one action opens the line.
@@ -345,7 +399,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     rows.push({
       id: l.id, group: groupId("warning", NOT_IN_CATALOG), severity: "warning", kind: NOT_IN_CATALOG, key: where[0].label,
       locale: check.source?.locale || "en", resource: l.file, english: l.title, value: null, detail: l.detail || l.ruleId,
-      known: false, where, repair: null, dynamic: false, words: [], actions: ["where"],
+      known: false, where, repair: null, dynamic: false, words: [], allow: null, actions: ["where"],
     });
   }
   return rows;
@@ -427,8 +481,12 @@ export function removeUnusedArgs(project: string, resource: string, keys: string
   return ["keyscan", "remove", "--resource", resource, "--", project, ...keys];
 }
 
+/** The projconf change ops the Problems and Review tabs send (project-config-change.v1). */
+export type ProjconfOp = "add-dnt" | "remove-dnt" | "add-english-only" | "remove-english-only"
+  | "add-parity-exception" | "add-identical-allowed" | "add-glossary";
+
 /** `projconf <folder> change --op OP --value V --json` (project-config-change.v1); the `=` form keeps a "-" value a value. */
-export function projconfArgs(folder: string, op: "add-dnt" | "remove-dnt" | "add-english-only" | "remove-english-only", value: string): string[] {
+export function projconfArgs(folder: string, op: ProjconfOp, value: string): string[] {
   return ["projconf", folder, "change", "--op", op, `--value=${value}`, "--json"];
 }
 
@@ -494,4 +552,78 @@ export function repairApplyResult(json: unknown): { written: string[]; refused: 
     })
     : [];
   return { written, refused };
+}
+
+// ---- project list values (settings UI plan 4.5) -------------------------------------------------
+
+/** Longest reason, term or translation the inline bars accept (one short line each). */
+export const MAX_SHORT_TEXT = 300;
+
+/**
+ * One trimmed line of typed text, or null when it is empty, too long, or holds a line break or other
+ * control character (the tool refuses those for a key or reason, so the tab says so first).
+ */
+export function oneLine(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const text = value.trim();
+  // \p{Cc} covers line breaks and tabs: a reason or term is one line in the project file.
+  if (!text || text.length > MAX_SHORT_TEXT || /\p{Cc}/u.test(text)) {
+    return null;
+  }
+  return text;
+}
+
+/**
+ * The `add-parity-exception` value: `{"key","reason","locales":[TAG]}`, scoped to the row's language.
+ * The resource is left out: rows carry the language file's path, not the resource name the project
+ * file uses, and a wrong name would make the project file invalid. JSON.stringify escapes quotes and
+ * keeps non-Latin text as is, so the tool reads back exactly what was typed.
+ */
+export function parityExceptionValue(key: string, locale: string, reason: string): string {
+  return JSON.stringify({ key, reason, locales: [locale] });
+}
+
+/** The `add-identical-allowed` value: `{"key","locales":[TAG]}` (no reason: catalog D5 records none). */
+export function identicalAllowedValue(key: string, locale: string): string {
+  return JSON.stringify({ key, locales: [locale] });
+}
+
+/**
+ * The `add-glossary` value: `{"term","translations":{TAG:text}}`, or the term alone when no translation
+ * was typed (the tool refuses an empty translation; an existing term then keeps its translations).
+ */
+export function glossaryValue(term: string, locale: string, translation: string | null): string {
+  return JSON.stringify(translation ? { term, translations: { [locale]: translation } } : { term });
+}
+
+/** A catalog row's name and (i) text, for the inline bars of these row actions. */
+export interface ActionSetting {
+  id: string;
+  label: string;
+  about: string;
+}
+
+/** The catalog texts of the row actions; each null when the settings check has not run (plain text then). */
+export interface ActionSettings {
+  parity: ActionSetting | null;
+  identical: ActionSetting | null;
+  glossary: ActionSetting | null;
+}
+
+/** Catalog rows of the actions: D4 and D5 (joint allow_difference) and C2 (joint project_glossary). */
+export const PARITY_ROW = "D4";
+export const IDENTICAL_ROW = "D5";
+export const GLOSSARY_ROW = "C2";
+
+/** The texts of the actions from the settings check's catalog (only rows with a label count). */
+export function actionSettings(data: SettingsData | null): ActionSettings {
+  const rows: CatalogRow[] = data?.view?.catalog?.rows || [];
+  const text = (id: string): ActionSetting | null => {
+    const row = rows.find((r) => r.id === id);
+    // An older tool without labels: the screen falls back to its own plain words.
+    return row && row.label ? { id: row.id, label: row.label, about: row.about || "" } : null;
+  };
+  return { parity: text(PARITY_ROW), identical: text(IDENTICAL_ROW), glossary: text(GLOSSARY_ROW) };
 }

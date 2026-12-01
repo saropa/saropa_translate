@@ -11,7 +11,10 @@
  *   - Redo: a preview first (no model), then the inline confirmation; only that click hands the owner
  *     go-ahead to the one redo child (owner ruling O2). The model picker sends the chosen model;
  *   - Restore Old, Use English Instead, Import Corrections, Allow Changes: always the
- *     inline confirmation first (they replace translations or change a safety setting).
+ *     inline confirmation first (they replace translations or change a safety setting);
+ *   - Add to Glossary (settings UI plan 4.5, ruling O-S2): an inline bar in the row with the English term
+ *     and the translation; `projconf change --op add-glossary` changes the tool's copy of the project
+ *     settings only (Save to Project on Overview writes it), so it runs from the bar's own button.
  *
  * Also on this tab: a "Projects" picker (this project, or every project, which runs the level changes
  * with --all-projects), the "Fails a newer check" group, Restore From Backup (the preview loads itself,
@@ -28,6 +31,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
+import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult } from "../../checks/types";
 import { stamp } from "../../logFile";
 import { ApprovalSwitch, approvalLabel, approvalOpLine, approvalStaleLine, approvalSwitch, changeApproval } from "../approval";
@@ -40,6 +44,8 @@ import {
   parseRestorePreview, pick, previewFacts, queueArgs, redoPreviewArgs, redoRunArgs, restorable, restoreArgs, restoreCalls,
   restorePreviewArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
 } from "./reviewModel";
+// The glossary value and the projconf command line are shared with Problems: one definition of each.
+import { ActionSetting, actionSettings, glossaryValue, oneLine, projconfArgs } from "./problemsModel";
 
 // ---- what the screen gets ---------------------------------------------------------------------
 
@@ -135,6 +141,10 @@ export interface ReviewView {
   restore: RestoreView | null;
   /** Developer only: files of the old generator that would put saved values back; null when not shown. */
   oldGenerator: string[] | null;
+  /** Add to Glossary's name and (i) text from the settings catalog (C2); null: the screen's plain words. */
+  glossary: ActionSetting | null;
+  /** Rows whose Add to Glossary went through: the green line shown in that row, by row id. */
+  notes: Record<string, string>;
 }
 
 // ---- hooks (the one VS Code call, and the clock and files for the tests) --------------------------
@@ -200,6 +210,8 @@ interface Memory {
   notice: Notice | null;
   scope: Scope;
   restore: { run: string; preview: RestorePreview | null; loading: boolean; error: string | null };
+  /** The green line of a row whose Add to Glossary went through, by row id. */
+  notes: Record<string, string>;
 }
 
 /**
@@ -219,6 +231,7 @@ function mem(ctx: TabContext): Memory {
   // This project is the default every time another folder is opened (memory is cleared then).
   m.scope = m.scope || "this";
   m.restore = m.restore || { run: "", preview: null, loading: false, error: null };
+  m.notes = m.notes || {};
   return m as Memory;
 }
 
@@ -325,7 +338,15 @@ function state(ctx: TabContext): ReviewView {
     stricterUnknown: every ? !!all && all.stricter === null : !!data && data.stricter === null,
     restore: restoreView(ctx, data),
     oldGenerator: ctx.dev && !every && data?.oldGenerator?.length ? data.oldGenerator : null,
+    glossary: actionSettings(settingsData(ctx)).glossary,
+    notes: { ...m.notes },
   };
+}
+
+/** The newest settings check data (watched: read once any screen ran it), or null. */
+function settingsData(ctx: TabContext): SettingsData | null {
+  const r = ctx.check<SettingsData>("settings");
+  return (r?.ok ? r.data : r?.lastGood?.data) || null;
 }
 
 // ---- running ----------------------------------------------------------------------------------------
@@ -877,6 +898,62 @@ function exportForTranslator(ctx: TabContext, args: unknown): void {
   }
 }
 
+/**
+ * Add to Glossary on one reviewed text (settings UI plan 4.5): the typed English term and, when one was
+ * typed, the translation for the row's language go into the tool's copy of the project's glossary. The
+ * row shows a spinner, then a green line or the tool's reason in red. No approval is asked: the
+ * project's own file changes only through Save to Project on Overview.
+ */
+async function addToGlossary(ctx: TabContext, a: Record<string, unknown>): Promise<void> {
+  const t = ctx.t;
+  const folder = folderOf(ctx);
+  // No folder open: folderOf already said what to do.
+  if (!folder) {
+    return;
+  }
+  const m = mem(ctx);
+  const id = typeof a.id === "string" ? a.id : "";
+  const row = rowsNow(ctx).rows.find((r) => r.id === id);
+  // A row that left the list (or an id the screen made up) gets a line, never a silent click.
+  if (!row) {
+    notify(ctx, { tone: "attention", text: t("That text is no longer in the list. Nothing was saved.") });
+    return;
+  }
+  const term = oneLine(a.term);
+  // The term is required; the tool refuses an empty one.
+  if (!term) {
+    m.errors[row.id] = t("Type the English term first, on one line.");
+    ctx.refresh();
+    return;
+  }
+  // An empty translation is left out (the term alone is an entry); a multi-line one is refused.
+  const typed = typeof a.translation === "string" ? a.translation.trim() : "";
+  const translation = typed ? oneLine(typed) : null;
+  if (typed && !translation) {
+    m.errors[row.id] = t("The translation must be one short line.");
+    ctx.refresh();
+    return;
+  }
+  m.busy = [...new Set([...m.busy, row.id])];
+  delete m.errors[row.id];
+  delete m.notes[row.id];
+  ctx.refresh();
+  try {
+    const outcome = await ctx.run({ label: t("Adding {term} to the glossary", { term }), script: "translate",
+      args: projconfArgs(folder, "add-glossary", glossaryValue(term, row.locale, translation)), log: "onFailure" });
+    if (outcome.ok) {
+      m.notes[row.id] = t("Added to the glossary. Save to Project on Overview writes it into the project.");
+      // Overview's project settings show the glossary; read them again.
+      ctx.requestCheck("projconf", "add-glossary");
+    } else {
+      m.errors[row.id] = outcome.summary || t("The setting could not be changed.");
+    }
+  } finally {
+    m.busy = m.busy.filter((x) => x !== row.id);
+    ctx.refresh();
+  }
+}
+
 /** The ops the screen sends (each named in `controls` or a row action). */
 async function handle(op: string, args: unknown, ctx: TabContext): Promise<void> {
   const t = ctx.t;
@@ -1040,6 +1117,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       // is not known yet), so the notice says why instead of the button looking dead.
       notify(ctx, { tone: "attention", text: approvalOpLine(ctx) });
       return;
+    case "glossary":
+      await addToGlossary(ctx, a);
+      return;
     case "dismissNotice":
       notify(ctx, null);
       return;
@@ -1102,6 +1182,8 @@ const controls: ControlSpec[] = [
   { fn: "levels.all_projects", label: "Projects: Every project", gate: "write" },
   { fn: "restore", label: "Restore From Backup", gate: "write" },
   { fn: "redo.check", label: "Old generator warning", gate: "auto" },
+  // Settings UI plan 4.5: a fixed translation from the reviewed row (tool's copy; Save to Project writes it).
+  { fn: "projconf.change", label: "Add to Glossary", gate: "write" },
 ];
 
 export const controller: TabController = {
@@ -1110,7 +1192,8 @@ export const controller: TabController = {
   // The prerequisite comes first on every tab; engines fills the redo model picker by itself.
   checks: ["prereq", "review", "engines"],
   // Read only after "Every project" is picked.
-  watches: ["review_all"],
+  // The settings catalog names Add to Glossary with its (i) text once any screen has read it.
+  watches: ["review_all", "settings"],
   controls,
   state,
   count,

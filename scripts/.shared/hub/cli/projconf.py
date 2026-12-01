@@ -6,6 +6,12 @@ Command (``scripts/translate.py projconf ...``)::
     projconf <folder> change --op OP --value V --json
     projconf <folder> save --preview|--apply --json
 
+Settings UI plan step 8 (section 4.5, ruling O-S2) adds the project choices
+shown where they are used: ``set-language-name``, ``set-register``,
+``english-variants``, ``add-parity-exception``, ``add-identical-allowed`` and
+``add-glossary``. Like every other op they change only the tool's copy;
+Save to Project writes them into an approved project.
+
 Documents: ``docs/contracts/project-config*.v1.md``. The output is always
 JSON; ``--json`` is accepted because the contract's command lines carry it.
 
@@ -24,6 +30,8 @@ from __future__ import annotations
 
 import copy
 import re
+import datetime as _dt
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,7 +52,24 @@ NAME = "projconf"
 HELP = "projconf.help"
 # The changes ``change --op`` accepts (contract C-D).
 CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-english-only",
-              "remove-english-only", "set-source", "add-resource")
+              "remove-english-only", "set-source", "add-resource",
+              # Settings UI plan step 8: the project choices placed on Overview, Problems, Review and Translate.
+              "set-language-name", "set-register", "english-variants", "add-parity-exception",
+              "add-identical-allowed", "add-glossary")
+# Tones a screen offers per language (plan 4.5 "Tone"); "" in a set-register value means "Not set".
+REGISTERS = ("formal", "informal")
+# The english-variants actions: switch the rules on or off, or add and remove one pattern or phrase.
+VARIANT_ACTIONS = ("enable", "disable", "add-keep", "remove-keep", "add-phrase", "remove-phrase")
+# Languages whose bare tag does not say which variety the project means (plan 4.5 "Which Portuguese,
+# Chinese..."), each with the English names a screen offers. One place; projconf show sends them.
+VARIETIES = {
+    "pt": ("Brazilian Portuguese", "European Portuguese"),
+    "zh": ("Simplified Chinese", "Traditional Chinese"),
+    "es": ("European Spanish", "Latin American Spanish"),
+    "fr": ("European French", "Canadian French"),
+}
+# Longest language name a screen or the CLI may store (it goes inside the prompt's first sentence).
+_MAX_NAME = 60
 
 # Document schema ids, one place each.
 VIEW_SCHEMA = "project-config.v1"
@@ -57,7 +82,12 @@ INVALID = "projconf.refused.invalid_value"
 UNREADABLE = "projconf.refused.unreadable"
 # The parts of a settings file these commands change. A save replaces only
 # these, so every other key of the project's file survives.
-MANAGED = ("locales", "resources", "dnt_terms", "english_only")
+MANAGED = ("locales", "resources", "dnt_terms", "english_only",
+           # Plan step 8: the project choices the new ops change (glossary is a reserved key, stored as is).
+           "parity_exceptions", "identical_allowed", "register", "language_names", "english_variants",
+           "glossary")
+# Managed keys an op can remove entirely (no rule left): absent from the copy means removed on save.
+_REMOVABLE = ("register",)
 
 
 def configure(parser) -> None:
@@ -208,6 +238,60 @@ def _sources(data: Mapping) -> list[str]:
     return [r.get("source") or r.get("pattern") or r["name"] for r in data.get("resources", [])]
 
 
+def _plain_rule(rule: object) -> str | None:
+    """The one locale of a register rule a screen made (value and one locale only), else None."""
+    # Rules written by hand (a key or resource scope, several locales) are kept and never shown as a pick.
+    if (isinstance(rule, Mapping) and set(rule) == {"value", "locales"} and isinstance(rule["locales"], list)
+            and len(rule["locales"]) == 1 and isinstance(rule["locales"][0], str)):
+        return rule["locales"][0]
+    return None
+
+
+def _register_view(data: Mapping) -> tuple[dict[str, str], str | None]:
+    """``(tone per language, tone for every text)`` as the screen shows them (plan 4.5 "Tone")."""
+    register = data.get("register")
+    # The plain form is one tone for every string of the project.
+    if isinstance(register, str):
+        return {}, register
+    per: dict[str, str] = {}
+    general = None
+    for rule in register if isinstance(register, list) else []:
+        tag = _plain_rule(rule)
+        if tag is not None:
+            per[tag] = rule["value"]
+        # A rule with no scope at all is the tone for every text (the first of them, as written).
+        elif isinstance(rule, Mapping) and set(rule) == {"value"} and general is None:
+            general = rule["value"]
+    return per, general
+
+
+def _variants_view(data: Mapping) -> dict:
+    """The ``english_variants`` choices with their defaults filled in (plan 4.5 English variants row)."""
+    raw = data.get("english_variants") if isinstance(data.get("english_variants"), Mapping) else {}
+    return {"enabled": raw.get("enabled", True) is not False, "keep_us_keys": list(raw.get("keep_us_keys", [])),
+            "protected_phrases": list(raw.get("protected_phrases", []))}
+
+
+def _glossary_view(data: Mapping) -> list[dict]:
+    """The project's glossary entries, each with its term, translations and note (reserved key)."""
+    rows = data.get("glossary") if isinstance(data.get("glossary"), list) else []
+    return [{"term": r.get("term", ""), "translations": dict(r.get("translations") or {}), "note": r.get("note", "")}
+            for r in rows if isinstance(r, Mapping)]
+
+
+def _varieties(listed: list[str]) -> dict[str, list[str]]:
+    """For each listed language whose tag alone is ambiguous, the variety names a screen offers."""
+    # Only the bare tag is ambiguous: pt-BR already says which Portuguese.
+    return {tag: list(VARIETIES[fold(tag)]) for tag in listed if fold(tag) in VARIETIES}
+
+
+def _empty_config() -> dict:
+    """The ``config`` block with nothing in it (unreadable settings, or nothing found)."""
+    return {"locales": [], "dnt_terms": [], "english_only": [], "language_names": {}, "register": {},
+            "register_all": None, "english_variants": _variants_view({}), "parity_exceptions": [],
+            "identical_allowed": [], "glossary": [], "varieties": {}}
+
+
 def _candidates(data: Mapping, found: list[detect.Detected]) -> list[dict]:
     """The possible English files when there is more than one set; exactly one is ``likely``."""
     # The manifest is a companion of the code's texts, never an alternative to them: choosing it
@@ -252,7 +336,7 @@ def _view(state: _State) -> dict:
                   "in_hub": state.entry is not None
                   and paths.hub_config_file(state.hub, state.entry.name).is_file()},
         "detected": {"locales": [], "resources": [], "candidates": [], "unlisted": []},
-        "config": {"locales": [], "dnt_terms": [], "english_only": []},
+        "config": _empty_config(),
         "names": {},
         "available": sorted(({"locale": tag, "name": name} for tag, name in LANGUAGE_NAMES.items()),
                             key=lambda row: row["name"]),
@@ -276,7 +360,16 @@ def _view(state: _State) -> dict:
                       "next": t("projconf.unlisted.next", folder=str(state.folder), file=d.source)}
                      for d in unlisted(data, found)],
     }
-    doc["config"] = {"locales": listed, "dnt_terms": list(data.get("dnt_terms", [])), "english_only": _keys(data)}
+    per_language, general = _register_view(data)
+    doc["config"] = {"locales": listed, "dnt_terms": list(data.get("dnt_terms", [])), "english_only": _keys(data),
+                     # Plan step 8: the project choices shown on Overview, Problems, Review and Translate.
+                     "language_names": dict(data.get("language_names") or {}), "register": per_language,
+                     "register_all": general, "english_variants": _variants_view(data),
+                     "parity_exceptions": list(dict.fromkeys(i.get("key", "")
+                                                             for i in data.get("parity_exceptions", []))),
+                     "identical_allowed": list(dict.fromkeys(i.get("key", "")
+                                                             for i in data.get("identical_allowed", []))),
+                     "glossary": _glossary_view(data), "varieties": _varieties(listed)}
     doc["names"] = {tag: _language(tag) for tag in sorted(set(on_disk) | set(listed))}
     # Nothing detected (formats added by hand) says nothing about which languages exist.
     if found:
@@ -422,9 +515,171 @@ def _add_resource(data: dict, value: str, found: list[detect.Detected]) -> None:
     data["resources"] = [*data.get("resources", []), entry]
 
 
+def _pair(value: str) -> tuple[str, str]:
+    """``TAG=TEXT`` split at the first ``=``; both trimmed (the text may be empty)."""
+    tag, sep, text = value.partition("=")
+    # Without "=" there is no way to tell the language from the text.
+    if not sep or not tag.strip():
+        raise _Invalid(value)
+    return tag.strip(), text.strip()
+
+
+def _listed(data: Mapping, tag: str) -> str:
+    """The settings' own spelling of *tag*; refused when the project does not list that language."""
+    found = next((x for x in data.get("locales", []) if fold(x) == fold(tag)), None)
+    # A choice for a language the project does not translate would never apply and hide a typo.
+    if found is None:
+        raise _Invalid(tag)
+    return found
+
+
+def _set_language_name(data: dict, value: str) -> None:
+    """``TAG=Name``: the variety the prompt names for a language; ``TAG=`` goes back to the tool's name."""
+    tag, name = _pair(value)
+    tag = _listed(data, tag)
+    names = {k: v for k, v in (data.get("language_names") or {}).items() if fold(k) != fold(tag)}
+    if name:
+        # One printable line: the name goes inside the prompt's first sentence.
+        if len(name) > _MAX_NAME or not name.isprintable():
+            raise _Invalid(value)
+        names[tag] = name
+    # An empty map is still written, so a save never keeps a name the person removed.
+    data["language_names"] = names
+
+
+def _set_register(data: dict, value: str) -> None:
+    """``TAG=formal|informal``, or ``TAG=`` for Not set: one rule per language, hand-written rules kept."""
+    tag, tone = _pair(value)
+    tag = _listed(data, tag)
+    if tone and tone not in REGISTERS:
+        raise _Invalid(value)
+    register = data.get("register")
+    # The plain form becomes the first, general rule, so per-language rules can follow it.
+    rules = [{"value": register}] if isinstance(register, str) else list(register or [])
+    rules = [r for r in rules if _plain_rule(r) is None or fold(_plain_rule(r)) != fold(tag)]
+    if tone:
+        rules.append({"value": tone, "locales": [tag]})
+    # Back to the simplest form: no rule removes the key, one general rule is the plain text again.
+    if not rules:
+        data.pop("register", None)
+    elif len(rules) == 1 and set(rules[0]) == {"value"}:
+        data["register"] = rules[0]["value"]
+    else:
+        data["register"] = rules
+
+
+def _english_variants(data: dict, value: str) -> None:
+    """``enable``, ``disable``, or ``add-keep|remove-keep|add-phrase|remove-phrase:TEXT`` (WS24 settings)."""
+    action, _sep, text = value.partition(":")
+    action = action.strip()
+    if action not in VARIANT_ACTIONS:
+        raise _Invalid(value)
+    current = data.get("english_variants")
+    variants = dict(current) if isinstance(current, Mapping) else {}
+    if action in ("enable", "disable"):
+        # Stored even when it is the default, so a save always carries the person's choice.
+        variants["enabled"] = action == "enable"
+    else:
+        item = _word(text)
+        name = "keep_us_keys" if action.endswith("-keep") else "protected_phrases"
+        items = list(variants.get(name, []))
+        if action.startswith("add-") and item not in items:
+            items.append(item)
+        elif action.startswith("remove-"):
+            items = [x for x in items if x != item]
+        variants[name] = items
+    data["english_variants"] = variants
+
+
+def _json_object(value: str) -> dict:
+    """The op's value as a JSON object; refused when it is anything else."""
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise _Invalid(value) from exc
+    if not isinstance(parsed, dict):
+        raise _Invalid(value)
+    return parsed
+
+
+def _scoped_entry(value: str, extra: tuple[str, ...] = ()) -> dict:
+    """``{"key", "resource"?, "locales"?}`` from a JSON value; fields other than these and *extra* are refused."""
+    raw = _json_object(value)
+    # A typo in a field name would otherwise widen the entry to every resource or language.
+    if any(name not in ("key", "resource", "locales", *extra) for name in raw):
+        raise _Invalid(value)
+    entry: dict = {"key": _word(str(raw.get("key", "")))}
+    if raw.get("resource") is not None:
+        entry["resource"] = _word(str(raw["resource"]))
+    # An empty list means every language, so it is left out rather than written.
+    if raw.get("locales"):
+        if not isinstance(raw["locales"], list):
+            raise _Invalid(value)
+        entry["locales"] = [_word(str(x)) for x in raw["locales"]]
+    return entry
+
+
+def _add_parity_exception(data: dict, value: str, today: _dt.date) -> None:
+    """``{"key", "reason", "resource"?, "locales"?}``: allow one span difference; the tool dates it."""
+    raw = _json_object(value)
+    scope = _scoped_entry(value, extra=("reason",))
+    # The reason is the record of why the difference was allowed (plan 3.8), so it is required.
+    reason = _word(str(raw.get("reason", "")))
+    existing = data.get("parity_exceptions", [])
+    # The same key and scope already allowed: nothing to add, so the answer is "already so".
+    if any({k: v for k, v in item.items() if k not in ("reason", "approved_on")} == scope for item in existing):
+        return
+    # The date is the tool's, never the caller's: it records when the person allowed it (plan 4.5).
+    data["parity_exceptions"] = [*existing, {**scope, "approved_on": today.isoformat(), "reason": reason}]
+
+
+def _add_identical_allowed(data: dict, value: str) -> None:
+    """``{"key", "resource"?, "locales"?}``: a text allowed to match English."""
+    entry = _scoped_entry(value)
+    # The same entry twice changes nothing, so the answer is "already so".
+    if entry not in data.get("identical_allowed", []):
+        data["identical_allowed"] = [*data.get("identical_allowed", []), entry]
+
+
+def _add_glossary(data: dict, value: str) -> None:
+    """``{"term", "translations"?, "note"?}``: one fixed translation; the same term merges its translations."""
+    # Imported on use: the shared glossary rules are the one definition of a glossary entry.
+    from hub.settings import fields  # noqa: PLC0415
+
+    entry = _json_object(value)
+    if fields._glossary([entry], "glossary"):
+        raise _Invalid(value)
+    entry = {**entry, "term": entry["term"].strip()}
+    rows = [dict(r) for r in data.get("glossary", []) if isinstance(r, Mapping)]
+    same = next((r for r in rows if r.get("term") == entry["term"]), None)
+    if same is None:
+        rows.append(entry)
+    else:
+        # A new translation for one language replaces that language only; a new note replaces the note.
+        merged = {**(same.get("translations") or {}), **(entry.get("translations") or {})}
+        if merged:
+            same["translations"] = merged
+        if entry.get("note"):
+            same["note"] = entry["note"]
+    data["glossary"] = rows
+
+
 def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.Detected]) -> None:
     """Change *data* in place; an already-true change leaves it equal."""
-    if op == "add-resource":
+    # Settings UI plan step 8: the project choices placed where they are used.
+    if op == "set-language-name":
+        _set_language_name(data, value)
+    elif op == "set-register":
+        _set_register(data, value)
+    elif op == "english-variants":
+        _english_variants(data, value)
+    elif op == "add-parity-exception":
+        _add_parity_exception(data, value, _dt.date.today())
+    elif op == "add-identical-allowed":
+        _add_identical_allowed(data, value)
+    elif op == "add-glossary":
+        _add_glossary(data, value)
+    elif op == "add-resource":
         _add_resource(data, value, found)
     elif op == "add-locale":
         _add_locale(data, value.strip(), found)
@@ -515,7 +770,38 @@ def _merged(state: _State) -> dict | None:
     merged = copy.deepcopy(state.saved)
     # A part the copy does not mention is kept as the project wrote it.
     merged.update({key: working[key] for key in MANAGED if key in working})
+    # A key an op removed (the last tone rule) is removed from the file too: the copy was made from the
+    # file, so its absence there is the person's change, not a part the copy never knew about.
+    if state.held is not None:
+        for key in _REMOVABLE:
+            if key not in working:
+                merged.pop(key, None)
     return merged
+
+
+def _tone_lines(data: Mapping) -> list[str]:
+    """The tones as ``tag: tone`` lines (``*`` for every text), for the save preview."""
+    per, general = _register_view(data)
+    lines = [f"*: {general}"] if general else []
+    return lines + [f"{tag}: {tone}" for tag, tone in per.items()]
+
+
+def _variant_lines(data: Mapping) -> list[str]:
+    """The English variant choices as lines, for the save preview."""
+    view = _variants_view(data)
+    return ([f"enabled: {str(view['enabled']).lower()}"] + [f"keep: {x}" for x in view["keep_us_keys"]]
+            + [f"phrase: {x}" for x in view["protected_phrases"]])
+
+
+# Plan step 8: the save preview lists the new project choices too, each as plain lines.
+_CHOICE_DIFFS = (
+    ("language_names", lambda d: [f"{k}: {v}" for k, v in (d.get("language_names") or {}).items()]),
+    ("register", _tone_lines),
+    ("english_variants", _variant_lines),
+    ("parity_exceptions", lambda d: [i.get("key", "") for i in d.get("parity_exceptions", [])]),
+    ("identical_allowed", lambda d: [i.get("key", "") for i in d.get("identical_allowed", [])]),
+    ("glossary", lambda d: [r.get("term", "") for r in _glossary_view(d)]),
+)
 
 
 def _diff(state: _State, after: dict | None, target: str) -> list[dict]:
@@ -528,7 +814,7 @@ def _diff(state: _State, after: dict | None, target: str) -> list[dict]:
         rows.append({"field": "file", "before": [], "after": [target]})
     for field, read in (("locales", lambda d: list(d.get("locales", []))),
                         ("dnt_terms", lambda d: list(d.get("dnt_terms", []))),
-                        ("english_only", _keys), ("source", _sources)):
+                        ("english_only", _keys), ("source", _sources), *_CHOICE_DIFFS):
         old, new = read(before), read(after)
         # A new file is described by its path and lists; its English files are not a change.
         if old != new and not (field == "source" and state.saved is None):

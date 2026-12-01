@@ -77,11 +77,18 @@ def target_root() -> Path:
 
 
 def is_protected(path: Path) -> bool:
-    """True when *path* is inside saropa_lints or an extra protected root."""
+    """True when *path* is inside saropa_lints or an extra protected root.
+
+    Extra roots come from ``SAROPA_TRANSLATE_PROTECTED`` and from the folders
+    added on Setup > Settings > Folders (``data_paths.protected_folders``,
+    settings UI ruling O-S5). Both only add protection: saropa_lints is
+    matched by name here, before either list is read, so neither can remove it.
+    """
     resolved = Path(path).resolve()
     if any(part.lower() in _PROTECTED_NAMES for part in resolved.parts):
         return True
-    for raw in os.environ.get(PROTECTED_ENV, "").split(os.pathsep):
+    extra = [*os.environ.get(PROTECTED_ENV, "").split(os.pathsep), *data_paths.protected_folders()]
+    for raw in extra:
         if not raw.strip():
             continue
         try:

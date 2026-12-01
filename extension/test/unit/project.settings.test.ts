@@ -1,0 +1,395 @@
+/*
+ * The project choices where they are used (settings UI plan section 4.5, step 8): Audit > Overview
+ * (which variety, regional English from rules, the US spelling lists, languages in background runs)
+ * and Run > Translate (tone, online services, reuse, background runs). Controllers and screens, with
+ * fakes: the settings fixture (catalog and projects[]) and the project settings fixture. No process,
+ * model or real settings file; every run is a fake that records its arguments.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { CheckKind, CheckResult, PrereqData, ProjectConfig } from "../../src/checks/types";
+import { INVENTORY } from "../../src/inventory";
+import { RunOutcome, RunRequest } from "../../src/screens/runService";
+import { ConfirmRequest, TabContext, TabController } from "../../src/screens/tab";
+import { OverviewState, controller as overview } from "../../src/screens/tabs/overview";
+import { TranslateState, controller as translate } from "../../src/screens/tabs/translate";
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD, FIXTURES, t } from "./helpers";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+const AT = "2026-11-30T19:14:00.000Z";
+const SCREENS = path.join(FIXTURES, "screens");
+const FOLDER = "D:\\src\\my_app";
+const PRE: PrereqData = { state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
+  tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11" };
+
+/** One fixture file as JSON. */
+const fixture = (name: string): Any => JSON.parse(fs.readFileSync(path.join(SCREENS, name), "utf8"));
+
+/** A passed check result. */
+const passed = (kind: CheckKind, data: unknown): CheckResult => ({ kind, at: AT, ok: true, data, lastGood: null });
+
+/** The settings fixture with one project's entry changed. */
+function settings(project = "my_app", change: Record<string, unknown> = {}): CheckResult {
+  const view = fixture("settings.ok.json");
+  view.projects = view.projects.map((p: Any) => (p.name === project ? { ...p, ...change } : p));
+  return passed("settings", { view, history: null, projects: null });
+}
+
+/** The project settings fixture with its `config` changed. */
+function projconf(change: Record<string, unknown> = {}): CheckResult {
+  const doc = fixture("project-config.ok.json") as ProjectConfig;
+  return passed("projconf", { ...doc, config: { ...doc.config, ...change }, save_preview: null });
+}
+
+/**
+ * A tab context for one controller. `name` is the open folder's name (the registry name, since the
+ * project check is not given); my_app is approved in the fixture, old_site is not.
+ */
+function rig(tab: TabController, options: { name?: string; checks?: Partial<Record<CheckKind, CheckResult>>;
+  outcome?: Partial<RunOutcome> } = {}) {
+  const checks: Partial<Record<CheckKind, CheckResult>> = {
+    prereq: passed("prereq", PRE), settings: settings(), projconf: projconf(), ...options.checks,
+  };
+  const runs: Omit<RunRequest, "tab" | "click">[] = [];
+  const asked: ConfirmRequest[] = [];
+  const requested: string[] = [];
+  let data: unknown = null;
+  let clicked = false;
+  const ctx = {
+    t, tab: tab.id, project: { name: options.name || "my_app", folder: FOLDER }, dev: false, translation: true,
+    option: () => false,
+    check: (kind: CheckKind) => checks[kind] || null,
+    requestCheck: (kind: string) => { requested.push(kind); },
+    run: async (request: Omit<RunRequest, "tab" | "click">) => {
+      runs.push(request);
+      return { ok: true, code: 0, reason: "exit", json: null, log: null, summary: "done", ...options.outcome };
+    },
+    askConfirm: (request: ConfirmRequest) => { asked.push(request); return `c${asked.length}`; },
+    confirmData: () => data, get clicked() { return clicked; }, ref: (file: string) => `ref:${file}`, refresh: () => undefined,
+    memory: {},
+  } as unknown as TabContext;
+  /** The user's click on the newest confirmation. */
+  const click = async () => {
+    data = asked.at(-1)!.data;
+    clicked = true;
+    await tab.confirm!(`c${asked.length}`, ctx);
+    data = null;
+    clicked = false;
+  };
+  return { ctx, runs, asked, requested, click, op: (op: string, args?: unknown) => tab.handle(op, args, ctx) };
+}
+
+const ovState = (r: ReturnType<typeof rig>) => overview.state(r.ctx) as OverviewState;
+const trState = (r: ReturnType<typeof rig>) => translate.state(r.ctx) as TranslateState;
+
+describe("project choices: wiring", () => {
+  it("both tabs read the settings check; every control is an inventory row naming the tab", () => {
+    assert.ok(overview.checks.includes("settings"));
+    assert.ok(translate.checks.includes("settings") && translate.checks.includes("projconf"));
+    for (const [tab, fns] of [[overview, ["projconf.change", "projects.set_locales"]],
+      [translate, ["projconf.change", "settings.set", "projects.set_active"]]] as const) {
+      for (const fn of fns) {
+        assert.ok(tab.controls.some((c) => c.fn === fn), `${tab.id} declares ${fn}`);
+        const row = INVENTORY.find((e) => e.id === fn)!;
+        assert.ok([row.tab, ...(row.also || [])].includes(tab.id), `${fn} names ${tab.id}`);
+      }
+    }
+  });
+});
+
+describe("Audit > Overview project choices (controller)", () => {
+  it("nothing is drawn before the tool sent its catalog; labels and (i) come from the catalog", () => {
+    assert.equal(ovState(rig(overview, { checks: { settings: undefined } })).projectSettings, null);
+    const ps = ovState(rig(overview)).projectSettings!;
+    assert.equal(ps.title, "This project's languages");
+    assert.equal(ps.varieties!.label, "Which Portuguese, Chinese and others");
+    assert.ok(ps.varieties!.about.length > 20);
+    assert.equal(ps.variants!.label, "Make British, Australian and other English from rules");
+    assert.equal(ps.runLocales!.label, "Languages in background runs");
+    // Only the listed languages with several varieties get a pick; the fixture lists es, fr and zh.
+    assert.deepEqual(ps.varieties!.items.map((i) => i.locale).sort(), ["es", "fr", "zh"]);
+    assert.equal(ps.varieties!.items.find((i) => i.locale === "zh")!.chosen, "");
+    // Approved project: the tool does not hold the copy.
+    assert.equal(ps.copyHeld, false);
+    assert.equal(ovState(rig(overview, { name: "old_site" })).projectSettings!.copyHeld, true);
+  });
+
+  it("a variety pick runs set-language-name with TAG=Name, Not set with TAG=; an unoffered name changes nothing", async () => {
+    const r = rig(overview);
+    await r.op("projectSetting", { id: "D9", locale: "zh", value: "Traditional Chinese" });
+    assert.deepEqual(r.runs[0].args, ["projconf", FOLDER, "change", "--op", "set-language-name", "--value", "zh=Traditional Chinese", "--json"]);
+    // The projconf check is asked for again, as Add Language does.
+    assert.ok(r.requested.includes("projconf"));
+    assert.equal(ovState(r).projectSettings!.varieties!.outcome!.line, "Changed. Save to Project to keep it.");
+    await r.op("projectSetting", { id: "D9", locale: "zh", value: "Klingon" });
+    await r.op("projectSetting", { id: "D9", locale: "de", value: "Swiss German" });
+    assert.equal(r.runs.length, 1);
+    const set = rig(overview, { checks: { projconf: projconf({ language_names: { zh: "Simplified Chinese" } }) } });
+    assert.equal(ovState(set).projectSettings!.varieties!.items.find((i) => i.locale === "zh")!.chosen, "Simplified Chinese");
+    await set.op("projectSetting", { id: "D9", locale: "zh", value: "" });
+    assert.deepEqual(set.runs[0].args.slice(4, 7), ["set-language-name", "--value", "zh="]);
+  });
+
+  it("the regional English switch runs english-variants enable or disable", async () => {
+    const r = rig(overview);
+    assert.equal(ovState(r).projectSettings!.variants!.on, true);
+    await r.op("projectSetting", { id: "D12", on: false });
+    assert.deepEqual(r.runs[0].args.slice(4, 7), ["english-variants", "--value", "disable"]);
+    await r.op("projectSetting", { id: "D12", on: "yes" });
+    assert.equal(r.runs.length, 1);
+  });
+
+  it("the US spelling lists add a typed word and remove a listed one", async () => {
+    const r = rig(overview, { checks: { projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["brand_*"],
+      protected_phrases: ["Labor Day"] } }) } });
+    const ps = ovState(r).projectSettings!;
+    assert.deepEqual([ps.keepKeys!.items, ps.phrases!.items], [["brand_*"], ["Labor Day"]]);
+    await r.op("projectSetting", { id: "D10", add: "  legal_* " });
+    await r.op("projectSetting", { id: "D10", remove: "brand_*" });
+    await r.op("projectSetting", { id: "D11", add: "Memorial Day" });
+    await r.op("projectSetting", { id: "D11", remove: "Labor Day" });
+    assert.deepEqual(r.runs.map((x) => x.args[6]), ["add-keep:legal_*", "remove-keep:brand_*", "add-phrase:Memorial Day", "remove-phrase:Labor Day"]);
+    // Empty, multi-line, already listed or unknown words change nothing.
+    await r.op("projectSetting", { id: "D10", add: "   " });
+    await r.op("projectSetting", { id: "D10", add: "a\nb" });
+    await r.op("projectSetting", { id: "D10", add: "brand_*" });
+    await r.op("projectSetting", { id: "D11", remove: "Not listed" });
+    assert.equal(r.runs.length, 4);
+  });
+
+  it("a refusal in the change document shows in the row, red", async () => {
+    const r = rig(overview, { outcome: { ok: false, code: 1, json: fixture("project-config-change.refused.json") } });
+    await r.op("projectSetting", { id: "D12", on: false });
+    const o = ovState(r).projectSettings!.variants!.outcome!;
+    assert.equal(o.level, "problem");
+    assert.match(o.line!, /^Not saved\. /);
+  });
+
+  it("languages in background runs: a tick runs set-locales with the ticked tags; the last untick sends none (all)", async () => {
+    const r = rig(overview);
+    const ps = ovState(r).projectSettings!;
+    // run_locales is empty in the fixture: none ticked means every language.
+    assert.ok(ps.runLocales!.items.every((i) => !i.on));
+    await r.op("projectSetting", { id: "E3", locale: "fr", on: true });
+    assert.deepEqual(r.runs[0].args, ["projects", "set-locales", "my_app", "fr"]);
+    assert.ok(r.requested.includes("settings"));
+    const some = rig(overview, { checks: { settings: settings("my_app", { run_locales: ["fr", "de"] }) } });
+    await some.op("projectSetting", { id: "E3", locale: "es", on: true });
+    await some.op("projectSetting", { id: "E3", locale: "de", on: false });
+    assert.deepEqual(some.runs.map((x) => x.args.slice(2)), [["my_app", "de", "es", "fr"], ["my_app", "fr"]]);
+    const last = rig(overview, { checks: { settings: settings("my_app", { run_locales: ["fr"] }) } });
+    await last.op("projectSetting", { id: "E3", locale: "fr", on: false });
+    assert.deepEqual(last.runs[0].args, ["projects", "set-locales", "my_app"]);
+    // A language the project does not list is not offered.
+    await last.op("projectSetting", { id: "E3", locale: "xx", on: true });
+    assert.equal(last.runs.length, 1);
+  });
+});
+
+describe("Run > Translate project choices (controller)", () => {
+  it("rows come from the catalog; C5-C7 are off with the reason for a project not approved, D8 and E1 are not", () => {
+    const s = trState(rig(translate)).settings!;
+    assert.equal(s.title, "How this project is translated");
+    assert.deepEqual([s.tone!.label, s.cloud!.label, s.reuse!.label, s.active!.label],
+      ["Tone", "Online services may receive this project's texts", "Reuse translations from other projects", "Include this project in background runs"]);
+    assert.deepEqual([s.cloud!.off, s.reuse!.off, s.reuseLocales!.off], [null, null, null]);
+    assert.deepEqual([s.cloud!.on, s.reuse!.value, s.active!.on], [false, "exact", true]);
+    const old = trState(rig(translate, { name: "old_site" })).settings!;
+    assert.deepEqual([old.cloud!.off, old.reuse!.off, old.reuseLocales!.off], ["not_allowed", "not_allowed", "not_allowed"]);
+    assert.ok(old.tone && old.active);
+    assert.equal(trState(rig(translate, { checks: { settings: undefined } })).settings, null);
+  });
+
+  it("tone runs set-register with TAG=formal|informal or TAG= for Not set", async () => {
+    const r = rig(translate);
+    await r.op("projectSetting", { id: "D8", locale: "de", value: "formal" });
+    assert.deepEqual(r.runs[0].args, ["projconf", FOLDER, "change", "--op", "set-register", "--value", "de=formal", "--json"]);
+    const set = rig(translate, { checks: { projconf: projconf({ register: { de: "informal" } }) } });
+    assert.equal(trState(set).settings!.tone!.items.find((i) => i.locale === "de")!.value, "informal");
+    await set.op("projectSetting", { id: "D8", locale: "de", value: "" });
+    await set.op("projectSetting", { id: "D8", locale: "de", value: "casual" });
+    assert.deepEqual(set.runs.map((x) => x.args[6]), ["de="]);
+  });
+
+  it("online services: on asks with the catalog sentence and saves only from the click; off saves at once", async () => {
+    const r = rig(translate);
+    await r.op("projectSetting", { id: "C5", on: true });
+    assert.equal(r.asked[0].text, "This project's texts may then be sent to online translation services.");
+    assert.equal(r.runs.length, 0);
+    // The question is drawn in the row: the state names its id.
+    assert.equal(trState(r).settings!.confirmId, "c1");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["settings", "set", "project:my_app", "settings.allow_cloud_engines", "true"]);
+    assert.equal(trState(r).settings!.confirmId, null);
+    const on = rig(translate, { checks: { settings: settings("my_app", { settings: { allow_cloud_engines: true, tm: { share: "exact", locales: {} } } }) } });
+    await on.op("projectSetting", { id: "C5", on: false });
+    assert.equal(on.asked.length, 0);
+    assert.deepEqual(on.runs[0].args.slice(3), ["settings.allow_cloud_engines", "false"]);
+  });
+
+  it("reuse saves Exact matches or Off; per language saves the language's path, Same as above saves null", async () => {
+    const r = rig(translate);
+    await r.op("projectSetting", { id: "C6", value: "off" });
+    assert.deepEqual(r.runs[0].args, ["settings", "set", "project:my_app", "settings.tm.share", "\"off\""]);
+    await r.op("projectSetting", { id: "C6", value: "exact" });
+    assert.equal(r.runs.length, 1, "the choice in use saves nothing");
+    await r.op("projectSetting", { id: "C7", locale: "de", value: "off" });
+    assert.deepEqual(r.runs[1].args.slice(3), ["settings.tm.locales.de", "\"off\""]);
+    const set = rig(translate, { checks: { settings: settings("my_app", { settings: { tm: { share: "exact", locales: { de: "off" } } } }) } });
+    assert.equal(trState(set).settings!.reuseLocales!.items.find((i) => i.locale === "de")!.value, "off");
+    await set.op("projectSetting", { id: "C7", locale: "de", value: "same" });
+    assert.deepEqual(set.runs[0].args.slice(3), ["settings.tm.locales.de", "null"]);
+    await set.op("projectSetting", { id: "C7", locale: "xx", value: "off" });
+    assert.equal(set.runs.length, 1);
+  });
+
+  it("for a project not approved C5-C7 run nothing and say why in the row; E1 still saves", async () => {
+    const r = rig(translate, { name: "old_site" });
+    await r.op("projectSetting", { id: "C5", on: true });
+    await r.op("projectSetting", { id: "C6", value: "off" });
+    await r.op("projectSetting", { id: "C7", locale: "de", value: "off" });
+    assert.equal(r.runs.length + r.asked.length, 0);
+    const s = trState(r).settings!;
+    for (const row of [s.cloud!, s.reuse!, s.reuseLocales!]) {
+      assert.match(row.outcome!.line!, /not allowed yet/);
+    }
+    await r.op("projectSetting", { id: "E1", on: false });
+    assert.deepEqual(r.runs[0].args, ["projects", "set-active", "old_site", "off"]);
+  });
+
+  it("a refusal by the tool shows its reason and log in the row", async () => {
+    const r = rig(translate, { outcome: { ok: false, code: 1, reason: "exit", message: "Refused in an agent session.", log: "L" } });
+    await r.op("projectSetting", { id: "C5", on: true });
+    await r.click();
+    const o = trState(r).settings!.cloud!.outcome!;
+    assert.deepEqual([o.level, o.line, o.logRef], ["problem", "Not saved. Refused in an agent session.", "ref:L"]);
+  });
+});
+
+describe("project choices (screens)", () => {
+  /** screens.html's scripts in a fake window showing one tab's state. */
+  function show(section: string, tab: string, state: unknown, files: string[]) {
+    const win = new FakeWindow();
+    win.useFakeTimers();
+    win.document.documentElement.setAttribute("lang", "en");
+    const node = win.document.createElement("div");
+    node.setAttribute("id", "screen");
+    win.document.body.appendChild(node);
+    const posted: Any[] = [];
+    win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => undefined,
+      setState: () => undefined });
+    const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+    runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
+    win.advance(0);
+    const read = (name: string) => JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", name), "utf8"));
+    const strings = Object.assign({}, JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings.en.json"), "utf8")),
+      ...files.map(read));
+    const send = (msg: unknown) => { win.emit("message", JSON.parse(JSON.stringify(msg))); win.advance(20); };
+    send({ type: "init", section, tabs: [{ id: tab, label: tab, count: null }], active: tab,
+      frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {}, strings });
+    send({ type: "tab", tab, state: { confirm: null, ...(state as object) }, version: 1 });
+    assert.deepEqual(win.warnings, []);
+    return { win, root: node as unknown as FakeElement, posted, send };
+  }
+  const ops = (posted: Any[]) => posted.filter((m) => m.type === "op");
+  const row = (root: FakeElement, id: string) => root.findAll((e) => e.getAttribute("data-row") === id)[0];
+
+  it("Overview draws every row with its (i); clicks send their ops", () => {
+    // The project check gives the result view the rows are drawn in.
+    const r = rig(overview, { checks: {
+      project: passed("project", fixture("project-check.ok.json")),
+      projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["brand_*"], protected_phrases: [] } }) } });
+    const state = ovState(r);
+    assert.ok(state.projectSettings);
+    const l = show("audit", "overview", state, ["kit.en.json", "overview.en.json"]);
+    for (const id of ["D9", "D12", "D10", "D11", "E3"]) {
+      const node = row(l.root, id);
+      assert.ok(node, `row ${id}`);
+      const info = node.findAll((e) => e.classList.contains("set-info"))[0];
+      const about = node.findAll((e) => e.classList.contains("set-about"))[0];
+      assert.equal(about.hidden, true);
+      info.click();
+      assert.equal(info.getAttribute("aria-expanded"), "true");
+      assert.equal(about.hidden, false);
+    }
+    const pick = row(l.root, "D9").findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "ov-variety-zh")[0];
+    pick.value = "Simplified Chinese";
+    pick.dispatch("change");
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D9", locale: "zh", value: "Simplified Chinese" });
+    row(l.root, "D12").findAll((e) => e.getAttribute("role") === "switch")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D12", on: false });
+    const input = row(l.root, "D10").findAll((e) => e.tagName === "input")[0];
+    input.value = "legal_*";
+    row(l.root, "D10").findAll((e) => e.tagName === "button" && e.textContent.includes("Add"))[0].click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D10", add: "legal_*" });
+    row(l.root, "D10").findAll((e) => e.classList.contains("set-chip-remove"))[0].click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D10", remove: "brand_*" });
+    const tick = row(l.root, "E3").findAll((e) => e.tagName === "input" && e.getAttribute("data-focus") === "ov-run-fr")[0];
+    tick.checked = true;
+    tick.dispatch("change");
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "E3", locale: "fr", on: true });
+    assert.ok(l.root.textContent.includes("None ticked: every language takes part."));
+  });
+
+  it("Overview says the tool keeps the choices while changes are not allowed", () => {
+    // The fixture's project check registers my_app (approved), so the tool's flag is laid over here.
+    const state = ovState(rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
+      settings: settings("my_app", { copy_editable: true }) } }));
+    assert.equal(state.projectSettings!.copyHeld, true);
+    const l = show("audit", "overview", state, ["kit.en.json", "overview.en.json"]);
+    assert.ok(l.root.textContent.includes("kept by the tool until changes to this project are allowed"));
+  });
+
+  /** A Translate state from the ready fixture with the controller's project choices. */
+  function translateShow(r: ReturnType<typeof rig>, confirm: unknown = null) {
+    const ready = JSON.parse(fs.readFileSync(path.join(SCREENS, "translate", "ready", "tabs", "translate.json"), "utf8"));
+    return show("run", "translate", { ...ready, settings: trState(r).settings, confirm }, ["kit.en.json", "translate.en.json"]);
+  }
+
+  it("Translate draws every row with its (i); clicks send their ops", () => {
+    const l = translateShow(rig(translate));
+    for (const id of ["D8", "C5", "C6", "C7", "E1"]) {
+      assert.ok(row(l.root, id), `row ${id}`);
+      assert.ok(row(l.root, id).findAll((e) => e.classList.contains("set-info")).length, `(i) of ${id}`);
+    }
+    const tone = row(l.root, "D8").findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "translate-D8-de")[0];
+    tone.value = "informal";
+    tone.dispatch("change");
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D8", locale: "de", value: "informal" });
+    row(l.root, "C5").findAll((e) => e.getAttribute("role") === "switch")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "C5", on: true });
+    // A switch that asks first does not flip before the answer.
+    assert.equal(row(l.root, "C5").findAll((e) => e.getAttribute("role") === "switch")[0].getAttribute("aria-checked"), "false");
+    row(l.root, "C6").findAll((e) => e.tagName === "button" && e.textContent === "Off")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "C6", value: "off" });
+    const per = row(l.root, "C7").findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "translate-C7-de")[0];
+    per.value = "exact";
+    per.dispatch("change");
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "C7", locale: "de", value: "exact" });
+    row(l.root, "E1").findAll((e) => e.getAttribute("role") === "switch")[0].click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "E1", on: false });
+  });
+
+  it("Translate draws C5-C7 off with the reason for a project not approved", () => {
+    const l = translateShow(rig(translate, { name: "old_site" }));
+    assert.equal(row(l.root, "C5").findAll((e) => e.getAttribute("role") === "switch")[0].disabled, true);
+    assert.ok(row(l.root, "C6").findAll((e) => e.tagName === "button" && e.classList.contains("translate-segment")).every((b) => b.disabled));
+    assert.ok(row(l.root, "C7").findAll((e) => e.tagName === "select").every((s) => s.disabled));
+    assert.ok(row(l.root, "C5").textContent.includes("Changes to this project are not allowed yet"));
+    assert.equal(row(l.root, "E1").findAll((e) => e.getAttribute("role") === "switch")[0].disabled, false);
+  });
+
+  it("Translate draws the online services question in its row, not on top", async () => {
+    const r = rig(translate);
+    await r.op("projectSetting", { id: "C5", on: true });
+    const l = translateShow(r, { id: "c1", text: r.asked[0].text, action: r.asked[0].action });
+    assert.ok(row(l.root, "C5").textContent.includes(r.asked[0].text));
+    const top = l.root.findAll((e) => e.classList.contains("translate-confirm"))[0];
+    assert.equal(top.textContent, "");
+  });
+});

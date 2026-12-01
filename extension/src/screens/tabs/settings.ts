@@ -19,6 +19,8 @@
  *
  * No vscode import.
  */
+import * as nodePath from "path";
+
 import { EnginesData } from "../../checks/kinds/engines";
 import { PcData, SetupItemData } from "../../checks/kinds/pc";
 import { CatalogGroup, CatalogRow, EnvironmentOverride, HistoryRecord, SettingsData } from "../../checks/kinds/settings";
@@ -59,6 +61,11 @@ const controls: ControlSpec[] = [
   { fn: "settings.set", label: "Save Changes", gate: "write" },
   // The same command from each on/off row's switch, saved on one click (settings UI plan 4.7 item 4).
   { fn: "settings.set", label: "Setting switch", gate: "write" },
+  // The same command from Folders: Add Folder… and Remove save the protected folder list at once (O-S5).
+  { fn: "settings.set", label: "Add Folder…", gate: "write" },
+  { fn: "settings.set", label: "Remove", gate: "write" },
+  // The same command for the open project's assistant choices (C8-C11, plan step 8), scope project:NAME.
+  { fn: "settings.set", label: "What assistants may do in this project", gate: "write" },
   { fn: "settings.history", label: "Change History", gate: "auto" },
   { fn: "pc_profile.check", label: "This PC", gate: "auto" },
   { fn: "pc_profile.write", label: "This PC", gate: "auto" },
@@ -139,7 +146,10 @@ type Pending = { op: "fix"; id: string } | { op: "fixFolders"; folders: { id: st
   | { op: "toggle"; id: string; value: unknown }
   // A confirm-marked VS Code setting (the tool data folder, resuming automatic actions; plan step 6):
   // saved into VS Code's settings only from its confirm click.
-  | { op: "vscode"; id: string; value: unknown };
+  | { op: "vscode"; id: string; value: unknown }
+  // A confirm-marked choice for the open project (C9-C11, assistants on their own): saved only from its
+  // confirm click, into the project it was asked for.
+  | { op: "project"; id: string; name: string; value: unknown };
 
 const memoryOf = (ctx: TabContext): Memory => ctx.memory as Memory;
 
@@ -325,6 +335,33 @@ function savable(row: CatalogRow): boolean {
   return row.set_scope === "shared" && !!row.set_path && !row.read_only && !row.confirm && !NOT_BY_EDIT.has(row.control);
 }
 
+/**
+ * Message languages offered for B1 besides "Same as VS Code" (null). The tool sends no list of its
+ * message catalogs in the settings, and English is always one (hub/l10n/picker.py ui_choices); a
+ * language saved earlier is added to the list by pickOf.
+ */
+const MESSAGE_LANGUAGES = ["en"];
+
+/** The value that stands for "Never" in the progress step (B33). */
+const PROGRESS_NEVER = 0;
+
+/**
+ * The values a row's list offers, as they are saved. Two rows differ from the catalog's list:
+ *   - B1 has no fixed list in the catalog: null ("Same as VS Code") plus the message languages;
+ *   - B33 lists null for "Never", but `settings set` null removes the value, which puts the default
+ *     (25 percent) back; the tool takes 0 as "no progress notifications" (daemon/settings.py), so
+ *     "Never" is saved as 0.
+ */
+function rowChoices(row: CatalogRow): unknown[] {
+  if (row.id === "B1") {
+    return [null, ...MESSAGE_LANGUAGES];
+  }
+  if (row.id === "B33") {
+    return row.choices.map((c) => (c === null ? PROGRESS_NEVER : c));
+  }
+  return row.choices;
+}
+
 /** Check one value for one catalog row by its control; undefined refuses it. */
 function cleanRow(row: CatalogRow, value: unknown): unknown {
   // Null puts the setting back to the value the tool applies by default, which is always allowed.
@@ -332,8 +369,10 @@ function cleanRow(row: CatalogRow, value: unknown): unknown {
     return null;
   }
   // A fixed list (pick, segments, or a toggle with named states such as keep-awake): only its values.
-  if (row.choices.length) {
-    return row.choices.some((c) => c !== null && same(c, value)) ? value : undefined;
+  // B1 keeps its free shape below (any language tag the tool accepts), so its offered list is not a limit.
+  const choices = row.id === "B1" ? [] : rowChoices(row);
+  if (choices.length) {
+    return choices.some((c) => c !== null && same(c, value)) ? value : undefined;
   }
   switch (row.control) {
     case "toggle":
@@ -489,7 +528,16 @@ export interface RowView {
    * tab; path: a folder or program chosen with VS Code's picker; flags: one flag pick per language;
    * action: one button with its inline confirm (Resume Automatic Actions).
    */
-  kind: "toggle" | "pick" | "value" | "bespoke" | "path" | "flags" | "action";
+  kind: "toggle" | "pick" | "value" | "bespoke" | "path" | "flags" | "action" | "protected";
+  /** toggle: drawn under the row it depends on (B30-B32 under the job notifications switch A8). */
+  sub?: boolean;
+  /** pick: a choice for the open project (C8-C11), saved at once into `settings/projects/<name>.json`. */
+  project?: string | null;
+  /**
+   * protected (B60): saropa_lints first (always protected, never removable), the saved folders with
+   * whether each may be removed, and the folders the PC environment adds (read only).
+   */
+  protect?: { builtIn: string; saved: { folder: string; removable: boolean }[]; env: string[] };
   /** bespoke: which part draws the row. */
   part?: string;
   /** toggle: on now (the clicked state while its save runs); confirm: the inline question, or null. */
@@ -512,7 +560,7 @@ export interface RowView {
   defaultIndex?: number;
   /** value: what applies, and why it is not changed here ("vscode", "project", "later") or the tool's reason. */
   value?: unknown;
-  where?: "vscode" | "project" | "later" | "joint" | null;
+  where?: "vscode" | "project" | "later" | "joint" | "no_project" | null;
   reason?: string | null;
   /** An environment variable row: its name, value (null when hidden), status and the fix to copy. */
   env?: { name: string; value: string | null; hidden: boolean; level: StatusLevel; fix: string | null } | null;
@@ -595,18 +643,21 @@ function toggleValue(row: CatalogRow, on: boolean): unknown {
 function pickOf(ctx: TabContext, data: SettingsData, row: CatalogRow): { options: unknown[]; chosen: number; defaultIndex: number } | null {
   // A VS Code list (plan step 6) joins Save Changes like the tool's own lists.
   const path = draftPath(row);
-  if (!(savable(row) || vscodeEditable(ctx, row)) || !path || !["pick", "segments"].includes(row.control) || !row.choices.length) {
+  // The offered values as saved (B1 and B33 differ from the catalog list; see rowChoices).
+  const choices = rowChoices(row);
+  if (!(savable(row) || vscodeEditable(ctx, row)) || !path || !["pick", "segments"].includes(row.control) || !choices.length) {
     return null;
   }
-  const kinds = new Set(row.choices.filter((c) => c !== null).map((c) => typeof c));
+  const kinds = new Set(choices.filter((c) => c !== null).map((c) => typeof c));
   if (kinds.size !== 1 || (row.default !== null && !kinds.has(typeof row.default))) {
     return null;
   }
   const raw = current(ctx, data, path);
   // Nothing saved: the value the tool applies by default ("No limit" only when that default is null).
   // Fix: an unsaved progress step showed "Never" (the list's null) while the tool applies 10 percent.
-  const value = raw ?? effectiveOf(data, row);
-  const options = row.choices.some((c) => same(c, value)) ? [...row.choices] : [...row.choices, value];
+  // B1's null is a choice of its own ("Same as VS Code"), so it is not replaced by the value in use.
+  const value = row.id === "B1" ? raw : raw ?? effectiveOf(data, row);
+  const options = choices.some((c) => same(c, value)) ? [...choices] : [...choices, value];
   return { options, chosen: options.findIndex((c) => same(c, value)), defaultIndex: options.findIndex((c) => same(c, row.default)) };
 }
 
@@ -617,11 +668,160 @@ function whereOf(row: CatalogRow): RowView["where"] {
     return "vscode";
   }
   if (row.set_scope === "project" || row.store === "project_file" || row.store === "projects") {
-    // Per-project choices are saved with plan step 8; until then they are shown here only.
+    // A per-project choice without a control on this tab (the assistant rows have theirs, projectRow);
+    // the others are changed where they are used (plan 4.5).
     return "project";
   }
   // A read-only row says the tool's own reason instead.
   return row.read_only ? null : "later";
+}
+
+// ------------------------------------------------------------ job notifications (plan 4.6 item 1)
+
+/** The joint control of the job notification switches: A8 (VS Code, the master) and B30-B32 (the tool). */
+const JOB_ALERTS = "job_alerts";
+/** The master switch of every job notification (A8). */
+const JOBS_SETTING = VSCODE_PREFIX + "toast.jobs";
+
+/** True for B30-B32: a tool switch of the job notifications, drawn under the master switch A8. */
+function jobKindSwitch(row: CatalogRow): boolean {
+  return row.joint === JOB_ALERTS && row.store !== "vscode";
+}
+
+/**
+ * Why a job kind switch cannot be changed now, or null: with the master switch (A8) off no job
+ * notification shows, so its kinds wait. A host that cannot read A8 leaves them changeable.
+ */
+function masterOffReason(ctx: TabContext, data: SettingsData, row: CatalogRow): string | null {
+  if (!jobKindSwitch(row) || vscodeValue(ctx, JOBS_SETTING) !== false) {
+    return null;
+  }
+  const master = data.view.catalog?.rows.find((r) => r.path === JOBS_SETTING);
+  return ctx.t("Turn on \"{name}\" first.", { name: master?.label || JOBS_SETTING });
+}
+
+// ------------------------------------------------------------ protected folders (ruling O-S5)
+
+/** The protected folder list (B60): more folders the tool never changes, saved in its shared settings. */
+const PROTECTED_ROW = "B60";
+/** The PC variable that adds more protected folders (G4); shown read only, never changed by the tool. */
+const PROTECTED_ENV = "SAROPA_TRANSLATE_PROTECTED";
+/** The project protected in the tool's own code (target_paths._PROTECTED_NAMES), matched by folder name. */
+const ALWAYS_PROTECTED = "saropa_lints";
+
+/** True when a folder is inside saropa_lints, the way the tool matches it: any part of the path by name. */
+function insideAlwaysProtected(folder: string): boolean {
+  return folder.split(/[\\/]+/).some((part) => part.toLowerCase() === ALWAYS_PROTECTED);
+}
+
+/** The saved protected folders, as the tool reports them in use (strings only). */
+function protectedFolders(data: SettingsData, row: CatalogRow): string[] {
+  return list(effectiveOf(data, row) ?? savedAt(data, row.set_path || ""));
+}
+
+/** The folders the PC environment protects (G4), split the way the tool splits them (os.pathsep). */
+function envProtected(data: SettingsData): string[] {
+  const set = (data.view.overrides || []).find((o) => o.name === PROTECTED_ENV);
+  if (!set || set.hidden || typeof set.value !== "string") {
+    return [];
+  }
+  return set.value.split(nodePath.delimiter).map((f) => f.trim()).filter(Boolean);
+}
+
+/** The same folder written two ways (case and trailing separators differ on Windows) compares equal. */
+function sameFolder(a: string, b: string): boolean {
+  const norm = (f: string) => f.replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase();
+  return norm(a) === norm(b);
+}
+
+// ------------------------------------------------------------ the open project's assistant rows (plan step 8)
+
+/** One project of settings.v1 `projects[]`; only the fields this tab reads. */
+interface ProjectSettings {
+  name: string;
+  /** False while changes to the project are not allowed: `settings set project:...` then refuses. */
+  editable?: boolean;
+  settings?: Record<string, unknown>;
+}
+
+/** The open project as the tool's settings know it: its registry name, entry, and whether it may change. */
+interface OpenProject {
+  name: string;
+  entry: ProjectSettings | null;
+  editable: boolean;
+}
+
+/** True for C8-C11: the open project's assistant choices. */
+function projectAssistantRow(row: CatalogRow): boolean {
+  return row.set_scope === "project" && row.group === "assistants" && !!row.set_path;
+}
+
+/**
+ * The open project by its registry name: the checked project whose folder is the open folder, else the
+ * project's own name. Null when no folder is open.
+ */
+function openProject(ctx: TabContext, data: SettingsData): OpenProject | null {
+  if (!ctx.project) {
+    return null;
+  }
+  const folder = ctx.project.folder;
+  const listed = (data.projects || []).find((p) => typeof p.path === "string" && sameFolder(p.path, folder));
+  const name = listed?.name || ctx.project.name;
+  // settings.v1 projects[] is not in the shared SettingsView type (another tab owns that file).
+  const entries = ((data.view as unknown as { projects?: ProjectSettings[] }).projects || []);
+  const entry = entries.find((p) => p && p.name === name) || null;
+  return { name, entry, editable: !!entry && entry.editable === true };
+}
+
+/** The saved value of a project row ("settings.agents.access" read inside the project's settings). */
+function projectValue(open: OpenProject, row: CatalogRow): unknown {
+  let node: unknown = open.entry?.settings;
+  for (const step of row.set_path!.replace(/^settings\./, "").split(".")) {
+    node = isObject(node) ? node[step] : undefined;
+  }
+  return node ?? null;
+}
+
+/** The access level in use for the open project: its own choice (C8), else the one for all projects (B59). */
+function projectLevel(ctx: TabContext, data: SettingsData, open: OpenProject): unknown {
+  const rows = data.view.catalog?.rows || [];
+  const c8 = rows.find((r) => projectAssistantRow(r) && r.joint === null && r.set_path === "settings.agents.access");
+  const own = c8 ? projectValue(open, c8) : null;
+  if (own !== null) {
+    return own;
+  }
+  const b59 = rows.find((r) => r.id === "B59");
+  return b59 ? current(ctx, data, b59.set_path || "") ?? effectiveOf(data, b59) : null;
+}
+
+/** Why the open project's choices cannot be changed, or null when they can. */
+function projectRefusal(ctx: TabContext, open: OpenProject): string | null {
+  if (!open.entry) {
+    // The tool has not checked this folder yet, so it has no settings to change.
+    return ctx.t("{name} is not in the tool's project list yet. Open Overview to check it first.", { name: open.name });
+  }
+  // The tool refuses a change to a project that does not allow changes; the row says so before the click.
+  return open.editable ? null : ctx.t("{name} does not allow changes yet. Allow Changes on the Overview tab first.", { name: open.name });
+}
+
+/**
+ * An assistant row of the open project: a pick (null first: "Same as above" for C8, "Not set" for the
+ * caps), disabled with the plain reason while the project does not allow changes. Without an open
+ * project the row says so.
+ */
+function projectRow(ctx: TabContext, data: SettingsData, row: CatalogRow, line: ToggleLine | null): Partial<RowView> & Pick<RowView, "kind"> {
+  const open = openProject(ctx, data);
+  if (!open) {
+    return { kind: "value", value: undefined, where: "no_project" };
+  }
+  // While a save runs the pick shows the clicked value; afterwards the saved one again.
+  const value = line?.phase === "saving" ? line.value : projectValue(open, row);
+  const choices = [null, ...row.choices.filter((c) => c !== null)];
+  const options = choices.some((c) => same(c, value)) ? choices : [...choices, value];
+  const reason = projectRefusal(ctx, open);
+  return { kind: "pick", project: open.name, options, chosen: options.findIndex((c) => same(c, value)),
+    // "Same as above" is the recommended C8; a cap has no recommended value (unset refuses acting alone).
+    defaultIndex: row.default === null && !row.confirm ? 0 : -1, confirm: row.confirm, disabled: !!reason, reason };
 }
 
 /** One catalog row as the screen draws it. */
@@ -635,11 +835,24 @@ function rowView(ctx: TabContext, data: SettingsData, rows: readonly CatalogRow[
   if (BESPOKE[row.id]) {
     return { ...base, kind: "bespoke", part: BESPOKE[row.id] };
   }
+  // The open project's assistant choices save at once into that project (plan step 8).
+  if (projectAssistantRow(row)) {
+    return { ...base, ...projectRow(ctx, data, row, line), outcome };
+  }
+  // The protected folders: saropa_lints, the saved list with Remove, Add Folder..., the PC's own list.
+  if (row.id === PROTECTED_ROW && row.set_scope === "shared" && !row.read_only) {
+    const saved = protectedFolders(data, row);
+    return { ...base, kind: "protected", outcome, protect: { builtIn: ALWAYS_PROTECTED,
+      saved: saved.map((folder) => ({ folder, removable: !insideAlwaysProtected(folder) })), env: envProtected(data) } };
+  }
   const vscode = vscodeKey(row) !== null;
   if (oneClickToggle(ctx, row)) {
     // While its save runs, the switch shows the clicked state; afterwards the saved value again.
     const value = line?.phase === "saving" ? line.value : vscode ? vscodeValue(ctx, row.path) : effectiveOf(data, row);
-    return { ...base, kind: "toggle", on: toggleOn(row, value), confirm: row.confirm, outcome };
+    // A job kind switch sits under the master switch and waits while that is off (plan 4.6 item 1).
+    const waits = masterOffReason(ctx, data, row);
+    return { ...base, kind: "toggle", on: toggleOn(row, value), confirm: row.confirm, outcome,
+      ...(jobKindSwitch(row) ? { sub: true } : {}), ...(waits ? { disabled: true, reason: waits } : {}) };
   }
   // A VS Code switch that cannot be turned on yet (background runs, ruling O3) is a switch drawn
   // disabled with its reason, so the row looks like the others and says why it does not move.
@@ -692,10 +905,33 @@ function vscodeRow(ctx: TabContext, data: SettingsData, row: CatalogRow): (Parti
   return null;
 }
 
+/**
+ * The job kind switches (B30-B32) moved right under their master switch (A8), so the three read as
+ * its parts; every other row keeps the catalog order.
+ */
+function orderUnderMaster(rows: CatalogRow[]): CatalogRow[] {
+  const master = rows.findIndex((r) => r.path === JOBS_SETTING);
+  if (master < 0) {
+    return rows;
+  }
+  const kinds = rows.filter(jobKindSwitch);
+  const rest = rows.filter((r) => !jobKindSwitch(r));
+  const at = rest.findIndex((r) => r.path === JOBS_SETTING);
+  return [...rest.slice(0, at + 1), ...kinds, ...rest.slice(at + 1)];
+}
+
+/** True when assistants may act on their own in the open project (its own level, else the shared one). */
+function unattendedHere(ctx: TabContext, data: SettingsData): boolean {
+  const open = openProject(ctx, data);
+  return !!open && projectLevel(ctx, data, open) === "unattended";
+}
+
 /** The rows of one group: the catalog's rows, or for "Set on this PC" one row per variable that is set. */
 function groupRows(ctx: TabContext, data: SettingsData, group: CatalogGroup): RowView[] {
   const rows = data.view.catalog?.rows || [];
-  const mine = rows.filter((r) => r.group === group.id && (ctx.dev || !r.developer));
+  const mine = orderUnderMaster(rows.filter((r) => r.group === group.id && (ctx.dev || !r.developer)
+    // The caps for acting alone (C9-C11) show only when assistants may act alone in the open project.
+    && (!(projectAssistantRow(r) && r.confirm) || unattendedHere(ctx, data))));
   if (group.id !== SET_ON_PC) {
     return mine.map((r) => rowView(ctx, data, rows, r));
   }
@@ -741,7 +977,8 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
     add("waits", "attention");
   }
   // Assistants acting on their own is the widest access, so the group says it is on.
-  if (group.id === "assistants" && value("B59") === "unattended") {
+  // The open project's own choice counts too (C8), since it replaces the shared one there.
+  if (group.id === "assistants" && (value("B59") === "unattended" || unattendedHere(ctx, data))) {
     add("unattended", "attention");
   }
   const pc = shown(ctx.check<PcData>("pc"));
@@ -778,7 +1015,7 @@ export function catalogView(ctx: TabContext, data: SettingsData): GroupView[] | 
  * its log. Called from a click on the switch, or from the confirm click of a confirm-marked toggle; only
  * the latter carries the click to the tool, which needs it for a change that widens what it may do.
  */
-async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown): Promise<void> {
+async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown, scope = "shared"): Promise<void> {
   const memory = memoryOf(ctx);
   const toggles = (memory.toggles = { ...(memory.toggles || {}) });
   toggles[row.id] = { phase: "saving", value, level: "checking", line: null, logRef: null };
@@ -792,7 +1029,8 @@ async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown): Pro
   let outcome: RunOutcome;
   try {
     outcome = await ctx.run({ label: ctx.t("Saving settings"), script: "translate",
-      args: ["settings", "set", "shared", row.set_path!, JSON.stringify(value)], log: "always", resultInTab: true });
+      // `scope` is "shared", or "project:NAME" for the open project's rows (the same one-click save).
+      args: ["settings", "set", scope, row.set_path!, JSON.stringify(value)], log: "always", resultInTab: true });
   } catch (err) {
     // A run that throws still ends in the row; the error text is code wording, so it is only logged.
     ctx.log?.(`settings toggle ${row.id} threw: ${String((err as Error)?.message || err)}`);
@@ -846,6 +1084,14 @@ async function toggle(ctx: TabContext, data: SettingsData, id: unknown, on: unkn
   const row = data.view.catalog?.rows.find((r) => r.id === id);
   // Only a one-click toggle the screen offered, with a real true or false; anything else changes nothing.
   if (!row || !oneClickToggle(ctx, row) || typeof on !== "boolean" || (row.developer && !ctx.dev)) {
+    ctx.refresh();
+    return;
+  }
+  // A job kind switch while its master switch is off is drawn disabled; a click that still arrives says why.
+  const waits = masterOffReason(ctx, data, row);
+  if (waits) {
+    const memory = memoryOf(ctx);
+    memory.toggles = { ...(memory.toggles || {}), [row.id]: { phase: "refused", value: null, level: "attention", logRef: null, line: waits } };
     ctx.refresh();
     return;
   }
@@ -1552,7 +1798,7 @@ function ask(ctx: TabContext, at: string, text: string, action: string, data: Pe
   memoryOf(ctx).confirmAt = at;
   // A fix and a confirm-marked toggle belong to one row, so their bar stands beside the click; every
   // other question stands at the top of its section.
-  memoryOf(ctx).confirmItem = data.op === "fix" || data.op === "toggle" || data.op === "vscode" ? data.id
+  memoryOf(ctx).confirmItem = data.op === "fix" || data.op === "toggle" || data.op === "vscode" || data.op === "project" ? data.id
     : data.op === "fixFolders" ? ALL_FOLDERS : null;
   memoryOf(ctx).notice = null;
   ctx.askConfirm({ text, action, data });
@@ -1573,6 +1819,107 @@ function fixLabel(ctx: TabContext, item: SetupItemData): string {
     default:
       return ctx.t("Apply Fix");
   }
+}
+
+/** Put one plain line in a row's outcome place (a cancelled picker, a refused click), never a silent click. */
+function rowLine(ctx: TabContext, id: string, level: StatusLevel, line: string): void {
+  const memory = memoryOf(ctx);
+  memory.toggles = { ...(memory.toggles || {}), [id]: { phase: "refused", value: null, level, logRef: null, line } };
+}
+
+/** The protected folder row (B60) when this tab may change it. */
+function protectedRow(ctx: TabContext): CatalogRow | null {
+  const row = catalogRowsOf(ctx).find((r) => r.id === PROTECTED_ROW);
+  return row && row.set_scope === "shared" && row.set_path && !row.read_only ? row : null;
+}
+
+/**
+ * Add Folder... (ruling O-S5): VS Code's own folder picker, opened from this click only; the folder is
+ * added to the saved list and the list is saved at once. Adding only protects more, so nothing asks.
+ * Cancel, a folder already listed, or one inside saropa_lints (always protected) leaves a line instead.
+ */
+async function addProtected(ctx: TabContext, data: SettingsData): Promise<void> {
+  const row = protectedRow(ctx);
+  if (!row) {
+    ctx.refresh();
+    return;
+  }
+  const picked = ctx.pickFile ? await ctx.pickFile({ title: row.label || row.id, folders: true,
+    action: ctx.t("Protect This Folder") }) : null;
+  if (!picked || !PICKED_PATH.test(picked)) {
+    rowLine(ctx, row.id, "attention", ctx.t("Nothing was chosen, so nothing changed."));
+    ctx.refresh();
+    return;
+  }
+  const saved = protectedFolders(data, row);
+  if (insideAlwaysProtected(picked)) {
+    rowLine(ctx, row.id, "ok", ctx.t("{folder} is inside saropa_lints, which is always protected.", { folder: picked }));
+    ctx.refresh();
+    return;
+  }
+  if (saved.some((f) => sameFolder(f, picked))) {
+    rowLine(ctx, row.id, "ok", ctx.t("{folder} is already protected.", { folder: picked }));
+    ctx.refresh();
+    return;
+  }
+  await saveToggle(ctx, row, [...saved, picked]);
+}
+
+/**
+ * Remove one saved protected folder, by its place in the list this tab drew (the screen never sends a
+ * path), and save the list at once. A saropa_lints folder is never removed, whatever the click says:
+ * the tool protects it in code, and the list must not suggest otherwise.
+ */
+async function removeProtected(ctx: TabContext, data: SettingsData, index: unknown): Promise<void> {
+  const row = protectedRow(ctx);
+  const saved = row ? protectedFolders(data, row) : [];
+  if (!row || !Number.isInteger(index) || (index as number) < 0 || (index as number) >= saved.length) {
+    ctx.refresh();
+    return;
+  }
+  const folder = saved[index as number];
+  if (insideAlwaysProtected(folder)) {
+    rowLine(ctx, row.id, "attention", ctx.t("saropa_lints is always protected and cannot be removed."));
+    ctx.refresh();
+    return;
+  }
+  await saveToggle(ctx, row, saved.filter((_, i) => i !== index));
+}
+
+/**
+ * A pick on one of the open project's assistant rows (C8-C11), by its place in the list this tab drew.
+ * A project that does not allow changes is refused here with its reason, before any run. A cap for
+ * acting alone (confirm-marked) asks in its row first and is saved from that click; going back to
+ * "Not set" only narrows, so it saves at once like every other choice here.
+ */
+async function projectPick(ctx: TabContext, data: SettingsData, id: unknown, index: unknown): Promise<void> {
+  const rows = data.view.catalog?.rows || [];
+  const row = rows.find((r) => r.id === id && projectAssistantRow(r));
+  const open = openProject(ctx, data);
+  const view = row && open ? projectRow(ctx, data, row, null) : null;
+  if (!row || !open || !view || view.kind !== "pick" || !Number.isInteger(index) || (index as number) < 0
+    || (index as number) >= (view.options || []).length) {
+    ctx.refresh();
+    return;
+  }
+  if (view.disabled) {
+    rowLine(ctx, row.id, "attention", view.reason || "");
+    ctx.refresh();
+    return;
+  }
+  const value = view.options![index as number];
+  // The value already saved: nothing to change.
+  if (same(value, projectValue(open, row))) {
+    ctx.refresh();
+    return;
+  }
+  // Widening is a value that is neither unset nor the default, the same rule `settings set` applies.
+  if (row.confirm && value !== null && !same(value, row.default)) {
+    ask(ctx, row.group, row.confirm, ctx.t("Allow Within This Limit"), { op: "project", id: row.id, name: open.name, value });
+    ctx.refresh();
+    return;
+  }
+  await saveToggle(ctx, row, value, `project:${open.name}`);
 }
 
 /** One op from the screen. */
@@ -1596,6 +1943,14 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   } else if (op === "choosePath" && data) {
     // VS Code's own picker chooses the folder or program; the screen never sends a path (plan step 6).
     return choosePath(ctx, data, a.id);
+  } else if (op === "addProtected" && data) {
+    // Add Folder... on the protected folders (O-S5): VS Code's picker, then an immediate save.
+    return addProtected(ctx, data);
+  } else if (op === "removeProtected" && data) {
+    return removeProtected(ctx, data, a.index);
+  } else if (op === "projectPick" && data) {
+    // The open project's assistant rows save at once (or ask first), never through Save Changes.
+    return projectPick(ctx, data, a.id, a.index);
   } else if (op === "resetPath" && data) {
     resetPath(ctx, data, a.id);
   } else if (op === "flag" && data) {
@@ -1730,6 +2085,23 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
     if (row && vscodeEditable(ctx, row) && cleanVscode(row, pending.value) !== undefined) {
       await saveToggle(ctx, row, pending.value);
       return;
+    }
+  } else if (pending.op === "project") {
+    // Looked up again: the row, the open project and its approval may have changed since the bar opened.
+    const data = shown(ctx.check<SettingsData>("settings"));
+    const row = data?.view.catalog?.rows.find((r) => r.id === pending.id && projectAssistantRow(r));
+    const open = data ? openProject(ctx, data) : null;
+    memoryOf(ctx).confirmItem = null;
+    if (data && row && open && open.name === pending.name) {
+      const refusal = projectRefusal(ctx, open);
+      // A value the row no longer offers, or a project that stopped allowing changes, is not saved.
+      if (refusal) {
+        rowLine(ctx, row.id, "attention", refusal);
+      } else if (row.choices.some((c) => same(c, pending.value))) {
+        // Inside confirm() the run carries the click, which the tool needs for a widening change.
+        await saveToggle(ctx, row, pending.value, `project:${open.name}`);
+        return;
+      }
     }
   } else if (ctx.dev && (pending.op === "package" || pending.op === "screens")) {
     await build(ctx, pending.op);
