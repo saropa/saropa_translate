@@ -130,6 +130,8 @@ interface ToggleLine {
   level: StatusLevel;
   line: string | null;
   logRef: string | null;
+  /** The time of the settings check on screen at the click; the saved value stands until a newer one arrives. */
+  at?: string | null;
 }
 
 /** One fix's outcome line: its item, status, plain words and the log to open. */
@@ -889,13 +891,26 @@ function projectRow(ctx: TabContext, data: SettingsData, row: CatalogRow, line: 
     return { kind: "value", value: undefined, where: "no_project" };
   }
   // While a save runs the pick shows the clicked value; afterwards the saved one again.
-  const value = line?.phase === "saving" ? line.value : projectValue(open, row);
+  const value = holdsClicked(ctx, line) ? line!.value : projectValue(open, row);
   const choices = [null, ...row.choices.filter((c) => c !== null)];
   const options = choices.some((c) => same(c, value)) ? choices : [...choices, value];
   const reason = projectRefusal(ctx, open);
   return { kind: "pick", project: open.name, options, chosen: options.findIndex((c) => same(c, value)),
     // "Same as above" is the recommended C8; a cap has no recommended value (unset refuses acting alone).
     defaultIndex: row.default === null && !row.confirm ? 0 : -1, confirm: row.confirm, disabled: !!reason, reason };
+}
+
+/**
+ * Whether a row's clicked value still stands: while its save runs, and after it succeeded until the
+ * settings check shown is newer than the one on screen at the click. Without this the switch or list
+ * jumped back to the old value when "Saving" ended (the tool had not re-read the file yet), which read as
+ * a lost click and made people click again. A refused save never holds, so the control shows the truth.
+ */
+function holdsClicked(ctx: TabContext, line: ToggleLine | null): boolean {
+  if (line?.phase === "saving") {
+    return true;
+  }
+  return line?.phase === "saved" && line.at !== undefined && line.at === (ctx.check<SettingsData>("settings")?.at ?? null);
 }
 
 /** One catalog row as the screen draws it. */
@@ -927,7 +942,9 @@ function rowView(ctx: TabContext, data: SettingsData, rows: readonly CatalogRow[
   const vscode = vscodeKey(row) !== null;
   if (oneClickToggle(ctx, row)) {
     // While its save runs, the switch shows the clicked state; afterwards the saved value again.
-    const value = line?.phase === "saving" ? line.value : vscode ? vscodeValue(ctx, row.path) : effectiveOf(data, row);
+    // Fix (clicked twice): a tool-side save also keeps the clicked value until the settings are read again
+    // (holdsClicked); it used to fall back to the old value as soon as "Saving" ended, so the click looked lost.
+    const value = holdsClicked(ctx, line) && !(vscode && line?.phase === "saved") ? line!.value : vscode ? vscodeValue(ctx, row.path) : effectiveOf(data, row);
     // A job kind switch sits under the master switch and waits while that is off (plan 4.6 item 1).
     const waits = masterOffReason(ctx, data, row);
     return { ...base, kind: "toggle", on: toggleOn(row, value), confirm: row.confirm, outcome,
@@ -1106,7 +1123,8 @@ export function catalogView(ctx: TabContext, data: SettingsData): GroupView[] | 
 async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown, scope = "shared"): Promise<void> {
   const memory = memoryOf(ctx);
   const toggles = (memory.toggles = { ...(memory.toggles || {}) });
-  toggles[row.id] = { phase: "saving", value, level: "checking", line: null, logRef: null };
+  const at = ctx.check<SettingsData>("settings")?.at ?? null;
+  toggles[row.id] = { phase: "saving", value, level: "checking", line: null, logRef: null, at };
   // The row shows the run at once; the redraw must not wait for the child.
   ctx.refresh();
   // A VS Code setting is saved by VS Code itself, not by the tool (owner ruling O-S1).
@@ -1130,7 +1148,7 @@ async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown, scop
   const logRef = outcome.log ? ctx.ref(outcome.log) : null;
   let line: ToggleLine;
   if (outcome.ok) {
-    line = { phase: "saved", value, level: "ok", line: ctx.t("Saved."), logRef: null };
+    line = { phase: "saved", value, level: "ok", line: ctx.t("Saved."), logRef: null, at };
   } else if (outcome.reason === "busy" || outcome.reason === "disabled" || outcome.reason === "no_tool") {
     // A run that never started is not a refusal by the tool: its summary says why, in yellow.
     line = { phase: "refused", value, level: "attention", line: outcome.summary, logRef: null };

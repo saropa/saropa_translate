@@ -126,6 +126,22 @@ describe("engines settings (settings UI plan step 7)", () => {
     assert.deepEqual(r.runs[1].args.slice(3), ["shared.keys_from_env", "false"]);
   });
 
+  it("a saved switch keeps the clicked value until the settings are read again (one click, not two)", async () => {
+    // Bug: after the save ended, the switch fell back to the old value (the check had not re-read the
+    // file), so the click looked lost and people clicked again. The clicked value must stand.
+    const settings = settingsCheck();
+    const r = rig({ settings });
+    assert.equal(r.state().settings!.keysFromEnv!.on, false);
+    await r.op("setting", { id: "B58", on: true });
+    await r.click();
+    const row = r.state().settings!.keysFromEnv!;
+    assert.equal(row.outcome!.phase, "saved");
+    assert.equal(row.on, true);
+    // A newer settings check replaces the clicked value with what the tool reports.
+    settings.at = "2026-11-30T19:15:00.000Z";
+    assert.equal(r.state().settings!.keysFromEnv!.on, false);
+  });
+
   it("a refusal shows the tool's reason and log in the row", async () => {
     const r = rig({ outcome: { ok: false, code: 1, reason: "exit", message: "Refused in an agent session.", log: "L" } });
     await r.op("setting", { id: "B58", on: true });

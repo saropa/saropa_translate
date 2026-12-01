@@ -169,8 +169,28 @@ function switchOf(ctx: TabContext, data: SettingsData, id: string): EngineSwitch
   const line = outcomes(ctx)[id] || null;
   // While its save runs the switch shows the clicked state; afterwards the tool's value again.
   const pending = ctx.memory[`${OUTCOMES}.value.${id}`];
-  const on = line?.phase === "saving" && typeof pending === "boolean" ? pending : effective(data, row) === true;
+  // Fix (clicked twice): the value also stands after a successful save until the settings check is read
+  // again. Before, the switch jumped back to the old value the moment "Saving" ended (the check had not
+  // re-read the file yet), so the click looked lost and the person clicked again.
+  const on = typeof pending === "boolean" && holdsSaved(ctx, id, line) ? pending : effective(data, row) === true;
   return { ...text(row), on, confirm: row.confirm, outcome: line };
+}
+
+/** The time of the settings check the screen shows now, or null before the first one. */
+function settingsAt(ctx: TabContext): string | null {
+  return ctx.check<SettingsData>("settings")?.at ?? null;
+}
+
+/**
+ * Whether a clicked value still stands for a row: while its save runs, and after it succeeded for as
+ * long as the settings check shown is the one that was on screen at the click (the file has not been
+ * read again). A refused save never holds the value, so the switch goes back to what is really saved.
+ */
+function holdsSaved(ctx: TabContext, key: string, line: OutcomeView | null): boolean {
+  if (line?.phase === "saving") {
+    return true;
+  }
+  return line?.phase === "saved" && ctx.memory[`${OUTCOMES}.at.${key}`] === settingsAt(ctx);
 }
 
 /**
@@ -230,6 +250,8 @@ export async function saveSetting(ctx: TabContext, key: string, path: string, va
   set({ phase: "saving", level: "checking", line: null, logRef: null });
   // A switch shows the clicked state while the save runs.
   ctx.memory[`${OUTCOMES}.value.${key}`] = value;
+  // The check on screen at the click: the clicked value stands until a newer one replaces it (holdsSaved).
+  ctx.memory[`${OUTCOMES}.at.${key}`] = settingsAt(ctx);
   ctx.refresh();
   let outcome: RunOutcome;
   try {
