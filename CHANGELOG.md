@@ -90,6 +90,9 @@ This version shows each Setup action's progress, errors and questions inside the
   an inline question that names the size once; a folder Ollama does not use can be moved, deleted, ignored for good,
   or recorded as the model folder to use (the steps to apply it are shown; Ollama is never restarted). Nothing is
   touched while a download may be running, and files a model uses are never touched.
+- Setup > Settings has an Ollama model folder row (Ollama group): Choose Folder saves the path only, Clear returns to
+  Ollama's own choice, and the row shows the command to copy that sets OLLAMA_MODELS (Ollama must be restarted for
+  it to take effect). Use this folder for Ollama under Find Unused Ollama Files records the same value.
 
 ### Updated
 

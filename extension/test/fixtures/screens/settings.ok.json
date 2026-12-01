@@ -163,6 +163,13 @@
         "about": "Choose where models, working files and translation memory are kept. Automatic picks a folder on this PC that has enough space."
       },
       {
+        "id": "ollama",
+        "place": "settings",
+        "developer": false,
+        "label": "Ollama",
+        "about": "Choose the folder Ollama keeps its models in. The tool only records the folder. Ollama has to be restarted by you to use it."
+      },
+      {
         "id": "assistants",
         "place": "settings",
         "developer": false,
@@ -1945,6 +1952,24 @@
         "read_only_reason": null
       },
       {
+        "id": "B61",
+        "store": "shared",
+        "path": "engine.ollama_models",
+        "group": "ollama",
+        "control": "folder",
+        "choices": [],
+        "joint": null,
+        "developer": false,
+        "default": null,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": "shared",
+        "set_path": "shared.engine.ollama_models",
+        "label": "Ollama model folder",
+        "about": "The folder you chose for Ollama's models. This only saves the folder. Ollama uses it after it is restarted with OLLAMA_MODELS set to this folder.",
+        "read_only_reason": null
+      },
+      {
         "id": "C1",
         "store": "project_tool",
         "path": "locales",
@@ -3268,6 +3293,10 @@
     },
     "B60": {
       "value": [],
+      "source": "default"
+    },
+    "B61": {
+      "value": null,
       "source": "default"
     }
   },

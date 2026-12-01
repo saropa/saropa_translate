@@ -522,7 +522,12 @@ export interface RowView {
    * tab; path: a folder or program chosen with VS Code's picker; flags: one flag pick per language;
    * action: one button with its inline confirm (Resume Automatic Actions).
    */
-  kind: "toggle" | "pick" | "value" | "bespoke" | "path" | "flags" | "action" | "protected";
+  kind: "toggle" | "pick" | "value" | "bespoke" | "path" | "flags" | "action" | "protected" | "ollama";
+  /**
+   * ollama (B61): the model folder chosen for Ollama ("" when none) and the one command that applies it
+   * (only when a folder is chosen); the screen shows both and sends no path.
+   */
+  ollama?: { folder: string; command: string };
   /** toggle: drawn under the row it depends on (B30-B32 under the job notifications switch A8). */
   sub?: boolean;
   /** pick: a choice for the open project (C8-C11), saved at once into `settings/projects/<name>.json`. */
@@ -694,6 +699,67 @@ function masterOffReason(ctx: TabContext, data: SettingsData, row: CatalogRow): 
   return ctx.t("Turn on \"{name}\" first.", { name: master?.label || JOBS_SETTING });
 }
 
+// ------------------------------------------------------------ Ollama model folder (B61)
+
+/** The Ollama model folder row: the hub's chosen folder, the same value Engines > unused files records. */
+const OLLAMA_ROW = "B61";
+
+/**
+ * The command that sets OLLAMA_MODELS for the person's next Ollama start. Worded as the tool words it on
+ * Engines (engines.py _use_steps), so both places show the same line; the tool itself changes nothing.
+ */
+export function ollamaCommand(folder: string, platform: string = process.platform): string {
+  return platform === "win32" ? `setx OLLAMA_MODELS "${folder}"` : `export OLLAMA_MODELS="${folder}"`;
+}
+
+/** The Ollama model folder row (B61) when this tab may change it. */
+function ollamaRow(ctx: TabContext): CatalogRow | null {
+  const row = catalogRowsOf(ctx).find((r) => r.id === OLLAMA_ROW);
+  return row && row.set_scope === "shared" && row.set_path && !row.read_only ? row : null;
+}
+
+/** The saved Ollama model folder as the tool reports it in use, or "". */
+function ollamaFolder(data: SettingsData, row: CatalogRow): string {
+  const value = effectiveOf(data, row) ?? savedAt(data, row.set_path || "");
+  return typeof value === "string" ? value : "";
+}
+
+/**
+ * Choose Folder... (B61): VS Code's own picker, opened from this click only; the chosen path is saved at
+ * once (the path only: Ollama's own settings are never edited). Cancel leaves a line in the row.
+ */
+async function chooseOllama(ctx: TabContext, data: SettingsData): Promise<void> {
+  const row = ollamaRow(ctx);
+  if (!row) {
+    ctx.refresh();
+    return;
+  }
+  const picked = ctx.pickFile ? await ctx.pickFile({ title: row.label || row.id, folders: true,
+    action: ctx.t("Use This Folder") }) : null;
+  if (!picked || !PICKED_PATH.test(picked)) {
+    rowLine(ctx, row.id, "attention", ctx.t("Nothing was chosen, so nothing changed."));
+    ctx.refresh();
+    return;
+  }
+  // The same folder again changes nothing, so it is said instead of saved.
+  if (sameFolder(ollamaFolder(data, row), picked)) {
+    rowLine(ctx, row.id, "ok", ctx.t("{folder} is already the Ollama model folder.", { folder: picked }));
+    ctx.refresh();
+    return;
+  }
+  await saveToggle(ctx, row, picked);
+}
+
+/** Clear: back to Ollama's own choice (null), saved at once; clearing only removes the hub's record. */
+async function clearOllama(ctx: TabContext, data: SettingsData): Promise<void> {
+  const row = ollamaRow(ctx);
+  if (!row || !ollamaFolder(data, row)) {
+    ctx.refresh();
+    return;
+  }
+  await saveToggle(ctx, row, null);
+}
+
 // ------------------------------------------------------------ protected folders (ruling O-S5)
 
 /** The protected folder list (B60): more folders the tool never changes, saved in its shared settings. */
@@ -838,6 +904,11 @@ function rowView(ctx: TabContext, data: SettingsData, rows: readonly CatalogRow[
     const saved = protectedFolders(data, row);
     return { ...base, kind: "protected", outcome, protect: { builtIn: ALWAYS_PROTECTED,
       saved: saved.map((folder) => ({ folder, removable: !insideAlwaysProtected(folder) })), env: envProtected(data) } };
+  }
+  // The Ollama model folder: the path chosen with the picker, the command that applies it, Clear.
+  if (row.id === OLLAMA_ROW && ollamaRow(ctx)) {
+    const folder = ollamaFolder(data, row);
+    return { ...base, kind: "ollama", outcome, ollama: { folder, command: folder ? ollamaCommand(folder) : "" } };
   }
   const vscode = vscodeKey(row) !== null;
   if (oneClickToggle(ctx, row)) {
@@ -1954,6 +2025,11 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return addProtected(ctx, data);
   } else if (op === "removeProtected" && data) {
     return removeProtected(ctx, data, a.index);
+  } else if (op === "chooseOllama" && data) {
+    // Choose Folder... on the Ollama model folder (B61): VS Code's picker, then an immediate save.
+    return chooseOllama(ctx, data);
+  } else if (op === "clearOllama" && data) {
+    return clearOllama(ctx, data);
   } else if (op === "projectPick" && data) {
     // The open project's assistant rows save at once (or ask first), never through Save Changes.
     return projectPick(ctx, data, a.id, a.index);
@@ -2162,6 +2238,9 @@ export const controller: TabController = {
       case "addProtected":
       case "removeProtected":
         return "row:" + PROTECTED_ROW;
+      case "chooseOllama":
+      case "clearOllama":
+        return "row:" + OLLAMA_ROW;
       case "save":
         return "save";
       case "testSpeed":

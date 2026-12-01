@@ -35,8 +35,8 @@ from hub.settings import catalog, overrides  # noqa: E402
 NOW = datetime.datetime(2026, 12, 1, 10, 0, 0, tzinfo=datetime.timezone.utc)
 PACKAGE = _hub_env.REPO / "extension" / "package.json"
 # Rows per store, plan section 1: A 22, B 59, C 11, D 12, E 3, F 1, G 28, H 1 (137 in all).
-# B60 (protected folders) was added by plan step 9 (ruling O-S5).
-EXPECTED = {"A": 22, "B": 60, "C": 11, "D": 12, "E": 3, "F": 1, "G": 28, "H": 1}
+# B60 (protected folders) was added by plan step 9 (ruling O-S5); B61 is the Ollama model folder.
+EXPECTED = {"A": 22, "B": 61, "C": 11, "D": 12, "E": 3, "F": 1, "G": 28, "H": 1}
 # Style guide 3.3 words banned on everyone's screens. "key" is left out: it names the service access
 # codes the Engines screen already calls keys. Developer-only rows are allowed these words (guide 3.3).
 BANNED = ("audit", "scan", "doctor", "hub", "registry", "register", "registered", "locale", "catalog",
@@ -68,7 +68,7 @@ class CatalogShapeTests(unittest.TestCase):
         cls.text = _english()
 
     def test_row_count_per_store_matches_plan(self):
-        """138 rows with ids A1-A22, B1-B60 ... H1, none twice, none missing."""
+        """139 rows with ids A1-A22, B1-B61 ... H1, none twice, none missing."""
         ids = [r.id for r in self.rows]
         self.assertEqual(len(ids), len(set(ids)), "a row id is listed twice")
         expected = {f"{letter}{n}" for letter, count in EXPECTED.items() for n in range(1, count + 1)}
@@ -258,7 +258,32 @@ class EffectiveTests(unittest.TestCase):
     def test_effective_covers_only_tool_shared_rows(self):
         """Exactly the B rows; VS Code, project, environment and extension rows are read elsewhere."""
         effective = settings.view(self.root)["effective"]
-        self.assertEqual(set(effective), {f"B{n}" for n in range(1, 61)})
+        self.assertEqual(set(effective), {f"B{n}" for n in range(1, 62)})
+
+    def test_ollama_model_folder_row(self):
+        """B61 is the Ollama model folder: a shared folder row in its own Ollama group that stores the path only and
+        is cleared with null; its value is the same engine.ollama_models Engines > unused files writes."""
+        row = next(r for r in catalog.rows() if r.id == "B61")
+        self.assertEqual((row.control, row.group, row.path), ("folder", "ollama", "engine.ollama_models"))
+        self.assertIsNone(row.default)
+        self.assertFalse(row.read_only)
+        text = _english()
+        self.assertEqual(text["settings.row.b61.label"], "Ollama model folder")
+        self.assertIn("OLLAMA_MODELS", text["settings.row.b61.about"])
+        # No value saved: the effective value is null, i.e. Ollama's own choice.
+        self.assertIsNone(settings.view(self.root)["effective"]["B61"]["value"])
+
+    def test_ollama_model_folder_saves_path_and_clears(self):
+        """Choosing a folder stores only its path under engine.ollama_models; Clear (null) returns to Ollama's own choice."""
+        def change(value):
+            return settings.apply_change({"scope": "shared", "path": "shared.engine.ollama_models", "value": value,
+                                          "reason": "test"}, self.root, actor="test", now=NOW)
+        self.assertEqual(change("D:/models").status, settings.APPLIED)
+        self.assertEqual(settings.view(self.root)["effective"]["B61"]["value"], "D:/models")
+        self.assertEqual(change(None).status, settings.APPLIED)
+        self.assertIsNone(settings.view(self.root)["effective"]["B61"]["value"])
+        # A blank string is refused: clearing is null, never an empty path.
+        self.assertEqual(change("  ").status, settings.INVALID)
 
     def test_show_json_includes_catalog_with_text(self):
         """The CLI prints the catalog with resolved labels and explanations and the effective block."""
@@ -269,7 +294,7 @@ class EffectiveTests(unittest.TestCase):
         data = json.loads(out.getvalue())
         self.assertIn("effective", data)
         rows = {r["id"]: r for r in data["catalog"]["rows"]}
-        self.assertEqual(len(rows), 138)
+        self.assertEqual(len(rows), 139)
         self.assertEqual(rows["B10"]["label"], "Graphics card hours per night")
         self.assertTrue(rows["B10"]["about"].startswith("The most hours"))
         # Developer status is inherited from the group, and read-only rows carry their reason text.

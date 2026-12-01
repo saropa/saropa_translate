@@ -18,7 +18,7 @@ import { INVENTORY } from "../../src/inventory";
 import { childEnvFor } from "../../src/pageGate";
 import { RunOutcome } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
-import { cleanValue, controller } from "../../src/screens/tabs/settings";
+import { cleanValue, controller, ollamaCommand } from "../../src/screens/tabs/settings";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 
@@ -703,7 +703,7 @@ const rowOf = (state: Any, id: string): Any => state.settings.catalog.flatMap((g
 describe("settings catalog groups", () => {
   it("shows the catalog's groups in its order, developer groups only with the developer option", () => {
     const everyone = rig().state().settings.catalog.map((g: Any) => g.id);
-    assert.deepEqual(everyone, ["languages", "schedule", "limits", "notifications", "folders", "assistants", "screens", "updates", "this_pc"]);
+    assert.deepEqual(everyone, ["languages", "schedule", "limits", "notifications", "folders", "ollama", "assistants", "screens", "updates", "this_pc"]);
     const dev = rig({ dev: true }).state().settings.catalog.map((g: Any) => g.id);
     assert.deepEqual(dev.slice(everyone.length), ["engine_tuning", "helper", "tool_location", "engine_address", "checked_projects",
       "old_nllb", "reset_prompts"]);
@@ -1295,6 +1295,69 @@ describe("protected folders (ruling O-S5)", () => {
     await r.op("removeProtected", { index: 9 });
     await r.op("removeProtected", { index: "0" });
     assert.equal(r.runs.length, 1);
+  });
+});
+
+describe("Ollama model folder (B61)", () => {
+  it("shows Ollama's own choice with no folder, and the folder with its command and Clear once one is saved", () => {
+    const none = rowOf(rig({ results: { settings: good("settings", withEffective({ B61: null })) } }).state(), "B61");
+    assert.equal(none.kind, "ollama");
+    assert.deepEqual(none.ollama, { folder: "", command: "" });
+    assert.equal(none.label, "Ollama model folder");
+    const r = rig({ results: { settings: good("settings", withEffective({ B61: "D:\ollama" })) } });
+    const row = rowOf(r.state(), "B61");
+    assert.equal(row.ollama.folder, "D:\ollama");
+    assert.equal(row.ollama.command, ollamaCommand("D:\ollama"));
+    const l = screen(r.state());
+    const b61 = l.root.findAll((e) => e.getAttribute("data-row") === "B61")[0];
+    assert.ok(b61.textContent.includes("D:\ollama") && b61.textContent.includes("OLLAMA_MODELS"));
+    const buttons = (label: string) => b61.findAll((e) => e.tagName === "button" && e.textContent === label);
+    assert.equal(buttons("Copy").length, 1);
+    buttons("Clear")[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "clearOllama", args: {} });
+    buttons("Choose Folder…")[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "chooseOllama", args: {} });
+  });
+
+  it("with no folder saved there is no Clear and no Copy, only Choose Folder...", () => {
+    const l = screen(rig({ results: { settings: good("settings", withEffective({ B61: null })) } }).state());
+    const b61 = l.root.findAll((e) => e.getAttribute("data-row") === "B61")[0];
+    const labels = b61.findAll((e) => e.tagName === "button").map((e) => e.textContent);
+    assert.deepEqual(labels.filter((t) => t === "Clear" || t === "Copy"), []);
+    assert.ok(labels.includes("Choose Folder…"));
+  });
+
+  it("Choose Folder... uses the folder picker and saves the path only, at once; Cancel leaves a line", async () => {
+    const r = rig({ picked: "D:\ollama" });
+    await r.op("chooseOllama", {});
+    assert.equal(r.picks.at(-1).folders, true);
+    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "shared.engine.ollama_models", JSON.stringify("D:\ollama")]);
+    assert.equal(rowOf(r.state(), "B61").outcome.line, "Saved.");
+    const cancel = rig();
+    await cancel.op("chooseOllama", {});
+    assert.equal(cancel.runs.length, 0);
+    assert.equal(rowOf(cancel.state(), "B61").outcome.line, "Nothing was chosen, so nothing changed.");
+  });
+
+  it("choosing the saved folder again says so and saves nothing", async () => {
+    const r = rig({ picked: "d:\ollama\\", results: { settings: good("settings", withEffective({ B61: "D:\ollama" })) } });
+    await r.op("chooseOllama", {});
+    assert.equal(r.runs.length, 0);
+    assert.match(rowOf(r.state(), "B61").outcome.line, /already the Ollama model folder/);
+  });
+
+  it("Clear saves null (Ollama's own choice); with nothing saved it does nothing", async () => {
+    const r = rig({ results: { settings: good("settings", withEffective({ B61: "D:\ollama" })) } });
+    await r.op("clearOllama", {});
+    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "shared.engine.ollama_models", "null"]);
+    const empty = rig();
+    await empty.op("clearOllama", {});
+    assert.equal(empty.runs.length, 0);
+  });
+
+  it("the command is the one Engines shows: setx on Windows, export elsewhere", () => {
+    assert.equal(ollamaCommand("D:\m", "win32"), 'setx OLLAMA_MODELS "D:\m"');
+    assert.equal(ollamaCommand("/m", "linux"), 'export OLLAMA_MODELS="/m"');
   });
 });
 

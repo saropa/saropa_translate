@@ -288,6 +288,24 @@
         onClick: function () { context.op("addProtected", {}); } }))];
   }
 
+  /**
+   * The Ollama model folder (B61): the folder in use ("Ollama's own choice" when none), Choose Folder...,
+   * Clear, and one hint line. With a folder chosen the command that applies it follows with its Copy
+   * button. The screen sends no path; the extension asks VS Code for it on this click.
+   */
+  function ollamaControl(row) {
+    const o = row.ollama;
+    const busy = Boolean(row.outcome && row.outcome.phase === "saving");
+    return [el("div", { class: "set-row" }, [
+        el("span", { class: "set-value set-path", text: o.folder ? o.folder : t("settings.ollama.own") }),
+        kit.button({ label: t("settings.choose_folder"), icon: "folder-opened", disabled: busy,
+          onClick: function () { context.op("chooseOllama", {}); } }),
+        o.folder ? kit.button({ label: t("settings.ollama.clear"), kind: "link", icon: "close", disabled: busy,
+          busyOnClick: false, onClick: function () { context.op("clearOllama", {}); } }) : null]),
+      el("p", { class: "set-note", text: t("settings.ollama.hint") }),
+      o.folder ? copyLine(o.command) : null];
+  }
+
   /** A shown-only value, with why it is not changed here and, for VS Code values, a way to change them. */
   function valueControl(row) {
     const env = row.env;
@@ -740,6 +758,9 @@
       if (row.project) { kit.append(status, toggleOutcome(row)); }
     } else if (row.kind === "protected") {
       below = protectedControl(row);
+      kit.append(status, toggleOutcome(row));
+    } else if (row.kind === "ollama") {
+      below = ollamaControl(row);
       kit.append(status, toggleOutcome(row));
     } else if (row.kind === "path" || row.kind === "action") {
       // A chosen folder or Resume says its outcome in the row like a switch does.
