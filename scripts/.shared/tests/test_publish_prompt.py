@@ -1024,11 +1024,30 @@ class EntryPromptTests(unittest.TestCase):
         self.assertIn("gh release create", out.getvalue())
 
     def test_menu_asks_again_and_ends_on_end_of_input(self):
-        """A typo or blank line asks again; a closed stdin leaves without looping."""
-        with mock.patch("builtins.input", _answers("", "9")), \
+        """A typo asks again; a closed stdin leaves without looping."""
+        with mock.patch("builtins.input", _answers("9")), \
                 mock.patch.object(self.entry, "full") as full, _quiet():
             self.assertEqual(self.entry.menu(self.entry.parse([])), 0)
         full.assert_not_called()
+
+    def test_menu_enter_alone_is_the_full_release(self):
+        """Enter alone chooses option 2, the full release."""
+        with mock.patch("builtins.input", _answers("")), mock.patch.object(self.entry, "_logged",
+                                                                         return_value=0) as logged, _quiet():
+            self.assertEqual(self.entry.menu(self.entry.parse([])), 0)
+        self.assertIs(logged.call_args.args[0], self.entry.full)
+
+    def test_menu_three_runs_only_the_tests(self):
+        """Option 3 runs build.py test (every suite) as the one step; nothing else is called."""
+        with mock.patch("builtins.input", _answers("3")), \
+                mock.patch.object(self.entry, "_logged", side_effect=lambda mode, _t, a: mode(None, False)), \
+                mock.patch.object(flow, "run_build", return_value=True) as build, \
+                mock.patch.object(flow, "preflight") as preflight, _quiet():
+            self.assertEqual(self.entry.menu(self.entry.parse([])), 0)
+        build.assert_called_once()
+        self.assertEqual(build.call_args.args[0], "test")
+        self.assertIsNone(build.call_args.args[2])
+        preflight.assert_not_called()
 
     def test_bad_arguments_retry_with_a_new_line(self):
         """A usage error asks; R and a typed argument line start that mode."""

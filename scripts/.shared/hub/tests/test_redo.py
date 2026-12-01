@@ -400,7 +400,13 @@ class ApproveTests(_Case):
 
     def test_needs_yes_without_console(self):
         """No --yes and no console: nothing is approved."""
-        with mock.patch.object(projects_cli, "agent_variables", return_value=[]):
+        # Fix: the "no console" case was taken from the real stdin. Run from a console (the
+        # publish's test step inherited the owner's), isatty() was True and the command waited
+        # on input() forever, hanging the whole publish. The test now states its own stdin.
+        no_console = mock.Mock()
+        no_console.isatty.return_value = False
+        with mock.patch.object(projects_cli, "agent_variables", return_value=[]), \
+                mock.patch.object(projects_cli.sys, "stdin", no_console):
             code, _o, _e = self.cli(projects_cli, "approve", self.project.name)
         self.assertEqual(code, 1)
         self.assertFalse(self.approved())

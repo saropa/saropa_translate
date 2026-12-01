@@ -13,7 +13,8 @@ The checks, tests and packaging are not repeated here: they run through
 
 Steps of a full run, in order:
     1 preflight      tools, credentials, git state, version, changelog
-    2 checks/tests   ``build.py full``
+    2 checks/tests   ``build.py full`` with every suite but the extension's npm test,
+                     which step 4 runs (it was run twice)
     3 version        package.json, package-lock.json, the CHANGELOG.md open heading
     4 package        ``build.py package`` (compile, tests, .vsix content check, every
                      relative require resolves, and the .vsix activates in a throwaway
@@ -71,6 +72,7 @@ from pathlib import Path
 from typing import Callable
 
 import publish_log
+import suite_table
 from i18n import term_color
 
 # clock and elapsed live with the console helpers; re-exported here for existing callers.
@@ -123,6 +125,14 @@ OVSX_VERSION = "1.4.0"
 _VSCE_LOCK_KEY = "node_modules/@vscode/vsce"
 
 # Step names in run order; progress lines and the summary read them from here.
+# Suites of the "checks and tests" step: every suite but the npm ones. Fix: the extension's
+# npm test ran there and again in the package step ("build.py package" compiles and tests the
+# extension before it packages), the same tests twice in one release; the package step keeps it.
+BUILD_TEST_SUITES = [name for name in suite_table.SUITES if name not in suite_table.NPM]
+# Set in this process by --force-tests; build.py and the test runner read it, so every test runs
+# even when an identical clean pass is recorded.
+FORCE_TESTS_ENV = "SAROPA_FORCE_TESTS"
+
 STEPS = ("preflight", "checks and tests", "version and changelog", "package",
          "marketplace", "open vsx", "commit and push", "tag", "github release")
 
@@ -1095,17 +1105,17 @@ def _check_credentials(plan: Plan) -> None:
 # Steps 2-9
 # --------------------------------------------------------------------------
 
-def run_build(mode: str, tests: dict[str, str] | None = None) -> bool:
-    """``build.py <mode>`` in a child process; True when it passed.
+def run_build(mode: str, tests: dict[str, str] | None = None, suites: list[str] | None = None) -> bool:
+    """``build.py <mode> [suite ...]`` in a child process; True when it passed.
 
     With a publish log open, the child's output is piped: all of it goes to the
     log, test reports are replaced on the terminal by a progress bar, and
     ``tests["skipped"]`` receives what was skipped. Without a log the output
-    streams live.
+    streams live. *suites* limits the test step (None: every suite).
     """
     # --no-prompt: the child inherits the console, so without it a failed step would be
     # asked about twice (by build.py, then by publish.py's question about the whole build).
-    args = [sys.executable, "-B", str(BUILD), mode, "--no-prompt"]
+    args = [sys.executable, "-B", str(BUILD), mode, *(suites or []), "--no-prompt"]
     log = publish_log.active()
     if log is None:
         return run(args).returncode == 0

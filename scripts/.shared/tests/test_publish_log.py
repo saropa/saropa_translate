@@ -181,6 +181,19 @@ class QuietBuildTests(unittest.TestCase):
         self.assertIn("without a failed test", terminal)
         self.assertIn("LAST-WORDS", terminal)
 
+    def test_a_hung_test_is_stopped_and_named(self):
+        """A test past the per-test limit ends its child; the run fails naming that test.
+
+        Fix: a hub test waited on input() from the inherited console and a publish
+        sat at the same count for twenty minutes.
+        """
+        hang = "import time, unittest\n\nclass T(unittest.TestCase):\n    def test_hang(self):\n        time.sleep(60)\n"
+        with mock.patch.dict(os.environ, {"SAROPA_TEST_TIMEOUT": "2"}):
+            view, terminal, logged, code = self.run_view(hang)
+        self.assertNotEqual(code, 0)
+        self.assertIn("test_x.T.test_hang: ran longer than 2s and was stopped (a hang)", terminal)
+        self.assertIn("TIMEOUT: test_x.T.test_hang", logged)
+
     def test_estimated_total_stops_below_100_until_the_end(self):
         """An estimate that is too low never shows 100% early; the end shows the real count."""
         log = publish_log.PublishLog(_temp(self) / "run.log", flow.redact)
@@ -199,7 +212,7 @@ class QuietBuildTests(unittest.TestCase):
         """A suite that cannot run reaches the publish as SKIPPED with its reason."""
         sent = io.StringIO()
         with _quiet():
-            RUNNER._npm_test("extension", _temp(self), {}, [], sent)
+            self.assertIsNone(RUNNER._npm_unit("extension", _temp(self), {}, [], sent))
         log = publish_log.PublishLog(_temp(self) / "run.log", flow.redact)
         self.addCleanup(log.close)
         terminal = io.StringIO()
@@ -215,7 +228,8 @@ class QuietBuildTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {publish_log.QUIET_ENV: ""}), \
                 mock.patch.object(RUNNER, "_run_suites", return_value=0) as run:
             RUNNER.main(["tooling"])
-        run.assert_called_once_with(["tooling"], None)
+        # A real run reads the pass record; nothing forces a full run unless asked.
+        run.assert_called_once_with(["tooling"], None, remember=True, force=False)
 
     def test_step_status_carries_the_skip(self):
         """The step, the summary and the verdict all name what was skipped."""

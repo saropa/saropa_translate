@@ -2,14 +2,21 @@
 """publish: release the VS Code extension to the Marketplace and Open VSX, then tag and release on GitHub.
 
 Run (from the repo root):
-    py -3 scripts/publish.py                  numbered menu on a console; dry run otherwise
+    py -3 scripts/publish.py                  numbered menu on a console (Enter: full release); dry run otherwise
     py -3 scripts/publish.py dry-run          every check, tests and a package; nothing written or uploaded
     py -3 scripts/publish.py full             the whole release
     py -3 scripts/publish.py full --version 0.3.0 --skip-open-vsx
+    py -3 scripts/publish.py full --force-tests   every test runs, even when an identical pass is recorded
     py -3 scripts/publish.py --help
 
+Menu (on a console, no arguments):
+    1. Dry run: checks, tests, package; nothing written or uploaded
+    2. Full release (the default: Enter alone chooses it)
+    3. Tests only: every unit test with the same runner, progress bar and log; no publish
+
 Steps (step N of total, percent done, start time on a 12-hour clock, elapsed):
-    1 preflight, 2 checks and tests (build.py full), 3 version and changelog,
+    1 preflight, 2 checks and tests (build.py full; every suite but the extension's npm
+    test, which step 4 runs), 3 version and changelog,
     4 package (build.py package), 5 VS Code Marketplace, 6 Open VSX,
     7 commit and push, 8 tag, 9 GitHub release.
 The flow lives in ``scripts/.shared/publish_flow.py``, the prompt, colors and
@@ -54,6 +61,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Callable
@@ -166,7 +174,8 @@ def _build_step(run: console.Run, name: str, mode: str, ignore_effect: str, plan
             flow.remove_stale_vsix(plan)
         console.say("info", f"running build.py {mode} at {console.clock()} (its own progress follows)")
         tests: dict[str, str] = {}
-        passed = flow.run_build(mode, tests)
+        # The release's test step leaves out the npm suite: the package step runs it.
+        passed = flow.run_build(mode, tests, flow.BUILD_TEST_SUITES if mode == "full" else None)
         # Set on every attempt, so a Retry replaces the earlier attempt's skips.
         run.notes[name] = tests.get("skipped", "")
         if not passed:
@@ -317,6 +326,29 @@ def full(version: str | None, skip_open_vsx: bool) -> int:
     return _release_verdict(run, plan)
 
 
+def tests_only(version: str | None, skip_open_vsx: bool) -> int:
+    """Menu choice 3: every unit test through ``build.py test``; nothing is checked, written or uploaded.
+
+    The same runner, progress bar and log as a release's test step, so the owner
+    can see whether a release would pass its tests without starting one. The
+    extension's npm suite runs here too: no package step follows to run it.
+    *version* and *skip_open_vsx* are unused; every mode takes the same two.
+    """
+    del version, skip_open_vsx
+    # Without a console a failure is recorded and named in the summary; nothing follows it.
+    run = console.Run(("tests",), no_console="ignore")
+    try:
+        _build_step(run, "tests", "test", "nothing else runs; the summary names the failure")
+    except (console.Aborted, KeyboardInterrupt) as stop:
+        # Ctrl+C or Abort gets the same summary as the other modes.
+        run.end(run.current, "ABORTED")
+        run.summary(f"ABORTED ({_stop_reason(stop)})", False, dry_run=False)
+        return 1
+    ok = not run.ignored
+    run.summary("TESTS PASSED" if ok else "TESTS FAILED", ok, dry_run=False)
+    return 0 if ok else 1
+
+
 def _upload_step(plan: flow.Plan, upload, store: str) -> bool:
     """Run one upload and record the store when it has this version, for the commit body and verdict."""
     done = upload(plan)
@@ -364,26 +396,38 @@ def _logged(mode: Callable[[str | None, bool], int], title: str, args: argparse.
         return mode(args.version, args.skip_open_vsx)
 
 
+# The menu's answer when Enter is pressed alone: the full release (the owner's choice).
+MENU_DEFAULT = "2"
+
+
 def menu(args: argparse.Namespace) -> int:
-    """Numbered menu on a console: dry run or full release; a wrong entry asks again."""
+    """Numbered menu on a console: dry run, full release (the default) or the tests only.
+
+    A wrong entry asks again; Enter alone takes ``MENU_DEFAULT``.
+    """
     print("publish.py modes:\n  1. Dry run: checks, tests, package; nothing written or uploaded\n"
-          "  2. Full release: version, package, Marketplace, Open VSX, commit, tag, GitHub release")
+          "  2. Full release: version, package, Marketplace, Open VSX, commit, tag, GitHub release (default)\n"
+          "  3. Tests only: every unit test, with the progress bar and the log; nothing is published")
     while True:
         try:
-            choice = input("Choose 1-2 (q to quit): ").strip().lower()
+            choice = input(f"Choose 1-3 (Enter for {MENU_DEFAULT}, q to quit): ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             # Ctrl+Z / Ctrl+C at the prompt: say so rather than end silently.
             print("\nNothing run.")
             return 0
+        # Enter alone is the default; anything else is read as typed.
+        choice = choice or MENU_DEFAULT
         if choice == "1":
             return _logged(dry_run, "dry run", args)
         if choice == "2":
             return _logged(full, "full release", args)
-        # Only q leaves on purpose; anything else (blank, a typo) asks again instead of quitting.
+        if choice == "3":
+            return _logged(tests_only, "tests only", args)
+        # Only q leaves on purpose; a typo asks again instead of quitting.
         if choice in ("q", "quit"):
             print("Nothing run.")
             return 0
-        console.say("warn", "Enter 1, 2 or q.")
+        console.say("warn", "Enter 1, 2, 3 or q (Enter alone is 2).")
 
 
 class UsageError(Exception):
@@ -406,6 +450,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--dry-run", dest="dry_flag", action="store_true", help="same as the dry-run mode")
     parser.add_argument("--version", help="release version X.Y.Z (default: one patch above the highest recorded)")
     parser.add_argument("--skip-open-vsx", action="store_true", help="publish to the VS Code Marketplace only")
+    parser.add_argument("--force-tests", action="store_true",
+                        help="run every test even when an identical clean pass is recorded")
     return parser.parse_args(argv)
 
 
@@ -455,6 +501,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _parse_or_ask(argv)
     if args is None:
         return USAGE_ERROR
+    # The build and test children inherit this process's environment, so the switch reaches
+    # the test runner without a new argument on every command line in between.
+    if args.force_tests:
+        os.environ[flow.FORCE_TESTS_ENV] = "1"
     try:
         # --dry-run wins over "full" so a cautious flag can never be overridden by the mode word.
         if args.dry_flag or args.mode == "dry-run":

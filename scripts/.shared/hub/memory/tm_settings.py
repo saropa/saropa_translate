@@ -77,8 +77,18 @@ def _is_absolute(text: str) -> bool:
     return PureWindowsPath(text).is_absolute() or Path(text).is_absolute()
 
 
+def _is_network(path: Path) -> bool:
+    """True for a Windows network path (``\\\\server\\share\\...``), judged from its text alone."""
+    return str(path).startswith(("\\\\", "//"))
+
+
 def _inside(child: Path, parent: Path) -> bool:
     """True when *child* is *parent* or below it, compared case-folded as on Windows."""
+    # Fix: resolve() of a network path (\\server\share) asks the network for that server, which
+    # took seconds per settings check and could hang offline. A network path can only reach a
+    # folder on a drive letter through a loopback share, so the two count as apart, unresolved.
+    if _is_network(child) != _is_network(parent):
+        return False
     a = str(child.resolve()).casefold().rstrip("\\/")
     b = str(parent.resolve()).casefold().rstrip("\\/")
     return a == b or a.startswith((b + "\\", b + "/"))

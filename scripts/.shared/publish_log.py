@@ -62,7 +62,7 @@ def clean(text: str) -> str:
     return _ANSI.sub("", text)
 
 
-def _safe_write(stream, text: str) -> None:
+def safe_write(stream, text: str) -> None:
     """Write to a console, replacing characters its code page cannot show.
 
     A piped or legacy console is not UTF-8, and node's check marks would
@@ -116,7 +116,7 @@ class _Tee:
 
     def write(self, text: str) -> int:
         """Show *text* and record each finished line."""
-        _safe_write(self.console, text)
+        safe_write(self.console, text)
         # Carriage-return redraws (the running timer, the bar) are screen effects, not records.
         if not text.startswith("\r"):
             *done, self.partial = (self.partial + text).split("\n")
@@ -260,9 +260,9 @@ def forward(line: str, stream=None) -> None:
     before, marker, event = line.partition(EVENT)
     if before or not marker:
         # Already marked lines are not marked twice.
-        _safe_write(stream, (before if before.startswith(RAW) else RAW + before) + "\n")
+        safe_write(stream, (before if before.startswith(RAW) else RAW + before) + "\n")
     if marker:
-        _safe_write(stream, EVENT + event + "\n")
+        safe_write(stream, EVENT + event + "\n")
     stream.flush()
 
 
@@ -346,9 +346,17 @@ class TestTally:
         self.failures: list[str] = []
         # (suite, reason) for each suite that did not run at all.
         self.skipped_suites: list[tuple[str, str]] = []
-        # Suites whose process failed, with its exit code.
+        # Suites (or test files) whose process failed, with its exit code.
         self.broke: list[tuple[str, int]] = []
+        # The last output lines of each broken process, taken when it was reported: with files
+        # running side by side, the run's last lines can belong to another file.
+        self.broke_tails: dict[str, list[str]] = {}
+        # Failed tests by name (not setup errors or lost files): a crash is explained by its
+        # last lines only when no test failure already says what went wrong.
+        self.failed_tests = 0
         self.started: float | None = None
+        # True when a recorded clean pass stood in for (some of) the tests.
+        self.reused = False
 
     def skip_note(self) -> str:
         """What a passing step must still say: suites and tests that were skipped, ``""`` for none."""
@@ -427,13 +435,13 @@ class BuildView:
                 if tenth == self._tenth:
                     return
                 self._tenth = tenth
-                _safe_write(self.console, self._bar_text() + "\n")
+                safe_write(self.console, self._bar_text() + "\n")
             self.console.flush()
 
     def _show(self, text: str) -> None:
         """Print a line on the terminal, above the bar."""
         self._clear()
-        _safe_write(self.console, text + "\n")
+        safe_write(self.console, text + "\n")
         self.console.flush()
 
     # -- input -------------------------------------------------------------
@@ -481,20 +489,42 @@ class BuildView:
             tally.done += 1
             if outcome == "fail":
                 tally.failed += 1
-                tally.failures.append(f"{tally.current}: {event.get('name', '?')}")
+                tally.failed_tests += 1
+                tally.failures.append(f"{self._suite(event)}: {event.get('name', '?')}")
             elif outcome == "skip":
                 tally.skipped += 1
             else:
                 tally.passed += 1
         elif kind == "error":
-            # A setup or import failure that belongs to no counted test.
+            # A setup or import failure that belongs to no counted test, or a lost test file.
             tally.failed += 1
-            tally.failures.append(f"{tally.current}: {event.get('name', '?')}")
+            tally.failures.append(f"{self._suite(event)}: {event.get('name', '?')}")
+        elif kind == "reused":
+            # A recorded clean pass stands in for the run: its counts join the tally (skips stay
+            # skips) and the reason is shown on the terminal, never only in the log.
+            passed, skipped = int(event.get("passed", 0)), int(event.get("skipped", 0))
+            tally.total += passed + skipped
+            tally.done += passed + skipped
+            tally.passed += passed
+            tally.skipped += skipped
+            tally.reused = True
+            if tally.started is None:
+                tally.started = time.monotonic()
+            self.log.line(str(event.get("text", "")))
+            self._show(self.log.redact(str(event.get("text", ""))))
         elif kind == "skip_suite":
             tally.skipped_suites.append((str(event.get("name", "")), str(event.get("reason", ""))))
         elif kind == "broke":
-            tally.broke.append((str(event.get("name", "")), int(event.get("code", 1))))
+            name = str(event.get("name", ""))
+            tally.broke.append((name, int(event.get("code", 1))))
+            # The child's report was logged just before this event, so the tail is its own.
+            tally.broke_tails[name] = list(self.tail)
         self.redraw()
+
+    def _suite(self, event: dict) -> str:
+        """The suite a result came from: named in the event when files run side by side."""
+        # Older children name no suite; the suite running at the time is then the one.
+        return str(event.get("suite") or self.tally.current)
 
     def finish(self, ok: bool) -> None:
         """The result of the tests: counts, skips and, on failure, the failed names and the log path."""
@@ -517,8 +547,11 @@ class BuildView:
             lines: list[tuple[str, str]] = []
             if tally.started is not None:
                 color = "red" if tally.failed or tally.broke else ("yellow" if tally.skip_note() else "green")
+                # A reused pass is named in the result line too, so it never reads as a fresh run.
+                reused = " (including a REUSED earlier pass)" if tally.reused else ""
                 lines.append((color, f"  tests: {tally.passed} passed, {tally.failed} failed, "
-                                     f"{tally.skipped} skipped; {elapsed(time.monotonic() - tally.started)}"))
+                                     f"{tally.skipped} skipped{reused}; "
+                                     f"{elapsed(time.monotonic() - tally.started)}"))
             for name, reason in tally.skipped_suites:
                 lines.append(("yellow", f"  SKIPPED suite {name}: {reason}"))
             if not ok:
@@ -526,11 +559,12 @@ class BuildView:
                     lines.append(("red", f"  failed: {name}"))
                 if len(tally.failures) > FAILED_SHOWN:
                     lines.append(("red", f"  ... and {len(tally.failures) - FAILED_SHOWN} more (see the log)"))
-                # A compile error or a crashed process names no test; its last lines say why.
-                if tally.broke and not tally.failures:
+                # A compile error or a crashed process names no failed test; its own last lines say
+                # why. Lost-file errors do not count here: they say that it broke, not why.
+                if tally.broke and not tally.failed_tests:
                     for name, code in tally.broke:
                         lines.append(("red", f"  {name}: exit {code} without a failed test; last output:"))
-                    lines += [("", f"    {text}") for text in self.tail]
+                        lines += [("", f"    {text}") for text in tally.broke_tails.get(name, self.tail)]
                 lines.append(("", f"  full log: {self.log.path}"))
             for color, text in lines:
                 self.log.line(text)

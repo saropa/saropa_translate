@@ -48,6 +48,23 @@ The status bar item is now a single icon that is easy to read, and this version 
 
 ### Internal
 
+- Fixed `publish.py` hanging at one hub test: a test of project approval read the real console and
+  waited for typed input. The test now sets its own stdin, every test process gets an empty stdin,
+  and a test that runs longer than 120 seconds (`SAROPA_TEST_TIMEOUT`) is stopped and named as a
+  failure, with its stack in the log. A test that runs 15 seconds or more is named on the progress bar.
+- The unit tests run in parallel, one process per test file (slow files split in parts), with the
+  worker count capped by cores and free memory (`SAROPA_TEST_WORKERS` lowers it). A process that
+  crashes, hangs or reports fewer tests than it found fails the run. The Python suites went from
+  3 minutes 3 seconds to about 25 seconds on a 24-core PC.
+- A clean pass of the Python suites is recorded under a fingerprint of the files, tools and settings
+  the tests read, and an identical later run reuses it and says REUSED. `--force-tests` on `build.py`
+  and `publish.py` runs everything.
+- The release's checks-and-tests step no longer runs the extension's npm tests; the package step,
+  which runs them anyway, is now the one place they run.
+- The `publish.py` menu starts the full release when Enter is pressed alone, and a new option 3
+  runs only the tests, with the same progress bar and log.
+- Fixed a settings check asking the network for a `\\server\share` export folder, which took seconds
+  and could hang offline. Two storage tests no longer read the Windows version, which failed under load.
 - `publish.py` shows a progress bar for the tests (done of total, percent, elapsed) and a pass, fail
   and skip result instead of every test report. A dry run or full run writes all its output to
   `reports/<date>/<date_time>_publish.log`, with tokens masked. A failure names the failed tests and

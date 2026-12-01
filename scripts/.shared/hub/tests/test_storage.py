@@ -224,6 +224,13 @@ class MainTests(unittest.TestCase):
                                     return_value=[storage.DriveInfo(root="T:\\")])
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Fix: platform.platform() asks Windows Management Instrumentation for the version and,
+        # when that query is slow or busy (many test files at once), falls back to running
+        # "ver", which _hub_env blocks; two tests then failed depending on machine load. The
+        # report's platform text is not under test, so it is a fixed string here.
+        platform_patch = mock.patch.object(storage, "_platform_text", return_value="TestOS-1.0")
+        platform_patch.start()
+        self.addCleanup(platform_patch.stop)
 
     def tearDown(self):
         """Remove the temporary folders."""

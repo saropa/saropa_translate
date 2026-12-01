@@ -123,6 +123,8 @@ USAGE_ERROR = 2
 # A parent that asks its own question about the whole build (publish.py) passes this,
 # so a failure is never asked about twice.
 NO_PROMPT_FLAG = "--no-prompt"
+# Runs every test even when an identical clean pass is recorded; passed on to the test step.
+FORCE_TESTS_FLAG = "--force-tests"
 # Summary statuses that count as passed (the skip detail follows "PASS").
 PASSED = "PASS"
 
@@ -147,6 +149,7 @@ def usage() -> str:
             "  package  the private VS Code install file (.vsix) from extension/\n"
             "  screens  screenshots of the screens from VS Code; options: screens --help\n"
             f"  {NO_PROMPT_FLAG}  never ask Ignore/Retry/Abort; stop at the first failure\n"
+            f"  {FORCE_TESTS_FLAG}  run every test even when an identical clean pass is recorded\n"
             "With no arguments on a console a numbered menu opens; without a console the full build runs.\n"
             "On a console a failed step asks [I]gnore [R]etry [A]bort.")
 
@@ -453,7 +456,8 @@ def main(argv: list[str] | None = None) -> int:
         return USAGE_ERROR
     # Suite names are checked up front so a typo exits 2 without running the checks.
     # The screens step's words are its own options, checked by that step.
-    bad = [] if mode == "screens" else unknown_suites(rest)
+    # --force-tests stays among the words: the test step (cmd_test) reads it there.
+    bad = [] if mode == "screens" else unknown_suites([word for word in rest if word != FORCE_TESTS_FLAG])
     if bad:
         return _reject_suites(bad)
     return build(mode, rest, interactive=interactive)

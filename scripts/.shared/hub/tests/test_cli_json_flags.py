@@ -354,7 +354,11 @@ class ProfileStorageTests(_Temp):
         folder.mkdir()
         argv = [str(folder), "--json", "--size-mib", "1", "--random-reads", "4", "--fsync-writes", "2",
                 "--out", str(out_file)]
-        code, out, err = capture(lambda: storage.main(argv))
+        # Fix: platform.platform() asks Windows Management Instrumentation and, when that is
+        # busy (many test files at once), runs "ver", which _hub_env blocks; the test then
+        # failed depending on machine load. The platform text is not under test here.
+        with mock.patch.object(storage, "_platform_text", return_value="TestOS-1.0"):
+            code, out, err = capture(lambda: storage.main(argv))
         self.assertEqual(code, 0, err)
         doc = json.loads(out)
         saved_to = doc.pop("saved_to")
