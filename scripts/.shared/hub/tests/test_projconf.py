@@ -130,7 +130,7 @@ class ShowTests(_Case):
     def test_available_matches_the_fixture(self):
         """The pick list is the one the screens were built against."""
         self.assertEqual(self.show()["available"], _fixture("project-config.ok.json")["available"])
-        self.assertEqual(len(LANGUAGE_NAMES), 27)
+        self.assertEqual(len(LANGUAGE_NAMES), 45)
 
     def test_disagreements_and_candidates(self):
         """A saved list that differs from disk is reported; two English files give one likely choice."""
@@ -377,6 +377,26 @@ class ChoiceTests(_Case):
         self.assertEqual(self.show()["config"]["register_all"], "informal")
         self.assertEqual(self.save()[0], 0)
         self.assertEqual(self.settings()["register"], "informal")
+
+    def test_many_us_spelling_entries_in_one_call(self):
+        """A list (lines, commas, or standard input) is added in one call, deduplicated, with counts."""
+        # Comma form: one line, duplicates inside the paste and an entry already listed.
+        self.change("english-variants", "add-keep:brand_*")
+        code, doc = self.change("english-variants", "add-keep-many:brand_*, a_*, a_* ,b_*")
+        self.assertEqual((code, doc["counts"]), (0, {"added": 2, "already": 2, "skipped": 0}))
+        self.assertEqual(doc["view"]["config"]["english_variants"]["keep_us_keys"], ["brand_*", "a_*", "b_*"])
+        # Line form keeps a phrase that holds a comma whole; a too-long line is skipped and counted.
+        text = "Labor Day, observed\nMemorial Day\n\n" + "x" * 500
+        code, doc = self.change("english-variants", "add-phrase-many:" + text)
+        self.assertEqual(doc["counts"], {"added": 2, "already": 0, "skipped": 1})
+        self.assertEqual(doc["view"]["config"]["english_variants"]["protected_phrases"],
+                         ["Labor Day, observed", "Memorial Day"])
+        # Standard input: thousands of entries in one process; the document does not echo them back.
+        many = "\n".join(f"key_{i}_*" for i in range(3000))
+        with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(many.encode("utf-8")))):
+            code, doc, _err = self.cli("change", "--op", "english-variants", "--value", "add-keep-many:-", "--json")
+        self.assertEqual((code, doc["counts"]["added"], doc["value"]), (0, 3000, "add-keep-many:-"))
+        self.assertEqual(len(doc["view"]["config"]["english_variants"]["keep_us_keys"]), 3003)
 
     def test_differences_english_variants_and_glossary_save_into_the_project(self):
         """Allowed differences are dated by the tool; the save writes every choice into the approved project."""
