@@ -37,7 +37,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.2.4] - Unreleased
+## [0.2.4] - 2026-12-01
 
 The status bar item is now a single icon that is easy to read, and this version also updates the build and release tools. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-4)
 
