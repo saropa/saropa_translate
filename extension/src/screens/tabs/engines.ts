@@ -232,7 +232,7 @@ export interface EnginesView {
   /** What the last Read Model Licenses click recorded, or why it never started; null before a click. */
   licenses: LicenseResult | null;
   /** The graphics card and free disk, for the table's caption. */
-  machine: { cardGb: number | null; freeText: string | null; listDate: string | null; listStale: boolean; listAge: number | null };
+  machine: { cardGb: number | null; freeText: string | null; storePath: string | null; storeSource: string | null; lowDisk: boolean; listDate: string | null; listStale: boolean; listAge: number | null };
   online: { state: "off" | "never" | "checked" | "offline" | "failed"; at: string | null; line: string | null; lookNow: ViewAction | null };
   /** The project's languages for "Use for One Language" (picker, never a typed field). */
   languages: { locale: string; name: string }[];
@@ -648,7 +648,7 @@ export function buildView(input: ViewInput): EnginesView {
   const empty: EnginesView = {
     status: "not_checked", blocked: false, checkedAt: null, unavailable: null, error: null, flow: [], primary: null, upgrade: null, followUps: null,
     engines: engineRows(input.engines, input.keys, input.dev, input.nllbHidden).rows, hiddenEngines: [], models: [],
-    machine: { cardGb: null, freeText: null, listDate: null, listStale: false, listAge: null },
+    machine: { cardGb: null, freeText: null, storePath: null, storeSource: null, lowDisk: false, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
     readLicenses: null, licenses: null, settings: null, baseline: null,
   };
@@ -673,14 +673,17 @@ export function buildView(input: ViewInput): EnginesView {
   const firstStep = flow.find((n) => n.next && n.level !== "waiting")?.next || null;
   const primary = firstStep || upgrade?.step || null;
   const { rows: engines, hidden: hiddenEngines, note } = engineRows(input.engines, input.keys, input.dev, input.nllbHidden);
-  const worst = flow.some((n) => n.level === "problem") ? "problem" : flow.some((n) => n.level === "attention") || upgrade ? "attention" : "ok";
+  // Low disk space is an attention state of its own (diskfolder).
+  const worst = flow.some((n) => n.level === "problem") ? "problem" : flow.some((n) => n.level === "attention") || upgrade || cli.disk.low === true ? "attention" : "ok";
   const online = onlineState(data);
   const project = dataOf(input.project);
   return {
     // The ready node waits exactly when a step before it is unfinished.
     status: failed ? "failed" : worst, blocked: flow.some((n) => n.id === "ready" && n.level === "waiting"), checkedAt: input.engines?.at || null, unavailable: null, error: failed,
     flow, primary, upgrade, followUps: followUps(data), engines, hiddenEngines, models,
-    machine: { cardGb: cli.card.total_gb, freeText: cli.disk.free_text, listDate: cli.model_list.date, listStale: cli.model_list.stale,
+    machine: { cardGb: cli.card.total_gb, freeText: cli.disk.free_text, storePath: cli.disk.store ?? null, storeSource: cli.disk.store_source ?? null,
+      // Older checks (and saved fixtures) carry no flag: no warning then, never a guess.
+      lowDisk: cli.disk.low === true, listDate: cli.model_list.date, listStale: cli.model_list.stale,
       listAge: cli.model_list.age_days },
     online, languages: (project?.languages || []).map((l) => ({ locale: l.locale, name: l.name })),
     keysNote: note, dev: input.dev,

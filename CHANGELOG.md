@@ -52,6 +52,13 @@ This version shows each Setup action's progress, errors and questions inside the
   it, says it is the comparison model, and gives its download command. The card that started the trial
   also offers that download (command with Copy, plus a Download button).
 
+### Fixed
+
+- Engines > Models showed the free space of the wrong drive when the Ollama app stored models elsewhere
+  than the shell variable said. The folder and its free space now come from the folder Ollama actually uses
+  (the running server, then the app's Model location, then the variable). The Models header names the
+  folder, offers Change folder with the exact steps and a Copy box, and a low-disk warning shows that fix open.
+
 ### Updated
 
 - The extension's README shows, under Getting started, a screenshot of Setup before it is finished,
@@ -86,6 +93,8 @@ This version shows each Setup action's progress, errors and questions inside the
   `engines.trial.missing_new`.
 - New saved settings `saropaTranslate.nllbModelDir` (a path only, handed to the read-only status check as
   `SAROPA_NLLB_MODEL_DIR`) and `saropaTranslate.nllbHidden`. The `engines status` NLLB row reports its `folder`.
+- `hub/pc_profile/active_store.py` resolves the model folder; `engines status` JSON `disk` gains
+  `store_source` and `low` (under 10 GB free, or under the pending download).
 - Open VSX is published by a GitHub Actions workflow (`.github/workflows/release.yml`) with trusted
   publishing, from the `.vsix` on the GitHub release. `publish.py` no longer needs `OVSX_PAT` once the
   workflow is committed, and reports Open VSX as handled by GitHub Actions, not as published.

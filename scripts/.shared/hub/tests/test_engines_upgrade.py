@@ -697,5 +697,61 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(model_settings.load_selection(folder)["version"], "qwen3:8b")
 
 
+class ModelFolderTests(unittest.TestCase):
+    """The folder and free space come from what Ollama uses, and low space is flagged."""
+
+    def _tree(self, tmp, *, log=None, app=None):
+        """A fake home with an optional server log line and app database."""
+        import sqlite3
+        home = Path(tmp)
+        (home / ".ollama" / "logs").mkdir(parents=True)
+        if log:
+            (home / ".ollama" / "logs" / "server.log").write_text(
+                "msg=\"server config\" env=\"map[OLLAMA_MODELS:%s OLLAMA_HOST:x]\"" % log, encoding="utf-8")
+        if app:
+            con = sqlite3.connect(str(home / ".ollama" / "db.sqlite"))
+            con.execute("CREATE TABLE settings (id INTEGER, models TEXT)")
+            con.execute("INSERT INTO settings VALUES (1, ?)", (app,))
+            con.commit()
+            con.close()
+        return home
+
+    def _resolve(self, home, env):
+        """resolve() reading only this fake home's two files."""
+        from hub.pc_profile import active_store
+        return active_store.resolve(env, home, (home / ".ollama" / "db.sqlite", home / ".ollama" / "logs" / "server.log"))
+
+    def test_server_log_beats_variable(self):
+        """The folder the server printed wins over this shell's OLLAMA_MODELS."""
+        with tempfile.TemporaryDirectory() as tmp:
+            home = self._tree(tmp, log="F:\\Ollama", app="X:\\other")
+            path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\Ollama\models"})
+        self.assertEqual((path.as_posix(), source), ("F:/Ollama", "server"))
+
+    def test_app_setting_beats_variable(self):
+        """With no server record the app's Model location is next."""
+        with tempfile.TemporaryDirectory() as tmp:
+            home = self._tree(tmp, app="F:\Ollama")
+            path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\Ollama\models"})
+        self.assertEqual((path.as_posix(), source), ("F:/Ollama", "app"))
+
+    def test_variable_then_default(self):
+        """The variable is the fallback; with nothing set the per-user default."""
+        with tempfile.TemporaryDirectory() as tmp:
+            home = self._tree(tmp)
+            path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\M"})
+            self.assertEqual((path.as_posix(), source), ("D:/M", "env"))
+            path, source = self._resolve(home, {})
+            self.assertEqual((path, source), (home / ".ollama" / "models", "default"))
+
+    def test_status_carries_source_and_low_flag(self):
+        """7.4 GB free is low; 41 GB is not; the source reaches the page."""
+        low = status(free=int(7.4 * 10 ** 9))["disk"]
+        self.assertTrue(low["low"])
+        self.assertFalse(status()["disk"]["low"])
+        self.assertFalse(upgrade.disk_is_low(None, None))
+        self.assertTrue(upgrade.disk_is_low(50 * 10 ** 9, 60 * 10 ** 9))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -81,7 +81,13 @@ export interface CliStatus {
   checked_at_text: string;
   ollama: { state: "running" | "not_running" | "not_installed" | "unchecked"; version: string | null; reason: string | null };
   card: { total_gb: number | null; name: string | null; detail: string | null };
-  disk: { store: string | null; free_bytes: number | null; free_text: string | null };
+  disk: {
+    store: string | null; free_bytes: number | null; free_text: string | null;
+    /** Where the folder came from: server log, app setting, variable or default (absent in older checks). */
+    store_source?: "server" | "app" | "env" | "default" | null;
+    /** The model drive is short on space (absent in older checks). */
+    low?: boolean;
+  };
   model_list: { date: string | null; age_days: number | null; warn_after_days: number; stale: boolean };
   default: {
     tag: string; source: string; note: string | null;

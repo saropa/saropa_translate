@@ -79,9 +79,16 @@ def _resources():
     return SystemResources(collect.default_context())
 
 
+def _store_found() -> tuple[Path, str]:
+    """The model folder Ollama really uses and where that came from (server log, app setting, variable, default)."""
+    from hub.pc_profile import active_store  # noqa: PLC0415 - reads Ollama's own files only
+
+    return active_store.resolve()
+
+
 def _store() -> Path:
-    """The Ollama model store on disk (OLLAMA_MODELS, else ~/.ollama/models)."""
-    return model_local.default_store()
+    """The Ollama model store on disk: the folder Ollama uses, not only this process's variable."""
+    return _store_found()[0]
 
 
 def _read_client():
@@ -209,7 +216,7 @@ def gather_status(args, root: Path) -> dict:
     now = _now()
     resources = _resources()
     card = upgrade.read_card(resources)
-    store = _store()
+    store, store_source = _store_found()
     disk_reading = resources.free_disk(store)
     local = upgrade.read_ollama(_read_client, installed=upgrade.ollama_installed(_which))
     # The disk store is read only when the server could not list its models.
@@ -226,7 +233,7 @@ def gather_status(args, root: Path) -> dict:
                            pin=os.environ.get(model_pick.PIN_ENV, "").strip() or None)
     status = upgrade.build_status(
         models=models, meta=meta, local=local, disk=disk, card=card,
-        free_disk=disk_reading.free if disk_reading.ok else None, store=str(store), default=pick,
+        free_disk=disk_reading.free if disk_reading.ok else None, store=str(store), store_source=store_source, default=pick,
         previous=previous, engine_model=engine_settings.load(root).model, selection=selection,
         trials=upgrade.read_trials(root), now=now, warn_days=getattr(args, "warn_days", upgrade.DEFAULT_WARN_DAYS),
         quality=_quality)

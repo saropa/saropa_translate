@@ -32,7 +32,7 @@ Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or go
   "checked_at_text": "2:14 PM",
   "ollama": {"state": "running|not_running|not_installed|unchecked", "version": "0.40.16|null", "reason": "text|null"},
   "card": {"total_gb": 8.0, "name": "NVIDIA ...", "detail": "error text|null"},   // total_gb null: no card read
-  "disk": {"store": "C:\\Users\\...\\.ollama\\models", "free_bytes": 41000000000, "free_text": "41.0 GB"},
+  "disk": {"store": "C:\\Users\\...\\.ollama\\models", "store_source": "server", "free_bytes": 41000000000, "free_text": "41.0 GB", "low": false},
   "model_list": {"date": "2026-11-29", "age_days": 0, "warn_after_days": 60, "stale": false},
   "default": {
     "tag": "qwen3:8b",
