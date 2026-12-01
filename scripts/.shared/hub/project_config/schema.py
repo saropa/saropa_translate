@@ -87,13 +87,19 @@ RESOURCE_KEYS = ("name", "adapter", "locales", "profile")
 # English name. Here so a person picks from a list and never types a tag. The
 # prompt has its own table (``hub.prompts.languages``): it names scripts for a
 # model, these are names for a person.
+# One entry per hub.locale_tags.TARGET_LOCALES tag, no more (a test holds them equal). ko-KR is not
+# listed: it is Korean with a region, shown as "Korean" through hub.prompts.languages.
 LANGUAGE_NAMES = {
-    "ar": "Arabic", "bn": "Bangla", "de": "German", "es": "Spanish", "fa": "Persian",
-    "fil": "Filipino", "fr": "French", "he": "Hebrew", "hi": "Hindi", "id": "Indonesian",
-    "it": "Italian", "ja": "Japanese", "ko": "Korean", "ko-KR": "Korean (South Korea)",
-    "nl": "Dutch", "pl": "Polish", "pt": "Portuguese", "pt-BR": "Portuguese (Brazil)",
-    "ru": "Russian", "sw": "Swahili", "th": "Thai", "tr": "Turkish", "uk": "Ukrainian",
-    "ur": "Urdu", "vi": "Vietnamese", "zh": "Chinese", "zh-TW": "Chinese (Traditional)",
+    "ar": "Arabic", "bg": "Bulgarian", "bn": "Bangla", "ca": "Catalan", "cs": "Czech",
+    "da": "Danish", "de": "German", "el": "Greek", "es": "Spanish", "et": "Estonian",
+    "fa": "Persian", "fi": "Finnish", "fil": "Filipino", "fr": "French", "he": "Hebrew",
+    "hi": "Hindi", "hr": "Croatian", "hu": "Hungarian", "id": "Indonesian", "it": "Italian",
+    "ja": "Japanese", "ko": "Korean", "lt": "Lithuanian", "lv": "Latvian", "ms": "Malay",
+    "nb": "Norwegian Bokmal", "nl": "Dutch", "pl": "Polish", "pt": "Portuguese",
+    "pt-BR": "Portuguese (Brazil)", "ro": "Romanian", "ru": "Russian", "sk": "Slovak",
+    "sl": "Slovenian", "sr": "Serbian", "sv": "Swedish", "sw": "Swahili", "ta": "Tamil",
+    "th": "Thai", "tr": "Turkish", "uk": "Ukrainian", "ur": "Urdu", "vi": "Vietnamese",
+    "zh": "Chinese", "zh-TW": "Chinese (Traditional)",
 }
 # A locale tag as the hub writes it: language, then optional subtags.
 LOCALE_TAG = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
