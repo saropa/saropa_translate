@@ -41,6 +41,11 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 This version changes how releases reach Open VSX; the extension itself is unchanged. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-5)
 
+### Updated
+
+- The extension's README shows, under Getting started, a screenshot of Setup before it is finished,
+  with a model download in progress.
+
 ### Internal
 
 - Open VSX is published by a GitHub Actions workflow (`.github/workflows/release.yml`) with trusted

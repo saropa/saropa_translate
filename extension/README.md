@@ -46,6 +46,10 @@ VS Code extensions.
    translation files.
 3. Follow **Setup**, then look at **Audit**. The **Get Started** walkthrough has the same steps.
 
+![Unfinished Setup screen: Ollama is running, a model download shows its progress and a Stop button, and the Model step offers a Download button](https://raw.githubusercontent.com/saropa/saropa_translate/main/docs/images/screen-setup-download.png)
+
+*Setup names the step that needs attention; later steps wait for it.*
+
 The translation tool ships inside the extension; nothing else needs to be downloaded to audit a
 project.
 
