@@ -24,6 +24,7 @@ it corrupts prompts in the VS Code terminal.
 from __future__ import annotations
 
 import getpass
+import os
 import sys
 import threading
 import time
@@ -31,6 +32,12 @@ from typing import Callable, Union
 
 from entry_console import stdin_is_console
 from i18n import term_color
+from publish_log import COLOR_ENV
+
+# A publish pipes build.py to log it, which would turn color off; the publish process sets this
+# only when its own terminal shows color, and removes the codes again for the log file.
+if os.environ.get(COLOR_ENV) == "1" and not os.environ.get("NO_COLOR"):
+    term_color._USE_COLOR = True
 
 # A message, or a function that builds it once the failure is known (the dirty file list, for one).
 Text = Union[str, Callable[[], str]]
@@ -259,6 +266,8 @@ class Run:
         self.steps = steps
         self.started = time.monotonic()
         self.status: dict[str, str] = {}
+        # Step name -> what a passing step still left out (skipped suites), shown with its status.
+        self.notes: dict[str, str] = {}
         # (what failed, first problem line) for every ignored failure, in order.
         self.ignored: list[tuple[str, str]] = []
         self.current = ""
@@ -277,7 +286,7 @@ class Run:
     def end(self, name: str, status: str) -> None:
         """Record a step's result for the summary and print it in its color."""
         self.status[name] = status
-        color = status_color(status)
+        color = "yellow" if status.startswith("PASS,") else status_color(status)
         print(f"  {name}: {paint(color, status) if color else status}", flush=True)
 
     def attempt(self, what: str, action: Callable[[], list[str]], *, fix: Text = "", ignore_effect: Text = "",
@@ -326,7 +335,9 @@ class Run:
         """``begin``, ``attempt`` and ``end`` for one whole step; True passed, False ignored."""
         self.begin(name)
         passed = self.attempt(name, action, **options)
-        self.end(name, "PASS" if passed else "IGNORED")
+        # A pass with a skipped part is named in the status, never a plain PASS.
+        note = self.notes.get(name, "")
+        self.end(name, (f"PASS, {note}" if note else "PASS") if passed else "IGNORED")
         return passed
 
     def summary(self, verdict: str, ok: bool, dry_run: bool) -> None:
@@ -334,7 +345,8 @@ class Run:
         print(f"\n{paint('magenta', '[publish]')} summary" + (" (dry run)" if dry_run else "") + ":")
         for name in self.steps:
             status = self.status.get(name, "NOT RUN")
-            color = status_color(status)
+            # A pass with a skip is a warning (yellow), not a clean green.
+            color = "yellow" if status.startswith("PASS,") else status_color(status)
             print(f"  {name:<22} {paint(color, status) if color else status}")
         # Ignored failures are listed by name, so a release with gaps never reads as clean.
         if self.ignored:
@@ -342,4 +354,10 @@ class Run:
             for what, reason in self.ignored:
                 print(paint("yellow", f"    - {what}: {reason}"))
         line = f"[publish] {verdict} at {clock()}; {elapsed(time.monotonic() - self.started)} total"
-        print(paint("green" if ok else "red", line), flush=True)
+        color = "green" if ok else "red"
+        # A good verdict with skipped tests repeats them, in the warning color.
+        skipped = [f"{name}: {note}" for name, note in self.notes.items() if note]
+        if skipped:
+            line += "; with skips - " + "; ".join(skipped)
+            color = "yellow" if ok else color
+        print(paint(color, line), flush=True)

@@ -21,6 +21,7 @@ from unittest import mock  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import publish_flow as flow  # noqa: E402
+import publish_log  # noqa: E402
 # On the path through publish_flow, which imports the shared heading pattern from it.
 import changelog_guard  # noqa: E402
 
@@ -45,6 +46,15 @@ def _load_entry():
     finally:
         sys.dont_write_bytecode = saved
     return module
+
+
+def _logs_in_temp(case: unittest.TestCase) -> None:
+    """Send the publish log of *case* to a temporary folder, never the repo's reports/."""
+    folder = tempfile.TemporaryDirectory(prefix="publish_logs_")
+    case.addCleanup(folder.cleanup)
+    patch = mock.patch.object(publish_log, "logs_root", return_value=Path(folder.name))
+    patch.start()
+    case.addCleanup(patch.stop)
 
 
 class VersionTests(unittest.TestCase):
@@ -405,8 +415,9 @@ class EntryTests(unittest.TestCase):
     """scripts/publish.py picks the mode; an unattended start never publishes."""
 
     def setUp(self):
-        """A fresh copy of the entry module per test."""
+        """A fresh copy of the entry module per test; logs go to a temporary folder."""
         self.entry = _load_entry()
+        _logs_in_temp(self)
 
     def test_no_console_runs_dry_run(self):
         """Without a console and without a mode, the dry run runs, never the full release."""

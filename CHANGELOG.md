@@ -48,6 +48,13 @@ The status bar item is now a single icon that is easy to read, and this version 
 
 ### Internal
 
+- `publish.py` shows a progress bar for the tests (done of total, percent, elapsed) and a pass, fail
+  and skip result instead of every test report. A dry run or full run writes all its output to
+  `reports/<date>/<date_time>_publish.log`, with tokens masked. A failure names the failed tests and
+  the log, and skipped suites and tests stay in the step status and the verdict. `build.py` run
+  directly is unchanged.
+- Fixed the build summary listing skipped test suites that had not been skipped: a test wrote into
+  the build's notes file.
 - `build.py package` now leaves the `.vsix` in the project root instead of `extension/`. A package that
   fails a check never reaches the root, and `publish.py` uploads and releases the file from there.
 - Fixed the commands that `publish.py` prints for finishing by hand using the Windows-only `cd /d` on

@@ -49,6 +49,7 @@ if str(REPO / "scripts" / ".shared") not in sys.path:
     sys.path.append(str(REPO / "scripts" / ".shared"))
 
 import data_paths  # noqa: E402 - needs the path entry above
+import publish_log  # noqa: E402 - the publish's quiet test mode
 
 EXTENSION = REPO / "extension"
 # vsce's own entry script, run with node so no global install or npx lookup is involved.
@@ -545,6 +546,14 @@ def _run(args: list[str], env: dict[str, str]) -> int:
     return subprocess.run(args, cwd=str(EXTENSION), env=env, check=False).returncode
 
 
+def _npm_test(npm: str, env: dict[str, str]) -> int:
+    """``npm test`` in extension/; under a publish its report goes to the log and a progress bar."""
+    if not publish_log.quiet():
+        return _run([npm, "test"], env)
+    publish_log.emit("plan", total=publish_log.count_node_tests(EXTENSION), estimate=True)
+    return publish_log.run_npm_test(npm, EXTENSION, env)
+
+
 def main() -> int:
     """Compile, test, package and check; exit 1 on the first failure."""
     node, npm = shutil.which("node"), shutil.which("npm")
@@ -567,7 +576,7 @@ def main() -> int:
     shutil.rmtree(EXTENSION / "out", ignore_errors=True)
     # A leftover tool copy would take over from the checkout while the unit tests run.
     shutil.rmtree(TOOL, ignore_errors=True)
-    if _run([npm, "test"], env):
+    if _npm_test(npm, env):
         print("package: compile or unit tests failed", file=sys.stderr)
         return 1
     # The list of tool files comes from git; without it nothing safe can be bundled.

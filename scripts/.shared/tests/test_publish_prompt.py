@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import publish_console as console  # noqa: E402
 import publish_flow as flow  # noqa: E402
 
-from test_publish_flow import _load_entry  # noqa: E402 - same loader, one place
+from test_publish_flow import _load_entry, _logs_in_temp  # noqa: E402 - same helpers, one place
 
 # A fake token for the paste and registry tests; not a real credential.
 TOKEN = "tok-1234567890abcdef"  # secret-guard: allow
@@ -761,6 +761,7 @@ class EntryPromptTests(unittest.TestCase):
     def setUp(self):
         """A fresh entry module, a console that answers, and a fake vsix that exists."""
         self.entry = _load_entry()
+        _logs_in_temp(self)
         vsix = mock.Mock()
         vsix.is_file.return_value = True
         vsix.name = "x-0.2.4.vsix"

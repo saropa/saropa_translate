@@ -16,6 +16,11 @@ The flow lives in ``scripts/.shared/publish_flow.py``, the prompt, colors and
 progress in ``scripts/.shared/publish_console.py``; the checks, tests and
 packaging are ``scripts/build.py``'s own steps, run as child processes.
 
+Every dry run and full run writes all its output, the whole test reports
+included, to ``reports/<YYYYMMDD>/<YYYYMMDD_HHMMSS>_publish.log`` (git-ignored,
+tokens masked; ``scripts/.shared/publish_log.py``). On the terminal the tests
+show one progress bar and a result; a failure names the failed tests and the log.
+
 No dead ends: every failure (a preflight problem, a failed step, a bad
 argument) shows how to fix it and asks [I]gnore, [R]etry or [A]bort. Retry
 runs the real check or step again; Ignore goes on and is listed in the summary
@@ -51,6 +56,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import Callable
 
 SCRIPTS = Path(__file__).resolve().parent
 SHARED = SCRIPTS / ".shared"
@@ -62,6 +68,7 @@ if str(SHARED) not in sys.path:
 import data_paths  # noqa: E402 - tells a bundled copy from a checkout
 import publish_console as console  # noqa: E402
 import publish_flow as flow  # noqa: E402
+import publish_log  # noqa: E402
 from entry_console import split_args, stdin_is_console  # noqa: E402
 
 ENTRY = "publish.py"
@@ -158,8 +165,14 @@ def _build_step(run: console.Run, name: str, mode: str, ignore_effect: str, plan
         if releasing:
             flow.remove_stale_vsix(plan)
         console.say("info", f"running build.py {mode} at {console.clock()} (its own progress follows)")
-        if not flow.run_build(mode):
-            return [f"build.py {mode} did not pass (its summary is above)"]
+        tests: dict[str, str] = {}
+        passed = flow.run_build(mode, tests)
+        # Set on every attempt, so a Retry replaces the earlier attempt's skips.
+        run.notes[name] = tests.get("skipped", "")
+        if not passed:
+            log = publish_log.active()
+            where = f"; full log: {log.path}" if log else ""
+            return [f"build.py {mode} did not pass (its summary is above){where}"]
         # The release package must carry the release version and exist under its name.
         if releasing:
             return flow.package_problems(plan)
@@ -345,6 +358,12 @@ def _release_verdict(run: console.Run, plan: flow.Plan) -> int:
     return 1
 
 
+def _logged(mode: Callable[[str | None, bool], int], title: str, args: argparse.Namespace) -> int:
+    """Run *mode* (``dry_run`` or ``full``) with everything it prints written to a new publish log."""
+    with publish_log.session(flow.redact, f"publish.py {title}"):
+        return mode(args.version, args.skip_open_vsx)
+
+
 def menu(args: argparse.Namespace) -> int:
     """Numbered menu on a console: dry run or full release; a wrong entry asks again."""
     print("publish.py modes:\n  1. Dry run: checks, tests, package; nothing written or uploaded\n"
@@ -357,9 +376,9 @@ def menu(args: argparse.Namespace) -> int:
             print("\nNothing run.")
             return 0
         if choice == "1":
-            return dry_run(args.version, args.skip_open_vsx)
+            return _logged(dry_run, "dry run", args)
         if choice == "2":
-            return full(args.version, args.skip_open_vsx)
+            return _logged(full, "full release", args)
         # Only q leaves on purpose; anything else (blank, a typo) asks again instead of quitting.
         if choice in ("q", "quit"):
             print("Nothing run.")
@@ -439,11 +458,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # --dry-run wins over "full" so a cautious flag can never be overridden by the mode word.
         if args.dry_flag or args.mode == "dry-run":
-            return dry_run(args.version, args.skip_open_vsx)
+            return _logged(dry_run, "dry run", args)
         if args.mode == "full":
-            return full(args.version, args.skip_open_vsx)
+            return _logged(full, "full release", args)
         # No mode: a person chooses; anything unattended gets the dry run, which uploads nothing.
-        return menu(args) if stdin_is_console() else dry_run(args.version, args.skip_open_vsx)
+        return menu(args) if stdin_is_console() else _logged(dry_run, "dry run", args)
     except KeyboardInterrupt:
         # Ctrl+C outside a step (between prompts, in the menu): stop without a traceback.
         print("\n[publish] aborted (Ctrl+C).")

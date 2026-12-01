@@ -70,6 +70,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import publish_log
+from i18n import term_color
+
 # clock and elapsed live with the console helpers; re-exported here for existing callers.
 from publish_console import Ticker, clock, elapsed  # noqa: F401 - clock/elapsed are re-exported
 
@@ -99,6 +102,10 @@ REMOTE = "origin"
 # The generated extension/CHANGELOG.md is git-ignored, so it is not one of them.
 RELEASE_FILES = (PACKAGE_JSON, PACKAGE_LOCK, ROOT_CHANGELOG)
 
+# Other variable names that hold a secret (an engine key, an npm token); masked in the same way.
+_SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|API_KEY|_KEY|_PAT$", re.IGNORECASE)
+# A sign-in written into a remote address (https://user:token@host), as git can print it.
+_URL_CREDENTIAL = re.compile(r"(?<=://)[^/\s:@]+:[^/\s@]+@")
 # Token variables whose values must never reach the console.
 SECRET_ENV = ("VSCE_PAT", "OVSX_PAT", "GH_TOKEN", "GITHUB_TOKEN")
 MARKETPLACE_MANAGE_URL = "https://marketplace.visualstudio.com/manage/publishers/"
@@ -233,14 +240,18 @@ def set_json_version(text: str, version: str, occurrences: int) -> str:
 
 
 def redact(text: str, env: dict[str, str] | None = None) -> str:
-    """*text* with the value of every token variable replaced by ``***``."""
+    """*text* with the value of every token or key variable, and any sign-in in an address, as ``***``.
+
+    The publish log is a file that outlives the run, so more than the four
+    release tokens is masked: any variable whose name says it holds a secret.
+    """
     env = os.environ if env is None else env
-    for name in SECRET_ENV:
+    for name in [*SECRET_ENV, *(n for n in list(env) if _SECRET_NAME.search(n))]:
         value = env.get(name, "")
         # Very short values would mask ordinary words; real tokens are long.
         if len(value) >= 8:
             text = text.replace(value, "***")
-    return text
+    return _URL_CREDENTIAL.sub("***@", text)
 
 
 def already_published(output: str, publisher: str, name: str, version: str) -> bool:
@@ -1084,11 +1095,35 @@ def _check_credentials(plan: Plan) -> None:
 # Steps 2-9
 # --------------------------------------------------------------------------
 
-def run_build(mode: str) -> bool:
-    """``build.py <mode>`` in a child process; its own output and summary stream live."""
+def run_build(mode: str, tests: dict[str, str] | None = None) -> bool:
+    """``build.py <mode>`` in a child process; True when it passed.
+
+    With a publish log open, the child's output is piped: all of it goes to the
+    log, test reports are replaced on the terminal by a progress bar, and
+    ``tests["skipped"]`` receives what was skipped. Without a log the output
+    streams live.
+    """
     # --no-prompt: the child inherits the console, so without it a failed step would be
     # asked about twice (by build.py, then by publish.py's question about the whole build).
-    return run([sys.executable, "-B", str(BUILD), mode, "--no-prompt"]).returncode == 0
+    args = [sys.executable, "-B", str(BUILD), mode, "--no-prompt"]
+    log = publish_log.active()
+    if log is None:
+        return run(args).returncode == 0
+    env = child_env()
+    # The build, its tests and the packaging need no release token, and their whole output is
+    # written to a file, so the tokens are not handed to them at all.
+    for name in SECRET_ENV:
+        env.pop(name, None)
+    env.update({publish_log.QUIET_ENV: "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"})
+    if term_color.enabled():
+        env[publish_log.COLOR_ENV] = "1"
+    log.line(f"--- build.py {mode}, {clock()} ---")
+    view = publish_log.BuildView(log)
+    code = publish_log.pump(args, str(REPO), env, view.line, view.redraw)
+    view.finish(code == 0)
+    if tests is not None:
+        tests["skipped"] = view.tally.skip_note()
+    return code == 0
 
 
 def apply_version(plan: Plan) -> list[str]:
