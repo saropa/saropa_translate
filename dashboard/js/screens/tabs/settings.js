@@ -1175,7 +1175,12 @@
     const primaryOk = !(settings.changes || []).length && !state.confirm;
     const fix = { fixing: state.fixing || null, result: state.fixResult || null, folderRun: state.folderRun || null,
       folderResults: state.folderResults || [] };
-    paint("setup", pc.facts ? { setup: pc.setup, at: pc.checkedAt || null, primaryOk: primaryOk, fix: fix } : null,
+    // A setup list with nothing open, nothing fine and no fix outcome or run to show would draw an empty
+    // section (a heading over nothing); the headline already says the PC is ready, so no signature hides it.
+    const sl = pc.setup;
+    const setupEmpty = Boolean(sl) && !sl.open.length && !sl.fine.length && !fix.fixing && !fix.result && !fix.folderRun
+      && !fix.folderResults.length;
+    paint("setup", pc.facts && !setupEmpty ? { setup: pc.setup, at: pc.checkedAt || null, primaryOk: primaryOk, fix: fix } : null,
       function () { return draw.setup(pc, primaryOk, fix); });
     paint("history", settings.groups ? { history: settings.history } : null, function () { return draw.history(settings.history); });
     paint("dev", state.dev ? { dev: true } : null, function () { return draw.dev(); });
