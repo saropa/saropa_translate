@@ -474,6 +474,12 @@
         onClick: function () { ctx.op("close", { number: d.number }); } }) : null;
       // The reason field belongs to one issue; picking another closes it.
       if (ignoring !== d.number) { ignoring = null; }
+      // Fix: once the issue is ignored (or closed) the field and its draft are done with. Before, the marker
+      // stayed set, so after Stop Ignoring the field reopened by itself with the old reason in it.
+      if (!d.canIgnore) {
+        if (ignoring === d.number) { ignoring = null; }
+        delete reasons[d.number];
+      }
       const ignore = d.canIgnore && !asking && ignoring === null ? kit.button({ label: t("issues.action.ignore"), icon: "circle-slash",
         kind: "link", disabled: busy, busyOnClick: false, onClick: function () { ignoring = d.number; draw(); } }) : null;
       const unignore = d.canUnignore ? kit.button({ label: t("issues.action.unignore"), icon: "debug-restart", disabled: busy,
