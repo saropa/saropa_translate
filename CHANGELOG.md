@@ -6,6 +6,8 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 **Source** — [github.com/saropa/saropa_translate](https://github.com/saropa/saropa_translate)
 
+**Full Release History** — [saropa.com/developers/saropa-translate/changelog](https://saropa.com/developers/saropa-translate/changelog/)
+
 <!-- MAINTENANCE NOTES -- IMPORTANT --
 
     One source: this file is the only changelog written by hand, for the extension and the
@@ -145,6 +147,8 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
 
 ### Updated
 
+- Added a Full Release History link to the top of the changelog, and changed the extension's homepage
+  link to saropa.com/developers.
 - Ollama's status is now shown only on its step card on Setup > Engines: its second row in the
   Engines section is gone, and that section is hidden when it has nothing to list.
 - Changed the Setup model list: models too big for the graphics card, and models not on this PC with
