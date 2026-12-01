@@ -154,6 +154,12 @@
       ])];
   }
 
+  /** The node's one sentence, or nothing when its text is empty (the badge already says it). */
+  function detailLine(ctx, node) {
+    const text = ctx.t(node.detail, translateParams(ctx, node.params));
+    return text ? el("p", { class: "engines-node-detail", text: text }) : null;
+  }
+
   /**
    * One node of the setup chain: number and title, the status on its own line, the version large, one
    * short sentence, then what to do about it. Fix: the step was repeated in a second panel under the
@@ -168,7 +174,8 @@
       node.version ? el("p", { class: "engines-node-version", text: node.version }) : null,
       node.model ? modelFacts(ctx, node.model) : null,
       // An out-of-date block states the same fact with both versions, so the short sentence is left out.
-      step && node.outdated ? null : el("p", { class: "engines-node-detail", text: ctx.t(node.detail, translateParams(ctx, node.params)) })
+      // A sentence that is empty restates the badge or heading (each fact once per card), so no line is drawn.
+      step && node.outdated ? null : detailLine(ctx, node)
     ].concat(step ? stepBody(ctx, view, node) : []);
     const card = el("li", { class: kit.names("engines-node", step && "has-step"), dataset: { id: node.id } }, body);
     if (node.level !== "waiting") { kit.statusFrame(card, node.level); } else { card.classList.add("is-waiting"); }
@@ -490,7 +497,7 @@
     // Each card states its status once: a role chip only when the row has no status badge saying it.
     // (The suggested row always has one, so it needs no chip at all.)
     if (!m.word && m.role === "current") { tags.push(ctx.t("engines.table.role.current")); }
-    if (!m.word && m.role === "too_big") { tags.push(ctx.t("engines.table.role.too_big")); }
+    // A too-big model sits in the "Too big for this card" group and the Graphics card line says it, so no chip.
     const box = el("div", { class: kit.names("engines-model", m.role === "too_big" && "is-dim") }, [
       el("div", { class: "engines-model-name" }, [el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
         tags.map(function (tag) { return el("span", { class: "engines-role", text: tag }); })]),

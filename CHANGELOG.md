@@ -45,6 +45,9 @@ This version changes how releases reach Open VSX; the extension itself is unchan
 
 - The extension's README shows, under Getting started, a screenshot of Setup before it is finished,
   with a model download in progress.
+- Setup cards state each fact once: the model name appears only as the heading, the Download button is a
+  plain verb, and sentences that repeated the heading or the status badge are gone (Ollama shows the
+  version number alone; the Models list drops the "too big" chip its group already says).
 
 ### Internal
 

@@ -296,7 +296,8 @@ function ollamaNode(data: EnginesData): FlowNode {
   const cmds = cli.ollama_commands;
   const url = cmds?.download_url || "https://ollama.com/download";
   const version = cli.ollama.version;
-  const base = { id: "ollama" as const, version: version ? `Ollama ${version}` : null, outdated: null, link: null, command: null, model: null };
+  // The heading already says Ollama, so the version line is the number alone (each fact once per card).
+  const base = { id: "ollama" as const, version: version || null, outdated: null, link: null, command: null, model: null };
   if (cli.ollama.state === "not_installed") {
     // Installed by the command shown when this PC has one (winget, Homebrew, the Linux script); else the page.
     const install = cmds?.install;
