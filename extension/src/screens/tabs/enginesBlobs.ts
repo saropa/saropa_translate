@@ -206,10 +206,10 @@ function askView(ctx: TabContext, m: Memory, scan: BlobsScan): BlobsView["ask"] 
   if (ask.path && !store) {
     return null;
   }
-  const confirm = (label: string): BlobsButton => ({ op: "blobsDo", label, token: token({ kind: "blobs", ask }) });
+  const confirmButton = (label: string): BlobsButton => ({ op: "blobsDo", label, token: token({ kind: "blobs", ask }) });
   return ask.what === "delete"
-    ? { say: { key: "engines.blobs.ask_delete", params: { size } }, confirm: confirm("engines.blobs.delete_confirm"), cancel }
-    : { say: { key: "engines.blobs.ask_move", params: { size, folder: ask.dest || "" } }, confirm: confirm("engines.blobs.move_confirm"), cancel };
+    ? { say: { key: "engines.blobs.ask_delete", params: { size } }, confirm: confirmButton("engines.blobs.delete_confirm"), cancel }
+    : { say: { key: "engines.blobs.ask_move", params: { size, folder: ask.dest || "" } }, confirm: confirmButton("engines.blobs.move_confirm"), cancel };
 }
 
 // ---- the clicks ------------------------------------------------------------------------------------------------------
