@@ -119,9 +119,10 @@ describe("translate screen states", () => {
   // bar alone, re-enabling Allow Changes while its own click was still being acted on.
   it("a frame update keeps Allow Changes waiting while its click is acted on", () => {
     const l = show("not_approved", { approvalSwitch: { allowed: false, token: "t1", busy: true } });
-    assert.ok(button(l.panel, "Allow Changes").disabled, "waits from the first draw");
+    // While busy the button says what is happening ("Allowing..."), not the act it was asked for.
+    assert.ok(button(l.panel, "Allowing...").disabled, "waits from the first draw");
     l.send({ type: "frame", frame: { ...json(path.join(STATES, "not_approved", "frame.json")), tabs: [] } });
-    assert.ok(button(l.panel, "Allow Changes").disabled, "still waits after a frame update");
+    assert.ok(button(l.panel, "Allowing...").disabled, "still waits after a frame update");
     // Not busy: the same frame update leaves it free.
     const free = show("not_approved", { approvalSwitch: { allowed: false, token: "t2" } });
     free.send({ type: "frame", frame: { ...json(path.join(STATES, "not_approved", "frame.json")), tabs: [] } });

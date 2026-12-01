@@ -910,8 +910,16 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       // An older result line under the button would read as the answer to this click.
       delete m.results?.approval;
       const result = await changeApproval(ctx, pending.name, pending.allow, (request) => runFor(ctx, pending.target, request));
-      setResult(ctx, pending.target, { level: result.ok ? "ok" : "problem", line: result.line,
-        ref: result.log ? ctx.ref(result.log) : undefined });
+      if (result.ok) {
+        // Success says nothing extra: the approval row itself already reads "allowed" (or the Allow Changes
+        // button is back), so a green "Changes to X are allowed" box repeated it (one fact, once). Only
+        // a refusal gets a result line, because it names what to do.
+        mem(ctx).results = { ...(mem(ctx).results || {}) };
+        delete mem(ctx).results?.[pending.target];
+        ctx.refresh();
+      } else {
+        setResult(ctx, pending.target, { level: "problem", line: result.line, ref: result.log ? ctx.ref(result.log) : undefined });
+      }
       // The settings view carries the approval too (the save bar's refused line).
       ctx.requestCheck("projconf", pending.allow ? "changes allowed" : "changes disallowed");
       return;

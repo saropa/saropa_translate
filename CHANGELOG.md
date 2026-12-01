@@ -39,9 +39,17 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.2.6] - Unreleased
 This version makes the release script wait for the Open VSX publish and report whether it worked. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-6)
+### Fixed
+
+- Allow Changes and Disallow Changes now respond at once: the button turns to "Allowing..." or "Disallowing..." on the click, the card flips to the new state when the permission is written instead of after the full re-audit, and a refusal still shows its reason inline.
+- The approval row no longer repeats itself: the green "Changes to X are allowed" box is gone (the row says it), the approval row uses a plain icon instead of a bordered pill, and status-framed cards keep only their colored left edge instead of a full outline too.
+
 ### Updated
 
 - `publish.py` now watches the release.yml run for the new tag for up to 10 minutes (a check every 30 seconds with elapsed time) and ends with Open VSX confirmed, the failing job and step with the run link, not started, or still running; Ctrl+C stops the watch cleanly, and a missing or signed-out `gh` keeps the old pointer line.
+- The Settings "Checked projects" warning now says the fix: "Some projects do not allow changes. Use Allow Changes on each project below."
+- The Settings "Background helper" warning now carries its fix: a Start Background Helper button (Stop Background Helper while it runs) with the failure reason shown in the same card, sharing one click handler with the Translate tab.
+- The Setup screen states each fact once: the header verdict lives in its status pill, a finished run shows no second OK pill or printed log path (Open Log stays), the model tag and the upgrade sentence are not repeated, and the files and ready cards keep only their new facts.
 
 ---
 

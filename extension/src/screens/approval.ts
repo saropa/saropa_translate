@@ -39,11 +39,40 @@ function reviewData(ctx: TabContext): ReviewCheck | null {
   return review.ok ? review.data : review.lastGood?.data || null;
 }
 
-/** The write approval of the open project, as far as the last Review check knows. */
+/** What a successful Allow/Disallow click recorded, until a newer Review result replaces the one it was made against. */
+interface ApprovalOverride {
+  allowed: boolean;
+  /** The Review result object in place when the click succeeded; a different object means the re-audit answered. */
+  basis: unknown;
+}
+
+/**
+ * The approval as the screen should show it now: the click's own success while the Review re-audit is
+ * still running, else what the Review check says.
+ *
+ * Fix (owner report): the card kept saying "not approved" (and Allow Changes) until the whole re-audit
+ * finished, so a successful click looked like it did nothing. The tool already wrote the permission
+ * when the run succeeded, so the screen flips at once; the next Review result is the authority and
+ * drops this override.
+ */
+function approvedNow(ctx: TabContext): boolean | null | undefined {
+  const o = ctx.memory.approvalOverride as ApprovalOverride | undefined;
+  if (o) {
+    // Same Review result as at the click: the re-audit has not answered yet, so the click's word stands.
+    if (ctx.check<ReviewCheck>("review") === o.basis) {
+      return o.allowed;
+    }
+    // A newer result arrived: it is the truth now, so the shortcut is retired.
+    delete ctx.memory.approvalOverride;
+  }
+  return reviewData(ctx)?.approval?.approved;
+}
+
+/** The write approval of the open project, as far as the last Review check (or a just-finished click) knows. */
 export function approvalState(ctx: TabContext): ApprovalState {
   const data = reviewData(ctx);
   // Only a known "not allowed" blocks. The field is read with care: a result may not carry it.
-  if (data?.approval?.approved !== false) {
+  if (approvedNow(ctx) !== false || !data) {
     return "ok_or_unknown";
   }
   // A read-only project can never be allowed, so Allow Changes would be a dead end. The Review check
@@ -150,7 +179,7 @@ export function approvalOpLine(ctx: TabContext): string {
  * so the button itself carries a host-issued token and its first click is the act.
  */
 export function approvalSwitch(ctx: TabContext, data: (allow: boolean, name: string) => unknown): ApprovalSwitch | null {
-  const approved = reviewData(ctx)?.approval?.approved;
+  const approved = approvedNow(ctx);
   // Unknown (no Review result yet, or it could not tell): no button rather than a wrong one.
   if (approved !== true && approved !== false) {
     return null;
@@ -191,6 +220,10 @@ export async function changeApproval(ctx: TabContext, name: string, allow: boole
     script: "translate", args: allow ? approveProjectArgs(name) : revokeProjectArgs(name), log: "onFailure",
     resultInTab: true,
   });
+  // On success the screen flips now (approvedNow); the re-audit below only confirms it.
+  if (outcome.ok) {
+    ctx.memory.approvalOverride = { allowed: allow, basis: ctx.check<ReviewCheck>("review") } satisfies ApprovalOverride;
+  }
   // Asked for after a failure too: the tab must show what the tool says now.
   ctx.requestCheck("review", allow ? "changes allowed" : "changes disallowed");
   if (outcome.ok) {

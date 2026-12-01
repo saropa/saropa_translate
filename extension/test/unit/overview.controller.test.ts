@@ -518,7 +518,12 @@ describe("overview and the project's write approval", () => {
     assert.deepEqual(rec.runs[0].args, ["projects", "approve", "my_app", "--yes"]);
     assert.equal(rec.runs[0].resultInTab, true);
     assert.ok(rec.requested.includes("review") && rec.requested.includes("projconf"));
-    assert.equal(overviewState(fakeCtx(checks, { memory }).ctx).approvalResult!.level, "ok");
+    // No green "are allowed" box: the approval row says it (one fact, once), and the screen flips to
+    // the allowed state at once, before the re-audit has answered (the Review result is unchanged here).
+    const after = overviewState(fakeCtx(checks, { memory }).ctx);
+    assert.equal(after.approvalResult, null);
+    assert.equal(after.approvalSwitch!.allowed, true);
+    assert.equal(after.approval, "ok_or_unknown");
   });
 
   it("allowed shows Disallow Changes, and its one click takes the approval back", async () => {
@@ -529,7 +534,10 @@ describe("overview and the project's write approval", () => {
     const clicked = fakeCtx(checks, { rec, memory, clicked: true, confirmData: rec.oneClicks!.approval }).ctx;
     await controllerWith(rec).confirm!("tok:approval", clicked);
     assert.deepEqual(rec.runs[0].args, ["projects", "revoke", "my_app"]);
-    assert.match(overviewState(fakeCtx(checks, { memory }).ctx).approvalResult!.line, /no longer allowed/);
+    // Success adds no second line; the button is back to Allow Changes straight away.
+    const after = overviewState(fakeCtx(checks, { memory }).ctx);
+    assert.equal(after.approvalResult, null);
+    assert.equal(after.approvalSwitch!.allowed, false);
   });
 
   it("a refused approval shows the tool's reason once, on the approval line", async () => {
