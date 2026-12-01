@@ -49,17 +49,19 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ### Fixed
 
+- Overview: the "manifest strings are not in the settings" note card has an Add All button (for example "Add All 3 to Settings") when two or more files are left out; it asks inline, adds each file to the tool's own copy of the settings, stops at the first refusal, and the Save to Project bar still asks before anything is written to the project.
+- Setup: the merged model-folder warning (the Ollama app and server use different model folders) has a Set Model Folder button that writes the OLLAMA_MODELS user variable to the folder the server last started with (else the active store), with the confirmation in the same card and an outcome line that says to quit and restart Ollama from its tray icon; no model folder is moved, renamed or deleted.
 - Problems: the "Maybe still used" group no longer lists every text of the project (4,660 identical rows): the unused check now reads the hub's own Python and dashboard code, and the texts it still cannot prove are one row per blocking pattern with a count and examples, in a closed group that says once what to do.
 - Language varieties on Overview are tick boxes instead of a dropdown, so a project that ships both European and Canadian French (or both Portuguese or Spanish varieties) can have both on; nothing ticked uses the default and the Not set choice is gone.
 - The varieties row is named "Language varieties" instead of "Which Portuguese, Chinese and others", and the "Needs attention" note on the project languages card now has its fix, an Allow Changes button, in the same card.
 - Command category and tool parameter texts in the extension manifest are now `%key%` references into `package.nls.json`, so they can be translated and the manifest audit rule no longer reports them.
 - Allow Changes and Disallow Changes now respond at once: the button turns to "Allowing..." or "Disallowing..." on the click, the card flips to the new state when the permission is written instead of after the full re-audit, and a refusal still shows its reason inline.
 - The approval row no longer repeats itself: the green "Changes to X are allowed" box is gone (the row says it), the approval row uses a plain icon instead of a bordered pill, and status-framed cards keep only their colored left edge instead of a full outline too.
-
+- Overview: an extension text file left out of the settings is listed once, in its note card with its Add to Settings button, instead of also in a second red "Extension texts left out of the settings" block (that block now shows only files the notes do not list, for example when the notes are hidden).
 - Locale coverage no longer shows 100% while strings are missing: the percentage is floored and held at 99 until every string is present.
 - The Qwen engine's stall restart (`restart_ollama`) now needs the owner go-ahead before it stops or starts `ollama serve`, and the Ollama start command shown on the Engines tab on Linux comes from the one shared start-command builder.
 - The language lists no longer drift: the 45 target locales live once in `hub.locale_tags.TARGET_LOCALES`, the project language picker (`LANGUAGE_NAMES`) now offers all 45 and drops the duplicate `ko-KR`, Qwen accepts all 45 (it refused `pt-BR`, `zh-TW` and 19 more), and the flag table has a row for every locale (no flag where none ships) with `zh-Hant` resolved in code.
-- Settings and Engines switches and lists no longer jump back to the old value when a save ends, which made every setting look unclicked and need a second click; the clicked value now stands until the settings are read again, and a refused save still shows the real value
+- Settings and Engines switches and lists no longer jump back to the old value when a save ends, which made every setting look unclicked and need a second click; the clicked value now stands until the settings are read again, and a refused save still shows the real value.
 - An optional model upgrade is no longer drawn as a warning: the "A better model fits this PC" card has a neutral frame and no yellow "Upgrade" badge, the suggested model row and the "Upgrade suggested" step are neutral, the Translate screen's better-model hint is neutral, and the offer no longer raises the Engines tab to "Needs attention" or adds to its count (only unfinished steps do).
 - Problems: closing the "Not translated yet" group no longer freezes the screen; untranslated texts are built only when their language is opened, and closing one only hides its short list.
 - Problems: the "Only the first 500 of each kind are listed" line no longer shows for untranslated texts; each language says how many are listed and that Translate These covers all of them.
@@ -97,6 +99,7 @@ This version makes the release script wait for the Open VSX publish and report w
 - A new test fails when any string key used by a screen has no English string (this exposed the raw "engines.blobs.trash_confirm" label and the missing permanent-delete sentences); the scan reports each folder's created and updated days and a disk label per platform.
 
 ## [0.2.5] - 2026-12-01
+- Tests: Overview pins a neutral "Project choices" header (no Allow Changes drawn) while the approval is unknown and a yellow one only with Allow Changes inside the section, the Linux start command (`ollama serve`, never the tray app or `open -a`) is tested through `tools.start_command`, and the Add All and one-place manifest cases are covered in the controller and screen tests.
 This version shows each Setup action's progress, errors and questions inside the step that owns it, adds a way to find and clear Ollama files that nothing uses, and changes how releases reach Open VSX. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-5)
 ### Added
 

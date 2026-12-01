@@ -398,12 +398,37 @@ describe("project choices (screens)", () => {
     assert.equal(state.projectSettings!.copyHeld, true);
     const l = show("audit", "overview", state, ["kit.en.json", "overview.en.json"]);
     assert.ok(l.root.textContent.includes("kept by the tool until changes to this project are allowed"));
-    // The warning carries its fix in the same note (style guide 7.11): Allow Changes, sending its op.
-    const note = l.root.findAll((e) => e.classList.contains("ov-setting-note"))[0];
-    const fix = note.findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes"))[0];
-    assert.ok(fix, "Allow Changes sits in the note");
+    // Approval unknown (no Review result): the held copy is a plain fact. The header must be neutral and
+    // no Allow Changes is drawn, because a yellow header with no fix inside breaks style guide 7.11.
+    const section = l.root.findAll((e) => e.classList.contains("ov-project-settings"))[0];
+    assert.ok(section.classList.contains("level-neutral"), "unknown approval: neutral header");
+    assert.ok(!section.classList.contains("level-attention"), "unknown approval: never yellow");
+    assert.equal(section.findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes")).length, 0);
+  });
+
+  it("Overview turns the held choices yellow only with Allow Changes drawn inside the section", () => {
+    // The Review result says changes are not allowed and the export folder is inside the project: "needed".
+    const review = passed("review", { approval: { approved: false, name: "my_app" }, exportFolder: path.join(FOLDER, "reports") });
+    const state = ovState(rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
+      settings: settings("my_app", { copy_editable: true }), review } }));
+    assert.equal(state.approval, "needed");
+    const l = show("audit", "overview", state, ["kit.en.json", "overview.en.json"]);
+    const section = l.root.findAll((e) => e.classList.contains("ov-project-settings"))[0];
+    assert.ok(section.classList.contains("level-attention"), "needed: yellow header");
+    // The warning carries its fix in the same section (style guide 7.11): Allow Changes, sending its op.
+    const fix = section.findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes"))[0];
+    assert.ok(fix, "Allow Changes sits in the section");
     fix.click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "approveProject", args: null });
+    // A read-only project (export folder outside it) has nothing to allow: neutral, no button.
+    const readOnly = ovState(rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
+      settings: settings("my_app", { copy_editable: true }),
+      review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder: path.resolve("tool_reports") }) } }));
+    assert.equal(readOnly.approval, "read_only");
+    const ro = show("audit", "overview", readOnly, ["kit.en.json", "overview.en.json"]);
+    const roSection = ro.root.findAll((e) => e.classList.contains("ov-project-settings"))[0];
+    assert.ok(roSection.classList.contains("level-neutral"));
+    assert.equal(roSection.findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes")).length, 0);
   });
 
   it("a long US spelling list shows its count, a filter and one page with Show more", () => {

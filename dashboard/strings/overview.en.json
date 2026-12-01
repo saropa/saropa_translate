@@ -119,6 +119,7 @@
   "overview.notes.title.one": "Project settings: {count} note",
   "overview.notes.title.other": "Project settings: {count} notes",
   "overview.notes.fix_generic": "Open the file named on this card, change the line it points to, then click the refresh icon in the header to check again.",
+  "overview.notes.add_all": "Add All {count} to Settings",
   "overview.notes.places.one": "{count} place",
   "overview.notes.places.other": "Show all {count} places",
   "overview.notes.none": "No notes on the project's settings.",

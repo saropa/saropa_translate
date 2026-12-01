@@ -310,6 +310,65 @@ describe("overview screen", () => {
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "addResource", args: { file: "package.nls.json" } });
   });
 
+  /** A project check whose settings notes say these manifest files are left out of the settings. */
+  function leftOutNotes(files: string[]) {
+    const notes = files.map((file) => ({ rule_id: "settings.manifest_not_listed", severity: "high",
+      detail: `${file} is not in the settings.`, evidence: file, title: "The extension's manifest strings are not in the translation settings",
+      fix: "Click Add to Settings on this card, then Save to Project, then translate." }));
+    return passed("project", { ...fixture<ProjectCheck>("project-check.ok.json"), settings_notes: notes });
+  }
+  const addButtons = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Add to Settings");
+
+  it("holds a file left out of the settings once: the notes card has it, the red Files block does not repeat it", () => {
+    const l = load();
+    const files = ["package.nls.json", "other/package.nls.json"];
+    // The notes name both files: one card holds the list and the buttons; no second red block.
+    l.tab(state({ project: leftOutNotes(files) }, {}, { config: { ...state().config!, unlisted: files } }));
+    assert.equal(byClass(l.panel, "ov-unlisted").length, 0, "the Files block does not repeat the notes card");
+    assert.equal(addButtons(l.panel).length, 2, "one Add to Settings per file, none doubled");
+    // The notes hidden (gear option off): the Files block is the only place left, so it shows the files.
+    l.tab(state({ project: leftOutNotes(files) }, {}, { notes: null, config: { ...state().config!, unlisted: files } }));
+    assert.equal(byClass(l.panel, "ov-unlisted").length, 1);
+    assert.equal(addButtons(l.panel).length, 2);
+    // A file the notes did not name stays in the block; the named one is not drawn there twice.
+    l.tab(state({ project: leftOutNotes([files[0]]) }, {}, { config: { ...state().config!, unlisted: files } }));
+    const block = one(l.panel, "ov-unlisted");
+    assert.equal(block.findAll((el) => el.tagName === "code").map((c) => c.textContent).join(), files[1]);
+    assert.equal(addButtons(l.panel).length, 2, "one in the card, one in the block");
+  });
+
+  it("offers Add All on the manifest card only with two files to add, asks inline, and shows the outcome in the card", () => {
+    const l = load();
+    const files = ["package.nls.json", "other/package.nls.json"];
+    const allButtons = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && el.textContent.trim().startsWith("Add All"));
+    // One file: the per-file button is enough, no Add All.
+    l.tab(state({ project: leftOutNotes([files[0]]) }, {}, { config: { ...state().config!, unlisted: [files[0]] } }));
+    assert.equal(allButtons(l.panel).length, 0);
+    // Two files: one button named for the act with the count; its click sends the op with no file list.
+    const two = state({ project: leftOutNotes(files) }, {}, { config: { ...state().config!, unlisted: files } });
+    l.tab(two);
+    const card = one(l.panel, "ov-note-group");
+    const all = allButtons(card);
+    assert.equal(all.length, 1);
+    assert.equal(all[0].textContent.trim(), "Add All 2 to Settings");
+    all[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "addAllResources", args: null });
+    // The question opens in the same card (inline, no dialog) and its button confirms.
+    l.tab({ ...two, confirmFor: "notes", confirm: { id: "c5", text: "Add 2 extension text files to the settings?", action: "Add All 2 to Settings" } });
+    const bar = one(one(l.panel, "ov-note-group"), "kit-confirm");
+    assert.ok(bar.textContent.includes("Add 2 extension text files"));
+    bar.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Add All 2 to Settings")[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "overview", confirmId: "c5" });
+    // The outcome shows in the card, not elsewhere.
+    l.tab({ ...two, notesResult: { level: "ok", line: "2 files were added to the settings." } });
+    assert.ok(one(one(l.panel, "ov-note-group"), "ov-result").textContent.includes("2 files were added to the settings."));
+    // Other kinds never get the button.
+    l.tab(state({ project: passed("project", { ...fixture<ProjectCheck>("project-check.ok.json"), settings_notes: [
+      { rule_id: "manifest.literal_string", severity: "medium", detail: "a", evidence: "package.json:1", fix: "Fix a.", title: "Literal" },
+      { rule_id: "manifest.literal_string", severity: "medium", detail: "b", evidence: "package.json:2", fix: "Fix a.", title: "Literal" }] }) }));
+    assert.equal(allButtons(l.panel).length, 0);
+  });
+
   it("shows the Save to Project bar only after a change", () => {
     const l = load();
     l.tab(state());
