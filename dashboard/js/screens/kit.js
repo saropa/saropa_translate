@@ -1482,6 +1482,8 @@
         status({ level: "problem" }).node]),
       s.fix ? el("p", { class: "kit-failure-fix", text: s.fix }) : null,
       s.log ? el("p", { class: "kit-log" }, [el("span", { text: t("kit.run.log_label") }), el("code", { class: "kit-path", text: s.log })]) : null,
+      // Retry sits in the card, so the fix never points at the header's refresh icon.
+      s.retry ? button({ label: s.retry.label, icon: "refresh", onClick: s.retry.onClick, busyOnClick: false }) : null,
       s.onOpenLog ? button({ label: t("kit.run.open_log"), icon: "go-to-file", onClick: s.onOpenLog, busyOnClick: false }) : null
     ]);
     const lastGood = s.lastGood && s.lastGood.node ? el("div", { class: "kit-last-good" }, [

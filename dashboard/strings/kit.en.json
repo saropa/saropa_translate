@@ -34,6 +34,7 @@
   "kit.run.stop": "Stop",
   "kit.run.stopping": "Stopping...",
   "kit.run.open_log": "Open Log",
+  "kit.failure.retry": "Check Again",
   "kit.run.log_label": "Log:",
   "kit.run.dismiss": "Close this summary",
   "kit.run.of": "{done} of {total}",

@@ -616,8 +616,8 @@ async function doKeep(ctx: TabContext, row: RowView, word: string | null): Promi
   ctx.requestCheck("projconf", "keep in English");
   ctx.requestCheck("project", "keep in English");
   setNotice(ctx, "ok", word
-    ? ctx.t("{word} is now kept in English. Save it to the project on Overview.", { word })
-    : ctx.t("This text now stays English. Save it to the project on Overview."),
+    ? ctx.t("{word} is now kept in English. It is not saved to the project yet.", { word })
+    : ctx.t("This text now stays English. It is not saved to the project yet."),
   { kind: "keep", op: word ? "remove-dnt" : "remove-english-only", value });
 }
 
@@ -666,11 +666,11 @@ async function doAllow(ctx: TabContext, row: RowView, reasonArg: unknown): Promi
       return;
     }
     await projconfRow(ctx, row, "add-parity-exception", parityExceptionValue(row.key, row.locale, reason),
-      ctx.t("Allowing this difference"), ctx.t("Difference allowed. Save to Project on Overview writes it into the project."));
+      ctx.t("Allowing this difference"), ctx.t("Difference allowed. Not saved to the project yet."));
     return;
   }
   await projconfRow(ctx, row, "add-identical-allowed", identicalAllowedValue(row.key, row.locale),
-    ctx.t("Allowing this text to match English"), ctx.t("Allowed to match English. Save to Project on Overview writes it into the project."));
+    ctx.t("Allowing this text to match English"), ctx.t("Allowed to match English. Not saved to the project yet."));
 }
 
 /**
@@ -696,7 +696,7 @@ async function doGlossary(ctx: TabContext, row: RowView, termArg: unknown, trans
     return;
   }
   await projconfRow(ctx, row, "add-glossary", glossaryValue(term, row.locale, translation),
-    ctx.t("Adding {term} to the glossary", { term }), ctx.t("Added to the glossary. Save to Project on Overview writes it into the project."));
+    ctx.t("Adding {term} to the glossary", { term }), ctx.t("Added to the glossary. Not saved to the project yet."));
 }
 
 /** Undo the last It's Fine or Keep in English. */

@@ -70,7 +70,8 @@
       return t("review.made.by", { who: t("review.made.qwen_unknown") });
     }
     if (m.kind === "model") {
-      return t("review.made.by", { who: modelName(m.model) });
+      // Name and version only: the size is the model picker's fact, not every row's.
+      return t("review.made.by", { who: modelName(m.model && m.model.size ? Object.assign({}, m.model, { size: "" }) : m.model) });
     }
     const key = "review.engine." + m.engine;
     return m.engine !== "unknown" && i18n.has(key) ? t("review.made.by", { who: t(key) }) : t("review.made.not_recorded");
@@ -120,6 +121,8 @@
     let state = null;
     let chip = null;
     let model = null;
+    // Row ids whose maker is shown once on their group instead of on the row (rebuilt on every list draw).
+    let madeShared = {};
     let editing = null;
     // The open Add to Glossary bar (one row at a time, like the editor): its row id, typed texts and node.
     let glossing = null;
@@ -374,7 +377,7 @@
             el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.restore.before") }),
               el("span", { class: "review-text", dir: "auto", text: shown(item.before) })])]),
           kit.status({ level: level, word: t("review.restore.status." + item.status) }).node]);
-        kit.statusFrame(entry, level);
+        // The badge is the row's one status signal; no colored border on top of it.
         p.restoreList.appendChild(entry);
         if (item.id === heldId && can) { box.focus(); }
       });
@@ -417,6 +420,8 @@
         // "The list below" is only said when there is one.
         p.top.appendChild(kit.failure({ line: state.failure.line, log: state.failure.log,
           fix: t(state.status === "ready" ? "review.failed.fix" : "review.failed.fix_none"),
+          // The check can be run again from the card itself, not only from the header's refresh icon.
+          retry: { label: t("kit.failure.retry"), onClick: function () { ctx.send({ type: "refresh" }); } },
           onOpenLog: state.failure.logRef ? function () { ctx.openRef(state.failure.logRef); } : null }));
       }
       if (state.status !== "ready") {
@@ -430,7 +435,8 @@
       // A failed recheck already says so in red; the last good list keeps a plain headline.
       const tone = state.lastGood ? "info" : !state.total ? "ok" : heldBack ? "bad" : "warn";
       p.headline = state.total
-        ? kit.headline({ tone: tone, title: tp("review.head.waiting", state.total), detail: t("review.head.how"),
+        ? kit.headline({ tone: tone, title: tp("review.head.waiting", state.total),
+          // No how-to paragraph: the hint under the chips says what the button does for the group on screen.
           checkedAt: state.lastGood ? null : state.checkedAt })
         : kit.headline({ tone: tone, title: t("review.head.nothing"), detail: t("review.head.nothing_detail"),
           checkedAt: state.lastGood ? null : state.checkedAt });
@@ -468,9 +474,8 @@
       p.generator.hidden = !files;
       p.generator.replaceChildren();
       if (files) {
-        kit.statusFrame(p.generator, "attention");
-        kit.append(p.generator, [kit.status({ level: "attention" }).node,
-          el("span", { class: "review-notice-text", text: t("review.generator", { files: files.join(", ") }) })]);
+        // Developer information with nothing to click: a plain muted line, not a warning with no fix.
+        kit.append(p.generator, [el("span", { class: "review-notice-text kit-muted", text: t("review.generator", { files: files.join(", ") }) })]);
       }
       p.loading.hidden = !(ready && state.everyLoading);
       p.loading.replaceChildren();
@@ -657,7 +662,9 @@
         const word = button.querySelectorAll(".btn-label")[0].textContent;
         button.setAttribute("aria-label", t("review.row.aria", { action: word, text: row.english }));
       });
-      const menu = kit.menu({ label: t("review.row.menu", { text: row.english }), items: [
+      // An action with its own inline button is not listed in the menu again (the same words twice per row).
+      const inlineWords = inline.map(function (button) { return button.querySelectorAll(".btn-label")[0].textContent; });
+      const allItems = [
         { id: "keep", label: t("review.row.keep"), hidden: every() || row.redone || !redoChip },
         { id: "edit", label: t("review.row.edit"), hidden: every() || locked },
         { id: "redo", label: state.translation && !every() ? t("review.row.redo") : t("review.row.queue"), hidden: row.redone || locked || row.chips.indexOf("approved") >= 0 },
@@ -669,13 +676,17 @@
         { id: "useEnglish", label: t("review.row.use_english"), hidden: locked || row.value === null },
         // A glossary entry belongs to the open project (settings UI plan 4.5), so not over every project.
         { id: "glossary", label: t("review.row.glossary"), hidden: every() || !row.english }
-      ], onSelect: function (id) {
+      ];
+      allItems.forEach(function (item) { if (inlineWords.indexOf(item.label) >= 0) { item.hidden = true; } });
+      const menu = kit.menu({ label: t("review.row.menu", { text: row.english }), items: allItems, onSelect: function (id) {
         if (id === "edit") { startEdit(row); return; }
         if (id === "glossary") { startGlossary(row); return; }
         act(id, [row.id], id === "redo" ? { model: model } : null);
       } });
       menu.attach(holder);
-      return el("div", { class: "review-row-actions" }, inline.concat([menu.button]));
+      // With every action inline there is nothing in the menu, so its button is left out.
+      const anyMenu = allItems.some(function (item) { return !item.hidden; });
+      return el("div", { class: "review-row-actions" }, anyMenu ? inline.concat([menu.button]) : inline);
     }
 
     /** Open the inline editor of a row (plan 5.5 Edit: in the row, checked as the user types). */
@@ -801,7 +812,8 @@
       const head = el("div", { class: "review-row-head" }, [
         // The group header already names the language; the flag keeps the name for screen readers.
         kit.flag(row.locale, { label: languageName(row.locale) }),
-        el("span", { class: "review-made", text: madeByText(row.madeBy) })
+        // When every row of the group has the same maker, the group header says it once instead.
+        madeShared[row.id] ? null : el("span", { class: "review-made", text: madeByText(row.madeBy) })
       ]);
       const english = el("p", { class: "review-english" }, [el("span", { class: "review-tag", text: t("review.row.english") }),
         el("span", { class: "review-text", dir: "auto", text: row.english })]);
@@ -826,7 +838,10 @@
       const bar = glossing && glossing.id === row.id ? glossaryBar(row) : null;
       kit.append(holder, [head, english, texts, el("p", { class: "review-id", text: row.key }),
         editing && editing.id === row.id ? null : rowActions(row, holder), bar,
-        note ? kit.statusFrame(el("p", { class: "review-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note })]), "ok")
+        note ? kit.statusFrame(el("p", { class: "review-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
+          // The change waits in the tool's copy until saved: the button that saves is in the line.
+          kit.button({ label: t("review.note.save"), kind: "link", busyOnClick: false,
+            onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok")
           : null,
         // This row's run bar, question and notice appear here, under the button that was clicked.
         kit.runSlot("row:" + row.id)]);
@@ -836,7 +851,7 @@
     /** The content of a row, made again only when the row or its editing state changed. */
     function contentOf(row) {
       // The glossary bar and the row's green line are part of what the content shows.
-      const sig = JSON.stringify([row, chip, state.translation, editing && editing.id === row.id, glossing && glossing.id === row.id,
+      const sig = JSON.stringify([row, chip, madeShared[row.id] || false, state.translation, editing && editing.id === row.id, glossing && glossing.id === row.id,
         (state.notes || {})[row.id] || null]);
       const known = contents[row.id];
       if (known && known.sig === sig) {
@@ -857,6 +872,20 @@
       const errors = state.errors || {};
       const locales = {};
       const projects = {};
+      // The maker of each group's rows: one shared text is shown once on the group, not on every row.
+      const makers = {};
+      const groupKey = function (row) { return row.project ? row.locale + "|" + row.project : row.locale; };
+      rows.forEach(function (row) {
+        const k = groupKey(row);
+        const text = madeByText(row.madeBy);
+        makers[k] = makers[k] === undefined || makers[k] === text ? text : null;
+      });
+      madeShared = {};
+      rows.forEach(function (row) {
+        // A single row has nothing to share with, so it keeps its own line.
+        const same = rows.filter(function (r) { return groupKey(r) === groupKey(row); }).length > 1;
+        if (same && makers[groupKey(row)]) { madeShared[row.id] = true; }
+      });
       rows.forEach(function (row) {
         // Over every project a group is one project's language, so two projects never mix.
         const key = row.project ? row.locale + "|" + row.project : row.locale;
@@ -875,7 +904,8 @@
       const tone = chipTone(chip, rows.length) === "bad" ? "bad" : ACTION_CHIPS.indexOf(chip) >= 0 ? "warn" : null;
       // The first language starts open and the rest closed; each header keeps its count and status.
       p.list.update(order.map(function (code, i) {
-        return { id: code, title: languageName(locales[code]), detail: projects[code] || locales[code], tone: tone, collapsed: i > 0,
+        const made = makers[code] && byLang[code].length > 1 ? makers[code] : null;
+        return { id: code, title: languageName(locales[code]), detail: (projects[code] || locales[code]) + (made ? " · " + made : ""), tone: tone, collapsed: i > 0,
           rows: byLang[code] };
       }));
       // A new chip starts with nothing ticked: a selection of another chip's rows must not carry over.

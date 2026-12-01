@@ -562,7 +562,7 @@ describe("Add to Glossary on a reviewed text (settings UI plan 4.5)", () => {
     // The tool's copy only: no project write, so no approval or owner go-ahead is involved.
     assert.ok(!r.runs[0].writesProject && !r.runs[0].ownerGo && !r.runs[0].click);
     const v = r.view();
-    assert.match(v.notes[ID], /Save to Project on Overview/);
+    assert.match(v.notes[ID], /Not saved to the project yet/);
     assert.ok(!v.busy.includes(ID) && !v.errors[ID]);
     assert.deepEqual(r.requested, ["projconf"]);
     assert.ok(controller.controls.some((c) => c.fn === "projconf.change" && c.label === "Add to Glossary"));
