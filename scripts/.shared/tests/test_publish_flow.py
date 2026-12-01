@@ -519,3 +519,89 @@ class EntryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class WatchReleaseRunTests(unittest.TestCase):
+    """The post-release watch of the release.yml run: gh, the clock and the network are all fakes."""
+
+    def setUp(self):
+        self.plan = flow.Plan(dry_run=False, skip_open_vsx=False, version="0.2.5", name="saropa-translate",
+                              publisher="saropa")
+        self.plan.open_vsx_by_actions = True
+        self.plan.release_created = True
+        self.lines: list[str] = []
+        self.sleeps: list[int] = []
+        self.now = 0.0
+
+    def _sleep(self, seconds):
+        # Advances the fake clock instead of waiting.
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+    def _watch(self, runner, listed=True, cap=90):
+        """Run the watch with fakes; *listed* is what the Open VSX read answers."""
+        with mock.patch.object(flow, "open_vsx_has_version", return_value=listed):
+            return flow.watch_release_run(self.plan, runner=runner, sleep=self._sleep,
+                                          clock_fn=lambda: self.now, out=self.lines.append,
+                                          cap=cap, interval=30)
+
+    @staticmethod
+    def _done(stdout="", code=0):
+        return mock.Mock(returncode=code, stdout=stdout)
+
+    def _gh(self, runs, view):
+        """A fake gh: auth ok, ``run list`` pops from *runs*, ``run view`` answers *view*."""
+        def runner(args):
+            if args[1] == "auth":
+                return self._done()
+            if args[1] == "list":
+                return self._done(json.dumps(runs.pop(0) if len(runs) > 1 else runs[0]))
+            return self._done(json.dumps(view))
+        return runner
+
+    def test_success_is_confirmed_and_listed(self):
+        runs = [[], [{"databaseId": 7, "headBranch": "v0.2.5", "url": "u"}]]
+        view = {"status": "completed", "conclusion": "success", "url": "https://x/7", "jobs": []}
+        line = self._watch(self._gh(runs, view))
+        self.assertIn("Open VSX confirmed", line)
+        self.assertIn("is listed", line)
+        self.assertEqual(self.sleeps, [30])
+        self.assertIn("check 1 of 3, 0:00 elapsed", self.lines[1])
+
+    def test_failure_names_job_and_step(self):
+        runs = [[{"databaseId": 7, "headBranch": "v0.2.5"}]]
+        view = {"status": "completed", "conclusion": "failure", "url": "https://x/7",
+                "jobs": [{"name": "open-vsx", "conclusion": "failure",
+                          "steps": [{"name": "Publish", "conclusion": "failure"}]}]}
+        line = self._watch(self._gh(runs, view))
+        self.assertIn("open-vsx / Publish", line)
+        self.assertIn("https://x/7", line)
+        self.assertIn("gh run rerun 7 --failed", line)
+
+    def test_never_started_hits_cap_without_real_sleep(self):
+        line = self._watch(self._gh([[{"databaseId": 1, "headBranch": "v0.0.1"}]], {}))
+        self.assertIn("started within 1:30", line)
+        # Three checks, a sleep between each and none after the last.
+        self.assertEqual(self.sleeps, [30, 30])
+
+    def test_still_running_at_cap_gives_url(self):
+        runs = [[{"databaseId": 7, "headBranch": "v0.2.5"}]]
+        view = {"status": "in_progress", "conclusion": None, "url": "https://x/7", "jobs": []}
+        line = self._watch(self._gh(runs, view))
+        self.assertIn("still running", line)
+        self.assertIn("https://x/7", line)
+
+    def test_ctrl_c_exits_cleanly(self):
+        def runner(args):
+            if args[1] == "auth":
+                return self._done()
+            raise KeyboardInterrupt
+        self.assertIn("stopped by Ctrl+C", self._watch(runner))
+
+    def test_gh_missing_or_signed_out_keeps_pointer(self):
+        def missing(args):
+            raise FileNotFoundError
+        self.assertIn("not installed", self._watch(missing))
+        self.assertIn("not confirmed by this run", self._watch(missing))
+        signed_out = lambda args: self._done(code=1)  # noqa: E731
+        self.assertIn("not signed in", self._watch(signed_out))
+        self.assertEqual(self.sleeps, [])

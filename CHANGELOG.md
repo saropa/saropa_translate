@@ -37,6 +37,14 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.2.6] - Unreleased
+This version makes the release script wait for the Open VSX publish and report whether it worked. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-6)
+### Updated
+
+- `publish.py` now watches the release.yml run for the new tag for up to 10 minutes (a check every 30 seconds with elapsed time) and ends with Open VSX confirmed, the failing job and step with the run link, not started, or still running; Ctrl+C stops the watch cleanly, and a missing or signed-out `gh` keeps the old pointer line.
+
+---
+
 ## [0.2.5] - 2026-12-01
 This version shows each Setup action's progress, errors and questions inside the step that owns it, adds a way to find and clear Ollama files that nothing uses, and changes how releases reach Open VSX. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-5)
 ### Added
