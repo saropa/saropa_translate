@@ -6,7 +6,7 @@
  *   - the headline: languages, texts, broken, warnings and missing, the change since the last check,
  *     and ONE primary button chosen in order: fix broken, translate missing, review waiting, else the
  *     commit check offer;
- *   - suggestion cards that execute: "Almost finished", "Repairs needed", "Cleanup needed", each naming
+ *   - suggestion cards that execute: "Few texts left", "Repairs needed", "Cleanup needed", each naming
  *     its languages and counts before the click, with the inline confirm for writes and model runs;
  *   - the language list: flag, name, completeness, status; sorted A to Z or by completeness; each row
  *     with its context menu (translate missing, safe fixes, retranslate broken, clean up, review,
@@ -369,7 +369,7 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
     blocked: id !== "cleanup" && approvalState(ctx) !== "ok_or_unknown",
   });
   const cards: SuggestionCard[] = [];
-  // Almost finished: most texts are there, a few are missing; the fewest missing first.
+  // Few texts left: most texts are there, a few are missing; the fewest missing first.
   const almost = rows.filter((r) => r.missing > 0 && r.listed !== "disk_only" && translatedShare(r) >= ALMOST_DONE_PCT)
     .sort((a, b) => a.missing - b.missing || a.name.localeCompare(b.name));
   if (almost.length) {

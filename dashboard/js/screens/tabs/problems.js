@@ -34,6 +34,8 @@
   // Which actions show as buttons on a row (the rest are in its menu), in this order.
   // Allow This Difference is a button: on a placeholder or same-as-English row it is often the answer.
   const ROW_BUTTONS = ["fix", "edit", "fine", "allowDiff", "removeUnused"];
+  // How long the "problem is gone" line stays: it asks for nothing, so it clears itself.
+  const FOCUS_NOTE_MS = 6000;
   // Kind of an uncertain text from the unused scan (problemsModel.ts MAYBE_USED): never offered for removal.
   const MAYBE_USED = "maybe_used";
   // The reasons "It's Fine" offers (ids the extension maps to the stored reason), the first is the default.
@@ -332,6 +334,7 @@
       const onlyLanguage = view.locale && !view.severity && !view.kind && !view.search;
       if (status === "success" || (onlyLanguage && !shownCountTotal())) {
         const title = view.locale ? t("problems.head.clean_in", { language: languageName(view.locale) }) : t("problems.head.clean");
+        // The clean detail carries no language count: the language list below already says how many there are.
         parts.head.appendChild(kit.headline({ tone: "ok", title: title, checkedAt: state.checkedAt,
           detail: tp("problems.head.clean_detail", totals.languages || 0) }));
         // "Nothing broken in German" links to the other languages (plan 7.5).
@@ -346,9 +349,8 @@
       const worst = totals.broken ? ["broken", totals.broken] : totals.warnings ? ["warning", totals.warnings]
         : totals.missing ? ["missing", totals.missing] : ["unused", totals.unused || 0];
       parts.head.appendChild(kit.headline({
-        tone: SEVERITY_TONES[worst[0]], title: tp("problems.head." + worst[0], worst[1]), checkedAt: state.checkedAt,
-        // The other counts are on the chips just below, so they are not repeated here.
-        detail: tp("problems.head.languages", totals.languages || 0)
+        // The title is the verdict only: every count lives on the chips just below, so none is repeated here.
+        tone: SEVERITY_TONES[worst[0]], title: tp("problems.head." + worst[0], worst[1]), checkedAt: state.checkedAt
       }));
     }
 
@@ -384,10 +386,14 @@
         ]), n.tone));
       }
       if (focusNote) {
-        lines.push(kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, [
-          kit.status({ level: "attention", compact: true }).node, el("span", { class: "pr-notice-text", text: focusNote }),
+        // Information with nothing to fix: a plain line (no warning frame or icon) that clears itself, and can
+        // still be dismissed by hand sooner.
+        lines.push(el("div", { class: "pr-notice", role: "status" }, [
+          el("span", { class: "pr-notice-text kit-muted", text: focusNote }),
           kit.iconButton("close", t("problems.notice.dismiss"), function () { focusNote = null; drawNotice(); })
-        ]), "warn"));
+        ]));
+        const shownNote = focusNote;
+        root.setTimeout(function () { if (focusNote === shownNote) { focusNote = null; drawNotice(); } }, FOCUS_NOTE_MS);
       }
       noticeLines = lines;
       parts.notice.replaceChildren();
@@ -621,6 +627,8 @@
       const items = [];
       const add = function (id, icon, label) { items.push({ id: id, icon: icon, label: label }); };
       row.actions.forEach(function (action) {
+        // An action with its own button on the row is not listed again here (the same words twice per row).
+        if (ROW_BUTTONS.indexOf(action) >= 0) { return; }
         if (action === "fix") { add("fix", "wrench", t("problems.action.fix")); }
         if (action === "edit") { add("edit", "edit", t("problems.action.edit")); }
         if (action === "fine") { add("fine", "check", t("problems.action.fine")); }
@@ -632,7 +640,8 @@
         if (action === "removeUnused") { add("removeUnused", "trash", t("problems.action.remove_unused")); }
         if (action === "meaning") { add("meaning", "beaker", t("problems.action.meaning")); }
         if (action === "where") {
-          row.where.forEach(function (w, i) { add("where:" + i, "go-to-file", t("problems.action.open_place", { place: w.label })); });
+          // The first place is the link on the row; only the further places are listed in the menu.
+          row.where.forEach(function (w, i) { if (i > 0) { add("where:" + i, "go-to-file", t("problems.action.open_place", { place: w.label })); } });
         }
       });
       return items;
@@ -683,8 +692,12 @@
       const head = row.severity === "unused"
         ? el("div", { class: "pr-row-head" }, [kit.icon("symbol-string"), el("code", { class: "pr-id", text: row.key }),
           el("span", { class: "pr-file kit-muted", text: t("problems.unused.file", { file: row.resource }) })])
-        : el("div", { class: "pr-row-head" }, [kit.flag(row.locale), el("span", { class: "pr-lang", text: lang }),
-          el("span", { class: "pr-code kit-muted", text: row.locale }), el("code", { class: "pr-id kit-muted", text: row.key }),
+        // Grouped by language, the group title already names the language, so the row shows only the text ID;
+        // grouped by kind the language name stays (no code: the flag and name say it once).
+        : el("div", { class: "pr-row-head" }, [
+          view.groupBy === "language" ? null : kit.flag(row.locale, { label: lang }),
+          view.groupBy === "language" ? null : el("span", { class: "pr-lang", text: lang }),
+          el("code", { class: "pr-id kit-muted", text: row.key }),
           row.known ? el("span", { class: "pr-tag", text: t("problems.row.known") }) : null]);
       // The open issue this row belongs to in the tool's record: one link, so the history is one click away.
       if (row.issue) {
@@ -709,8 +722,10 @@
         }
       } else if (row.dynamic) {
         // Why the text may still be used (the reason code from the check), then what to do about it.
-        lines.push(el("p", { class: "kit-muted", text: t("problems.unused.reason." + (row.detail || "dynamic_prefix")) }));
+        // One short line says what to do; the reason sits in a closed "Why" so the row stays short.
         lines.push(el("p", { class: "kit-muted", text: t("problems.unused.next") }));
+        lines.push(el("details", { class: "pr-why kit-muted" }, [el("summary", { text: t("problems.unused.why") }),
+          el("p", { text: t("problems.unused.reason." + (row.detail || "dynamic_prefix")) })]));
       } else if (row.detail === "english_only") {
         // English-only project: no Remove button (nothing but the English file holds the text), so say the next step.
         lines.push(el("p", { class: "kit-muted", text: t("problems.unused.english_only") }));
@@ -732,13 +747,17 @@
       const menu = menus[row.id] || (menus[row.id] = kit.menu({ label: t("problems.menu.label", { row: rowLabel(row) }), items: items,
         onSelect: function (id) { rowAction(currentRow(row.id) || row, id); } }));
       menu.update(items);
-      buttons.push(mark(menu.button, "menu"));
+      // With every action already a button there is nothing left for the menu, so it shows no button.
+      if (items.length) { buttons.push(mark(menu.button, "menu")); }
       // A bar whose change went through closes; its green line takes its place in the row.
       const note = (state.notes || {})[row.id] || null;
       if (note && bars[row.id] && bars[row.id].sent) { delete bars[row.id]; }
       return el("div", { class: "pr-row" }, [head, el("div", { class: "pr-lines-box" }, lines),
         el("div", { class: "pr-row-actions" }, buttons), editorFor(row), pickerFor(row), barFor(row),
-        note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note })]), "ok")
+        // The change is only in the tool's copy of the project until saved: the button that saves sits in the line.
+        note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
+          kit.button({ label: t("problems.note.save"), kind: "link", busyOnClick: false,
+            onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok")
           : null,
         // This row's run bar, question and result line appear here, under the button that was clicked.
         kit.runSlot("row:" + row.id)]);
@@ -958,7 +977,6 @@
         // Button, "more" and "hidden" add up to the headline's number, so none of them is unexplained.
         const words = [];
         if (rest > 0) { words.push(tp("problems.primary.rest", rest)); }
-        if (!filtered() && hiddenKnown > 0) { words.push(tp("problems.primary.hidden", hiddenKnown)); }
         words.forEach(function (text) { items.push(el("p", { class: "kit-muted pr-rest", text: text })); });
       } else if (view.severity === "unused" && unused.length) {
         items.push(kit.primary(tp("problems.primary.remove_unused", unused.length), function () {

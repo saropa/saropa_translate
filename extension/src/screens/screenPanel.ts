@@ -26,6 +26,7 @@ import { Frame, FromScreen, SECTION_TABS, SectionId, TabId, ToScreen, isTabId, p
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunService } from "./runService";
 import { StatusLevel } from "./status";
+import { HelperControl } from "../services/helper";
 import { ServiceRouter } from "./services";
 import { PickFileRequest, TabContext, TabController } from "./tab";
 
@@ -76,6 +77,11 @@ export interface ScreenHostDeps {
    * in tests and older hosts: the picker then resolves null and the tab says nothing was chosen.
    */
   pickFile?(request: PickFileRequest): Promise<string | null>;
+  /**
+   * The background helper's starter (extension.ts: services/helper.ts), for TabContext.helper. Absent in
+   * tests and older hosts: the Translate tab then offers no Start button.
+   */
+  helper?: HelperControl;
   /**
    * Where the open or closed choice of each section is kept (extension.ts: global state, so it holds
    * after a panel or the window closes). Absent in tests and older hosts: the host keeps them itself.
@@ -527,6 +533,8 @@ export class ScreenHost {
       focus: () => this.focuses.get(tab) || null,
       // No picker in the host (tests, older hosts): nothing is chosen, so nothing changes.
       pickFile: (request) => (this.deps.pickFile ? this.deps.pickFile(request) : Promise.resolve(null)),
+      // The helper's starter, handed on as is; the tab calls it only from a click's handler.
+      helper: this.deps.helper,
       // VS Code's own settings (settings UI plan step 6): only offered when the host can reach them, so a
       // tab never draws a control whose save would go nowhere.
       setting: this.deps.readSetting ? (key) => this.deps.readSetting!(key) : undefined,

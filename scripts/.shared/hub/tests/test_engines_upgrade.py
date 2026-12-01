@@ -725,21 +725,21 @@ class ModelFolderTests(unittest.TestCase):
         """The folder the server printed wins over this shell's OLLAMA_MODELS."""
         with tempfile.TemporaryDirectory() as tmp:
             home = self._tree(tmp, log="F:\\Ollama", app="X:\\other")
-            path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\Ollama\models"})
+            path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\\Ollama\\models"})
         self.assertEqual((path.as_posix(), source), ("F:/Ollama", "server"))
 
     def test_app_setting_beats_variable(self):
         """With no server record the app's Model location is next."""
         with tempfile.TemporaryDirectory() as tmp:
-            home = self._tree(tmp, app="F:\Ollama")
-            path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\Ollama\models"})
+            home = self._tree(tmp, app="F:\\Ollama")
+            path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\\Ollama\\models"})
         self.assertEqual((path.as_posix(), source), ("F:/Ollama", "app"))
 
     def test_variable_then_default(self):
         """The variable is the fallback; with nothing set the per-user default."""
         with tempfile.TemporaryDirectory() as tmp:
             home = self._tree(tmp)
-            path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\M"})
+            path, source = self._resolve(home, {"OLLAMA_MODELS": "D:\\M"})
             self.assertEqual((path.as_posix(), source), ("D:/M", "env"))
             path, source = self._resolve(home, {})
             self.assertEqual((path, source), (home / ".ollama" / "models", "default"))

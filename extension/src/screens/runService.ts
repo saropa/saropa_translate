@@ -32,7 +32,8 @@ export interface RunRequest {
   tab: TabId;
   /** The run bar's label ("Writing fixes to German"). */
   label: string;
-  script: "translate" | "build";
+  /** "publish" is the maintainer release script; only its dry-run mode is offered on a screen. */
+  script: "translate" | "build" | "publish";
   args: string[];
   /** The run needs the owner go-ahead (a model run). Handed on only together with `click`. */
   ownerGo?: boolean;
@@ -117,6 +118,9 @@ export interface RunServiceDeps {
 
 /** Progress updates sent at most this often; phase changes are always sent. */
 const PROGRESS_EVERY_MS = 100;
+/** The Python file each run script names (RunRequest.script). */
+const SCRIPT_FILES: Record<RunRequest["script"], string> = { translate: "translate.py", build: "build.py", publish: "publish.py" };
+
 /** Output kept per stream; the newest part wins when a run prints more. */
 const MAX_KEEP = 20_000_000;
 
@@ -131,7 +135,7 @@ interface Live {
 }
 
 /** Stop a child and, on Windows, everything it started. */
-function killTree(child: ChildProcess, spawn: RunServiceDeps["spawn"]): void {
+export function killTree(child: ChildProcess, spawn: RunServiceDeps["spawn"]): void {
   if (process.platform === "win32" && child.pid) {
     try {
       // taskkill is part of Windows; a failure to start it falls back to the plain kill.
@@ -247,8 +251,8 @@ export class RunService {
     if (this.approvalRunning(request)) {
       return refuse("busy", t("A change to a project's approval is already under way on another screen. Wait for it to end, then try again."));
     }
-    // build.py needs a checkout; the bundled tool has no tests or extension sources.
-    const isBuild = request.script === "build";
+    // build.py and publish.py need a checkout; the bundled tool has no tests, extension sources or git history.
+    const isBuild = request.script === "build" || request.script === "publish";
     const repo = isBuild && this.deps.buildRepo ? this.deps.buildRepo() : this.deps.repo();
     if (!repo) {
       return refuse("no_tool", isBuild ? t("Open your saropa_translate checkout to run this.")
@@ -347,7 +351,7 @@ export class RunService {
         resolve({ ok, code, reason, json, log, summary: state.summary, ...(message ? { message } : {}) });
       };
       const python = this.deps.python();
-      const script = path.join(repo, "scripts", request.script === "build" ? "build.py" : "translate.py");
+      const script = path.join(repo, "scripts", SCRIPT_FILES[request.script]);
       const env = {
         // The args decide whether this click also stands for a typed "yes" (translate.py only).
         ...childEnvFor(this.deps.env(), !!request.ownerGo, !!request.click, request.script === "translate" ? request.args : []),

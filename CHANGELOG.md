@@ -32,31 +32,42 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
     user would notice. Sections are separated by a --- line.
 
-    Each group appears once per section; add entries to the existing group, never a second group
-    of the same name. One bullet is one line: no hard wraps, no indented continuation lines (the
-    viewer wraps). Write a long bullet as one long line.
-
     Published version: "version" in extension/package.json.
 -->
 
 ---
 
 ## [0.2.5] - Unreleased
-
 This version shows each Setup action's progress, errors and questions inside the step that owns it, adds a way to find and clear Ollama files that nothing uses, and changes how releases reach Open VSX. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-5)
-
 ### Added
 
+- Run > Translate has a Background helper card with Start Background Helper and Stop Background Helper. Run Now, Pause, Resume and Stop for background jobs need the helper, and nothing in the screens could start it before. Start only launches the helper and never gives the go-ahead for a model run. Stop ends only a helper this window started.
+- Run > Translate, Regional English has one tick per language, so a click writes only the ticked languages (`variants --locale`).
+- Run > Translate, Flutter text list has Choose the files by hand: pick the translation files folder and the English file for a project whose layout the tool does not find (`manifest --arb-dir` and `--template`). Find Them Automatically goes back.
+- Setup > Settings (developer view) has Preview Release beside the build steps: every check and test and the install file, with nothing pushed or uploaded. The real release stays in a terminal. `publish.py` has rows in the function inventory, and a test keeps its modes in step with the inventory.
 - Setup > Engines has Find Unused Ollama Files under the models list. One click lists the unused model files in the folder Ollama uses, every other Ollama folder found on the PC's fixed drives (path, drive, size, number of files), and the installed models nothing uses. Unused files can be deleted or moved to another folder, each after an inline question that names the size once; a folder Ollama does not use can be moved, deleted, ignored for good, or recorded as the model folder to use (the steps to apply it are shown; Ollama is never restarted). Nothing is touched while a download may be running, and files a model uses are never touched.
+- Find Unused Ollama Files has a collapsed Why these files are unused list, largest first. Each file shows its size, the day it changed and its age, the model it belonged to (read from an older copy of the model in another Ollama folder on the PC) and the last day Ollama's log shows it in use. A file no source names says Origin unknown. The list only reads; the scan data (`engines blobs --scan`) gains the optional fields `modified`, `model`, `model_date` and `last_used` per unused file, and keeps the old ones.
+- Setup > Settings has an Ollama model folder row (Ollama group): Choose Folder saves the path only, Clear returns to Ollama's own choice, and the row shows the command to copy that sets OLLAMA_MODELS (Ollama must be restarted for it to take effect). Use this folder for Ollama under Find Unused Ollama Files records the same value.
+- Run > Translate can narrow one run. "Try a small batch first" limits how many texts are translated, the boxes in Preview Texts translate only the ticked texts, and "Model for this run" picks one installed model for that run only. The question names the narrowed count, and the choices clear once the batch has gone.
+- Run > Review can narrow a redo to the texts one old model made ("Made by") or whose old text was found in one place ("Old text found in"). A new Earlier Redos card lists past redos by redo and by decision (not decided, kept, put back). Restore From Backup already puts back single ticked texts.
+- Reports has What goes in the report: tick the review states, this PC or the setup state to add those pages to a report, and pick the language of the report pages (the languages the tool has messages for). A page that cannot be read stops the export and is named, so a report never looks complete without a page you asked for. Reports also has Release check rules: tick Count known problems too, Missing texts block and Extra texts block, and the card says what a release check would stop on under those rules. The README card already showed its preview before any write; that preview is now listed as covered. The jobs page has no tick: only the background helper writes its file.
+- Review has Narrow the list. Only checks added since a version and Only this check narrow the newer-check group; Only texts with a problem and Only texts whose English changed narrow the approved and locked groups. The whole list stays whole for every count and every English text, and Show Everything clears the choices.
 - Audit has an Issues tab: the open project's issues as the tool keeps them, so a problem it already knows is never shown as new. One status at the top (green when none is open, yellow for warnings, red for broken issues), filters for Open, Back Again, Fixed and All, language, kind and search, and for the picked issue its examples, history, note and one next step (Fix in Problems, Open Project Settings). Report an Issue adds a problem the checks miss; Mark Fixed closes such an issue. A Problems row links to its issue, and the sidebar shows the number of open broken issues.
 - Audit > Issues can ignore a known, accepted problem. Ignore asks for a short reason in the issue's card and confirms there; the issue then moves to a new Ignored filter, no longer counts toward the summary color or the sidebar number, and shows its reason and who ignored it. Later checks still update it but never raise it as new; if the problem goes away it closes as usual, with the reason kept in its history. Stop Ignoring restores it.
 - The summary card on Audit > Issues shows a small trend: for each recent check that changed the list (up to 14, within 30 days), a bar up for the issues it opened or brought back and a bar down for the ones the tool fixed, with the totals in a sentence below ("8 opened, 3 fixed in the last 3 checks that changed this list"). Before two such checks exist, one plain line says the trend appears later.
 
 ### Fixed
 
+- Setup > Engines, unused Ollama files: Delete now moves the files to the Recycle Bin (Windows) and the result says "Moved to the Recycle Bin. Empty it to free N GB." The space returns only when the bin is emptied. When the files do not fit in the bin (its size for that drive, minus what it holds), the bin is switched off, the drive is not a fixed drive, or this is not Windows, the question says Delete would be permanent and why, offers Move to Folder, and the result says "Deleted permanently." The tool refuses to delete without the permanent flag when the bin cannot take the files.
+- Unused Ollama files: a whole-folder Delete or Move of another store is limited to stores the check lists, and refuses a folder Ollama may read at its next start (the app setting, the variable, the chosen folder), a store holding a link to another folder, and an empty or relative destination. Each file is checked against the manifests again just before it is removed, so a download that finishes during the run keeps its files; a manifest that spells a digest in capitals still protects its file; a failed move leaves no half copy. A confirm message without the button's one-click token no longer deletes or moves anything.
+- The Ollama model folder command (Setup > Settings and Setup > Engines) quotes the folder safely: single quotes on macOS and Linux, and a literal PowerShell form on Windows when the name holds $, a backtick, %, a single quote or ends with a backslash. Before, a name with $ or a backtick would have run as shell code if pasted.
+- Overview: language rows and the headline list only the counts above zero, with no colored border on rows and suggestion cards (the badge or icon is the one signal); the headline Translate button steps aside while the card starts the same run; the running card says "Working." instead of pointing at a bar at the top; the "Almost finished" card is now "Few texts left".
+- Problems and Review no longer repeat themselves: the Problems headline gives the verdict and leaves the counts to the chips, rows drop the language name under a language group, a row's menu lists only what has no button, the old tool's bad-translations card gives its count once, the "problem is gone" line is a plain line that clears itself, and unused-text rows keep their reason in a closed "Why". Review shows the maker of the texts once per language group, drops the how-to paragraph, shows the generator note and approval line in plain words, and has no border on restore rows. A change waiting to be saved to the project now shows a Save to Project link in its row, and a failed Review check has a Check Again button in the card.
+- Translate and Reports keep each fact once and each fix inside its own card. The model is named in the engine card only; waiting languages are plain rows with no warning (only the language being translated shows a badge); the result card and failed export, commit check and README messages carry Open Log themselves instead of pointing at a bar above; failed counts have a Count Again button; a missing regional language has an Add Regional English button; and a refused write offers Allow Changes in the card instead of sending the user to Review.
 - On Setup > Engines, a failure, progress line, result or question for an action now appears inside the step that owns the button you clicked (Ollama, Model, the upgrade card, the follow-ups, the model table, the engine list), with its Open Log link, instead of in a banner at the top of the screen. The Download question replaces the button in place and gives the size once ("Download 5.2 GB to this PC?").
 - A failed model trial now says which model is missing. The trial compares the current default model with the one being tried; when the default (the comparison model) is not downloaded, the message names it, says it is the comparison model, and gives its download command. The card that started the trial also offers that download (command with Copy, plus a Download button).
 - On Settings, Overview, Problems, Reports, Review, Translate and Benchmark, a failure, progress line, result, notice or question for an action now appears inside the card, section or row that owns the button you clicked, with its Open Log link, instead of in a banner under the headline. Examples: a language row's menu choice on Overview, one text's button on Problems or Review, Create Regional English on Translate, Compare Models on Benchmark, a setup fix or a settings switch on Settings.
+- On Setup > Settings, each fact now shows once and each status has one signal. A ready PC is stated only in the headline, not again in the setup section. A model that is not installed shows its size only on the Download Model button. Setup items, project rows, fix results and the override line keep their icon or word and lose the colored border. Python and Ollama are no longer badged in This PC, since the setup list reports them. The "Start with the first item below" line is removed.
 - Engines > Models showed the free space of the wrong drive when the Ollama app stored models elsewhere than the shell variable said. The folder and its free space now come from the folder Ollama actually uses (the running server, then the app's Model location, then the variable). The Models header names the folder, offers Change folder with the exact steps and a Copy box, and a low-disk warning shows that fix open.
 - Setup > Engines no longer shows a permanent yellow "Needs attention" for the old NLLB engine. A legacy engine is shown as "Not in use" (or "Found, not tested" when its model is found), is not counted, and offers Set Model Folder and Hide This Engine (a hidden engine can be shown again from a link under the list).
 - Setup > Engines (developer view) finds the old NLLB model in a Hugging Face cache folder, such as `D:\tools\meta_nllb`. The NLLB row names the variant read from the folder ("NLLB-200 3.3B, CTranslate2 float16"), the short revision and the folder, and says "Found, not tested" in a neutral state that never counts toward Needs attention. Before, the row said the model folder was not set and showed "Not known", because the tool looked for a different model folder name and ignored the engine's default folder and saved choice.
@@ -72,6 +83,7 @@ This version shows each Setup action's progress, errors and questions inside the
 
 ### Internal
 
+- The function inventory pins command flags: `InventoryEntry.flags` names each flag a screen passes and the source file that builds it (`run --limit/--key/--model`, `redo --model/--old-model/--source/--run/--all/ --decision`, `restore --key/--locale/--resource`), and a test checks the command defines it and the file passes it. `redo review` is now a control of Review.
 - Screens anchor bars to cards: `RunRequest.anchor`, `RunState.anchor`, `ConfirmRequest.anchor` and `ConfirmView.anchor` name the card (`data-anchor` of an empty `run-slot` box) that shows a run bar or confirmation. `TabController.anchor(op, args, ctx)` names the card of each op; the host fills the anchor on runs, confirmations and a thrown click's failure report. `SaropaFrame.placeRun` moves the run bar into its slot (and back to the header when the card is not drawn), and the host calls it after each tab redraw. Every tab names anchors now (Engines, Settings, Overview, Problems, Reports, Review, Translate, Benchmark); an op that starts no run names none.
 - `kit.runSlot(anchor)` makes the slot and `kit.confirmPlacer(holder, top, build)` keeps a tab's open question inside the slot of its anchor across redraws (the top box is the fallback). `TabContext.anchor` is the card of the click being handled; Problems and Review store it with their notice line so the line is drawn in that card (`notice.anchor`). A one-click button (Allow Changes, a project row's approval) is anchored through `TabController.anchor("oneClick", key)`. Problems and Review give each row its own slot (`row:<id>`); a button for several rows names the action bar (`actions`).
 - Fix to the Engines mechanism: `SaropaFrame.placeRun` and the Engines confirmation looked for the slot with `NodeList.filter`, which a browser does not have, so the bar never moved in a real page; both copy the list to an array first.
@@ -83,6 +95,7 @@ This version shows each Setup action's progress, errors and questions inside the
 - `translate.py engines blobs` (`--scan`, `--delete`, `--move FOLDER`, `--ignore PATH`, `--use PATH`, `--store PATH`, `--dry-run`; code in `hub/engines/blobs.py`, tests in `test_engines_blobs.py` and `engines.blobs.test.ts`). A mode flag is required; delete and move re-scan first, refuse an unreadable manifest, partial or just-written files, a destination inside the store or short of space, and the whole active store. New setting `engine.ollama_models` (the folder chosen for Ollama). `hub/pc_profile/active_store.py` is shared with the model folder fix.
 - Open VSX is published by a GitHub Actions workflow (`.github/workflows/release.yml`) with trusted publishing, from the `.vsix` on the GitHub release. `publish.py` no longer needs `OVSX_PAT` once the workflow is committed, and reports Open VSX as handled by GitHub Actions, not as published. `--skip-open-vsx` does not stop the workflow.
 - Screen look rules live in one place (`dashboard/css/screens.css`, "Shared look rules"): one container level per item (a card inside a card is drawn flat), one signal per status, a save confirmation is small borderless text with a check icon beside the control (`kit.saveNote`, fades after 4 seconds), and a switch shows its state by position, not by an On or Off word beside its label. Engines, Overview, Translate and Setup > Settings all use `kit.saveNote`; a refused save no longer adds a colored frame to its row on top of the note's icon.
+- The background helper starter (`extension/src/services/helper.ts`) no longer starts a second helper when Start is clicked twice before the first process exists; the second click shares the first answer. The changelog no longer names a drive path (the changelog check refused it).
 - Per-project issue database (backend of the planned Issues page, `plans/history/2026.12/2026.12.01/issues_page_per_project.md`): `hub/issues/` keeps the tool's own issues in SQLite at `<hub root>/issues/issues.db` (WAL; a damaged database is an error, never an empty list). Issues come from each project check (`texts` per check kind and language, `settings` per rule, `unused`, `extra`, `saved`) or by hand. A repeat sighting updates the same numbered issue; the tool closes an automatic issue only when its source ran completely without it, reopens a returning one under its old number, and closes a hand-made one when its text's value changed with no check firing. New command `translate.py issues list|sync|add|note|close --json` (contract `docs/contracts/issues.v1.md`, catalog `issues.json`). The project check syncs after its history point; a failure is the optional `issues_error` field of `project-check.v1` and never fails the check. Tests in `test_issues.py`.
 - Extension half of the per-project Issues page: check kind `issues` (`issues list --json`, after the project check; a damaged record is a failed check with the last good list kept), tab controller `screens/tabs/issues.ts` and `issuesModel.ts`, screen `dashboard/js/screens/tabs/issues.js` with `css/tabs/issues.css` and `strings/issues.en.json`; `issues` added to `TAB_IDS` and `SECTION_TABS.audit` (contract C-B, mirrored in `host.js`), the sidebar, the page tool's list and the function inventory (`issues.list|sync|add|note|close`, R34). The Reported Bugs chip and Close Fixed Reports moved from Problems to a developer card on the Issues tab (same `findings qa` / `qa-close` commands). Tests `issues.kind`, `issues.controller`, `issues.screen`; Problems, anchor, inventory, sidebar and host tests updated, Problems screenshot fixtures regenerated. Two writers meeting on a brand-new issue database no longer fail with "table already exists": the second one re-reads the tables under the write lock.
 - Issue ignore: issue database layout 2 adds `ignored_at`, `ignored_by`, `ignore_reason` and the status `ignored` (layout 1 is migrated in place on open, in one transaction, adding nullable columns only; a failed migration leaves layout 1). New actions `translate.py issues ignore <folder> N --reason TEXT [--by WHO]` and `issues unignore <folder> N [--by WHO]` with `ignored`/`unignored` events; `summary.ignored` in `issues.v1`, and ignored issues stay out of `broken`/`warning`. Contract `issues.v1.md`, catalog `issues.json`, fixtures `issues.ignored.json` and `issues-change.ignore.json` (other issues fixtures gain the null ignore fields). Extension: `issues.ignore` and `issues.unignore` controls and inventory rows (R34), `ignoreArgs`/`unignoreArgs`, an Ignored segment, a neutral status for ignored rows and cards. Tests in `test_issues.py` (ignore, re-detect while ignored, close while ignored, unignore, refusals, migration and its rollback) and `issues.kind`, `issues.controller`, `issues.screen`.
@@ -102,25 +115,57 @@ The status bar item is now a single icon that is easy to read, and this version 
 
 ### Internal
 
-- Fixed `publish.py` hanging at one hub test: a test of project approval read the real console and waited for typed input. The test now sets its own stdin, every test process gets an empty stdin, and a test that runs longer than 120 seconds (`SAROPA_TEST_TIMEOUT`) is stopped and named as a failure, with its stack in the log. A test that runs 15 seconds or more is named on the progress bar.
-- The unit tests run in parallel, one process per test file (slow files split in parts), with the worker count capped by cores and free memory (`SAROPA_TEST_WORKERS` lowers it). A process that crashes, hangs or reports fewer tests than it found fails the run. The Python suites went from 3 minutes 3 seconds to about 25 seconds on a 24-core PC.
-- A clean pass of the Python suites is recorded under a fingerprint of the files, tools and settings the tests read, and an identical later run reuses it and says REUSED. `--force-tests` on `build.py` and `publish.py` runs everything.
-- The release's checks-and-tests step no longer runs the extension's npm tests; the package step, which runs them anyway, is now the one place they run.
-- The `publish.py` menu starts the full release when Enter is pressed alone, and a new option 3 runs only the tests, with the same progress bar and log.
-- Fixed a settings check asking the network for a `\\server\share` export folder, which took seconds and could hang offline. Two storage tests no longer read the Windows version, which failed under load.
-- `publish.py` shows a progress bar for the tests (done of total, percent, elapsed) and a pass, fail and skip result instead of every test report. A dry run or full run writes all its output to `reports/<date>/<date_time>_publish.log`, with tokens masked. A failure names the failed tests and the log, and skipped suites and tests stay in the step status and the verdict. `build.py` run directly is unchanged.
-- Fixed the build summary listing skipped test suites that had not been skipped: a test wrote into the build's notes file.
-- `build.py package` now leaves the `.vsix` in the project root instead of `extension/`. A package that fails a check never reaches the root, and `publish.py` uploads and releases the file from there.
-- Fixed the commands that `publish.py` prints for finishing by hand using the Windows-only `cd /d` on macOS and Linux.
-- Fixed `publish.py` stopping at the first problem with no way on. Every failure now asks Ignore, Retry or Abort, with how to fix it. This covers preflight, tests, package, uploads, commit, tag, GitHub release and bad arguments. Retry runs the check again. A missing Open VSX or Marketplace token is re-read from the Windows environment settings or can be pasted hidden. Ignoring a missing sign-in skips that store and says so.
-- Fixed the release commit taking along any other file that was already staged. It now commits only its three files. When the tree is not clean, preflight lists the changed files.
-- Fixed a rerun of `publish.py` failing on its own earlier work. An upload the store already has, a release commit already made, a tag already on that commit and an existing GitHub release now count as done.
-- `publish.py` output is in color, honors `NO_COLOR` and shows step N of total with percent done. Uploads, pushes and sign-in checks show a running timer.
+- Fixed `publish.py` hanging at one hub test: a test of project approval read the real console and
+  waited for typed input. The test now sets its own stdin, every test process gets an empty stdin,
+  and a test that runs longer than 120 seconds (`SAROPA_TEST_TIMEOUT`) is stopped and named as a
+  failure, with its stack in the log. A test that runs 15 seconds or more is named on the progress bar.
+- The unit tests run in parallel, one process per test file (slow files split in parts), with the
+  worker count capped by cores and free memory (`SAROPA_TEST_WORKERS` lowers it). A process that
+  crashes, hangs or reports fewer tests than it found fails the run. The Python suites went from
+  3 minutes 3 seconds to about 25 seconds on a 24-core PC.
+- A clean pass of the Python suites is recorded under a fingerprint of the files, tools and settings
+  the tests read, and an identical later run reuses it and says REUSED. `--force-tests` on `build.py`
+  and `publish.py` runs everything.
+- The release's checks-and-tests step no longer runs the extension's npm tests; the package step,
+  which runs them anyway, is now the one place they run.
+- The `publish.py` menu starts the full release when Enter is pressed alone, and a new option 3
+  runs only the tests, with the same progress bar and log.
+- Fixed a settings check asking the network for a `\\server\share` export folder, which took seconds
+  and could hang offline. Two storage tests no longer read the Windows version, which failed under load.
+- `publish.py` shows a progress bar for the tests (done of total, percent, elapsed) and a pass, fail
+  and skip result instead of every test report. A dry run or full run writes all its output to
+  `reports/<date>/<date_time>_publish.log`, with tokens masked. A failure names the failed tests and
+  the log, and skipped suites and tests stay in the step status and the verdict. `build.py` run
+  directly is unchanged.
+- Fixed the build summary listing skipped test suites that had not been skipped: a test wrote into
+  the build's notes file.
+- `build.py package` now leaves the `.vsix` in the project root instead of `extension/`. A package that
+  fails a check never reaches the root, and `publish.py` uploads and releases the file from there.
+- Fixed the commands that `publish.py` prints for finishing by hand using the Windows-only `cd /d` on
+  macOS and Linux.
+- Fixed `publish.py` stopping at the first problem with no way on. Every failure now asks Ignore,
+  Retry or Abort, with how to fix it. This covers preflight, tests, package, uploads, commit, tag,
+  GitHub release and bad arguments. Retry runs the check again. A missing Open VSX or Marketplace
+  token is re-read from the Windows environment settings or can be pasted hidden. Ignoring a missing
+  sign-in skips that store and says so.
+- Fixed the release commit taking along any other file that was already staged. It now commits
+  only its three files. When the tree is not clean, preflight lists the changed files.
+- Fixed a rerun of `publish.py` failing on its own earlier work. An upload the store already has,
+  a release commit already made, a tag already on that commit and an existing GitHub release now
+  count as done.
+- `publish.py` output is in color, honors `NO_COLOR` and shows step N of total with percent done.
+  Uploads, pushes and sign-in checks show a running timer.
 - `build.py` gets the same Ignore, Retry or Abort prompt on a failure as `publish.py`.
-- Fixed `publish.py full` right after a finished release resuming it and uploading the `.vsix` to GitHub again. A release that is pushed, tagged, on GitHub with the `.vsix` and in every store is no longer resumed; preflight says there is nothing new to release. A partial release still resumes.
-- `publish.py` checks that the release commit is pushed by asking `origin`, not the local remote-tracking ref, which could be missing or stale. A GitHub release that already has the `.vsix` keeps it, and an older `gh` without `--verify-tag` is handled.
-- `publish.py` runs pinned releases of `ovsx` and `vsce`, and the Marketplace upload skips a version the store already has.
-- `publish.py` reports NOT FULLY RELEASED when the tag or GitHub release is skipped because the pushed release commit cannot be confirmed, and refuses a second release commit with the same subject.
+- Fixed `publish.py full` right after a finished release resuming it and uploading the `.vsix` to
+  GitHub again. A release that is pushed, tagged, on GitHub with the `.vsix` and in every store is
+  no longer resumed; preflight says there is nothing new to release. A partial release still resumes.
+- `publish.py` checks that the release commit is pushed by asking `origin`, not the local
+  remote-tracking ref, which could be missing or stale. A GitHub release that already has the
+  `.vsix` keeps it, and an older `gh` without `--verify-tag` is handled.
+- `publish.py` runs pinned releases of `ovsx` and `vsce`, and the Marketplace upload skips a
+  version the store already has.
+- `publish.py` reports NOT FULLY RELEASED when the tag or GitHub release is skipped because the
+  pushed release commit cannot be confirmed, and refuses a second release commit with the same subject.
 
 ---
 
@@ -130,70 +175,209 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
 
 ### Added
 
-- Added an Open Warnings button to each screen header. It opens every closed section and list group of the shown tab that holds a warning or error, and is shown only when there is one.
-- Added Create All Missing Folders to the Setup check when two or more folders are missing: one question lists every folder, then each is created with a running count, a Stop button and an outcome per folder. `setup fix` gains `--expect`, which refuses a change other than the one shown.
-- Added collapsible sections to every screen. The main status and the next step stay open; the rest starts closed, each header showing a count and a status color and icon, so a closed section warns of problems inside it. What you open or close is kept across rechecks, reopening the screen and restarting VS Code.
-- Added the new Setup > Settings layout: settings grouped as the settings catalog groups them, each group with a green, yellow or red status and its reason, and a strip of buttons at the top that opens and goes to any group. Every setting has an (i) button that opens a short explanation under it, a search box finds settings by name, explanation or group (with Clear Search when nothing matches), and on/off settings are switches that save on one click and say Saving, Saved or the tool's reason in their own row. VS Code's own options and per-project choices are listed with their current place to change them.
-- Added the extension's VS Code options to Setup > Settings with real controls that save into VS Code's own settings: on/off options are switches, lists such as the notification level join Save Changes, the tool data folder, tool folder and Python are chosen with VS Code's picker (the data folder asks first), each language's flag has its own pick, and "Translate when the PC is idle" shows as a disabled switch with its reason. The per-hour notification limit is one list that writes both places it is kept. While automatic actions on broken text are paused, a group with Resume Automatic Actions appears. The gear menus keep working on the same options. The VS Code setting descriptions now use plain words, and the notification level shows Broken only, Broken and warnings, Everything.
-- Added settings to Setup > Engines: a yellow banner when one fixed model replaces the model table, with Use the Table Instead; a yellow banner when a PC variable pins the model, with the fix to copy; a switch to also read service access codes from environment variables, which asks first before turning on; per installed model, the smaller installed models to try when it will not load; and, for developers, Thinking off and a per-model switch for running partly from main memory. Each has an (i) explanation from the settings catalog and shows Saving, Saved or the tool's reason in its row.
-- Added project choices where they are used. Audit > Overview: which Portuguese, Chinese, Spanish or French each language means, British and other English from rules, texts and phrases that keep US spelling, and the languages in background runs. Run > Translate: tone per language, whether online services may receive the project's texts (asks first), reuse of translations from other projects (all and per language) and whether the project takes part in background runs. Audit > Problems: Allow This Difference (with a reason, dated by the tool) and Add to Glossary; Run > Review: Add to Glossary. Setup > Settings > Assistants: what assistants may do in the open project and their limits when acting on their own (asks first). Each row has its (i) explanation and says Saving, Saved or the reason in the row; choices that need changes allowed say so. Project choices are kept by the tool until changes to the project are allowed, then Save to Project writes them into the project. New commands: `projconf change` ops `set-language-name`, `set-register`, `english-variants`, `add-parity-exception`, `add-identical-allowed`, `add-glossary`, and `projects set-active` and `projects set-locales`.
-- Added more protected folders on Setup > Settings > Folders: Add Folder... picks a folder the tool must never change, each with Remove. saropa_lints is always protected and cannot be removed; folders from SAROPA_TRANSLATE_PROTECTED are listed as set on this PC. The setting is `shared.protected_folders`, read by every write check.
+- Added an Open Warnings button to each screen header. It opens every closed section and list group
+  of the shown tab that holds a warning or error, and is shown only when there is one.
+- Added Create All Missing Folders to the Setup check when two or more folders are missing: one
+  question lists every folder, then each is created with a running count, a Stop button and an
+  outcome per folder. `setup fix` gains `--expect`, which refuses a change other than the one shown.
+- Added collapsible sections to every screen. The main status and the next step stay open; the rest
+  starts closed, each header showing a count and a status color and icon, so a closed section warns of
+  problems inside it. What you open or close is kept across rechecks, reopening the screen and
+  restarting VS Code.
+- Added the new Setup > Settings layout: settings grouped as the settings catalog groups them, each
+  group with a green, yellow or red status and its reason, and a strip of buttons at the top that
+  opens and goes to any group. Every setting has an (i) button that opens a short explanation under
+  it, a search box finds settings by name, explanation or group (with Clear Search when nothing
+  matches), and on/off settings are switches that save on one click and say Saving, Saved or the
+  tool's reason in their own row. VS Code's own options and per-project choices are listed with
+  their current place to change them.
+- Added the extension's VS Code options to Setup > Settings with real controls that save into VS
+  Code's own settings: on/off options are switches, lists such as the notification level join Save
+  Changes, the tool data folder, tool folder and Python are chosen with VS Code's picker (the data
+  folder asks first), each language's flag has its own pick, and "Translate when the PC is idle"
+  shows as a disabled switch with its reason. The per-hour notification limit is one list that writes
+  both places it is kept. While automatic actions on broken text are paused, a group with Resume
+  Automatic Actions appears. The gear menus keep working on the same options. The VS Code setting
+  descriptions now use plain words, and the notification level shows Broken only, Broken and
+  warnings, Everything.
+- Added settings to Setup > Engines: a yellow banner when one fixed model replaces the model table,
+  with Use the Table Instead; a yellow banner when a PC variable pins the model, with the fix to
+  copy; a switch to also read service access codes from environment variables, which asks first
+  before turning on; per installed model, the smaller installed models to try when it will not load;
+  and, for developers, Thinking off and a per-model switch for running partly from main memory.
+  Each has an (i) explanation from the settings catalog and shows Saving, Saved or the tool's reason
+  in its row.
+- Added project choices where they are used. Audit > Overview: which Portuguese, Chinese, Spanish or
+  French each language means, British and other English from rules, texts and phrases that keep US
+  spelling, and the languages in background runs. Run > Translate: tone per language, whether online
+  services may receive the project's texts (asks first), reuse of translations from other projects
+  (all and per language) and whether the project takes part in background runs. Audit > Problems:
+  Allow This Difference (with a reason, dated by the tool) and Add to Glossary; Run > Review: Add to
+  Glossary. Setup > Settings > Assistants: what assistants may do in the open project and their limits
+  when acting on their own (asks first). Each row has its (i) explanation and says Saving, Saved or the
+  reason in the row; choices that need changes allowed say so. Project choices are kept by the tool
+  until changes to the project are allowed, then Save to Project writes them into the project. New
+  commands: `projconf change` ops `set-language-name`, `set-register`, `english-variants`,
+  `add-parity-exception`, `add-identical-allowed`, `add-glossary`, and `projects set-active` and
+  `projects set-locales`.
+- Added more protected folders on Setup > Settings > Folders: Add Folder... picks a folder the tool
+  must never change, each with Remove. saropa_lints is always protected and cannot be removed; folders
+  from SAROPA_TRANSLATE_PROTECTED are listed as set on this PC. The setting is
+  `shared.protected_folders`, read by every write check.
 
 ### Fixed
 
-- Fixed a Setup check that could not finish ("Setup check failed") showing as a yellow warning: it now shows red.
-- Fixed a list group staying closed when a second refusal had the same reason as the first: each new refusal opens it again.
+- Fixed a Setup check that could not finish ("Setup check failed") showing as a yellow warning:
+  it now shows red.
+- Fixed a list group staying closed when a second refusal had the same reason as the first: each new
+  refusal opens it again.
 - Fixed a setup state that nobody had classified showing as a yellow warning: it now shows red.
-- Fixed the Setup check's Fix buttons appearing to do nothing: the question, the progress and the outcome (done, or why not, with Open Log) now show in the item's own row, and a failed fix is also written to the extension log. A click refused because of AI agent variables now says so.
-- Fixed gaps around a setup fix: only one runs at a time, the running row has its own Stop, a failed fix names the tool's reason, the last fix's "Done" line stays in view, and a slow or non-Ollama answer on Ollama's port shows as not checked. An AI agent session cannot start the Ollama server.
-- Fixed "Whether Ollama is running could not be checked" (also from `setup check`) when another extension adds an AI agent variable to VS Code, or when no console was attached: the status read no longer needs a go-ahead. An agent session is still refused when it would start the server, and a refused or failed clicked `setup fix` now says why on stderr.
-- Fixed a setup problem being shown twice: the step's command and buttons are now in the step itself, and the separate "Next step" panel is gone. A stopped Ollama shows on its step card, with the command, Copy and Start Ollama.
-- Fixed the model list flagging an upgrade on several rows: only the suggested model is marked, the model in use just says "in use", and each row states its status once.
-- Fixed Try on 20 Texts, Start Ollama and other confirmed actions (model trials and updates) being refused as an AI agent session when the Claude Code extension was active in the same window: it adds `CLAUDE_AGENT_SDK_VERSION` to every extension's environment. A confirmed click no longer passes that one variable on; all other agent variables are still passed on and refused.
-- Fixed a stopped model action showing only "The run did not finish": the screen now says why and what to do, including when Ollama is not running.
-- Fixed Allow Changes needing two clicks: its first click only opened an inline question with a second Allow Changes button. Allow Changes is now one click on Overview, Translate, Review, the Problems notice and the developer project list, and an allowed project shows that it is with a one-click Disallow Changes. A spinner shows while the change runs, then the result.
-- Fixed Allow Changes being refused as an agent session ("never given from an agent session") when the owner clicked it, because VS Code's process had inherited agent variables. For a clicked approval or disallow only, the variables the tool's guard reads are left out of that one run. Terminals, other commands and anything not started by a click keep them, and are still refused. The Python approval guard is unchanged.
-- Fixed a refused Allow Changes showing "The run did not finish" twice (top bar and card) with no reason. The result is shown once, beside the button, with the tool's own reason and Open Log.
-- Fixed gaps in one-click Allow Changes and Disallow Changes: a second click while the change runs no longer starts it again (the button waits), a click on a button the screen had not yet updated now says that nothing changed instead of doing nothing, and Allow Changes on a folder the tool does not know yet says to open Overview first instead of doing nothing.
-- Fixed Allow Changes and Disallow Changes on two screens at once (Overview and Translate) both running: the second now says a change is already under way on another screen. Translate no longer frees its Allow Changes button while that button's own click is still running. The "screen was out of date" line now names what the button says now, such as "The button now says Disallow Changes."
-- Fixed a lowercase copy of the go-ahead variable (`saropa_translate_owner_go`) in VS Code's environment reaching every command the extension runs on Windows, where variable names ignore case. It is now removed in any case, like the click signal and the leaked agent variable.
-- Fixed GitHub release notes ending with a stray `---` line: the separator between changelog sections is no longer part of a section's text.
-- Fixed warnings stacked inside warnings on every screen. A warning or error is now marked once, by the outermost card or section that has it; rows, lines and confirmation bars inside it are drawn plain, and a badge with its own word ("Not installed") keeps the word as text. An error inside a yellow card still shows red. The Setup check, the Problems report list, the Setup step chart and the Review backups list now carry one marker for the group instead of one per row. A marked headline shows its border and one badge, without the large icon. Inside a red card a yellow row keeps its word as plain text, and a refused write keeps its red icon. Screen readers still hear the status word of each row.
-- Fixed Overview offering Save to Project and a suggestion card's button twice while their own confirmation was open.
-- Fixed the Setup step chart saying "Fix the step marked Problem first" when no step carries that mark: it now names the step.
-- Fixed gaps in the calmer screens: a failed Allow or Disallow Changes on Problems, Translate and the developer settings offers Open Log again; a refused write opens the closed group that holds it; opening Restore From Backup again retries a failed preview; and "Changes are allowed" is removed once the approval is taken back on another screen.
-- Fixed the job progress choice "Never" being kept two ways: the settings list named it as empty while the screen saved 0. The list now holds 0, the value the helper reads as no progress notifications, and an empty value means the default step (every 25 percent) everywhere.
-- Fixed collapsible section headers on every screen showing two open/close marks and the status badge run into the title ("Languages and wordsOK"): one turning arrow now, with a gap between title, count, status and note, and a visible keyboard focus ring.
-- Fixed the install file being refused for two texts the package check read as machine paths (an example folder in a settings message and a clock-time pattern on the Settings screen).
-- Renamed the setting "Flag beside each language" to "Country flag beside each language", so its explanation reads plainly.
+- Fixed the Setup check's Fix buttons appearing to do nothing: the question, the progress and the
+  outcome (done, or why not, with Open Log) now show in the item's own row, and a failed fix is also
+  written to the extension log. A click refused because of AI agent variables now says so.
+- Fixed gaps around a setup fix: only one runs at a time, the running row has its own Stop, a failed
+  fix names the tool's reason, the last fix's "Done" line stays in view, and a slow or non-Ollama
+  answer on Ollama's port shows as not checked. An AI agent session cannot start the Ollama server.
+- Fixed "Whether Ollama is running could not be checked" (also from `setup check`) when another
+  extension adds an AI agent variable to VS Code, or when no console was attached: the status read
+  no longer needs a go-ahead. An agent session is still refused when it would start the server, and
+  a refused or failed clicked `setup fix` now says why on stderr.
+- Fixed a setup problem being shown twice: the step's command and buttons are now in the step itself,
+  and the separate "Next step" panel is gone. A stopped Ollama shows on its step card, with the
+  command, Copy and Start Ollama.
+- Fixed the model list flagging an upgrade on several rows: only the suggested model is marked, the
+  model in use just says "in use", and each row states its status once.
+- Fixed Try on 20 Texts, Start Ollama and other confirmed actions (model trials and updates) being
+  refused as an AI agent session when the Claude Code extension was active in the same window: it
+  adds `CLAUDE_AGENT_SDK_VERSION` to every extension's environment. A confirmed click no longer passes
+  that one variable on; all other agent variables are still passed on and refused.
+- Fixed a stopped model action showing only "The run did not finish": the screen now says why
+  and what to do, including when Ollama is not running.
+- Fixed Allow Changes needing two clicks: its first click only opened an inline question with a
+  second Allow Changes button. Allow Changes is now one click on Overview, Translate, Review, the
+  Problems notice and the developer project list, and an allowed project shows that it is with a
+  one-click Disallow Changes. A spinner shows while the change runs, then the result.
+- Fixed Allow Changes being refused as an agent session ("never given from an agent session") when
+  the owner clicked it, because VS Code's process had inherited agent variables. For a clicked
+  approval or disallow only, the variables the tool's guard reads are left out of that one run.
+  Terminals, other commands and anything not started by a click keep them, and are still refused.
+  The Python approval guard is unchanged.
+- Fixed a refused Allow Changes showing "The run did not finish" twice (top bar and card) with no
+  reason. The result is shown once, beside the button, with the tool's own reason and Open Log.
+- Fixed gaps in one-click Allow Changes and Disallow Changes: a second click while the change runs
+  no longer starts it again (the button waits), a click on a button the screen had not yet updated
+  now says that nothing changed instead of doing nothing, and Allow Changes on a folder the tool
+  does not know yet says to open Overview first instead of doing nothing.
+- Fixed Allow Changes and Disallow Changes on two screens at once (Overview and Translate) both
+  running: the second now says a change is already under way on another screen. Translate no longer
+  frees its Allow Changes button while that button's own click is still running. The "screen was out
+  of date" line now names what the button says now, such as "The button now says Disallow Changes."
+- Fixed a lowercase copy of the go-ahead variable (`saropa_translate_owner_go`) in VS Code's
+  environment reaching every command the extension runs on Windows, where variable names ignore
+  case. It is now removed in any case, like the click signal and the leaked agent variable.
+- Fixed GitHub release notes ending with a stray `---` line: the separator between changelog
+  sections is no longer part of a section's text.
+- Fixed warnings stacked inside warnings on every screen. A warning or error is now marked once, by
+  the outermost card or section that has it; rows, lines and confirmation bars inside it are drawn
+  plain, and a badge with its own word ("Not installed") keeps the word as text. An error inside a
+  yellow card still shows red. The Setup check, the Problems report list, the Setup step chart and
+  the Review backups list now carry one marker for the group instead of one per row. A marked
+  headline shows its border and one badge, without the large icon. Inside a red card a yellow row
+  keeps its word as plain text, and a refused write keeps its red icon. Screen readers still hear
+  the status word of each row.
+- Fixed Overview offering Save to Project and a suggestion card's button twice while their own
+  confirmation was open.
+- Fixed the Setup step chart saying "Fix the step marked Problem first" when no step carries that
+  mark: it now names the step.
+- Fixed gaps in the calmer screens: a failed Allow or Disallow Changes on Problems, Translate and the
+  developer settings offers Open Log again; a refused write opens the closed group that holds it;
+  opening Restore From Backup again retries a failed preview; and "Changes are allowed" is removed
+  once the approval is taken back on another screen.
+- Fixed the job progress choice "Never" being kept two ways: the settings list named it as empty
+  while the screen saved 0. The list now holds 0, the value the helper reads as no progress
+  notifications, and an empty value means the default step (every 25 percent) everywhere.
+- Fixed collapsible section headers on every screen showing two open/close marks and the status badge
+  run into the title ("Languages and wordsOK"): one turning arrow now, with a gap between title,
+  count, status and note, and a visible keyboard focus ring.
+- Fixed the install file being refused for two texts the package check read as machine paths (an
+  example folder in a settings message and a clock-time pattern on the Settings screen).
+- Renamed the setting "Flag beside each language" to "Country flag beside each language", so its
+  explanation reads plainly.
 
 ### Updated
 
-- Job notifications use one set of choices: "Notify about translation jobs" turns them all on or off, and the started, finished and failed switches under it and the progress step (now every 25 percent by default, or Never) decide each kind. The helper's own job alerts no longer show a second notification for the same job.
-- Messages from the tool now follow VS Code's display language unless a language is chosen on Setup > Settings or set on this PC.
-- `settings set project:<name>` saves the tool's copies of a project's languages, words kept in English, glossary and allowed differences again while the project does not allow changes; once it does, the project's own settings file is their home and these are refused there.
-- Added a Full Release History link to the top of the changelog, and changed the extension's homepage link to saropa.com/developers.
-- Ollama's status is now shown only on its step card on Setup > Engines: its second row in the Engines section is gone, and that section is hidden when it has nothing to list.
-- Changed the Setup model list: models too big for the graphics card, and models not on this PC with no known fit or test result, are in closed "Too big for this card" and "Other models" groups that show their counts. The model in use and the suggested one stay in view.
-- Changed Problems and Review to open only the first group of their lists. A filter or search on Problems opens the matching groups.
-- Changed Setup to show red only for real failures (a check that did not finish, unreadable translation files, a damaged model file, missing tool files). Ollama stopped or not installed, a missing model and other fixable or not-yet-set-up items are now yellow warnings, on the step, the headline, the engine row, the tab badges and the sidebar.
-- Changed `engines pull`, `trial`, `remove` and `ollama` to give a `summary` in `--format json` and `jsonl` output when refused or failed, naming agent variables or a stopped Ollama and the fix.
+- Job notifications use one set of choices: "Notify about translation jobs" turns them all on or off,
+  and the started, finished and failed switches under it and the progress step (now every 25 percent by
+  default, or Never) decide each kind. The helper's own job alerts no longer show a second
+  notification for the same job.
+- Messages from the tool now follow VS Code's display language unless a language is chosen on Setup >
+  Settings or set on this PC.
+- `settings set project:<name>` saves the tool's copies of a project's languages, words kept in
+  English, glossary and allowed differences again while the project does not allow changes; once it
+  does, the project's own settings file is their home and these are refused there.
+- Added a Full Release History link to the top of the changelog, and changed the extension's homepage
+  link to saropa.com/developers.
+- Ollama's status is now shown only on its step card on Setup > Engines: its second row in the
+  Engines section is gone, and that section is hidden when it has nothing to list.
+- Changed the Setup model list: models too big for the graphics card, and models not on this PC with
+  no known fit or test result, are in closed "Too big for this card" and "Other models" groups that
+  show their counts. The model in use and the suggested one stay in view.
+- Changed Problems and Review to open only the first group of their lists. A filter or search on
+  Problems opens the matching groups.
+- Changed Setup to show red only for real failures (a check that did not finish, unreadable
+  translation files, a damaged model file, missing tool files). Ollama stopped or not installed, a
+  missing model and other fixable or not-yet-set-up items are now yellow warnings, on the step, the
+  headline, the engine row, the tab badges and the sidebar.
+- Changed `engines pull`, `trial`, `remove` and `ollama` to give a `summary` in `--format json` and
+  `jsonl` output when refused or failed, naming agent variables or a stopped Ollama and the fix.
 
 ### Internal
 
-- Merged `extension/CHANGELOG.md` into this file, which is now the only changelog written by hand. The extension's copy is generated: `extension/tools/changelog.js` writes it from this file through npm's `vscode:prepublish`, so every `vsce package` and publish (`build.py package`, `publish.py`) ships the current text. The copy is git-ignored, `build.py package` refuses a .vsix without it, and `publish.py` now renames and reads only this file's open section.
-- Fixed the changelog guard accepting open headings that `publish.py` could not read: both now use one pattern, and the pre-commit hook and `build.py check` refuse any other "Unreleased" heading.
-- `build.py check` now scans this file for a drive path, key or user name, so such text stops a release before any version file is edited instead of at packaging.
-- `build.py package` now refuses a .vsix whose changelog differs from this file, not only one without a changelog.
-- `build.py check`, which `publish.py` runs before it edits a version file, now fails when a section's `[log]` link does not point at the version its heading names, including the `<major>.x` page. A section without a link passes.
-- Corrected the 0.1.0 section: the extension's first build was read only, with its job controls, setup check, notifications and live dashboard turned off until 0.2.0.
-- Fixed `build.py package` refusing the .vsix when this file held an issue number such as `#12` or a relative link: `vsce` rewrote them in the packaged copy. It is now told not to rewrite links.
-- Fixed `build.py check` and `build.py package` failing on a machine whose account is an ordinary word (`root`, `build`, `user`): such a name now counts only inside a home-folder path.
-- Fixed a wrong `[log]` link under a bare "Unreleased" heading going unnoticed: the release checks the renamed heading before it writes any version file.
-- Added the settings catalog (`hub/settings/catalog.py`, settings UI plan step 1): all 137 settings across eight stores with store, path, default (read from the code that applies it), group, control, choices and confirm text, plus a label and a plain-language explanation for each in the new `settings` string area. `settings show --json` adds `catalog` and `effective` (value in use, saved or default), so the night limit shows 6 hours and failed tries 3 instead of "no limit". Tests fail for a setting without a control or explanation, and for a VS Code setting missing from the catalog.
-- Added the environment scan to `settings show --json` (settings UI plan step 2): `overrides` lists each PC environment variable of the catalog that is set, the settings it concerns, whether it is used instead of them, a status and, for a yellow row, the fix to copy. `SAROPA_QWEN_MODEL` now shows as the model in use with source `environment`. Key values and passwords in addresses are never printed, and the owner go-ahead is never listed.
-- Changed `settings set` to save only what the settings catalog allows (settings UI plan step 3): read-only values (benchmark results, the engine address, the copies of the project file's languages and words) and unknown paths are refused before any file is read. Turning on online services for a project, keys from environment variables or assistants acting on their own needs the screen's confirm click, `--yes` or a typed yes, and is always refused in an agent session. The Settings screen checks each edit against the same catalog, and its pick lists come from it.
-- Added the settings inventory tests (settings UI plan step 10): every catalog row of Setup > Settings is drawn with one (i) holding the catalog's explanation, including rows shown only while a PC variable is set, automatic actions are paused or assistants act on their own; every row of Engines, Overview, Problems and Translate has a checked way to reach it; and package.json declares no setting the catalog lacks. The list of settings without a control is pinned at none. The plain-words check now also reads the catalog's labels and explanations.
+- Merged `extension/CHANGELOG.md` into this file, which is now the only changelog written by hand.
+  The extension's copy is generated: `extension/tools/changelog.js` writes it from this file through
+  npm's `vscode:prepublish`, so every `vsce package` and publish (`build.py package`, `publish.py`)
+  ships the current text. The copy is git-ignored, `build.py package` refuses a .vsix without it, and
+  `publish.py` now renames and reads only this file's open section.
+- Fixed the changelog guard accepting open headings that `publish.py` could not read: both now use
+  one pattern, and the pre-commit hook and `build.py check` refuse any other "Unreleased" heading.
+- `build.py check` now scans this file for a drive path, key or user name, so such text stops a
+  release before any version file is edited instead of at packaging.
+- `build.py package` now refuses a .vsix whose changelog differs from this file, not only one
+  without a changelog.
+- `build.py check`, which `publish.py` runs before it edits a version file, now fails when a
+  section's `[log]` link does not point at the version its heading names, including the
+  `<major>.x` page. A section without a link passes.
+- Corrected the 0.1.0 section: the extension's first build was read only, with its job controls,
+  setup check, notifications and live dashboard turned off until 0.2.0.
+- Fixed `build.py package` refusing the .vsix when this file held an issue number such as `#12` or a
+  relative link: `vsce` rewrote them in the packaged copy. It is now told not to rewrite links.
+- Fixed `build.py check` and `build.py package` failing on a machine whose account is an ordinary
+  word (`root`, `build`, `user`): such a name now counts only inside a home-folder path.
+- Fixed a wrong `[log]` link under a bare "Unreleased" heading going unnoticed: the release checks
+  the renamed heading before it writes any version file.
+- Added the settings catalog (`hub/settings/catalog.py`, settings UI plan step 1): all 137 settings
+  across eight stores with store, path, default (read from the code that applies it), group, control,
+  choices and confirm text, plus a label and a plain-language explanation for each in the new
+  `settings` string area. `settings show --json` adds `catalog` and `effective` (value in use, saved or
+  default), so the night limit shows 6 hours and failed tries 3 instead of "no limit". Tests fail for a
+  setting without a control or explanation, and for a VS Code setting missing from the catalog.
+- Added the environment scan to `settings show --json` (settings UI plan step 2): `overrides` lists each
+  PC environment variable of the catalog that is set, the settings it concerns, whether it is used
+  instead of them, a status and, for a yellow row, the fix to copy. `SAROPA_QWEN_MODEL` now shows as
+  the model in use with source `environment`. Key values and passwords in addresses are never printed,
+  and the owner go-ahead is never listed.
+- Changed `settings set` to save only what the settings catalog allows (settings UI plan step 3):
+  read-only values (benchmark results, the engine address, the copies of the project file's languages
+  and words) and unknown paths are refused before any file is read. Turning on online services for a
+  project, keys from environment variables or assistants acting on their own needs the screen's confirm
+  click, `--yes` or a typed yes, and is always refused in an agent session. The Settings screen checks
+  each edit against the same catalog, and its pick lists come from it.
+- Added the settings inventory tests (settings UI plan step 10): every catalog row of Setup >
+  Settings is drawn with one (i) holding the catalog's explanation, including rows shown only while a
+  PC variable is set, automatic actions are paused or assistants act on their own; every row of
+  Engines, Overview, Problems and Translate has a checked way to reach it; and package.json declares
+  no setting the catalog lacks. The list of settings without a control is pinned at none. The
+  plain-words check now also reads the catalog's labels and explanations.
 
 ---
 
@@ -203,21 +387,40 @@ This release makes the extension start again after 0.2.1 and fixes text counting
 
 ### Fixed
 
-- Fixed 0.2.1 not starting ("Cannot find module './siblings/capture'"): the compiled `siblings` folder (`out/src/siblings`) was left out of the install file. Packaging now also checks that every module the code loads is in the install file, and starts the built install file once in a separate VS Code window with its own profile, refusing it when it does not activate or a tab does not open.
-- Fixed Run > Translate saying "The texts to translate could not be counted" on a fresh setup with no model chosen. The texts are counted, the engine checklist says "No model is chosen", and its button Choose a Model opens Setup > Engines.
-- Fixed the Flutter text list on Run > Translate, and `manifest` ("no app_*.arb files with strings in l10n"), failing for a Flutter app whose `l10n.yaml` names `arb-dir: lib/l10n`: the folder and English file now come from `l10n.yaml`. Without `--arb-dir` and `--template`, `manifest` reads them from `l10n.yaml` when `assets/l10n` holds no ARB files (the contacts layout is unchanged).
-- Fixed a failing check running again on every tab switch and writing a new log into the project's `reports` folder each time, filling Audit > Reports. A check now reruns only when one of its own files changes, on Refresh, or a few minutes after it failed, and the same failure keeps one log.
-- Fixed Setup > Settings telling an installed copy to run `python scripts/translate.py models table`, a path it does not have. "No model selected" now has a Choose a Model button that opens Setup > Engines.
-- Fixed the no-model refusal naming `translate.py models select`, which does not exist; it now names `translate.py models choose <model> --version <tag>`.
+- Fixed 0.2.1 not starting ("Cannot find module './siblings/capture'"): the compiled `siblings`
+  folder (`out/src/siblings`) was left out of the install file. Packaging now also checks that every
+  module the code loads is in the install file, and starts the built install file once in a separate
+  VS Code window with its own profile, refusing it when it does not activate or a tab does not open.
+- Fixed Run > Translate saying "The texts to translate could not be counted" on a fresh setup with no
+  model chosen. The texts are counted, the engine checklist says "No model is chosen", and its button
+  Choose a Model opens Setup > Engines.
+- Fixed the Flutter text list on Run > Translate, and `manifest` ("no app_*.arb files with strings in
+  l10n"), failing for a Flutter app whose `l10n.yaml` names `arb-dir: lib/l10n`: the folder and
+  English file now come from `l10n.yaml`. Without `--arb-dir` and `--template`, `manifest` reads them
+  from `l10n.yaml` when `assets/l10n` holds no ARB files (the contacts layout is unchanged).
+- Fixed a failing check running again on every tab switch and writing a new log into the project's
+  `reports` folder each time, filling Audit > Reports. A check now reruns only when one of its own
+  files changes, on Refresh, or a few minutes after it failed, and the same failure keeps one log.
+- Fixed Setup > Settings telling an installed copy to run `python scripts/translate.py models table`,
+  a path it does not have. "No model selected" now has a Choose a Model button that opens Setup >
+  Engines.
+- Fixed the no-model refusal naming `translate.py models select`, which does not exist; it now names
+  `translate.py models choose <model> --version <tag>`.
 - Fixed `qwen_status` stopping with UnicodeEncodeError when its output is piped on Windows.
 
 ### Updated
 
-- Changed `run --dry-run --json` to count the strings of a language with no model chosen (model `null`) and name those languages in the new `no_model` field, instead of refusing the whole count. A real run still refuses. The MCP `estimate_run` tool gives the same count.
+- Changed `run --dry-run --json` to count the strings of a language with no model chosen (model
+  `null`) and name those languages in the new `no_model` field, instead of refusing the whole count.
+  A real run still refuses. The MCP `estimate_run` tool gives the same count.
 
 ### Internal
 
-- Added two guards to `build.py package`, so `publish.py` stops before any upload when either fails: every relative `require` in the built .vsix must resolve inside it, and the .vsix is installed into a throwaway VS Code profile (temporary `--user-data-dir` and `--extensions-dir`), started once and refused when it does not activate, a command it lists is not registered, or a screen tab does not open. `publish.py` preflight now needs VS Code's `code` command on PATH.
+- Added two guards to `build.py package`, so `publish.py` stops before any upload when either fails:
+  every relative `require` in the built .vsix must resolve inside it, and the .vsix is installed into
+  a throwaway VS Code profile (temporary `--user-data-dir` and `--extensions-dir`), started once and
+  refused when it does not activate, a command it lists is not registered, or a screen tab does not
+  open. `publish.py` preflight now needs VS Code's `code` command on PATH.
 
 ---
 
@@ -227,35 +430,91 @@ The first Marketplace release: a user README with screenshots, Allow Changes bef
 
 ### Added
 
-- Ready for the VS Code Marketplace and Open VSX: a README for users (features, requirements, getting started, settings), a current description, categories and keywords, and links to the source and issue tracker. Developer notes moved to `DEVELOPMENT.md`, which is not packaged.
-- Added four screenshots to the README (Audit overview, Problems, Translate running, Setup), taken from test data.
-- Added Read Model Licenses to Setup > Engines, shown once a model is downloaded. It reads the files on this PC and says how many models were recorded and how many need a person to read the license (`models learn --json` on the command line).
-- Added a store rating request: a notification after the 2nd successful run, with Rate on Marketplace, Rate on Open VSX, Not now and Don’t ask again. Not now, or closing it, brings it back 10 successful runs later; the other three end it for good. Failed and stopped runs, automatic checks and the backup preview a screen reads by itself do not count.
-- Added the file and line of each finding to `health --json` (problems, unused texts, extra keys) and `catalog_check --format json`, found by the reader of each translation file; the line is null when the text is not in the file. The first check after updating reads every file once.
+- Ready for the VS Code Marketplace and Open VSX: a README for users (features, requirements,
+  getting started, settings), a current description, categories and keywords, and links to the
+  source and issue tracker. Developer notes moved to `DEVELOPMENT.md`, which is not packaged.
+- Added four screenshots to the README (Audit overview, Problems, Translate running, Setup), taken
+  from test data.
+- Added Read Model Licenses to Setup > Engines, shown once a model is downloaded. It reads the files
+  on this PC and says how many models were recorded and how many need a person to read the license
+  (`models learn --json` on the command line).
+- Added a store rating request: a notification after the 2nd successful run, with Rate on Marketplace,
+  Rate on Open VSX, Not now and Don’t ask again. Not now, or closing it, brings it back 10 successful
+  runs later; the other three end it for good. Failed and stopped runs, automatic checks and the
+  backup preview a screen reads by itself do not count.
+- Added the file and line of each finding to `health --json` (problems, unused texts, extra keys) and
+  `catalog_check --format json`, found by the reader of each translation file; the line is null when
+  the text is not in the file. The first check after updating reads every file once.
 
 ### Fixed
 
 - Fixed Audit > Overview saying "1 safe fixes written" when one fix went in and others were refused.
-- Fixed Audit > Overview and Run > Translate offering buttons that were then refused for a project whose changes are not approved yet. Both now show Allow Changes in the headline (it asks inline first) and leave out the buttons that would write the project until it is allowed. Previews, links, exports and removing bad saved translations stay. A project the tool never changes says so.
-- Fixed translate.json and the "Open finding" agent tool opening the wrong line for some texts (an ARB text named first in a description, a nested name used twice, a name written with escapes). The line now comes from the project check; without one, the file opens at the top and says so, and a language file that does not exist yet is reported as such.
-- Fixed extensions that ship only `package.nls.json` (a failing build) showing no missing languages. Overview now lists the manifest when the settings leave it out, with an Add to Settings button (`projconf change --op add-resource`), and Translate (`run`) creates the missing `package.nls.<language>.json` files with their first checked translation; its confirm bar says how many new files are made, and `--dry-run` lists them. The manifest is kept with every project language, also in an `extension/` subfolder.
-- Fixed Overview's project settings notes and `doctor` reporting comments, printed hints, country data files, generated and minified files as problems (thousands of false locale-list notes on large apps), and missing some real ones: an Ollama start or model download through a variable, untranslated VS Code message text written on the line after its call, and checks run through another script.
-- Fixed more `doctor` settings notes: a menu default that starts a translation is now found when a helper picks the default or a local wrapper runs the translation, and Chinese that falls back to Simplified through code logic (a Traditional check that misses a region, or matching by language only) is now reported. No longer reported: `num_ctx` for OpenAI-style addresses, multi-line command-line defaults, test fixture files, and lists of a service's or group's languages that are not copies of the project's language list.
-- Fixed Audit > Problems listing texts the code may still read among the unused texts. They now have their own group, "Maybe still used", after "Unused texts". Each row shows a "Maybe used" badge, says why in plain words (a name the app builds while it runs, the name still in the code, or a check that found too little to trust) and what to do next, and links to the place to check when there is one. These rows never offer Remove, and the unused group's count and the Unused chip leave them out. Results from an older tool version have no reason, so their rows show the built-name reason.
-- Fixed projects with only English never showing their unused texts (`health` skipped the scan). Overview's Only English card now counts them, names the texts that may still be read apart, and has Show Unused Texts; Problems lists them instead of the "Only English so far" card, and `health` gives them in `--json` (the uncertain ones apart and not counted) and in the text summary, each with its English file and line. With no other language there is no Remove button: each row opens the text in the English file to delete it by hand. That state still writes nothing, and `keyscan remove` there changes no file.
-- Fixed Overview showing no project settings notes for a project with no translation files, only English, or a file that does not load. The notes now appear under those cards and under the failure card, with the worst note's color, border and icon and what to do next.
-- Fixed `health` reporting `repairs: StopIteration` and offering no fixes when one language file serves several English files (`html_tm`); repeated rows of one text now all offer the fix.
-- Fixed the screens and notifications showing raw command output (error lines, system messages). A failed run, check, comparison read, online lookup or report now says one fixed sentence; the raw text goes to the log file or the extension log.
+- Fixed Audit > Overview and Run > Translate offering buttons that were then refused for a project
+  whose changes are not approved yet. Both now show Allow Changes in the headline (it asks inline
+  first) and leave out the buttons that would write the project until it is allowed. Previews, links,
+  exports and removing bad saved translations stay. A project the tool never changes says so.
+- Fixed translate.json and the "Open finding" agent tool opening the wrong line for some texts (an
+  ARB text named first in a description, a nested name used twice, a name written with escapes). The
+  line now comes from the project check; without one, the file opens at the top and says so, and a
+  language file that does not exist yet is reported as such.
+- Fixed extensions that ship only `package.nls.json` (a failing build) showing no missing languages.
+  Overview now lists the manifest when the settings leave it out, with an Add to Settings button
+  (`projconf change --op add-resource`), and Translate (`run`) creates the missing
+  `package.nls.<language>.json` files with their first checked translation; its confirm bar says how
+  many new files are made, and `--dry-run` lists them. The manifest is kept with every project
+  language, also in an `extension/` subfolder.
+- Fixed Overview's project settings notes and `doctor` reporting comments, printed hints, country data
+  files, generated and minified files as problems (thousands of false locale-list notes on large
+  apps), and missing some real ones: an Ollama start or model download through a variable,
+  untranslated VS Code message text written on the line after its call, and checks run through
+  another script.
+- Fixed more `doctor` settings notes: a menu default that starts a translation is now found when a
+  helper picks the default or a local wrapper runs the translation, and Chinese that falls back to
+  Simplified through code logic (a Traditional check that misses a region, or matching by language
+  only) is now reported. No longer reported: `num_ctx` for OpenAI-style addresses, multi-line
+  command-line defaults, test fixture files, and lists of a service's or group's languages that are
+  not copies of the project's language list.
+- Fixed Audit > Problems listing texts the code may still read among the unused texts. They now have
+  their own group, "Maybe still used", after "Unused texts". Each row shows a "Maybe used" badge, says
+  why in plain words (a name the app builds while it runs, the name still in the code, or a check that
+  found too little to trust) and what to do next, and links to the place to check when there is one.
+  These rows never offer Remove, and the unused group's count and the Unused chip leave them out.
+  Results from an older tool version have no reason, so their rows show the built-name reason.
+- Fixed projects with only English never showing their unused texts (`health` skipped the scan).
+  Overview's Only English card now counts them, names the texts that may still be read apart, and has
+  Show Unused Texts; Problems lists them instead of the "Only English so far" card, and `health` gives
+  them in `--json` (the uncertain ones apart and not counted) and in the text summary, each with its
+  English file and line. With no other language there is no Remove button: each row opens the text in
+  the English file to delete it by hand. That state still writes nothing, and `keyscan remove` there
+  changes no file.
+- Fixed Overview showing no project settings notes for a project with no translation files, only
+  English, or a file that does not load. The notes now appear under those cards and under the failure
+  card, with the worst note's color, border and icon and what to do next.
+- Fixed `health` reporting `repairs: StopIteration` and offering no fixes when one language file
+  serves several English files (`html_tm`); repeated rows of one text now all offer the fix.
+- Fixed the screens and notifications showing raw command output (error lines, system messages). A
+  failed run, check, comparison read, online lookup or report now says one fixed sentence; the raw
+  text goes to the log file or the extension log.
 
 ### Updated
 
-- Changed Test Drive Speed on Setup > Settings to check the folders first and ask before it writes, naming the test file size, the number of folders and any folder it skips. It now also says when a test file may be left behind. `profile_storage --dry-run` accepts `--json` (the test size and the skipped folders).
+- Changed Test Drive Speed on Setup > Settings to check the folders first and ask before it writes,
+  naming the test file size, the number of folders and any folder it skips. It now also says when a
+  test file may be left behind. `profile_storage --dry-run` accepts `--json` (the test size and the
+  skipped folders).
 
 ### Internal
 
-- Fixed `build.py package` refusing the extension package over a drive path in a code comment in `pc_profile/model_store.py`; the comment now uses an accepted example path.
-- Fixed the no-language-lists-in-code test flagging the shell/PowerShell file families and the Traditional Chinese region list in the settings check; both are allowed with their reasons.
-- Added `scripts/publish.py`, the extension release ported from the saropa_lints release script: preflight (tools, Marketplace, Open VSX and GitHub sign-ins, clean `main`, free tag), `build.py full`, version and changelog headings, `build.py package`, VS Code Marketplace, Open VSX, commit, tag and GitHub release. `dry-run` (the default without a console) writes and uploads nothing; `full` runs without questions. Progress shows done of total, the start time and the elapsed time. A missing sign-in stops the run before any change, and token values are never printed.
+- Fixed `build.py package` refusing the extension package over a drive path in a code comment in
+  `pc_profile/model_store.py`; the comment now uses an accepted example path.
+- Fixed the no-language-lists-in-code test flagging the shell/PowerShell file families and the
+  Traditional Chinese region list in the settings check; both are allowed with their reasons.
+- Added `scripts/publish.py`, the extension release ported from the saropa_lints release script:
+  preflight (tools, Marketplace, Open VSX and GitHub sign-ins, clean `main`, free tag), `build.py
+  full`, version and changelog headings, `build.py package`, VS Code Marketplace, Open VSX, commit,
+  tag and GitHub release. `dry-run` (the default without a console) writes and uploads nothing;
+  `full` runs without questions. Progress shows done of total, the start time and the elapsed time.
+  A missing sign-in stops the run before any change, and token values are never printed.
 
 ---
 

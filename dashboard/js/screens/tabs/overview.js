@@ -6,7 +6,7 @@
  *   - a card in place of the result when something is missing (Python, tool files, folder, files);
  *   - the headline: status, languages and texts, counts, the change since the last check, and the
  *     tab's ONE primary button;
- *   - suggestion cards that execute (Almost finished, Repairs needed, Cleanup needed);
+ *   - suggestion cards that execute (Few texts left, Repairs needed, Cleanup needed);
  *   - the language list: flag, name, completeness bar, status, a "..." menu (also right-click and
  *     Shift+F10), sorted A to Z or by completeness (remembered), with Add Language beside it;
  *   - the Save to Project bar, only after a change;
@@ -202,6 +202,16 @@
 
   // ---------------------------------------------------------------- the result
 
+  /**
+   * "Broken: 3 · Missing: 4": only the counts above zero. Zero counts said nothing but "none", and
+   * the same three were repeated on the headline and on every language row (UI audit, Overview 1).
+   */
+  function countsLine(c) {
+    const parts = ["broken", "warnings", "missing"].filter(function (k) { return Number(c[k]) > 0; })
+      .map(function (k) { return t("overview.count." + k, { count: kit.number(c[k]) }); });
+    return parts.join(" · ");
+  }
+
   /** The headline: status, title, counts, change note and the primary button. Kept and updated. */
   function makeHeadline(ctx) {
     const h = {};
@@ -227,9 +237,8 @@
       kit.statusFrame(h.node, state.level);
       h.title.textContent = clean ? tp("overview.headline.clean", totals.languages || 0)
         : tp("overview.headline.languages", totals.languages || 0, { texts: kit.number(totals.texts) });
-      h.counts.textContent = t("overview.headline.counts", { broken: kit.number(totals.broken), warnings: kit.number(totals.warnings),
-        missing: kit.number(totals.missing) });
-      h.counts.hidden = clean;
+      h.counts.textContent = countsLine(totals);
+      h.counts.hidden = clean || !h.counts.textContent;
       // Unused texts: a number, or "still counting" while the slowest part has not finished (plan 4A.5).
       const unusedKnown = totals.unused !== null && totals.unused !== undefined;
       // Plain wording (coordinator review): "Texts no code uses: 2" read oddly; now a sentence with plurals.
@@ -252,11 +261,16 @@
       });
       h.change.hidden = !change;
       const p = state.primary;
-      const key = p ? p.kind + ":" + p.count : "";
+      // The finish card starts the same translation run from this screen, so the headline does not
+      // repeat that button (one action once); every other primary opens a different place and stays.
+      const cardCarries = Boolean(p && p.kind === "translate_missing" && (state.cards || []).some(function (c) {
+        return c.id === "finish" && !c.blocked && !c.off;
+      }));
+      const key = p && !cardCarries ? p.kind + ":" + p.count : "";
       if (key !== h.primaryKey) {
         h.primaryKey = key;
         h.action.replaceChildren();
-        if (p) {
+        if (p && !cardCarries) {
           const label = p.kind === "commit_check" ? t("overview.primary.commit_check") : tp("overview.primary." + p.kind, p.count);
           h.action.appendChild(kit.primary(label, function () { ctx.op("primary"); }));
         }
@@ -280,6 +294,8 @@
     c.list = el("ul", { class: "ov-card-langs" });
     c.more = el("p", { class: "kit-muted", text: t("overview.card.more") });
     c.off = el("p", { class: "kit-muted" });
+    // The run bar with progress and Stop sits in this card's own slot (below); this line only shows
+    // that the card's run is under way, without sending the reader to another place.
     c.running = el("p", { class: "ov-card-running" }, [kit.spinner(), el("span", { text: t("overview.card.running") })]);
     c.actions = el("div", { class: "kit-actions" });
     c.slot = el("div", { class: "ov-slot" });
@@ -296,7 +312,7 @@
       // Cleanup is something to tidy; repairs are broken texts; finishing is a few missing ones.
       const level = id === "repairs" ? "problem" : "attention";
       c.status.update({ level: level, compact: true });
-      kit.statusFrame(c.node, level);
+      // One signal per status: the icon in the title; no colored border on top of it.
       c.list.replaceChildren.apply(c.list, data.languages.map(function (l) {
         return el("li", { class: "ov-card-lang" }, [kit.flag(l.locale), el("span", { text: t("overview.card.language",
           { language: l.name, count: kit.number(l.count) }) })]);
@@ -385,13 +401,13 @@
       r.meter.update(row);
       const complete = row.broken === 0 && row.warnings === 0 && row.missing === 0 && row.total > 0;
       r.pct.textContent = row.total ? t("overview.row.complete", { pct: kit.pct(row.cleanPct, complete) }) : t("overview.row.no_texts");
-      r.counts.textContent = complete ? t("overview.row.clean")
-        : t("overview.row.counts", { broken: kit.number(row.broken), warnings: kit.number(row.warnings), missing: kit.number(row.missing) });
-      r.counts.hidden = !row.total;
+      // Only non-zero counts; a complete row says nothing more (the percent and the badge already do).
+      r.counts.textContent = complete ? "" : countsLine(row);
+      r.counts.hidden = !row.total || !r.counts.textContent;
       r.note.textContent = row.listed === "both" ? "" : t("overview.row." + row.listed);
       r.note.hidden = row.listed === "both";
       r.status.update({ level: row.level, word: t("overview.row.word." + row.level) });
-      kit.statusFrame(r.node, row.level);
+      // One signal per status: the badge above; no colored border around the row.
       r.busy.hidden = !row.busy;
       r.node.setAttribute("aria-busy", String(Boolean(row.busy)));
       r.node.setAttribute("aria-label", row.name + ", " + r.pct.textContent + ", " + t("overview.row.word." + row.level));

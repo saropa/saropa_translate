@@ -114,7 +114,7 @@ describe("Problems: Allow This Difference and Add to Glossary", () => {
     // The tool's copy only: no project write, so no approval or backup is involved.
     assert.ok(!r.runs[0].writesProject);
     const s = r.state();
-    assert.match(s.notes[PARITY_ROW], /Save to Project on Overview/);
+    assert.match(s.notes[PARITY_ROW], /Not saved to the project yet/);
     assert.ok(!s.busy.includes(PARITY_ROW) && !s.errors[PARITY_ROW]);
     // The row stays until a newer check drops it; both checks are read again, as for Keep in English.
     assert.ok(s.rows.some((x) => x.id === PARITY_ROW));

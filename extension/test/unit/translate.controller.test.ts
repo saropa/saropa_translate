@@ -17,6 +17,7 @@ import { RunService } from "../../src/screens/runService";
 import { PanelFactory, ScreenHost } from "../../src/screens/screenPanel";
 import { ServiceRouter } from "../../src/screens/services";
 import { TranslateState } from "../../src/screens/tabs/translate";
+import { HELPER_ARGS, HelperControl, HelperOutcome, helperCommand } from "../../src/services/helper";
 import { ToScreen } from "../../src/screens/protocol";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
 import { t } from "./helpers";
@@ -65,7 +66,7 @@ function reviewOf(approved: boolean | null, exportFolder = path.join(FOLDER, "re
 
 /** A host over fakes, with the real translate controller. */
 async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts; translation?: boolean;
-  review?: () => unknown } = {}) {
+  review?: () => unknown; pc?: unknown; helper?: HelperControl; pickFile?: (request: { folders?: boolean }) => Promise<string | null> } = {}) {
   const timers = new FakeTimers();
   const spawn = new FakeSpawn();
   const posted: ToScreen[] = [];
@@ -79,7 +80,8 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
     ({ kind, triggers: {}, needsFolder: false, run: () => Promise.resolve(data()) });
   const scheduler = new Scheduler({
     definitions: [def("prereq", () => PRE), def("project", () => PROJECT), def("engines", () => current.engines),
-      def("flutter", () => current.facts()), def("review", () => current.review())],
+      def("flutter", () => current.facts()), def("review", () => current.review()),
+      ...(opts.pc !== undefined ? [def("pc", () => opts.pc)] : [])],
     context: () => ({}) as CheckContext, cache: null, timers, now: () => new Date((clock += 1000)), folder: () => FOLDER, frozen: null,
   });
   let host: ScreenHost;
@@ -104,6 +106,7 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
     project: () => ({ name: "proj", folder: FOLDER }), dev: () => false, translation: opts.translation ?? true,
     options: () => ({}), strings: () => ({}), lang: "en", openFile: () => undefined, executeCommand: () => undefined,
     newId: () => `i${++n}`, fixtures: null, log: () => undefined,
+    helper: opts.helper, pickFile: opts.pickFile as never,
   });
   host.open("translate");
   const message = async (raw: unknown) => { send(raw); await flush(30); };
@@ -345,7 +348,7 @@ describe("translate tab view model", () => {
     assert.equal(r.state().preview.open, false);
     await r.op("preview");
     assert.equal(r.state().preview.rows.length, 4);
-    assert.deepEqual(r.state().preview.rows[0], { language: "German", text: "hello", english: "Hello" });
+    assert.deepEqual(r.state().preview.rows[0], { language: "German", text: "hello", english: "Hello", key: "hello", picked: false });
     assert.equal(r.spawn.calls.length, 0, "a preview starts nothing");
   });
 
@@ -376,7 +379,8 @@ describe("translate tab runs", () => {
     await r.op("translate");
     assert.equal(r.spawn.calls.length, 0);
     assert.equal(r.state().confirm!.action, "Translate 6 Texts");
-    assert.match(r.state().confirm!.text, /Qwen 3 8B \(qwen3:8b\)/);
+    // The model is named once, in the engine card, so the question does not repeat it.
+    assert.doesNotMatch(r.state().confirm!.text, /qwen3:8b/);
     await r.confirm();
     const call = r.spawn.last;
     assert.deepEqual(call.args.slice(1), ["run", "proj", "--locale", "de", "--locale", "ja"]);
@@ -392,6 +396,58 @@ describe("translate tab runs", () => {
     const s = r.state();
     assert.equal(s.running, null);
     assert.deepEqual([s.result!.phase, s.result!.written, s.result!.left, s.result!.level], ["finished", 4, 2, "attention"]);
+  });
+
+  it("a small batch, ticked texts and one installed model reach the run as --limit, --key and --model", async () => {
+    const r = await rig();
+    await r.op("preview");
+    await r.op("runLimit", { value: "2" });
+    await r.op("runModel", { tag: "qwen3:8b" });
+    await r.op("pickText", { key: "hello", on: true });
+    // A text the preview does not show cannot be ticked.
+    await r.op("pickText", { key: "not-listed", on: true });
+    assert.deepEqual([r.state().run.limit, r.state().run.model, r.state().run.picked], [2, "qwen3:8b", 1]);
+    assert.equal(r.state().preview.rows[0].picked, true);
+    await r.op("translate");
+    // One ticked text caps the batch of 2 at 1 text.
+    assert.equal(r.state().confirm!.action, "Translate 1 Text");
+    assert.match(r.state().confirm!.text, /Translate 1 chosen texts in 2 languages\?.*This run uses Qwen 3 8B \(qwen3:8b\)\./);
+    assert.equal(r.spawn.calls.length, 0, "asking starts nothing");
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1),
+      ["run", "proj", "--locale", "de", "--locale", "ja", "--limit", "2", "--key=hello", "--model", "qwen3:8b"]);
+    // The owner go-ahead still goes to this one child only.
+    assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
+    // A batch that went is done: the next run is not narrowed by surprise.
+    r.spawn.last.child.close(0);
+    await flush(60);
+    assert.deepEqual([r.state().run.limit, r.state().run.picked], [null, 0]);
+  });
+
+  it("a bad batch size or a model that is not installed is dropped, so the run stays whole", async () => {
+    const r = await rig();
+    for (const value of ["0", "-3", "1.5", "abc", ""]) {
+      await r.op("runLimit", { value });
+      assert.equal(r.state().run.limit, null, value);
+    }
+    await r.op("runModel", { tag: "made-up:1b" });
+    assert.equal(r.state().run.model, "");
+    // More than what waits is capped at what waits.
+    await r.op("runLimit", { value: "500" });
+    assert.equal(r.state().run.limit, 6);
+    await r.op("runLimit", { value: "" });
+    await r.op("translate");
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["run", "proj", "--locale", "de", "--locale", "ja"]);
+  });
+
+  it("a batch size changed while the bar is open asks again instead of running", async () => {
+    const r = await rig();
+    await r.op("translate");
+    await r.op("runLimit", { value: "3" });
+    await r.confirm();
+    assert.equal(r.spawn.calls.length, 0);
+    assert.equal(r.state().confirm!.action, "Translate 3 Texts");
   });
 
   it("the confirm bar names the language files the run creates, counting only ticked languages", async () => {
@@ -446,5 +502,138 @@ describe("translate tab runs", () => {
       await flush(60);
       assert.deepEqual([r.state().result!.kind, r.state().result!.phase], [op, "finished"]);
     }
+  });
+});
+
+
+/** A fake starter: records the clicks, never starts a process. */
+function fakeHelper(first: HelperOutcome = { ok: true, why: "" }) {
+  const calls: string[] = [];
+  let owned = false;
+  const control: HelperControl = {
+    start: () => { calls.push("start"); owned = first.ok; return Promise.resolve(first); },
+    stop: () => { calls.push("stop"); owned = false; return Promise.resolve({ ok: true, why: "" }); },
+    owned: () => owned,
+  };
+  return { control, calls };
+}
+
+describe("regional English: the ticked languages only (variants --locale)", () => {
+  const two = () => facts([["de", "missing", 1]], { regional: { locales: ["en-GB", "en-AU"], writes: 2, create: [], changes: [], errors: 0 } });
+
+  it("everything ticked runs the plain command; unticking one passes --locale for the others", async () => {
+    const r = await rig({ facts: two });
+    assert.deepEqual(r.state().regional!.off, []);
+    await r.op("regionalTick", { locale: "en-AU", on: false });
+    assert.deepEqual(r.state().regional!.off, ["en-AU"]);
+    await r.op("regional");
+    // The bar names only the ticked language (the project check names en-GB "English (UK)").
+    assert.match(r.state().confirm!.text, /English \(UK\)/);
+    assert.doesNotMatch(r.state().confirm!.text, /en-AU/);
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "en-GB"]);
+    assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
+  });
+
+  it("re-ticking restores the plain command, and none ticked asks nothing and runs nothing", async () => {
+    const r = await rig({ facts: two });
+    await r.op("regionalTick", { locale: "en-AU", on: false });
+    await r.op("regionalTick", { locale: "en-AU", on: true });
+    await r.op("regional");
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj"]);
+    const none = await rig({ facts: two });
+    await none.op("regionalTick", { locale: "en-AU", on: false });
+    await none.op("regionalTick", { locale: "en-GB", on: false });
+    await none.op("regional");
+    assert.ok(!none.state().confirm);
+    assert.equal(none.spawn.calls.length, 0);
+  });
+});
+
+describe("Flutter text list: folder and file chosen by hand (manifest --arb-dir, --template)", () => {
+  it("nothing is chosen at first, and the card offers the picker", async () => {
+    const r = await rig();
+    // The host always hands tabs a picker (it answers "nothing chosen" when VS Code has none).
+    assert.deepEqual(r.state().manifestPlace, { folder: null, template: null, canPick: true });
+  });
+
+  it("a chosen folder and file are passed as --arb-dir and --template, and Reset takes them back", async () => {
+    const picked = [path.resolve("proj", "lib", "l10n"), path.resolve("proj", "lib", "l10n", "app_en.arb")];
+    const asked: (boolean | undefined)[] = [];
+    const r = await rig({ pickFile: (request) => { asked.push(request.folders); return Promise.resolve(picked[asked.length - 1]); } });
+    await r.op("manifestFolder");
+    await r.op("manifestTemplate");
+    // The first pick is a folder picker, the second a file picker.
+    assert.deepEqual(asked, [true, undefined]);
+    assert.deepEqual(r.state().manifestPlace, { folder: picked[0], template: picked[1], canPick: true });
+    await r.op("manifest");
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["manifest", "proj", "--arb-dir", picked[0], "--template", picked[1]]);
+    r.spawn.last.child.close(0);
+    await flush(60);
+    await r.op("manifestReset");
+    assert.deepEqual(r.state().manifestPlace, { folder: null, template: null, canPick: true });
+  });
+
+  it("a cancelled picker changes nothing; a chosen place can be written even when the check says up to date", async () => {
+    const current = () => facts([["de", "missing", 1]], { manifest: { stale: false, differences: [] } });
+    const r = await rig({ facts: current, pickFile: () => Promise.resolve(null) });
+    await r.op("manifestFolder");
+    assert.equal(r.state().manifestPlace.folder, null);
+    await r.op("manifest");
+    assert.ok(!r.state().confirm, "an up to date list with no choice asks nothing");
+    const chosen = await rig({ facts: current, pickFile: () => Promise.resolve(path.resolve("proj", "arb")) });
+    await chosen.op("manifestFolder");
+    await chosen.op("manifest");
+    assert.ok(chosen.state().confirm);
+    await chosen.confirm();
+    assert.deepEqual(chosen.spawn.last.args.slice(1), ["manifest", "proj", "--arb-dir", path.resolve("proj", "arb")]);
+  });
+});
+
+describe("background helper card (daemon serve)", () => {
+  it("builds the command only: python, translate.py, daemon serve --no-browser, no go-ahead word", () => {
+    const cmd = helperCommand(path.resolve("T"), ["py", "-3"]);
+    assert.equal(cmd.file, "py");
+    assert.deepEqual(cmd.args, ["-3", path.join(path.resolve("T"), "scripts", "translate.py"), "daemon", "serve", "--no-browser"]);
+    assert.deepEqual([...HELPER_ARGS], ["daemon", "serve", "--no-browser"]);
+    assert.ok(!cmd.args.some((a) => /run-it|i-said/i.test(a)));
+  });
+
+  it("stopped: Start asks the starter once, runs no other process, and the window's own child counts as running", async () => {
+    const h = fakeHelper();
+    const r = await rig({ helper: h.control, pc: { helper: { running: false, status: null } } });
+    assert.deepEqual([r.state().helper.canStart, r.state().helper.running], [true, false]);
+    await r.op("helperStart");
+    assert.deepEqual(h.calls, ["start"]);
+    assert.deepEqual([r.state().helper.running, r.state().helper.ownedHere, r.state().helper.notice], [true, true, ""]);
+    assert.equal(r.spawn.calls.length, 0, "the run service starts nothing: the helper has its own starter");
+    await r.op("helperStop");
+    assert.deepEqual(h.calls, ["start", "stop"]);
+    assert.equal(r.state().helper.ownedHere, false);
+  });
+
+  it("a failed start shows a plain line on the card, never a raw code", async () => {
+    const h = fakeHelper({ ok: false, why: "not_started" });
+    const r = await rig({ helper: h.control, pc: { helper: { running: false, status: null } } });
+    await r.op("helperStart");
+    assert.match(r.state().helper.notice, /could not be started/);
+    assert.equal(r.state().helper.running, false);
+  });
+
+  it("a helper started elsewhere shows as running and is not stopped here; no starter means no Start", async () => {
+    const h = fakeHelper();
+    const r = await rig({ helper: h.control, pc: { helper: { running: true, status: null } } });
+    assert.deepEqual([r.state().helper.running, r.state().helper.ownedHere], [true, false]);
+    const none = await rig({ pc: { helper: { running: false, status: null } } });
+    assert.equal(none.state().helper.canStart, false);
+    await none.op("helperStart");
+    assert.match(none.state().helper.notice, /cannot be started from here/);
+  });
+
+  it("status unknown before the first check: running is null, not false", async () => {
+    const r = await rig({ helper: fakeHelper().control });
+    assert.equal(r.state().helper.running, null);
   });
 });

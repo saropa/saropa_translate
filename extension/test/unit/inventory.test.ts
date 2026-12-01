@@ -21,9 +21,13 @@ const repoFile = (...parts: string[]): string => fs.readFileSync(path.join(REPO,
 
 const TRANSLATE_PY = repoFile("scripts", "translate.py");
 const BUILD_PY = repoFile("scripts", "build.py");
+const PUBLISH_PY = repoFile("scripts", "publish.py");
 const COMMANDS = [...TRANSLATE_PY.matchAll(/Command\("([a-z_]+)"/g)].map((m) => m[1]);
 const MODES = [...(/MODES: dict\[str, tuple\[str, \.\.\.\]\] = \{([\s\S]*?)\n\}/.exec(BUILD_PY)![1])
   .matchAll(/"([a-z]+)": \(/g)].map((m) => m[1]);
+// The mode words of publish.py ("dry-run" becomes "dry_run" in an id).
+const PUBLISH_MODES = [...(/add_argument\("mode",[^)]*choices=\(([^)]*)\)/.exec(PUBLISH_PY)![1]).matchAll(/"([a-z-]+)"/g)]
+  .map((m) => m[1].replace(/-/g, "_"));
 const IDS = new Set(INVENTORY.map((e) => e.id));
 
 /** True when some row is the command itself or one of its actions. */
@@ -52,7 +56,7 @@ describe("inventory matches the entry scripts", () => {
   it("every translate.py command has a row, and no row names a command that does not exist", () => {
     assert.ok(COMMANDS.length >= 30);
     assert.deepEqual(COMMANDS.filter((name) => !hasRows(name)), []);
-    const madeUp = INVENTORY.filter((e) => commandOf(e.id) !== "build" && !COMMANDS.includes(commandOf(e.id)));
+    const madeUp = INVENTORY.filter((e) => !["build", "publish"].includes(commandOf(e.id)) && !COMMANDS.includes(commandOf(e.id)));
     assert.deepEqual(madeUp.map((e) => e.id), []);
   });
 
@@ -60,6 +64,28 @@ describe("inventory matches the entry scripts", () => {
     assert.deepEqual(MODES.filter((mode) => !IDS.has(`build.${mode}`)), []);
     const madeUp = INVENTORY.filter((e) => commandOf(e.id) === "build" && !MODES.includes(e.id.slice(6)));
     assert.deepEqual(madeUp.map((e) => e.id), []);
+  });
+
+  it("every publish.py mode has a row, and no row names a mode that does not exist", () => {
+    // A parse that finds no mode would pass on nothing.
+    assert.deepEqual([...PUBLISH_MODES].sort(), ["dry_run", "full"]);
+    assert.deepEqual(PUBLISH_MODES.filter((mode) => !IDS.has(`publish.${mode}`)), []);
+    const madeUp = INVENTORY.filter((e) => commandOf(e.id) === "publish" && !PUBLISH_MODES.includes(e.id.slice(8)));
+    assert.deepEqual(madeUp.map((e) => e.id), []);
+  });
+
+  it("publish: only the dry run has a control; the real release stays in a terminal, both developer only", () => {
+    assert.equal(inventoryEntry("publish.dry_run")?.reach, "control");
+    assert.equal(inventoryEntry("publish.dry_run")?.tab, "settings");
+    assert.equal(inventoryEntry("publish.full")?.reach, "none");
+    assert.ok(inventoryEntry("publish.full")?.note);
+    assert.ok(inventoryEntry("publish.dry_run")?.dev && inventoryEntry("publish.full")?.dev);
+  });
+
+  it("daemon serve is offered on Translate (it is no longer blocked), and its row says the go-ahead is untouched", () => {
+    const row = inventoryEntry("daemon.serve");
+    assert.equal(row?.reach, "control");
+    assert.equal(row?.tab, "translate");
   });
 
   it("every subcommand of a command has its own row", () => {
@@ -235,6 +261,47 @@ describe("screen controls (registry.TABS)", () => {
     // Both directions: every unreached function has its table row, and every table row is unreached.
     const listed = [...repoFile("plans", "sidebar_unwired_functions.md").matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1]);
     assert.deepEqual(listed.sort(), unreached.sort());
+  });
+});
+
+/*
+ * Flag-level pinning: a flag listed on a row (InventoryEntry.flags) must exist on the command and be
+ * built by the named screen source, so a flag cannot be claimed without a control that sends it and a
+ * renamed or dropped flag cannot go unnoticed. Only repository files are read as text.
+ */
+describe("flags a screen passes (inventory flags)", () => {
+  /** The CLI module that defines each command's options (the command names the audit covered). */
+  const CLI_FILE: Record<string, string> = { run: "run", redo: "redo", restore: "restore" };
+  const flagged = INVENTORY.filter((e) => e.flags?.length);
+
+  it("pins the flags of run, redo and restore the audit found unreached", () => {
+    const pinned = (id: string) => (inventoryEntry(id)?.flags ?? []).map((f) => f.flag).sort();
+    assert.deepEqual(pinned("run.real"), ["--key", "--limit", "--model"]);
+    assert.deepEqual(pinned("redo.preview"), ["--model", "--old-model", "--source"]);
+    assert.deepEqual(pinned("redo.run"), ["--model", "--old-model", "--source"]);
+    assert.deepEqual(pinned("redo.review"), ["--all", "--decision", "--run"]);
+    assert.deepEqual(pinned("restore"), ["--key", "--locale", "--resource"]);
+  });
+
+  it("each flag is defined by its command and passed by the named screen source", () => {
+    const bad: string[] = [];
+    for (const e of flagged) {
+      const command = commandOf(e.id);
+      assert.ok(CLI_FILE[command], `${e.id}: no CLI file known for ${command}`);
+      const cli = repoFile("scripts", ".shared", "hub", "cli", `${CLI_FILE[command]}.py`);
+      for (const f of e.flags!) {
+        if (!cli.includes(`"${f.flag}"`)) {
+          bad.push(`${e.id}: ${command} has no ${f.flag}`);
+        }
+        const source = repoFile("extension", "src", ...f.by.split("/"));
+        if (!source.includes(`"${f.flag}`) && !source.includes(`\`${f.flag}`)) {
+          bad.push(`${e.id}: ${f.by} never passes ${f.flag}`);
+        }
+      }
+      // A flag needs a control that sends it, so its row must be one a screen offers.
+      assert.equal(e.reach, "control", e.id);
+    }
+    assert.deepEqual(bad, []);
   });
 });
 

@@ -273,7 +273,7 @@ describe("Problems actions", () => {
     await controller.handle("keepWord", { id: "p-395ab343889d3764", word: "Fahrenheit" }, r.ctx);
     assert.deepEqual(r.runs[0].args, ["projconf", FOLDER, "change", "--op", "add-dnt", "--value=Fahrenheit", "--json"]);
     assert.deepEqual(r.requested, ["projconf", "project"]);
-    assert.equal(r.state().notice!.text, "Fahrenheit is now kept in English. Save it to the project on Overview.");
+    assert.equal(r.state().notice!.text, "Fahrenheit is now kept in English. It is not saved to the project yet.");
     await controller.handle("undo", null, r.ctx);
     assert.deepEqual(r.runs[1].args, ["projconf", FOLDER, "change", "--op", "remove-dnt", "--value=Fahrenheit", "--json"]);
     await controller.handle("keepText", { id: "p-ffe803dc4b73baca" }, r.ctx);

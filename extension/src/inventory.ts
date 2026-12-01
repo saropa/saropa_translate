@@ -1,14 +1,18 @@
 /*
  * The function inventory of the three screens (owner rule R34: every command-line function is
- * reachable from the UI). One row per function of scripts/translate.py and scripts/build.py, taken
- * from Appendix A of plans/PLAN_extension_ux.md.
+ * reachable from the UI). One row per function of scripts/translate.py, scripts/build.py and
+ * scripts/publish.py, taken from Appendix A of plans/PLAN_extension_ux.md.
  *
  * Pure data, no vscode import. A screen's ControlSpec.fn (screens/tab.ts) is an id from here.
  * test/unit/inventory.test.ts keeps it in step with the two Python entry scripts, so a new command
  * cannot be added without a row, and a row cannot claim a screen that does not offer it.
  *
  * Ids: the command name, then a dot and its action or option when it has several ("levels.approve",
- * "catalog_check.init_baseline"); "build." and the mode for scripts/build.py. Dashes become "_".
+ * "catalog_check.init_baseline"); "build." and the mode for scripts/build.py, "publish." and the mode for
+ * scripts/publish.py. Dashes become "_".
+ *
+ * Flags that only narrow a command are not rows of their own; they are pinned by the controller tests of
+ * the tab that passes them (variants --locale and manifest --arb-dir/--template: translate.controller.test.ts).
  */
 
 /** The screen tabs (the same ids as TabId in screens/protocol.ts). */
@@ -28,6 +32,19 @@ export type InventoryTab = (typeof INVENTORY_TABS)[number];
  */
 export type Reach = "control" | "auto" | "missing" | "none" | "unoffered" | "blocked";
 
+/**
+ * One command-line flag a screen passes (flag-level pinning, owner rule R34). The audit of command
+ * flags found flags no control reached; each one closed is named here with the source file under src/
+ * that builds it, and test/unit/inventory.test.ts checks that the command really has the flag and that
+ * the file really passes it. A flag cannot be listed without a control that sends it.
+ */
+export interface InventoryFlag {
+  /** The flag as the command line spells it, such as "--limit". */
+  flag: string;
+  /** The source file under src/ that puts it on the command line. */
+  by: string;
+}
+
 /** One command-line function. */
 export interface InventoryEntry {
   id: string;
@@ -45,6 +62,8 @@ export interface InventoryEntry {
   by?: string;
   /** Why there is no control, or what holds it back. */
   note?: string;
+  /** The optional flags a screen passes for this function (see InventoryFlag). */
+  flags?: readonly InventoryFlag[];
 }
 
 /** Short constructors, so each row below stays one line. */
@@ -118,21 +137,41 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // ---- Audit > Reports ----
   control("report", "reports", { also: ["overview"] }),
   control("report.all", "reports", { dev: true }),
+  // The optional pages and the page language of Export Report (flags pinned one row each).
+  control("report.levels", "reports"),
+  control("report.profile", "reports"),
+  control("report.setup", "reports"),
+  control("report.page_locale", "reports"),
+  // The jobs file is written only by the background helper, which no screen can start yet.
+  without("report.jobs", "reports", "blocked", "waits on the background-run ruling (O3: D1, D24, D27)"),
   control("coverage_report.readme", "reports"),
+  // The README card and its confirmation bar show the preview (--readme --preview) before anything is written.
+  auto("coverage_report.preview", "reports", { by: "checks/kinds/reports.ts" }),
   control("catalog_check.staged", "reports"),
+  // The release check's rules, ticked in "Release check rules".
+  control("catalog_check.fail_on", "reports"),
+  control("catalog_check.fail_on_missing", "reports"),
+  control("catalog_check.fail_on_orphans", "reports"),
   auto("guard.status", "reports"),
   control("guard.install", "reports"),
   control("guard.remove", "reports"),
 
   // ---- Run > Translate ----
   control("run.dry_run", "translate"),
-  control("run.real", "translate", { also: ["overview"], note: "a real run: only the user's click gives the go-ahead" }),
+  // Translate's run card narrows one run: a small batch, the ticked texts of the preview, one installed model.
+  control("run.real", "translate", { also: ["overview"], note: "a real run: only the user's click gives the go-ahead",
+    flags: [{ flag: "--limit", by: "screens/tabs/translate.ts" }, { flag: "--key", by: "screens/tabs/translate.ts" },
+      { flag: "--model", by: "screens/tabs/translate.ts" }] }),
+  // Regional English: one tick per language sends variants --locale for the ticked ones.
   control("variants", "translate"),
   auto("manifest.check", "translate"),
   auto("manifest.dry_run", "translate"),
+  // The list's "Choose the files by hand" part sends manifest --arb-dir and --template.
   control("manifest.write", "translate"),
-  // The gear option "run in the background when idle" shows "Not available yet": it would start the helper.
-  without("daemon.serve", "translate", "blocked", "waits on the background-run ruling (O3: D1, D24, D27)"),
+  // Start and Stop on the Translate screen's helper card; the click builds `daemon serve --no-browser` only.
+  // The owner go-ahead is never set by it. The gear option "run in the background when idle" stays
+  // "Not available yet": it is the separate O3 ruling (when the helper may start itself).
+  control("daemon.serve", "translate"),
 
   // ---- Run > Review ----
   auto("levels.list", "review"),
@@ -144,23 +183,37 @@ export const INVENTORY: readonly InventoryEntry[] = [
   without("levels.reject", "review", "blocked", "waits on the quality-level ruling"),
   control("levels.block", "review"),
   control("levels.unblock", "review"),
-  // The "Fails a newer check" group fills itself; its --since, --check, --locale and --resource filters are not offered.
+  // The "Fails a newer check" group fills itself; "Narrow the list" sets its --since and --check, and the
+  // --has-finding and --source-changed filters of the approved and locked groups. --locale and --resource
+  // are not offered.
   auto("levels.preview", "review"),
+  control("levels.since", "review"),
+  control("levels.check", "review"),
+  control("levels.has_finding", "review"),
+  control("levels.source_changed", "review"),
   // The Projects picker: the list, preview and level changes then run with --all-projects.
   control("levels.all_projects", "review"),
   auto("redo.find", "review", { by: "redo.attention" }),
   auto("redo.attention", "review"),
   // Read only, so it runs by itself and warns developers when the old generator would undo texts.
   auto("redo.check", "review", { dev: true }),
-  control("redo.preview", "review"),
-  control("redo.run", "review", { note: "a real run: only the user's click gives the go-ahead" }),
-  auto("redo.review", "review", { by: "redo.attention" }),
+  // The model picker, "Made by" (the old model) and "Old text found in" (the source) narrow the chosen texts.
+  control("redo.preview", "review", { flags: [{ flag: "--model", by: "screens/tabs/reviewModel.ts" },
+    { flag: "--old-model", by: "screens/tabs/reviewModel.ts" }, { flag: "--source", by: "screens/tabs/reviewModel.ts" }] }),
+  control("redo.run", "review", { note: "a real run: only the user's click gives the go-ahead",
+    flags: [{ flag: "--model", by: "screens/tabs/reviewModel.ts" }, { flag: "--old-model", by: "screens/tabs/reviewModel.ts" },
+      { flag: "--source", by: "screens/tabs/reviewModel.ts" }] }),
+  // The Earlier Redos card reads by itself when opened or filtered: one redo or all, and one decision.
+  control("redo.review", "review", { flags: [{ flag: "--run", by: "screens/tabs/reviewModel.ts" },
+    { flag: "--all", by: "screens/tabs/reviewModel.ts" }, { flag: "--decision", by: "screens/tabs/reviewModel.ts" }] }),
   control("redo.keep", "review"),
   control("redo.restore", "review"),
   control("redo.dismiss", "review"),
   control("import_overrides", "review"),
-  // Restore From Backup: the preview loads itself, then the inline confirmation.
-  control("restore", "review"),
+  // Restore From Backup: the preview loads itself, tick single texts, then the inline confirmation. Ticked
+  // texts go on as --key, --locale and --resource, so one text can be put back alone.
+  control("restore", "review", { flags: [{ flag: "--key", by: "screens/tabs/reviewModel.ts" },
+    { flag: "--locale", by: "screens/tabs/reviewModel.ts" }, { flag: "--resource", by: "screens/tabs/reviewModel.ts" }] }),
 
   // ---- Run > Benchmark ----
   control("bench_run.dry_run", "benchmark"),
@@ -184,13 +237,17 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("projects.list", "settings", { dev: true }),
   // Overview, Translate, Problems and Review show an Allow Changes button, so all are listed;
   // the strict inventory check fails when a tab declares a control its row does not name.
-  control("projects.approve", "settings", { also: ["overview", "translate", "problems", "review"], dev: true }),
+  control("projects.approve", "settings", { also: ["overview", "translate", "problems", "review", "reports"], dev: true }),
   control("projects.revoke", "settings", { dev: true }),
   control("build.full", "settings", { dev: true }),
   control("build.check", "settings", { dev: true }),
   control("build.test", "settings", { dev: true }),
   control("build.package", "settings", { dev: true }),
   control("build.screens", "settings", { dev: true }),
+  // The release script: its dry run is Preview Release beside the build steps. The real release pushes,
+  // tags and uploads and asks about sign-ins at a console, so it is run from a terminal by the maintainer.
+  control("publish.dry_run", "settings", { dev: true }),
+  without("publish.full", "settings", "none", "pushes, tags and uploads, and asks at a console; the maintainer runs it in a terminal", { dev: true }),
 
   // ---- Setup > Engines ----
   auto("qwen_status", "engines", { by: "engines.status" }),

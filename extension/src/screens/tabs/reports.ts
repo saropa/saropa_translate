@@ -8,6 +8,10 @@
  *   - The past reports and logs, newest first.
  *   - Check Before Every Commit (guard.v1) and Update README Progress Table (coverage-readme.v1):
  *     both change the project, so each asks in an inline bar that shows what is written.
+ *   - "What goes in the report": ticks for the optional pages (review states, this PC, setup) and a page
+ *     language, passed to `report` as --levels, --profile, --setup and --page-locale (reportsInclude.ts).
+ *   - "What blocks a release": the rules of the release check (`catalog_check --fail-on any`,
+ *     `--fail-on-missing`, `--fail-on-orphans`) as ticks, with what the check says under them.
  *   - All Projects Report, developer only; it goes to the tool's own reports folder, so one project's
  *     numbers are never written into another project.
  *
@@ -20,23 +24,35 @@ import { spawn } from "child_process";
 import * as path from "path";
 
 import { LOG_FOLDER } from "../../logFile";
-import { CheckResult, CoverageReadme, GuardStatus, ProjectCheck, Refusal, ReportFile, ReportsData } from "../../checks/types";
+import { SettingsData } from "../../checks/kinds/settings";
+import { CheckResult, CoverageReadme, GateOptions, GateResult, GuardStatus, ProjectCheck, Refusal, ReportFile,
+  ReportsData } from "../../checks/types";
+import { DEFAULT_GATE, gateOptionsOf, setGateOptions } from "./gateOptions";
+import { INCLUDE_FLAGS, INCLUDES, Include, IncludeFiles, includeArgs, includeDocument, includesOf, realFiles } from "./reportsInclude";
 import { ControlSpec, TabContext, TabController } from "../tab";
+import { ApprovalSwitch, approvalOpLine, approvalSwitch, changeApproval } from "../approval";
 import { RunOutcome } from "../runService";
 
 /** The formats `translate.py report --format` takes, in the order the pick list shows them. */
 export const FORMATS = ["html", "csv", "md", "json"] as const;
 export type Format = typeof FORMATS[number];
 
+/** What a click on a confirm or one-click button carries back: a write, or the approval change. */
+type ConfirmData = { kind: "approve"; name: string; allow: boolean } | { kind: string };
+
 /** What happened to the last click of one part of the tab; the screen turns the code into words. */
 export interface Note {
-  code: "saved" | "failed" | "refused" | "opened" | "open_failed" | "installed" | "removed" | "written" | "gone";
+  code: "saved" | "failed" | "refused" | "opened" | "open_failed" | "installed" | "removed" | "written" | "gone" | "allowed" | "part_failed";
   /** The tool's or the run service's own sentence, when it gave one. */
   text?: string;
   /** A folder to name (where a report was saved). */
   folder?: string;
   /** For the all-projects report: it can be opened in the browser. */
   browse?: boolean;
+  /** The token Open Log sends back, so a failed result carries its own log button inside its card. */
+  logRef?: string;
+  /** For "part_failed": which optional page could not be read, so the screen names it. */
+  part?: Include;
 }
 
 /** Release readiness as the screen draws it. */
@@ -61,7 +77,15 @@ export interface ReportsView {
   /** The failed prerequisite ("no_folder", "no_python", ...) when unavailable. */
   prereq: string | null;
   release: ReleaseView;
-  export: { format: Format; ready: boolean; canBrowse: boolean; dev: boolean; note: Note | null; allNote: Note | null };
+  export: { format: Format; ready: boolean; canBrowse: boolean; dev: boolean; note: Note | null; allNote: Note | null;
+    /** The optional pages ticked for this project. */
+    include: Record<Include, boolean>;
+    /** The chosen page language (a tag), or null for the tool's own language. */
+    pageLanguage: string | null;
+    /** The languages the pages can be written in; empty when the tool lists none. */
+    pageLanguages: string[] };
+  /** The release check and the rules it ran under. */
+  gate: { state: "loading" | "unknown" | "ok" | "blocked"; options: GateOptions; result: GateResult | null };
   files: {
     state: "loading" | "failed" | "ready";
     rows: { id: string; name: string; type: ReportFile["type"]; at: string; outcome: ReportFile["outcome"];
@@ -80,17 +104,31 @@ export interface ReportsView {
     after: string | null; refused: Refusal[]; note: Note | null };
   /** Which change an open confirmation bar belongs to, so the screen puts it beside its card. */
   pending: "guard_install" | "guard_remove" | "readme" | null;
+  /** The one-click Allow Changes button the refusal cards show inline; null when it cannot be offered. */
+  approvalSwitch: ApprovalSwitch | null;
+  /** What the last Allow Changes click did, shown beside the button that was clicked. */
+  approvalNote: Note | null;
 }
 
 /** Everything a click can reach; the inventory test reads these ids. */
 export const CONTROLS: ControlSpec[] = [
   { fn: "report", label: "Export Report", gate: "write" },
   { fn: "report.all", label: "All Projects Report", gate: "dev" },
+  // The optional pages and the page language of Export Report (flags --levels, --profile, --setup, --page-locale).
+  { fn: "report.levels", label: "Include review states", gate: "read" },
+  { fn: "report.profile", label: "Include this PC", gate: "read" },
+  { fn: "report.setup", label: "Include setup", gate: "read" },
+  { fn: "report.page_locale", label: "Report language", gate: "read" },
+  // The release check's rules (flags --fail-on any, --fail-on-missing, --fail-on-orphans).
+  { fn: "catalog_check.fail_on", label: "Count known problems too", gate: "read" },
+  { fn: "catalog_check.fail_on_missing", label: "Missing texts block", gate: "read" },
+  { fn: "catalog_check.fail_on_orphans", label: "Extra texts block", gate: "read" },
   { fn: "coverage_report.readme", label: "Update README Progress Table", gate: "write" },
   { fn: "catalog_check.staged", label: "Check Before Every Commit", gate: "write" },
   { fn: "guard.status", label: "Commit check status", gate: "auto" },
   { fn: "guard.install", label: "Check Before Every Commit", gate: "write" },
   { fn: "guard.remove", label: "Remove Commit Check", gate: "delete" },
+  { fn: "projects.approve", label: "Allow Changes", gate: "write" },
 ];
 
 /** What opens a file in the default browser, per system. No shell, so a path is never interpreted. */
@@ -209,6 +247,23 @@ function formatOf(value: unknown): Format | null {
   return (FORMATS as readonly unknown[]).includes(value) ? value as Format : null;
 }
 
+/** The report languages the tool offers: the choices of its "language of messages" setting. */
+function pageLanguages(ctx: TabContext): string[] {
+  const rows = ctx.check<SettingsData>("settings")?.data?.view?.catalog?.rows || [];
+  const choices = rows.find((r) => r.path === "ui_locale")?.choices || [];
+  return choices.filter((c): c is string => typeof c === "string");
+}
+
+/** The release check's state for the screen. */
+function gateView(ctx: TabContext, data: ReportsData | null): ReportsView["gate"] {
+  const options = data?.gateOptions || (ctx.project ? gateOptionsOf(ctx.project.folder) : DEFAULT_GATE);
+  if (!data) {
+    return { state: ctx.check("reports") ? "unknown" : "loading", options, result: null };
+  }
+  // A check that could not be read is "unknown", never "nothing blocks".
+  return { state: !data.gate ? "unknown" : data.gate.ok ? "ok" : "blocked", options, result: data.gate };
+}
+
 /** The whole view model. */
 export function reportsView(ctx: TabContext): ReportsView {
   const pre = ctx.check<{ state: string }>("prereq");
@@ -229,11 +284,17 @@ export function reportsView(ctx: TabContext): ReportsView {
       dev: ctx.dev && !!data?.toolReports,
       note: (ctx.memory.exportNote as Note) || null,
       allNote: (ctx.memory.allNote as Note) || null,
+      include: includesOf(ctx.memory.include),
+      pageLanguage: pageLanguages(ctx).includes(String(ctx.memory.pageLanguage)) ? String(ctx.memory.pageLanguage) : null,
+      pageLanguages: pageLanguages(ctx),
     },
+    gate: gateView(ctx, data),
     files: filesView(ctx, data),
     guard: guardView(ctx, data),
     readme: readmeView(ctx, data),
     pending: (ctx.memory.pending as ReportsView["pending"]) || null,
+    approvalSwitch: approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow })),
+    approvalNote: (ctx.memory.approvalNote as Note) || null,
   };
 }
 
@@ -241,17 +302,19 @@ export function reportsView(ctx: TabContext): ReportsView {
  * The note of a run that did not succeed. A start the run service refused has no run bar, so its
  * sentence must be shown here, or the click would have no visible outcome.
  */
-function unsuccessful(out: RunOutcome): Note {
+function unsuccessful(out: RunOutcome, ctx: TabContext): Note {
   const refused = (out.json as { refused?: Refusal[] } | null)?.refused;
   if (refused?.length) {
     return { code: "refused", text: refused.map((r) => r.reason).join(" ") };
   }
   return out.reason === "busy" || out.reason === "disabled" || out.reason === "no_tool"
-    ? { code: "refused", text: out.summary } : { code: "failed" };
+    ? { code: "refused", text: out.summary }
+    // A run that started and failed keeps its log reachable from the card that owns the click.
+    : { code: "failed", ...(out.log ? { logRef: ctx.ref(out.log) } : {}) };
 }
 
 /** Export the open project's report into its reports folder. */
-async function exportReport(ctx: TabContext, format: Format): Promise<void> {
+async function exportReport(ctx: TabContext, format: Format, files: IncludeFiles): Promise<void> {
   const data = projectData(ctx.check<ProjectCheck>("project"));
   if (!ctx.project || !data?.audit_file) {
     ctx.refresh();
@@ -260,13 +323,49 @@ async function exportReport(ctx: TabContext, format: Format): Promise<void> {
   ctx.memory.format = format;
   ctx.memory.exportNote = null;
   const folder = path.join(ctx.project.folder, LOG_FOLDER);
+  // Each ticked page is made first, into a private temp file that is removed when the report is done.
+  const extra: string[] = [];
+  try {
+    for (const kind of INCLUDES.filter((k) => includesOf(ctx.memory.include)[k])) {
+      const made = await ctx.run({ label: partLabel(ctx, kind), script: "translate",
+        args: includeArgs(kind, ctx.project.folder), log: "onFailure", auto: true });
+      const doc = made.ok ? includeDocument(kind, made.json, data.project.name, new Date()) : null;
+      if (doc === null) {
+        // A page that cannot be read stops the export: a report without a page the user asked for would
+        // look complete. The note names the page so it can be unticked.
+        ctx.memory.exportNote = { code: "part_failed", part: kind };
+        ctx.refresh();
+        return;
+      }
+      extra.push(INCLUDE_FLAGS[kind], files.write(kind, doc));
+    }
+    // The page language, only when it is one the tool lists (a tag typed into a message is refused).
+    const language = ctx.memory.pageLanguage;
+    if (typeof language === "string" && pageLanguages(ctx).includes(language)) {
+      extra.push("--page-locale", language);
+    }
+    await finishExport(ctx, data.audit_file, data.project.name, format, folder, extra);
+  } finally {
+    files.clean();
+  }
+}
+
+/** The run bar's words for making one optional page (whole sentences, so each translates as one). */
+function partLabel(ctx: TabContext, kind: Include): string {
+  return kind === "levels" ? ctx.t("Reading the review states") : kind === "profile" ? ctx.t("Reading the PC details")
+    : ctx.t("Reading the setup state");
+}
+
+/** The `report` run itself, after the optional pages are ready. */
+async function finishExport(ctx: TabContext, auditFile: string, projectName: string, format: Format, folder: string,
+  extra: string[]): Promise<void> {
   const out = await ctx.run({
     label: ctx.t("Writing the report"), script: "translate", log: "always",
     // --audit names this project's own check; the newest file could be another project's.
-    args: ["report", "--audit", data.audit_file, "--projects", data.project.name, "--format", format, "--out", folder],
+    args: ["report", "--audit", auditFile, "--projects", projectName, "--format", format, "--out", folder, ...extra],
   });
   // The list's folder is where the file went (the tool's own folder for a protected project).
-  ctx.memory.exportNote = out.ok ? { code: "saved", folder: reportsData(ctx)?.folder || folder } : unsuccessful(out);
+  ctx.memory.exportNote = out.ok ? { code: "saved", folder: reportsData(ctx)?.folder || folder } : unsuccessful(out, ctx);
   if (out.ok) {
     ctx.requestCheck("reports", "report written");
   }
@@ -284,14 +383,14 @@ async function exportAll(ctx: TabContext, format: Format): Promise<void> {
   ctx.memory.allNote = null;
   const checked = await ctx.run({ label: ctx.t("Checking every project"), script: "translate", args: ["scan"], log: "onFailure" });
   if (!checked.ok) {
-    ctx.memory.allNote = unsuccessful(checked);
+    ctx.memory.allNote = unsuccessful(checked, ctx);
     ctx.refresh();
     return;
   }
   // Without --audit the report reads the newest check file, which is the one just written.
   const out = await ctx.run({ label: ctx.t("Writing the report for every project"), script: "translate", log: "always",
     args: ["report", "--projects", "all", "--format", format, "--out", folder] });
-  ctx.memory.allNote = out.ok ? { code: "saved", folder, browse: format === "html" } : unsuccessful(out);
+  ctx.memory.allNote = out.ok ? { code: "saved", folder, browse: format === "html" } : unsuccessful(out, ctx);
   if (out.ok) {
     ctx.requestCheck("reports", "report written");
   }
@@ -330,6 +429,22 @@ function askReadme(ctx: TabContext): void {
     action: ctx.t("Write Progress Table"), data: { kind: "readme" } });
 }
 
+/**
+ * Allow or disallow changes behind the inline button's one click. The outcome is kept as a note
+ * shown beside the button (with its own Open Log on a failure), then the cards are checked again so a
+ * refusal that was only about the missing approval goes away.
+ */
+async function approve(ctx: TabContext, name: string, allow: boolean): Promise<void> {
+  // An older answer must not read as the answer to this click.
+  ctx.memory.approvalNote = null;
+  ctx.refresh();
+  const result = await changeApproval(ctx, name, allow);
+  ctx.memory.approvalNote = result.ok ? { code: "allowed", text: result.line }
+    : { code: "failed", text: result.line, ...(result.log ? { logRef: ctx.ref(result.log) } : {}) };
+  ctx.requestCheck("reports", "changes allowed");
+  ctx.refresh();
+}
+
 /** The confirmed change: one run that writes into the project, then a fresh look. */
 async function write(ctx: TabContext, kind: string): Promise<void> {
   if (!ctx.project) {
@@ -350,9 +465,25 @@ async function write(ctx: TabContext, kind: string): Promise<void> {
   // A refusal exits 1 with its reasons; only a clean exit with none counts as written.
   const done: Note = out.ok && !refused?.length
     ? { code: readme ? "written" : action === "install" ? "installed" : "removed" }
-    : unsuccessful(out);
+    : unsuccessful(out, ctx);
   ctx.memory[readme ? "readmeNote" : "guardNote"] = done;
   ctx.requestCheck("reports", "project file written");
+  ctx.refresh();
+}
+
+/** The release check's rule ticks and the options they set. */
+const GATE_OPTIONS: Readonly<Record<string, keyof GateOptions>> = { every: "everyProblem", missing: "missing", orphans: "orphans" };
+
+/** A tick of one release-check rule: remember it for this project, then read the check again under it. */
+function setGate(ctx: TabContext, option: unknown, on: boolean): void {
+  const key = typeof option === "string" ? GATE_OPTIONS[option] : undefined;
+  if (!ctx.project || !key) {
+    ctx.refresh();
+    return;
+  }
+  setGateOptions(ctx.project.folder, { ...gateOptionsOf(ctx.project.folder), [key]: on });
+  // The check reads the rules when it runs; the old numbers belong to the old rules.
+  ctx.requestCheck("reports", "release check rules changed");
   ctx.refresh();
 }
 
@@ -401,12 +532,14 @@ function fix(ctx: TabContext): void {
 }
 
 /** The controller; `open` is replaced by the tests so no browser starts. */
-export function makeController(open: (file: string) => Promise<void> = openInBrowser): TabController {
+export function makeController(open: (file: string) => Promise<void> = openInBrowser,
+  files: IncludeFiles = realFiles()): TabController {
   return {
     id: "reports",
     section: "audit",
     // The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
-    checks: ["prereq", "project", "reports"],
+    // "review" says whether changes are allowed (inline Allow Changes button); "settings" lists the report page languages.
+    checks: ["prereq", "project", "reports", "review", "settings"],
     controls: CONTROLS,
     state: (ctx) => reportsView(ctx),
     // Nothing on this tab asks for attention by number; Problems already counts what blocks a release.
@@ -416,11 +549,18 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
      * button instead of at the top of the screen. The export row holds Export Report, the developer
      * report and the next-step button; the commit check and the README table are their own parts.
      */
-    anchor: (op) => {
+    anchor: (op, args) => {
       switch (op) {
+        case "approveProject":
+          return "guard";
+        case "oneClick":
+          // `args` is the one-click key; the approval button's key starts with "approval".
+          return typeof args === "string" && args.startsWith("approval") ? "guard" : null;
         case "export":
         case "exportAll":
         case "recheck":
+        case "include":
+        case "pageLanguage":
           return "export";
         case "guardInstall":
         case "guardRemove":
@@ -432,7 +572,7 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
       }
     },
     handle: async (op, args, ctx) => {
-      const a = (args || {}) as { format?: unknown; id?: unknown };
+      const a = (args || {}) as { format?: unknown; id?: unknown; part?: unknown; on?: unknown; language?: unknown; option?: unknown };
       const format = formatOf(a.format) || formatOf(ctx.memory.format) || "html";
       if (op === "fix") {
         fix(ctx);
@@ -441,7 +581,21 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
         ctx.requestCheck("project", "check again");
         ctx.refresh();
       } else if (op === "export") {
-        await exportReport(ctx, format);
+        await exportReport(ctx, format, files);
+      } else if (op === "include") {
+        // A tick of an optional page; only the known pages are kept (the screen is untrusted).
+        const part = (INCLUDES as readonly unknown[]).includes(a.part) ? a.part as Include : null;
+        if (part) {
+          ctx.memory.include = { ...includesOf(ctx.memory.include), [part]: a.on === true };
+          ctx.memory.exportNote = null;
+        }
+        ctx.refresh();
+      } else if (op === "pageLanguage") {
+        // "" means the tool's own language; anything the tool does not list is dropped.
+        ctx.memory.pageLanguage = typeof a.language === "string" && pageLanguages(ctx).includes(a.language) ? a.language : null;
+        ctx.refresh();
+      } else if (op === "gate") {
+        setGate(ctx, a.option, a.on === true);
       } else if (op === "exportAll") {
         await exportAll(ctx, format);
       } else if (op === "browse") {
@@ -452,6 +606,11 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
         askGuard(ctx, "remove");
       } else if (op === "readme") {
         askReadme(ctx);
+      } else if (op === "approveProject") {
+        // An op is not a click, so it never changes the approval; the button had no token, so the
+        // note says why instead of the button looking dead.
+        ctx.memory.approvalNote = { code: "failed", text: approvalOpLine(ctx) };
+        ctx.refresh();
       } else {
         // "format" and anything unknown: remember a valid choice and send the state again.
         if (op === "format") {
@@ -461,8 +620,12 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
       }
     },
     confirm: async (_id, ctx) => {
-      const data = ctx.confirmData() as { kind?: string } | null;
-      if (data?.kind) {
+      const data = ctx.confirmData() as ConfirmData | null;
+      // The approval change is a one-click act: only a redeemed click carries it.
+      if (data && data.kind === "approve" && ctx.clicked) {
+        const a = data as { name: string; allow: boolean };
+        await approve(ctx, a.name, a.allow);
+      } else if (data?.kind && data.kind !== "approve") {
         await write(ctx, data.kind);
       }
     },

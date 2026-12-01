@@ -18,7 +18,16 @@
     "canBrowse": false,
     "dev": false,
     "note": null,
-    "allNote": null
+    "allNote": null,
+    "include": {
+      "levels": false,
+      "profile": false,
+      "setup": false
+    },
+    "pageLanguage": null,
+    "pageLanguages": [
+      "en"
+    ]
   },
   "files": {
     "state": "loading",
@@ -44,5 +53,16 @@
     "state": "loading"
   },
   "pending": null,
-  "confirm": null
+  "confirm": null,
+  "gate": {
+    "state": "loading",
+    "options": {
+      "everyProblem": false,
+      "missing": false,
+      "orphans": false
+    },
+    "result": null
+  },
+  "approvalSwitch": null,
+  "approvalNote": null
 }

@@ -8,6 +8,7 @@
  */
 import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
 import { Translate } from "../types";
+import { HelperControl } from "../services/helper";
 import { RunOutcome, RunRequest } from "./runService";
 import { SectionId, TabId } from "./protocol";
 import { StatusLevel } from "./status";
@@ -115,6 +116,11 @@ export interface TabContext {
    * when the host has no picker.
    */
   pickFile?(request: PickFileRequest): Promise<string | null>;
+  /**
+   * Starts and stops the background helper (`daemon serve`; services/helper.ts). Optional so test contexts
+   * and older hosts may leave it out; the Translate tab then draws the helper's state with no Start button.
+   */
+  helper?: HelperControl;
   /** One line for the extension's own log (a failed action and why). Absent in tests that ignore it. */
   log?(line: string): void;
   /**

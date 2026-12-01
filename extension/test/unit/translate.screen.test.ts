@@ -71,7 +71,10 @@ const EXPECTED: Record<string, string | null> = {
 describe("translate screen states", () => {
   it("a failure names the log and the next step, never the command's own line", () => {
     const l = show("failed", { regional: null, regionalError: { log: "D:/r.log", logRef: "ref-r" } });
-    assert.ok(l.panel.textContent.includes("Press Refresh to count again."));
+    assert.ok(l.panel.textContent.includes("The log says what went wrong."));
+    // The fix is a button inside the failure card, not a sentence about the refresh icon.
+    button(l.panel, "Count Again").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "refresh" });
     assert.ok(l.panel.textContent.includes("20261129_140311_saropa_translate.log"));
     assert.ok(l.panel.textContent.includes("D:/r.log"));
     assert.ok(!l.panel.textContent.includes("no model chosen"));
@@ -163,6 +166,29 @@ describe("translate screen states", () => {
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
   });
 
+  it("the batch size, the run's model and each preview text send their own ops", () => {
+    const l = show("preview", { run: { limit: null, model: "", picked: 0,
+      models: [{ tag: "qwen3:8b", name: "Qwen 3 8B", size_gb: 5.2, installed: true, build: null, date: null }] } });
+    const limit = l.panel.querySelectorAll("input.translate-limit")[0];
+    limit.value = "5";
+    limit.dispatch("change");
+    const select = l.panel.querySelectorAll("select.translate-model-select")[0];
+    // "Each language's chosen model" first, then the installed model.
+    assert.equal(select.querySelectorAll("option").length, 2);
+    select.value = "qwen3:8b";
+    select.dispatch("change");
+    const pick = l.panel.querySelectorAll("input.translate-pick")[0];
+    pick.checked = true;
+    pick.dispatch("change");
+    const sent = l.posted.filter((m) => m.type === "op");
+    assert.deepEqual(sent.map((m) => m.op), ["runLimit", "runModel", "pickText"]);
+    assert.deepEqual(sent[0].args, { value: "5" });
+    assert.deepEqual(sent[1].args, { tag: "qwen3:8b" });
+    assert.equal((sent[2].args as { on: boolean }).on, true);
+    // Nothing starts from these fields: no confirmation was asked for.
+    assert.equal(l.posted.filter((m) => m.type === "confirm").length, 0);
+  });
+
   it("with a confirm bar open its action is the only primary, and the click confirms by id", () => {
     const l = show("ready", { confirm: { id: "c1", text: "Translate 114 texts?", action: "Translate 114 Texts" } });
     const all = primaries(l.panel);
@@ -176,5 +202,101 @@ describe("translate screen states", () => {
     assert.match(l.panel.textContent, /Translating/);
     assert.match(l.panel.textContent, /Stop keeps everything already written\./);
     assert.ok(l.panel.querySelectorAll("input.translate-tick").every((b) => b.disabled));
+  });
+  // Owner UI rules: the log, the fix and the status live inside the card that owns them.
+  it("the result card holds Open Log itself and never points at a bar above", () => {
+    const base = json(path.join(STATES, "finished_held", "tabs", "translate.json"));
+    const l = show("finished_held", { result: { ...base.result, log: "D:/run.log", logRef: "ref-run" } });
+    assert.doesNotMatch(l.panel.textContent, /bar above/);
+    button(l.panel, "Open Log").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "openRef", ref: "ref-run" });
+  });
+
+  it("waiting language rows are plain: no Waiting badge, no frame; only the running one is badged", () => {
+    const l = show("ready");
+    assert.doesNotMatch(l.panel.textContent, /Waiting/);
+    const rows = l.panel.querySelectorAll("li.translate-row");
+    assert.ok(rows.length > 0);
+    assert.ok(rows.every((row) => !row.classList.contains("kit-framed")));
+    const run = show("running");
+    assert.match(run.panel.textContent, /Translating/);
+  });
+
+  it("names the model once: the engine card, not the line under the button", () => {
+    const l = show("ready");
+    assert.doesNotMatch(l.panel.textContent, /Model:/);
+    assert.equal(l.panel.textContent.split("Qwen 3 8B").length - 1, 1);
+  });
+
+  it("with no regional language the fix is a button, not a sentence about another tab", () => {
+    const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    const l = show("ready", { regional: { ...base.regional, locales: [], create: [], writes: 0, changes: [], errors: 0 } });
+    assert.doesNotMatch(l.panel.textContent, /Overview tab/);
+    button(l.panel, "Add Regional English").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen" });
+  });
+});
+
+describe("translate screen: helper, regional ticks and the text list place", () => {
+  const helper = (over: Record<string, unknown>) => ({ canStart: true, running: false, ownedHere: false, busy: false, notice: "", ...over });
+
+  it("a stopped helper offers Start; the click sends helperStart; a state from an older extension draws no helper card", () => {
+    const l = show("ready", { helper: helper({}) });
+    assert.match(l.panel.textContent, /The helper is not running\./);
+    button(l.panel, "Start Background Helper").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "helperStart", args: null });
+    // The helper never becomes the tab's primary: Translate stays the one primary.
+    assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
+    const old = show("ready");
+    assert.ok(!old.panel.textContent.includes("Background helper"));
+  });
+
+  it("a helper this window started offers Stop; one started elsewhere says where to stop it and offers no button", () => {
+    const mine = show("ready", { helper: helper({ running: true, ownedHere: true }) });
+    button(mine.panel, "Stop Background Helper").click();
+    assert.deepEqual(mine.posted[mine.posted.length - 1], { type: "op", tab: "translate", op: "helperStop", args: null });
+    const other = show("ready", { helper: helper({ running: true }) });
+    assert.match(other.panel.textContent, /Started outside this window\./);
+    assert.equal(other.panel.querySelectorAll("button").filter((b) => /Background Helper/.test(b.textContent)).length, 0);
+  });
+
+  it("an unknown status says it is checking, with no Start; a failed start shows its line", () => {
+    const l = show("ready", { helper: helper({ running: null }) });
+    assert.match(l.panel.textContent, /Checking the helper/);
+    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Start Background Helper").length, 0);
+    const failed = show("ready", { helper: helper({ notice: "The background helper could not be started. Check that Python is installed." }) });
+    assert.match(failed.panel.textContent, /could not be started/);
+  });
+
+  it("two regional languages show a tick each; unticking sends regionalTick; none ticked turns the button off", () => {
+    const two = { locales: ["en-GB", "en-AU"], writes: 2, create: [], changes: [], errors: 0, names: { "en-GB": "English (UK)", "en-AU": "English (Australia)" } };
+    const l = show("ready", { regional: { ...two, off: [] } });
+    const boxes = l.panel.querySelectorAll("input.translate-tick").filter((b) => /^Write /.test(b.getAttribute("aria-label") || ""));
+    assert.equal(boxes.length, 2);
+    assert.ok(boxes.every((b) => b.checked));
+    boxes[1].checked = false;
+    boxes[1].dispatch("change");
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "regionalTick", args: { locale: "en-AU", on: false } });
+    const none = show("ready", { regional: { ...two, off: ["en-GB", "en-AU"] } });
+    assert.match(none.panel.textContent, /Tick a language to write\./);
+    assert.equal(button(none.panel, "Create Regional English").disabled, true);
+    // One regional language has nothing to choose, so no ticks.
+    const one = show("ready", { regional: { ...two, locales: ["en-GB"], off: [] } });
+    assert.equal(one.panel.querySelectorAll("input.translate-tick").filter((b) => /^Write /.test(b.getAttribute("aria-label") || "")).length, 0);
+  });
+
+  it("the text list part shows the found state, picks send their ops, and a chosen place offers the update and Reset", () => {
+    const place = (over: Record<string, unknown>) => ({ manifestPlace: { folder: null, template: null, canPick: true, ...over } });
+    const auto = show("ready", place({}));
+    assert.match(auto.panel.textContent, /Found automatically/);
+    button(auto.panel, "Choose Folder…").click();
+    assert.deepEqual(auto.posted[auto.posted.length - 1], { type: "op", tab: "translate", op: "manifestFolder", args: null });
+    button(auto.panel, "Choose File…").click();
+    assert.deepEqual(auto.posted[auto.posted.length - 1], { type: "op", tab: "translate", op: "manifestTemplate", args: null });
+    const chosen = show("ready", { manifest: { stale: false, differences: [] }, ...place({ folder: "D:/p/lib/l10n" }) });
+    assert.match(chosen.panel.textContent, /D:\/p\/lib\/l10n/);
+    assert.ok(button(chosen.panel, "Update Flutter Text List"));
+    button(chosen.panel, "Find Them Automatically").click();
+    assert.deepEqual(chosen.posted[chosen.posted.length - 1], { type: "op", tab: "translate", op: "manifestReset", args: null });
   });
 });
