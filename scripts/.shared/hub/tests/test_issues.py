@@ -274,6 +274,49 @@ class StoreTests(_Base):
         self.assertEqual(self.rows(), [])
         self.assertFalse(store.db_path(self.hub).parent.exists())
 
+    def test_two_first_writers_do_not_fail(self):
+        """A second writer that saw "no tables" but lost the race to lay them out is not an error.
+
+        The proxy lays the tables out through another connection just before the connection under
+        test takes its write lock, exactly what a check and a CLI action do when they open a brand
+        new database together.
+        """
+        path = store.db_path(self.hub)
+        path.parent.mkdir(parents=True)
+        other = sqlite3.connect(path, isolation_level=None)
+        mine = sqlite3.connect(path, isolation_level=None)
+
+        class Racing:
+            """Runs the other writer's setup once, right before the first BEGIN IMMEDIATE."""
+
+            def __init__(self):
+                self.raced = False
+
+            def execute(self, sql, *args):
+                if sql == "BEGIN IMMEDIATE" and not self.raced:
+                    self.raced = True
+                    other.execute("BEGIN IMMEDIATE")
+                    for statement in store._SCHEMA:
+                        other.execute(statement)
+                    other.execute("INSERT INTO schema_version (version) VALUES (1)")
+                    other.execute("COMMIT")
+                return mine.execute(sql, *args)
+
+        proxy = Racing()
+        self.assertTrue(store._check_layout(proxy, create=True))
+        self.assertTrue(proxy.raced)
+        other.close()
+        mine.close()
+
+    def test_failed_sync_changes_nothing(self):
+        """An error inside a sync rolls the whole transaction back: no half-applied change."""
+        self.sync(check_doc(self.project, problems=[problem("garbage", "de", "a")]), T1)
+        before = self.rows()
+        with mock.patch.object(store.Store, "add_event", side_effect=store.IssuesStoreError("boom")):
+            with self.assertRaises(store.IssuesStoreError):
+                self.sync(check_doc(self.project, problems=[problem("garbage", "fr", "b")]), T2)
+        self.assertEqual(self.rows(), before)
+
     def test_projects_are_apart(self):
         """Each project folder has its own numbers."""
         other = Path(self._tmp.name) / "other"

@@ -14,7 +14,8 @@ import { CheckResult, ProjectCheck } from "../../src/checks/types";
 import { inventoryEntry } from "../../src/inventory";
 import { CONTROLS, controller } from "../../src/screens/tabs/issues";
 import {
-  addArgs, canMarkFixed, closeArgs, fieldLine, issueOfRow, noteArgs, noteText, oneIssueArgs, parseIssueFocus, relativeFile,
+  addArgs, canMarkFixed, closeArgs, fieldLine, historyOf, issueOfRow, nextStep, noteArgs, noteText, oneIssueArgs, parseIssueFocus, relativeFile,
+  sampleViews,
   summaryLevel, syncArgs,
 } from "../../src/screens/tabs/issuesModel";
 import { FOLDER, AT, fixture, issuesRig as rig, passed } from "./issuesFixtures";
@@ -319,5 +320,46 @@ describe("Issues model helpers", () => {
     for (const bad of [null, [], { number: 0 }, { number: 1.5 }, { number: "3" }]) {
       assert.equal(parseIssueFocus(bad), null);
     }
+  });
+});
+
+describe("Issues model rules", () => {
+  /** A minimal row of the given source, for the next-step rule. */
+  const row = (source: string, extra: Record<string, unknown> = {}) => ({
+    number: 1, source, rule: "garbage", locale: "de", language: "German", titleKey: "", titleParams: {}, title: "",
+    severity: "warning", status: "open", origin: "auto", count: 1, resource: null, key: null, openedAt: "", lastSeenAt: null,
+    closedAt: null, closeReason: null, ...extra,
+  }) as Parameters<typeof nextStep>[0];
+
+  it("nextStep: each source has exactly one next step, a fixed issue has none", () => {
+    assert.deepEqual(nextStep(row("texts"), []), { kind: "problems", focus: { kind: "garbage", locale: "de" } });
+    assert.deepEqual(nextStep(row("unused"), []), { kind: "problems", focus: { severity: "unused" } });
+    assert.deepEqual(nextStep(row("saved"), []), { kind: "problems", focus: {} });
+    assert.deepEqual(nextStep(row("manual", { key: "k" }), []), { kind: "problems", focus: { key: "k", locale: "de" } });
+    assert.deepEqual(nextStep(row("settings"), []), { kind: "settings" });
+    assert.deepEqual(nextStep(row("extra"), [{ label: "a", id: null, ref: null }, { label: "b", id: null, ref: "r2" }]),
+      { kind: "example", ref: "r2" });
+    // A source from a newer tool: the whole list on Problems, never a crash.
+    assert.deepEqual(nextStep(row("future"), []), { kind: "problems", focus: {} });
+    assert.deepEqual(nextStep(row("texts", { status: "closed" }), []), { kind: "none" });
+  });
+
+  it("sampleViews: a settings example is a line without a place to open; a text example opens its line", () => {
+    const refs: string[] = [];
+    const views = sampleViews([{ evidence: "pubspec.yaml" }, { resource: "lib/a.arb", key: "k", line: 4 }, { resource: "lib/b.arb", key: "j", line: null }],
+      (file, line) => { refs.push(`${file}:${line ?? ""}`); return `tok${refs.length}`; });
+    assert.deepEqual(views, [
+      { label: "pubspec.yaml", id: null, ref: null },
+      { label: "lib/a.arb:4", id: "k", ref: "tok1" },
+      { label: "lib/b.arb", id: "j", ref: "tok2" },
+    ]);
+    assert.deepEqual(refs, ["lib/a.arb:4", "lib/b.arb:"]);
+  });
+
+  it("historyOf: the tool's events when read, else opened (and closed) from the list's own dates", () => {
+    const issue = { opened_at: "T1", origin: "manual", status: "closed", closed_at: "T2", close_reason: "marked_fixed", closed_by: "me" } as Parameters<typeof historyOf>[0];
+    assert.deepEqual(historyOf(issue, null).map((e) => [e.at, e.action, e.actor]), [["T1", "opened", "user"], ["T2", "closed", "me"]]);
+    const events = [{ at: "T9", action: "note", reason: null, actor: "me", detail: { note: "x" } }];
+    assert.deepEqual(historyOf(issue, events), [{ at: "T9", action: "note", reason: null, actor: "me" }]);
   });
 });

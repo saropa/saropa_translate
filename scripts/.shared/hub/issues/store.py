@@ -252,11 +252,18 @@ def _check_layout(conn: sqlite3.Connection, *, create: bool) -> bool:
         if not create:
             return False
         conn.execute("BEGIN IMMEDIATE")
-        for statement in _SCHEMA:
-            conn.execute(statement)
-        conn.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
-        conn.execute("COMMIT")
-        return True
+        # Fix: two first writers (a check and a CLI action) can both see "no tables" above; the second
+        # one only gets the lock after the first committed, and its CREATE TABLE then failed with
+        # "table already exists", an error on a healthy database. Re-read under the lock and, when
+        # another writer laid the tables out meanwhile, fall through to the normal validation below.
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1").fetchone():
+            for statement in _SCHEMA:
+                conn.execute(statement)
+            conn.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
+            conn.execute("COMMIT")
+            return True
+        conn.execute("ROLLBACK")
+        return _check_layout(conn, create=create)
     # Tables without our version table: some other program's database at our path.
     if "schema_version" not in tables:
         raise IssuesStoreError("not an issue database (no schema_version table)")

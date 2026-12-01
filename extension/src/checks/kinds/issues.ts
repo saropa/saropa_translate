@@ -33,7 +33,8 @@ export interface IssueEvent {
   action: "opened" | "closed" | "reopened" | "note" | string;
   reason: string | null;
   actor: string | null;
-  detail: string | null;
+  /** Extra data of the event as the tool stores it (a note event: `{note}`), already decoded; null when none. */
+  detail: Record<string, unknown> | null;
 }
 
 /** One issue of issues.v1 `issues[]`. */
