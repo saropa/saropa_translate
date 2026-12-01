@@ -42,7 +42,7 @@ describe("string keys", () => {
       // "ns.some.key" literals, optionally followed by a run-time part ("+" or "${").
       // Only literals handed to a lookup count: t("k"), tp("k"), or a `label:` / `key:` / `title:` / `text:` property.
       // Fold ids, op names and file names also look like dotted words, so they are not matched.
-      for (const m of text.matchAll(/(?:\bt|\btp|\blabel|\bkey|\btitle|\bsay)\s*[(:]\s*["'`]([a-z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9_]+)+)(\.?)(["'`]|\$\{)/g)) {
+      for (const m of text.matchAll(/(?:\bt|\btp|\blabel|\bkey|\btitle|\bsay|\btext|\bdetail|\bword|\bfixText)\s*[(:]\s*["'`]([a-z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9_]+)+)(\.?)(["'`]|\$\{)/g)) {
         const [, key, dot, end] = m;
         if (!spaces.has(key.split(".")[0])) {
           continue;

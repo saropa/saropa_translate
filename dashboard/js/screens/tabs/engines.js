@@ -741,10 +741,14 @@
    * button needs no listener: that button's own op replaces the armed state on the host.
    */
   function listenForDisarm(ctx) {
-    const onKey = function (event) { if (event.key === "Escape") { ctx.op("blobsCancel", null); } };
+    // The listeners live on the document, so they can outlive the part (cleared or hidden by a later draw that
+    // never reaches blobsPart's cleanup). Cancelling only while an armed button is still on screen keeps a stray
+    // click or Escape from sending a pointless blobsCancel round trip to the host.
+    const stillArmed = function () { return !!root.document.querySelector(".is-armed"); };
+    const onKey = function (event) { if (event.key === "Escape" && stillArmed()) { ctx.op("blobsCancel", null); } };
     const onClick = function (event) {
       const t = event.target;
-      if (!(t && t.closest && t.closest(".btn"))) { ctx.op("blobsCancel", null); }
+      if (!(t && t.closest && t.closest(".btn")) && stillArmed()) { ctx.op("blobsCancel", null); }
     };
     root.document.addEventListener("keydown", onKey);
     root.document.addEventListener("click", onClick);

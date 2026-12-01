@@ -132,7 +132,7 @@ describe("unused Ollama files", () => {
     const bare = harness(scanAnswer({ trash: undefined }));
     await scanned(bare);
     await handleBlobsOp("blobsAsk", { kind: "delete" }, bare.ctx);
-    assert.equal((blobsView(bare.ctx).ask!.say.key), "engines.blobs.ask_delete_permanent.unknown");
+    assert.equal((blobsView(bare.ctx).ask!.say!.key), "engines.blobs.ask_delete_permanent.unknown");
   });
 
   it("a confirm op without a click token changes nothing", async () => {

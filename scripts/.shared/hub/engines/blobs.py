@@ -441,9 +441,13 @@ def find_link(parts: list[Path]) -> Path | None:
     return None
 
 
-def _tree(parts: list[Path]) -> list[tuple[Path, int]]:
-    """Every file under *parts* with its size (stat only; a file that vanishes mid-walk is skipped)."""
-    files: list[tuple[Path, int]] = []
+def _walk(parts: list[Path]) -> list[tuple[Path, int, float]]:
+    """Every file under *parts* as (path, size, mtime), from ONE stat per file (a vanished file is skipped).
+
+    Why one stat: the folder's Updated day needs each file's mtime, and a second stat pass doubled the
+    file-system calls on a large store (slow on a network disk).
+    """
+    files: list[tuple[Path, int, float]] = []
     for part in parts:
         for dirpath, dirs, names in os.walk(part):
             # Belt and braces beside find_link: a linked folder is never entered.
@@ -451,10 +455,16 @@ def _tree(parts: list[Path]) -> list[tuple[Path, int]]:
             for name in names:
                 p = Path(dirpath) / name
                 try:
-                    files.append((p, p.stat().st_size))
+                    st = p.stat()
+                    files.append((p, st.st_size, st.st_mtime))
                 except OSError:
                     continue
     return files
+
+
+def _tree(parts: list[Path]) -> list[tuple[Path, int]]:
+    """Every file under *parts* with its size (stat only; a file that vanishes mid-walk is skipped)."""
+    return [(p, size) for p, size, _m in _walk(parts)]
 
 
 def _iso_day(stamp: float) -> str:
@@ -465,28 +475,23 @@ def _iso_day(stamp: float) -> str:
 def folder_created(folder: Path) -> float:
     """When *folder* was created, as a timestamp, per platform.
 
-    Why per platform: ``st_ctime`` is the creation time only on Windows (on Linux and macOS it is the inode change
-    time, which moves on every rename or chmod and would mislabel the folder as new). macOS exposes the real
-    creation time as ``st_birthtime``; Linux filesystems often have none, so the modification time is the fallback.
+    ``st_birthtime`` is the real creation time wherever Python exposes it (macOS, BSDs, Windows from Python 3.12),
+    so it is tried first. Without it, ``st_ctime`` is the creation time only on Windows (older Pythons; on Linux and
+    macOS it is the inode change time, which moves on every rename or chmod and would mislabel the folder as new),
+    so every other platform falls back to the modification time.
     """
     st = folder.stat()
+    birth = getattr(st, "st_birthtime", None)
+    if birth is not None:
+        return float(birth)
     if sys.platform == "win32":
         return st.st_ctime
-    # getattr: st_birthtime exists on macOS (and some BSDs) only.
-    return float(getattr(st, "st_birthtime", st.st_mtime))
+    return float(st.st_mtime)
 
 
-def folder_updated(folder: Path, files: list[tuple[Path, int]]) -> float:
-    """The most recent modification among *files*, or the folder's own modification time when it holds none."""
-    newest: float | None = None
-    for path, _size in files:
-        try:
-            m = path.stat().st_mtime
-        except OSError:
-            # A file that vanished mid-scan does not count.
-            continue
-        newest = m if newest is None or m > newest else newest
-    return newest if newest is not None else folder.stat().st_mtime
+def folder_updated(folder: Path, mtimes: list[float]) -> float:
+    """The most recent modification among the files' *mtimes*, or the folder's own modification time when it holds none."""
+    return max(mtimes) if mtimes else folder.stat().st_mtime
 
 
 def where_label(folder: Path) -> dict:
@@ -499,7 +504,9 @@ def where_label(folder: Path) -> dict:
     text = str(folder)
     if sys.platform == "win32":
         letter = os.path.splitdrive(text)[0]
-        return {"kind": "drive", "name": letter} if letter else {"kind": "none", "name": ""}
+        # A network path (\\server\share) has no drive letter: splitdrive returns the whole UNC prefix, which the
+        # page would print as "drive \\server\share". Only a letter-and-colon prefix is a drive.
+        return {"kind": "drive", "name": letter} if letter and not letter.startswith(("\\\\", "//")) else {"kind": "none", "name": ""}
     if sys.platform == "darwin":
         parts = Path(text).parts
         # parts is ("/", "Volumes", "<name>", ...) for a mounted volume.
@@ -514,11 +521,12 @@ def store_row(folder: Path, active: bool) -> dict:
     from hub.pc_profile import model_store  # noqa: PLC0415 - shared folder helpers
 
     parts = model_store.store_parts(folder)
-    files = _tree(parts)
+    walked = _walk(parts)
+    files = [(p, size) for p, size, _m in walked]
     blob_dir = folder / "blobs"
     try:
         created = _iso_day(folder_created(folder))
-        updated = _iso_day(folder_updated(folder, files))
+        updated = _iso_day(folder_updated(folder, [m for _p, _s, m in walked]))
     except OSError:
         # An unreadable folder shows no dates rather than failing the whole scan.
         created = updated = None

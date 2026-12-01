@@ -217,9 +217,12 @@ export function blobsView(ctx: TabContext): BlobsView {
       return b;
     }
     // Ignore and Use run through their own ops (nothing is deleted); the rest go through the token.
-    return ask.what === "ignore" || ask.what === "use"
-      ? { op: ask.what === "ignore" ? "blobsIgnore" : "blobsUse", args: { path: ask.path }, label: SURE_KEY, armed: true }
-      : { op: "blobsDo", label: SURE_KEY, token: armedToken, armed: true };
+    if (ask.what === "ignore" || ask.what === "use") {
+      return { op: ask.what === "ignore" ? "blobsIgnore" : "blobsUse", args: { path: ask.path }, label: SURE_KEY, armed: true };
+    }
+    // A host that issues no one-click token cannot run the confirmed click (blobsDo without a token only refreshes,
+    // silently), so the button is not armed: it keeps its own label rather than promising an action that never runs.
+    return armedToken ? { op: "blobsDo", label: SURE_KEY, token: armedToken, armed: true } : b;
   };
   const stores = scan.stores.map((s): BlobsStoreRow => ({
     path: s.path, where: s.where || { kind: "none", name: "" }, created: s.created || null, updated: s.updated || null,
@@ -432,11 +435,9 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
         args: ["engines", "blobs", "--ignore", path, "--format", "json"], log: "onFailure", resultInTab: true });
       if (outcome.ok && m.scan) {
         m.scan = { ...m.scan, stores: m.scan.stores.filter((s) => s.path.toLowerCase() !== path.toLowerCase()) };
-        // No silent action: the row vanishes, so the result is said in the part.
-        settle(ctx, m, outcome);
-      } else {
-        settle(ctx, m, outcome);
       }
+      // No silent action: on success the row vanishes and on failure the part shows the error, so both say the result.
+      settle(ctx, m, outcome);
     }
     ctx.refresh();
     return true;
