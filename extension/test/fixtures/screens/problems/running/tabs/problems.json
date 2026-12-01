@@ -14,35 +14,43 @@
   "languages": [
     {
       "locale": "de",
-      "name": "German"
+      "name": "German",
+      "missing": 6
     },
     {
       "locale": "es",
-      "name": "Spanish"
+      "name": "Spanish",
+      "missing": 6
     },
     {
       "locale": "fr",
-      "name": "French"
+      "name": "French",
+      "missing": 6
     },
     {
       "locale": "it",
-      "name": "Italian"
+      "name": "Italian",
+      "missing": 6
     },
     {
       "locale": "ja",
-      "name": "Japanese"
+      "name": "Japanese",
+      "missing": 6
     },
     {
       "locale": "ko",
-      "name": "Korean"
+      "name": "Korean",
+      "missing": 6
     },
     {
       "locale": "pt-BR",
-      "name": "Portuguese (Brazil)"
+      "name": "Portuguese (Brazil)",
+      "missing": 6
     },
     {
       "locale": "zh",
-      "name": "Chinese"
+      "name": "Chinese",
+      "missing": 6
     }
   ],
   "groups": [

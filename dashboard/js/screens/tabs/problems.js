@@ -43,6 +43,11 @@
 
   // The group id of the short-label warnings (severity and kind, as the check counts them).
   const LABEL_GROUP = "warning:short_label";
+  // Texts listed per step in one language of the Missing view. Fix: the Missing kind drew every listed
+  // text (up to 500) as a full card inside one list group, so a project with thousands of untranslated
+  // texts built tens of thousands of nodes and closing the group froze the screen. Now a language's
+  // texts are built only when it is opened, this many at a time.
+  const MISSING_PAGE = 50;
 
   /** A plural string of this tab ("problems.x" + one/other). */
   function tp(base, count, params) {
@@ -88,6 +93,12 @@
     const bars = {};
     const menus = {};
     const parts = {};
+    // The Missing view, per language: open or closed, and how many of its texts are listed (paging).
+    // Kept across redraws so a new state never closes what the reader opened.
+    const missingOpen = {};
+    const missingShown = {};
+    // A missing text asked for by a focus request: its language opens at the page that holds it.
+    let missingFocus = null;
 
     /** Remember the view choices that should outlive the panel (never the selection or search). */
     function remember() {
@@ -126,6 +137,21 @@
       return (state.rows || []).filter(passes);
     }
 
+    /** True for a text with no translation yet: it lives in the Missing view, never in the grouped list. */
+    function isMissing(row) {
+      return row.severity === "missing";
+    }
+
+    /** The rows of the grouped list: every shown row except the missing ones (they have their own view). */
+    function listRows() {
+      return shownRows().filter(function (r) { return !isMissing(r); });
+    }
+
+    /** The shown missing rows of one language, in the check's order. */
+    function missingRowsOf(locale) {
+      return shownRows().filter(function (r) { return isMissing(r) && r.locale === locale; });
+    }
+
     // ------------------------------------------------------------ building the parts once
 
     /** Build the tab's fixed shell; every part is filled in place by update(). */
@@ -142,6 +168,8 @@
       parts.notice = el("div", { class: "pr-notice-slot" });
       parts.confirm = el("div", { class: "pr-confirm-slot" });
       parts.bad = el("div", { class: "pr-bad-slot" });
+      // The Missing view: one line per language with Translate These, texts folded under each.
+      parts.missing = el("section", { class: "pr-missing", "aria-label": t("problems.kind.missing"), hidden: true });
       parts.chips = kit.chips({ label: t("problems.chips.label"), items: [], onSelect: chipSelected });
       parts.search = el("input", { type: "search", class: "pr-search", placeholder: t("problems.search.placeholder"),
         "aria-label": t("problems.search.label") });
@@ -174,7 +202,7 @@
       // The primary button sits under the headline, so it is in view without scrolling; the card about
       // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
       parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.actions, parts.actionsSlot,
-        parts.toolbar, parts.filters.node, parts.lines, parts.bad]);
+        parts.toolbar, parts.filters.node, parts.lines, parts.missing, parts.bad]);
       parts.list = null;
       rebuildList();
       kit.append(holder, [parts.state, parts.body]);
@@ -194,8 +222,9 @@
           selection = ids;
           drawActions();
         } });
-      // Before the saved-translations card, also when the list is rebuilt for another grouping.
-      parts.body.insertBefore(parts.list.node, parts.bad);
+      // Before the Missing view and the saved-translations card, also when the list is rebuilt for
+      // another grouping: the broken and warning texts come first, as the worst.
+      parts.body.insertBefore(parts.list.node, parts.missing);
     }
 
     // ------------------------------------------------------------ user choices
@@ -263,7 +292,10 @@
       if ((focus.problemId || focus.key) && !rows.length) {
         focusNote = t("problems.focus.gone");
       }
-      pendingSelect = rows.map(function (r) { return r.id; });
+      // A missing text is not in the grouped list: the Missing view opens its language at its page instead.
+      const missingRow = rows.filter(isMissing)[0];
+      missingFocus = missingRow ? missingRow.id : null;
+      pendingSelect = rows.filter(function (r) { return !isMissing(r); }).map(function (r) { return r.id; });
     }
 
     /** Draw everything from state and the view choices. */
@@ -284,6 +316,8 @@
       parts.tools.hidden = clean;
       parts.filters.node.hidden = clean || parts.filters.node.hidden;
       parts.list.node.hidden = clean;
+      // A clean result has no missing texts either; drawList() shows the Missing view again when needed.
+      parts.missing.hidden = true;
       if (!clean) {
         drawList();
       }
@@ -468,17 +502,32 @@
     /** One-line facts under the filters: rows left out by the check, the unused search still running. */
     function drawLines() {
       parts.lines.replaceChildren();
-      if (state.truncated) { parts.lines.appendChild(el("p", { class: "kit-muted", text: t("problems.line.truncated") })); }
+      // Fix: "Only the first 500 of each kind are listed" showed for the Missing kind too, a dead end with
+      // thousands of untranslated texts. The Missing view now says per language that Translate These
+      // covers every one, so this line stays only for a kind of the grouped list that was cut short.
+      if (state.truncated && cutKinds()) { parts.lines.appendChild(el("p", { class: "kit-muted", text: t("problems.line.truncated") })); }
       if (state.unusedPending) {
         parts.lines.appendChild(el("p", { class: "kit-muted pr-pending" }, [kit.spinner(), el("span", { text: t("problems.line.unused_pending") })]));
       }
     }
 
+    /**
+     * True when a kind of the grouped list (not Missing) has fewer rows than the check counted, that is
+     * the check left some out. Known rows count as listed: they are only hidden by a filter.
+     */
+    function cutKinds() {
+      const rows = state.rows || [];
+      return (state.groups || []).some(function (g) {
+        if (g.severity === "missing") { return false; }
+        return g.count > rows.filter(function (r) { return r.group === g.id; }).length;
+      });
+    }
+
     // ------------------------------------------------------------ the list
 
-    /** The list groups for the current filters and grouping. */
+    /** The list groups for the current filters and grouping (the missing texts are drawn by drawMissing). */
     function listGroups() {
-      const rows = shownRows();
+      const rows = listRows();
       const errors = state.errors || {};
       const busy = state.busy || [];
       const toRow = function (row) {
@@ -508,7 +557,8 @@
         if (whole) { groups.push(labelGroup(whole, labels, toRow)); }
         return firstOpen(groups.filter(function (g) { return g.rows.length; }));
       }
-      return firstOpen((state.groups || []).map(function (g) {
+      // The Missing kind has its own view, grouped by language, so it is no group of this list.
+      return firstOpen((state.groups || []).filter(function (g) { return g.severity !== "missing"; }).map(function (g) {
         const mine = rows.filter(function (r) { return r.group === g.id; });
         if (g.id === LABEL_GROUP) { return labelGroup(g, mine, toRow); }
         // Unfiltered, the check's exact count is shown (rows may have been cut short); filtered, the rows shown.
@@ -552,6 +602,10 @@
       const held = !editing && active && active.dataset && active.dataset.act ? { row: active.dataset.row, act: active.dataset.act } : null;
       const groups = listGroups();
       parts.list.update(groups);
+      // Only missing texts left (or the Missing chip chosen): the empty list would say "No problems
+      // match" above them, so it steps aside and the Missing view stands alone.
+      const missingShownNow = drawMissing();
+      if (!groups.length && missingShownNow) { parts.list.node.hidden = true; }
       // A filter or a search asks to see the matches, so their groups open (not remembered as a choice).
       // The short labels stay closed until opened, as before.
       if (filtered()) {
@@ -761,6 +815,201 @@
           : null,
         // This row's run bar, question and result line appear here, under the button that was clicked.
         kit.runSlot("row:" + row.id)]);
+    }
+
+    // ------------------------------------------------------------ the Missing view
+
+    /**
+     * The languages the Missing view lists, each with the count its line says. Unsearched, the count is
+     * the check's exact one per language (the rows may be cut short at 500), less known texts hidden by
+     * the known filter; a search counts the texts that match. A language with nothing left is left out.
+     */
+    function missingLanguages() {
+      // Another chip or another kind chosen: the Missing view has nothing to show.
+      if (view.severity && view.severity !== "missing") { return []; }
+      // The check's own total is the authority: none missing means no language line at all.
+      if (!(state.totals && state.totals.missing)) { return []; }
+      if (view.kind && view.kind !== "missing") { return []; }
+      return (state.languages || []).filter(function (l) { return !view.locale || l.locale === view.locale; })
+        .map(function (l) {
+          const rows = missingRowsOf(l.locale);
+          const hiddenKnown = view.showKnown ? 0 : (state.rows || []).filter(function (r) {
+            return isMissing(r) && r.known && r.locale === l.locale;
+          }).length;
+          const count = view.search ? rows.length : Math.max(0, (l.missing || 0) - hiddenKnown);
+          return { locale: l.locale, name: l.name, count: count, rows: rows };
+        })
+        .filter(function (l) { return l.count > 0; });
+    }
+
+    /**
+     * Draw the Missing view: a next-step line, then one line per language ("French: 4,660 not
+     * translated") with Translate These and a Show Texts toggle. Rows are built only for open languages,
+     * a page at a time, so a project with thousands of untranslated texts stays light. Returns true when
+     * the view is shown.
+     */
+    function drawMissing() {
+      const node = parts.missing;
+      node.replaceChildren();
+      const langs = missingLanguages();
+      node.hidden = !langs.length;
+      if (!langs.length) { return false; }
+      // A focus request for one missing text: open its language at the page that holds it.
+      if (missingFocus) {
+        langs.forEach(function (l) {
+          const at = l.rows.map(function (r) { return r.id; }).indexOf(missingFocus);
+          if (at >= 0) {
+            missingOpen[l.locale] = true;
+            missingShown[l.locale] = Math.max(missingShown[l.locale] || MISSING_PAGE, Math.ceil((at + 1) / MISSING_PAGE) * MISSING_PAGE);
+          }
+        });
+      }
+      // The first language's button is the tab's one primary only when the missing texts are all that is
+      // shown: the action bar then offers nothing, while any other row may bring its own primary (Fix,
+      // Remove Unused) and two primaries would compete. An open question keeps its own button the primary.
+      const leadPrimary = !state.confirm && !listRows().length;
+      const next = el("p", { class: "pr-miss-next" }, [
+        el("span", { text: t("problems.missing.next") }),
+        // The recheck shows in the screen header (spinner and step); the button turns busy at once.
+        kit.button({ label: t("problems.missing.check_again"), kind: "link", icon: "refresh", busyOnClick: true,
+          onClick: function () { ctx.send({ type: "refresh" }); } })
+      ]);
+      const list = el("ul", { class: "pr-miss-langs", role: "list" }, langs.map(function (l, i) {
+        return missingLanguage(l, i === 0 && leadPrimary);
+      }));
+      kit.append(node, [el("h3", { class: "pr-miss-title", text: t("problems.kind.missing") }), next, list,
+        // The run bar and the result line of Translate These (a refused open) appear here.
+        kit.runSlot("missing")]);
+      if (missingFocus) {
+        // A NodeList has no find(); copy it first.
+        const target = Array.prototype.slice.call(node.querySelectorAll("li.pr-miss-row"))
+          .find(function (li) { return li.dataset.id === missingFocus; });
+        missingFocus = null;
+        if (target) {
+          target.classList.add("is-selected");
+          if (typeof target.scrollIntoView === "function") { target.scrollIntoView({ block: "center", behavior: kit.reducedMotion() ? "auto" : "smooth" }); }
+        }
+      }
+      return true;
+    }
+
+    /**
+     * One language of the Missing view: the count line (the one status mark, on the outer element),
+     * Translate These, the Show Texts toggle and, when open, its listed texts.
+     */
+    function missingLanguage(lang, primary) {
+      const id = "pr-miss-" + String(lang.locale).replace(/[^A-Za-z0-9_-]/g, "_");
+      const area = el("div", { class: "pr-miss-area", id: id, hidden: true });
+      const translate = kit.button({ label: t("problems.missing.translate"), icon: "play", kind: primary ? "primary" : "secondary",
+        ariaLabel: t("problems.missing.translate_aria", { language: lang.name }),
+        // Opens Run > Translate; nothing runs from here.
+        onClick: function () { ctx.op("translateMissing", { locale: lang.locale }); } });
+      const toggle = kit.button({ label: t("problems.missing.show"), kind: "link", icon: "chevron-right", busyOnClick: false,
+        ariaLabel: t("problems.missing.show_aria", { language: lang.name }),
+        onClick: function () { setLanguageOpen(lang, area, toggle, !missingOpen[lang.locale]); } });
+      toggle.setAttribute("aria-controls", id);
+      const item = el("li", { class: "pr-miss-lang", dataset: { locale: lang.locale } }, [
+        el("div", { class: "pr-miss-head" }, [
+          kit.flag(lang.locale, null),
+          el("span", { class: "pr-miss-count", text: tp("problems.missing.language", lang.count, { language: lang.name, count: kit.number(lang.count) }) }),
+          kit.status({ level: kit.level("missing"), compact: true }).node,
+          translate, toggle]),
+        area]);
+      // The language's one status mark: the border of its own line, never one per text under it.
+      kit.statusFrame(item, "missing");
+      setLanguageOpen(lang, area, toggle, Boolean(missingOpen[lang.locale]));
+      return item;
+    }
+
+    /**
+     * Open or close one language's texts. Fix: closing used to hide a list group holding every listed
+     * text as a full card, which froze the screen. Closing now only sets "hidden" on this language's
+     * small area; opening builds its first page of compact rows once, without redrawing the tab.
+     */
+    function setLanguageOpen(lang, area, toggle, open) {
+      missingOpen[lang.locale] = open;
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.querySelectorAll(".btn-label")[0].textContent = t(open ? "problems.missing.hide" : "problems.missing.show");
+      toggle.classList.toggle("is-open", open);
+      // Built on the first opening only; a later close and open reuse the same rows.
+      if (open && !area.dataset.built) { fillLanguage(lang, area); }
+      area.hidden = !open;
+    }
+
+    /** Fill one language's area: the cap line when the check listed fewer than it counted, a page of rows, Show More. */
+    function fillLanguage(lang, area) {
+      area.dataset.built = "1";
+      area.replaceChildren();
+      const shown = Math.min(lang.rows.length, missingShown[lang.locale] || MISSING_PAGE);
+      // The check lists at most 500 texts of a kind; the line says plainly that the button covers the rest.
+      if (lang.rows.length < lang.count) {
+        area.appendChild(el("p", { class: "kit-muted pr-miss-cap", text: t("problems.missing.capped",
+          { listed: kit.number(lang.rows.length), count: kit.number(lang.count) }) }));
+      }
+      const rows = el("ul", { class: "pr-miss-rows", role: "list", "aria-label": t("problems.missing.list_label", { language: lang.name }) },
+        lang.rows.slice(0, shown).map(missingRow));
+      area.appendChild(rows);
+      const rest = lang.rows.length - shown;
+      // More listed texts than one page: the next page is one click, never a dead end.
+      if (rest > 0) {
+        const step = Math.min(MISSING_PAGE, rest);
+        area.appendChild(el("div", { class: "pr-miss-more" }, [
+          el("span", { class: "kit-muted", text: t("problems.missing.shown", { shown: kit.number(shown), listed: kit.number(lang.rows.length) }) }),
+          kit.button({ label: tp("problems.missing.more", step), kind: "link", busyOnClick: false, onClick: function () {
+            missingShown[lang.locale] = shown + step;
+            fillLanguage(lang, area);
+            // The keyboard goes to the first new text, so the reader carries on where the list grew.
+            const added = lang.rows[shown];
+            if (added) { focusRowButton(added.id, "edit"); }
+          } })]));
+      }
+    }
+
+    /** The menu entries of a compact missing row: the first place of use (no link on the row) and the rest. */
+    function missingMenuItems(row) {
+      const items = menuItems(row);
+      if (row.actions.indexOf("where") >= 0 && row.where[0]) {
+        items.unshift({ id: "where", icon: "go-to-file", label: t("problems.button.where") });
+      }
+      return items;
+    }
+
+    /**
+     * One missing text as a one-line row: its ID, its English and a small Edit; the other actions are in
+     * its menu. The language is said once by the line above, so the row never repeats it.
+     */
+    function missingRow(row) {
+      const edit = kit.button({ label: t("problems.button.edit"), kind: "link", icon: "edit", busyOnClick: false,
+        ariaLabel: t("problems.button.aria", { action: t("problems.button.edit"), row: rowLabel(row) }),
+        onClick: function () { rowAction(currentRow(row.id) || row, "edit"); } });
+      edit.dataset.row = row.id;
+      edit.dataset.act = "edit";
+      const items = missingMenuItems(row);
+      const menu = menus[row.id] || (menus[row.id] = kit.menu({ label: t("problems.menu.label", { row: rowLabel(row) }), items: items,
+        onSelect: function (id) { rowAction(currentRow(row.id) || row, id); } }));
+      menu.update(items);
+      if (menu.button && menu.button.dataset) {
+        menu.button.dataset.row = row.id;
+        menu.button.dataset.act = "menu";
+      }
+      const note = (state.notes || {})[row.id] || null;
+      const li = el("li", { class: "pr-miss-row", dataset: { id: row.id } }, [
+        el("div", { class: "pr-miss-line" }, [
+          el("code", { class: "pr-id kit-muted", text: row.key }),
+          el("span", { class: "pr-miss-en", lang: "en", title: row.english, text: row.english }),
+          row.known ? el("span", { class: "pr-tag", text: t("problems.row.known") }) : null,
+          edit, items.length ? menu.button : null]),
+        editorFor(row), pickerFor(row), barFor(row),
+        // A project-list change went through: its green line, with the button that saves it.
+        note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
+          kit.button({ label: t("problems.note.save"), kind: "link", busyOnClick: false,
+            onClick: function () { ctx.send({ type: "switchTab", tab: "overview" }); } })]), "ok") : null,
+        // A refused write says why in the row that asked.
+        (state.errors || {})[row.id] ? el("p", { class: "pr-miss-error", role: "status", text: state.errors[row.id] }) : null,
+        kit.runSlot("row:" + row.id)]);
+      // Right-click and the menu keys open the row's menu, as on the cards of the grouped list.
+      menu.attach(li);
+      return li;
     }
 
     /** The newest copy of a row (a menu chosen after a redraw acts on current data). */
@@ -982,7 +1231,9 @@
         items.push(kit.primary(tp("problems.primary.remove_unused", unused.length), function () {
           ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) });
         }, { icon: "trash" }));
-      } else if (shownRows().length) {
+      } else if (listRows().length) {
+        // Only for the grouped list: the Missing view has its own next step (Translate These), so a
+        // screen of missing texts alone is not told "No safe fixes here".
         items.push(el("p", { class: "kit-muted", text: t("problems.primary.none") }));
       }
       // Hide Known Problems is a quiet secondary choice beside the primary (plan 7.5).

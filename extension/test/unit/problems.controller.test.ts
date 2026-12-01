@@ -346,9 +346,28 @@ describe("Problems actions", () => {
     assert.equal(rig({ checks: { issues: passed("issues", closed) } }).state().rows.find((x) => x.id === row.id)!.issue, null);
   });
 
+  it("each language carries its exact missing count, and Translate These only opens Run > Translate", async () => {
+    const r = rig();
+    const s = r.state();
+    // The per-language counts come from the check and add up to the headline's missing total.
+    assert.equal(s.languages.reduce((n, l) => n + l.missing, 0), s.totals.missing);
+    const lang = s.languages.find((l) => l.missing > 0)!;
+    const opened: unknown[] = [];
+    r.ctx.open = (tab, focus) => { opened.push([tab, focus]); };
+    await controller.handle("translateMissing", { locale: lang.locale }, r.ctx);
+    // Nothing runs from Problems: the click opens the Translate tab, where the owner confirms a run.
+    assert.deepEqual(opened, [["translate", { locale: lang.locale }]]);
+    assert.equal(r.runs.length, 0);
+    assert.equal(controller.anchor!("translateMissing", { locale: lang.locale }, r.ctx), "missing");
+    // A language with nothing missing, or a forged value, opens nothing and says why.
+    await controller.handle("translateMissing", { locale: "xx-forged" }, r.ctx);
+    assert.equal(opened.length, 1);
+    assert.match(r.state().notice!.text, /nothing left to translate/);
+  });
+
   it("every op leaves something visible: a run, a confirm bar or a redraw", async () => {
     for (const op of ["fix", "edit", "fine", "keepText", "keepWord", "remove", "removeUnused", "hideKnown", "forgetBad", "meaning",
-      "openIssue", "undo", "dismiss", "clearError", "nonsense"]) {
+      "openIssue", "translateMissing", "undo", "dismiss", "clearError", "nonsense"]) {
       const r = rig();
       await controller.handle(op, { ids: ["nope"], id: "nope" }, r.ctx);
       assert.ok(r.runs.length + r.confirms.length + r.refreshes() > 0, op);

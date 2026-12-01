@@ -180,7 +180,8 @@ export interface ProblemsState {
   totals: { broken: number; warnings: number; missing: number; unused: number | null; languages: number };
   unusedPending: boolean;
   truncated: boolean;
-  languages: { locale: string; name: string }[];
+  /** Target languages in project order; `missing` is that language's exact count of texts not translated yet. */
+  languages: { locale: string; name: string; missing: number }[];
   groups: GroupView[];
   rows: RowView[];
   /** Problems already on the known list (hidden by default). */
