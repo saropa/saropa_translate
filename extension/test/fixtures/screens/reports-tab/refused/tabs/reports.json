@@ -115,5 +115,7 @@
     "note": null
   },
   "pending": null,
-  "confirm": null
+  "confirm": null,
+  "approvalSwitch": null,
+  "approvalNote": null
 }

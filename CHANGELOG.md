@@ -43,6 +43,7 @@ This version shows each Setup action's progress, errors and questions inside the
 
 ### Fixed
 
+- Translate and Reports keep each fact once and each fix inside its own card. The model is named in the engine card only; waiting languages are plain rows with no warning (only the language being translated shows a badge); the result card and failed export, commit check and README messages carry Open Log themselves instead of pointing at a bar above; failed counts have a Count Again button; a missing regional language has an Add Regional English button; and a refused write offers Allow Changes in the card instead of sending the user to Review.
 - On Setup > Engines, a failure, progress line, result or question for an action now appears inside the
   step that owns the button you clicked (Ollama, Model, the upgrade card, the follow-ups, the model
   table, the engine list), with its Open Log link, instead of in a banner at the top of the screen. The

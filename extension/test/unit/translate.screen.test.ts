@@ -71,7 +71,10 @@ const EXPECTED: Record<string, string | null> = {
 describe("translate screen states", () => {
   it("a failure names the log and the next step, never the command's own line", () => {
     const l = show("failed", { regional: null, regionalError: { log: "D:/r.log", logRef: "ref-r" } });
-    assert.ok(l.panel.textContent.includes("Press Refresh to count again."));
+    assert.ok(l.panel.textContent.includes("The log says what went wrong."));
+    // The fix is a button inside the failure card, not a sentence about the refresh icon.
+    button(l.panel, "Count Again").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "refresh" });
     assert.ok(l.panel.textContent.includes("20261129_140311_saropa_translate.log"));
     assert.ok(l.panel.textContent.includes("D:/r.log"));
     assert.ok(!l.panel.textContent.includes("no model chosen"));
@@ -176,5 +179,37 @@ describe("translate screen states", () => {
     assert.match(l.panel.textContent, /Translating/);
     assert.match(l.panel.textContent, /Stop keeps everything already written\./);
     assert.ok(l.panel.querySelectorAll("input.translate-tick").every((b) => b.disabled));
+  });
+  // Owner UI rules: the log, the fix and the status live inside the card that owns them.
+  it("the result card holds Open Log itself and never points at a bar above", () => {
+    const base = json(path.join(STATES, "finished_held", "tabs", "translate.json"));
+    const l = show("finished_held", { result: { ...base.result, log: "D:/run.log", logRef: "ref-run" } });
+    assert.doesNotMatch(l.panel.textContent, /bar above/);
+    button(l.panel, "Open Log").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "openRef", ref: "ref-run" });
+  });
+
+  it("waiting language rows are plain: no Waiting badge, no frame; only the running one is badged", () => {
+    const l = show("ready");
+    assert.doesNotMatch(l.panel.textContent, /Waiting/);
+    const rows = l.panel.querySelectorAll("li.translate-row");
+    assert.ok(rows.length > 0);
+    assert.ok(rows.every((row) => !row.classList.contains("kit-framed")));
+    const run = show("running");
+    assert.match(run.panel.textContent, /Translating/);
+  });
+
+  it("names the model once: the engine card, not the line under the button", () => {
+    const l = show("ready");
+    assert.doesNotMatch(l.panel.textContent, /Model:/);
+    assert.equal(l.panel.textContent.split("Qwen 3 8B").length - 1, 1);
+  });
+
+  it("with no regional language the fix is a button, not a sentence about another tab", () => {
+    const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    const l = show("ready", { regional: { ...base.regional, locales: [], create: [], writes: 0, changes: [], errors: 0 } });
+    assert.doesNotMatch(l.panel.textContent, /Overview tab/);
+    button(l.panel, "Add Regional English").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen" });
   });
 });

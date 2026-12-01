@@ -117,5 +117,7 @@
     "id": "fixture",
     "text": "Add the commit check to .git/hooks/pre-commit?",
     "action": "Add Commit Check"
-  }
+  },
+  "approvalSwitch": null,
+  "approvalNote": null
 }

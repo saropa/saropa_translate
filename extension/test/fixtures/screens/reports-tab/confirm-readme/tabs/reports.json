@@ -117,5 +117,7 @@
     "id": "fixture",
     "text": "Write the progress table into README.md?",
     "action": "Write Progress Table"
-  }
+  },
+  "approvalSwitch": null,
+  "approvalNote": null
 }

@@ -1482,7 +1482,11 @@
         status({ level: "problem" }).node]),
       s.fix ? el("p", { class: "kit-failure-fix", text: s.fix }) : null,
       s.log ? el("p", { class: "kit-log" }, [el("span", { text: t("kit.run.log_label") }), el("code", { class: "kit-path", text: s.log })]) : null,
-      s.onOpenLog ? button({ label: t("kit.run.open_log"), icon: "go-to-file", onClick: s.onOpenLog, busyOnClick: false }) : null
+      // retry: {label, onClick} puts the fix inside the card that failed (never "use the refresh icon").
+      s.retry || s.onOpenLog ? el("div", { class: "kit-actions" }, [
+        // Open Log first: it is the tab's primary after a failed check.
+        s.onOpenLog ? button({ label: t("kit.run.open_log"), icon: "go-to-file", onClick: s.onOpenLog, busyOnClick: false }) : null,
+        s.retry ? button({ label: s.retry.label, onClick: s.retry.onClick, busyOnClick: false }) : null]) : null
     ]);
     const lastGood = s.lastGood && s.lastGood.node ? el("div", { class: "kit-last-good" }, [
       el("p", { class: "kit-last-good-label" }, relTime(s.lastGood.at, "kit.state.last_good")),
