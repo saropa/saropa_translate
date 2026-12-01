@@ -406,6 +406,50 @@ describe("screen host", () => {
     assert.ok(of(p.posted, "frame").pop()!.frame.checkedAt);
   });
 
+  it("an unchanged frame or check-driven tab state is not posted again (no repaint flicker)", async () => {
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await flush();
+    // Settle: the checks that start by themselves have posted what they will.
+    const frames = of(p.posted, "frame").length;
+    r.host.runChanged("audit");
+    r.host.runChanged("audit");
+    assert.ok(of(p.posted, "frame").length <= frames + 1, "an identical frame is posted at most once more");
+    const tabs = of(p.posted, "tab").length;
+    r.host.sendTab("problems", true);
+    const afterFirst = of(p.posted, "tab").length;
+    r.host.sendTab("problems", true);
+    assert.equal(of(p.posted, "tab").length, afterFirst, "same state, skipSame: dropped");
+    assert.ok(afterFirst <= tabs + 1);
+    // A click's answer is never dropped: delivering it ends the button's busy look.
+    r.host.sendTab("problems");
+    assert.equal(of(p.posted, "tab").length, afterFirst + 1);
+  });
+
+  it("closing the panel and an init forget what was posted, so a fresh screen gets its frame and tab again", async () => {
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await flush();
+    r.host.sendTab("problems", true);
+    // Re-init (the screen restarts): the identical state must be posted again, not dropped as "already shown".
+    const before = of(p.posted, "tab").length;
+    await p.send({ type: "ready" });
+    await flush();
+    assert.ok(of(p.posted, "tab").length > before, "init re-posts the active tab");
+    // Close and reopen: a new empty panel gets the tab even with skipSame.
+    p.close();
+    r.host.open("problems");
+    const q = r.panels.made.filter((x) => x.section === "audit").pop()!;
+    await q.send({ type: "ready" });
+    await flush();
+    assert.ok(of(q.posted, "tab").length >= 1, "the reopened panel is not starved by the old cache");
+    assert.ok(of(q.posted, "init")[0].frame, "init carries the frame");
+  });
+
   it("open with a focus hands it to the tab's controller and passes command args on", async () => {
     const r = rig();
     const focused: unknown[] = [];

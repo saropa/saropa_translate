@@ -120,6 +120,14 @@ export class ScreenHost {
   private readonly localFolds: Record<string, boolean> = {};
   private readonly screens = new Map<SectionId, Screen>();
   private readonly versions = new Map<TabId, number>();
+  /**
+   * The JSON of the last frame posted per section and the last state posted per tab. Why: every check
+   * result and progress tick re-posted the whole frame and the whole tab state even when nothing in
+   * them changed, and the screen rebuilt the header spinner and the tab's cards each time, which
+   * flickered the whole screen while checks ran. An identical message is now dropped here.
+   */
+  private readonly lastFrames = new Map<SectionId, string>();
+  private readonly lastStates = new Map<TabId, string>();
   private readonly memory = new Map<TabId, Record<string, unknown>>();
   /** The focus one tab handed another (TabContext.open), newest per receiving tab. */
   private readonly focuses = new Map<TabId, { seq: number; value: unknown }>();
@@ -431,9 +439,16 @@ export class ScreenHost {
     if (!screen.ready) {
       return;
     }
+    // init rebuilds the screen from nothing, so what was last posted no longer shows; forget it.
+    this.lastFrames.delete(screen.section);
+    SECTION_TABS[screen.section].forEach((id) => this.lastStates.delete(id));
+    // Fix: init carries a frame too, but it was not recorded, so the first real frame after init was posted
+    // again even when identical, one needless header rebuild per open. Record it as what is on screen.
+    const initFrame = this.frame(screen.section);
+    this.lastFrames.set(screen.section, JSON.stringify(initFrame));
     const t = this.deps.t;
     screen.handle.post({
-      type: "init", section: screen.section, active: screen.active, frame: this.frame(screen.section), dev: this.deps.dev(),
+      type: "init", section: screen.section, active: screen.active, frame: initFrame, dev: this.deps.dev(),
       tabs: SECTION_TABS[screen.section].map((id) => ({ id, label: tabLabel(id, t), count: this.count(id) })),
       features: { translation: this.deps.translation, options: this.deps.options(), flags: this.deps.flags?.() },
       strings: this.deps.strings(), lang: this.deps.lang,
@@ -446,12 +461,19 @@ export class ScreenHost {
   private sendFrame(section: SectionId): void {
     const screen = this.screens.get(section);
     if (screen?.ready) {
-      screen.handle.post({ type: "frame", frame: this.frame(section) });
+      const frame = this.frame(section);
+      // Same frame as the one on screen: nothing to repaint (see lastFrames).
+      const json = JSON.stringify(frame);
+      if (this.lastFrames.get(section) === json) {
+        return;
+      }
+      this.lastFrames.set(section, json);
+      screen.handle.post({ type: "frame", frame });
     }
   }
 
   /** Send a tab's view model to its screen, when that screen is open and ready. */
-  sendTab(tab: TabId): void {
+  sendTab(tab: TabId, skipSame = false): void {
     const screen = this.screens.get(sectionOf(tab));
     if (!screen?.ready) {
       return;
@@ -470,6 +492,14 @@ export class ScreenHost {
       const sample = this.deps.fixtures?.tabs.has(tab) ? view.confirm ?? null : null;
       state = { ...view, confirm: this.confirms.view(tab) ?? sample };
     }
+    // A state identical to the one on screen (a check finished with the same answer) would only make the
+    // tab rebuild its cards for nothing, flickering the screen; drop it. Only check-driven sends ask for
+    // this: a click's answer must always arrive, because delivering it is what ends the button's busy look.
+    const json = JSON.stringify(state);
+    if (skipSame && this.lastStates.get(tab) === json) {
+      return;
+    }
+    this.lastStates.set(tab, json);
     const version = (this.versions.get(tab) || 0) + 1;
     this.versions.set(tab, version);
     screen.handle.post({ type: "tab", tab, state, version });
@@ -603,7 +633,7 @@ export class ScreenHost {
       // Counts on the tab strip may come from any tab of the screen, so the frame always goes.
       this.sendFrame(screen.section);
       if (this.shownKinds(screen.active).includes(kind)) {
-        this.sendTab(screen.active);
+        this.sendTab(screen.active, true);
       }
     }
   }
@@ -618,6 +648,9 @@ export class ScreenHost {
 
   private closed(section: SectionId): void {
     this.screens.delete(section);
+    // A reopened panel starts empty, so nothing is "already on screen".
+    this.lastFrames.delete(section);
+    SECTION_TABS[section].forEach((id) => this.lastStates.delete(id));
     this.updateVisible();
   }
 }
