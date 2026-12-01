@@ -27,6 +27,8 @@
   const el = kit.el;
   // How long "Copied" stays on a Copy button before it reads "Copy" again.
   const COPIED_MS = 1600;
+  // A card time must trail the header by at least this much before the stale line (and its Recheck) shows.
+  const STALE_MIN_MS = 60 * 1000;
 
   /** JSON of a value, to tell whether a part's data changed since it was drawn. */
   function sig(value) {
@@ -157,9 +159,11 @@
    * The Model step's facts under the version: tag and size, then installed date and build (owner ruling:
    * the model version is critical, so the step states everything that tells two builds apart).
    */
-  function modelFacts(ctx, m) {
+  function modelFacts(ctx, m, hasName) {
     const date = shortDate(m.installedDate);
-    const first = [m.tag, m.size].filter(Boolean).join(" · ");
+    // The heading already names the model in words, so the raw tag is shown only when there is no
+    // human name to show (each fact once per card).
+    const first = [hasName ? null : m.tag, m.size].filter(Boolean).join(" · ");
     const second = [date ? ctx.t("engines.node.installed", { date: date }) : null,
       m.build ? ctx.t("engines.table.build", { build: m.build.slice(0, 12) }) : null].filter(Boolean).join(" · ");
     return [first ? el("p", { class: "engines-node-fact engines-tag", text: first }) : null,
@@ -186,8 +190,39 @@
 
   /** The node's one sentence, or nothing when its text is empty (the badge already says it). */
   function detailLine(ctx, node) {
-    const text = ctx.t(node.detail, translateParams(ctx, node.params));
+    const params = translateParams(ctx, node.params);
+    // The Files "found" sentence counts languages, so it takes the plural form (one/other); "1 languages"
+    // was ungrammatical. Every other detail keeps its single string.
+    const counted = node.detail === "engines.node.files.found_detail" && node.params && typeof node.params.languages === "number";
+    const text = counted ? kit.tp(node.detail, node.params.languages, params) : ctx.t(node.detail, params);
     return text ? el("p", { class: "engines-node-detail", text: text }) : null;
+  }
+
+  /**
+   * "Checked 2 min ago" for a step whose own check is older than the screen's (the header time), with a
+   * Recheck button that re-runs only that step's own read-only check. A step as fresh as the header, or with
+   * no time of its own, draws nothing, so the same fact is never shown twice.
+   */
+  function staleLine(ctx, view, node) {
+    const own = node.checkedAt ? Date.parse(node.checkedAt) : NaN;
+    const header = view.checkedAt ? Date.parse(view.checkedAt) : NaN;
+    // A missing or unreadable time on either side cannot be compared, so nothing is claimed.
+    if (isNaN(own) || isNaN(header)) { return null; }
+    // Under a minute apart is clock skew or two checks of one refresh (the relative time could not even tell
+    // them apart), so no line is drawn; this also covers a card time that is newer than the header.
+    if (header - own < STALE_MIN_MS) { return null; }
+    // A failed check keeps its last good time: say so, so an old time never reads as a check that passed
+    // (the card's own failed status and the failure above the chart stay as they are).
+    const template = node.checkFailed ? "engines.node.last_good" : "kit.header.checked";
+    const kids = [el("p", { class: "kit-muted engines-node-fact" }, kit.relTime(node.checkedAt, template))];
+    const again = node.recheckCard;
+    // The button is offered only with the line it clears; kit.button shows the usual busy spinner on click
+    // and the card is redrawn with a fresh time (or the failure card) when the check ends.
+    if (again) {
+      kids.push(el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t(again.label), kind: "secondary",
+        onClick: function () { ctx.op(again.op, again.args || null); } })]));
+    }
+    return el("div", { class: "engines-node-stale" }, kids);
   }
 
   /**
@@ -202,10 +237,11 @@
     const body = [
       el("div", { class: "engines-node-head" }, [el("h3", { class: "engines-node-title", text: title }), levelBadge(ctx, node.level, node.word)]),
       node.version ? el("p", { class: "engines-node-version", text: node.version }) : null,
-      node.model ? modelFacts(ctx, node.model) : null,
+      node.model ? modelFacts(ctx, node.model, Boolean(node.version) && node.version !== node.model.tag) : null,
       // An out-of-date block states the same fact with both versions, so the short sentence is left out.
       // A sentence that is empty restates the badge or heading (each fact once per card), so no line is drawn.
-      step && node.outdated ? null : detailLine(ctx, node)
+      step && node.outdated ? null : detailLine(ctx, node),
+      staleLine(ctx, view, node)
     // main also hangs the inline-slot placeholder under the ollama and models cards; keep it with dedup's detail line.
     ].concat(step ? stepBody(ctx, view, node) : [], node.id === "ollama" || node.id === "models" ? [slot(node.id)] : []);
     const card = el("li", { class: kit.names("engines-node", step && "has-step"), dataset: { id: node.id } }, body);
@@ -242,17 +278,31 @@
   }
 
   /**
+   * The severity the setup chart itself can clear: its own steps. An upgrade offer is optional information
+   * and a low disk is left out on purpose (its warning and its fix live together under the Models header).
+   */
+  function chainLevel(view) {
+    if (view.flow.some(function (n) { return n.level === "problem"; })) { return "problem"; }
+    return view.flow.some(function (n) { return n.level === "attention"; }) ? "attention" : "ok";
+  }
+
+  /**
    * The chart's headline: the overall status with its word and the check time, so the first line of
    * the tab says whether setup is done (criterion 2: a status report with the time).
    */
   function flowHead(ctx, view) {
     const failed = view.status === "failed";
-    const level = failed ? "problem" : view.status === "problem" ? "problem" : view.status === "attention" ? "attention" : "ok";
+    // Fix: the badge followed the tab's status, which also turns yellow for a low disk. That warning's
+    // fix (the change-folder control) sits under the Models header, so the chart showed a warning with
+    // no control. The chart now reports only what its own cards can clear.
+    const level = failed ? "problem" : chainLevel(view);
     // The words follow whether the chain is unfinished; the color follows severity (a warning can block).
     const words = view.blocked ? "problem" : level === "ok" ? "ok" : "attention";
     const title = ctx.t("engines.flow." + (failed ? "failed" : words));
+    // The verdict is said once: in the status pill's own word. The heading then names the section, since
+    // "Setup works; updates are available" beside a "Needs attention" pill stated the same fact twice.
     return el("div", { class: "engines-flow-head" }, [
-      el("h2", { class: "engines-section-title" }, [el("span", { text: title }), failed ? null : kit.status({ level: level }).node]),
+      el("h2", { class: "engines-section-title" }, [el("span", { text: failed ? title : ctx.t("engines.flow.title") }), failed ? null : kit.status({ level: level, word: title }).node]),
       view.checkedAt && !failed ? el("p", { class: "kit-muted engines-flow-time" }, kit.relTime(view.checkedAt, "kit.header.checked")) : null,
       slot("flow")
     ]);
@@ -349,6 +399,22 @@
     return kit.statusFrame(node, "neutral");
   }
 
+  /**
+   * The notice after a one-click Make Default: what is now the default, with Undo (back to the previous
+   * default) and Dismiss. Drawn in its own green frame inside the tab, never a modal or a top banner.
+   */
+  function defaultChanged(ctx, view, c) {
+    const actions = [];
+    // The view is passed so actionButton can tell whether a step is the tab's primary (neither is).
+    if (c.undo) { actions.push(actionButton(ctx, view, c.undo)); }
+    actions.push(actionButton(ctx, view, c.dismiss, "link"));
+    const node = el("div", { class: "engines-default-changed" }, [
+      el("p", { role: "status", text: ctx.t("engines.default_changed", { version: c.version }) }),
+      el("div", { class: "kit-actions" }, actions)
+    ]);
+    return kit.statusFrame(node, "ok");
+  }
+
   /** After a default change: Go Back, Remove the old model, and how many texts the old model made. */
   function followUps(ctx, view, f) {
     // The slot comes first: a Go Back or Remove run reports here, inside the opened section.
@@ -410,7 +476,11 @@
       row.devOnly ? el("span", { class: "engines-small", text: ctx.t("engines.engine.dev_only") }) : null,
       row.pickFolder ? el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.action.nllb_folder"), kind: "link",
         onClick: function () { ctx.op("nllbFolder", {}); } })]) : null,
-      row.note ? el("span", { class: kit.names("engines-small", "engines-engine-note", "level-" + row.note.level), role: "status", text: row.note.line }) : null,
+      // Fix: the result of Set Model Folder was only a colored edge, so color alone carried the status.
+      // The level's icon now stands before the words (the edge, the icon and the line say it together).
+      row.note ? el("span", { class: kit.names("engines-small", "engines-engine-note", "level-" + row.note.level), role: "status" },
+        [kit.icon(row.note.level === "problem" ? "error" : row.note.level === "attention" ? "warning" : row.note.level === "ok" ? "pass" : "info"),
+          el("span", { text: " " + row.note.line })]) : null,
       row.key ? keyControls(ctx, row) : null,
       // Inline actions of the row besides the folder picker (a legacy engine: hide it); each ends in a visible redraw.
       row.actions && row.actions.length ? el("div", { class: "kit-actions" }, row.actions.map(function (a) {
@@ -446,7 +516,7 @@
 
   /**
    * An on/off setting as a switch that saves on one click (settings UI plan 4.7 item 4). The switch flips
-   * and says Saving at once; a switch that widens what the tool may do only asks first (the bar on top).
+   * and says Saving at once; a switch that widens what the tool may do only asks first (the bar in the card's slot).
    */
   function switchRow(ctx, s, op, args) {
     const name = settingName(ctx, s);
@@ -485,7 +555,8 @@
         el("div", { class: "set-setting-head" }, [name.head, kit.status({ level: "attention", compact: true }).node]), name.about,
         el("p", { text: s.pinned.model ? ctx.t("engines.settings.pinned", { name: s.pinned.name, model: s.pinned.model })
           : ctx.t("engines.settings.pinned_hidden", { name: s.pinned.name }) }),
-        s.pinned.fix ? commandBox(ctx, s.pinned.fix) : null]), "attention"));
+        // The banner is a warning, so it always says how to clear it: the exact text when the tool has it, else one sentence.
+        s.pinned.fix ? commandBox(ctx, s.pinned.fix) : el("p", { text: ctx.t("engines.settings.pinned_fix_none", { name: s.pinned.name }) })]), "attention"));
     }
     return out.length ? out : null;
   }
@@ -495,7 +566,8 @@
     const out = [];
     if (s.keysFromEnv) { out.push(switchRow(ctx, s.keysFromEnv, "setting", { id: s.keysFromEnv.id })); }
     if (s.thinkOff) { out.push(switchRow(ctx, s.thinkOff, "setting", { id: s.thinkOff.id })); }
-    return out.length ? el("div", { class: "kit-card engines-settings" }, out) : null;
+    // The slot is where a widening switch's question opens (anchor "settings"), so it never lands in a banner at the top.
+    return out.length ? el("div", { class: "kit-card engines-settings" }, out.concat([slot("settings")])) : null;
   }
 
   /**
@@ -558,6 +630,24 @@
       el("span", { class: "engines-small", text: ctx.t(label) }), el("span", { text: absent ? ctx.t("engines.not_tested") : kit.pct(value) })]);
   }
 
+  /**
+   * The inline fix of a model row that carries a warning badge: a button named for the act (Download,
+   * Show, Re-check), or one plain sentence when no button can do it. The "..." menu alone hid the act.
+   */
+  function modelFix(ctx, m) {
+    if (m.fix) {
+      const fix = m.fix;
+      return el("div", { class: "kit-actions" }, [kit.button({ label: actionLabel(ctx, fix), kind: "secondary", title: fix.gate ? ctx.t("engines.gate." + fix.gate) : null,
+        icon: fix.gate === "download" ? "cloud-download" : null,
+        onClick: function () {
+          // Scroll fixes only move the view; the rest send the same op the menu sends.
+          if (fix.scrollTo) { scrollToPart(fix.scrollTo); return; }
+          ctx.op(fix.op, fix.args || null);
+        } })]);
+    }
+    return m.fixText ? el("p", { class: "kit-muted", text: ctx.t(m.fixText) }) : null;
+  }
+
   /** One model row's content (a table row that stacks under 600 px). */
   function modelContent(ctx, m, menuFor) {
     const tags = [];
@@ -575,6 +665,7 @@
       el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.license") }),
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
       m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,
+      modelFix(ctx, m),
       // Fallbacks and main memory for an installed model (settings UI plan 4.4).
       modelSettings(ctx, m)
     ]);
@@ -620,10 +711,16 @@
     return say.params && say.params.count !== undefined ? kit.tp(say.key, say.params.count, say.params) : ctx.t(say.key, say.params || {});
   }
 
-  /** A button of the part: a link-style action, or the confirming one with its one-click token. */
+  /** Removes the Escape / click-elsewhere listeners of the armed button drawn last (set while one is armed). */
+  let disarmListeners = null;
+
+  /**
+   * A button of the part: a VS Code secondary button. An armed one (the first click already happened) reads
+   * the confirm label and runs on the next click: through its one-click token, or its own op.
+   */
   function blobsButton(ctx, b, kind) {
-    return kit.button({
-      label: ctx.t(b.label, b.params || {}), kind: kind || "link",
+    const node = kit.button({
+      label: ctx.t(b.label, b.params || {}), kind: kind || "secondary", busyOnClick: !b.armed,
       onClick: function (event) {
         if (b.token) {
           // Only a real click redeems the token (a scripted click is dropped).
@@ -634,6 +731,27 @@
         ctx.op(b.op, b.args || null);
       }
     });
+    // The marker the outside-click check looks for, so a click on the armed button itself is not "elsewhere".
+    if (b.armed) { node.classList.add("is-armed"); }
+    return node;
+  }
+
+  /**
+   * While a button is armed: Escape, or a click that lands on no button, puts the label back. A click on another
+   * button needs no listener: that button's own op replaces the armed state on the host.
+   */
+  function listenForDisarm(ctx) {
+    const onKey = function (event) { if (event.key === "Escape") { ctx.op("blobsCancel", null); } };
+    const onClick = function (event) {
+      const t = event.target;
+      if (!(t && t.closest && t.closest(".btn"))) { ctx.op("blobsCancel", null); }
+    };
+    root.document.addEventListener("keydown", onKey);
+    root.document.addEventListener("click", onClick);
+    disarmListeners = function () {
+      root.document.removeEventListener("keydown", onKey);
+      root.document.removeEventListener("click", onClick);
+    };
   }
 
   /**
@@ -653,19 +771,37 @@
       el("div", { class: "kit-muted", text: origin + " · " + used })]);
   }
 
+  /** "drive F:", "volume Backup" or "this Mac"; null where no label applies (the path says the rest). */
+  function blobsWhere(ctx, w) {
+    if (!w || w.kind === "none") { return null; }
+    // Spelled out (not built from the kind) so the string-key check sees every key this uses.
+    const key = { drive: "engines.blobs.where_drive", volume: "engines.blobs.where_volume", boot: "engines.blobs.where_boot" }[w.kind];
+    return key ? ctx.t(key, { name: w.name }) : null;
+  }
+
   /** One store: its path and facts once, then its actions. */
   function blobsStore(ctx, s) {
-    const facts = [kit.tp("engines.blobs.store_facts", s.count, { size: s.sizeText, drive: s.drive }),
+    const facts = [kit.tp("engines.blobs.store_facts", s.count, { size: s.sizeText }), blobsWhere(ctx, s.where),
+      s.created && s.updated ? ctx.t("engines.blobs.store_dates", { created: s.created, updated: s.updated }) : null,
       s.active ? ctx.t("engines.blobs.store_active") : null, s.chosen ? ctx.t("engines.blobs.store_chosen") : null,
       s.program ? ctx.t("engines.blobs.store_program") : null].filter(Boolean).join(" · ");
     return el("li", { class: "engines-blobs-store" }, [
       el("span", { class: "engines-blobs-path", text: s.path }), el("span", { class: "kit-muted", text: " " + facts }),
-      s.actions.length ? el("span", { class: "kit-actions" }, s.actions.map(function (a) { return blobsButton(ctx, a); })) : null]);
+      s.actions.length ? el("span", { class: "kit-actions" }, s.actions.map(function (a) { return blobsButton(ctx, a); })) : null,
+      s.note ? el("span", { class: "kit-muted", role: "status", text: blobsSay(ctx, s.note) }) : null]);
   }
 
   function blobsPart(ctx, b) {
     const r = b.result;
-    const children = [el("div", { class: "kit-actions" }, [blobsButton(ctx, b.scan, "secondary"),
+    // The previous draw's armed-button listeners end here; a new one is added below if a button is armed now.
+    if (disarmListeners) { disarmListeners(); disarmListeners = null; }
+    if (b.ask) { listenForDisarm(ctx); }
+    // The card names itself and says in one sentence what it is for, so the scan is found and understood without
+    // opening any engine section (it used to sit unlabeled under the models list).
+    // Fix: the card repeated the section's own heading and one-sentence intro (drawn above it, outside the card),
+    // so the same two lines stood twice. The card now holds only the scan control and what it found.
+    const children = [
+      el("div", { class: "kit-actions" }, [blobsButton(ctx, b.scan, "secondary"),
       b.busy ? el("span", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t(b.busy === "scanning" ? "engines.blobs.scanning" : "engines.blobs.working") })]) : null])];
     if (b.outcome) {
       children.push(el("p", { class: "engines-blobs-outcome", role: b.outcome.ok ? "status" : "alert" }, [el("span", { text: b.outcome.text }),
@@ -684,13 +820,12 @@
       }
       if (r.blocked) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.blocked) })); }
       if (r.partial) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.partial) })); }
-      // Either the question, or the actions: never both, so the size is asked about once.
-      if (b.ask) {
-        children.push(el("p", { role: "alert", text: blobsSay(ctx, b.ask.say) }),
-          el("div", { class: "kit-actions" }, [blobsButton(ctx, b.ask.confirm, "primary"), blobsButton(ctx, b.ask.cancel)]));
-      } else if (r.actions.length) {
+      // The actions stay where they are; the clicked one reads the confirm label in place (no separate question block).
+      if (r.actions.length) {
         children.push(el("div", { class: "kit-actions" }, r.actions.map(function (a) { return blobsButton(ctx, a); })));
       }
+      // The sentence of an armed part-level Delete or Move (permanent delete, move destination), under its buttons.
+      if (b.ask && !b.ask.path && b.ask.say) { children.push(el("p", { class: "kit-muted", role: "status", text: blobsSay(ctx, b.ask.say) })); }
       if (r.models.length) {
         children.push(el("p", { class: "engines-blobs-head", text: ctx.t("engines.blobs.models_title") }),
           el("ul", { class: "engines-blobs-list" }, r.models.map(function (m) {
@@ -707,9 +842,18 @@
       children.push(el("p", { text: ctx.t("engines.blobs.use_saved", { folder: b.use.folder }) }),
         el("ol", {}, b.use.steps.map(function (s) { return el("li", { text: s }); })), commandBox(ctx, b.use.command));
     }
+    // A failed scan or change said what went wrong above; this says what to do, so the warning never
+    // stands without its fix (UI style guide 7.11). The Find button is in this same card.
+    if (b.outcome && !b.outcome.ok) { children.push(el("p", { class: "kit-muted", text: ctx.t("engines.blobs.retry") })); }
     const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.blobs.title") }, children);
-    // One marker for the whole part, and only once there is something to report.
-    return r || b.outcome ? kit.statusFrame(box, b.level) : box;
+    // One marker for the whole part, and only once there is something to report. The level is "ok"
+    // (green) unless a scan is blocked or failed, so the idle card is never drawn as a warning.
+    const card = r || b.outcome ? kit.statusFrame(box, b.level) : box;
+    // The section's own heading and one-sentence intro sit above the card, outside it: a heading in the
+    // card would be a second box. The part is the last one on the tab (see mount), so it is not lost
+    // among the engine and model status cards.
+    return [el("h3", { class: "engines-section-title", text: ctx.t("engines.blobs.section") }),
+      el("p", { class: "kit-muted", text: ctx.t("engines.blobs.intro") }), card];
   }
 
   function create() {
@@ -832,14 +976,19 @@
       };
       const card = el("div", { class: "engines-disk-folder" });
       const draw = function () {
-        const toggle = kit.button({ label: ctx.t("engines.folder.change"), kind: "link", busyOnClick: false,
+        const toggle = kit.button({ label: ctx.t("engines.folder.change"), kind: "secondary", busyOnClick: false,
           onClick: function () { diskOpen = !diskOpen; draw(); } });
-        card.replaceChildren(el("div", { class: "kit-actions" }, [toggle]));
+        // Fix: while the disk is low the help is always open, so the toggle did nothing on click (a silent
+        // control). It is drawn only when the help can really open and close.
+        card.replaceChildren();
+        if (!d.low) { card.appendChild(el("div", { class: "kit-actions" }, [toggle])); }
         // A low disk keeps the fix open: the warning must never show without its remedy.
         if (d.low || diskOpen) { kit.append(card, help()); }
       };
       draw();
-      return d.low ? kit.statusFrame(card, "attention") : card;
+      // Always inside a framed card: unframed, the control floated loose in the page. Neutral when the disk is fine
+      // (a fact, not a status); attention only when the disk is low, and then the help below is open (its fix).
+      return kit.statusFrame(card, d.low ? "attention" : "neutral");
     }
 
     /** The inline language picker of "Use for One Language" (a list, never a typed field). */
@@ -903,7 +1052,7 @@
       about.node.hidden = blocked;
       if (blocked) {
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
-        ["error", "flow", "upgrade", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "diskFolder", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches"]
+        ["error", "flow", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "diskFolder", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -925,10 +1074,15 @@
       // so the chart itself carries the border and settleMarkers draws the steps of the same severity
       // plain (their own words stay as text). A failed check has its own failure card instead, and a
       // green chain keeps each step's green marks, since only warnings are deduplicated.
-      const flowWarn = view.flow.length && view.status !== "failed" && (view.status === "problem" || view.status === "attention");
-      kit.statusFrame(part("flow"), flowWarn ? view.status : null);
+      const flowLevel = chainLevel(view);
+      const flowWarn = view.flow.length && view.status !== "failed" && (flowLevel === "problem" || flowLevel === "attention");
+      kit.statusFrame(part("flow"), flowWarn ? flowLevel : null);
       redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary, asked: asked, baseline: view.baseline } : null,
         function (d) { return upgradeCard(ctx, view, d.card, asked === "upgrade"); });
+      // One click applies Make Default (no confirm bar): this notice in the step's own area is the
+      // feedback, with an inline Undo back to the previous default. It clears on Dismiss, Undo or the
+      // next change (the controller drops it).
+      redraw("changed", view.defaultChange, function (c) { return defaultChanged(ctx, view, c); });
       redraw("follow", view.followUps, function (f) { return followUps(ctx, view, f); });
       // The slots above the engine list and the model table (key actions; downloads and removals of
       // table rows), with the comparison-model offer when the table's Try failed.
@@ -936,7 +1090,6 @@
       redraw("tableTop", { baseline: view.baseline, asked: asked }, function () {
         return [slot("table"), view.baseline && view.baseline.anchor === "table" ? baselineBlock(ctx, view, view.baseline) : null];
       });
-      placeConfirm(ctx, view);
       // Engines: one keyed list; a row changes only when its own data does (kit groupedList). The
       // chart above already says what matters, so the list starts closed under its worst status.
       // Ollama has no row here, so the count and the status cover only the rows that are listed.
@@ -979,25 +1132,29 @@
           content: cached("model:" + m.tag, row, function () { return modelContent(ctx, row, menuFor(ctx)); }) };
       };
       const modelGroups = [
-        { id: "models", title: ctx.t("engines.models.title"), detail: [facts, disk].filter(Boolean).join(" · "),
-          tone: view.machine.lowDisk ? "attention" : undefined },
+        { id: "models", title: ctx.t("engines.models.title"), detail: [facts, disk].filter(Boolean).join(" · ") },
         { id: "too_big", title: ctx.t("engines.models.too_big_group"), collapsed: true },
         { id: "other", title: ctx.t("engines.models.other_group"), collapsed: true }
       ].map(function (group) {
         const mine = view.models.filter(function (m) { return modelGroup(m) === group.id; });
-        // A low disk raises the Models header to attention even when every row is fine.
-        const tone = group.tone === "attention" && worstLevel(mine) === "ok" ? "attention" : worstLevel(mine);
-        return Object.assign(group, { count: mine.length, tone: tone, rows: mine.map(toRow) });
+        // Fix: a low disk also raised this header to attention, but its fix (the change-folder card) sits in a
+        // different card above, so the header showed a warning with no control and the fact twice. The
+        // change-folder card is now the one marker; the header follows its rows only.
+        return Object.assign(group, { count: mine.length, tone: worstLevel(mine), rows: mine.map(toRow) });
       });
       // An empty group is left out, so no header says zero.
       models.update(modelGroups.filter(function (group) { return group.rows.length; }));
-      // Unused Ollama files, stores and models: one part right under the models list.
+      // Unused Ollama files, stores and models: its own section at the very end of the tab.
       redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
       // Read Model Licenses and what the last click recorded, under the models card.
-      const stale = Boolean(view.machine.listStale);
       const unreached = view.online.state === "failed" || view.online.state === "offline";
-      // The header carries a warning for an old list or an online lookup that did not get through.
-      about.update({ level: stale || unreached ? "attention" : "ok" });
+      // The header carries a warning only for an online lookup that did not get through: its fix (Look Online
+      // Now) is in the same section. An old list has nothing a click here can clear, so it is plain info.
+      about.update({ level: unreached ? "attention" : "ok" });
+      // Fix: the section started closed, so its warning showed on the header while the fix (Look Online Now)
+      // stayed hidden inside. It opens by itself while the lookup has not got through; a choice the person
+      // made is kept (defaultOpen never overrides it).
+      about.defaultOpen(unreached);
       redraw("licenses", view.readLicenses ? { action: view.readLicenses, result: view.licenses } : null, function (d) {
         const r = d.result;
         // Two counted sentences, so each takes its own plural form; a refused start shows its own words.
@@ -1007,7 +1164,7 @@
           line ? el("p", { class: "kit-muted", role: "status", text: line }) : null];
       });
       redraw("list", view.machine.listDate ? view.machine : null, function (mach) {
-        return el("p", { class: kit.names("kit-muted", mach.listStale && "engines-stale") }, mach.listStale && mach.listAge !== null
+        return el("p", { class: kit.names("kit-muted") }, mach.listStale && mach.listAge !== null
           ? ctx.t("engines.list.stale", { days: kit.number(mach.listAge) }) : ctx.t("engines.list.dated", { date: mach.listDate }));
       });
       redraw("online", view.online, function (o) {
@@ -1020,6 +1177,9 @@
           o.lookNow ? kit.button({ label: ctx.t(o.lookNow.label), kind: "link", onClick: function () { ctx.op(o.lookNow.op, null); } }) : null]);
       });
       if (picker) { drawPicker(ctx); }
+      // Fix: the question was placed before the settings card existed, so a widening switch's question found no
+      // slot and fell back to the top part. It is placed last, after every part (and its slot) is drawn.
+      placeConfirm(ctx, view);
     }
 
     return {
@@ -1038,7 +1198,7 @@
         models = kit.groupedList({ label: ctx.t("engines.models.title"), foldId: "engines.models" });
         // Licenses, the list's date and the online lookup are background facts: one closed section.
         about = kit.fold({ id: "engines.about", title: ctx.t("engines.about.title") });
-        ["confirm", "unavailable", "error", "flow", "upgrade", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
+        ["confirm", "unavailable", "error", "flow", "upgrade", "changed", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
         holder.appendChild(part("enginesTop"));
         holder.appendChild(part("engines-list"));
         parts["engines-list"].appendChild(engines.node);
@@ -1049,10 +1209,12 @@
         holder.appendChild(part("diskFolder"));
         holder.appendChild(part("models-list"));
         parts["models-list"].appendChild(models.node);
-        holder.appendChild(part("blobs"));
         holder.appendChild(part("picker"));
         holder.appendChild(about.node);
         ["licenses", "list", "online"].forEach(function (name) { about.body.appendChild(part(name)); });
+        // Last on the tab, after every engine, model and status card and the closed background section:
+        // it was drawn mid-stack among the yellow status cards, where it went unseen.
+        holder.appendChild(part("blobs"));
         Object.keys(parts).forEach(function (name) { if (name !== "engines-list" && name !== "models-list") { parts[name].hidden = true; } });
         about.node.hidden = true;
         first = firstCheckView(ctx);

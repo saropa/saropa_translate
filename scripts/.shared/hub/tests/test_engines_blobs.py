@@ -396,6 +396,39 @@ class SafetyTests(StoreCase):
             blobs.move_store(stray, self.store, self.root / "dest", protect=[str(stray)])
 
 
+class StoreRowFactsTests(StoreCase):
+    """The store row's disk label and dates: per platform, no real disk or folder."""
+
+    def test_row_carries_iso_dates_and_a_disk_label(self) -> None:
+        s = self.root / "s"
+        make_blob(s, USED, 10, age_s=3600)
+        row = blobs.store_row(s, False)
+        # Local ISO days (YYYY-MM-DD), and a where label whose kind is one of the four the page words.
+        self.assertRegex(row["created"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertRegex(row["updated"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertIn(row["where"]["kind"], {"drive", "volume", "boot", "none"})
+
+    def test_updated_is_the_newest_file_or_the_folder_when_empty(self) -> None:
+        s = self.root / "s"
+        old = make_blob(s, USED, 10, age_s=40 * 24 * 3600)
+        new = make_blob(s, USED2, 10, age_s=2 * 24 * 3600)
+        self.assertEqual(blobs.folder_updated(s, [(old, 10), (new, 10)]), new.stat().st_mtime)
+        self.assertEqual(blobs.folder_updated(s, []), s.stat().st_mtime)
+
+    def test_where_label_per_platform(self) -> None:
+        with mock.patch.object(blobs.sys, "platform", "darwin"):
+            self.assertEqual(blobs.where_label(Path("/Volumes/Backup/Ollama")), {"kind": "volume", "name": "Backup"})
+            self.assertEqual(blobs.where_label(Path("/Users/me/.ollama/models")), {"kind": "boot", "name": ""})
+        with mock.patch.object(blobs.sys, "platform", "linux"):
+            self.assertEqual(blobs.where_label(Path("/home/me/.ollama")), {"kind": "none", "name": ""})
+
+    def test_created_falls_back_to_mtime_without_a_birth_time(self) -> None:
+        s = self.root / "s"
+        s.mkdir()
+        with mock.patch.object(blobs.sys, "platform", "linux"):
+            self.assertEqual(blobs.folder_created(s), s.stat().st_mtime)
+
+
 class QuotingTests(unittest.TestCase):
     """``commands.ollama_models_command``: a folder name is text in the pasted line, never shell code."""
 

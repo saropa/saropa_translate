@@ -28,6 +28,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -456,14 +457,73 @@ def _tree(parts: list[Path]) -> list[tuple[Path, int]]:
     return files
 
 
+def _iso_day(stamp: float) -> str:
+    """Local calendar day (YYYY-MM-DD) of a POSIX timestamp: the short date the page shows."""
+    return time.strftime("%Y-%m-%d", time.localtime(stamp))
+
+
+def folder_created(folder: Path) -> float:
+    """When *folder* was created, as a timestamp, per platform.
+
+    Why per platform: ``st_ctime`` is the creation time only on Windows (on Linux and macOS it is the inode change
+    time, which moves on every rename or chmod and would mislabel the folder as new). macOS exposes the real
+    creation time as ``st_birthtime``; Linux filesystems often have none, so the modification time is the fallback.
+    """
+    st = folder.stat()
+    if sys.platform == "win32":
+        return st.st_ctime
+    # getattr: st_birthtime exists on macOS (and some BSDs) only.
+    return float(getattr(st, "st_birthtime", st.st_mtime))
+
+
+def folder_updated(folder: Path, files: list[tuple[Path, int]]) -> float:
+    """The most recent modification among *files*, or the folder's own modification time when it holds none."""
+    newest: float | None = None
+    for path, _size in files:
+        try:
+            m = path.stat().st_mtime
+        except OSError:
+            # A file that vanished mid-scan does not count.
+            continue
+        newest = m if newest is None or m > newest else newest
+    return newest if newest is not None else folder.stat().st_mtime
+
+
+def where_label(folder: Path) -> dict:
+    """Which disk holds *folder*, as data the page words: ``{kind, name}``.
+
+    Why data and not a string: the words ("drive F:", "this Mac") are translated by the page. ``drive`` is a Windows
+    drive letter; ``volume`` is a mounted macOS volume (``/Volumes/<name>``); ``boot`` is the macOS startup disk
+    (everything outside /Volumes); ``none`` is any other platform, where no drive label applies.
+    """
+    text = str(folder)
+    if sys.platform == "win32":
+        letter = os.path.splitdrive(text)[0]
+        return {"kind": "drive", "name": letter} if letter else {"kind": "none", "name": ""}
+    if sys.platform == "darwin":
+        parts = Path(text).parts
+        # parts is ("/", "Volumes", "<name>", ...) for a mounted volume.
+        if len(parts) >= 3 and parts[1] == "Volumes":
+            return {"kind": "volume", "name": parts[2]}
+        return {"kind": "boot", "name": ""}
+    return {"kind": "none", "name": ""}
+
+
 def store_row(folder: Path, active: bool) -> dict:
-    """One store for the page: path, drive, size of its model folders, blob count and the reasons to be careful."""
+    """One store for the page: path, disk, size of its model folders, blob count, dates and the reasons to be careful."""
     from hub.pc_profile import model_store  # noqa: PLC0415 - shared folder helpers
 
     parts = model_store.store_parts(folder)
     files = _tree(parts)
     blob_dir = folder / "blobs"
-    return {"path": str(folder), "drive": os.path.splitdrive(str(folder))[0] or str(folder)[:1], "active": active,
+    try:
+        created = _iso_day(folder_created(folder))
+        updated = _iso_day(folder_updated(folder, files))
+    except OSError:
+        # An unreadable folder shows no dates rather than failing the whole scan.
+        created = updated = None
+    return {"path": str(folder), "drive": os.path.splitdrive(str(folder))[0] or str(folder)[:1], "where": where_label(folder),
+            "created": created, "updated": updated, "active": active,
             "bytes": sum(s for _p, s in files),
             "blob_count": sum(1 for p, _s in files if p.parent == blob_dir),
             # An install folder (ollama.exe beside the store) keeps its program: only the model folders are ever touched.
