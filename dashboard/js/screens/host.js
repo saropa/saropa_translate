@@ -189,6 +189,8 @@
     // A redraw can remove the control that had the keyboard (a confirm bar after Cancel, a row after
     // its action); focus then falls to the page and Tab starts over. The tab's panel takes it instead.
     if (held && !panel.contains(before) && panel.focus) { panel.focus(); }
+    // The redraw may have added, cleared, opened or closed a section with a warning.
+    frame.syncWarnings();
     checkPrimary(tab);
   }
 
@@ -231,11 +233,13 @@
       kit.nextFrame(function () {
         queued = false;
         kit.settleMarkers(panel);
+        // A section opened or closed by hand, or a mark that came without a new state.
+        if (frame) { frame.syncWarnings(); }
         // The classes this pass wrote are already settled; dropping their records avoids a second walk.
         observer.takeRecords();
       });
     });
-    observer.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
+    observer.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden", "open"] });
   }
 
   /** Destroy every mounted tab and the frame (a new init rebuilds both). */
@@ -310,6 +314,7 @@
         if (typeof root.MutationObserver !== "function") { kit.settleMarkers(frame.panel(tab)); }
       }
     });
+    frame.syncWarnings();
   }
 
   /** tab: a tab's whole view model; an older version than the one shown is ignored. */

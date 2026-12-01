@@ -202,7 +202,10 @@
     // One line for the last click: the tool's reason when it refused, else what changed.
     const error = state.approvalError
       ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "problem", compact: true }).node,
-        el("span", { class: "translate-grow", text: state.approvalError })])
+        el("span", { class: "translate-grow", text: state.approvalError }),
+        // A failed approval change keeps its log reachable (the run bar is gone by now).
+        state.approvalLogRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
+          onClick: function () { ctx.openRef(state.approvalLogRef); } }) : null])
       : state.approvalDone
         ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "ok", compact: true }).node,
           el("span", { class: "translate-grow", text: state.approvalDone })]) : null;

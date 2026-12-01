@@ -89,6 +89,8 @@ export interface TranslateState {
   approval: ApprovalState;
   /** Why the last Allow Changes did not work (the tool's own sentence); "" otherwise. */
   approvalError: string;
+  /** The log of that failure, for Open Log; null when there is none. */
+  approvalLogRef: string | null;
   /** What the last approval click changed ("Changes to my_app are allowed."); "" otherwise. */
   approvalDone: string;
   /** The one-click Allow Changes / Disallow Changes button, or null when there is none to show. */
@@ -341,6 +343,7 @@ export function translateState(ctx: TabContext): TranslateState {
   const status: TranslateState["status"] = unavailable ? "unavailable" : !check ? "not_checked" : uncounted ? "failed" : "ready";
   const names = languageNames(ctx);
   const sw = approvalSwitch(ctx, (allow, name): ConfirmData => ({ kind: "approve", name, allow }));
+  dropOutdatedApprovalDone(ctx, sw);
   return {
     status, unavailable,
     // Fix: the command's last line ("no model chosen for de") was drawn on the card; only the log is sent.
@@ -350,6 +353,7 @@ export function translateState(ctx: TabContext): TranslateState {
     approval: approvalState(ctx),
     // A click with an outdated token changed nothing: the line under the button says so (no dead click).
     approvalError: sw?.stale ? approvalStaleLine(ctx, approvalLabel(ctx, sw.allowed)) : (ctx.memory.approvalError as string | undefined) || "",
+    approvalLogRef: sw?.stale ? null : (ctx.memory.approvalLogRef as string | undefined) ?? null,
     approvalDone: sw?.stale ? "" : (ctx.memory.approvalDone as string | undefined) || "",
     approvalSwitch: sw,
     engine: engineReadiness(ctx, rows),
@@ -432,6 +436,28 @@ function askManifest(ctx: TabContext): void {
 }
 
 /**
+ * Forget "Changes are allowed" once it stops being true: another tab can take the approval back, and
+ * the green line then contradicted the Allow Changes button beside it. The line is kept while the
+ * Review result is still the one from before the change, so a recheck under way does not hide it.
+ */
+function dropOutdatedApprovalDone(ctx: TabContext, sw: ApprovalSwitch | null): void {
+  if (!ctx.memory.approvalDone || !sw) {
+    return;
+  }
+  if (sw.allowed === ctx.memory.approvalRecorded) {
+    ctx.memory.approvalSeen = true;
+    return;
+  }
+  // Fix (review): "newer" was learned only from a state this tab built itself, so a recheck and a
+  // revoke that both landed while another tab was shown left the green line. A later successful
+  // Review result counts too; a failed one says nothing about the approval.
+  const review = ctx.check("review");
+  if (ctx.memory.approvalSeen || (review?.ok && review.at !== ctx.memory.approvalCheckAt)) {
+    delete ctx.memory.approvalDone;
+  }
+}
+
+/**
  * Allow or disallow changes behind the approval button's one click; the line under it says what
  * changed, or the tool's reason when it refused.
  */
@@ -439,12 +465,22 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
   // An old line must not read as the answer to this click.
   delete ctx.memory.approvalError;
   delete ctx.memory.approvalDone;
+  delete ctx.memory.approvalLogRef;
+  delete ctx.memory.approvalRecorded;
+  delete ctx.memory.approvalSeen;
   ctx.refresh();
   const result = await changeApproval(ctx, name, allow);
   if (result.ok) {
     ctx.memory.approvalDone = result.line;
+    ctx.memory.approvalRecorded = allow;
+    // The result on hand when the change ended: any other one was checked later.
+    ctx.memory.approvalCheckAt = ctx.check("review")?.at ?? null;
   } else {
     ctx.memory.approvalError = result.line;
+    // The run bar steps aside for this run, so the line carries the failure's log.
+    if (result.log) {
+      ctx.memory.approvalLogRef = ctx.ref(result.log);
+    }
   }
   ctx.refresh();
 }
@@ -562,6 +598,8 @@ export const controller: TabController = {
       // button's one-click token does. The screen sends the op only when it had no token (the folder
       // is not known yet), so the line under the button says why instead of the button looking dead.
       delete ctx.memory.approvalDone;
+      // Fix (review): an earlier failed run's Open Log must not stand beside this unrelated line.
+      delete ctx.memory.approvalLogRef;
       ctx.memory.approvalError = approvalOpLine(ctx);
       ctx.refresh();
     } else {

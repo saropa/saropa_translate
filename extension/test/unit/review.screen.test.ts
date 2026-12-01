@@ -261,3 +261,17 @@ describe("review screen: projects picker and restore", () => {
     assert.deepEqual(s.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
   });
 });
+
+describe("review screen: a failed backup preview", () => {
+  it("is asked for again when the user opens the section, not on a redraw", () => {
+    const s = load();
+    const state = { ...(viewOf(READY) as Record<string, unknown>), restore: { runs: [{ run: "r1", savedAt: new Date(NOW).toISOString(),
+      files: "app_de.arb" }], run: "r1", loading: false, refused: null, error: "Another run is under way", items: null } };
+    s.tab(state);
+    const asked = () => s.ops().filter((o) => o.op === "restoreOpen").length;
+    s.tab(state);
+    assert.equal(asked(), 0);
+    byClass(s.screen, "review-restore")[0].findAll((el) => el.tagName === "summary")[0].click();
+    assert.equal(asked(), 1);
+  });
+});

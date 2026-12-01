@@ -10,11 +10,10 @@
 export type StatusLevel = "ok" | "attention" | "problem" | "checking";
 
 /**
- * The only setup states that are red: something that was meant to work is broken. Everything else that
- * is open on a Setup screen is installed-but-stopped, fixable or not set up yet, which is a warning.
- * Codes are the Settings tab's setup details plus the few states the Engines tab and sidebar name.
+ * The setup states that are red: something that was meant to work is broken. Codes are the Settings
+ * tab's setup details (hub/setup) plus the few states the Engines tab and sidebar name.
  */
-const SETUP_FAILURES: ReadonlySet<string> = new Set([
+export const SETUP_FAILURES: ReadonlySet<string> = new Set([
   // A check that did not finish.
   "check.failed",
   // The project's translation files exist but could not be read.
@@ -25,9 +24,36 @@ const SETUP_FAILURES: ReadonlySet<string> = new Set([
   "setup.models.blob_missing",
 ]);
 
-/** The level of an open (not "ok") setup state: the one place that decides red against yellow. */
+/**
+ * The open setup states that are yellow: installed but stopped, fixable, not set up yet or not
+ * checked. Listed one by one so that a new code has to be put in one of the two sets;
+ * sidebar.test.ts reads the codes from their sources and fails on one that is in neither.
+ */
+export const SETUP_WARNINGS: ReadonlySet<string> = new Set([
+  // Named by the extension (Engines tab and sidebar).
+  "ollama.missing", "ollama.stopped", "ollama.attention", "ollama.unknown",
+  "models.not_installed", "models.too_big", "files.no_files",
+  "unavailable.no_python", "unavailable.old_python",
+  // Details of `setup check` (hub/setup).
+  "setup.folder.missing", "setup.folder.unset", "setup.folder.not_a_folder",
+  "setup.folder.in_project", "setup.folder.not_absolute",
+  "setup.ollama.missing", "setup.ollama.unknown", "setup.ollama.network_exposed",
+  "setup.ollama.not_running", "setup.ollama.running_unknown",
+  "setup.python.old", "setup.python.unknown", "setup.nvidia_smi.missing", "setup.nvidia_smi.unknown",
+  "setup.models.none_selected", "setup.models.missing", "setup.models.unknown",
+  "setup.env.models_differ", "setup.env.models_in_project", "setup.env.models_in_project_unused",
+  "setup.gpu.sysmem_fallback", "setup.keys.absent", "setup.keys.unreadable", "setup.keys.unknown",
+  "setup.storage.engines_differ", "setup.storage.cache_differ", "setup.update.available",
+  "setup.probe_failed", "setup.gap.other",
+]);
+
+/**
+ * The level of an open (not "ok") setup state: the one place that decides red against yellow. Only a
+ * code listed as a warning is yellow. Fix (review): an unlisted code fell through to yellow, so a
+ * new failure looked like a mere warning; it is red until someone classifies it.
+ */
 export function setupLevel(code: string): "attention" | "problem" {
-  return SETUP_FAILURES.has(code) ? "problem" : "attention";
+  return SETUP_WARNINGS.has(code) ? "attention" : "problem";
 }
 
 /** The codicon id and theme color id of each level. */

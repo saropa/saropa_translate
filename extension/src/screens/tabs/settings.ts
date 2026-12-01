@@ -77,6 +77,8 @@ interface Memory {
   speed?: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   /** A line about the last click that the run bar cannot show (a refused or failed save). */
   notice?: string | null;
+  /** The log of a refused approval change, shown only while `notice` is still that refusal's line. */
+  noticeLog?: { line: string; ref: string } | null;
   /** Which section asked the open confirmation, so the bar appears there. */
   confirmAt?: string;
 }
@@ -368,6 +370,11 @@ function staleApprovalLine(ctx: TabContext): string | null {
   return row ? approvalStaleLine(ctx, approvalLabel(ctx, row.migration_approved, true)) : null;
 }
 
+/** True when a developer-list approval click arrived with an outdated token (see staleApprovalLine). */
+function staleApprovalClick(ctx: TabContext): boolean {
+  return staleApprovalLine(ctx) !== null;
+}
+
 /** The card shown when nothing on this tab can work (no Python, or the tool's files are missing). */
 function unavailable(ctx: TabContext): { why: string; copy: string | null; settings: boolean } | null {
   const pre = ctx.check<PrereqData>("prereq");
@@ -397,6 +404,9 @@ function state(ctx: TabContext) {
     status: "ready",
     // A developer-list approval click with an outdated token changed nothing; the notice says so.
     notice: staleApprovalLine(ctx) || memory.notice || null,
+    // Matched on the line, so a later notice never carries an older failure's log.
+    noticeLogRef: !staleApprovalClick(ctx) && memory.noticeLog && memory.noticeLog.line === memory.notice
+      ? memory.noticeLog.ref : null,
     confirmAt: memory.confirmAt || null,
     settings: {
       ...part(ctx, "settings", ctx.t("The settings could not be read.")),
@@ -632,10 +642,13 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
     // --yes carries the owner's click (ruling O1); the command still refuses protected folders.
     const memory = memoryOf(ctx);
     memory.notice = null;
+    memory.noticeLog = null;
     const result = await changeApproval(ctx, pending.name, pending.op === "approve");
     // A refusal says the tool's own reason; a success shows as the row's new state after the recheck.
     if (!result.ok) {
       memory.notice = result.line;
+      // The run bar steps aside for this run, so the notice carries the failure's log.
+      memory.noticeLog = result.log ? { line: result.line, ref: ctx.ref(result.log) } : null;
     }
     ctx.requestCheck("settings", "approval changed");
   }

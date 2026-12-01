@@ -176,7 +176,9 @@ export interface ProblemsState {
   /** The last action's result line, with Undo when it can be undone. */
   /** `approve`: the notice says changes are not allowed yet and carries the Allow Changes button. */
   /** `approveToken`: the button's one-click token (TabContext.oneClick); its click allows at once. */
-  notice: { tone: "ok" | "warn" | "bad"; text: string; undo: boolean; approve?: boolean; approveToken?: string } | null;
+  notice: { tone: "ok" | "warn" | "bad"; text: string; undo: boolean; approve?: boolean; approveToken?: string;
+    /** The log of a failed approval change, for the notice's Open Log. */
+    logRef?: string } | null;
   /** Saved bad translations of the old tool, or null when unknown. */
   bad: { found: number; checked: number } | null;
   qa: QaStateView | null;

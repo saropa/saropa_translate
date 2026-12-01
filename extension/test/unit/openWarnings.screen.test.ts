@@ -1,0 +1,116 @@
+/*
+ * The header's Open Warnings button (dashboard/js/screens/frame.js over kit.closedWarningSections):
+ * shown only while a closed section of the shown tab holds a warning or error, and one press opens
+ * every such section as the user's own choice.
+ *
+ * Isolation (repo rule 2): only repository files are read; everything runs in the fake DOM.
+ */
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as path from "path";
+import { describe, it } from "node:test";
+
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { DASHBOARD } from "./helpers";
+
+interface Section { node: FakeElement; isOpen(): boolean; setOpen(open: boolean): void }
+
+interface Kit {
+  el(tag: string, attrs?: object | null, children?: unknown): FakeElement;
+  fold(spec: Record<string, unknown>): Section;
+  status(spec: object): { node: FakeElement };
+  chips(spec: object): { node: FakeElement };
+  groupedList(spec: object): { node: FakeElement; update(groups: object[]): void };
+}
+
+/** The kit's English strings, as the extension sends them with init. */
+const STRINGS = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "kit.en.json"), "utf8"));
+
+/** A whole screen with two tabs; `draw` fills the first, the second stays empty. */
+function screen(draw: (kit: Kit) => FakeElement[]) {
+  const win = new FakeWindow();
+  win.useFakeTimers();
+  const holder = win.document.createElement("div");
+  holder.setAttribute("id", "screen");
+  win.document.body.appendChild(holder);
+  const sent: Record<string, unknown>[] = [];
+  win.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => sent.push(m), getState: () => undefined,
+    setState: () => undefined });
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
+  const kit = win.SaropaKit as unknown as Kit;
+  win.advance(0);
+  let panel: FakeElement | null = null;
+  const register = (win.SaropaScreen as { register(id: string, impl: object): void }).register;
+  register("overview", { mount: (node: FakeElement) => { panel = node; }, update: () => { panel!.replaceChildren(...draw(kit)); } });
+  register("problems", { mount: () => undefined, update: () => undefined });
+  const send = (msg: object) => win.emit("message", JSON.parse(JSON.stringify(msg)));
+  send({ type: "init", section: "audit", active: "overview", dev: false, features: {}, strings: STRINGS,
+    tabs: [{ id: "overview", label: "Overview" }, { id: "problems", label: "Problems" }],
+    frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] } });
+  const redraw = (version: number) => send({ type: "tab", tab: "overview", state: {}, version });
+  const button = () => holder.findAll((el) => el.classList.contains("screen-open-warnings"))[0];
+  return { win, holder, sent, send, redraw, button };
+}
+
+describe("header button: open every section with a warning or error", () => {
+  it("is hidden when no closed section holds one", () => {
+    const s = screen((kit) => {
+      const fine = kit.fold({ id: "fine", title: "Fine", level: "ok" });
+      // A warning in a section that is already open needs no button.
+      const open = kit.fold({ id: "open", title: "Open", level: "problem", open: true });
+      // A filter chip colors itself by what it filters; it is not a warning.
+      const chips = kit.fold({ id: "chips", title: "Filters",
+        children: kit.chips({ items: [{ id: "bad", label: "Broken", tone: "bad", count: 2 }] }).node });
+      return [fine.node, open.node, chips.node];
+    });
+    s.redraw(1);
+    assert.equal(s.button().hidden, true);
+  });
+
+  it("opens marked, nested and holding sections and list groups, remembers them and moves focus", () => {
+    let made: Section[] = [];
+    let list: FakeElement | null = null;
+    const s = screen((kit) => {
+      const marked = kit.fold({ id: "marked", title: "Marked", level: "attention" });
+      // The header says nothing, the mark is inside, and the section sits in another closed one.
+      const inner = kit.fold({ id: "inner", title: "Inner", children: kit.status({ level: "problem" }).node });
+      const outer = kit.fold({ id: "outer", title: "Outer", children: inner.node });
+      const quiet = kit.fold({ id: "quiet", title: "Quiet" });
+      const groups = kit.groupedList({ foldId: "list", groups: [] });
+      groups.update([{ id: "de", title: "German", collapsed: true, rows: [{ id: "r", label: "save", level: "attention" }] },
+        { id: "fr", title: "French", collapsed: true, rows: [{ id: "q", label: "open" }] }]);
+      made = [marked, outer, inner, quiet];
+      list = groups.node;
+      return [marked.node, outer.node, quiet.node, groups.node];
+    });
+    s.redraw(1);
+    const button = s.button();
+    assert.equal(button.hidden, false);
+    // A native button, so Tab reaches it and Enter or Space press it; its words come from the catalog.
+    assert.equal(button.tagName, "button");
+    assert.equal(button.getAttribute("type"), "button");
+    assert.equal(button.textContent, STRINGS["kit.header.open_warnings"]);
+    assert.equal(button.getAttribute("title"), STRINGS["kit.header.open_warnings_hint"]);
+    button.click();
+    assert.deepEqual(made.map((f) => f.isOpen()), [true, true, true, false]);
+    const toggles = list!.findAll((el) => el.classList.contains("kit-group-toggle"));
+    assert.deepEqual(toggles.map((t) => t.getAttribute("aria-expanded")), ["true", "false"]);
+    assert.deepEqual(s.sent.filter((m) => m.type === "fold").map((m) => [m.id, m.open]),
+      [["marked", true], ["outer", true], ["inner", true], ["list:de", true]]);
+    assert.equal(button.hidden, true);
+    const first = made[0].node.findAll((el) => el.tagName === "summary")[0];
+    assert.equal(s.win.document.activeElement, first);
+    assert.ok(s.holder.textContent.includes("Opened 4 sections"));
+  });
+
+  it("follows the shown tab", () => {
+    const s = screen((kit) => [kit.fold({ id: "a", title: "A", level: "problem" }).node]);
+    s.redraw(1);
+    assert.equal(s.button().hidden, false);
+    s.send({ type: "activate", tab: "problems" });
+    assert.equal(s.button().hidden, true);
+    s.send({ type: "activate", tab: "overview" });
+    assert.equal(s.button().hidden, false);
+  });
+});

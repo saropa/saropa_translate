@@ -617,15 +617,22 @@
       }
     }
 
+    /** The user's own open or close: applied, remembered and told to the tab. */
+    function choose(open) {
+      setOpen(open);
+      rememberFold(s.id, open);
+      if (typeof s.onToggle === "function") { s.onToggle(open); }
+    }
+
     // A click (the browser also sends one for Enter and Space) is the user's choice. It is applied
     // here and the browser's own toggle is stopped, so the two never undo each other.
     summary.addEventListener("click", function (event) {
       if (event && event.preventDefault) { event.preventDefault(); }
-      const open = !isOpen();
-      setOpen(open);
-      rememberFold(s.id, open);
-      if (typeof s.onToggle === "function") { s.onToggle(open); }
+      choose(!isOpen());
     });
+    // For the header's Open Warnings button (closedWarningSections): the same act as a click, so a
+    // later redraw cannot close the section again, and where the keyboard goes afterwards.
+    node.saropaSection = { head: summary, closed: function () { return !isOpen(); }, open: function () { choose(true); } };
     update({ title: s.title, count: s.count, level: s.level, word: s.word, note: s.note });
     restore();
     return { node: node, body: body, update: update, isOpen: isOpen, setOpen: setOpen,
@@ -689,11 +696,14 @@
       g.body = el("ul", { class: "kit-rows", role: "list" });
       // One control that acts on the whole group (a group's `action` node), beside its title.
       g.action = el("span", { class: "kit-group-action" });
-      g.toggle.addEventListener("click", function () {
-        const open = g.toggle.getAttribute("aria-expanded") !== "true";
+      /** The user's own open or close of this group. */
+      function choose(open) {
         setOpen(g, open);
         // The user's choice outlives a rebuild of the list and the panel (same store as fold()).
         if (s.foldId) { rememberFold(s.foldId + ":" + g.id, open); }
+      }
+      g.toggle.addEventListener("click", function () {
+        choose(g.toggle.getAttribute("aria-expanded") !== "true");
       });
       if (s.selectable) {
         g.box = el("input", { type: "checkbox", class: "kit-group-box" });
@@ -713,6 +723,10 @@
         el("div", { class: "kit-group-head" }, [g.box || null, g.toggle, g.counter.node, g.detail, g.action, g.status.node]),
         g.body
       ]);
+      // A group is a section too: the header's Open Warnings button opens it like a fold().
+      g.node.saropaSection = { head: g.toggle,
+        closed: function () { return g.toggle.getAttribute("aria-expanded") !== "true"; },
+        open: function () { choose(true); } };
       return g;
     }
 
@@ -817,9 +831,13 @@
           const r = rows[row.id] || (rows[row.id] = makeRow(row));
           r.group = group.id;
           g.rowIds.push(row.id);
-          // Only a new reason counts, so a group the user closes afterwards stays closed.
-          if (row.error && row.error !== r.error) { failed = true; }
+          // Only a new refusal counts, so a group the user closes afterwards stays closed over redraws.
+          // Fix (review): "new" meant new words only, so a second refusal with the same reason stayed
+          // inside the closed group when no cleared state came between. A row that was busy and now
+          // is not has had another answer.
+          if (row.error && (row.error !== r.error || (r.wasBusy && !row.busy))) { failed = true; }
           r.error = row.error || null;
+          r.wasBusy = Boolean(row.busy);
           fillRow(r, row);
           g.body.appendChild(r.node);
           // A new row (not the first draw) fades in, so the reader sees what arrived.
@@ -1105,6 +1123,43 @@
       walkMarkers(scope, { max: 0, owner: null });
     }
     return scope;
+  }
+
+  // ---------------------------------------------------------------- closed sections with a warning
+
+  /**
+   * The element children of node that count as content: nothing hidden, no control (a filter chip
+   * colors itself by what it filters). A closed group hides its rows with "hidden"; they still count.
+   */
+  function sectionChildren(node) {
+    return Array.prototype.filter.call(node.children || [], function (child) {
+      if (!child || child.nodeType !== 1 || !child.classList) { return false; }
+      if (String(child.tagName).toLowerCase() === "button") { return false; }
+      return !child.hidden || child.classList.contains("kit-rows");
+    });
+  }
+
+  /** True when node or anything inside it is a warning or error mark (the one-marker rule's marks). */
+  function holdsWarning(node) {
+    return levelSeverity(node) > 0 || iconSeverity(node) > 0 || sectionChildren(node).some(holdsWarning);
+  }
+
+  /**
+   * Every closed section (fold() or list group) under scope that holds a warning or error, in page
+   * order, nested ones included. Each is {head, closed(), open()}.
+   */
+  function closedWarningSections(scope) {
+    const found = [];
+    /** Collect from node's children, going into closed sections as well. */
+    function walk(node) {
+      sectionChildren(node).forEach(function (child) {
+        const section = child.saropaSection;
+        if (section && section.closed() && holdsWarning(child)) { found.push(section); }
+        walk(child);
+      });
+    }
+    if (scope) { walk(scope); }
+    return found;
   }
 
   // ---------------------------------------------------------------- language flags
@@ -1709,7 +1764,7 @@
     icon: icon, spinner: spinner, button: button, primary: primary, iconButton: iconButton,
     setBusy: setBusy, clearBusy: clearBusy,
     chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
-    groupedList: groupedList, fold: fold, setFolds: setFolds,
+    groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections,
     skeleton: skeleton, firstCheck: firstCheck, headline: headline, failure: failure,
     unavailable: unavailable, approvalLine: approvalLine, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning,

@@ -458,7 +458,10 @@
     top.replaceChildren();
     if (state.notice) {
       top.appendChild(kit.statusFrame(el("p", { class: "set-notice", role: "status" },
-        [kit.status({ level: "attention", compact: true }).node, el("span", { text: state.notice })]), "attention"));
+        [kit.status({ level: "attention", compact: true }).node, el("span", { text: state.notice }),
+          // A refused approval change keeps its log reachable (the run bar is gone by now).
+          state.noticeLogRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
+            onClick: function () { context.openRef(state.noticeLogRef); } }) : null]), "attention"));
     }
     if (!changes.length) { return; }
     top.appendChild(kit.statusFrame(el("div", { class: "set-save" }, [

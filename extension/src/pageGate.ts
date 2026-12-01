@@ -9,7 +9,7 @@
  *     commands that ask for one get the click signal, and only on a run from that click;
  *   - a clicked approval change (`projects approve|revoke`) runs without the agent-session markers the
  *     extension host inherited; no other command and no terminal ever has them removed, with one
- *     exception: every clicked run drops CLAUDE_AGENT_SDK_VERSION (LEAKED_BY_ANOTHER_EXTENSION).
+ *     exception: every clicked run drops the one variable LEAKED_BY_ANOTHER_EXTENSION names.
  */
 
 /** The owner go-ahead variable and value (scripts/.shared/i18n/target_paths.py). */
@@ -22,12 +22,18 @@ export const CLICK_VALUE = "confirmed";
 const DROPPED = [OWNER_GO_ENV, CLICK_ENV, "SAROPA_TRANSLATE_TARGET", "SAROPA_I18N_MACHINE_TRANSLATE"];
 
 /**
- * The one agent marker removed from a clicked run. The Claude Code extension assigns it to
- * process.env of the extension host that all extensions share, so every child inherited it and the
- * Python gate refused the owner's own click as an agent session. A real agent session also sets
- * CLAUDECODE or CLAUDE_CODE_* variables, which are passed on and still refused.
+ * The one agent marker removed from a clicked run, named here and nowhere else in the extension.
+ * The Claude Code extension assigns it to process.env of the extension host that all extensions
+ * share, so every child inherited it and the Python gate refused the owner's own click as an agent
+ * session. A real agent session also sets CLAUDECODE or CLAUDE_CODE_* variables, which are passed on
+ * and still refused.
+ *
+ * Constraint: a session that set ONLY this variable would not be refused on a clicked run. It cannot
+ * be told apart from the leak (same name, any value), so no check here would be sound. The drop is
+ * limited to a person's confirmed click in a screen; terminals, checks and automatic runs keep the
+ * variable, and the Python gate (agent_variables) still counts it.
  */
-const LEAKED_BY_ANOTHER_EXTENSION = "CLAUDE_AGENT_SDK_VERSION";
+export const LEAKED_BY_ANOTHER_EXTENSION = "CLAUDE_AGENT_SDK_VERSION";
 
 /**
  * The agent-session markers `projects approve` refuses on: the same names and prefix as
@@ -35,7 +41,7 @@ const LEAKED_BY_ANOTHER_EXTENSION = "CLAUDE_AGENT_SDK_VERSION";
  * hand; a test compares the two lists.
  */
 export const AGENT_MARKER_NAMES: readonly string[] = [
-  "CLAUDECODE", "AI_AGENT", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_AGENT_SDK_VERSION",
+  "CLAUDECODE", "AI_AGENT", "CLAUDE_PID", "CLAUDE_EFFORT", LEAKED_BY_ANOTHER_EXTENSION,
   "CURSOR_AGENT", "CURSOR_TRACE_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
   "GEMINI_CLI", "AIDER_MODEL",
 ];

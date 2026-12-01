@@ -41,6 +41,8 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
 
 ### Added
 
+- Added an Open Warnings button to each screen header. It opens every closed section and list group
+  of the shown tab that holds a warning or error, and is shown only when there is one.
 - Added Create All Missing Folders to the Setup check when two or more folders are missing: one
   question lists every folder, then each is created with a running count, a Stop button and an
   outcome per folder. `setup fix` gains `--expect`, which refuses a change other than the one shown.
@@ -51,6 +53,9 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
 
 ### Fixed
 
+- Fixed a list group staying closed when a second refusal had the same reason as the first: each new
+  refusal opens it again.
+- Fixed a setup state that nobody had classified showing as a yellow warning: it now shows red.
 - Fixed the Setup check's Fix buttons appearing to do nothing: the question, the progress and the
   outcome (done, or why not, with Open Log) now show in the item's own row, and a failed fix is also
   written to the extension log. A click refused because of AI agent variables now says so.

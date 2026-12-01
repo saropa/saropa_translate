@@ -200,6 +200,44 @@ describe("translate and the project's write approval", () => {
   });
 });
 
+describe("translate approval result lines", () => {
+  it("a failed approval keeps its log reachable", async () => {
+    const r = await rig({ review: () => reviewOf(false) });
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().approvalSwitch!.token });
+    r.spawn.calls[0].child.close(1);
+    await flush(30);
+    assert.notEqual(r.state().approvalError, "");
+    assert.ok(r.state().approvalLogRef);
+  });
+
+  it("the allowed line goes once the approval is taken back elsewhere", async () => {
+    const r = await rig({ review: () => reviewOf(false) });
+    r.current.review = () => reviewOf(false);
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().approvalSwitch!.token });
+    r.current.review = () => reviewOf(true);
+    r.spawn.calls[0].child.close(0);
+    await flush(30);
+    assert.match(r.state().approvalDone, /allowed/);
+    // Another tab disallows: only the Review check changes here.
+    r.current.review = () => reviewOf(false);
+    r.scheduler.request("review", "changes disallowed");
+    await flush(30);
+    assert.equal(r.state().approvalSwitch!.allowed, false);
+    assert.equal(r.state().approvalDone, "");
+  });
+
+  it("the allowed line goes when the revoke lands before the tab ever saw the allowed state", async () => {
+    // Every recheck reports not allowed, as when it was allowed and taken back while away.
+    const r = await rig({ review: () => reviewOf(false) });
+    await r.message({ type: "confirm", tab: "translate", confirmId: r.state().approvalSwitch!.token });
+    r.spawn.calls[0].child.close(0);
+    await flush(30);
+    r.scheduler.request("review", "changes disallowed");
+    await flush(30);
+    assert.equal(r.state().approvalDone, "");
+  });
+});
+
 describe("translate check kind", () => {
   /** A check context whose commands answer from a table. */
   function context(answers: Record<string, Partial<CliResult>>, flutter: boolean, calls: string[][]): CheckContext {

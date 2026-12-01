@@ -12,6 +12,7 @@
  *   frame.panel(tab)     the panel node a tab mounts into
  *   frame.activate(tab)  show a tab (also on its click and arrow keys)
  *   frame.setFrame(f)    header freshness, tab counts, run bar
+ *   frame.syncWarnings() show or hide the header's Open Warnings button after a redraw
  *   frame.destroy()
  *
  * The project shown is the folder open in the window; it is text, never a control (plan 4, 7).
@@ -49,12 +50,17 @@
       refresh.setAttribute("aria-busy", "true");
       if (o.onRefresh) { o.onRefresh(); }
     }, { class: "screen-refresh" });
+    // Opens every closed section of the shown tab that holds a warning or error; hidden with none.
+    const openWarnings = kit.button({ label: t("kit.header.open_warnings"), title: t("kit.header.open_warnings_hint"),
+      icon: "unfold", busyOnClick: false, onClick: function () { openWarningSections(); } });
+    openWarnings.classList.add("screen-open-warnings");
+    openWarnings.hidden = true;
     const title = el("h1", { class: "screen-title" }, [
       el("span", { class: "screen-brand", text: t("kit.brand") }),
       el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }),
       el("span", { class: "screen-section", text: t("kit.section." + o.section) })
     ]);
-    const where = el("div", { class: "screen-where" }, [project, el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }), freshness, refresh]);
+    const where = el("div", { class: "screen-where" }, [project, el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }), freshness, refresh, openWarnings]);
     const tablist = el("div", { class: "screen-tabs", role: "tablist", "aria-label": t("kit.tabs.label", { section: t("kit.section." + o.section) }) });
     const header = el("header", { class: "screen-head" }, [el("div", { class: "screen-head-row" }, [title, where]), tablist]);
 
@@ -167,6 +173,35 @@
         tab.panel.hidden = !on;
       });
       if (o.onActivate) { o.onActivate(id, Boolean(byUser) && changed); }
+      // The button speaks for the shown tab only, so a tab switch decides it again.
+      syncWarnings();
+    }
+
+    // ------------------------------------------------------------ closed warnings
+
+    /** The shown tab's closed sections that hold a warning or error. */
+    function warningSections() {
+      return active && tabs[active] ? kit.closedWarningSections(tabs[active].panel) : [];
+    }
+
+    /** Show the button only while there is something for it to open. */
+    function syncWarnings() {
+      openWarnings.hidden = !warningSections().length;
+    }
+
+    /**
+     * Open them all. The button then hides, so the keyboard goes to the first opened header instead of
+     * falling back to the page, and a screen reader is told how many opened.
+     */
+    function openWarningSections() {
+      const list = warningSections();
+      list.forEach(function (section) { section.open(); });
+      if (list.length) {
+        kit.settleMarkers(tabs[active].panel);
+        live.textContent = kit.tp("kit.header.warnings_opened", list.length);
+        list[0].head.focus();
+      }
+      syncWarnings();
     }
 
     // ------------------------------------------------------------ freshness
@@ -319,6 +354,7 @@
       active: function () { return active; },
       setFrame: setFrame,
       setTabs: setTabs,
+      syncWarnings: syncWarnings,
       frame: function () { return current; },
       /** Stop the timers and empty the container (before a new init). */
       destroy: function () {

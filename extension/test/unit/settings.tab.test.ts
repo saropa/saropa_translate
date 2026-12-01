@@ -236,6 +236,14 @@ describe("settings controller", () => {
     assert.equal(r.asked.length, 0);
   });
 
+  it("a refused developer approval says why and keeps its log reachable", async () => {
+    const r = rig({ dev: true, outcome: { ok: false, summary: "Refused.", log: "x.log" } });
+    r.state();
+    await r.clickOneClick("approval:old_site");
+    assert.equal(r.state().notice, "Refused.");
+    assert.equal(r.state().noticeLogRef, "ref1");
+  });
+
   // The developer list: a stale row click names that row's button as it is now; a busy row waits.
   it("a stale row click names the row's current button; a row whose click runs is busy", () => {
     const r = rig({ dev: true });

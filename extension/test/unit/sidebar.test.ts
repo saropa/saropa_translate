@@ -11,19 +11,76 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, OWNER_GO_ENV, USER_CONFIG_NAMES, changesApproval, childEnvFor, isAgentMarker } from "../../src/pageGate";
+import { AGENT_MARKER_NAMES, AGENT_MARKER_PREFIXES, LEAKED_BY_ANOTHER_EXTENSION, OWNER_GO_ENV, USER_CONFIG_NAMES, changesApproval, childEnvFor, isAgentMarker } from "../../src/pageGate";
 import { devCheckout, repoRoot } from "../../src/paths";
 import { loadFixtures } from "../../src/screens/fixtures";
 import { DirEntry, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "../../src/project";
 import { CheckKind, CheckResult } from "../../src/checks/types";
 import { GEAR_OPTIONS, TAB_IDS, TabId } from "../../src/screens/protocol";
-import { STATUS_ICONS } from "../../src/screens/status";
+import { SETUP_FAILURES, SETUP_WARNINGS, setupLevel, STATUS_ICONS } from "../../src/screens/status";
 import { OVERFLOW_ACTIONS, OncePerSession, SidebarInput, badgeFor, clockTime, rowSelection, sectionOptions, sections,
   sidebarState, tabOfPage } from "../../src/sidebarModel";
 import { EXTENSION, t } from "./helpers";
 
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(EXTENSION, "package.json"), "utf8"));
 const EXTENSION_TS = fs.readFileSync(path.join(EXTENSION, "src", "extension.ts"), "utf8");
+
+describe("setup severity", () => {
+  it("red only for a check that failed; anything the person can fix is yellow", () => {
+    assert.equal(setupLevel("check.failed"), "problem");
+    for (const code of ["ollama.missing", "ollama.stopped", "models.not_installed", "models.too_big"]) {
+      assert.equal(setupLevel(code), "attention", code);
+    }
+    // A code nobody classified is never shown as a mere warning.
+    assert.equal(setupLevel("setup.brand_new.failure"), "problem");
+  });
+
+  // The codes come from the files that define them, so a new one fails here until it is classified.
+  it("every setup code is classified exactly once", () => {
+    const read = (...parts: string[]) => fs.readFileSync(path.join(EXTENSION, ...parts), "utf8");
+    // The values of one string union such as `state: "ok" | "no_tool";`.
+    const union = (source: string, pattern: RegExp) => pattern.exec(source)![1].match(/"([a-z_]+)"/g)!.map((s) => s.slice(1, -1));
+
+    // Every detail key the hub's setup check can put on an item. Text for instructions, previews,
+    // the command line and the fix results is not a state of an item.
+    const folder = ["..", "scripts", ".shared", "hub", "setup"];
+    const hub = fs.readdirSync(path.join(EXTENSION, ...folder)).filter((f) => f.endsWith(".py"))
+      .map((f) => read(...folder, f)).join("\n");
+    const details = [...new Set((hub.match(/"setup\.[a-z0-9_.]+"/g) || []).map((s) => s.slice(1, -1)))]
+      .filter((c) => !/^setup\.(instr|preview|fix|cli|state|value|size)\./.test(c));
+    // Details that only ever sit on an item that is "ok", so no level is asked for them.
+    const fineOnly = ["setup.folder.present", "setup.store.present", "setup.ollama.installed", "setup.ollama.running",
+      "setup.python.ok", "setup.nvidia_smi.ok", "setup.models.installed", "setup.keys.present",
+      "setup.storage.engines_applied", "setup.storage.cache_applied", "setup.update.current"];
+
+    // The states the extension names itself, from the types that define them.
+    const types = read("src", "checks", "types.ts");
+    const kinds = read("src", "checks", "kinds", "engines.ts");
+    // "ok" needs no level, and an unopened folder is not a stop on the Engines tab.
+    const unavailable = union(types, /interface PrereqData \{[\s\S]*?state: ([^;]+);/)
+      .filter((s) => s !== "ok" && s !== "no_folder").map((s) => `unavailable.${s}`);
+    const engine = union(kinds, /interface CliEngineRow \{[\s\S]*?state: ([^;]+);/)
+      .filter((s) => s !== "ready").map((s) => `ollama.${s}`);
+    // A default model that is "current", "old" or "unknown" gets its level without setupLevel.
+    const model = union(kinds, /default: \{[\s\S]*?state: ([^;]+);/)
+      .filter((s) => !["current", "old", "unknown"].includes(s)).map((s) => `models.${s}`);
+    // The codes written out in a call, such as setupLevel("check.failed").
+    const calls = ["engines.ts", "settings.ts"].map((f) => read("src", "screens", "tabs", f))
+      .concat(read("src", "sidebarModel.ts")).join("\n");
+    const literal = (calls.match(/setupLevel\("[a-z_.]+"\)/g) || []).map((s) => s.slice(12, -2));
+
+    // The two project-file states built as `files.${data.state}`.
+    const codes = [...new Set([...details.filter((c) => !fineOnly.includes(c)), ...unavailable, ...engine, ...model,
+      ...literal, "files.no_files", "files.failed"])];
+    // Guards against a pattern that silently stopped matching.
+    assert.ok(details.length > 30 && unavailable.length && engine.length && model.length && literal.length);
+    for (const code of codes) {
+      assert.equal(Number(SETUP_FAILURES.has(code)) + Number(SETUP_WARNINGS.has(code)), 1, `${code} is not classified once`);
+    }
+    // And nothing stale: a listed code no source produces any more.
+    assert.deepEqual([...SETUP_FAILURES, ...SETUP_WARNINGS].filter((c) => !codes.includes(c)), []);
+  });
+});
 
 describe("sections (R36)", () => {
   it("exactly Setup, Audit and Run with one-word entries; Setup has only Engines and Settings", () => {
@@ -159,6 +216,33 @@ describe("the owner go-ahead", () => {
     // the other still refuses on.
     const config = /USER_CONFIG_ENV_NAMES = frozenset\(\{([^}]*)\}\)/.exec(py)![1].match(/"([A-Z_]+)"/g)!.map((s) => s.slice(1, -1));
     assert.deepEqual([...USER_CONFIG_NAMES].sort(), config.sort());
+  });
+
+  // Read from the Python source, not from the extension's copy: a marker added there is covered here
+  // at once, and a second name added to the drop would fail this test.
+  it("a confirmed click drops one Python marker only; every other is passed on; no click drops none", () => {
+    const py = fs.readFileSync(path.join(EXTENSION, "..", "scripts", ".shared", "i18n", "target_paths.py"), "utf8");
+    const quoted = (block: RegExp) => block.exec(py)![1].match(/"([A-Z_]+)"/g)!.map((s) => s.slice(1, -1));
+    const names = quoted(/AGENT_ENV_NAMES = frozenset\(\{([\s\S]*?)\}\)/);
+    // A name under each prefix stands for the family Python refuses by prefix.
+    const all = [...names, ...quoted(/AGENT_ENV_PREFIXES = \(([^)]*)\)/).map((p) => `${p}SOMETHING_NEW`)];
+    assert.ok(names.includes(LEAKED_BY_ANOTHER_EXTENSION), "the dropped name must stay a marker in Python");
+    const inherited = Object.fromEntries(all.map((n) => [n, "1"]));
+    // Both a plain clicked run and a clicked model run (owner go-ahead).
+    for (const ownerGo of [false, true]) {
+      const env = childEnvFor(inherited, ownerGo, true, ["setup", "fix", "x"]);
+      for (const name of all) {
+        assert.equal(env[name], name === LEAKED_BY_ANOTHER_EXTENSION ? undefined : "1", name);
+        assert.ok(isAgentMarker(name), name);
+      }
+    }
+    // Not a confirmed click: nothing is dropped, whatever the command or the go-ahead flag says.
+    for (const args of [[], ["setup", "fix", "x"], ["projects", "approve", "my_app", "--yes"]]) {
+      for (const ownerGo of [false, true]) {
+        const env = childEnvFor(inherited, ownerGo, false, args);
+        assert.deepEqual(all.filter((n) => env[n] !== "1"), [], args.join(" "));
+      }
+    }
   });
 
   // Fix (review): the drop list compared names in exact case. On Windows a lowercase copy of the

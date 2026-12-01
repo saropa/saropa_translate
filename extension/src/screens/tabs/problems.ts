@@ -395,9 +395,9 @@ function askFix(ctx: TabContext, rows: RowView[]): void {
 
 /** Set the notice line and redraw (the visible outcome of an op that ran nothing). */
 function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad", text: string, undo: Undo | null = null,
-  approve = false): void {
+  approve = false, log: string | null = null): void {
   const mem = memoryOf(ctx);
-  mem.notice = { tone, text, undo: !!undo, approve };
+  mem.notice = { tone, text, undo: !!undo, approve, ...(log ? { logRef: ctx.ref(log) } : {}) };
   mem.undo = undo;
   ctx.refresh();
 }
@@ -730,7 +730,8 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
       // The one click is the owner's yes (O1); the Review check reads the new approval again.
       const result = await changeApproval(ctx, data.name, data.allow);
       // Allowed: the notice says so in green. Refused: the tool's own reason line says why.
-      setNotice(ctx, result.ok ? "ok" : "bad", result.line);
+      // The run bar steps aside for this run, so the notice carries the failure's log.
+      setNotice(ctx, result.ok ? "ok" : "bad", result.line, null, false, result.log);
       return;
     }
     case "qaClose": {

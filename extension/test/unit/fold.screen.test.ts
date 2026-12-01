@@ -75,3 +75,46 @@ describe("shared collapsible section", () => {
     assert.equal(parseFromScreen({ type: "fold", id: "a", open: "yes" }), null);
   });
 });
+
+describe("grouped list: a refused write in a closed group", () => {
+  /** One closed group whose row may carry an error. */
+  const groups = (error: string | null) => [{ id: "g", title: "German", collapsed: true, rows: [{ id: "r", label: "save", error }] }];
+
+  it("opens the group for a new error, and leaves it closed once the user closes it again", () => {
+    const { kit, saved } = load();
+    const list = (kit as unknown as { groupedList(s: object): { node: FakeElement; update(g: object[]): void } })
+      .groupedList({ label: "x", groups: groups(null), foldId: "f" });
+    const toggle = () => list.node.findAll((el) => el.classList.contains("kit-group-toggle"))[0];
+    const open = () => toggle().getAttribute("aria-expanded") === "true";
+    assert.equal(open(), false);
+    list.update(groups("Refused"));
+    assert.equal(open(), true);
+    assert.deepEqual(saved, [], "opening for an error is not a choice");
+    toggle().click();
+    list.update(groups("Refused"));
+    assert.equal(open(), false, "the same error does not open it again");
+  });
+
+  it("opens again for each new refusal, also one with the same words", () => {
+    const { kit } = load();
+    const list = (kit as unknown as { groupedList(s: object): { node: FakeElement; update(g: object[]): void } })
+      .groupedList({ label: "x", groups: groups(null) });
+    const toggle = () => list.node.findAll((el) => el.classList.contains("kit-group-toggle"))[0];
+    const open = () => toggle().getAttribute("aria-expanded") === "true";
+    const busy = (error: string | null) => groups(error).map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, busy: true })) }));
+    // The first refusal opens the new group.
+    list.update(groups("Refused"));
+    // What comes between two refusals: cleared and busy (as sent), only cleared, or only busy.
+    for (const between of [busy(null), groups(null), busy("Refused")]) {
+      toggle().click();
+      assert.equal(open(), false);
+      list.update(between);
+      list.update(groups("Refused"));
+      assert.equal(open(), true);
+      toggle().click();
+      list.update(groups("Refused"));
+      assert.equal(open(), false, "a redraw of the same refusal leaves it closed");
+      toggle().click();
+    }
+  });
+});

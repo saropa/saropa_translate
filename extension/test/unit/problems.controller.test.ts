@@ -351,6 +351,16 @@ describe("Problems actions", () => {
 
   // Fix: Edit, It's Fine, Remove and Hide Known Problems wrote into any registered project; the tool now
   // refuses one whose changes are not allowed, so the tab says so first and offers Allow Changes.
+  it("a failed Allow Changes keeps its log reachable from the notice", async () => {
+    const r = rig({ checks: { review: passed("review", { approval: { approved: false, name: "my_app" },
+      exportFolder: path.join(FOLDER, "reports") } as unknown) }, outcome: () => ({ ok: false, summary: "Refused.", log: "x.log" }) });
+    await controller.handle("fine", { ids: ["p-395ab343889d3764"] }, r.ctx);
+    r.state();
+    await r.clickOneClick("approval");
+    assert.equal(r.state().notice!.tone, "bad");
+    assert.ok(r.state().notice!.logRef);
+  });
+
   it("writes into a project whose changes are not allowed stop at a notice with Allow Changes", async () => {
     const review = (approved: boolean | null, exportFolder: string) =>
       passed("review", { approval: { approved, name: "my_app" }, exportFolder } as unknown);
