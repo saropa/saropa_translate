@@ -51,7 +51,16 @@
     "canBrowse": true,
     "dev": false,
     "note": null,
-    "allNote": null
+    "allNote": null,
+    "include": {
+      "levels": false,
+      "profile": false,
+      "setup": false
+    },
+    "pageLanguage": null,
+    "pageLanguages": [
+      "en"
+    ]
   },
   "files": {
     "state": "ready",
@@ -113,5 +122,24 @@
     "note": null
   },
   "pending": null,
-  "confirm": null
+  "confirm": null,
+  "gate": {
+    "state": "ok",
+    "options": {
+      "everyProblem": false,
+      "missing": false,
+      "orphans": false
+    },
+    "result": {
+      "schema": "catalog-check.v1",
+      "ok": true,
+      "checked": 12,
+      "counts": {
+        "failing": 0,
+        "missing": 0,
+        "orphans": 0,
+        "repeated": 0
+      }
+    }
+  }
 }

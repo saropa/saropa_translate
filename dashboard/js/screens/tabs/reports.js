@@ -22,7 +22,10 @@
   const FORMATS = ["html", "csv", "md", "json"];
   const OUTCOME_LEVELS = { done: "ok", failed: "problem", stopped: "attention", check_failed: "problem" };
   const NOTE_LEVELS = { saved: "ok", opened: "ok", installed: "ok", removed: "ok", written: "ok",
-    failed: "problem", open_failed: "problem", refused: "attention", gone: "attention" };
+    failed: "problem", open_failed: "problem", refused: "attention", gone: "attention", part_failed: "attention" };
+  // The optional report pages (extension reportsInclude.ts INCLUDES) and the release-check rules (GATE_OPTIONS).
+  const INCLUDES = ["levels", "profile", "setup"];
+  const GATE_RULES = [["every", "everyProblem"], ["missing", "missing"], ["orphans", "orphans"]];
 
   /** A holder that redraws only when the data it shows changes. */
   function slot(className) {
@@ -52,7 +55,7 @@
   /** The outcome of the last click of one part: a status badge and one sentence. */
   function note(n, words) {
     if (!n) { return null; }
-    const text = words[n.code] || n.text || words.failed;
+    const text = n.code === "part_failed" ? t("reports.export.part_failed." + n.part) : words[n.code] || n.text || words.failed;
     return el("p", { class: "reports-note", role: "status" }, [
       kit.status({ level: NOTE_LEVELS[n.code] || "attention", compact: true }).node,
       el("span", { text: text })
@@ -197,6 +200,48 @@
     ];
   }
 
+  /** One tick with its words; the change is sent at once, so no tick is left without an outcome. */
+  function tick(label, checked, onChange) {
+    const box = el("input", { type: "checkbox" });
+    box.checked = checked;
+    box.addEventListener("change", function () { onChange(box.checked); });
+    return el("label", { class: "reports-tick" }, [box, el("span", { text: label })]);
+  }
+
+  /** The optional pages and the language of the report, inside their own closed part. */
+  function includePart(x, ctx) {
+    const select = el("select", { class: "reports-select", "aria-label": t("reports.include.language") }, [
+      el("option", { value: "", text: t("reports.include.language.default") })
+    ].concat(x.pageLanguages.map(function (tag) { return el("option", { value: tag, text: tag }); })));
+    select.value = x.pageLanguage || "";
+    select.addEventListener("change", function () { ctx.op("pageLanguage", { language: select.value }); });
+    return part("include", t("reports.include.title"), "ok", undefined, [
+      el("p", { class: "kit-muted", text: t("reports.include.body") }),
+      el("div", { class: "reports-ticks" }, INCLUDES.map(function (id) {
+        return tick(t("reports.include." + id), Boolean(x.include[id]), function (on) { ctx.op("include", { part: id, on: on }); });
+      })),
+      x.pageLanguages.length ? el("label", { class: "reports-tick" }, [el("span", { text: t("reports.include.language") }), select]) : null
+    ]);
+  }
+
+  /** The release-check rules as ticks, with what the check says under them. */
+  function gatePart(state, ctx) {
+    const g = state.gate;
+    const title = t("reports.gate.title");
+    if (g.state === "loading") { return part("gate", title, "checking", undefined, kit.skeleton("list", 1)); }
+    const c = g.result && g.result.counts;
+    const level = g.state === "ok" ? "ok" : "attention";
+    return part("gate", title, level, t("reports.gate." + g.state), [
+      el("p", { class: "kit-muted", text: t("reports.gate.body") }),
+      el("div", { class: "reports-ticks" }, GATE_RULES.map(function (rule) {
+        return tick(t("reports.gate." + rule[0]), Boolean(g.options[rule[1]]), function (on) { ctx.op("gate", { option: rule[0], on: on }); });
+      })),
+      c && g.state === "blocked" ? el("p", { text: t("reports.gate.counts", { failing: kit.number(c.failing), missing: kit.number(c.missing),
+        orphans: kit.number(c.orphans), repeated: kit.number(c.repeated) }) }) : null,
+      g.state === "unknown" ? el("p", { class: "kit-muted", text: t("reports.gate.unknown_body") }) : null
+    ]);
+  }
+
   /** One past report or log: what it is, when, how it ended and one way to open it. */
   function fileRow(f, ctx) {
     const title = f.outcome === "check_failed" ? t("reports.files.check_failed") : f.label || t("reports.files.type." + f.type);
@@ -338,12 +383,13 @@
       first = null;
       if (!slots) {
         slots = { blocked: slot("reports-slot"), release: slot("reports-slot"), export: slot("reports-slot"),
-          list: slot("reports-slot"), files: slot("reports-slot"), guard: slot("reports-slot"), readme: slot("reports-slot") };
+          list: slot("reports-slot"), files: slot("reports-slot"), guard: slot("reports-slot"), readme: slot("reports-slot"),
+          include: slot("reports-slot"), gate: slot("reports-slot") };
         slots.head = el("section", { class: "reports-card", "aria-label": t("reports.release.title") },
           [el("h3", { class: "reports-title", text: t("reports.release.title") }), slots.release.node, slots.export.node,
-            slots.list.node]);
+            slots.include.node, slots.list.node]);
         slots.keep = el("section", { class: "reports-card", "aria-label": t("reports.keep.title") },
-          [el("h3", { class: "reports-title", text: t("reports.keep.title") }), slots.guard.node, slots.readme.node]);
+          [el("h3", { class: "reports-title", text: t("reports.keep.title") }), slots.guard.node, slots.readme.node, slots.gate.node]);
         holder.replaceChildren(slots.blocked.node, slots.head, slots.files.node, slots.keep);
       }
       const off = state.status === "unavailable";
@@ -358,6 +404,7 @@
       slots.export.draw([state.export, state.release, state.files.where, asking], function () {
         return exportRow(state.export, state.release, state.files.where, asking, ctx);
       });
+      slots.include.draw(state.export, function () { return includePart(state.export, ctx); });
       // After a failed check the rows are the last good ones, under their "Last good check" headline.
       slots.list.draw(state.release, function () {
         const r = state.release.state === "failed" ? state.release.lastGood : state.release;
@@ -367,6 +414,7 @@
       const bar = function (kinds) { return asking && kinds.indexOf(state.pending) >= 0 ? state.confirm.id : null; };
       slots.guard.draw([state.guard, bar(["guard_install", "guard_remove"])], function () { return guard(state, ctx); });
       slots.readme.draw([state.readme, bar(["readme"])], function () { return readme(state, ctx); });
+      slots.gate.draw(state.gate, function () { return gatePart(state, ctx); });
     },
     /** Only the first-check words follow the frame; results are redrawn by update(). */
     frame: function (frameState) {

@@ -205,6 +205,7 @@
         drawList(true);
         drawActions();
       } });
+      buildNarrow();
       p.modelBox = el("label", { class: "review-model", hidden: true });
       p.modelSelect = el("select", { class: "review-model-select" });
       p.modelSelect.addEventListener("change", function () { model = p.modelSelect.value || null; });
@@ -240,7 +241,7 @@
       kit.append(p.more, [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn]);
       // The rarer actions below the list are secondary: one closed section.
       p.moreFold = kit.fold({ id: "review.more", title: t("review.more.title"), children: [p.more, p.moreSlot] });
-      kit.append(p.body, [p.chips.node, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
+      kit.append(p.body, [p.narrow.node, p.chips.node, p.hint, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
       kit.append(p.holder, [p.top, p.scopeBox, p.generator, p.notice, p.confirm, p.loading, p.body, p.restore]);
       node.appendChild(p.holder);
     }
@@ -459,11 +460,57 @@
       p.headline.appendChild(p.approval);
     }
 
+    /**
+     * Narrow the list (levels --since, --check, --has-finding, --source-changed): one closed part above the
+     * chips. Each choice is sent at once; the lists are read again under it.
+     */
+    function buildNarrow() {
+      const send = function (field, value) { ctx.op("narrow", { field: field, value: value }); };
+      const tick = function (field, label) {
+        const box = el("input", { type: "checkbox" });
+        box.addEventListener("change", function () { send(field, box.checked); });
+        return { box: box, node: el("label", { class: "review-narrow-tick" }, [box, el("span", { text: label })]) };
+      };
+      p.nFinding = tick("hasFinding", t("review.narrow.has_finding"));
+      p.nChanged = tick("sourceChanged", t("review.narrow.source_changed"));
+      p.nSince = el("input", { type: "text", inputmode: "numeric", class: "review-narrow-since", "aria-label": t("review.narrow.since") });
+      p.nSince.addEventListener("change", function () { send("since", p.nSince.value); });
+      p.nCheck = el("select", { class: "review-narrow-select", "aria-label": t("review.narrow.check") });
+      p.nCheck.addEventListener("change", function () { send("check", p.nCheck.value); });
+      p.nClear = kit.button({ label: t("review.narrow.clear"), kind: "link", onClick: function () { send("clear", true); } });
+      p.narrow = kit.fold({ id: "review.narrow", title: t("review.narrow.title"), class: "review-narrow", children: [
+        el("p", { class: "kit-muted", text: t("review.narrow.body") }),
+        el("div", { class: "review-narrow-row" }, [p.nFinding.node, p.nChanged.node]),
+        el("div", { class: "review-narrow-row" }, [
+          el("label", { class: "review-narrow-tick" }, [el("span", { text: t("review.narrow.since") }), p.nSince]),
+          el("label", { class: "review-narrow-tick" }, [el("span", { text: t("review.narrow.check") }), p.nCheck])]),
+        p.nClear] });
+      p.narrow.node.hidden = true;
+    }
+
+    /** Show the choices made; hidden for every project (it lists by level only). */
+    function drawNarrow() {
+      const n = state.narrow;
+      p.narrow.node.hidden = !(state.status === "ready" && n && state.scope !== "every");
+      if (p.narrow.node.hidden) { return; }
+      p.nFinding.box.checked = Boolean(n.hasFinding);
+      p.nChanged.box.checked = Boolean(n.sourceChanged);
+      // A box being typed in keeps its text; the change event sends it.
+      if (root.document.activeElement !== p.nSince) { p.nSince.value = n.since; }
+      p.nCheck.replaceChildren.apply(p.nCheck, [el("option", { value: "", text: t("review.narrow.check.any") })].concat(
+        n.checks.map(function (id) { return el("option", { value: id, text: id }); })));
+      p.nCheck.value = n.check;
+      p.nClear.hidden = !n.on;
+      // A narrowed list must show itself: the part opens, so the chips below are not read as the whole list.
+      if (n.on) { p.narrow.reveal(); }
+    }
+
     /** The picker, the old generator warning (developers) and the spinner while every project is read. */
     function drawScope() {
       const ready = state.status === "ready";
       p.scopeBox.hidden = !ready;
       p.scope.value = state.scope || "this";
+      drawNarrow();
       const files = ready ? state.oldGenerator : null;
       p.generator.hidden = !files;
       p.generator.replaceChildren();

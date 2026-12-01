@@ -13,6 +13,7 @@ that does not declare it, or when the table below and the inventory disagree.
 | `nllb_status.probe` | Setup > Engines | Not offered: runs a model; no new NLLB runs (owner rule) | An owner decision to allow NLLB again |
 | `levels.reject` | Run > Review | Blocked: what reject records is not decided | The quality-level ruling |
 | `daemon.serve` | Run > Translate | Blocked: starts the background helper | The background-run ruling (O3) |
+| `report.jobs` | Audit > Reports | Blocked: the jobs file is written only by the background helper | The background-run ruling (O3) |
 
 ## Choices the removed pages had and no screen has
 

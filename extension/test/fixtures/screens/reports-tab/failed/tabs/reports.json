@@ -61,7 +61,16 @@
     "canBrowse": true,
     "dev": false,
     "note": null,
-    "allNote": null
+    "allNote": null,
+    "include": {
+      "levels": false,
+      "profile": false,
+      "setup": false
+    },
+    "pageLanguage": null,
+    "pageLanguages": [
+      "en"
+    ]
   },
   "files": {
     "state": "ready",
@@ -123,5 +132,14 @@
     "note": null
   },
   "pending": null,
-  "confirm": null
+  "confirm": null,
+  "gate": {
+    "state": "unknown",
+    "options": {
+      "everyProblem": false,
+      "missing": false,
+      "orphans": false
+    },
+    "result": null
+  }
 }

@@ -20,6 +20,8 @@
  * selection file); old records that only say "qwen" are "Qwen, version unknown"; no time estimates.
  */
 
+import { ReviewFilters, listFilterArgs, previewFilterArgs } from "./reviewFilters";
+
 // ---- the list ---------------------------------------------------------------------------------
 
 /** Why a translation is listed, in display order (hub/redo/find.py REASONS). */
@@ -116,6 +118,12 @@ export interface ReviewCheck {
   exportFolder: string | null;
   /** Texts a newer check fails; null or absent when that list could not be read. */
   stricter?: PreviewItem[] | null;
+  /**
+   * The levels list read again with Narrow the list's problem and English-changed filters; present only
+   * while one is on. It replaces `levels` for the approved and locked groups alone, so the counts and
+   * texts everything else uses stay whole.
+   */
+  narrowed?: LevelsData | null;
   /** Runs that have a backup, newest first; null or absent when they could not be read. */
   backups?: BackupRun[] | null;
   /** Files of the project's old generator that would put saved values back; empty means none. */
@@ -251,6 +259,12 @@ export function parsePreview(output: unknown): PreviewItem[] | null {
     return { project: String(r.project ?? ""), resource: String(r.resource ?? ""), key: String(r.key ?? ""),
       locale: String(r.locale ?? ""), level: String(r.level ?? "") };
   });
+}
+
+/** The ids of the checks a newer-check list covers (`checks` of `levels preview --format json`). */
+export function parsePreviewChecks(output: unknown): string[] {
+  const raw = record(jsonOf(output));
+  return raw ? strings(raw.checks) : [];
 }
 
 /** One run that has a backup (restore.v1 runs[]). */
@@ -411,7 +425,8 @@ export function allRows(check: ReviewCheck): Row[] {
       level: i.level, english: i.english, value: i.value, oldValue: i.oldValue, entry: i.entry, engine: i.engine,
       model: i.model, notes: i.notes, reasons: i.reasons });
   }
-  for (const s of check.levels?.strings ?? []) {
+  // The approved and locked groups follow the narrowed list when Narrow the list made one.
+  for (const s of (check.narrowed ?? check.levels)?.strings ?? []) {
     const chip = chipOfLevel(s.level);
     if (!chip) {
       continue;
@@ -609,9 +624,13 @@ export function attentionArgs(project: string): string[] {
   return ["redo", "attention", project, "--format", "json"];
 }
 
-/** The levels list (read only; the review check). */
-export function levelsListArgs(project: string): string[] {
-  return ["levels", "list", project, "--format", "json"];
+/**
+ * The levels list (read only; the review check). `filters` are the Narrow the list choices: with
+ * --has-finding or --source-changed the list holds only those texts, so the check reads this form a
+ * second time for the approved and locked groups and keeps the whole list for everything else.
+ */
+export function levelsListArgs(project: string, filters?: ReviewFilters): string[] {
+  return ["levels", "list", project, "--format", "json", ...(filters ? listFilterArgs(filters) : [])];
 }
 
 /** The tool's list of projects with their approval (read only; the review check). */
@@ -708,8 +727,9 @@ export function previewFacts(output: string): { count: number; models: string[];
 // ---- the newer-check list, every project, restore and the old generator ------------------------------
 
 /** The texts a newer check fails (read only). Without a project it covers every one. */
-export function previewArgs(project: string | null): string[] {
-  return ["levels", "preview", ...(project === null ? ["--all-projects"] : [project]), "--format", "json"];
+export function previewArgs(project: string | null, filters?: ReviewFilters): string[] {
+  return ["levels", "preview", ...(project === null ? ["--all-projects"] : [project]), "--format", "json",
+    ...(filters ? previewFilterArgs(filters) : [])];
 }
 
 /** The level list of every project (read only). */

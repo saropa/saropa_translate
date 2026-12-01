@@ -463,6 +463,28 @@ export interface ReportsData {
   guardChange: GuardStatus | null;
   /** The preview of the README progress table; null when it could not be read. */
   readme: CoverageReadme | null;
+  /** What the release check (`catalog_check`) stops with, under the rules the user ticked; null when unreadable. */
+  gate: GateResult | null;
+  /** The rules that produced `gate`, so the screen shows the ticks the numbers belong to. */
+  gateOptions: GateOptions;
+}
+
+/** The rules of the release check the screen can tick (`catalog_check --fail-on any|--fail-on-missing|--fail-on-orphans`). */
+export interface GateOptions {
+  /** Known problems count too (`--fail-on any`); off: only problems that are new. */
+  everyProblem: boolean;
+  /** Missing translations stop it (`--fail-on-missing`). */
+  missing: boolean;
+  /** Texts a language file has but English no longer has stop it (`--fail-on-orphans`). */
+  orphans: boolean;
+}
+
+/** catalog-check.v1, the part the screen shows (`translate.py catalog_check <folder> --format json`). */
+export interface GateResult {
+  schema: "catalog-check.v1";
+  ok: boolean;
+  checked: number;
+  counts: { failing: number; missing: number; orphans: number; repeated: number };
 }
 
 /** `keys list --json`: per engine, whether a key is stored (never the key). */

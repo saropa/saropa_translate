@@ -105,8 +105,21 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // ---- Audit > Reports ----
   control("report", "reports", { also: ["overview"] }),
   control("report.all", "reports", { dev: true }),
+  // The optional pages and the page language of Export Report (flags pinned one row each).
+  control("report.levels", "reports"),
+  control("report.profile", "reports"),
+  control("report.setup", "reports"),
+  control("report.page_locale", "reports"),
+  // The jobs file is written only by the background helper, which no screen can start yet.
+  without("report.jobs", "reports", "blocked", "waits on the background-run ruling (O3: D1, D24, D27)"),
   control("coverage_report.readme", "reports"),
+  // The README card and its confirmation bar show the preview (--readme --preview) before anything is written.
+  auto("coverage_report.preview", "reports", { by: "checks/kinds/reports.ts" }),
   control("catalog_check.staged", "reports"),
+  // The release check's rules, ticked in "Release check rules".
+  control("catalog_check.fail_on", "reports"),
+  control("catalog_check.fail_on_missing", "reports"),
+  control("catalog_check.fail_on_orphans", "reports"),
   auto("guard.status", "reports"),
   control("guard.install", "reports"),
   control("guard.remove", "reports"),
@@ -131,8 +144,14 @@ export const INVENTORY: readonly InventoryEntry[] = [
   without("levels.reject", "review", "blocked", "waits on the quality-level ruling"),
   control("levels.block", "review"),
   control("levels.unblock", "review"),
-  // The "Fails a newer check" group fills itself; its --since, --check, --locale and --resource filters are not offered.
+  // The "Fails a newer check" group fills itself; "Narrow the list" sets its --since and --check, and the
+  // --has-finding and --source-changed filters of the approved and locked groups. --locale and --resource
+  // are not offered.
   auto("levels.preview", "review"),
+  control("levels.since", "review"),
+  control("levels.check", "review"),
+  control("levels.has_finding", "review"),
+  control("levels.source_changed", "review"),
   // The Projects picker: the list, preview and level changes then run with --all-projects.
   control("levels.all_projects", "review"),
   auto("redo.find", "review", { by: "redo.attention" }),
