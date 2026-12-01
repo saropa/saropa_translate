@@ -181,7 +181,9 @@ describe("overview state from the checks", () => {
     const noFiles = { ...fixture<ProjectCheck>("project-check.no-files.json"), settings_notes: [note] };
     const s1 = stateOf({ ...results(), project: passed("project", noFiles) });
     assert.equal(s1.view, "no_files");
-    assert.deepEqual(s1.notes, [{ level: "attention", detail: "Empty values", evidence: "Site/Pages.resx" }]);
+    // The kind, its title and its fix travel with the note (an older tool sends no fix: empty, the screen words one).
+    assert.deepEqual(s1.notes, [{ level: "attention", detail: "Empty values", evidence: "Site/Pages.resx",
+      ruleId: "resx.default_empty_value", title: "resx.default_empty_value", fix: "" }]);
     // Only English: the same.
     const english = { ...fixture<ProjectCheck>("project-check.only-english.json"), settings_notes: [red] };
     const s2 = stateOf({ ...results(), project: passed("project", english) });
@@ -209,7 +211,9 @@ describe("overview state from the checks", () => {
     assert.equal(primaryOf(check, 3)?.kind, "fix_broken");
     assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0 } }, 3)?.kind, "translate_missing");
     assert.deepEqual(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0 } }, 3), { kind: "review_waiting", count: 3 });
-    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0 } }, 0)?.kind, "commit_check");
+    // Warnings only: the yellow headline opens the warnings, not the commit check (UI guide 7.11).
+    assert.deepEqual(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 4 } }, 0), { kind: "show_warnings", count: 4 });
+    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 0 } }, 0)?.kind, "commit_check");
     // All clean: no suggestion cards, the commit check offered.
     const clean = stateOf({ ...results("project-check.clean.json"), history: passed("history", { name: "my_app", progress: null, bad: null }) });
     assert.deepEqual(clean.cards, []);
@@ -372,6 +376,8 @@ describe("overview actions", () => {
     await controllerWith(rec).handle("card", { id: "finish" }, ctx);
     assert.equal(rec.confirms.length, 0);
     assert.equal(overviewState(ctx).cards[0].result?.line, "Translation runs are off in this build.");
+    // Nothing can turn translation on here, so the line is a neutral fact, not a warning (UI guide 7.11).
+    assert.equal(overviewState(ctx).cards[0].result?.level, "neutral");
   });
 
   it("show problems and review waiting open their tabs with the language", async () => {

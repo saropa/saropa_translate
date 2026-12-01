@@ -93,6 +93,22 @@
       kit.runSlot("approval")];
   }
 
+  /**
+   * The Allow Changes button alone, for a card that is held back by the approval (UI guide 7.11: a
+   * warning carries its fix in its own card). It is taken from the kit's approval line so the label,
+   * the one-click token and the trusted-click check stay in one place. Null when the project is
+   * read-only (nothing can be allowed) or the approval is not known.
+   */
+  function allowButton(state, ctx) {
+    if (state.approval !== "needed") { return null; }
+    // Only the kit's line is built (not the result line or run slot of approvalParts), so no shared
+    // persistent slot is touched; it is secondary because the headline's button is the one primary action.
+    const line = kit.approvalLine({ state: state.approval, primary: false, disabled: Boolean(state.busy),
+      switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
+      onAllow: function () { ctx.op("approveProject", null); } });
+    return line ? line.querySelectorAll("button")[0] || null : null;
+  }
+
   // ---------------------------------------------------------------- cards that replace the result
 
   /** A card with a status, title, one line why, and its buttons (plan 4.2). */
@@ -137,7 +153,7 @@
       // Progress or failure of Choose Translation File appears here, under its button.
       kit.runSlot("general"),
       // The settings check runs without translation files too (a .resx project has notes).
-      notesBlock(state.notes)
+      notesBlock(state.notes, ctx)
     ]);
   }
 
@@ -193,8 +209,11 @@
     const texts = state.totals ? state.totals.texts : 0;
     const approval = el("div", { class: "ov-approval" });
     kit.append(approval, approvalParts(state, ctx));
+    // Fix (UI guide 7.11): with every known language already added and nothing to allow, no control can
+    // clear this card, so it is a plain fact (neutral), not a warning.
+    const canAdd = ((state.config && state.config.available) || []).length > 0;
     return el("div", { class: "ov-stack" }, [
-      card("attention", t("overview.only_english.title"), tp("overview.only_english.why", texts), [],
+      card(canAdd || state.approval === "needed" ? "attention" : "neutral", t("overview.only_english.title"), tp("overview.only_english.why", texts), [],
         // While changes are not approved, Allow Changes is the one primary action.
         el("div", null, [approval, addLanguage(state, ctx, state.approval !== "needed"), englishUnused(state, ctx)])),
       confirmFor(state, "general", ctx),
@@ -203,7 +222,7 @@
       kit.runSlot("general"),
       saveBar(state, ctx),
       // An English-only project's settings notes (an l10n.yaml without a missing-texts file).
-      notesBlock(state.notes)
+      notesBlock(state.notes, ctx)
     ]);
   }
 
@@ -301,6 +320,8 @@
     c.list = el("ul", { class: "ov-card-langs" });
     c.more = el("p", { class: "kit-muted", text: t("overview.card.more") });
     c.off = el("p", { class: "kit-muted" });
+    // Said when the project is read-only: the card's write cannot run and nothing here can change that.
+    c.readOnly = el("p", { class: "kit-muted", text: t("overview.card.read_only") });
     // The run bar with progress and Stop sits in this card's own slot (below); this line only shows
     // that the card's run is under way, without sending the reader to another place.
     c.running = el("p", { class: "ov-card-running" }, [kit.spinner(), el("span", { text: t("overview.card.running") })]);
@@ -312,13 +333,18 @@
     c.node = el("article", { class: "kit-card ov-card", dataset: { card: id } }, [
       el("h3", { class: "kit-headline-title" }, [c.status.node, el("span", { text: t("overview.card." + id + ".title") })]),
       el("p", { class: "ov-card-detail", text: t("overview.card." + id + ".detail") }),
-      c.list, c.more, c.off, c.actions, c.running, c.slot]);
+      c.list, c.more, c.off, c.readOnly, c.actions, c.running, c.slot]);
     c.key = null;
     /** Redraw from the card's state. */
     c.update = function (data, state) {
       // Cleanup is something to tidy; repairs are broken texts; finishing is a few missing ones.
-      const level = id === "repairs" ? "problem" : "attention";
+      // Fix (UI guide 7.11): a card whose button cannot be offered and cannot be cleared here (translation
+      // runs off in this build, or a read-only project) is a plain fact, not a warning, so it is neutral.
+      // A card held back only by Allow Changes keeps its level because the Allow button is drawn inside it.
+      const readOnly = Boolean(data.blocked) && state.approval === "read_only";
+      const level = data.off || readOnly ? "neutral" : id === "repairs" ? "problem" : "attention";
       c.status.update({ level: level, compact: true });
+      c.readOnly.hidden = !readOnly;
       // One signal per status: the icon in the title; no colored border on top of it.
       c.list.replaceChildren.apply(c.list, data.languages.map(function (l) {
         return el("li", { class: "ov-card-lang" }, [kit.flag(l.locale), el("span", { text: t("overview.card.language",
@@ -328,7 +354,10 @@
       c.off.hidden = !data.off;
       c.off.textContent = data.off ? t("overview.off." + data.off) : "";
       c.running.hidden = !data.busy;
-      const key = [data.total, data.busy, Boolean(data.off), state.busy, Boolean(data.blocked)].join(":");
+      // The approval is part of the key: the Allow button inside a held card must follow the approval.
+      const key = [data.total, data.busy, Boolean(data.off), state.busy, Boolean(data.blocked), state.approval,
+        // The one-click token and its busy flag too, so the button never sends an outdated token.
+        JSON.stringify(state.approvalSwitch || null)].join(":");
       if (key !== c.key) {
         c.key = key;
         const button = kit.button({ label: tp("overview.card." + id + ".action", data.total), icon: id === "cleanup" ? "trash" : id === "repairs" ? "wrench" : "globe",
@@ -337,7 +366,11 @@
         button.disabled = Boolean(data.off) || Boolean(state.busy);
         // A write the tool would refuse is not offered; the card keeps its languages and counts.
         if (data.blocked) {
-          c.actions.replaceChildren();
+          // Fix (UI guide 7.11): the card kept its yellow or red status but lost its button, so nothing
+          // in it cleared the state. The card now carries Allow Changes (null for a read-only project,
+          // where the card is neutral and says why).
+          const allow = allowButton(state, ctx);
+          c.actions.replaceChildren.apply(c.actions, allow ? [allow] : []);
         } else {
           c.actions.replaceChildren(button);
         }
@@ -445,6 +478,10 @@
     }
     // While the project may not be written the bar keeps saying what is unsaved, without its button.
     const blocked = state.approval === "needed" || state.approval === "read_only";
+    // Fix (UI guide 7.11): a blocked bar was yellow with no button, so nothing in it cleared the state.
+    // Needed: Allow Changes sits in the bar. Read-only: nothing can be allowed, so the bar is neutral and says so.
+    const readOnly = state.approval === "read_only";
+    const allow = allowButton(state, ctx);
     // Fix (owner report): Save to Project stayed beside its own open confirmation bar, offering the
     // same action twice; while the save question is open only the bar's button is shown.
     const asking = Boolean(state.confirm) && state.confirmFor === "save";
@@ -453,12 +490,14 @@
       save.refused && save.refused.length ? el("p", { class: "kit-muted", text: t("overview.save.refused", { reason: save.refused[0] }) }) : null,
       blocked || asking ? null
         : el("div", { class: "kit-actions" }, kit.button({ label: t("overview.save.button"), icon: "save", onClick: function () { ctx.op("save"); } })),
+      allow ? el("div", { class: "kit-actions" }, allow) : null,
+      readOnly ? el("p", { class: "kit-muted", text: t("overview.save.read_only") }) : null,
       confirmFor(state, "save", ctx),
       // With no button, the reason a stale Save click did not start shows here.
       blocked ? resultLine(state.saveResult, "save", ctx) : null,
       // Progress or failure of Save to Project appears under its button.
       kit.runSlot("save")
-    ]), "attention");
+    ]), readOnly ? "neutral" : "attention");
   }
 
   /** Two English file sets found: a pick list of the candidates with the likely one in use. */
@@ -500,25 +539,75 @@
    * header carries the count and the worst note's color, border and icon (green when there are none),
    * so the part reads closed. Returns null when the notes are hidden (the gear option).
    */
-  function notesBlock(notes) {
+  function notesBlock(notes, ctx) {
     if (!notes) { return null; }
     // The worst note sets the part's level: one red note makes it red, else yellow, else green.
     const level = notes.some(function (n) { return n.level === "problem"; }) ? "problem"
       : notes.length ? "attention" : "ok";
-    return kit.fold({ id: "fold.overview.notes", title: tp("overview.notes.title", notes.length), level: level, class: "ov-notes", children: [
-      notes.length ? el("ul", { class: "ov-notes-list" }, notes.map(function (n) {
-        return kit.statusFrame(el("li", { class: "ov-note" }, [kit.status({ level: n.level, compact: true }).node,
-          el("span", { text: n.detail }), n.evidence ? el("code", { class: "kit-path", text: n.evidence }) : null]), n.level);
-      })) : el("p", { class: "kit-muted", text: t("overview.notes.none") }),
-      // What to do next, only when there is something to do.
-      notes.length ? el("p", { class: "kit-muted", text: t("overview.notes.next") }) : null] }).node;
+    const groups = noteGroups(notes);
+    return kit.fold({ id: "fold.overview.notes", title: tp("overview.notes.title", notes.length), level: level, class: "ov-notes",
+      // The header pill carries its fix too (no warning without its fix): one line, visible while the part is closed.
+      note: notes.length ? t("overview.notes.next") : "",
+      children: [
+        groups.length ? el("ul", { class: "ov-notes-list" }, groups.map(function (g) { return noteGroupCard(g, ctx); }))
+          : el("p", { class: "kit-muted", text: t("overview.notes.none") })] }).node;
+  }
+
+  /**
+   * One group per kind of note (rule id), worst level first: 64 near-identical notes become one card
+   * with one fix, not 64 rows. Order inside a group is the order the tool sent.
+   */
+  function noteGroups(notes) {
+    const byRule = {};
+    const order = [];
+    notes.forEach(function (n) {
+      const key = n.ruleId || n.title || n.detail;
+      if (!byRule[key]) { byRule[key] = { key: key, title: n.title || n.detail, fix: n.fix, level: n.level, items: [] }; order.push(key); }
+      const g = byRule[key];
+      // The group takes the worst level of its notes (one red note makes the card red).
+      if (n.level === "problem") { g.level = "problem"; }
+      g.items.push(n);
+    });
+    // Red groups first so the worst kind is on top; a stable sort keeps the tool's order otherwise.
+    return order.map(function (k) { return byRule[k]; }).sort(function (a, b) {
+      return (a.level === "problem" ? 0 : 1) - (b.level === "problem" ? 0 : 1);
+    });
+  }
+
+  /**
+   * One kind's card: the kind's name with its count, what to do (always present: the tool's sentence,
+   * else the generic one), the button when the tool can do it (manifest files left out of the settings),
+   * and the places the kind was found. One note shows its own detail; many show only the places, so the
+   * same sentence is never repeated per row (owner rules: no repeated text, one container one signal).
+   */
+  function noteGroupCard(g, ctx) {
+    const many = g.items.length > 1;
+    const canAdd = g.key === "settings.manifest_not_listed";
+    const places = g.items.filter(function (n) { return n.evidence; }).map(function (n) {
+      return el("li", { class: "ov-source-item" }, [el("code", { class: "kit-path", text: n.evidence, title: n.detail }),
+        // Adding is the existing, approval-gated change of the tool's copy; the save bar asks before writing.
+        canAdd ? kit.button({ label: t("overview.unlisted.add"), onClick: function () { ctx.op("addResource", { file: n.evidence }); } }) : null]);
+    });
+    // Few places are listed in the card; many go behind a closed part with their count.
+    const placesNode = !places.length ? null
+      : (many && !canAdd && places.length > 3)
+        ? kit.fold({ id: "fold.overview.notes." + g.key, title: tp("overview.notes.places", places.length), class: "ov-note-places",
+          children: el("ul", { class: "ov-source-list" }, places) }).node
+        : el("ul", { class: "ov-source-list" }, places);
+    return kit.statusFrame(el("li", { class: "ov-note ov-note-group" }, [
+      el("div", { class: "ov-note-head" }, [kit.status({ level: g.level, compact: true }).node,
+        el("strong", { text: g.title }), many ? el("span", { class: "kit-count", text: String(g.items.length) }) : null]),
+      // A single note says its own specifics; a group says only the kind (its notes differ in a number or a file).
+      many ? null : el("p", { class: "kit-muted", text: g.items[0].detail }),
+      el("p", { class: "ov-note-fix", text: g.fix || t("overview.notes.fix_generic") }),
+      placesNode]), g.level);
   }
 
   /** The settings notes in a holder that is kept between updates (the result view). */
-  function notesPart(state, holder) {
+  function notesPart(state, holder, ctx) {
     holder.replaceChildren();
     // The user's open or closed choice is kept by the shared part, not read back from the old node.
-    kit.append(holder, [notesBlock(state.notes)]);
+    kit.append(holder, [notesBlock(state.notes, ctx)]);
   }
 
   // ---------------------------------------------------------------- project choices (settings UI plan 4.5)
@@ -704,13 +793,15 @@
   }
 
   /** The project choices section's content, from state.projectSettings. */
-  function projectSettingsContent(ps, ctx) {
+  function projectSettingsContent(ps, ctx, state) {
+    // Fix (UI guide 7.11): the section header turned yellow while the copy was held, but its only fix
+    // (Allow Changes) was in the headline, outside this section. The button is now inside it.
+    const allow = ps.copyHeld ? allowButton(state, ctx) : null;
     return [
       el("p", { class: "kit-muted", text: ps.about }),
       // Ruling O-S2: while changes are not allowed the tool keeps the choices, and the screen says so.
-      // The fix sits in the same note (style guide 7.11): Allow Changes, one click, as on the approval line.
-      ps.copyHeld ? el("div", { class: "ov-setting-note" }, [kit.icon("info"), el("span", { text: t("overview.settings.copy_held") }),
-        kit.button({ label: t("kit.approval.button"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.op("approveProject", null); } })]) : null,
+      ps.copyHeld ? el("p", { class: "ov-setting-note" }, [kit.icon("info"), el("span", { text: t("overview.settings.copy_held") })]) : null,
+      allow ? el("div", { class: "kit-actions" }, allow) : null,
       ps.varieties ? choiceRow(ps.varieties, null, varietyPicks(ps.varieties, ctx), ctx) : null,
       ps.variants ? choiceRow(ps.variants, settingSwitch(ps.variants, ctx), null, ctx) : null,
       ps.keepKeys ? choiceRow(ps.keepKeys, null, wordList(ps.keepKeys, ctx), ctx) : null,
@@ -728,15 +819,19 @@
     const ps = state.projectSettings;
     v.settingsFold.node.hidden = !ps;
     if (!ps) { v.settingsKey = null; return; }
-    const key = JSON.stringify(ps);
+    // The approval and its one-click token are part of the key: the Allow button inside the section follows them.
+    const key = JSON.stringify([ps, state.approval, state.approvalSwitch || null]);
     if (key === v.settingsKey) { return; }
     v.settingsKey = key;
     const rows = [ps.varieties, ps.variants, ps.keepKeys, ps.phrases, ps.runLocales].filter(Boolean);
     const refused = rows.some(function (r) { return r.outcome && r.outcome.level === "problem"; });
-    v.settingsFold.update({ title: ps.title, level: refused ? "problem" : ps.copyHeld ? "attention" : "ok" });
+    // Held copy is yellow only while Allow Changes can clear it; a read-only project cannot be allowed, so
+    // the held copy is a plain fact (neutral).
+    const heldLevel = state.approval === "read_only" ? "neutral" : "attention";
+    v.settingsFold.update({ title: ps.title, level: refused ? "problem" : ps.copyHeld ? heldLevel : "ok" });
     v.settings.replaceChildren();
     // The persistent slot shows a choice's saving spinner or failure inside the settings section.
-    kit.append(v.settings, [projectSettingsContent(ps, ctx), v.settingsSlot]);
+    kit.append(v.settings, [projectSettingsContent(ps, ctx, state), v.settingsSlot]);
     // A click's outcome must not sit in a closed section.
     if (rows.some(function (r) { return r.outcome; })) { v.settingsFold.reveal(); }
   }
@@ -807,8 +902,11 @@
     if (target.indexOf("lang:") === 0 || state.languages.some(function (r) { return r.result || r.busy; })) { v.languagesFold.reveal(); }
     v.cardsFold.node.hidden = !state.cards.length;
     // Broken texts (repairs) turn the header red; the other suggestions are warnings.
+    // Fix (UI guide 7.11): cards that are only facts (translation off, read-only project) are neutral, so
+    // they must not turn the header yellow or red; only cards that carry a fix count.
+    const live = state.cards.filter(function (c) { return !c.off && !(c.blocked && state.approval === "read_only"); });
     v.cardsFold.update({ count: state.cards.length,
-      level: state.cards.some(function (c) { return c.id === "repairs"; }) ? "problem" : "attention" });
+      level: !live.length ? "neutral" : live.some(function (c) { return c.id === "repairs"; }) ? "problem" : "attention" });
     if (target.indexOf("card:") === 0 || state.cards.some(function (c) { return c.result || c.busy; })) { v.cardsFold.reveal(); }
     const unlisted = (state.config && state.config.unlisted) || [];
     const candidates = (state.config && state.config.candidates) || [];
@@ -858,7 +956,7 @@
       v.progressKey = null;
       v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
     }
-    notesPart(state, v.notes);
+    notesPart(state, v.notes, ctx);
     updateProjectSettings(v, state, ctx);
     updateFolds(v, state);
     v.dev.replaceChildren();
@@ -1032,7 +1130,7 @@
         // A failure with no good result before it: the settings notes the failed run made sit under
         // the failure card, so a file that does not load hides no settings note.
         if (state.view === "failed" && !hasData) {
-          kit.append(failedSlot, [notesBlock(state.notes)]);
+          kit.append(failedSlot, [notesBlock(state.notes, ctx)]);
         }
       }
       lastView = state.view;

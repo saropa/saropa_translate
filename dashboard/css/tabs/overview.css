@@ -149,6 +149,10 @@
 .ov-progress .progress-block h3 { display: none; }
 .ov-notes-list { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 .ov-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 2px; }
+/* One card per kind of note: name and count on top, then the fix, then the places (stacked, not in a row). */
+.ov-note-group { flex-direction: column; align-items: stretch; gap: 6px; }
+.ov-note-head { display: flex; align-items: center; gap: 8px; }
+.ov-note-group p { margin: 0; }
 .ov-dev:empty { display: none; }
 
 /* ------------------------------------------------------------------ not checked yet */

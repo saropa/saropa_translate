@@ -135,13 +135,48 @@ describe("overview screen", () => {
       const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
       assert.deepEqual(primaries.map((b) => b.textContent.trim()), readOnly ? ["Open 9 Broken Texts"] : ["Allow Changes"]);
       assert.ok(one(one(l.panel, "ov-head"), "kit-approval"));
-      byClass(l.panel, "ov-card").filter((c) => c.getAttribute("data-card") !== "cleanup")
-        .forEach((c) => assert.equal(c.findAll((el) => el.tagName === "BUTTON").length, 0));
+      byClass(l.panel, "ov-card").filter((c) => c.getAttribute("data-card") !== "cleanup").forEach((c) => {
+        const buttons = c.findAll((el) => el.tagName === "button");
+        // UI guide 7.11: a held card carries its fix. Not approved: one secondary Allow Changes button.
+        // Read-only: nothing can be allowed, so no button, a neutral status and the plain reason.
+        assert.deepEqual(buttons.map((b) => b.textContent.trim()), readOnly ? [] : ["Allow Changes"]);
+        assert.ok(!buttons.some((b) => b.classList.contains("btn-primary")), "the headline keeps the one primary button");
+        assert.equal(one(c, "kit-status").classList.contains("level-neutral"), readOnly);
+        if (readOnly) { assert.match(c.textContent, /never changes this project/); }
+      });
       if (!readOnly) {
         primaries[0].click();
         assert.equal(ops(l.posted).at(-1)!.op, "approveProject");
+        // The card's own button sends the same op.
+        byClass(l.panel, "ov-card")[0].findAll((el) => el.tagName === "button")[0].click();
+        assert.equal(ops(l.posted).at(-1)!.op, "approveProject");
       }
     }
+  });
+
+  // UI guide 7.11: the Save bar and the settings section are yellow while changes are not allowed; each
+  // carries Allow Changes itself (read-only: neutral with the reason, no button).
+  it("gives the Save bar and the held settings their own Allow Changes, neutral when read-only", () => {
+    for (const exportFolder of [path.join(FOLDER, "reports"), path.resolve("tool_reports")]) {
+      const readOnly = !exportFolder.startsWith(FOLDER);
+      const l = load();
+      l.tab(state({ review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }),
+        projconf: passed("projconf", { ...fixture<ProjectConfig>("project-config.unsaved.json"),
+          save_preview: { diff: [{ field: "locales", before: [], after: ["ko-KR"] }], refused: [] } }) }));
+      const bar = one(l.panel, "ov-save");
+      assert.deepEqual(bar.findAll((el) => el.tagName === "button").map((b) => b.textContent.trim()), readOnly ? [] : ["Allow Changes"]);
+      assert.equal(bar.classList.contains("level-neutral"), readOnly);
+      assert.equal(bar.classList.contains("level-attention"), !readOnly);
+      assert.equal(/cannot be saved/.test(bar.textContent), readOnly);
+    }
+  });
+
+  // UI guide 7.11: warnings only used to leave the yellow headline with the commit check, which clears nothing.
+  it("offers the warnings themselves on a yellow headline with only warnings", () => {
+    const l = load();
+    l.tab({ ...state(), level: "attention", primary: { kind: "show_warnings", count: 4 } });
+    const primaries = l.panel.findAll((el) => el.classList.contains("btn-primary") && visible(el));
+    assert.equal(primaries[0].textContent.trim(), "Open 4 Warnings");
   });
 
   it("draws the headline with its status, counts, change note and exactly one primary button", () => {
@@ -288,6 +323,26 @@ describe("overview screen", () => {
     assert.ok(one(l.panel, "ov-source").textContent.includes("assets/l10n/app_en.arb"), "two English file sets: a choice");
   });
 
+  it("groups the settings notes of one kind into one card with its fix (no warning without its fix)", () => {
+    const l = load();
+    const fix = "In package.json, replace the literal text with a %key% reference.";
+    // 64 near-identical notes of one kind, one note of another kind with no fix from an older tool.
+    const many = Array.from({ length: 64 }, (_v, i) => ({ rule_id: "manifest.literal_string", severity: "medium",
+      detail: `contributes.commands[${i}].category: literal text`, evidence: `package.json:${i + 1}`, fix, title: "Literal text in package.json" }));
+    const old = { rule_id: "resx.default_empty_value", severity: "low", detail: "Empty default values.", evidence: "Site/Pages.resx" };
+    l.tab(state({ project: passed("project", { ...fixture<ProjectCheck>("project-check.only-english.json"), settings_notes: [...many, old] }) }));
+    const notes = one(l.panel, "ov-notes");
+    // One card per kind, not 65 rows.
+    assert.equal(byClass(notes, "ov-note-group").length, 2);
+    // The kind's fix appears once, not once per note.
+    assert.equal(byClass(notes, "ov-note-fix").filter((n) => n.textContent === fix).length, 1);
+    // A note from a tool without fix sentences still gets a fix line.
+    assert.equal(byClass(notes, "ov-note-fix").length, 2);
+    assert.ok(byClass(notes, "ov-note-fix").every((n) => n.textContent.length > 0));
+    // The part's header (the pill's place) carries its own next step.
+    assert.ok(byClass(notes, "kit-fold-note").some((n) => n.textContent.length > 0));
+  });
+
   it("draws the chart of progress over time with language names", () => {
     const l = load();
     l.tab(state());
@@ -331,7 +386,7 @@ describe("overview screen", () => {
     let notes = one(l.panel, "ov-notes");
     assert.ok(notes.classList.contains("level-attention"));
     assert.ok(notes.textContent.includes("Empty default values."));
-    assert.ok(notes.textContent.includes("Fix the red notes first"));
+    assert.ok(notes.textContent.includes("Each note names the file to change"));
     // Only English with a red note: the part is red.
     l.tab(state({ project: passed("project", { ...fixture<ProjectCheck>("project-check.only-english.json"), settings_notes: [low, red] }) }));
     notes = one(l.panel, "ov-notes");
