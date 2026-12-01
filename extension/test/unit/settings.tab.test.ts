@@ -1319,13 +1319,13 @@ describe("Ollama model folder (B61)", () => {
     assert.equal(none.kind, "ollama");
     assert.deepEqual(none.ollama, { folder: "", command: "" });
     assert.equal(none.label, "Ollama model folder");
-    const r = rig({ results: { settings: good("settings", withEffective({ B61: "D:\ollama" })) } });
+    const r = rig({ results: { settings: good("settings", withEffective({ B61: "D:\\ollama" })) } });
     const row = rowOf(r.state(), "B61");
-    assert.equal(row.ollama.folder, "D:\ollama");
-    assert.equal(row.ollama.command, ollamaCommand("D:\ollama"));
+    assert.equal(row.ollama.folder, "D:\\ollama");
+    assert.equal(row.ollama.command, ollamaCommand("D:\\ollama"));
     const l = screen(r.state());
     const b61 = l.root.findAll((e) => e.getAttribute("data-row") === "B61")[0];
-    assert.ok(b61.textContent.includes("D:\ollama") && b61.textContent.includes("OLLAMA_MODELS"));
+    assert.ok(b61.textContent.includes("D:\\ollama") && b61.textContent.includes("OLLAMA_MODELS"));
     const buttons = (label: string) => b61.findAll((e) => e.tagName === "button" && e.textContent === label);
     assert.equal(buttons("Copy").length, 1);
     buttons("Clear")[0].click();
@@ -1343,10 +1343,10 @@ describe("Ollama model folder (B61)", () => {
   });
 
   it("Choose Folder... uses the folder picker and saves the path only, at once; Cancel leaves a line", async () => {
-    const r = rig({ picked: "D:\ollama" });
+    const r = rig({ picked: "D:\\ollama" });
     await r.op("chooseOllama", {});
     assert.equal(r.picks.at(-1).folders, true);
-    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "shared.engine.ollama_models", JSON.stringify("D:\ollama")]);
+    assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "shared.engine.ollama_models", JSON.stringify("D:\\ollama")]);
     assert.equal(rowOf(r.state(), "B61").outcome.line, "Saved.");
     const cancel = rig();
     await cancel.op("chooseOllama", {});
@@ -1355,14 +1355,14 @@ describe("Ollama model folder (B61)", () => {
   });
 
   it("choosing the saved folder again says so and saves nothing", async () => {
-    const r = rig({ picked: "d:\ollama\\", results: { settings: good("settings", withEffective({ B61: "D:\ollama" })) } });
+    const r = rig({ picked: "d:\\ollama\\", results: { settings: good("settings", withEffective({ B61: "D:\\ollama" })) } });
     await r.op("chooseOllama", {});
     assert.equal(r.runs.length, 0);
     assert.match(rowOf(r.state(), "B61").outcome.line, /already the Ollama model folder/);
   });
 
   it("Clear saves null (Ollama's own choice); with nothing saved it does nothing", async () => {
-    const r = rig({ results: { settings: good("settings", withEffective({ B61: "D:\ollama" })) } });
+    const r = rig({ results: { settings: good("settings", withEffective({ B61: "D:\\ollama" })) } });
     await r.op("clearOllama", {});
     assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "shared", "shared.engine.ollama_models", "null"]);
     const empty = rig();
@@ -1371,8 +1371,23 @@ describe("Ollama model folder (B61)", () => {
   });
 
   it("the command is the one Engines shows: setx on Windows, export elsewhere", () => {
-    assert.equal(ollamaCommand("D:\m", "win32"), 'setx OLLAMA_MODELS "D:\m"');
-    assert.equal(ollamaCommand("/m", "linux"), 'export OLLAMA_MODELS="/m"');
+    assert.equal(ollamaCommand("D:\\m", "win32"), 'setx OLLAMA_MODELS "D:\\m"');
+    assert.equal(ollamaCommand("/m", "linux"), "export OLLAMA_MODELS='/m'");
+  });
+
+  it("quotes folder names so $, a backtick, quotes and spaces are text, never shell code", () => {
+    // POSIX: single quotes are literal; a single quote inside is closed, escaped and reopened.
+    assert.equal(ollamaCommand("/a b/$(id)", "linux"), "export OLLAMA_MODELS='/a b/$(id)'");
+    assert.equal(ollamaCommand("/a`id`", "linux"), "export OLLAMA_MODELS='/a`id`'");
+    assert.equal(ollamaCommand('/a"b', "linux"), "export OLLAMA_MODELS='/a\"b'");
+    assert.equal(ollamaCommand("/it's", "linux"), "export OLLAMA_MODELS='/it'\\''s'");
+    // Windows: a plain name with spaces stays the setx line; $, a backtick, %, ' or a trailing backslash use PowerShell's literal form.
+    assert.equal(ollamaCommand("D:\\my models", "win32"), 'setx OLLAMA_MODELS "D:\\my models"');
+    assert.equal(ollamaCommand("D:\\a$b", "win32"), "[Environment]::SetEnvironmentVariable('OLLAMA_MODELS', 'D:\\a$b', 'User')");
+    assert.equal(ollamaCommand("D:\\a`b", "win32"), "[Environment]::SetEnvironmentVariable('OLLAMA_MODELS', 'D:\\a`b', 'User')");
+    assert.equal(ollamaCommand("D:\\it's", "win32"), "[Environment]::SetEnvironmentVariable('OLLAMA_MODELS', 'D:\\it''s', 'User')");
+    assert.equal(ollamaCommand("D:\\100%", "win32"), "[Environment]::SetEnvironmentVariable('OLLAMA_MODELS', 'D:\\100%', 'User')");
+    assert.equal(ollamaCommand("D:\\m\\", "win32"), "[Environment]::SetEnvironmentVariable('OLLAMA_MODELS', 'D:\\m\\', 'User')");
   });
 });
 

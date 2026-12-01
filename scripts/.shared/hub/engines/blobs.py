@@ -32,6 +32,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from hub.engines import trash
+
 SCHEMA = "engines-blobs.v1"
 # A finished blob: sha256- and exactly 64 lowercase hex characters. Anything else (partial, temp) is skipped.
 BLOB_RE = re.compile(r"^sha256-[0-9a-f]{64}$")
@@ -85,9 +87,10 @@ def _digests_of(manifest: Path) -> set[str]:
     parts = [data.get("config")] + list(data.get("layers") or [])
     for part in parts:
         digest = part.get("digest") if isinstance(part, dict) else None
-        # A digest is written sha256:<hex>; the blob file is sha256-<hex>.
+        # A digest is written sha256:<hex>; the blob file is sha256-<hex>. Lower case: a manifest that spells
+        # the hex in capitals still names the (lower-case) blob file, so it must still count as a reference.
         if isinstance(digest, str) and digest:
-            found.add(digest.replace(":", "-"))
+            found.add(digest.replace(":", "-").lower())
     return found
 
 
@@ -188,6 +191,12 @@ def _inside(child: Path, parent: Path) -> bool:
     return c == p or p in c.parents
 
 
+def _require_absolute(dest: Path) -> None:
+    """Refuse an empty or relative destination: it would resolve against the process's folder, not a place the person chose."""
+    if not str(dest).strip() or not dest.is_absolute():
+        raise Refused("dest_relative", str(dest))
+
+
 def check_destination(store: Path, dest: Path, need: int) -> None:
     """Refuse an unsafe move destination before anything is copied (raises ``Refused``)."""
     store = resolve_store(Path(store))
@@ -219,13 +228,36 @@ def _refuse_if_blocked(found: dict) -> None:
         raise Refused("busy", found["blocked"])
 
 
-def delete(store: Path, *, dry_run: bool = False,
+def _still_unreferenced(store: Path, name: str) -> bool:
+    """True when no manifest names blob *name* right now (read again just before the file is touched).
+
+    Why: the scan that listed the orphan may be seconds old. A manifest written since (a pull that finished)
+    must protect its blob, so every removal asks again; an unreadable manifest answers False (unknown = keep).
+    """
+    names, bad = referenced(store)
+    return not bad and name not in names
+
+
+def _require_trash(path: Path, total: int) -> None:
+    """Refuse the trash route (``trash_unavailable``, detail = the reason id) unless the bin can take *total* bytes."""
+    verdict = trash.plan(path, total)
+    if verdict["mode"] != "trash":
+        raise Refused("trash_unavailable", verdict["reason"])
+
+
+def delete(store: Path, *, dry_run: bool = False, to_trash: bool = False,
            progress: Callable[[int, int, str], None] | None = None) -> dict:
-    """Delete the orphans found by a fresh scan; ``dry_run`` reports what would go and removes nothing."""
+    """Delete the orphans found by a fresh scan; ``dry_run`` reports what would go and removes nothing.
+
+    ``to_trash`` sends each file to the Recycle Bin instead of removing it; it is refused (``trash_unavailable``)
+    when the bin cannot take the total, so a delete the person expected to be undoable never turns permanent.
+    """
     found = scan(store)
     _refuse_if_blocked(found)
     blobs = Path(found["blobs_dir"])
     total = found["orphan_bytes"]
+    if to_trash:
+        _require_trash(blobs, total)
     done = 0
     freed = 0
     removed: list[str] = []
@@ -236,7 +268,13 @@ def delete(store: Path, *, dry_run: bool = False,
             progress(done, total, item["name"])
         if not dry_run:
             try:
-                path.unlink()
+                # Last look before the file goes: a blob a manifest names now is never removed.
+                if not _still_unreferenced(Path(found["store"]), item["name"]):
+                    raise OSError("a model manifest now names this file")
+                if to_trash:
+                    trash.send(path)
+                else:
+                    path.unlink()
             except OSError as exc:
                 # One locked file must not stop the rest; it is reported and left in place.
                 failed.append({"name": item["name"], "error": str(exc)})
@@ -247,25 +285,29 @@ def delete(store: Path, *, dry_run: bool = False,
         done += item["bytes"]
     if progress:
         progress(total, total, "")
-    return {"schema": SCHEMA, "action": "delete", "dry_run": dry_run, "count": len(removed), "freed_bytes": freed,
-            "removed": removed, "failed": failed, "partial_skipped": found["partial_count"]}
+    return {"schema": SCHEMA, "action": "delete", "dry_run": dry_run, "trashed": to_trash, "count": len(removed),
+            "freed_bytes": freed, "removed": removed, "failed": failed, "partial_skipped": found["partial_count"]}
 
 
 def _copy_verified(src: Path, target: Path, on_bytes: Callable[[int], None]) -> None:
     """Copy *src* to *target* through a ``.moving`` name and check the size; raises OSError when it differs."""
     temp = target.with_name(target.name + MOVING_SUFFIX)
-    with src.open("rb") as r, temp.open("wb") as w:
-        while True:
-            chunk = r.read(CHUNK)
-            if not chunk:
-                break
-            w.write(chunk)
-            on_bytes(len(chunk))
-    # Verified before the name is final: a short copy is removed, never kept as a complete-looking blob.
-    if temp.stat().st_size != src.stat().st_size:
+    try:
+        with src.open("rb") as r, temp.open("wb") as w:
+            while True:
+                chunk = r.read(CHUNK)
+                if not chunk:
+                    break
+                w.write(chunk)
+                on_bytes(len(chunk))
+        # Verified before the name is final: a short copy is removed, never kept as a complete-looking blob.
+        if temp.stat().st_size != src.stat().st_size:
+            raise OSError(f"size differs after copy: {src.name}")
+        os.replace(temp, target)
+    except OSError:
+        # A full disk or a vanished source mid-copy left a half file on the destination: remove it, then report.
         temp.unlink(missing_ok=True)
-        raise OSError(f"size differs after copy: {src.name}")
-    os.replace(temp, target)
+        raise
 
 
 def move(store: Path, dest: Path, *, dry_run: bool = False,
@@ -274,6 +316,7 @@ def move(store: Path, dest: Path, *, dry_run: bool = False,
     found = scan(store)
     _refuse_if_blocked(found)
     dest = Path(dest)
+    _require_absolute(dest)
     check_destination(Path(found["store"]), dest, found["orphan_bytes"])
     blobs = Path(found["blobs_dir"])
     total = found["orphan_bytes"]
@@ -300,7 +343,9 @@ def move(store: Path, dest: Path, *, dry_run: bool = False,
         before = state["done"]
         try:
             _copy_verified(src, dest / item["name"], tick)
-            # The original goes only after the copy's size matched.
+            # The original goes only after the copy's size matched, and only while no manifest names it.
+            if not _still_unreferenced(Path(found["store"]), item["name"]):
+                raise OSError("a model manifest now names this file; the copy was kept and the original left in place")
             src.unlink()
             moved.append(item["name"])
         except OSError as exc:
@@ -373,11 +418,35 @@ def looks_like_store(folder: Path) -> bool:
     return False
 
 
+def _is_link(path: Path) -> bool:
+    """True for a symlink or a Windows junction (``os.walk`` follows junctions: only ``isjunction`` sees them)."""
+    junction = getattr(os.path, "isjunction", None)
+    return os.path.islink(path) or bool(junction and junction(path))
+
+
+def find_link(parts: list[Path]) -> Path | None:
+    """The first symlink or junction at or below any of *parts*, or None.
+
+    Why: a link inside a model folder can point anywhere (another drive, the active store, a home folder).
+    Walking it would list, delete or copy files that are not part of the store, so a store holding one is refused.
+    """
+    for part in parts:
+        if _is_link(part):
+            return part
+        for dirpath, dirs, _names in os.walk(part):
+            for d in dirs:
+                if _is_link(Path(dirpath) / d):
+                    return Path(dirpath) / d
+    return None
+
+
 def _tree(parts: list[Path]) -> list[tuple[Path, int]]:
     """Every file under *parts* with its size (stat only; a file that vanishes mid-walk is skipped)."""
     files: list[tuple[Path, int]] = []
     for part in parts:
-        for dirpath, _dirs, names in os.walk(part):
+        for dirpath, dirs, names in os.walk(part):
+            # Belt and braces beside find_link: a linked folder is never entered.
+            dirs[:] = [d for d in dirs if not _is_link(Path(dirpath) / d)]
             for name in names:
                 p = Path(dirpath) / name
                 try:
@@ -480,13 +549,32 @@ def ignore(root: Path, path: str) -> list[str]:
 
 # ---- acting on a whole non-active store -----------------------------------------------------------------------------
 
-def _check_store_target(folder: Path, active: Path) -> list[Path]:
-    """The model folders of a stray store that may be deleted or moved; raises ``Refused`` for anything unsafe."""
+def require_listed(folder: Path, active: Path, extra: list | None = None, *,
+                   roots: list[Path] | None = None) -> None:
+    """Refuse a ``--store`` the scan would not list (``not_listed``): only discovered stores may be acted on whole.
+
+    Why: ``--store`` came straight from the command line, so any folder with a ``blobs`` or ``manifests``
+    subfolder (another program's data, a drive root) could be named. Running the same discovery the scan runs
+    and demanding a match means a path outside what the page showed is never touched, whatever it is typed as.
+    """
+    from hub.pc_profile import model_store  # noqa: PLC0415
+
+    rows, _cut = discover(active, extra, roots=roots)
+    if not any(model_store.same_folder(row["path"], folder) for row in rows):
+        raise Refused("not_listed", str(folder))
+
+
+def _check_store_target(folder: Path, active: Path, protect: list | None = None) -> list[Path]:
+    """The model folders of a stray store that may be deleted or moved; raises ``Refused`` for anything unsafe.
+
+    *protect* lists other folders Ollama may read (its next start's variable, the app's setting, the hub's chosen
+    folder): the server log names only the store of the LAST start, so these count as in use too.
+    """
     from hub.pc_profile import model_store  # noqa: PLC0415
 
     folder = Path(folder)
     # The store Ollama uses is never touched whole: only its unused blobs may go (delete/move without --store).
-    if model_store.same_folder(folder, active):
+    if model_store.same_folder(folder, active) or any(model_store.same_folder(folder, p) for p in protect or [] if p):
         raise Refused("active_store", str(folder))
     if not folder.is_dir() or not model_store.holds_store(folder):
         raise Refused("not_a_store", str(folder))
@@ -496,8 +584,12 @@ def _check_store_target(folder: Path, active: Path) -> list[Path]:
     parts = model_store.store_parts(folder)
     for part in parts:
         # Any model folder that is, holds or sits inside the active store's folders would damage it.
-        if model_store.overlaps_store(part, active):
+        if any(model_store.overlaps_store(part, s) for s in [active, *(protect or [])] if s):
             raise Refused("overlaps_active", str(part))
+    # A link inside the store can lead anywhere; its target is not this store's to delete or move.
+    link = find_link(parts)
+    if link is not None:
+        raise Refused("link_inside", str(link))
     return parts
 
 
@@ -517,46 +609,65 @@ def _store_busy(folder: Path) -> None:
             continue
 
 
-def delete_store(folder: Path, active: Path, *, dry_run: bool = False,
-                 progress: Callable[[int, int, str], None] | None = None) -> dict:
-    """Delete a non-active store's model folders (never the folder itself, which may hold a program)."""
-    parts = _check_store_target(folder, active)
+def delete_store(folder: Path, active: Path, *, dry_run: bool = False, to_trash: bool = False,
+                 protect: list | None = None, progress: Callable[[int, int, str], None] | None = None) -> dict:
+    """Delete a non-active store's model folders (never the folder itself, which may hold a program).
+
+    ``to_trash`` sends each model folder to the Recycle Bin as one item (refused with ``trash_unavailable`` when
+    the bin cannot take the whole size); otherwise the files are removed for good.
+    """
+    parts = _check_store_target(folder, active, protect)
     _store_busy(Path(folder))
     files = _tree(parts)
     total = sum(s for _p, s in files)
     done = 0
     failed: list[dict] = []
-    for path, size in files:
-        if progress:
-            progress(done, total, path.name)
+    if to_trash:
+        _require_trash(Path(folder), total)
+        for part in parts:
+            inside = [(p, s) for p, s in files if part in p.parents]
+            if progress:
+                progress(done, total, part.name)
+            if not dry_run:
+                try:
+                    trash.send(part)
+                except OSError as exc:
+                    # The whole folder stays; each file in it is reported as left in place.
+                    failed.extend({"name": p.name, "error": str(exc), "bytes": s} for p, s in inside)
+            done += sum(s for _p, s in inside)
+    else:
+        for path, size in files:
+            if progress:
+                progress(done, total, path.name)
+            if not dry_run:
+                try:
+                    path.unlink()
+                except OSError as exc:
+                    failed.append({"name": path.name, "error": str(exc), "bytes": size})
+            done += size
         if not dry_run:
-            try:
-                path.unlink()
-            except OSError as exc:
-                failed.append({"name": path.name, "error": str(exc), "bytes": size})
-        done += size
-    if not dry_run:
-        _remove_empty(parts)
+            _remove_empty(parts)
     if progress:
         progress(total, total, "")
     return {"schema": SCHEMA, "action": "delete", "target": "store", "path": str(folder), "dry_run": dry_run,
-            "count": len(files) - len(failed), "freed_bytes": total - sum(f["bytes"] for f in failed), "failed": failed}
+            "trashed": to_trash, "count": len(files) - len(failed), "freed_bytes": total - sum(f["bytes"] for f in failed), "failed": failed}
 
 
-def move_store(folder: Path, active: Path, dest: Path, *, dry_run: bool = False,
+def move_store(folder: Path, active: Path, dest: Path, *, dry_run: bool = False, protect: list | None = None,
                progress: Callable[[int, int, str], None] | None = None) -> dict:
     """Move a non-active store's model folders under *dest* (copy, check each size, remove the original file)."""
     from hub.pc_profile import model_store  # noqa: PLC0415
 
     folder, dest = Path(folder), Path(dest)
-    parts = _check_store_target(folder, active)
+    parts = _check_store_target(folder, active, protect)
     _store_busy(folder)
+    _require_absolute(dest)
     files = _tree(parts)
     total = sum(s for _p, s in files)
     # The destination must be outside both stores, free of store folders of its own (no merging) and roomy enough.
     if model_store.same_folder(dest, folder) or model_store.folder_within(dest, folder):
         raise Refused("dest_inside_store", str(dest))
-    if model_store.move_target_conflict(dest, [active, folder]):
+    if model_store.move_target_conflict(dest, [active, folder, *(protect or [])]):
         raise Refused("dest_conflict", str(dest))
     check_destination(folder, dest, total)
     state = {"done": 0}
@@ -600,6 +711,9 @@ def _remove_empty(parts: list[Path]) -> None:
     """Remove the emptied model folders, deepest first; a folder that still holds a file (a failure) stays."""
     for part in parts:
         for dirpath, _dirs, _names in sorted(os.walk(part), key=lambda t: -len(t[0])):
+            # A link is never removed here (find_link refused stores holding one; this keeps the rule local).
+            if _is_link(Path(dirpath)):
+                continue
             try:
                 os.rmdir(dirpath)
             except OSError:

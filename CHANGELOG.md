@@ -43,6 +43,21 @@ This version shows each Setup action's progress, errors and questions inside the
 
 ### Fixed
 
+- Setup > Engines, unused Ollama files: Delete now moves the files to the Recycle Bin (Windows) and the result
+  says "Moved to the Recycle Bin. Empty it to free N GB." The space returns only when the bin is emptied. When
+  the files do not fit in the bin (its size for that drive, minus what it holds), the bin is switched off, the
+  drive is not a fixed drive, or this is not Windows, the question says Delete would be permanent and why,
+  offers Move to Folder, and the result says "Deleted permanently." The tool refuses to delete without the
+  permanent flag when the bin cannot take the files.
+- Unused Ollama files: a whole-folder Delete or Move of another store is limited to stores the check lists, and
+  refuses a folder Ollama may read at its next start (the app setting, the variable, the chosen folder), a
+  store holding a link to another folder, and an empty or relative destination. Each file is checked against
+  the manifests again just before it is removed, so a download that finishes during the run keeps its files;
+  a manifest that spells a digest in capitals still protects its file; a failed move leaves no half copy.
+  A confirm message without the button's one-click token no longer deletes or moves anything.
+- The Ollama model folder command (Setup > Settings and Setup > Engines) quotes the folder safely: single
+  quotes on macOS and Linux, and a literal PowerShell form on Windows when the name holds $, a backtick, %, a
+  single quote or ends with a backslash. Before, a name with $ or a backtick would have run as shell code if pasted.
 - Overview: language rows and the headline list only the counts above zero, with no colored border on rows and
   suggestion cards (the badge or icon is the one signal); the headline Translate button steps aside while the
   card starts the same run; the running card says "Working." instead of pointing at a bar at the top; the

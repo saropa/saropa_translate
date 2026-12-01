@@ -129,6 +129,25 @@ def model_commands(tag: str) -> dict:
     }
 
 
+def ollama_models_command(folder: str, windows: bool) -> str:
+    """The line a person pastes to set OLLAMA_MODELS to *folder*, quoted so the folder name is never run as code.
+
+    Mirrors ``ollamaCommand`` in extension/src/screens/tabs/settings.ts (change both together).
+
+    * POSIX: single quotes are literal in every POSIX shell, so ``$``, a backtick and ``"`` stay text; a
+      single quote inside the name is written ``'\\''`` (close, escaped quote, reopen).
+    * Windows: a plain name keeps ``setx OLLAMA_MODELS "folder"`` (a double quote cannot occur in a Windows path
+      and the line works in cmd and PowerShell). A name with ``$``, a backtick, ``%``, ``'`` or a trailing
+      backslash would be expanded or mis-parsed by one of those shells, so the PowerShell form with a literal
+      single-quoted string (``'`` doubled) is given instead; pasted into cmd it fails instead of running anything.
+    """
+    if not windows:
+        return "export OLLAMA_MODELS='" + folder.replace("'", "'\\''") + "'"
+    if any(c in folder for c in "$`%'") or folder.endswith("\\"):
+        return "[Environment]::SetEnvironmentVariable('OLLAMA_MODELS', '" + folder.replace("'", "''") + "', 'User')"
+    return f'setx OLLAMA_MODELS "{folder}"'
+
+
 def measured(summary: Mapping | None) -> dict | None:
     """The newest measured test's all-languages numbers for the model table, or None (not tested).
 

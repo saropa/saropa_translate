@@ -19,8 +19,14 @@ import { TabContext } from "../tab";
 
 // ---- what the tool sends ---------------------------------------------------------------------------------------------
 
+/**
+ * What Delete would do for a target, from the tool: `trash` (the Recycle Bin has room) or `permanent` with the
+ * reason (platform, not_fixed, disabled, too_big, unknown). Missing means unknown, which is treated as permanent.
+ */
+export interface TrashPlan { mode: "trash" | "permanent"; reason: string; free_bytes: number | null }
+
 /** One store from `engines blobs --scan --format json`. */
-interface ScanStore { path: string; drive: string; bytes: number; blob_count: number; active: boolean; holds_program: boolean; in_project: boolean }
+interface ScanStore { path: string; drive: string; bytes: number; blob_count: number; active: boolean; holds_program: boolean; in_project: boolean; trash?: TrashPlan }
 
 /** The scan document, only the fields this part reads. */
 export interface BlobsScan {
@@ -35,6 +41,8 @@ export interface BlobsScan {
   search_cut: boolean;
   configured_folder: string | null;
   unused_models: { tag: string; bytes: number | null }[];
+  /** What Delete does for the unused blobs of the store in use. */
+  trash?: TrashPlan;
 }
 
 // ---- what the screen gets --------------------------------------------------------------------------------------------
@@ -85,7 +93,7 @@ export interface BlobsView {
     actions: BlobsButton[];
   };
   /** The open two-step question, with its confirming button and Cancel. */
-  ask: null | { say: Say; confirm: BlobsButton; cancel: BlobsButton };
+  ask: null | { say: Say; confirm: BlobsButton; cancel: BlobsButton; alt: BlobsButton | null };
   /** After "Use this folder": the steps and the command to copy. */
   use: null | { folder: string; steps: string[]; command: string };
   level: StatusLevel;
@@ -93,7 +101,10 @@ export interface BlobsView {
 
 // ---- kept between clicks ---------------------------------------------------------------------------------------------
 
-type Ask = { what: "delete" | "move"; path: string | null; dest: string | null } | { what: "model"; tag: string };
+/** `permanent` and `reason` are fixed when a Delete is asked: the Recycle Bin could not take it, and why. */
+type Ask = { what: "delete" | "move"; path: string | null; dest: string | null; permanent?: boolean; reason?: string } | { what: "model"; tag: string };
+/** The reasons the page has a sentence for (strings: engines.blobs.ask_delete_permanent.<reason>). */
+const PERMANENT_REASONS = ["platform", "not_fixed", "disabled", "too_big", "unknown"];
 interface Memory {
   phase: "idle" | "scanning" | "working";
   scan: BlobsScan | null;
@@ -198,7 +209,7 @@ function askView(ctx: TabContext, m: Memory, scan: BlobsScan): BlobsView["ask"] 
   if (ask.what === "model") {
     const model = scan.unused_models.find((u) => u.tag === ask.tag);
     return model ? { say: { key: "engines.blobs.ask_model", params: { tag: model.tag, size: sizeText(model.bytes) } },
-      confirm: { op: "blobsDo", label: "engines.blobs.remove_confirm", token: token({ kind: "blobs", ask }) }, cancel } : null;
+      confirm: { op: "blobsDo", label: "engines.blobs.remove_confirm", token: token({ kind: "blobs", ask }) }, cancel, alt: null } : null;
   }
   const store = ask.path ? storeOf(scan, ask.path) : null;
   // The size of what changes: the store's model folders, or the unused blobs of the store in use.
@@ -207,9 +218,16 @@ function askView(ctx: TabContext, m: Memory, scan: BlobsScan): BlobsView["ask"] 
     return null;
   }
   const confirmButton = (label: string): BlobsButton => ({ op: "blobsDo", label, token: token({ kind: "blobs", ask }) });
+  if (ask.what === "delete" && ask.permanent) {
+    // The Recycle Bin cannot take this: say plainly that Delete would be permanent and why, and offer Move to Folder.
+    const reason = PERMANENT_REASONS.includes(ask.reason || "") ? ask.reason : "unknown";
+    return { say: { key: `engines.blobs.ask_delete_permanent.${reason}`, params: { size } },
+      confirm: confirmButton("engines.blobs.delete_confirm"), cancel,
+      alt: { op: "blobsAsk", args: ask.path ? { kind: "move", path: ask.path } : { kind: "move" }, label: "engines.blobs.move" } };
+  }
   return ask.what === "delete"
-    ? { say: { key: "engines.blobs.ask_delete", params: { size } }, confirm: confirmButton("engines.blobs.delete_confirm"), cancel }
-    : { say: { key: "engines.blobs.ask_move", params: { size, folder: ask.dest || "" } }, confirm: confirmButton("engines.blobs.move_confirm"), cancel };
+    ? { say: { key: "engines.blobs.ask_delete", params: { size } }, confirm: confirmButton("engines.blobs.trash_confirm"), cancel, alt: null }
+    : { say: { key: "engines.blobs.ask_move", params: { size, folder: ask.dest || "" } }, confirm: confirmButton("engines.blobs.move_confirm"), cancel, alt: null };
 }
 
 // ---- the clicks ------------------------------------------------------------------------------------------------------
@@ -220,7 +238,9 @@ function argsFor(ask: Ask): string[] {
     return ["engines", "remove", ask.tag, "--format", "json"];
   }
   const tail = ask.path ? ["--store", ask.path] : [];
-  return ask.what === "delete" ? ["engines", "blobs", "--delete", ...tail, "--format", "json"]
+  // Without --permanent the tool sends the files to the Recycle Bin or refuses; the flag is added only when the
+  // question said Delete would be permanent and the person confirmed that.
+  return ask.what === "delete" ? ["engines", "blobs", "--delete", ...(ask.permanent ? ["--permanent"] : []), ...tail, "--format", "json"]
     : ["engines", "blobs", "--move", ask.dest || "", ...tail, "--format", "json"];
 }
 
@@ -315,7 +335,10 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
         const dest = ctx.pickFile ? await ctx.pickFile({ title: t("Choose the folder to move the files to"), action: t("Move Here"), folders: true }) : null;
         m.ask = dest ? { what: "move", path, dest } : null;
       } else {
-        m.ask = { what: "delete", path, dest: null };
+        // Decided now from the scan: the Recycle Bin when the tool said it has room, else permanent with the reason.
+        const plan = path ? storeOf(m.scan, path)?.trash : m.scan.trash;
+        const permanent = plan?.mode !== "trash";
+        m.ask = { what: "delete", path, dest: null, permanent, reason: permanent ? plan?.reason || "unknown" : "" };
       }
     }
     ctx.refresh();
@@ -354,13 +377,10 @@ export async function handleBlobsOp(op: string, args: unknown, ctx: TabContext):
     ctx.refresh();
     return true;
   }
-  // blobsDo without a click token (a host that issues none): Delete and Move need no go-ahead, so they run from the
-  // remembered question; a model removal needs the owner go-ahead and so only runs from a real confirm click.
-  if (m.ask && m.ask.what !== "model") {
-    await runBlobsPending({ kind: "blobs", ask: m.ask }, ctx);
-  } else {
-    ctx.refresh();
-  }
+  // blobsDo without a click token: nothing runs. A change that deletes or moves files is redeemed only from the
+  // confirming button's one-click token (a real click, handled by confirm()); a host that issues no token gets
+  // a refresh and the question stays open, so a stray op message can never change files.
+  ctx.refresh();
   return true;
 }
 

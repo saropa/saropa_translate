@@ -61,3 +61,27 @@ def resolve(env: dict | None = None, home: Path | None = None,
     if value:
         return Path(value), SOURCE_ENV
     return home / ".ollama" / "models", SOURCE_DEFAULT
+
+
+def all_named(env: dict | None = None, home: Path | None = None,
+              files: tuple[Path, Path] | None = None) -> list[str]:
+    """Every folder any source names for Ollama (server log, app setting, variable), not only the winner.
+
+    Why: ``resolve`` returns the one the server printed at its LAST start. The app setting or the variable may
+    already name another folder that Ollama reads at its NEXT start; deleting or moving that one whole would
+    break the next start. Callers protect all of them. Each reader fails alone, like ``resolve``.
+    """
+    env = dict(os.environ if env is None else env)
+    home = home or Path(os.path.expanduser("~"))
+    db, log = files or _app_files(env, home)
+    named: list[str | None] = []
+    try:
+        named.append(model_store.expand_folder((read_server_log(log).get("server") or {}).get("OLLAMA_MODELS")))
+    except OSError:
+        pass
+    try:
+        named.append(model_store.expand_folder((read_app_settings(db).get("app") or {}).get("models")))
+    except Exception:  # noqa: BLE001 - sqlite3.Error, OSError: the app database is optional
+        pass
+    named.append(model_store.expand_folder(env.get("OLLAMA_MODELS")))
+    return [n for n in named if n]
