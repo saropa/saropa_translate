@@ -85,5 +85,9 @@
   "tool.openFinding.name": "Open a translation",
   "tool.openFinding.description": "Opens a translation file at one text.",
   "tool.showPage.name": "Open a Saropa Translate page",
-  "tool.showPage.description": "Opens one Saropa Translate page."
+  "tool.showPage.description": "Opens one Saropa Translate page.",
+  "command.category": "Saropa Translate",
+  "tool.openFinding.param.file": "The catalog file: absolute, or relative to the first workspace folder.",
+  "tool.openFinding.param.key": "The key to put the cursor on.",
+  "tool.openFinding.param.line": "Optional: the 1-based line Saropa Translate reported for this finding (its \"line\" field). Without it, the line from the last project check is used."
 }

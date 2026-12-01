@@ -53,180 +53,180 @@
       {
         "command": "saropaTranslate.openDashboard",
         "title": "%command.openDashboard%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.chooseRepoFolder",
         "title": "%command.chooseRepoFolder%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.openFindings",
         "title": "%command.openFindings%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.openInBrowser",
         "title": "%command.openInBrowser%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.refresh",
         "title": "%command.refresh%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.statusMenu",
         "title": "%command.statusMenu%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.runJobNow",
         "title": "%command.runJobNow%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.pauseJob",
         "title": "%command.pauseJob%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.resumeJob",
         "title": "%command.resumeJob%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.cancelJob",
         "title": "%command.cancelJob%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.setJobPriority",
         "title": "%command.setJobPriority%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.moveJob",
         "title": "%command.moveJob%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.snoozeToasts",
         "title": "%command.snoozeToasts%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.checkSetup",
         "title": "%command.checkSetup%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.fixSetupItem",
         "title": "%command.fixSetupItem%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.openPage",
         "title": "%command.openPage%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.openScreen",
         "title": "%command.openScreen%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.stopRun",
         "title": "%command.stopRun%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.refreshScreen",
         "title": "%command.refreshScreen%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.setupOptions",
         "title": "%command.setupOptions%",
-        "category": "Saropa Translate",
+        "category": "%command.category%",
         "icon": "$(gear)"
       },
       {
         "command": "saropaTranslate.auditOptions",
         "title": "%command.auditOptions%",
-        "category": "Saropa Translate",
+        "category": "%command.category%",
         "icon": "$(gear)"
       },
       {
         "command": "saropaTranslate.runOptions",
         "title": "%command.runOptions%",
-        "category": "Saropa Translate",
+        "category": "%command.category%",
         "icon": "$(gear)"
       },
       {
         "command": "saropaTranslate.refreshSetup",
         "title": "%command.refreshSetup%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.refreshAudit",
         "title": "%command.refreshAudit%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.refreshRun",
         "title": "%command.refreshRun%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.openToolLogs",
         "title": "%command.openToolLogs%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.openLogs",
         "title": "%command.openLogs%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.openDataFolder",
         "title": "%command.openDataFolder%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.openReport",
         "title": "%command.openReport%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.openLastLog",
         "title": "%command.openLastLog%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.getStarted",
         "title": "%command.getStarted%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.openFinding",
         "title": "%command.openFinding%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.openProject",
         "title": "%command.openProject%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.prepareRun",
         "title": "%command.prepareRun%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       },
       {
         "command": "saropaTranslate.reviewProposals",
         "title": "%command.reviewProposals%",
-        "category": "Saropa Translate"
+        "category": "%command.category%"
       }
     ],
     "walkthroughs": [
@@ -618,16 +618,16 @@
           "properties": {
             "file": {
               "type": "string",
-              "description": "The catalog file: absolute, or relative to the first workspace folder."
+              "description": "%tool.openFinding.param.file%"
             },
             "key": {
               "type": "string",
-              "description": "The key to put the cursor on."
+              "description": "%tool.openFinding.param.key%"
             },
             "line": {
               "type": "integer",
               "minimum": 1,
-              "description": "Optional: the 1-based line Saropa Translate reported for this finding (its \"line\" field). Without it, the line from the last project check is used."
+              "description": "%tool.openFinding.param.line%"
             }
           },
           "required": [
