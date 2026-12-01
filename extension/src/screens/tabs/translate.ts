@@ -27,7 +27,7 @@ import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../
 import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
   changeApproval } from "../approval";
 import { TabContext, TabController } from "../tab";
-import { HelperControl } from "../../services/helper";
+import { helperClick } from "./helperClick";
 import { StatusLevel } from "../status";
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
   translateSettingsView } from "./projectSettings";
@@ -688,33 +688,6 @@ async function pickManifestPlace(ctx: TabContext, folder: boolean): Promise<void
   ctx.refresh();
 }
 
-/**
- * Start or stop the background helper from its own click. Neither sets the owner go-ahead: Start only
- * builds and launches `daemon serve`, and the helper asks for the go-ahead itself before a model job.
- * The result is always on the card: a failure line, or the state after the status check catches up.
- */
-async function helperClick(ctx: TabContext, start: boolean): Promise<void> {
-  const helper: HelperControl | undefined = ctx.helper;
-  if (!helper) {
-    // A host without a starter: say so instead of a dead click.
-    ctx.memory.helperNotice = ctx.t("The background helper cannot be started from here.");
-    ctx.refresh();
-    return;
-  }
-  ctx.memory.helperBusy = true;
-  ctx.memory.helperNotice = "";
-  ctx.refresh();
-  const outcome = start ? await helper.start() : await helper.stop();
-  ctx.memory.helperBusy = false;
-  // The starter answers with a code; each plain line is a literal here so the language bundle holds it.
-  ctx.memory.helperNotice = outcome.why === "no_tool" ? ctx.t("The Saropa Translate tool files are not on this PC.")
-    : outcome.why === "not_started" ? ctx.t("The background helper could not be started. Check that Python is installed.")
-    : outcome.why === "elsewhere" ? ctx.t("This helper was started somewhere else. Stop it there.") : "";
-  // The helper's own status decides what the card says next.
-  ctx.requestCheck("pc", start ? "helper started" : "helper stopped");
-  ctx.refresh();
-}
-
 /** Start the run behind a clicked confirm bar and keep how it ended. */
 async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | ProjectSettingPending>): Promise<void> {
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
@@ -842,8 +815,6 @@ export const controller: TabController = {
       case "runModel":
       case "pickText":
         return "translate";
-        // A manual tick means the selection is the user's now: the "set from Problems" note would be stale.
-        delete ctx.memory.focus;
       case "regional":
         return "regional";
       case "manifest":
@@ -871,6 +842,8 @@ export const controller: TabController = {
     if (op === "tick") {
       const { locale, on } = (args || {}) as { locale?: unknown; on?: unknown };
       if (typeof locale === "string") {
+        // A manual tick means the selection is the user's now: the "set from Problems" note would be stale.
+        delete ctx.memory.focus;
         // Ticked is the default, so only the unticked ones are remembered.
         if (on) {
           unticked(ctx).delete(locale);
@@ -956,24 +929,6 @@ export const controller: TabController = {
   confirm: async (_confirmId, ctx) => {
     const data = ctx.confirmData() as ConfirmData | null;
     // Any answer ends the project choice's question, so its bar is no longer drawn in its row.
-  /**
-   * Land with one language chosen (Problems > Translate These hands over its locale). Selection only:
-   * it ticks that language and unticks the rest, and never opens a confirm bar or starts a run, so the
-   * go-ahead rule still decides every run. The value comes from another tab, so only a short plain
-   * string is kept; a language the project does not have is dropped when the rows are built.
-   */
-  focus(args, ctx) {
-    const locale = (args as { locale?: unknown } | null)?.locale;
-    if (typeof locale === "string" && locale.length > 0 && locale.length <= 32) {
-      const seq = ((ctx.memory.focus as { seq: number } | undefined)?.seq || 0) + 1;
-      ctx.memory.focus = { locale, seq };
-      // Applied by languageRows, which knows the real locales (the rows may not exist yet).
-      ctx.memory.focusOnly = locale;
-      // A language chosen from outside is shown, not hidden in a collapsed list or a stale preview pick.
-      pickedKeys(ctx).clear();
-    }
-    ctx.refresh();
-  },
     forgetSettingConfirm(ctx);
     // Only a redeemed click carries data; anything else runs nothing.
     if (!ctx.clicked || !data) {
@@ -1000,5 +955,23 @@ export const controller: TabController = {
       return;
     }
     await startRun(ctx, data);
+  },
+  /**
+   * Land with one language chosen (Problems > Translate These hands over its locale). Selection only:
+   * it ticks that language and unticks the rest, and never opens a confirm bar or starts a run, so the
+   * go-ahead rule still decides every run. The value comes from another tab, so only a short plain
+   * string is kept; a language the project does not have is dropped when the rows are built.
+   */
+  focus(args, ctx) {
+    const locale = (args as { locale?: unknown } | null)?.locale;
+    if (typeof locale === "string" && locale.length > 0 && locale.length <= 32) {
+      const seq = ((ctx.memory.focus as { seq: number } | undefined)?.seq || 0) + 1;
+      ctx.memory.focus = { locale, seq };
+      // Applied by languageRows, which knows the real locales (the rows may not exist yet).
+      ctx.memory.focusOnly = locale;
+      // A language chosen from outside is shown, not hidden in a collapsed list or a stale preview pick.
+      pickedKeys(ctx).clear();
+    }
+    ctx.refresh();
   },
 };

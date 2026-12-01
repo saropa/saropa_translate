@@ -233,7 +233,7 @@ describe("translate screen states", () => {
     const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
     const l = show("ready", { regional: { ...base.regional, locales: [], create: [], writes: 0, changes: [], errors: 0 } });
     assert.doesNotMatch(l.panel.textContent, /Overview tab/);
-    button(l.panel, "Add Regional English").click();
+    button(l.panel, "Open Overview").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen" });
   });
 });
@@ -299,6 +299,69 @@ describe("translate screen: helper, regional ticks and the text list place", () 
     assert.ok(button(chosen.panel, "Update Flutter Text List"));
     button(chosen.panel, "Find Them Automatically").click();
     assert.deepEqual(chosen.posted[chosen.posted.length - 1], { type: "op", tab: "translate", op: "manifestReset", args: null });
+  });
+});
+
+// UI style guide 7.11: no warning without its fix in the same card (button, one plain sentence, or neutral).
+describe("translate screen: every warning has its fix", () => {
+  const helper = (over: Record<string, unknown>) => ({ canStart: true, running: false, ownedHere: false, busy: false, notice: "", ...over });
+
+  it("a stopped run says to press the button again and keeps its sentence out of other states", () => {
+    const l = show("stopped");
+    assert.match(l.panel.textContent, /Press the button again to finish\. Texts already written are kept\./);
+    assert.doesNotMatch(show("ready").panel.textContent, /Press the button again to finish/);
+  });
+
+  it("an uncounted result offers Count Again inside the result card", () => {
+    const base = json(path.join(STATES, "stopped", "tabs", "translate.json"));
+    const l = show("stopped", { result: { ...base.result, phase: "unknown", level: "attention", log: null, logRef: null } });
+    button(l.panel, "Count Again").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "refresh" });
+  });
+
+  it("a failed run with no log reachable says what to do; with a log it offers Open Log instead", () => {
+    const base = json(path.join(STATES, "stopped", "tabs", "translate.json"));
+    const bare = show("stopped", { result: { ...base.result, phase: "failed", level: "problem", log: null, logRef: null } });
+    assert.match(bare.panel.textContent, /Press the button again to finish/);
+    const logged = show("stopped", { result: { ...base.result, phase: "failed", level: "problem", log: "D:/x.log", logRef: "ref-x" } });
+    assert.doesNotMatch(logged.panel.textContent, /Press the button again to finish/);
+    assert.ok(button(logged.panel, "Open Log"));
+  });
+
+  it("with translation off the headline is plain info, not a warning", () => {
+    const l = show("translation_off");
+    assert.equal(l.panel.querySelectorAll(".kit-headline.tone-warn").length, 0);
+    assert.equal(l.panel.querySelectorAll(".kit-headline.tone-info").length, 1);
+    assert.equal(show("ready").panel.querySelectorAll(".kit-headline.tone-warn").length, 1);
+  });
+
+  it("texts the spelling rules cannot make never raise the regional card", () => {
+    const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    const l = show("ready", { regional: { ...base.regional, writes: 0, create: [], changes: [], errors: 3 } });
+    assert.match(l.panel.textContent, /3 texts have no spelling rule and stay as they are\./);
+    // The note says nothing is to be done; the card is green because nothing waits.
+    assert.match(l.panel.textContent, /Regional English is up to date/);
+  });
+
+  it("while changes are not allowed, regional and list cards say where to allow them; read-only has no warning for them", () => {
+    const needed = show("not_approved");
+    assert.equal(needed.panel.textContent.split("Press Allow Changes at the top of this tab first.").length - 1, 2);
+    const ro = show("read_only");
+    assert.doesNotMatch(ro.panel.textContent, /Press Allow Changes at the top of this tab first\./);
+    // Read-only: nothing can clear Regional English or the list, so neither carries a warning level.
+    const roCards = ro.panel.querySelectorAll(".kit-card").filter((c) => /Regional English|Flutter text list/.test(c.textContent));
+    assert.ok(roCards.length >= 2);
+    assert.ok(roCards.every((c) => c.querySelectorAll(".level-attention").length === 0));
+  });
+
+  it("a stopped helper is a warning only when Start is offered", () => {
+    const can = show("ready", { helper: helper({}) });
+    const cannot = show("ready", { helper: helper({ canStart: false }) });
+    const countIn = (panel: FakeElement) => panel.querySelectorAll(".kit-card").filter((c) => /Background helper/.test(c.textContent))
+      .reduce((n, c) => n + c.querySelectorAll(".level-attention").length, 0);
+    assert.ok(countIn(can.panel) > 0);
+    assert.equal(countIn(cannot.panel), 0);
+    assert.equal(cannot.panel.querySelectorAll("button").filter((b) => b.textContent === "Start Background Helper").length, 0);
   });
 });
 

@@ -189,7 +189,7 @@ describe("translate and the project's write approval", () => {
     await flush(30);
     await r.confirm();
     assert.equal(r.spawn.calls.length, 0);
-    assert.match(r.state().result!.line, /Use Allow Changes first/);
+    assert.match(r.state().result!.line, /Press Allow Changes at the top of this tab first/);
   });
 
   it("read-only is named as such, and an unknown approval runs as before", async () => {

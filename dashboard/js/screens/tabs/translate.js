@@ -254,7 +254,10 @@
     const filesWait = Boolean((state.regional && (state.regional.writes > 0 || state.regional.create.length)) ||
       (state.manifest && state.manifest.stale));
     const headline = kit.headline({
-      tone: done ? "ok" : "warn",
+      // Waiting texts are a warning only while a button here can clear them (Translate, or the engine and
+      // Allow Changes buttons that unblock it). With translation runs off in this version nothing can, so
+      // the headline is a plain fact (info), not a warning with no fix.
+      tone: done ? "ok" : state.translation ? "warn" : "info",
       title: done ? t("translate.head.done") : kit.tp("translate.head.waiting", state.total),
       detail: done && !filesWait ? t("translate.head.done_detail") : null,
       checkedAt: state.checkedAt
@@ -373,6 +376,12 @@
       view.review = kit.button({ label: kit.tp("translate.result.review", held), busyOnClick: false,
         onClick: function () { ctx.send({ type: "switchTab", tab: "review" }); } });
     }
+    // Every warning names its fix in this card (UI style guide 7.11): held back has Review, an uncounted
+    // result has Count Again, a failed run has Open Log; the two cases with no button of their own
+    // (a stopped run, a failed run with no log) get one plain sentence saying to press the button again.
+    const recount = r.phase === "unknown" ? countAgain() : null;
+    const retryHint = (r.phase === "stopped" || (r.phase === "failed" && !r.logRef))
+      ? el("p", { class: "kit-muted", text: t("translate.result.fix_again") }) : null;
     // Open Log sits in this card beside the result; the status badge is the one signal, so no frame.
     view.result.appendChild(el("section", { class: "kit-card translate-card", role: "status" }, [
       el("div", { class: "translate-card-head" }, [el("p", { class: "translate-grow translate-title", text: resultText(r) }),
@@ -380,7 +389,8 @@
       r.phase === "failed" && r.line ? el("p", { text: r.line }) : null,
       // A run that did not finish names its log path here.
       r.phase === "failed" && r.log ? logPath(r.log) : null,
-      view.review || r.logRef ? el("div", { class: "kit-actions" }, [view.review,
+      retryHint,
+      view.review || r.logRef || recount ? el("div", { class: "kit-actions" }, [view.review, recount,
         r.logRef ? kit.button({ label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
           busyOnClick: false, onClick: function () { ctx.openRef(r.logRef); } }) : null]) : null
     ]));
@@ -442,21 +452,26 @@
         el("span", { text: c.value })
       ]);
     });
-    view.regional.appendChild(card("regional", t("translate.regional.title"), waiting || r.errors ? "attention" : "ok", undefined, [
+    // Attention only while Create Regional English can clear it. Read-only: nothing can, so neutral.
+    // Texts the rules cannot make never raise it: no button changes that, so they are a plain note below.
+    const level = !waiting ? "ok" : state.approval === "read_only" ? "neutral" : "attention";
+    view.regional.appendChild(card("regional", t("translate.regional.title"), level, undefined, [
       el("p", { class: "kit-muted", text: t("translate.regional.about") }),
       el("p", { text: !waiting ? t("translate.regional.current")
         : t("translate.regional.waiting", { count: kit.number(r.writes), languages: regionalNames(r.locales) }) }),
       picks,
       !ticked.length ? el("p", { class: "kit-muted", text: t("translate.regional.none_ticked") }) : null,
       r.create.length ? el("p", { text: t("translate.regional.create", { languages: regionalNames(r.create) }) }) : null,
-      r.errors ? el("p", { text: t("translate.regional.errors", { count: kit.number(r.errors) }) }) : null,
+      r.errors ? el("p", { class: "kit-muted", text: t("translate.regional.errors", { count: kit.number(r.errors) }) }) : null,
+      // The button is hidden until writes are allowed; say where to allow them (the line is at the top of this tab).
+      waiting && state.approval === "needed" ? el("p", { class: "kit-muted", text: t("translate.write_first") }) : null,
       changes.length ? kit.fold({ id: "translate.regional.changes", title: t("translate.regional.preview"), count: changes.length,
         class: "translate-details", children: el("ul", { class: "translate-preview-list" }, changes) }).node : null,
       view.regionalButton ? el("div", { class: "kit-actions" }, view.regionalButton) : null,
       // Progress, failure and the question of Create Regional English appear here, under its button.
       kit.runSlot("regional")
       // With nothing to translate, a waiting regional update is the next step, so it opens.
-    ], waiting && state.total === 0, r.writes || null));
+    ], waiting && state.total === 0, level === "attention" ? r.writes || null : null));
   }
 
   /** The Flutter text list: up to date, or what differs and Update. */
@@ -493,16 +508,20 @@
           onClick: function () { ctx.op("manifestReset"); } })) : null] }).node;
     // The list is the next step only when nothing waits to be translated or written to regional files.
     const regionalWaits = Boolean(state.regional && (state.regional.writes > 0 || state.regional.create.length));
-    view.textList.appendChild(card("list", t("translate.list.title"), m.stale ? "attention" : "ok",
+    // Out of date is attention only while Update can clear it; read-only has no fix, so it is neutral.
+    const listLevel = !m.stale ? "ok" : state.approval === "read_only" ? "neutral" : "attention";
+    view.textList.appendChild(card("list", t("translate.list.title"), listLevel,
       t(m.stale ? "translate.list.stale" : "translate.list.current"), [
         m.stale ? el("ul", { class: "translate-checks" }, m.differences.map(function (d) {
           return el("li", { text: t("translate.list.diff." + d.id, { language: d.name }) });
         })) : null,
+        // Update is hidden until writes are allowed; say where to allow them.
+        m.stale && state.approval === "needed" ? el("p", { class: "kit-muted", text: t("translate.write_first") }) : null,
         choose,
         view.listButton ? el("div", { class: "kit-actions" }, view.listButton) : null,
         // Progress, failure and the question of Update Flutter Text List appear here, under its button.
         kit.runSlot("list")
-      ], m.stale && state.total === 0 && !regionalWaits, m.stale ? m.differences.length : null));
+      ], m.stale && state.total === 0 && !regionalWaits, listLevel === "attention" ? m.differences.length : null));
   }
 
   /**
@@ -515,7 +534,9 @@
     const h = state.helper;
     // A state from an older extension has no helper card.
     if (!h) { return; }
-    const level = h.running === null ? "checking" : h.running ? "ok" : "attention";
+    // A stopped helper is a warning only when Start is offered here (canStart); with no way to start it
+    // from this window nothing can clear it, so it is a plain fact (neutral).
+    const level = h.running === null ? "checking" : h.running ? "ok" : h.canStart ? "attention" : "neutral";
     const words = h.running === null ? t("translate.helper.checking") : h.running ? t("translate.helper.running") : t("translate.helper.stopped");
     const start = h.canStart && h.running === false
       ? kit.button({ label: t("translate.helper.start"), disabled: h.busy, onClick: function () { ctx.op("helperStart"); } }) : null;
@@ -530,7 +551,7 @@
       h.notice ? el("p", { text: h.notice }) : null,
       start || stop ? el("div", { class: "kit-actions" }, [start, stop]) : null,
       kit.runSlot("helper")
-    ], h.running === false));
+    ], h.running === false && h.canStart));
   }
 
   // ------------------------------------------------------------ project choices (settings UI plan 4.5)
@@ -781,6 +802,9 @@
       });
       view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
       view.list = el("ul", { class: "translate-list" });
+      // The note sits above the list, inside the fold, so it is hidden with the rows it explains.
+      view.focusNote = el("p", { class: "kit-muted translate-focus-note", hidden: true });
+      view.focusSeq = 0;
       view.languagesFold = kit.fold({ id: "translate.languages", title: t("translate.lang.title"), titleClass: "translate-title",
         class: "translate-languages", children: el("div", {}, [view.focusNote, view.list]) });
       view.languages = view.languagesFold.node;
@@ -802,9 +826,6 @@
         // The translation's run bar (progress, Stop, failure) and its question open here, under Translate.
         kit.runSlot("translate")]);
       // The button and its question come before the long lists, in view at 1280 x 800.
-      // The note sits above the list, inside the fold, so it is hidden with the rows it explains.
-      view.focusNote = el("p", { class: "kit-muted translate-focus-note", hidden: true });
-      view.focusSeq = 0;
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.result, view.actions,
         // The project choices come after the work itself: they change how later runs go.
         view.confirm, view.preview, view.engine, view.languages, view.regional, view.textList, view.helper, view.settings]);

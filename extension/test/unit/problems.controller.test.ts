@@ -252,6 +252,23 @@ describe("Problems actions", () => {
     assert.equal(r.state().notice!.tone, "warn");
   });
 
+  // UI_STYLE_GUIDE 7.11: a notice with nothing to fix is neutral, never a warning.
+  it("7.11: notices with nothing to fix are neutral, and a warning notice names its fix", async () => {
+    const r = rig();
+    await controller.handle("undo", {}, r.ctx);
+    assert.equal(r.state().notice!.tone, "neutral", "nothing to undo");
+    await controller.handle("keepText", { id: "p-gone" }, r.ctx);
+    assert.equal(r.state().notice!.tone, "neutral", "row gone");
+    await controller.handle("openIssue", { id: "p-07a8a3536d3d47fe" }, r.ctx);
+    assert.equal(r.state().notice!.tone, "neutral", "no open issue");
+    await controller.handle("remove", { ids: [] }, r.ctx);
+    assert.equal(r.state().notice!.tone, "neutral", "no translation to remove");
+    // No safe fix stays a warning because its sentence says what to do.
+    await controller.handle("fix", { ids: ["p-07a8a3536d3d47fe"] }, r.ctx);
+    assert.equal(r.state().notice!.tone, "warn");
+    assert.match(r.state().notice!.text, /Edit them or mark them as fine/);
+  });
+
   it("Edit writes the typed text after the confirm, as a value even when it starts with a dash", async () => {
     const r = rig();
     await controller.handle("edit", { id: "p-07a8a3536d3d47fe", value: "-Hallo {name}" }, r.ctx);
@@ -417,7 +434,7 @@ describe("Problems actions", () => {
       await controller.handle(op, args, r.ctx);
       assert.equal(r.runs.length + r.confirms.length, 0, op);
       assert.equal(r.state().notice!.approve, true, op);
-      assert.match(r.state().notice!.text, /not approved yet\. Use Allow Changes first/);
+      assert.match(r.state().notice!.text, /not approved yet\. Press Allow Changes on this line first/);
     }
     // The op alone (no click) records nothing; the notice's button carries a one-click token instead.
     await controller.handle("approveProject", null, r.ctx);

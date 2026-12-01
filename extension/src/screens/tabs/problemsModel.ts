@@ -200,7 +200,8 @@ export interface ProblemsState {
   /** The last action's result line, with Undo when it can be undone. */
   /** `approve`: the notice says changes are not allowed yet and carries the Allow Changes button. */
   /** `approveToken`: the button's one-click token (TabContext.oneClick); its click allows at once. */
-  notice: { tone: "ok" | "warn" | "bad"; text: string; undo: boolean; approve?: boolean; approveToken?: string;
+  /** `neutral`: a plain fact with nothing to fix (no warning icon, no attention); `warn` always names its fix in the text or the button. */
+  notice: { tone: "ok" | "warn" | "bad" | "neutral"; text: string; undo: boolean; approve?: boolean; approveToken?: string;
     /** The card whose action made this line: the screen draws the line there, not at the top. */
     anchor?: string;
     /** The log of a failed approval change, for the notice's Open Log. */

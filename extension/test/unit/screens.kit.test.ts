@@ -814,6 +814,30 @@ describe("approval line (one click each way)", () => {
     buttonOf(line).fire("click");
     assert.equal(asked, 1);
   });
+
+  // UI_STYLE_GUIDE 7.11: a read-only project has nothing to allow, so its line is a plain fact.
+  it("7.11: the read-only line has no button and no warning icon, only the neutral info icon", () => {
+    const { kit } = load();
+    const line = kit.approvalLine({ state: "read_only" });
+    assert.equal(line.querySelectorAll("button").length, 0);
+    assert.equal(line.querySelectorAll(".codicon-warning").length, 0);
+    assert.equal(line.querySelectorAll(".codicon-info").length, 1);
+    // The "needed" line keeps its warning icon, because Allow Changes sits beside it.
+    assert.equal(kit.approvalLine({ state: "needed", onAllow: () => undefined }).querySelectorAll(".codicon-warning").length, 1);
+  });
+});
+
+// UI_STYLE_GUIDE 7.11: a save note with nothing to fix must not look like a warning.
+describe("save note levels (kit.saveNote)", () => {
+  it("7.11: a neutral note draws the info icon, never the warning icon; attention keeps the warning", () => {
+    const { kit } = load();
+    const neutral = kit.saveNote({ phase: "refused", level: "neutral", line: "This setting is read only.", logRef: null }, {});
+    assert.equal(neutral.querySelectorAll(".codicon-warning").length, 0);
+    assert.equal(neutral.querySelectorAll(".codicon-info").length, 1);
+    assert.ok(neutral.classList.contains("kit-note-neutral"));
+    const warn = kit.saveNote({ phase: "refused", level: "attention", line: "Use the button again.", logRef: null }, {});
+    assert.equal(warn.querySelectorAll(".codicon-warning").length, 1);
+  });
 });
 
 describe("card slots shared by every tab (kit.runSlot, kit.confirmPlacer)", () => {

@@ -1236,7 +1236,9 @@
         const words = [];
         if (rest > 0) { words.push(tp("problems.primary.rest", rest)); }
         words.forEach(function (text) { items.push(el("p", { class: "kit-muted pr-rest", text: text })); });
-      } else if (view.severity === "unused" && unused.length) {
+      // Fix: with only unused texts left the headline asked attention but the bar said "No safe fixes here";
+      // the Remove button now shows whenever every listed text is an unused one, not only under the Unused chip.
+      } else if ((view.severity === "unused" || listRows().every(function (r) { return r.severity === "unused"; })) && unused.length) {
         items.push(kit.primary(tp("problems.primary.remove_unused", unused.length), function () {
           ctx.op("removeUnused", { ids: unused.map(function (r) { return r.id; }) });
         }, { icon: "trash" }));

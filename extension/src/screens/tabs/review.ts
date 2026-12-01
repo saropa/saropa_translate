@@ -34,7 +34,7 @@ import * as path from "path";
 import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult } from "../../checks/types";
 import { stamp } from "../../logFile";
-import { ApprovalSwitch, approvalLabel, approvalOpLine, approvalStaleLine, approvalSwitch, changeApproval } from "../approval";
+import { ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalStaleLine, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController, stubState } from "../tab";
 import {
@@ -99,7 +99,9 @@ export interface RestoreView {
 
 /** A line on the tab that is not a run (a refused start, an export, a picker closed). */
 export interface Notice {
-  tone: "ok" | "attention" | "problem";
+  // "neutral" is a plain fact with nothing to fix ("Nothing to change"): style guide 7.11 allows no
+  // warning marker on a line whose state nothing on screen can clear, so those lines are gray info.
+  tone: "ok" | "neutral" | "attention" | "problem";
   text: string;
   /** A file the line names, opened by token (the screen never sees a path). */
   ref?: string;
@@ -483,7 +485,8 @@ function approvedNameOf(ctx: TabContext): string | null {
   }
   // Changes not allowed yet: the same line Redo shows, next to the Allow Changes control.
   if (rowsNow(ctx).data?.approval.approved === false) {
-    notify(ctx, { tone: "attention", text: ctx.t("Changes to this project are not approved yet. Use Allow Changes first.") });
+    // The shared refusal line (approval.ts) says where Allow Changes is: in this tab's headline card at the top.
+    notify(ctx, { tone: "attention", text: approvalRefusal(ctx, "needed") });
     return null;
   }
   return name;
@@ -591,7 +594,7 @@ async function perform(ctx: TabContext, a: Action): Promise<void> {
     case "edit": {
       const row = byIds([a.id])[0];
       if (!row) {
-        notify(ctx, { tone: "attention", text: t("That text is no longer in the list. Nothing was saved.") });
+        notify(ctx, { tone: "neutral", text: t("That text is no longer in the list. Nothing was saved.") });
         return;
       }
       await runFor(ctx, [row], t("Saving the new text"), editArgs(name!, row, a.value), { writesProject: true });
@@ -681,7 +684,7 @@ function everyLabel(ctx: TabContext, what: EveryWhat, n: number): string {
 async function performEvery(ctx: TabContext, a: Extract<Action, { op: "every" }>): Promise<void> {
   const chosen = pick(rowsNow(ctx).rows, a.chip, a.ids);
   if (!chosen.length) {
-    notify(ctx, { tone: "attention", text: ctx.t("Those texts are no longer in the list. Nothing was changed.") });
+    notify(ctx, { tone: "neutral", text: ctx.t("Those texts are no longer in the list. Nothing was changed.") });
     return;
   }
   const whole = a.ids.length ? null : everyLevelArgs(a.what, a.chip);
@@ -705,7 +708,7 @@ function askEvery(ctx: TabContext, what: EveryWhat, args: unknown): void {
   const { chip, ids } = picked(args);
   const chosen = chip ? pick(rowsNow(ctx).rows, chip, ids) : [];
   if (!chip || !chosen.length) {
-    notify(ctx, { tone: "attention", text: t("Nothing to change: none of the chosen texts can take this action.") });
+    notify(ctx, { tone: "neutral", text: t("Nothing to change: none of the chosen texts can take this action.") });
     return;
   }
   const n = chosen.length;
@@ -793,7 +796,7 @@ function askRestore(ctx: TabContext, args: unknown): void {
   // Writing needs the project's registered name: a project named by folder is never written (D30).
   const name = data?.approval.name;
   if (!preview) {
-    notify(ctx, { tone: "attention", text: t("The backup has not been read yet.") });
+    notify(ctx, { tone: "neutral", text: t("The backup has not been read yet.") });
     return;
   }
   if (!name) {
@@ -803,7 +806,7 @@ function askRestore(ctx: TabContext, args: unknown): void {
   const { count, calls } = restoreCalls(name, preview, picked(args).ids, includeProtected);
   if (!count) {
     const personal = !includeProtected && preview.items.some((i) => restorable(i, true));
-    notify(ctx, { tone: "attention", text: personal
+    notify(ctx, { tone: personal ? "attention" : "neutral", text: personal
       ? t("Only texts a person wrote or accepted can be put back here. Tick the box to include them.")
       : t("Nothing to put back: the chosen texts already match or have changed since.") });
     return;
@@ -859,7 +862,7 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
   // Approved and locked texts are never redone by a machine (C12); they are left out here as the CLI would.
   const chosen = pick(rowsNow(ctx).rows, chip, ids).filter((r) => !r.chips.includes("approved") && !r.chips.includes("locked"));
   if (!chosen.length) {
-    notify(ctx, { tone: "attention", text: t("Nothing to redo: the chosen texts are approved or locked.") });
+    notify(ctx, { tone: "neutral", text: t("Nothing to redo: the chosen texts are approved or locked.") });
     return;
   }
   if (!ctx.translation) {
@@ -902,7 +905,7 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
   }
   const count = facts ? facts.count : chosen.length;
   if (facts && count === 0) {
-    notify(ctx, { tone: "attention", text: t("Nothing to redo: none of the chosen texts can be replaced by a machine.") });
+    notify(ctx, { tone: "neutral", text: t("Nothing to redo: none of the chosen texts can be replaced by a machine.") });
     return;
   }
   const modelName = model ? modelLabel(model) : facts?.models.length ? facts.models.map(modelLabel).join(", ")
@@ -916,7 +919,8 @@ async function redo(ctx: TabContext, args: unknown): Promise<void> {
   }
   // A redo the CLI would refuse is not offered: the approval line says how to allow it.
   if (facts && !facts.approved) {
-    notify(ctx, { tone: "attention", text: t("Changes to this project are not approved yet. Use Allow Changes first.") });
+    // The shared refusal line (approval.ts) says where Allow Changes is: in this tab's headline card at the top.
+    notify(ctx, { tone: "attention", text: approvalRefusal(ctx, "needed") });
     return;
   }
   ctx.askConfirm({ text, action: pl(count, t("Redo 1 Text"), t("Redo {count} Texts", { count })), data: { op: "redo", ids: chosen.map((r) => r.id), model, narrow, count } });
@@ -968,7 +972,7 @@ async function importCorrections(ctx: TabContext): Promise<void> {
   }
   if (!facts.apply) {
     reviewHooks.removeTemp(temp);
-    notify(ctx, { tone: "attention", text: t("Nothing to import from {file}: {done} texts already match, {problems} need a look.",
+    notify(ctx, { tone: "neutral", text: t("Nothing to import from {file}: {done} texts already match, {problems} need a look.",
       { file: name, done: facts.done, problems: facts.problems }) });
     return;
   }
@@ -992,7 +996,7 @@ function exportForTranslator(ctx: TabContext, args: unknown): void {
     return;
   }
   if (!chosen.length) {
-    notify(ctx, { tone: "attention", text: t("Nothing to export: no texts are listed here.") });
+    notify(ctx, { tone: "neutral", text: t("Nothing to export: no texts are listed here.") });
     return;
   }
   // Style guide 3.3: the ID column is named in plain words; the import reads columns by position.
@@ -1028,7 +1032,7 @@ async function addToGlossary(ctx: TabContext, a: Record<string, unknown>): Promi
   const row = rowsNow(ctx).rows.find((r) => r.id === id);
   // A row that left the list (or an id the screen made up) gets a line, never a silent click.
   if (!row) {
-    notify(ctx, { tone: "attention", text: t("That text is no longer in the list. Nothing was saved.") });
+    notify(ctx, { tone: "neutral", text: t("That text is no longer in the list. Nothing was saved.") });
     return;
   }
   const term = oneLine(a.term);
@@ -1150,7 +1154,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
           dismissArgs(folder, temp), { temp });
       }
       if (!chosen.length) {
-        notify(ctx, { tone: "attention", text: t("Nothing to keep: no texts are listed here.") });
+        notify(ctx, { tone: "neutral", text: t("Nothing to keep: no texts are listed here.") });
       }
       return;
     }
@@ -1167,7 +1171,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       // Unlock only touches locked texts; approve and lock leave locked ones as they are.
       chosen = what === "unblock" ? chosen.filter((r) => r.chips.includes("locked")) : chosen.filter((r) => what === "clear" || !r.chips.includes("locked"));
       if (!chosen.length) {
-        notify(ctx, { tone: "attention", text: t("Nothing to change: none of the chosen texts can take this action.") });
+        notify(ctx, { tone: "neutral", text: t("Nothing to change: none of the chosen texts can take this action.") });
         return;
       }
       const action: Action = { op: "level", what, ids: chosen.map((r) => r.id) };
@@ -1200,7 +1204,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const { chip, ids } = picked(args);
       const chosen = pick(rowsNow(ctx).rows, chip, ids).filter((r) => r.entry !== null);
       if (!chosen.length) {
-        notify(ctx, { tone: "attention", text: t("Nothing to keep: no redone texts are chosen.") });
+        notify(ctx, { tone: "neutral", text: t("Nothing to keep: no redone texts are chosen.") });
         return;
       }
       await runFor(ctx, chosen, pl(chosen.length, t("Keeping 1 new text"), t("Keeping {count} new texts", { count: chosen.length })),
@@ -1211,7 +1215,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const { chip, ids } = picked(args);
       const chosen = pick(rowsNow(ctx).rows, chip, ids).filter((r) => r.entry !== null);
       if (!chosen.length) {
-        notify(ctx, { tone: "attention", text: t("Nothing to put back: no redone texts are chosen.") });
+        notify(ctx, { tone: "neutral", text: t("Nothing to put back: no redone texts are chosen.") });
         return;
       }
       const n = chosen.length;

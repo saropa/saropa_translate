@@ -234,9 +234,14 @@ function noticeView(ctx: TabContext, notice: ProblemsState["notice"]): ProblemsS
     return notice;
   }
   const sw = approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approveProject", name, allow }));
-  // Only the "allow" direction belongs on this notice: it explains why a write was refused.
-  if (!sw || sw.allowed) {
-    return { ...notice, approve: false };
+  // Changes are allowed by now: the "not approved" warning is out of date and has nothing left to fix, so it goes.
+  if (sw?.allowed) {
+    return null;
+  }
+  // No button can be offered (unknown folder or no token host): the warning must still name its fix, so the
+  // text becomes the line that says what to do (open Overview once), not "Use Allow Changes" with no button.
+  if (!sw) {
+    return { ...notice, approve: false, text: approvalOpLine(ctx) };
   }
   // While the click's run is under way the button is left out: the run bar shows the spinner, and a
   // second click cannot start the same run again.
@@ -426,7 +431,7 @@ function askFix(ctx: TabContext, rows: RowView[]): void {
 }
 
 /** Set the notice line and redraw (the visible outcome of an op that ran nothing). */
-function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad", text: string, undo: Undo | null = null,
+function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", text: string, undo: Undo | null = null,
   approve = false, log: string | null = null): void {
   const mem = memoryOf(ctx);
   // The line stays in the card of the click that made it (a row, the action bar, a card), not the top.
@@ -451,7 +456,8 @@ function writeBlocked(ctx: TabContext): boolean {
   if (state !== "needed") {
     return false;
   }
-  setNotice(ctx, "warn", approvalRefusal(ctx, state), null, true);
+  // "here": the notice carries its own Allow Changes button (approve = true), so the line points at it.
+  setNotice(ctx, "warn", approvalRefusal(ctx, state, "here"), null, true);
   return true;
 }
 
@@ -474,7 +480,8 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
   const refused: Record<string, string> = {};
   for (const r of result?.refused || []) {
     const row = byRepair.get(r.id) || r.id;
-    refused[row] = r.reason || ctx.t("The write was refused.");
+    // A refusal with no reason from the tool still names the way out (the row's Edit and It's Fine buttons).
+    refused[row] = r.reason || ctx.t("The write was refused. Edit the text or mark it as fine instead.");
   }
   // No document at all (the run failed before writing): every row says why, none is lost silently.
   if (!result) {
@@ -493,7 +500,8 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
  */
 function reportFix(ctx: TabContext, written: number, refused: number, json: unknown): void {
   if (refused) {
-    setNotice(ctx, written ? "warn" : "bad", ctx.t("Fixes written: {written}. Refused: {refused}. Each refused row says why.",
+    // The line names the fix: each refused row says why and keeps its Edit and It's Fine buttons.
+    setNotice(ctx, written ? "warn" : "bad", ctx.t("Fixes written: {written}. Refused: {refused}. Each refused row says why; edit it or mark it as fine.",
       { written, refused }));
     return;
   }
@@ -658,7 +666,8 @@ async function doAllow(ctx: TabContext, row: RowView, reasonArg: unknown): Promi
   const mem = memoryOf(ctx);
   // The screen offers the bar only on rows with a list; a forged op still gets a visible answer.
   if (!row.allow) {
-    mem.errors[row.id] = ctx.t("This difference cannot be allowed here.");
+    // The error names the way out: the row's own Edit and It's Fine buttons.
+    mem.errors[row.id] = ctx.t("This difference cannot be allowed here. Edit the text or mark it as fine instead.");
     ctx.refresh();
     return;
   }
@@ -709,7 +718,8 @@ async function doUndo(ctx: TabContext): Promise<void> {
   const mem = memoryOf(ctx);
   const undo = mem.undo;
   if (!undo) {
-    setNotice(ctx, "warn", ctx.t("There is nothing to undo."));
+    // A plain fact with nothing to fix: neutral, never a warning (UI rule: no warning without its fix).
+    setNotice(ctx, "neutral", ctx.t("There is nothing to undo."));
     return;
   }
   mem.undo = null;
@@ -841,7 +851,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const row = rowOf(ctx, args);
       const value = record(args).value;
       if (!row || typeof value !== "string") {
-        setNotice(ctx, "warn", t("That text is no longer on the list."));
+        // Nothing to fix (the row is gone): neutral info, not a warning.
+        setNotice(ctx, "neutral", t("That text is no longer on the list."));
         return;
       }
       // An empty value is not a translation; Remove Translation is the way to show English.
@@ -868,7 +879,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const row = rowOf(ctx, args);
       const word = record(args).word;
       if (!row) {
-        setNotice(ctx, "warn", t("That text is no longer on the list."));
+        // Nothing to fix (the row is gone): neutral info, not a warning.
+        setNotice(ctx, "neutral", t("That text is no longer on the list."));
         return;
       }
       await doKeep(ctx, row, op === "keepWord" && typeof word === "string" ? word : null);
@@ -879,7 +891,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       // No writeBlocked here: both change the tool's copy only, like Always Keep in English.
       const row = rowOf(ctx, args);
       if (!row) {
-        setNotice(ctx, "warn", t("That text is no longer on the list."));
+        // Nothing to fix (the row is gone): neutral info, not a warning.
+        setNotice(ctx, "neutral", t("That text is no longer on the list."));
         return;
       }
       const a = record(args);
@@ -896,7 +909,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       }
       const rows = rowsOf(ctx, args).filter((r) => r.actions.includes("remove"));
       if (!rows.length) {
-        setNotice(ctx, "warn", t("None of these has a translation to remove."));
+        // A plain fact with nothing to fix: neutral.
+        setNotice(ctx, "neutral", t("None of these has a translation to remove."));
         return;
       }
       ask(ctx, rows.length === 1
@@ -916,7 +930,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         const englishOnly = projectData(ctx.check<ProjectCheck>("project"))?.state === "only_english";
         setNotice(ctx, "warn", englishOnly
           ? t("With only English, unused texts are deleted by hand: open each one in the English file and delete it there.")
-          : t("None of these can be removed: the app may still build their names."));
+          // A warning names its fix: what to check and when a hand delete is right.
+          : t("None of these can be removed here: the app may still build their names. Check each one in the code and delete it by hand only if nothing reads it."));
         return;
       }
       // Singular and plural are separate sentences, so each reads right once translated.
@@ -964,13 +979,15 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "meaning": {
       // Developer only, and a model run: refused without both, with a line saying why.
       if (!ctx.dev || !ctx.translation) {
-        setNotice(ctx, "warn", t("Check Meaning is a developer function and needs model runs turned on."));
+        // No button on this tab can turn those on, so this is neutral info rather than a warning with no fix.
+        setNotice(ctx, "neutral", t("Check Meaning is a developer function and needs model runs turned on."));
         return;
       }
       const rows = rowsOf(ctx, args);
       const locales = [...new Set(rows.map((r) => r.locale))];
       if (!locales.length) {
-        setNotice(ctx, "warn", t("That text is no longer on the list."));
+        // Nothing to fix (the row is gone): neutral info, not a warning.
+        setNotice(ctx, "neutral", t("That text is no longer on the list."));
         return;
       }
       ask(ctx, t("Compare the meaning of {languages} with English? This runs a model on this PC.", { languages: languageList(ctx, rows) }),
@@ -984,7 +1001,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         ctx.open("issues", { number: row.issue });
         return;
       }
-      setNotice(ctx, "warn", t("This text has no open issue."));
+      // A plain fact with nothing to fix: neutral.
+      setNotice(ctx, "neutral", t("This text has no open issue."));
       return;
     }
     case "approveProject":

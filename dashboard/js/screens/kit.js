@@ -984,7 +984,7 @@
 
   /**
    * The one save note for every setting row (owner ruling: a save is small, borderless text beside the
-   * control). o is {phase: "saving"|"saved"|"refused", level, line, logRef}; spec is {saving (word),
+   * control). o is {phase: "saving"|"saved"|"refused", level ("ok"|"attention"|"problem"|"neutral"), line, logRef}; spec is {saving (word),
    * openLog (label), onOpenLog(ref), dismiss: {label, onClick}}. Signal = ONE icon in the level's
    * tone plus the line: no border, no badge, no box (it sat inside the row, which sat in a card). A
    * green note fades by itself (css .kit-note-ok) so a finished save leaves nothing behind; a refusal
@@ -1000,9 +1000,14 @@
       return el("span", { class: "kit-note", role: "status" }, [spinner(), el("span", { text: s.saving || "" })]);
     }
     const bad = o.level === "problem";
-    const tone = o.level === "ok" ? "ok" : (bad ? "bad" : "warn");
+    // Fix (UI guide 7.11): every level that was not "ok" or "problem" drew the yellow warning icon, so a
+    // "neutral" line (a plain fact no control clears, such as a read-only setting) looked like a warning
+    // with no fix. A neutral note now gets the untoned info icon, which never counts as a warning marker.
+    const neutral = o.level === "neutral";
+    const tone = o.level === "ok" ? "ok" : (bad ? "bad" : (neutral ? "neutral" : "warn"));
     // Literal icon names (the marker guard test reads them); green gets the check-circle of the product.
-    const mark = bad ? icon("error", { tone: "bad" }) : (o.level === "ok" ? icon("pass", { tone: "ok" }) : icon("warning", { tone: "warn" }));
+    const mark = bad ? icon("error", { tone: "bad" }) : (o.level === "ok" ? icon("pass", { tone: "ok" })
+      : (neutral ? icon("info") : icon("warning", { tone: "warn" })));
     const note = el("span", { class: names("kit-note", "kit-note-" + tone), role: bad ? "alert" : "status" }, [
       mark, el("span", { class: "kit-note-text", text: o.line || "" }),
       o.logRef && s.onOpenLog ? button({ label: s.openLog || "", kind: "link", icon: "go-to-file", busyOnClick: false,
@@ -1448,7 +1453,9 @@
     }
     return el("div", { class: "kit-approval" }, [
       // Plain icon, no pill outline: the warning is the icon plus its sentence, and the fix button is beside it.
-      el("p", { class: "kit-approval-text" }, [icon("warning", { tone: "warn" }),
+      // Fix (UI guide 7.11): the read-only line drew the same warning icon with no button, since nothing can
+      // be allowed there. It is a plain fact, so it gets the untoned info icon (neutral, not a warning).
+      el("p", { class: "kit-approval-text" }, [needed ? icon("warning", { tone: "warn" }) : icon("info"),
         el("span", { text: needed ? s.text || t("kit.approval.text") : t("kit.approval.read_only") })]),
       // With a switch token the click allows at once; without one (an older host) the tab's own op runs.
       needed ? button({ label: sw && sw.busy ? t("kit.approval.allowing") : t("kit.approval.button"), kind: s.primary === false ? "secondary" : "primary",

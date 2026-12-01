@@ -312,6 +312,48 @@ describe("reports: screen", () => {
     assert.deepEqual(r.rechecks, ["project"]);
   });
 
+  // Style guide 7.11: no warning without its fix in the same card.
+  it("recheckReports asks for a new reports check", async () => {
+    const r = rig();
+    await r.op("recheckReports");
+    assert.deepEqual(r.rechecks, ["reports"]);
+  });
+
+  it("every unreadable part carries Check Again, and the blocked rule check carries Open Problems", () => {
+    const base = { ...rig().view(), confirm: null } as unknown as Record<string, unknown> & ReportsView;
+    const unreadable = screen({ ...base, guard: { ...base.guard, state: "unknown", preview: null },
+      readme: { ...base.readme, state: "unknown" }, gate: { ...base.gate, state: "unknown", result: null },
+      files: { ...base.files, state: "failed", error: "x", log: null, logRef: null } });
+    // Four parts (commit check, README table, release rules, past reports) each draw their own button.
+    assert.equal(unreadable.buttons().filter((b) => b.textContent === "Check Again").length, 4);
+    unreadable.button("Check Again")!.click();
+    assert.ok(unreadable.posted.some((m) => m.op === "recheckReports"));
+    const blocked = screen({ ...base, gate: { ...base.gate, state: "blocked" } });
+    blocked.button("Open Problems")!.click();
+    assert.deepEqual(blocked.posted.find((m) => m.type === "switchTab"), { type: "switchTab", tab: "problems" });
+  });
+
+  it("a blocked release with no rows offers Check Again, and a failed note without a log says to try again", () => {
+    const base = { ...rig().view(), confirm: null } as unknown as Record<string, unknown> & ReportsView;
+    const empty = screen({ ...base, release: { ...base.release, state: "blocked", blockers: [] } });
+    assert.deepEqual(empty.primaries().map((b) => b.textContent), ["Check Again"]);
+    const failed = screen({ ...base, guard: { ...base.guard, note: { code: "failed" } },
+      export: { ...base.export, note: { code: "gone" } } });
+    assert.ok(failed.root.textContent.includes("Click the button above to try again."));
+    // A vanished report is neutral info with a plain next step, not a warning.
+    assert.ok(failed.root.textContent.includes("Export a new one."));
+  });
+
+  it("downgrades a part that nothing can clear to neutral instead of a warning", () => {
+    const base = { ...rig().view(), confirm: null } as unknown as Record<string, unknown> & ReportsView;
+    const s = screen({ ...base, guard: { ...base.guard, state: "absent", preview: null, refused: [] } });
+    assert.ok(s.root.textContent.includes("Saropa cannot change this check right now."));
+    const fold = s.root.findAll((n) => n.dataset.fold === "reports.guard")[0];
+    assert.ok(fold, "guard part is drawn");
+    assert.ok(!fold.classList.contains("level-attention") && !fold.findAll((n) => n.classList.contains("level-attention")).length,
+      "no attention marker without a fix");
+  });
+
   it("moves the primary button to the confirm bar while a question is open", () => {
     const r = rig();
     void r.op("guardInstall");

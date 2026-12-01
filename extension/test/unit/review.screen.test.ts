@@ -276,6 +276,55 @@ describe("review screen: a failed backup preview", () => {
   });
 });
 
+describe("review screen: no warning without its fix (style guide 7.11)", () => {
+  const RUN = { run: "r1", savedAt: new Date(NOW).toISOString(), files: "app_de.arb" };
+  const levelsIn = (root: FakeElement, level: string) => root.findAll((el) => el.classList.contains("kit-status") && el.classList.contains("level-" + level));
+
+  it("a failed backup read offers Read Backup Again, which asks for the same backup", () => {
+    const s = load();
+    s.tab({ ...(viewOf(READY) as Record<string, unknown>), restore: { runs: [RUN], run: "r1", loading: false, refused: null,
+      error: "Another run is under way", items: null } });
+    const before = s.ops().filter((o) => o.op === "restoreOpen").length;
+    buttons(s.screen, "Read Backup Again")[0].click();
+    const asked = s.ops().filter((o) => o.op === "restoreOpen");
+    assert.equal(asked.length, before + 1);
+    assert.deepEqual(asked.pop()!.args, { run: "r1" });
+  });
+
+  it("backup texts nothing can put back are gray facts; only the ones a control can clear stay warnings", () => {
+    const s = load();
+    const item = (id: string, status: string) => ({ id, key: id, locale: "de", status, current: "x", before: "y" });
+    s.tab({ ...(viewOf(READY) as Record<string, unknown>), restore: { runs: [RUN], run: "r1", loading: false, refused: null, error: null,
+      items: [item("a", "changed"), item("b", "gone"), item("c", "bad_backup"), item("d", "protected"), item("e", "ready")] } });
+    const list = byClass(s.screen, "review-restore-list")[0];
+    // Three gray facts, no red problem; the person's text (tick box) and the ready text (button) keep yellow.
+    assert.equal(levelsIn(list, "neutral").length, 3);
+    assert.equal(levelsIn(list, "problem").length, 0);
+    assert.equal(levelsIn(list, "attention").length, 2);
+  });
+
+  it("a refused restore says where Allow Changes is", () => {
+    const s = load();
+    s.tab({ ...(viewOf(READY) as Record<string, unknown>), restore: { runs: [RUN], run: "r1", loading: false,
+      refused: "not approved", error: null, items: [{ id: "i1", key: "k", locale: "de", status: "ready", current: "x", before: "y" }] } });
+    assert.ok(s.screen.textContent.includes("Use Allow Changes at the top of this tab first."));
+  });
+
+  it("a failed earlier-redos read offers Read Redos Again, and an undecided redo is gray", () => {
+    const s = load();
+    const past = { runs: [], run: "", decision: "", loading: false, error: "Could not read", entries: null };
+    s.tab({ ...(viewOf(READY) as Record<string, unknown>), past });
+    const before = s.ops().filter((o) => o.op === "pastOpen").length;
+    buttons(s.screen, "Read Redos Again")[0].click();
+    assert.equal(s.ops().filter((o) => o.op === "pastOpen").length, before + 1);
+    s.tab({ ...(viewOf(READY) as Record<string, unknown>), past: { ...past, error: null,
+      entries: [{ locale: "de", key: "k", oldValue: "a", newValue: "b", decision: "pending" }] } });
+    const list = byClass(s.screen, "review-restore-list").find((l) => l.textContent.includes("Not decided"))!;
+    assert.equal(levelsIn(list, "attention").length, 0);
+    assert.equal(levelsIn(list, "neutral").length, 1);
+  });
+});
+
 describe("review screen: Add to Glossary (settings UI plan 4.5)", () => {
   it("the row menu opens a bar prefilled with the English and the translation, with the catalog (i), and sends both", () => {
     const s = load();

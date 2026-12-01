@@ -372,7 +372,7 @@ describe("review tab: other actions", () => {
     files.pick = "C:\\Users\\me\\back.csv";
     await controller.handle("edit", { id: idOf("greetingName", "fr"), value: "Bon retour, {name}" }, r.ctx);
     assert.equal(r.confirms.length, 0);
-    assert.match(r.view().notice!.text, /not approved yet\. Use Allow Changes first/);
+    assert.match(r.view().notice!.text, /not approved yet\. Press Allow Changes at the top of this tab first/);
     await controller.handle("import", null, r.ctx);
     assert.equal(r.runs.length, 0);
     assert.match(r.view().notice!.text, /not approved yet/);
@@ -449,6 +449,15 @@ describe("review tab: other actions", () => {
     assert.equal(notice.tone, "ok");
     assert.match(notice.text, /Saved 2 texts for a translator/);
     assert.ok(notice.ref!.startsWith("ref:"));
+  });
+
+  it("a line that nothing can clear is neutral info, not a warning (style guide 7.11)", async () => {
+    const r = rig();
+    // Nothing is chosen, so the export has nothing to save: a plain fact, no yellow marker without a fix.
+    await controller.handle("export", { chip: "old_engine", ids: ["no-such-id"] }, r.ctx);
+    const notice = r.view().notice!;
+    assert.match(notice.text, /Nothing to export/);
+    assert.equal(notice.tone, "neutral");
   });
 
   it("Mark English Changed and Allow Changes", async () => {

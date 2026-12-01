@@ -268,6 +268,59 @@ describe("Issues screen", () => {
     assert.equal((s.posted.filter((x) => x.type === "openRef").pop() as { ref: string }).ref, m.qa!.rows[0].ref);
   });
 
+  /** The level class of the status badge inside the first note line whose text includes `words`. */
+  function noteLevel(node: FakeElement, words: string): string | null {
+    const note = node.findAll((el) => el.classList.contains("is-note") && el.textContent.includes(words))[0];
+    if (!note) { return null; }
+    const badge = note.findAll((el) => el.classList.contains("kit-status"))[0];
+    return ["ok", "attention", "problem", "neutral"].find((l) => badge.classList.contains("level-" + l)) || null;
+  }
+
+  // UI_STYLE_GUIDE 7.11: no warning without its fix.
+  it("7.11: refused and gone notes are neutral; a failed change says how to retry", () => {
+    const s = screen();
+    const m = model();
+    m.notes.detail = { code: "refused", text: "This issue closes by itself." };
+    s.show(m);
+    assert.equal(noteLevel(s.panel(), "closes by itself"), "neutral", "nothing clears a refusal, so no warning marker");
+    const g = model();
+    g.notes.detail = { code: "gone" };
+    s.show(g);
+    assert.equal(noteLevel(s.panel(), "no longer on the list"), "neutral");
+    const f = model();
+    f.notes.detail = { code: "failed", text: "The tool stopped." };
+    s.show(f);
+    assert.equal(noteLevel(s.panel(), "The tool stopped."), "problem");
+    assert.ok(s.panel().textContent.includes("Press the same button to try again"), "the failure names its fix");
+  });
+
+  it("7.11: warning rows say where the fix is; a list of only ignored issues has no such line", () => {
+    const s = screen();
+    s.show(model());
+    assert.ok(s.panel().textContent.includes("Pick an issue to see what to fix and the button that does it."));
+    assert.ok(s.panel().textContent.includes("in the list below"), "the summary points at the list");
+    const done = screen();
+    // Only an ignored (neutral) issue: nothing warns, so no hint is drawn (the Ignored segment shows it).
+    const quiet = model();
+    // The Ignored segment shows only ignored rows, which are neutral.
+    quiet.issues.forEach((r) => { r.status = "ignored"; });
+    done.show(quiet);
+    done.panel().findAll((el) => el.tagName === "button" && el.textContent.startsWith("Ignored"))[0]?.click();
+    assert.ok(!done.panel().textContent.includes("what to fix and the button that does it"));
+  });
+
+  it("7.11: reports with no check yet or no automatic check are neutral, not warnings", () => {
+    const s = screen(true);
+    const m = model({ dev: true });
+    m.qa!.rows[0].tool = "not_audited";
+    if (m.qa!.rows[1]) { m.qa!.rows[1].tool = "no_check"; }
+    s.show(m);
+    const pills = s.panel().findAll((el) => el.classList.contains("kit-status") && /Not checked yet|No automatic check/.test(el.textContent));
+    assert.ok(pills.length >= 1);
+    pills.forEach((p) => assert.ok(p.classList.contains("level-neutral"), "no warning level without a fix"));
+    assert.ok(s.panel().textContent.includes("Open Report shows what to fix"));
+  });
+
   it("Ignored has its own segment; Open leaves ignored issues out", () => {
     const s = screen();
     s.show(model({ checks: { issues: passed("issues", fixture("issues.ignored.json")) } }));
