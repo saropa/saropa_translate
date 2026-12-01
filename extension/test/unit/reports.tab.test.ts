@@ -15,6 +15,8 @@ import { inventoryEntry } from "../../src/inventory";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
 import { CONTROLS, ReportsView, browserCommand, makeController } from "../../src/screens/tabs/reports";
+import { gateOptionsOf, setGateOptions } from "../../src/screens/tabs/gateOptions";
+import { INCLUDE_FLAGS, IncludeFiles, JOBS_NOTE, includeDocument, stamp } from "../../src/screens/tabs/reportsInclude";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 
@@ -42,7 +44,9 @@ function reportsData(over: Partial<ReportsData> = {}): ReportsData {
       { name: "20261129_140311_saropa_translate.log", path: path.join(PROJECT, "reports", "20261129_140311_saropa_translate.log"),
         type: "log", at: AT, outcome: "done", label: "Writing the report" },
     ],
-    guard: fixture("guard.absent"), guardChange: fixture("guard.preview"), readme: fixture("coverage-readme.preview"), ...over,
+    guard: fixture("guard.absent"), guardChange: fixture("guard.preview"), readme: fixture("coverage-readme.preview"),
+    gate: { schema: "catalog-check.v1", ok: true, checked: 3, counts: { failing: 0, missing: 0, orphans: 0, repeated: 0 } },
+    gateOptions: { everyProblem: false, missing: false, orphans: false }, ...over,
   };
 }
 
@@ -72,9 +76,14 @@ function rig(checks: Partial<Record<CheckKind, CheckResult>> = {}, outcomes: Par
     refresh: () => undefined,
     memory: {} as Record<string, unknown>,
   };
-  const controller = makeController(async (file) => { opened.push(file); });
+  // The optional pages are written through this fake, so no test touches the disk.
+  const written: { kind: string; doc: unknown }[] = [];
+  let cleaned = 0;
+  const files: IncludeFiles = { write: (kind, doc) => { written.push({ kind, doc }); return `tmp/${kind}.json`; },
+    clean: () => { cleaned++; } };
+  const controller = makeController(async (file) => { opened.push(file); }, files);
   return {
-    ctx: ctx as unknown as TabContext, runs, asked, rechecks, opened, controller, results,
+    ctx: ctx as unknown as TabContext, runs, asked, rechecks, opened, controller, results, written, cleaned: () => cleaned,
     view: () => controller.state(ctx as unknown as TabContext) as ReportsView,
     op: (op: string, args: unknown = null) => controller.handle(op, args, ctx as unknown as TabContext),
     /** The click on the bar of the newest question. */
@@ -334,5 +343,136 @@ describe("reports: screen", () => {
     const token = screen({ ...doc, approvalSwitch: { allowed: false, token: "t1" } });
     find(token).click();
     assert.deepEqual(token.posted[token.posted.length - 1], { type: "confirm", tab: "reports", confirmId: "t1" });
+  });
+});
+
+/** The tool's settings with the languages it lists for its messages. */
+const settingsWith = (choices: string[]): CheckResult => ok("settings", { view: { catalog: { rows: [
+  { path: "ui_locale", choices }] } } });
+
+describe("reports: what goes in the report (report --levels, --profile, --setup, --page-locale)", () => {
+  /** What `levels list --format json` prints for one project. */
+  const LEVELS = { counts: {}, strings: [{ resource: "lib/app_de.arb", key: "title", locale: "de", level: "translated",
+    english: "Hello", value: "Hallo", source_changed: false }] };
+
+  it("pins every optional flag and its control, and records --jobs as blocked", () => {
+    assert.deepEqual(INCLUDE_FLAGS, { levels: "--levels", profile: "--profile", setup: "--setup" });
+    assert.equal(JOBS_NOTE.flag, "--jobs");
+    for (const fn of ["report.levels", "report.profile", "report.setup", "report.page_locale"]) {
+      assert.ok(CONTROLS.some((c) => c.fn === fn), fn);
+      assert.equal(inventoryEntry(fn)?.reach, "control", fn);
+    }
+    assert.equal(inventoryEntry("report.jobs")?.reach, "blocked");
+  });
+
+  it("exports with no extra flag when nothing is ticked", async () => {
+    const r = rig();
+    await r.op("export", { format: "html" });
+    assert.equal(r.runs.length, 1);
+    assert.ok(!r.runs[0].args.some((a) => a.startsWith("--levels") || a === "--page-locale"));
+    assert.equal(r.cleaned(), 1);
+  });
+
+  it("makes each ticked page first, passes its file to report, and cleans the files afterwards", async () => {
+    const r = rig({ settings: settingsWith(["en", "de"]) }, [
+      { json: LEVELS }, { json: { schema: "profile.v1" } }, { json: [{ id: "python" }] }]);
+    for (const part of ["levels", "profile", "setup"]) {
+      await r.op("include", { part, on: true });
+    }
+    await r.op("pageLanguage", { language: "de" });
+    assert.deepEqual(r.view().export.include, { levels: true, profile: true, setup: true });
+    assert.equal(r.view().export.pageLanguage, "de");
+    await r.op("export", { format: "html" });
+    // Three read-only runs, then the report.
+    assert.deepEqual(r.runs.map((x) => x.args[0]), ["levels", "pc_profile", "setup", "report"]);
+    assert.deepEqual(r.runs[0].args, ["levels", "list", PROJECT, "--format", "json"]);
+    assert.deepEqual(r.runs[1].args, ["pc_profile", "--show"]);
+    assert.deepEqual(r.runs[2].args, ["setup", "check", "--json"]);
+    const report = r.runs[3].args;
+    assert.deepEqual(report.slice(report.indexOf("--levels")), ["--levels", "tmp/levels.json", "--profile", "tmp/profile.json",
+      "--setup", "tmp/setup.json", "--page-locale", "de"]);
+    // The levels file is levels.v1 with the project on each row and no text copied.
+    const doc = r.written[0].doc as { schema: string; strings: Record<string, string>[] };
+    assert.equal(doc.schema, "levels.v1");
+    assert.deepEqual(Object.keys(doc.strings[0]).sort(), ["key", "level", "locale", "project", "resource"]);
+    assert.equal(doc.strings[0].project, "my_app");
+    assert.equal(r.cleaned(), 1);
+  });
+
+  it("stops and names the page when one cannot be read, and writes no report", async () => {
+    const r = rig({}, [{ ok: false, code: 2, json: null }]);
+    await r.op("include", { part: "profile", on: true });
+    await r.op("export", { format: "html" });
+    assert.deepEqual(r.runs.map((x) => x.args[0]), ["pc_profile"]);
+    assert.deepEqual(r.view().export.note, { code: "part_failed", part: "profile" });
+    assert.equal(r.cleaned(), 1);
+  });
+
+  it("drops a page language the tool does not list, and an unknown page", async () => {
+    const r = rig({ settings: settingsWith(["en"]) });
+    await r.op("pageLanguage", { language: "xx; rm" });
+    assert.equal(r.view().export.pageLanguage, null);
+    await r.op("include", { part: "jobs", on: true });
+    assert.deepEqual(r.view().export.include, { levels: false, profile: false, setup: false });
+    assert.deepEqual(r.view().export.pageLanguages, ["en"]);
+  });
+
+  it("builds levels.v1 only from rows that have their identity, and the setup list only from a list", () => {
+    const now = new Date("2026-12-01T10:00:00.123Z");
+    assert.equal(stamp(now), "2026-12-01T10:00:00Z");
+    assert.equal(includeDocument("levels", { strings: [{ resource: "a", key: "k", locale: "de" }] }, "p", now), null);
+    assert.equal(includeDocument("levels", null, "p", now), null);
+    assert.equal(includeDocument("setup", { not: "a list" }, "p", now), null);
+    assert.deepEqual(includeDocument("setup", [1], "p", now), [1]);
+    assert.equal(includeDocument("profile", [], "p", now), null);
+  });
+});
+
+describe("reports: release check rules (catalog_check --fail-on any, --fail-on-missing, --fail-on-orphans)", () => {
+  it("pins the three rule controls", () => {
+    for (const fn of ["catalog_check.fail_on", "catalog_check.fail_on_missing", "catalog_check.fail_on_orphans"]) {
+      assert.ok(CONTROLS.some((c) => c.fn === fn), fn);
+      assert.equal(inventoryEntry(fn)?.reach, "control", fn);
+    }
+  });
+
+  it("remembers a tick per project and asks the check again under the new rules", async () => {
+    setGateOptions(PROJECT, { everyProblem: false, missing: false, orphans: false });
+    const r = rig();
+    await r.op("gate", { option: "missing", on: true });
+    await r.op("gate", { option: "orphans", on: true });
+    await r.op("gate", { option: "every", on: true });
+    assert.deepEqual(gateOptionsOf(PROJECT), { everyProblem: true, missing: true, orphans: true });
+    assert.deepEqual(r.rechecks, ["reports", "reports", "reports"]);
+    // An unknown option changes nothing.
+    await r.op("gate", { option: "force", on: true });
+    assert.equal(r.rechecks.length, 3);
+    setGateOptions(PROJECT, { everyProblem: false, missing: false, orphans: false });
+  });
+
+  it("says blocked with the counts, and unknown (not clean) when the check could not be read", () => {
+    const blocked = rig({ reports: ok("reports", reportsData({ gate: { schema: "catalog-check.v1", ok: false, checked: 5,
+      counts: { failing: 2, missing: 0, orphans: 1, repeated: 0 } } })) }).view().gate;
+    assert.equal(blocked.state, "blocked");
+    assert.equal(blocked.result?.counts.failing, 2);
+    assert.equal(rig({ reports: ok("reports", reportsData({ gate: null })) }).view().gate.state, "unknown");
+    assert.equal(rig().view().gate.state, "ok");
+  });
+
+  it("draws the page ticks and the rule ticks", () => {
+    const s = screen({ ...rig().view(), confirm: null });
+    const boxes = s.root.findAll((n) => n.tagName === "input" && n.getAttribute("type") === "checkbox");
+    // Three pages, then three rules.
+    assert.equal(boxes.length, 6);
+    assert.ok(s.root.textContent.includes("Release check rules"));
+    assert.ok(s.root.textContent.includes("Nothing would block"));
+  });
+});
+
+describe("reports: README preview", () => {
+  it("passes --preview with --readme in the check, so the table is shown before it is written (coverage_report --preview)", () => {
+    assert.equal(inventoryEntry("coverage_report.preview")?.reach, "auto");
+    const source = fs.readFileSync(path.join(__dirname, "..", "..", "..", "src", "checks", "kinds", "reports.ts"), "utf8");
+    assert.match(source, /"coverage_report", "--readme", "--project", project, "--preview"/);
   });
 });

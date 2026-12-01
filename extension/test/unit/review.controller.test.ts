@@ -17,6 +17,8 @@ import { CheckContext, CheckFailed, CheckKind, CheckResult, CliResult } from "..
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
 import { ReviewView, controller, reviewHooks } from "../../src/screens/tabs/review";
+import { NO_FILTERS, filtersOf, knownChecks, setFilters } from "../../src/screens/tabs/reviewFilters";
+import { inventoryEntry } from "../../src/inventory";
 import * as m from "../../src/screens/tabs/reviewModel";
 import { FIXTURES, t } from "./helpers";
 
@@ -631,5 +633,93 @@ describe("Add to Glossary on a reviewed text (settings UI plan 4.5)", () => {
     const r = rig({ checks: { settings: ok("settings", { view, history: null, projects: null }) } });
     assert.equal(r.view().glossary!.id, "C2");
     assert.equal(rig().view().glossary, null);
+  });
+});
+
+describe("review tab: Narrow the list (levels --since, --check, --has-finding, --source-changed)", () => {
+  /** A fake check context like the first describe's, answering every part with the fixtures. */
+  function kindCtx(extra: Record<string, Partial<CliResult>> = {}): { ctx: CheckContext; calls: string[][] } {
+    const calls: string[][] = [];
+    const answers: Record<string, Partial<CliResult>> = { "redo attention": { json: fixture("redo-attention.ok.json") },
+      "levels list": { json: fixture("levels-list.ok.json") },
+      "levels preview": { code: 1, json: { checks: ["short_label", "garbage"], rows: [] } }, ...extra };
+    const ctx: CheckContext = {
+      project: { name: "my_app", folder: FOLDER }, repo: null, data: "D:\\data", python: ["py"], previous: null,
+      exists: () => false, progress: () => undefined, exec: () => Promise.reject(new Error("unused")),
+      cli: async (args) => {
+        calls.push(args);
+        return { code: 0, stdout: "", stderr: "", json: null, reason: "exit", ...(answers[`${args[0]} ${args[1]}`] || {}) };
+      },
+    };
+    return { ctx, calls };
+  }
+
+  afterEach(() => { setFilters(FOLDER, NO_FILTERS); });
+
+  it("builds the four flags and pins their controls", () => {
+    assert.deepEqual(m.levelsListArgs("P", { ...NO_FILTERS, hasFinding: true, sourceChanged: true }),
+      ["levels", "list", "P", "--format", "json", "--has-finding", "--source-changed"]);
+    assert.deepEqual(m.previewArgs("P", { ...NO_FILTERS, since: "3", check: "garbage" }),
+      ["levels", "preview", "P", "--format", "json", "--since", "3", "--check", "garbage"]);
+    // No choice, no flag: the lists the tab always read.
+    assert.deepEqual(m.levelsListArgs("P", NO_FILTERS), m.levelsListArgs("P"));
+    assert.deepEqual(m.previewArgs("P", NO_FILTERS), m.previewArgs("P"));
+    for (const fn of ["levels.since", "levels.check", "levels.has_finding", "levels.source_changed"]) {
+      assert.ok(controller.controls.some((c) => c.fn === fn), fn);
+      assert.equal(inventoryEntry(fn)?.reach, "control", fn);
+    }
+  });
+
+  it("reads the standard lists when nothing is narrowed", async () => {
+    const { ctx, calls } = kindCtx();
+    const data = await reviewKind.run(ctx);
+    assert.equal(data.narrowed, undefined);
+    assert.deepEqual(calls.filter((c) => c[0] === "levels").map((c) => c.join(" ")),
+      [`levels list ${FOLDER} --format json`, `levels preview ${FOLDER} --format json`]);
+  });
+
+  it("passes --since and --check to the preview, and reads a second list for the problem and English filters", async () => {
+    setFilters(FOLDER, { since: "5", check: "garbage", hasFinding: true, sourceChanged: true });
+    const { ctx, calls } = kindCtx();
+    const data = await reviewKind.run(ctx);
+    const levels = calls.filter((c) => c[0] === "levels").map((c) => c.join(" "));
+    assert.deepEqual(levels, [`levels list ${FOLDER} --format json`,
+      `levels list ${FOLDER} --format json --has-finding --source-changed`,
+      `levels preview ${FOLDER} --format json --since 5 --check garbage`]);
+    // The whole list stays whole; the narrowed one is kept apart for the approved and locked groups.
+    assert.ok(data.levels && data.narrowed);
+    // The picker keeps offering the checks the preview named, plus the chosen one.
+    assert.deepEqual(knownChecks(FOLDER), ["garbage", "short_label"]);
+  });
+
+  it("lists approved and locked texts from the narrowed list only", () => {
+    const whole = reviewData();
+    const approved = (rows: m.ReviewCheck) => m.allRows(rows).filter((r) => r.chips.includes("approved") || r.chips.includes("locked")).length;
+    const before = approved(whole);
+    assert.ok(before > 0);
+    // An empty narrowed list leaves no approved or locked text, and the English texts of the whole list stay.
+    const none = { ...whole, narrowed: { ...whole.levels!, strings: [] } };
+    assert.equal(approved(none), 0);
+    assert.equal(m.unmarkedEnglishChanged(none.levels), m.unmarkedEnglishChanged(whole.levels));
+  });
+
+  it("remembers a cleaned choice, asks for the review check again, and shows it in the view", async () => {
+    const r = rig();
+    await controller.handle("narrow", { field: "since", value: " 7 " }, r.ctx);
+    await controller.handle("narrow", { field: "check", value: "garbage" }, r.ctx);
+    await controller.handle("narrow", { field: "hasFinding", value: true }, r.ctx);
+    assert.deepEqual(filtersOf(FOLDER), { since: "7", check: "garbage", hasFinding: true, sourceChanged: false });
+    assert.deepEqual(r.requested, ["review", "review", "review"]);
+    const narrow = r.view().narrow;
+    assert.equal(narrow.since, "7");
+    assert.equal(narrow.on, true);
+    assert.ok(narrow.checks.includes("garbage"));
+    // Typed text that is not a version or a check id is dropped, never passed to the command.
+    await controller.handle("narrow", { field: "since", value: "5; rm -rf" }, r.ctx);
+    await controller.handle("narrow", { field: "check", value: "--apply" }, r.ctx);
+    assert.deepEqual(filtersOf(FOLDER), { since: null, check: null, hasFinding: true, sourceChanged: false });
+    await controller.handle("narrow", { field: "clear", value: true }, r.ctx);
+    assert.deepEqual(filtersOf(FOLDER), NO_FILTERS);
+    assert.equal(r.view().narrow.on, false);
   });
 });

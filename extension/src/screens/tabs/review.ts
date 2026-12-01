@@ -46,6 +46,8 @@ import {
   restorable, restoreArgs, restoreCalls, restorePreviewArgs, rowsOfChip, selectionJson, shownRows, unmarkedEnglishChanged, waiting,
 } from "./reviewModel";
 // The glossary value and the projconf command line are shared with Problems: one definition of each.
+import { NO_FILTERS, ReviewFilters, cleanCheck, cleanSince, filtersOf, knownChecks, narrowed as narrowedOn,
+  setFilters } from "./reviewFilters";
 import { ActionSetting, actionSettings, glossaryValue, oneLine, projconfArgs } from "./problemsModel";
 
 // ---- what the screen gets ---------------------------------------------------------------------
@@ -164,6 +166,8 @@ export interface ReviewView {
   oldGenerator: string[] | null;
   /** Add to Glossary's name and (i) text from the settings catalog (C2); null: the screen's plain words. */
   glossary: ActionSetting | null;
+  /** Narrow the list: the choices made, and the checks the picker offers. Not shown for every project. */
+  narrow: { since: string; check: string; hasFinding: boolean; sourceChanged: boolean; checks: string[]; on: boolean };
   /** Rows whose Add to Glossary went through: the green line shown in that row, by row id. */
   notes: Record<string, string>;
 }
@@ -347,6 +351,14 @@ function oldModelsOf(rows: readonly Row[]): ReviewView["oldModels"] {
   return [...tags].sort().map((tag) => modelParts(tag));
 }
 
+/** Narrow the list as the screen draws it. Empty text means "not narrowed" (the screen sends text). */
+function narrowView(ctx: TabContext): ReviewView["narrow"] {
+  const folder = ctx.project?.folder || "";
+  const f = filtersOf(folder);
+  return { since: f.since ?? "", check: f.check ?? "", hasFinding: f.hasFinding, sourceChanged: f.sourceChanged,
+    checks: knownChecks(folder), on: narrowedOn(f) };
+}
+
 /** The whole view model. */
 function state(ctx: TabContext): ReviewView {
   const m = mem(ctx);
@@ -392,6 +404,7 @@ function state(ctx: TabContext): ReviewView {
     restore: restoreView(ctx, data),
     oldGenerator: ctx.dev && !every && data?.oldGenerator?.length ? data.oldGenerator : null,
     glossary: actionSettings(settingsData(ctx)).glossary,
+    narrow: narrowView(ctx),
     notes: { ...m.notes },
   };
 }
@@ -1076,6 +1089,27 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return;
   }
   switch (op) {
+    case "narrow": {
+      // One choice of Narrow the list; the lists are read again under it. The screen is untrusted, so
+      // only the four known fields are taken, each cleaned.
+      const f = filtersOf(folder);
+      const next: ReviewFilters = { ...f };
+      if (a.field === "since") {
+        next.since = cleanSince(a.value);
+      } else if (a.field === "check") {
+        next.check = cleanCheck(a.value);
+      } else if (a.field === "hasFinding") {
+        next.hasFinding = a.value === true;
+      } else if (a.field === "sourceChanged") {
+        next.sourceChanged = a.value === true;
+      } else if (a.field === "clear") {
+        Object.assign(next, NO_FILTERS);
+      }
+      setFilters(folder, next);
+      ctx.requestCheck("review", "narrow the list changed");
+      ctx.refresh();
+      return;
+    }
     case "scope": {
       const scope: Scope = a.scope === "every" ? "every" : "this";
       mem(ctx).scope = scope;
@@ -1282,6 +1316,11 @@ const controls: ControlSpec[] = [
   // Matches the button the screen shows and Settings' developer control: one wording, "Allow Changes".
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
   { fn: "levels.preview", label: "Fails a newer check", gate: "auto" },
+  // Narrow the list (flags --since, --check, --has-finding, --source-changed of levels).
+  { fn: "levels.since", label: "Only checks added since", gate: "read" },
+  { fn: "levels.check", label: "Only this check", gate: "read" },
+  { fn: "levels.has_finding", label: "Only texts with a problem", gate: "read" },
+  { fn: "levels.source_changed", label: "Only texts whose English changed", gate: "read" },
   { fn: "levels.all_projects", label: "Projects: Every project", gate: "write" },
   { fn: "restore", label: "Restore From Backup", gate: "write" },
   { fn: "redo.check", label: "Old generator warning", gate: "auto" },

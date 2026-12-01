@@ -164,5 +164,13 @@
   "review.restore.status.changed": "Changed since",
   "review.restore.status.protected": "A person's text",
   "review.restore.status.gone": "No longer there",
-  "review.restore.status.bad_backup": "Backup damaged"
+  "review.restore.status.bad_backup": "Backup damaged",
+  "review.narrow.title": "Narrow the list",
+  "review.narrow.body": "Show fewer texts. Approved and locked texts follow the first two. The newer-check group follows the last two.",
+  "review.narrow.has_finding": "Only texts with a problem",
+  "review.narrow.source_changed": "Only texts whose English changed",
+  "review.narrow.since": "Only checks added since version",
+  "review.narrow.check": "Only this check",
+  "review.narrow.check.any": "Any newer check",
+  "review.narrow.clear": "Show Everything"
 }

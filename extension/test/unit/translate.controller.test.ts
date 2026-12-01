@@ -408,7 +408,7 @@ describe("translate tab runs", () => {
     await r.op("translate");
     // One ticked text caps the batch of 2 at 1 text.
     assert.equal(r.state().confirm!.action, "Translate 1 Text");
-    assert.match(r.state().confirm!.text, /Translate 1 chosen texts in 2 languages with Qwen 3 8B \(qwen3:8b\)\?/);
+    assert.match(r.state().confirm!.text, /Translate 1 chosen texts in 2 languages\?.*This run uses Qwen 3 8B \(qwen3:8b\)\./);
     assert.equal(r.spawn.calls.length, 0, "asking starts nothing");
     await r.confirm();
     assert.deepEqual(r.spawn.last.args.slice(1),

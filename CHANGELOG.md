@@ -99,6 +99,15 @@ This version shows each Setup action's progress, errors and questions inside the
 - Run > Review can narrow a redo to the texts one old model made ("Made by") or whose old text was found in
   one place ("Old text found in"). A new Earlier Redos card lists past redos by redo and by decision (not
   decided, kept, put back). Restore From Backup already puts back single ticked texts.
+- Reports has What goes in the report: tick the review states, this PC or the setup state to add those pages to a
+  report, and pick the language of the report pages (the languages the tool has messages for). A page that cannot
+  be read stops the export and is named, so a report never looks complete without a page you asked for. Reports also
+  has Release check rules: tick Count known problems too, Missing texts block and Extra texts block, and the card
+  says what a release check would stop on under those rules. The README card already showed its preview before any
+  write; that preview is now listed as covered. The jobs page has no tick: only the background helper writes its file.
+- Review has Narrow the list. Only checks added since a version and Only this check narrow the newer-check group;
+  Only texts with a problem and Only texts whose English changed narrow the approved and locked groups. The whole
+  list stays whole for every count and every English text, and Show Everything clears the choices.
 
 ### Updated
 
