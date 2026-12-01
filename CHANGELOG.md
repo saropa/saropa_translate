@@ -46,6 +46,7 @@ This version makes the release script wait for the Open VSX publish and report w
 - Setup: a step card whose own check is older than the screen's "Checked" time now shows "Checked 2 min ago" (the Files card reads the project check); a card as fresh as the header shows nothing.
 - Setup: a step card showing its own older "Checked" time now has a Recheck button that re-runs only that card's read-only check (no download, model start or translation), a failed check's old time reads "Last successful check", and a gap under one minute shows no line.
 - Problems: untranslated texts are grouped by language ("French: 4,660 not translated") with a Translate These button that opens Run > Translate, a next-step line with Check Again, and each language's texts as one-line rows (ID, English, Edit) shown 50 at a time.
+- Setup: the merged model-folder warning (the Ollama app and server use different model folders) has a Set Model Folder button that writes the OLLAMA_MODELS user variable to the folder the server last started with (else the active store), with the confirmation in the same card and an outcome line that says to quit and restart Ollama from its tray icon; no model folder is moved, renamed or deleted.
 
 ### Fixed
 

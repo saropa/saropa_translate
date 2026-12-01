@@ -615,6 +615,55 @@ describe("settings screen", () => {
     assert.ok(drawn.root.textContent.includes("Click Apply."));
   });
 
+  it("the model-folder conflict offers Set Model Folder: confirm in the row, one fix run, outcome with the restart", async () => {
+    // The merged item as the tool sends it on Windows with a writer: fixable, with the advice and the folder as steps.
+    const steps = [
+      { text: "Name one folder in both places; never move or delete a model folder.", copy: null },
+      { text: "The folder to enter in Ollama Settings > Model location and in OLLAMA_MODELS:", copy: null },
+      { text: "S:\store", copy: "S:\store" },
+    ];
+    const preview = ["Set the user variable OLLAMA_MODELS to S:\store (now: unset).",
+      "Quit Ollama from its tray icon, then start it again so it reads the change."];
+    const item = { item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
+      params: { detail: "The Ollama app and server use different model folders." }, needs_admin: false, preview,
+      instructions: steps.map((x) => x.text), steps, fix_kind: "set_user_env" };
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
+    const before = screen(r.state());
+    // The act is named on the button, the advice stays beside it, and nothing has run yet.
+    assert.equal(before.buttons("Set Model Folder").length, 1);
+    assert.ok(before.root.textContent.includes("never move or delete a model folder"));
+    assert.equal(r.runs.length, 0);
+    await r.op("fix", { id: "ollama.store_conflict" });
+    // The question is asked in place of a run, on the clicked row, with the same button name.
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.asked[0].action, "Set Model Folder");
+    assert.equal(r.state().confirmItem, "ollama.store_conflict");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["setup", "fix", "ollama.store_conflict", "--expect", preview.join(" ")]);
+    // Not a download or a start: no owner go-ahead is handed on.
+    assert.equal(r.runs[0].ownerGo, false);
+    const done = r.state().fixResult;
+    assert.equal(done.level, "ok");
+    assert.ok(done.line.includes("tray icon"), done.line);
+  });
+
+  it("a refused Set Model Folder says so in the row, with Open Log", async () => {
+    const preview = ["Set the user variable OLLAMA_MODELS to S:\store (now: unset)."];
+    const item = { item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
+      params: { detail: "The Ollama app and server use different model folders." }, needs_admin: false, preview,
+      instructions: [], steps: [], fix_kind: "set_user_env" };
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) },
+      outcome: { ok: false, code: 1, log: "L.log", summary: "The run did not finish.", message: "Not applied. Registry refused." } });
+    await r.op("fix", { id: "ollama.store_conflict" });
+    await r.click();
+    const s = r.state();
+    assert.equal(s.fixResult.level, "problem");
+    assert.ok(s.fixResult.line.includes("Registry refused."), s.fixResult.line);
+    const row = screen(s).root.findAll((e) => e.classList.contains("set-item") && e.textContent.includes(s.fixResult.line));
+    assert.equal(row.length, 1);
+    assert.equal(row[0].findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
+  });
+
   it("an item from a tool without step markers shows its lines as prose, with no Copy", () => {
     // Older tool output carries only `instructions`: no Copy is safer than a Copy on a sentence.
     const item = { item_id: "ram.low", state: "instructions", detail: "setup.gap.other",

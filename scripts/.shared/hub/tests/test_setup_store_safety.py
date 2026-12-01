@@ -275,8 +275,12 @@ class OwnerLayout(_Layout):
                 if item.state != FIXABLE:
                     continue
                 values = [str(v) for v in item.fix_args.values()]
-                for folder in self.protected():
-                    self.assertNotIn(str(folder), values, item.item_id)
+                # Set Model Folder points OLLAMA_MODELS at the store in use, which is the Ollama
+                # folder itself here: it writes one variable and moves nothing. The layout checks
+                # below still prove no folder changed after it ran.
+                if item.item_id != "ollama.store_conflict":
+                    for folder in self.protected():
+                        self.assertNotIn(str(folder), values, item.item_id)
                 apply(item.item_id, "click", profile=profile, settings=settings, context=context)
         # The layout is intact after every fix ran.
         for folder in (self.ollama / "ollama.exe", self.ollama / "blobs", self.models / "blobs",

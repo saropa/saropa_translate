@@ -349,7 +349,8 @@ def _network_items(ctx: SetupContext, plat: str, gap_ids: set[str],
                                                         scopes))]
 
 
-def _store_conflict_items(ctx: SetupContext, gap_list: list[dict], profile: dict) -> list[SetupItem]:
+def _store_conflict_items(ctx: SetupContext, plat: str, gap_list: list[dict],
+                          profile: dict) -> list[SetupItem]:
     """One item for "the Ollama app and server disagree on the model folder".
 
     Why one item: the gaps "several folders hold models" and "the app's Model location differs from
@@ -371,9 +372,36 @@ def _store_conflict_items(ctx: SetupContext, gap_list: list[dict], profile: dict
     active, _installed, _stores = _active_store(profile)
     folder = server_store(profile) or active
     severity = "warning"
-    return [SetupItem("ollama.store_conflict", INSTRUCTIONS, "setup.gap.other",
-                      {"detail": details, "severity": severity},
-                      instructions=ins.store_conflict(ctx, fix, folder))]
+    params = {"detail": details, "severity": severity}
+    user_value = env_models(profile)["user"]
+    # The user variable already names that folder: writing it again changes nothing. The warning stays
+    # until Ollama restarts, so the item is instructions that end with the restart step.
+    already_set = bool(folder) and bool(user_value) and _same_folder(user_value, folder)
+    # The hub writes user-scope variables on Windows only, and never a folder inside a project (the
+    # env.ollama_models item owns that case). Without a writer, a folder or on another platform the
+    # item is the sentence and the folder to paste, as before.
+    can_write = (bool(folder) and not already_set and ctx.env_writer is not None
+                 and plat == "windows" and not inside_git_repo(Path(folder)))
+    if can_write:
+        old = user_value or ctx.t("setup.value.unset")
+        # Fixable: "Set Model Folder" writes OLLAMA_MODELS (HKCU\Environment) via the shared SET_USER_ENV
+        # fixer, so the CLI and both screens run one code path. No model folder is moved, renamed or
+        # deleted: only the variable changes. The preview ends with the restart step, which the Done line
+        # repeats after the click. The advice and the pasteable folder stay as steps (the app's own
+        # Model location is still entered by hand).
+        return [SetupItem("ollama.store_conflict", FIXABLE, "setup.gap.other", params,
+                          preview=[ctx.t("setup.preview.user_env", name="OLLAMA_MODELS", value=folder,
+                                         old=old),
+                                   ins.restart_ollama(ctx, plat)],
+                          instructions=ins.store_conflict(ctx, fix, folder),
+                          fix_kind=SET_USER_ENV,
+                          fix_args={"name": "OLLAMA_MODELS", "value": folder})]
+    lines = ins.store_conflict(ctx, fix, folder)
+    # Variable already set: the only open step is restarting Ollama so the server reads it.
+    if already_set:
+        lines.append(ins.restart_ollama(ctx, plat))
+    return [SetupItem("ollama.store_conflict", INSTRUCTIONS, "setup.gap.other", params,
+                      instructions=lines)]
 
 
 def _key_items(ctx: SetupContext, settings: dict) -> list[SetupItem]:
@@ -536,7 +564,7 @@ def check_all(profile: dict, settings: dict, context: SetupContext | None = None
     items.extend(_store_items(ctx, profile))
     items.extend(_env_items(ctx, plat, profile))
     items.extend(_network_items(ctx, plat, gap_ids, profile))
-    items.extend(_store_conflict_items(ctx, gap_list, profile))
+    items.extend(_store_conflict_items(ctx, plat, gap_list, profile))
     # D10 Sysmem Fallback: an NVIDIA Control Panel setting, administrator rights.
     if "gpu.sysmem_fallback" in gap_ids:
         items.append(SetupItem("gpu.sysmem_fallback", INSTRUCTIONS, "setup.gpu.sysmem_fallback",
