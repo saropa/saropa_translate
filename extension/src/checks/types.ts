@@ -192,7 +192,8 @@ export interface ProjectCheck {
   unused: { key: string; resource: string; dynamic: boolean; reason?: string; where?: { file: string; line: number }[];
     /** The English file and the key's line in it (null when unknown); absent from older tool versions. */
     file?: string; line?: number | null }[];
-  settings_notes: { rule_id: string; severity: string; detail: string; evidence: string }[];
+  /** `fix` (what to change and where) and `title` (the kind's name) are absent from older tool versions. */
+  settings_notes: { rule_id: string; severity: string; detail: string; evidence: string; fix?: string; title?: string }[];
   release: { ready: boolean; blockers: { kind: string; count: number }[] };
   since_last: { at: string; changes: { locale: string; kind: string; delta: number }[] } | null;
   incremental: { reread: number; reused: number };

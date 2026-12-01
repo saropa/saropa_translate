@@ -583,8 +583,13 @@ class SettingsInEveryStateTests(_Base):
         with mock.patch("hub.configcheck.runner.all_rules", return_value=[rule]):
             doc = self.check("--doctor")
         self.assertEqual(doc["state"], "no_files")
-        self.assertEqual(doc["settings_notes"], [{"rule_id": "test.always", "severity": "medium",
-                                                  "detail": "seen", "evidence": "README.md"}])
+        # Every note also carries its fix and its group title (a rule with no sentence gets the generic one).
+        note = doc["settings_notes"][0]
+        self.assertEqual({k: note[k] for k in ("rule_id", "severity", "detail", "evidence")},
+                         {"rule_id": "test.always", "severity": "medium", "detail": "seen", "evidence": "README.md"})
+        self.assertTrue(note["fix"])
+        self.assertEqual(note["title"], "test.always")
+        self.assertEqual(len(doc["settings_notes"]), 1)
         self.assert_nothing_written()
 
     def test_load_failure_keeps_its_error(self):
