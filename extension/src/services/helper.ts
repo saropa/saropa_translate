@@ -65,6 +65,11 @@ export function helperCommand(repo: string, python: readonly string[]): { file: 
 /** The real starter. */
 export class HelperService implements HelperControl {
   private child: ChildProcess | null = null;
+  /**
+   * The start in flight. Fix (review): `child` is set only on "spawn", so a second click before that
+   * event started a second helper whose handle was lost; the second click now shares the first's answer.
+   */
+  private starting: Promise<HelperOutcome> | null = null;
 
   constructor(private readonly deps: HelperServiceDeps) {}
 
@@ -77,6 +82,9 @@ export class HelperService implements HelperControl {
     if (this.child) {
       return Promise.resolve({ ok: true, why: "" });
     }
+    if (this.starting) {
+      return this.starting;
+    }
     const repo = this.deps.repo();
     if (!repo) {
       return Promise.resolve({ ok: false, why: "no_tool" });
@@ -85,7 +93,7 @@ export class HelperService implements HelperControl {
     // The go-ahead is removed from the helper's own environment: a click on Start is not a model run.
     const env = { ...childEnvFor(this.deps.env ? this.deps.env() : process.env, false, false, args),
       PYTHONUNBUFFERED: "1", NO_COLOR: "1" };
-    return new Promise((resolve) => {
+    const pending = new Promise<HelperOutcome>((resolve) => {
       let child: ChildProcess;
       try {
         child = (this.deps.spawn ?? nodeSpawn)(file, args, { cwd: repo, env, windowsHide: true, stdio: "ignore" });
@@ -113,6 +121,10 @@ export class HelperService implements HelperControl {
         }
       });
     });
+    // Cleared whichever way the start ends, so the next click after a failure tries again.
+    this.starting = pending;
+    void pending.finally(() => { this.starting = null; });
+    return pending;
   }
 
   stop(): Promise<HelperOutcome> {

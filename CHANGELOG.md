@@ -136,7 +136,7 @@ This version shows each Setup action's progress, errors and questions inside the
 - Setup > Engines no longer shows a permanent yellow "Needs attention" for the old NLLB engine. A legacy
   engine is shown as "Not in use" (or "Found, not tested" when its model is found), is not counted, and offers Set Model Folder and Hide This Engine
   (a hidden engine can be shown again from a link under the list).
-- Setup > Engines (developer view) finds the old NLLB model in a Hugging Face cache folder, such as `D:\tools\meta_nllb`. The NLLB row names the variant read from the folder ("NLLB-200 3.3B, CTranslate2 float16"), the short revision and the folder, and says "Found, not tested" in a neutral state that never counts toward Needs attention. Before, the row said the model folder was not set and showed "Not known", because the tool looked for a different model folder name and ignored the engine's default folder and saved choice.
+- Setup > Engines (developer view) finds the old NLLB model in a Hugging Face cache folder, such as a folder named `meta_nllb`. The NLLB row names the variant read from the folder ("NLLB-200 3.3B, CTranslate2 float16"), the short revision and the folder, and says "Found, not tested" in a neutral state that never counts toward Needs attention. Before, the row said the model folder was not set and showed "Not known", because the tool looked for a different model folder name and ignored the engine's default folder and saved choice.
 - The NLLB row has a Set Model Folder button. It opens the folder picker and stores the path only; it runs, loads and downloads nothing. The row offers no Run or Test button.
 - Every row in the Engines list states its version: Qwen rows show the tag, the NLLB row its variant and revision, and online service rows say that the service chooses its own version.
 - Every yellow step on Setup > Engines now has a control in its own card that clears it (Re-check,
@@ -190,6 +190,9 @@ This version shows each Setup action's progress, errors and questions inside the
   after 4 seconds), and a switch shows its state by position, not by an On or Off word beside its
   label. Engines, Overview, Translate and Setup > Settings all use `kit.saveNote`; a refused save no
   longer adds a colored frame to its row on top of the note's icon.
+- The background helper starter (`extension/src/services/helper.ts`) no longer starts a second helper when Start is
+  clicked twice before the first process exists; the second click shares the first answer. The changelog no longer
+  names a drive path (the changelog check refused it).
 
 ---
 

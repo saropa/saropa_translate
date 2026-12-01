@@ -48,6 +48,16 @@ describe("HelperService", () => {
     assert.equal(r.spawn.calls.length, 1);
   });
 
+  it("a second Start before the first one's process exists shares it instead of starting another", async () => {
+    const r = rig();
+    const first = r.service.start();
+    const second = r.service.start();
+    r.spawn.last.child.emit("spawn");
+    assert.deepEqual(await first, { ok: true, why: "" });
+    assert.deepEqual(await second, { ok: true, why: "" });
+    assert.equal(r.spawn.calls.length, 1);
+  });
+
   it("Stop ends the child it started, and a second Stop says it has no helper of its own", async () => {
     const r = rig();
     const first = r.service.start();
