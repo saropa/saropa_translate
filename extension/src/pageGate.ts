@@ -92,7 +92,11 @@ export function asksTypedYes(args: readonly string[]): boolean {
   return (command === "keys" && action === "set" && options.includes("--stdin"))
     || (command === "setup" && action === "fix")
     || (command === "keyscan" && action === "remove")
-    || (command === "projects" && action === "approve");
+    || (command === "projects" && action === "approve")
+    // Settings UI plan step 3: a change that widens what the tool may do (sending texts online, keys from
+    // environment variables, assistants on their own) is saved only with its confirm click. Save Changes
+    // is not a confirm click, so it never carries the signal.
+    || (command === "settings" && action === "set");
 }
 
 /**

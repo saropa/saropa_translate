@@ -166,6 +166,17 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   `settings` string area. `settings show --json` adds `catalog` and `effective` (value in use, saved or
   default), so the night limit shows 6 hours and failed tries 3 instead of "no limit". Tests fail for a
   setting without a control or explanation, and for a VS Code setting missing from the catalog.
+- Added the environment scan to `settings show --json` (settings UI plan step 2): `overrides` lists each
+  PC environment variable of the catalog that is set, the settings it concerns, whether it is used
+  instead of them, a status and, for a yellow row, the fix to copy. `SAROPA_QWEN_MODEL` now shows as
+  the model in use with source `environment`. Key values and passwords in addresses are never printed,
+  and the owner go-ahead is never listed.
+- Changed `settings set` to save only what the settings catalog allows (settings UI plan step 3):
+  read-only values (benchmark results, the engine address, the copies of the project file's languages
+  and words) and unknown paths are refused before any file is read. Turning on online services for a
+  project, keys from environment variables or assistants acting on their own needs the screen's confirm
+  click, `--yes` or a typed yes, and is always refused in an agent session. The Settings screen checks
+  each edit against the same catalog, and its pick lists come from it.
 
 ---
 

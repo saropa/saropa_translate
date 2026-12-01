@@ -339,7 +339,9 @@ class CliTests(_Hub):
         code, _, err = self.cli("settings", "set", "shared", "shared.languages", '["en"]')
         self.assertEqual(code, 1)
         self.assertIn("source language", err)
-        code, out, _ = self.cli("settings", "set", "project:locked_app", "settings.locales", '["de"]')
+        # A per-project row the catalog allows (the project-file copies such as locales are read only since
+        # plan step 3), so the request reaches the not-approved project and comes back as a change set.
+        code, out, _ = self.cli("settings", "set", "project:locked_app", "settings.tm.share", '"off"')
         self.assertEqual(code, 1)
         self.assertIn(settings.CHANGE_SET_KIND, out)
 

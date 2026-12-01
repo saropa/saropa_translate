@@ -21,14 +21,19 @@ defaults are written here, because the extension's ``package.json`` is not
 shipped with the tool; a test pins them to ``package.json``.
 
 ``effective()`` reports the value in use for every tool-side shared row and
-where it came from (``saved`` or ``default``). Environment overrides arrive
-in plan step 2.
+where it came from (``saved``, ``default``, or ``environment`` when a PC
+environment variable replaces the choice; plan step 2, gap G5).
+
+Each row also names how ``settings set`` reaches it (``set_scope`` and
+``set_path``, plan step 3), so the command's allow-list
+(``hub.settings.allowlist``) and the extension's ``cleanValue`` read one
+list and cannot drift apart.
 """
 from __future__ import annotations
 
 import copy
 import functools
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 # Stores, plan section 2 (A..H). One name per store, used by screens to route writes.
@@ -56,9 +61,24 @@ PLACE_SETTINGS = "settings"
 PLACE_DEVELOPER = "settings_developer"
 PLACES = (PLACE_SETTINGS, PLACE_DEVELOPER, "engines", "audit_overview", "audit_problems", "run_translate")
 
-# Where an effective value came from (``effective()``); "environment" is added in plan step 2.
+# Where an effective value came from (``effective()``). "environment": a PC variable replaces the choice.
 SOURCE_SAVED = "saved"
 SOURCE_DEFAULT = "default"
+SOURCE_ENVIRONMENT = "environment"
+
+# How ``settings set`` reaches a row (plan step 3): its scope kind and the head of its dotted path.
+# store.py reads the heads from here, so the request path and the catalog are spelled in one place.
+SET_SHARED = "shared"     # ``settings set shared <path>``
+SET_PROJECT = "project"   # ``settings set project:<name> <path>``
+SHARED_HEAD = "shared"    # shared rows are ``shared.<path>``; the top-level ui_locale has no head
+PROJECT_HEAD = "settings"  # per-project rows are ``settings.<path>``
+# The one models-store row written through ``settings set`` (store.py hands it to hub.models).
+_MODEL_SELECTION = "model_selection"
+
+# Status of an environment override row (plan 4.2 group 10), in the screens' status words:
+# "attention" draws yellow (the variable replaces a screen choice or is risky), "ok" is a plain fact.
+LEVEL_ATTENTION = "attention"
+LEVEL_OK = "ok"
 
 # Text key prefix of the "settings" string area; every key of that area starts with it.
 _AREA = "settings"
@@ -141,6 +161,42 @@ class Row:
     def confirm_key(self) -> str | None:
         """Text key of the inline confirm sentence, or None when no confirm is needed."""
         return None if self.confirm is None else f"{_AREA}.confirm.{self.confirm}"
+
+    @property
+    def set_scope(self) -> str | None:
+        """``SET_SHARED`` or ``SET_PROJECT`` when ``settings set`` writes this row; None for other stores.
+
+        VS Code, the project's own file, the project list, keys, the
+        environment and the extension's memory have their own writers (or
+        none), so ``settings set`` never reaches them.
+        """
+        # Shared rows and the top-level ui_locale share one scope; only the selection of the models store
+        # is routed through settings set (the per-language table belongs to hub.models' own command).
+        if self.store in (STORE_SHARED, STORE_SHARED_TOP) or (
+                self.store == STORE_MODELS and self.path == _MODEL_SELECTION):
+            return SET_SHARED
+        if self.store == STORE_PROJECT_TOOL:
+            return SET_PROJECT
+        return None
+
+    @property
+    def set_path(self) -> str | None:
+        """The dotted path ``settings set`` takes for this row, or None when it does not write the row."""
+        scope = self.set_scope
+        # Not written by settings set: nothing to name.
+        if scope is None:
+            return None
+        if scope == SET_PROJECT:
+            return f"{PROJECT_HEAD}.{self.path}"
+        # ui_locale sits at the top of the shared file, outside the shared block (store.py _TOP_FIELDS).
+        if self.store == STORE_SHARED_TOP:
+            return self.path
+        return f"{SHARED_HEAD}.{self.path}"
+
+    @property
+    def changeable(self) -> bool:
+        """True when a screen or ``settings set`` may change the row (not a read-only display)."""
+        return self.read_only is None and self.control != CONTROL_READONLY
 
 
 # Groups in screen order within each place (plan 4.2-4.5; "updates" also holds the developer switch so
@@ -396,43 +452,78 @@ def _project_rows() -> list[Row]:
     ]
 
 
-# Environment variables a user would set (plan 2.7): (id, name, group). Read only (ruling O-S4).
-_ENVIRONMENT = (
-    ("G1", "SAROPA_TRANSLATE_SETTINGS_DIR", "this_pc"),
-    ("G2", "SAROPA_TRANSLATE_LOCALE", "this_pc"),
-    ("G3", "SAROPA_TRANSLATE_LOG_DIR", "this_pc"),
-    ("G4", "SAROPA_TRANSLATE_PROTECTED", "folders"),
-    ("G5", "SAROPA_TRANSLATE_KEY_<SERVICE>", "this_pc"),
-    ("G6", "SAROPA_QWEN_MODEL", "this_pc"),
-    ("G7", "SAROPA_QWEN_TIMEOUT", "this_pc"),
-    ("G8", "SAROPA_QWEN_PARALLEL", "this_pc"),
-    ("G9", "SAROPA_QWEN_KEEP_ALIVE", "this_pc"),
-    ("G10", "SAROPA_SKIP_QWEN", "this_pc"),
-    ("G11", "SAROPA_SKIP_NLLB", "this_pc"),
-    ("G12", "SAROPA_NLLB_ENABLED", "old_nllb"),
-    ("G13", "SAROPA_NLLB_DEVICE", "old_nllb"),
-    ("G14", "SAROPA_NLLB_MODEL_DIR", "old_nllb"),
-    ("G15", "SAROPA_NLLB_PACKAGES_DIR", "old_nllb"),
-    ("G16", "SAROPA_NLLB_MAX_INPUT_TOKENS", "old_nllb"),
-    ("G17", "SAROPA_NLLB_STRING_TIMEOUT", "old_nllb"),
-    ("G18", "SAROPA_QWEN_ALLOW_GLOBAL_KILL", "this_pc"),
-    ("G19", "SAROPA_QWEN_REAP_ORPHANS", "this_pc"),
-    ("G20", "SAROPA_I18N_MACHINE_TRANSLATE", "this_pc"),
-    ("G21", "OLLAMA_HOST", "this_pc"),
-    ("G22", "OLLAMA_MODELS", "this_pc"),
-    ("G23", "OLLAMA_KEEP_ALIVE", "this_pc"),
-    ("G24", "OLLAMA_FLASH_ATTENTION", "this_pc"),
-    ("G25", "OLLAMA_CONTEXT_LENGTH", "this_pc"),
-    ("G26", "OLLAMA_KV_CACHE_TYPE", "this_pc"),
-    ("G27", "OLLAMA_MAX_LOADED_MODELS", "this_pc"),
-    ("G28", "OLLAMA_ORIGINS", "this_pc"),
+@dataclass(frozen=True)
+class EnvVar:
+    """One environment variable a user would set (plan 2.7), read only (ruling O-S4).
+
+    Fields:
+        id: plan id (``G1`` .. ``G28``).
+        name: the variable name; a name ending in ``<SERVICE>`` is a prefix (one variable per service).
+        group: id of the group that shows it.
+        settings: catalog rows the variable concerns (the choice it replaces or feeds), in that order.
+        beats: True when, once set, the variable is used instead of those settings (plan gap G5).
+        level: ``LEVEL_ATTENTION`` (yellow: replaces a screen choice or is risky) or ``LEVEL_OK``.
+    """
+
+    id: str
+    name: str
+    group: str
+    settings: tuple[str, ...] = ()
+    beats: bool = False
+    level: str = LEVEL_OK
+
+    @property
+    def prefix(self) -> str | None:
+        """The name prefix for a per-service variable (``SAROPA_TRANSLATE_KEY_``), else None."""
+        # "<SERVICE>" marks a family of variables; anything before it is the shared prefix.
+        return self.name[:self.name.index("<")] if "<" in self.name else None
+
+
+_ATT = LEVEL_ATTENTION
+# Environment variables a user would set (plan 2.7). Relations and levels follow plan 4.2 group 10:
+# yellow for G6 (beats the model chosen on Engines), G18 and G19 (let the old pipeline stop processes)
+# and G21 (moves or exposes the engine address). G1 feeds A2's folder (the extension passes A2 as G1),
+# G2 ranks below B1 (hub/l10n/resolve.py), and Ollama's own options rank below the tool's per-request
+# values (B45, B46), so none of those replaces a screen choice.
+ENVIRONMENT: tuple[EnvVar, ...] = (
+    EnvVar("G1", "SAROPA_TRANSLATE_SETTINGS_DIR", "this_pc", ("A2",)),
+    EnvVar("G2", "SAROPA_TRANSLATE_LOCALE", "this_pc", ("B1",)),
+    EnvVar("G3", "SAROPA_TRANSLATE_LOG_DIR", "this_pc"),
+    EnvVar("G4", "SAROPA_TRANSLATE_PROTECTED", "folders"),
+    # A stored key wins over the variable (hub.keystore.store), so it never replaces a choice.
+    EnvVar("G5", "SAROPA_TRANSLATE_KEY_<SERVICE>", "this_pc", ("F1", "B58")),
+    # hub/models/model_pick.py order 1: the pin wins over the default model and every per-language choice.
+    EnvVar("G6", "SAROPA_QWEN_MODEL", "this_pc", ("B3", "B4"), beats=True, level=_ATT),
+    EnvVar("G7", "SAROPA_QWEN_TIMEOUT", "this_pc"),
+    EnvVar("G8", "SAROPA_QWEN_PARALLEL", "this_pc"),
+    EnvVar("G9", "SAROPA_QWEN_KEEP_ALIVE", "this_pc"),
+    EnvVar("G10", "SAROPA_SKIP_QWEN", "this_pc"),
+    EnvVar("G11", "SAROPA_SKIP_NLLB", "this_pc"),
+    EnvVar("G12", "SAROPA_NLLB_ENABLED", "old_nllb"),
+    EnvVar("G13", "SAROPA_NLLB_DEVICE", "old_nllb"),
+    EnvVar("G14", "SAROPA_NLLB_MODEL_DIR", "old_nllb"),
+    EnvVar("G15", "SAROPA_NLLB_PACKAGES_DIR", "old_nllb"),
+    EnvVar("G16", "SAROPA_NLLB_MAX_INPUT_TOKENS", "old_nllb"),
+    EnvVar("G17", "SAROPA_NLLB_STRING_TIMEOUT", "old_nllb"),
+    EnvVar("G18", "SAROPA_QWEN_ALLOW_GLOBAL_KILL", "this_pc", level=_ATT),
+    EnvVar("G19", "SAROPA_QWEN_REAP_ORPHANS", "this_pc", level=_ATT),
+    EnvVar("G20", "SAROPA_I18N_MACHINE_TRANSLATE", "this_pc"),
+    EnvVar("G21", "OLLAMA_HOST", "this_pc", ("B49",), level=_ATT),
+    EnvVar("G22", "OLLAMA_MODELS", "this_pc", ("B14",)),
+    EnvVar("G23", "OLLAMA_KEEP_ALIVE", "this_pc", ("B46",)),
+    EnvVar("G24", "OLLAMA_FLASH_ATTENTION", "this_pc"),
+    EnvVar("G25", "OLLAMA_CONTEXT_LENGTH", "this_pc", ("B45",)),
+    EnvVar("G26", "OLLAMA_KV_CACHE_TYPE", "this_pc"),
+    EnvVar("G27", "OLLAMA_MAX_LOADED_MODELS", "this_pc"),
+    EnvVar("G28", "OLLAMA_ORIGINS", "this_pc"),
 )
 
 
 def _other_rows() -> list[Row]:
     """Rows F1, G1-G28 and H1: service keys, the PC environment and the extension's memory."""
     rows = [Row("F1", STORE_KEYS, "keys.dpapi", "engines", "button", None, "hub.keystore.store")]
-    for rid, name, group in _ENVIRONMENT:
+    for var in ENVIRONMENT:
+        rid, name, group = var.id, var.name, var.group
         # Old NLLB rows are developer only (plan 4.3); the rest form the "Set on this PC" list.
         old = group == "old_nllb"
         rows.append(Row(rid, STORE_ENVIRONMENT, name, group, CONTROL_READONLY, None, "not set",
@@ -478,6 +569,9 @@ def as_data(text) -> dict:
             "read_only": r.read_only is not None,
             "read_only_reason": None if r.reason_key is None else text(r.reason_key),
             "confirm": None if r.confirm_key is None else text(r.confirm_key),
+            # Plan step 3: how settings set reaches the row (null: another writer), read by the extension's
+            # cleanValue so the screen and the command allow the same paths.
+            "set_scope": r.set_scope, "set_path": r.set_path,
         })
     return {"groups": groups, "rows": out_rows}
 
@@ -496,7 +590,8 @@ def _walk(container: object, path: str) -> object:
     return node
 
 
-def effective(stored_shared: Mapping, stored_top: Mapping, selection: Mapping, per_language: Mapping) -> dict:
+def effective(stored_shared: Mapping, stored_top: Mapping, selection: Mapping, per_language: Mapping,
+              overrides: Sequence[Mapping] = ()) -> dict:
     """``{row id: {"value", "source"}}`` for every tool-side shared row (stores shared_top, shared, models).
 
     *stored_shared* is the ``shared`` block as saved (not with defaults),
@@ -504,6 +599,11 @@ def effective(stored_shared: Mapping, stored_top: Mapping, selection: Mapping, p
     saved default model (empty when none) and *per_language* the saved
     per-language models. A value not saved shows the row default with
     source ``default``, which is the value the code applies.
+
+    *overrides* is ``hub.settings.overrides.scan()``: a variable that beats a
+    row (plan gap G5) makes that row report the variable's value with source
+    ``environment``, the variable's name, and the screen's own choice under
+    ``screen`` (so the screen can say its choice is not used).
     """
     out: dict = {}
     for r in rows():
@@ -524,4 +624,14 @@ def effective(stored_shared: Mapping, stored_top: Mapping, selection: Mapping, p
             out[r.id] = {"value": copy.deepcopy(r.default), "source": SOURCE_DEFAULT}
         else:
             out[r.id] = {"value": copy.deepcopy(found), "source": SOURCE_SAVED}
+    for item in overrides:
+        # Only a variable that is used instead of the choice changes the value in use. A hidden value (a
+        # key) never reaches this output; no key variable beats a row, and this check keeps it that way.
+        if not item.get("beats") or item.get("hidden"):
+            continue
+        for rid in item.get("settings", ()):
+            # Rows outside the tool's shared stores (VS Code, keys) are not in effective.
+            if rid in out:
+                out[rid] = {"value": item.get("value"), "source": SOURCE_ENVIRONMENT,
+                            "variable": item.get("name"), "screen": out[rid]}
     return out

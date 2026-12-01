@@ -499,6 +499,10 @@ describe("run service (contract C-C)", () => {
       // After "--" a value that looks like an option is a text id, not a preview.
       { args: ["keyscan", "remove", "--resource", "app", "--", "p", "--preview"], click: true, want: CLICK_VALUE },
       { args: ["projects", "approve", "my_app", "--yes"], click: true, want: CLICK_VALUE },
+      // Settings UI plan step 3: a confirm-marked setting is saved from its confirm click only.
+      { args: ["settings", "set", "shared", "shared.keys_from_env", "true"], click: true, want: CLICK_VALUE },
+      { args: ["settings", "set", "shared", "shared.keys_from_env", "true"], want: undefined },
+      { args: ["settings", "show", "--json"], click: true, want: undefined },
       { args: ["setup", "fix", "folders.backups"], want: undefined },
       { args: ["setup", "fix", "folders.backups", "--preview"], click: true, want: undefined },
       { args: ["keys", "delete", "deepl"], click: true, want: undefined },

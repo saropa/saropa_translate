@@ -336,5 +336,7 @@
   "settings.confirm.resume_automatic": "Automatic actions on broken text start again at once.",
   "settings.confirm.keys_from_env": "Any program that can set environment variables can then supply an access code.",
   "settings.confirm.cloud_engines": "This project's texts may then be sent to online translation services.",
-  "settings.confirm.unattended": "Assistants may then translate this project on their own, within these limits."
+  "settings.confirm.unattended": "Assistants may then translate this project on their own, within these limits.",
+  "settings.override.fix.beats": "Remove {name} from this PC's environment variables to use the choice made on screen.",
+  "settings.override.fix.risky": "Remove {name} from this PC's environment variables unless it is needed on purpose."
 }

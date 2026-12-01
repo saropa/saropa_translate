@@ -30,7 +30,7 @@ import unittest  # noqa: E402
 
 from hub import cli, settings  # noqa: E402
 from hub.l10n import load_locale  # noqa: E402
-from hub.settings import catalog  # noqa: E402
+from hub.settings import catalog, overrides  # noqa: E402
 
 NOW = datetime.datetime(2026, 12, 1, 10, 0, 0, tzinfo=datetime.timezone.utc)
 PACKAGE = _hub_env.REPO / "extension" / "package.json"
@@ -100,8 +100,9 @@ class CatalogShapeTests(unittest.TestCase):
                     self.assertTrue(self.text.get(key, "").strip(), f"missing text {key}")
 
     def test_no_unused_strings(self):
-        """Every key of the settings area belongs to a row, group, reason or confirm (no stale text)."""
-        used = {g.label_key for g in catalog.GROUPS} | {g.about_key for g in catalog.GROUPS}
+        """Every key of the settings area belongs to a row, group, reason, confirm or override fix (no stale text)."""
+        # The override fixes (plan step 2) are the area's only keys outside the catalog rows and groups.
+        used = {g.label_key for g in catalog.GROUPS} | {g.about_key for g in catalog.GROUPS} | set(overrides.FIX_KEYS)
         for row in self.rows:
             used |= {k for k in (row.label_key, row.about_key, row.reason_key, row.confirm_key) if k}
         area = {k for k in self.text if k.startswith("settings.")}

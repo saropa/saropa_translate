@@ -16,7 +16,7 @@
  */
 import { EnginesData } from "../../checks/kinds/engines";
 import { PcData, SetupItemData } from "../../checks/kinds/pc";
-import { HistoryRecord, SettingsData } from "../../checks/kinds/settings";
+import { CatalogRow, HistoryRecord, SettingsData } from "../../checks/kinds/settings";
 import { CheckKind, CheckResult, PrereqData } from "../../checks/types";
 import { approvalKey, approvalLabel, approvalStaleLine, changeApproval, oneClickExtras } from "../approval";
 import { RunOutcome } from "../runService";
@@ -31,9 +31,6 @@ export const COMMON_LANGUAGES = ["ar", "bg", "bn", "ca", "cs", "da", "de", "el",
 export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 /** The overnight window offered when the user first turns it on (the helper's own default). */
 export const DEFAULT_WINDOW = { start: "23:30", stop_by: "06:30", days: DAYS };
-const TEXT_LIMITS = [100, 500, 1000, 5000, 20000];
-const FAILURE_LIMITS = [1, 3, 5, 10, 20];
-const GPU_HOURS = [1, 2, 4, 6, 8, 10];
 const ROLES = ["models", "cache", "tm"] as const;
 type Role = typeof ROLES[number];
 /** Newest changes listed; the file keeps them all. */
@@ -185,37 +182,153 @@ export function testFolders(data: SettingsData, pc: PcData | null, memory: Memor
   return [...new Set(ROLES.flatMap((role) => folderChoices(role, data, pc, memory)))];
 }
 
-/** Check one edit from the screen; undefined refuses it. */
-export function cleanValue(path: string, value: unknown): unknown {
-  const texts = (items: unknown, ok: RegExp): string[] | undefined =>
-    Array.isArray(items) && items.every((v) => typeof v === "string" && ok.test(v.trim()))
-      ? [...new Set((items as string[]).map((v) => v.trim()))] : undefined;
-  const whole = (v: unknown): number | null | undefined =>
-    v === null ? null : Number.isInteger(v) && (v as number) > 0 ? (v as number) : undefined;
-  switch (path) {
-    case "shared.languages":
-      return texts(value, /^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$/);
-    case "shared.do_not_translate":
-      return texts(value, /^[^\r\n]{1,100}$/);
-    case "shared.limits.max_strings":
-    case "shared.limits.max_validation_failures":
-      return whole(value);
-    case "shared.schedule.max_gpu_hours_per_night":
-      return value === null || (typeof value === "number" && value > 0 && value <= 24) ? value : undefined;
-    case "shared.schedule.overnight": {
-      if (value === null) {
-        return null;
-      }
-      const w = value as { start?: unknown; stop_by?: unknown; days?: unknown };
-      const time = (v: unknown) => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
-      const days = list(w?.days);
-      // At least one day: a window on no day is the same as no window, which has its own choice.
-      return w && time(w.start) && time(w.stop_by) && days.length && days.every((d) => DAYS.includes(d))
-        ? { start: w.start, stop_by: w.stop_by, days: DAYS.filter((d) => days.includes(d)) } : undefined;
+/** A language tag as the tool takes it ("de", "pt-BR"); the tool checks it again on save. */
+const LANGUAGE_TAG = /^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$/;
+/** One line of text, as a kept-English word or a glossary term is written. */
+const ONE_LINE = /^[^\r\n]{1,100}$/;
+/** A time written HH:MM (the overnight window). */
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+/**
+ * Controls never changed through Save Changes: a folder is chosen by its place in the offered list (op
+ * "folder"), a button is its own op, and a read-only row is a display.
+ */
+const NOT_BY_EDIT = new Set(["folder", "button", "readonly"]);
+
+/** Distinct trimmed strings when every item matches `ok`; undefined refuses the list. */
+function texts(items: unknown, ok: RegExp): string[] | undefined {
+  return Array.isArray(items) && items.every((v) => typeof v === "string" && ok.test(v.trim()))
+    ? [...new Set((items as string[]).map((v) => v.trim()))] : undefined;
+}
+
+/** A plain object (not a list, not null), for the free-shaped settings below. */
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** The glossary (B5): rows of an English term, translations per language and an optional note. */
+function glossary(value: unknown): unknown {
+  const ok = Array.isArray(value) && value.every((item) => isObject(item)
+    // Unknown fields would be dropped by the tool without a word, so they are refused here.
+    && Object.keys(item).every((k) => k === "term" || k === "translations" || k === "note")
+    && typeof item.term === "string" && ONE_LINE.test(item.term.trim())
+    && (item.translations === undefined || (isObject(item.translations) && Object.entries(item.translations)
+      .every(([tag, text]) => LANGUAGE_TAG.test(tag) && typeof text === "string" && ONE_LINE.test(text.trim()))))
+    && (item.note === undefined || typeof item.note === "string"));
+  return ok ? value : undefined;
+}
+
+/** "If this model will not load, try" (B52): model name to the smaller models, never itself. */
+function stepDown(value: unknown): unknown {
+  const ok = isObject(value) && Object.entries(value).every(([tag, smaller]) =>
+    tag.trim().length > 0 && Array.isArray(smaller) && !smaller.includes(tag)
+    && smaller.every((s) => typeof s === "string" && s.trim().length > 0));
+  return ok ? value : undefined;
+}
+
+/**
+ * Settings with no fixed list and a shape of their own, by catalog id. Any other row without a fixed
+ * list and without a generic control check below is refused until its screen control exists.
+ */
+const FREE_SHAPES: Record<string, (value: unknown) => unknown> = {
+  // Message language: a tag, or null for "same as the PC".
+  B1: (v) => (typeof v === "string" && LANGUAGE_TAG.test(v) ? v : undefined),
+  B5: glossary,
+  B6: (v) => texts(v, ONE_LINE),
+  B52: stepDown,
+};
+
+/**
+ * Whether Save Changes may write the row: the tool's shared settings that `settings set` reaches, not
+ * read only, not a folder or button, and not confirm-marked (a change that widens what the tool may do
+ * goes through its own inline confirm, whose click the tool requires; plan step 3).
+ */
+function savable(row: CatalogRow): boolean {
+  return row.set_scope === "shared" && !!row.set_path && !row.read_only && !row.confirm && !NOT_BY_EDIT.has(row.control);
+}
+
+/** Check one value for one catalog row by its control; undefined refuses it. */
+function cleanRow(row: CatalogRow, value: unknown): unknown {
+  // Null puts the setting back to the value the tool applies by default, which is always allowed.
+  if (value === null) {
+    return null;
+  }
+  // A fixed list (pick, segments, or a toggle with named states such as keep-awake): only its values.
+  if (row.choices.length) {
+    return row.choices.some((c) => c !== null && same(c, value)) ? value : undefined;
+  }
+  switch (row.control) {
+    case "toggle":
+      return typeof value === "boolean" ? value : undefined;
+    case "checklist":
+      return texts(value, LANGUAGE_TAG);
+    case "time":
+      return typeof value === "string" && CLOCK.test(value) ? value : undefined;
+    case "days": {
+      const days = list(value);
+      // At least one day, all known: a window on no day is the same as no window, which has its own choice.
+      return Array.isArray(value) && days.length === value.length && days.length && days.every((d) => DAYS.includes(d))
+        ? DAYS.filter((d) => days.includes(d)) : undefined;
     }
     default:
-      return undefined;
+      return FREE_SHAPES[row.id]?.(value);
   }
+}
+
+/**
+ * A value for a parent path that holds exactly one joint control's rows (the overnight window is three
+ * rows written as one object). Every member is required: half a window is not a window. Null turns the
+ * whole control back to its default (no window).
+ */
+function cleanParent(path: string, value: unknown, rows: readonly CatalogRow[]): unknown {
+  const under = rows.filter((r) => r.set_scope === "shared" && r.set_path?.startsWith(path + "."));
+  const joint = under[0]?.joint;
+  // A parent of unrelated rows, of a row that is not savable, or of only part of a control is refused.
+  if (!joint || under.some((r) => r.joint !== joint || !savable(r)) || rows.some((r) => r.joint === joint && !under.includes(r))) {
+    return undefined;
+  }
+  if (value === null) {
+    return null;
+  }
+  if (!isObject(value) || Object.keys(value).length !== under.length) {
+    return undefined;
+  }
+  const out: Record<string, unknown> = {};
+  for (const row of under) {
+    const key = row.set_path!.slice(path.length + 1);
+    // A member must sit directly under the parent and be present; a null member is not a value here.
+    const clean = !key.includes(".") && key in value && value[key] !== null ? cleanRow(row, value[key]) : undefined;
+    if (clean === undefined) {
+      return undefined;
+    }
+    out[key] = clean;
+  }
+  return out;
+}
+
+/**
+ * Check one edit from the screen against the settings catalog the tool sent (settings UI plan step 3);
+ * undefined refuses it. The catalog is the tool's own list, so the screen allows exactly the paths
+ * `settings set` allows, and only values its control can offer. Without a catalog (an older tool) every
+ * edit is refused. `saved` is the value already saved: going back to it only drops the draft, even when
+ * it is not one of the offered choices.
+ */
+export function cleanValue(path: string, value: unknown, rows: readonly CatalogRow[] = [], saved?: unknown): unknown {
+  const row = rows.find((r) => r.set_scope === "shared" && r.set_path === path);
+  if (!row) {
+    return cleanParent(path, value, rows);
+  }
+  if (!savable(row)) {
+    return undefined;
+  }
+  // The saved value came from the tool's own file, so choosing it again is always allowed.
+  if (value !== undefined && saved !== undefined && same(value, saved)) {
+    return value;
+  }
+  return cleanRow(row, value);
+}
+
+/** The numbers a catalog row offers for a pick ("No limit" and "Default" are drawn by the screen itself). */
+function offered(data: SettingsData, path: string): number[] {
+  const row = data.view.catalog?.rows.find((r) => r.set_path === path);
+  return (row?.choices || []).filter((c): c is number => typeof c === "number");
 }
 
 /** Keep a change in the draft, or drop it when it matches what is saved again. */
@@ -342,9 +455,11 @@ function groups(ctx: TabContext, data: SettingsData) {
       days: window?.days || DEFAULT_WINDOW.days,
       allDays: DAYS,
       hours,
-      hourChoices: numbers(GPU_HOURS, hours),
+      // Pick lists come from the catalog, the same list the allow-list checks (plan step 3).
+      hourChoices: numbers(offered(data, "shared.schedule.max_gpu_hours_per_night"), hours),
     },
-    limits: { texts, textChoices: numbers(TEXT_LIMITS, texts), failures, failureChoices: numbers(FAILURE_LIMITS, failures) },
+    limits: { texts, textChoices: numbers(offered(data, "shared.limits.max_strings"), texts), failures,
+      failureChoices: numbers(offered(data, "shared.limits.max_validation_failures"), failures) },
     folders: ROLES.map((role) => {
       const choices = folderChoices(role, data, pc, memory);
       const chosen = value(`shared.storage.${role}`) as string | null;
@@ -785,7 +900,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   const data = shown(ctx.check<SettingsData>("settings"));
   const memory = memoryOf(ctx);
   if (op === "edit" && data && typeof a.path === "string") {
-    const value = cleanValue(a.path, a.value);
+    // The allow-list is the catalog the tool sent with the settings (plan step 3).
+    const value = cleanValue(a.path, a.value, data.view.catalog?.rows || [], savedAt(data, a.path));
     // A refused value changes nothing; the redraw puts the control back.
     if (value !== undefined) {
       edit(ctx, data, a.path, value);

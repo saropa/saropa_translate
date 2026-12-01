@@ -12,7 +12,7 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import { runPc } from "../../src/checks/kinds/pc";
-import { runSettings } from "../../src/checks/kinds/settings";
+import { CatalogRow, runSettings } from "../../src/checks/kinds/settings";
 import { CheckContext, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
 import { INVENTORY } from "../../src/inventory";
 import { childEnvFor } from "../../src/pageGate";
@@ -37,6 +37,8 @@ function checkContext(answers: Record<string, unknown>, calls: string[][] = []):
   return { cli } as unknown as CheckContext;
 }
 
+/** The catalog rows `settings set` reaches, as the tool sends them (pinned to the catalog by a Python test). */
+const catalogRows = (): CatalogRow[] => fixture("settings.ok.json").catalog.rows;
 const settingsData = () => ({ view: fixture("settings.ok.json"), history: fixture("settings-history.ok.json"),
   projects: fixture("projects-list.ok.json").projects });
 const pcData = (setup = "setup-check.items.json") => ({ profile: fixture("pc-profile.ok.json").profile,
@@ -152,10 +154,11 @@ describe("settings controller", () => {
   });
 
   it("refuses bad values and paths from the screen", async () => {
-    assert.equal(cleanValue("shared.engine", {}), undefined);
-    assert.equal(cleanValue("shared.limits.max_strings", -1), undefined);
-    assert.equal(cleanValue("shared.languages", ["--yes"]), undefined);
-    assert.equal(cleanValue("shared.schedule.overnight", { start: "23:30", stop_by: "06:30", days: [] }), undefined);
+    const rows = catalogRows();
+    assert.equal(cleanValue("shared.engine", {}, rows), undefined);
+    assert.equal(cleanValue("shared.limits.max_strings", -1, rows), undefined);
+    assert.equal(cleanValue("shared.languages", ["--yes"], rows), undefined);
+    assert.equal(cleanValue("shared.schedule.overnight", { start: "23:30", stop_by: "06:30", days: [] }, rows), undefined);
     const r = rig();
     await r.op("folder", { role: "models", index: 99 });
     await r.op("edit", { path: "shared.storage.models", value: "C:\\anywhere" });
@@ -163,6 +166,53 @@ describe("settings controller", () => {
     // A folder is chosen by its place in the offered list.
     await r.op("folder", { role: "models", index: -1 });
     assert.equal(r.state().settings.changes[0].to, null);
+  });
+
+  // Settings UI plan step 3: the screen allows what the tool's catalog allows, by control.
+  it("allows every savable catalog row and refuses read-only, confirm, folder and button rows", () => {
+    const rows = catalogRows();
+    const by = (id: string) => rows.find((r) => r.id === id)!;
+    // Read only (benchmark results, engine address), confirm-marked, a folder and a button: never by Save Changes.
+    for (const id of ["B38", "B49", "B58", "B14", "B37"]) {
+      assert.equal(cleanValue(by(id).set_path!, by(id).default ?? true, rows), undefined, id);
+    }
+    // Project rows are not written by this tab (it saves the shared scope only).
+    assert.equal(cleanValue(by("C6").set_path!, "off", rows), undefined);
+    // A fixed list allows its own values only; null always means "back to the default".
+    assert.equal(cleanValue("shared.engine.num_ctx", 4096, rows), 4096);
+    assert.equal(cleanValue("shared.engine.num_ctx", 3000, rows), undefined);
+    assert.equal(cleanValue("shared.limits.max_validation_failures", 20, rows), undefined);
+    assert.equal(cleanValue("shared.limits.max_validation_failures", null, rows), null);
+    assert.equal(cleanValue("shared.daemon.keep_awake", "never", rows), "never");
+    assert.equal(cleanValue("shared.daemon.auto_pause.require_ac", "yes", rows), undefined);
+    assert.equal(cleanValue("shared.daemon.auto_pause.require_ac", false, rows), false);
+    // Free shapes: the message language, the glossary and the step-down models.
+    assert.equal(cleanValue("ui_locale", "fr", rows), "fr");
+    assert.equal(cleanValue("ui_locale", "not a tag", rows), undefined);
+    assert.ok(cleanValue("shared.glossary", [{ term: "contact", translations: { de: "Kontakt" } }], rows));
+    assert.equal(cleanValue("shared.glossary", [{ term: "x", extra: 1 }], rows), undefined);
+    assert.ok(cleanValue("shared.engine.step_down", { "qwen3:14b": ["qwen3:8b"] }, rows));
+    assert.equal(cleanValue("shared.engine.step_down", { "qwen3:8b": ["qwen3:8b"] }, rows), undefined);
+    // The overnight window is one control: all three parts, or null for no window.
+    assert.deepEqual(cleanValue("shared.schedule.overnight", { start: "23:00", stop_by: "06:30", days: ["tue", "mon"] }, rows),
+      { start: "23:00", stop_by: "06:30", days: ["mon", "tue"] });
+    assert.equal(cleanValue("shared.schedule.overnight", { start: "23:00" }, rows), undefined);
+    assert.equal(cleanValue("shared.schedule.overnight", null, rows), null);
+    // A parent of unrelated settings is never written whole.
+    assert.equal(cleanValue("shared.daemon.auto_pause", {}, rows), undefined);
+    // Without the catalog (an older tool) nothing is allowed.
+    assert.equal(cleanValue("shared.languages", ["de"]), undefined);
+  });
+
+  it("allows going back to a saved value that is not one of the offered choices", async () => {
+    // The fixture saved 20 failed tries, which the catalog does not offer; picking it again drops the draft.
+    const r = rig();
+    await r.op("edit", { path: "shared.limits.max_validation_failures", value: 5 });
+    assert.equal(r.state().settings.changes.length, 1);
+    await r.op("edit", { path: "shared.limits.max_validation_failures", value: 20 });
+    assert.equal(r.state().settings.changes.length, 0);
+    // The pick list is the catalog's, plus the saved value.
+    assert.deepEqual(r.state().settings.groups.limits.failureChoices, [1, 3, 5, 10, 20]);
   });
 
   it("previews the drive test, then measures only the folders the question named", async () => {

@@ -14,14 +14,15 @@ changes nothing. Read only. Exit `0`; `1` a damaged settings file (nothing on st
 | `keys` | list of `{engine_id, status}` (`present`, `absent`); never a key |
 | `source` | `{shared, projects, keys}` (descriptive strings; `keys` is `"key store not available"` off Windows) |
 | `catalog` | `{groups, rows}`: every setting a person can change, from `hub/settings/catalog.py` (added for the settings UI plan, step 1; additive) |
-| `effective` | `{<row id>: {value, source}}` for each tool-side shared row (`B1`-`B59`); `source` is `saved` or `default` (additive) |
+| `effective` | `{<row id>: {value, source}}` for each tool-side shared row (`B1`-`B59`); `source` is `saved`, `default` or `environment` (additive) |
+| `overrides` | list of `{id, name, value, hidden, settings, beats, level, fix}`: each PC environment variable of the catalog that is set (settings UI plan step 2; additive) |
 
 `catalog.groups[]`, in screen order: `{id, place, developer, label, about}`. `place` is `settings`,
 `settings_developer`, `engines`, `audit_overview`, `audit_problems` or `run_translate`. `label` and
 `about` (the (i) explanation, a short narrative paragraph) are in the tool's message language.
 
 `catalog.rows[]`, in plan order (`A1`..`H1`): `{id, store, path, group, control, choices, joint, developer,
-default, default_from, label, about, read_only, read_only_reason, confirm}`.
+default, default_from, label, about, read_only, read_only_reason, confirm, set_scope, set_path}`.
 
 | Field | Meaning |
 |---|---|
@@ -34,10 +35,38 @@ default, default_from, label, about, read_only, read_only_reason, confirm}`.
 | `default`, `default_from` | the value the code applies when nothing is saved, and the code or file that sets it |
 | `read_only`, `read_only_reason` | true with the reason text when the row is shown but not changed on screen |
 | `confirm` | the inline confirm sentence for a change that widens what the tool may do, or null |
+| `set_scope`, `set_path` | how `settings set` reaches the row: scope kind `shared` or `project` and the dotted request path (`shared.languages`, `ui_locale`, `settings.tm.share`); both null for rows another writer owns (step 3) |
 
 `effective`: a value not saved, or saved as null, reports the row default with `source: "default"`,
 because the code applies that default (6 GPU-hours per night, 3 failed tries). VS Code, project,
-environment and extension rows are not in `effective`; the extension and `projects[]` give those.
+environment and extension rows are not in `effective`; the extension and `projects[]` give those. When
+a set environment variable is used instead of a row (`overrides[].beats`, today `SAROPA_QWEN_MODEL` for
+`B3` and `B4`), that row reads `{value, source: "environment", variable, screen}`: the variable's value,
+its name, and under `screen` the `{value, source}` the screen's own choice would have.
+
+`overrides[]`, in catalog order (`G1`..`G28`; per-service key variables sorted by name):
+
+| Field | Meaning |
+|---|---|
+| `id`, `name` | the catalog row (`G6`) and the variable as set (`SAROPA_QWEN_MODEL`) |
+| `value`, `hidden` | the value, or null with `hidden: true` for a key variable, a secret-like name or an address with a password; key values never leave the tool |
+| `settings` | catalog row ids the variable concerns (the choice it replaces or feeds) |
+| `beats` | true when the variable is used instead of those settings |
+| `level` | `attention` (yellow: replaces a screen choice or is risky) or `ok` |
+| `fix` | for `attention`, the plain sentence to copy ("Remove ... from this PC's environment variables ..."); else null |
+
+Blank variables count as unset. The owner go-ahead is not a setting and is never listed.
+
+## `translate.py settings set <scope> <path> <value> [--reason text] [--yes]`
+
+Changes only what the catalog allows (settings UI plan step 3, `hub/settings/allowlist.py`): a path that
+is a changeable row's `set_path`, a path inside one (one language of a per-language map), or a parent
+whose every row is changeable (an object of those rows, or null to reset them). Read-only rows (benchmark
+results, the engine address, the project-file copies `settings.locales` and the like) and unknown paths
+are refused with exit `1` before any file is read. A new value for a row with a `confirm` sentence that
+is not null and not the row default needs a yes: the screen's confirm click (`SAROPA_TRANSLATE_CLICK`),
+`--yes`, or `yes` typed at a console; an agent session is always refused. The extension's `cleanValue`
+reads the same `set_path` list from `settings show`.
 
 `shared` sections and their empty values:
 

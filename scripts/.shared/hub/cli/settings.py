@@ -5,13 +5,24 @@
 (``'["fr","de"]'``, ``null``, ``'"23:30"'``), and text that is not JSON is
 taken as a plain string. ``history`` prints the change records. A project
 that is not editable gets a change set printed instead of a write.
+
+``set`` changes only what the settings catalog allows (plan
+``settings_ui.md`` step 3, ``hub.settings.allowlist``): read-only settings
+and unknown paths are refused before anything is read. A change that widens
+what the tool may do (a catalog row with a confirm sentence) needs the
+person's yes: the screen's confirm click (owner ruling O1), ``--yes``, or
+``yes`` typed at a console. An agent session never confirms one, the same
+rule as a project approval.
 """
 from __future__ import annotations
 
 import json
+import os
+import sys
 
 from hub import settings as _settings
 from hub.l10n import t
+from hub.settings import allowlist
 
 from . import _common
 
@@ -30,6 +41,8 @@ def configure(parser) -> None:
     change.add_argument("path", help=t("cli.settings.opt.path"))
     change.add_argument("value", help=t("cli.settings.opt.value"))
     change.add_argument("--reason", default="", help=t("cli.settings.opt.reason"))
+    # The typed yes for a change that widens what the tool may do (plan step 3); refused in agent sessions.
+    change.add_argument("--yes", action="store_true", help=t("cli.settings.opt.yes"))
     history = actions.add_parser("history", help=t("cli.settings.history.help"))
     # Both already print JSON. The screens pass --json to every read (docs/contracts/settings.v1.md),
     # so it is accepted here and changes nothing.
@@ -45,6 +58,34 @@ def _value(text: str) -> object:
         return text
 
 
+def _confirmed(args, verdict: allowlist.Verdict, clicked: bool) -> bool:
+    """True when the person confirmed a widening change: the click, --yes, or a typed yes; never an agent."""
+    # Imported on use, as the other confirming commands do: only a widening change needs the gate module.
+    from hub.engines.gate import agent_variables  # noqa: PLC0415
+
+    sentence = allowlist.confirm_text(verdict.confirm)
+    # An agent session never widens what the tool may do, whatever flags it passes (as for approvals).
+    found = agent_variables(os.environ)
+    if found:
+        _common.err(t("cli.settings.allow.agent", path=args.path, names=", ".join(found)))
+        return False
+    if clicked or args.yes:
+        return True
+    # Without --yes only a person at a console can confirm; a pipe never does.
+    if not sys.stdin.isatty():
+        _common.err(t("cli.settings.allow.needs_yes", path=args.path, confirm=sentence))
+        return False
+    try:
+        answer = input(t("cli.settings.allow.prompt", path=args.path, confirm=sentence))
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    # Anything but "yes" leaves the setting as it was, and says so.
+    if answer.strip().lower() != "yes":
+        _common.err(t("cli.settings.allow.canceled", path=args.path))
+        return False
+    return True
+
+
 def run(args) -> int:
     """Run one action; 0 applied or unchanged, 1 invalid, refused or change set, 1 on a damaged file."""
     root = _common.hub_root(args)
@@ -55,7 +96,18 @@ def run(args) -> int:
         if args.action == "history":
             _common.print_json(_settings.history(root))
             return _common.OK
-        result = _settings.apply_change({"scope": args.scope, "path": args.path, "value": _value(args.value),
+        # Read (and so used up) first: the click signal must never outlive this one command.
+        clicked = _common.click_confirmed()
+        value = _value(args.value)
+        # Plan step 3: only what the catalog allows; refused before any file is read or written.
+        verdict = allowlist.check(args.scope, args.path, value)
+        for problem in verdict.problems:
+            _common.err(problem)
+        if verdict.problems:
+            return _common.FAILED
+        if verdict.confirm and not _confirmed(args, verdict, clicked):
+            return _common.FAILED
+        result = _settings.apply_change({"scope": args.scope, "path": args.path, "value": value,
                                          "reason": args.reason}, root, actor=ACTOR)
     except _settings.SettingsError as exc:
         _common.err(t("cli.settings.damaged", detail=str(exc)))

@@ -33,7 +33,7 @@ from hub.project_config._io import (
 
 from hub.l10n import t
 
-from . import catalog, fields, keys_bridge, models_bridge, paths, registry
+from . import catalog, fields, keys_bridge, models_bridge, overrides, paths, registry
 
 SCHEMA = "settings.v1"
 SHARED_FILE_SCHEMA = "settings-shared.v1"
@@ -48,9 +48,10 @@ UNCHANGED = "unchanged"
 INVALID = "invalid"
 REFUSED = "refused"
 CHANGE_SET = "change_set"
-# Path heads per scope (they mirror the view: shared.*, projects[].settings.*).
-_SHARED_HEAD = "shared"
-_PROJECT_HEAD = "settings"
+# Path heads per scope (they mirror the view: shared.*, projects[].settings.*). Spelled once in the
+# catalog, whose rows name their settings set paths with the same heads (plan step 3).
+_SHARED_HEAD = catalog.SHARED_HEAD
+_PROJECT_HEAD = catalog.PROJECT_HEAD
 _TOP_FIELDS = tuple(fields.TOP)
 _KEYS_HEAD = "keys"
 # Shared sections whose change can move the translation memory database (WS12).
@@ -175,12 +176,13 @@ def _project_view(root, entry: registry.RegisteredProject) -> dict:
             "settings": settings, "config_findings": findings}
 
 
-def view(root=None, *, key_store=None) -> dict:
+def view(root=None, *, key_store=None, environ=None) -> dict:
     """The ``settings.v1`` view (contract C15) for the hub root *root*.
 
     Raises SettingsError for a damaged hub settings file or registry; a
     damaged project config is reported in that project's ``config_findings``.
     *key_store* replaces the WS20 store under the root (tests only).
+    *environ* replaces ``os.environ`` for the environment scan (tests only).
     """
     base = paths.hub_root(root)
     shared, ui_locale = _shared_view(base)
@@ -192,11 +194,14 @@ def view(root=None, *, key_store=None) -> dict:
     # Settings UI plan step 1: every setting with its explanation, and the value in use for each tool-side
     # shared setting. The doc is read again (cheap) so "saved" means saved, not filled in with defaults.
     doc = _shared_doc(base)
-    in_use = catalog.effective(doc["shared"], doc, shared["model_selection"], models_bridge.read_per_language(base))
+    # Plan step 2: the PC variables that are set and what they replace; key values never leave the scan.
+    found = overrides.scan(environ, t)
+    in_use = catalog.effective(doc["shared"], doc, shared["model_selection"], models_bridge.read_per_language(base),
+                               found)
     return {"schema": SCHEMA, "ui_locale": ui_locale, "shared": shared,
             "projects": [_project_view(base, e) for e in entries], "keys": keys,
             "source": {"shared": "hub settings folder", "projects": "per project", "keys": key_source},
-            "catalog": catalog.as_data(t), "effective": in_use}
+            "catalog": catalog.as_data(t), "effective": in_use, "overrides": found}
 
 
 def history(root=None) -> list[dict]:

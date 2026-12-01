@@ -9,6 +9,50 @@
  */
 import { CheckContext, CheckDefinition, CheckFailed } from "../types";
 
+/**
+ * One row of the settings catalog (settings.v1 `catalog.rows[]`, hub/settings/catalog.py): the fields the
+ * screen's allow-list reads. `set_path` is how `settings set` reaches the row (null: another writer), so
+ * the screen and the command allow the same paths (settings UI plan step 3).
+ */
+export interface CatalogRow {
+  id: string;
+  store: string;
+  path: string;
+  group: string;
+  control: string;
+  choices: unknown[];
+  joint: string | null;
+  developer: boolean;
+  default: unknown;
+  read_only: boolean;
+  /** The inline confirm sentence for a change that widens what the tool may do, or null. */
+  confirm: string | null;
+  set_scope: "shared" | "project" | null;
+  set_path: string | null;
+}
+
+/** A setting's value in use and where it came from (settings.v1 `effective`). */
+export interface EffectiveValue {
+  value: unknown;
+  source: "saved" | "default" | "environment";
+  /** For source "environment": the variable used instead, and the screen's own choice. */
+  variable?: string;
+  screen?: { value: unknown; source: "saved" | "default" };
+}
+
+/** One PC environment variable that is set (settings.v1 `overrides`, settings UI plan step 2). */
+export interface EnvironmentOverride {
+  id: string;
+  name: string;
+  /** Null when hidden: key values never leave the tool. */
+  value: string | null;
+  hidden: boolean;
+  settings: string[];
+  beats: boolean;
+  level: "attention" | "ok";
+  fix: string | null;
+}
+
 /** settings.v1 (docs/contracts/settings.v1.md); only the fields the screen reads. */
 export interface SettingsView {
   schema: "settings.v1";
@@ -19,6 +63,10 @@ export interface SettingsView {
     limits?: { max_strings?: number | null; max_validation_failures?: number | null };
     storage?: { models?: string | null; cache?: string | null; tm?: string | null };
   };
+  /** Absent from an older tool: the screen then allows no edit (the allow-list has nothing to read). */
+  catalog?: { groups: unknown[]; rows: CatalogRow[] };
+  effective?: Record<string, EffectiveValue>;
+  overrides?: EnvironmentOverride[];
 }
 
 /** One change record, oldest first in the file. */
