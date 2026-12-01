@@ -28,6 +28,7 @@ from hub.pc_profile.gaps import (
     configured_stores,
     env_models,
     find_gaps,
+    HUB_CONTEXT,
     inside_git_repo,
     server_store,
     store_in_use,
@@ -55,6 +56,8 @@ _HANDLED_GAPS = {
     "ollama.not_installed", "python.old", "tools.nvidia_smi_missing", "models.missing",
     "store.blob_missing", "store.active_missing", "env.ollama_models_machine_project",
     "ollama.network_exposed", "gpu.sysmem_fallback",
+    # Both fold into the one "store_conflict" item (the app and the server disagree on the folder).
+    "store.multiple", "ollama.app_store_mismatch",
 }
 # Hosts that accept connections from other machines (same list as WS18).
 _EXPOSED = ("0.0.0.0", "[::]", "::")
@@ -346,6 +349,33 @@ def _network_items(ctx: SetupContext, plat: str, gap_ids: set[str],
                                                         scopes))]
 
 
+def _store_conflict_items(ctx: SetupContext, gap_list: list[dict], profile: dict) -> list[SetupItem]:
+    """One item for "the Ollama app and server disagree on the model folder".
+
+    Why one item: the gaps "several folders hold models" and "the app's Model location differs from
+    the active store" are the same root issue, and two cards for it repeated the same advice with a
+    lone Copy button on each. Their sentences stay (each states a distinct fact); the advice is the
+    "several folders" one when it fired (it already says to name one folder in both places and never
+    to delete or move a folder), else the mismatch one, and the folder to enter is a copyable step.
+    """
+    by_id = {g["gap_id"]: g for g in gap_list}
+    multiple = by_id.get("store.multiple")
+    mismatch = by_id.get("ollama.app_store_mismatch")
+    # Neither fired: nothing to report.
+    if not multiple and not mismatch:
+        return []
+    details = " ".join(g["detail"] for g in (multiple, mismatch) if g)
+    # The advice of the gap that carries the safety text; the mismatch advice only when alone.
+    fix = (multiple or mismatch)["fix"]
+    # The folder to paste: the one the server really uses, else the hub's active store.
+    active, _installed, _stores = _active_store(profile)
+    folder = server_store(profile) or active
+    severity = "warning"
+    return [SetupItem("ollama.store_conflict", INSTRUCTIONS, "setup.gap.other",
+                      {"detail": details, "severity": severity},
+                      instructions=ins.store_conflict(ctx, fix, folder))]
+
+
 def _key_items(ctx: SetupContext, settings: dict) -> list[SetupItem]:
     """Each engine that needs an API key has one (C13 ``key_status``, presence only)."""
     out: list[SetupItem] = []
@@ -506,6 +536,7 @@ def check_all(profile: dict, settings: dict, context: SetupContext | None = None
     items.extend(_store_items(ctx, profile))
     items.extend(_env_items(ctx, plat, profile))
     items.extend(_network_items(ctx, plat, gap_ids, profile))
+    items.extend(_store_conflict_items(ctx, gap_list, profile))
     # D10 Sysmem Fallback: an NVIDIA Control Panel setting, administrator rights.
     if "gpu.sysmem_fallback" in gap_ids:
         items.append(SetupItem("gpu.sysmem_fallback", INSTRUCTIONS, "setup.gpu.sysmem_fallback",
@@ -518,9 +549,12 @@ def check_all(profile: dict, settings: dict, context: SetupContext | None = None
         gid = g["gap_id"]
         if gid in _HANDLED_GAPS or gid.startswith("probe."):
             continue
+        # The context-length advice is steps (a click path, then the variable to remove), not one sentence.
+        lines = (ins.context_length(ctx, plat, HUB_CONTEXT) if gid == "ollama.context_length"
+                 else ins.from_profile(ctx, g["fix"]))
         items.append(SetupItem(gid, INSTRUCTIONS, "setup.gap.other",
                                {"detail": g["detail"], "severity": g["severity"]},
-                               instructions=ins.from_profile(ctx, g["fix"])))
+                               instructions=lines))
     return _dedupe(items)
 
 

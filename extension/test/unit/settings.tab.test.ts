@@ -11,6 +11,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
+import { HelperControl, HelperOutcome } from "../../src/services/helper";
 import { runPc } from "../../src/checks/kinds/pc";
 import { CatalogRow, runSettings } from "../../src/checks/kinds/settings";
 import { CheckContext, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
@@ -51,7 +52,9 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   /** VS Code's settings as the host reads them (settings UI plan step 6); absent: an older host. */
   vscode?: Record<string, unknown>; vscodeFails?: boolean; picked?: string | null;
   /** The open project (C8-C11 rows); absent: no folder open. */
-  project?: { name: string; folder: string } } = {}) {
+  project?: { name: string; folder: string };
+  /** The helper starter the host provides; absent: no starter. */
+  helper?: HelperControl } = {}) {
   const results = { settings: good("settings", settingsData()), pc: good("pc", pcData()), ...options.results };
   // What the tab wrote into VS Code's settings, in order; undefined means "back to the default".
   const written: [string, unknown][] = [];
@@ -64,7 +67,7 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   const staleKeys = new Set<string>();
   const busyKeys = new Set<string>();
   const ctx = {
-    t, tab: "settings", project: options.project ?? null, dev: !!options.dev, translation: true, option: () => false,
+    t, tab: "settings", helper: options.helper, project: options.project ?? null, dev: !!options.dev, translation: true, option: () => false,
     check: (kind: CheckKind) => results[kind] || null,
     requestCheck: (kind: CheckKind) => { requested.push(kind); },
     run: (r: { args: string[]; script: string; ownerGo?: boolean }) => {
@@ -105,6 +108,38 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   return { ctx, runs, asked, requested, click, clickOneClick, state, staleKeys, busyKeys, written, picks,
     op: (op: string, args?: unknown) => controller.handle(op, args, ctx) };
 }
+
+describe("settings: background helper fix", () => {
+  /** A starter that records calls and answers with the given outcome. */
+  const fake = (first: HelperOutcome = { ok: true, why: "" }) => {
+    const calls: string[] = [];
+    const control: HelperControl = {
+      start: () => { calls.push("start"); return Promise.resolve(first); },
+      stop: () => { calls.push("stop"); return Promise.resolve({ ok: true, why: "" }); },
+      owned: () => false,
+    };
+    return { control, calls };
+  };
+
+  it("Start and Stop reach the starter and re-check the PC", async () => {
+    const h = fake();
+    const r = rig({ dev: true, helper: h.control });
+    await r.op("helperStart");
+    await r.op("helperStop");
+    assert.deepEqual(h.calls, ["start", "stop"]);
+    assert.ok(r.requested.includes("pc"));
+    assert.deepEqual([r.state().dev.helper.busy, r.state().dev.helper.notice], [false, ""]);
+  });
+
+  it("a failed start puts a plain reason in the state; no starter says so too", async () => {
+    const r = rig({ dev: true, helper: fake({ ok: false, why: "not_started" }).control });
+    await r.op("helperStart");
+    assert.match(r.state().dev.helper.notice, /could not be started/);
+    const none = rig({ dev: true });
+    await none.op("helperStart");
+    assert.match(none.state().dev.helper.notice, /cannot be started from here/);
+  });
+});
 
 describe("settings checks", () => {
   it("reads the settings, history and projects; only the settings are required", async () => {
@@ -561,6 +596,36 @@ describe("settings screen", () => {
     assert.deepEqual(drawn.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
   });
 
+  it("Copy appears only on steps marked as pasteable text, never on instructions to follow", () => {
+    // Steps as the tool sends them: a click path and a restart (prose) around one command and one folder path.
+    const steps = [
+      { text: "Right-click the desktop and open NVIDIA Control Panel (administrator rights needed).", copy: null },
+      { text: "Run: setx OLLAMA_MODELS \"F:\Ollama\" /M", copy: "setx OLLAMA_MODELS \"F:\Ollama\" /M" },
+      { text: "Click Apply.", copy: null },
+      { text: "F:\Ollama", copy: "F:\Ollama" },
+    ];
+    const item = { item_id: "gpu.sysmem_fallback", state: "instructions", detail: "setup.gap.other",
+      params: { detail: "NVIDIA Sysmem Fallback lets models spill into system RAM." }, needs_admin: true, preview: [],
+      instructions: steps.map((x) => x.text), steps };
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
+    const drawn = screen(r.state());
+    // Two pasteable steps add two Copy buttons; the prose steps are still on the screen as plain text.
+    const base = screen(rig({ results: { pc: good("pc", { ...pcData(), setup: [] }) } }).state()).buttons("Copy").length;
+    assert.equal(drawn.buttons("Copy").length - base, 2);
+    assert.ok(drawn.root.textContent.includes("Click Apply."));
+  });
+
+  it("an item from a tool without step markers shows its lines as prose, with no Copy", () => {
+    // Older tool output carries only `instructions`: no Copy is safer than a Copy on a sentence.
+    const item = { item_id: "ram.low", state: "instructions", detail: "setup.gap.other",
+      params: { detail: "8 GiB of RAM." }, needs_admin: false, preview: [], instructions: ["Add memory."] };
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
+    const drawn = screen(r.state());
+    const base = screen(rig({ results: { pc: good("pc", { ...pcData(), setup: [] }) } }).state()).buttons("Copy").length;
+    assert.equal(drawn.buttons("Copy").length, base);
+    assert.ok(drawn.root.textContent.includes("Add memory."));
+  });
+
   it("no model selected offers Choose a Model, which opens Engines, and never a scripts/ command", () => {
     // The item the tool sends on a fresh setup; its instructions name a checkout-only path.
     const item = { item_id: "models.selected", state: "instructions", detail: "setup.models.none_selected", params: {},
@@ -951,14 +1016,14 @@ describe("VS Code settings on the tab (settings UI plan step 6)", () => {
     await bad.op("pick", { id: "A6", index: rowOf(bad.state(), "A6").options.indexOf(30) });
     await bad.op("save");
     assert.equal(bad.state().settings.changes.length, 1);
-    assert.equal(bad.state().notice, "Some changes were not saved. They are still listed here.");
+    assert.equal(bad.state().notice, "Some changes were not saved. They are still listed here. Use Save Changes to try again.");
   });
 
   it("the tool data folder comes from VS Code's picker and asks in its row first; Cancel says nothing changed", async () => {
     const none = rig({ vscode: vscodeDefaults(), picked: null });
     await none.op("choosePath", { id: "A2" });
     assert.equal(none.picks[0].folders, true);
-    assert.equal(rowOf(none.state(), "A2").outcome.line, "Nothing was chosen, so nothing changed.");
+    assert.equal(rowOf(none.state(), "A2").outcome.line, "Nothing was chosen, so nothing changed. Use the button again to choose.");
     const r = rig({ vscode: vscodeDefaults(), picked: "D:\\tool-data" });
     await r.op("choosePath", { id: "A2" });
     assert.equal(r.asked[0].text, "Settings in the old folder stay there and are not copied.");
@@ -1283,7 +1348,7 @@ describe("protected folders (ruling O-S5)", () => {
     const cancel = rig();
     await cancel.op("addProtected", {});
     assert.equal(cancel.runs.length, 0);
-    assert.equal(rowOf(cancel.state(), "B60").outcome.line, "Nothing was chosen, so nothing changed.");
+    assert.equal(rowOf(cancel.state(), "B60").outcome.line, "Nothing was chosen, so nothing changed. Use the button again to choose.");
   });
 
   it("a folder already protected or inside saropa_lints is not added; a refusal stands in the row", async () => {
@@ -1351,7 +1416,7 @@ describe("Ollama model folder (B61)", () => {
     const cancel = rig();
     await cancel.op("chooseOllama", {});
     assert.equal(cancel.runs.length, 0);
-    assert.equal(rowOf(cancel.state(), "B61").outcome.line, "Nothing was chosen, so nothing changed.");
+    assert.equal(rowOf(cancel.state(), "B61").outcome.line, "Nothing was chosen, so nothing changed. Use the button again to choose.");
   });
 
   it("choosing the saved folder again says so and saves nothing", async () => {
@@ -1538,5 +1603,23 @@ describe("settings inventory (plan step 10)", () => {
     }
     // Every row the state holds reaches the page: nothing is dropped between the state and the screen.
     assert.deepEqual(owned.map((x) => x.id).filter((id) => !seen.has(id)), MISSING);
+  });
+});
+
+// UI style guide 7.11: no warning without its fix. Every group header note that rides on a warning level
+// must name the act that clears it, and the PC-override warning must carry a sentence when the tool sent
+// no command to copy.
+describe("settings tab: every warning names its fix (7.11)", () => {
+  const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "settings.en.json"), "utf8")) as Record<string, string>;
+  // Reasons that raise a yellow or red group level; "waits" and "helper_stopped" are information or
+  // already carry their button name and are checked separately below.
+  for (const code of ["paused", "draft", "override", "refused", "no_language", "unattended", "not_approved", "helper_stopped"]) {
+    it(`reason note "${code}" says what to do`, () => {
+      const note = strings[`settings.reason_note.${code}`];
+      assert.match(note, /\b(Use|Add|Remove|Pick|Change)\b/, note);
+    });
+  }
+  it("the override warning has a sentence for the case with no command to copy", () => {
+    assert.match(strings["settings.override_fix"], /remove \{name\}/);
   });
 });
