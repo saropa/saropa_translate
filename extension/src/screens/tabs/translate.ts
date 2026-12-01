@@ -141,6 +141,11 @@ export interface TranslateState {
    * runs), from the settings catalog; null until the tool sent it.
    */
   settings: TranslateSettingsView | null;
+  /**
+   * The language another tab (Problems > Translate These) asked for, or null. `seq` is new for every
+   * request so the screen scrolls to the row once per request. Selection only: nothing is started.
+   */
+  focus: { locale: string; name: string; seq: number } | null;
 }
 
 /**
@@ -263,6 +268,15 @@ export function languageRows(ctx: TabContext): LanguageRow[] {
   const rules = new Set(facts.regional?.locales || []);
   const locales = [...new Set([...names.keys(), ...plans.keys()])].filter((l) => !rules.has(l));
   const off = unticked(ctx);
+  // A language handed over by another tab (focus below) was asked for before the rows existed or while
+  // they were stale; now that the rows are known, tick only it. Cleared so a later manual tick is kept.
+  const only = ctx.memory.focusOnly;
+  if (typeof only === "string") {
+    if (locales.includes(only)) {
+      locales.forEach((l) => (l === only ? off.delete(l) : off.add(l)));
+    }
+    delete ctx.memory.focusOnly;
+  }
   return locales.map((locale) => {
     const plan: LanguagePlan | undefined = plans.get(locale);
     const missing = plan?.missing || 0;
@@ -457,6 +471,16 @@ function helperView(ctx: TabContext): HelperView {
     busy: !!ctx.memory.helperBusy, notice: (ctx.memory.helperNotice as string | undefined) || "" };
 }
 
+/**
+ * The handed-over language as the screen shows it. Dropped when the project no longer has that
+ * language, so the note never names a row that is not there.
+ */
+function focusView(ctx: TabContext, rows: LanguageRow[]): TranslateState["focus"] {
+  const held = ctx.memory.focus as { locale: string; seq: number } | undefined;
+  const row = held ? rows.find((r) => r.locale === held.locale) : undefined;
+  return held && row ? { locale: held.locale, name: row.name, seq: held.seq } : null;
+}
+
 /** The whole view model. */
 export function translateState(ctx: TabContext): TranslateState {
   const check = ctx.check<TranslateFacts>("flutter");
@@ -485,6 +509,7 @@ export function translateState(ctx: TabContext): TranslateState {
     approvalSwitch: sw,
     engine: engineReadiness(ctx, rows),
     languages: rows,
+    focus: focusView(ctx, rows),
     total: rows.reduce((n, r) => n + r.total, 0),
     selected: { texts: picked.texts, languages: picked.locales.length },
     preview: previewRows(ctx, rows),
@@ -817,6 +842,8 @@ export const controller: TabController = {
       case "runModel":
       case "pickText":
         return "translate";
+        // A manual tick means the selection is the user's now: the "set from Problems" note would be stale.
+        delete ctx.memory.focus;
       case "regional":
         return "regional";
       case "manifest":
@@ -929,6 +956,24 @@ export const controller: TabController = {
   confirm: async (_confirmId, ctx) => {
     const data = ctx.confirmData() as ConfirmData | null;
     // Any answer ends the project choice's question, so its bar is no longer drawn in its row.
+  /**
+   * Land with one language chosen (Problems > Translate These hands over its locale). Selection only:
+   * it ticks that language and unticks the rest, and never opens a confirm bar or starts a run, so the
+   * go-ahead rule still decides every run. The value comes from another tab, so only a short plain
+   * string is kept; a language the project does not have is dropped when the rows are built.
+   */
+  focus(args, ctx) {
+    const locale = (args as { locale?: unknown } | null)?.locale;
+    if (typeof locale === "string" && locale.length > 0 && locale.length <= 32) {
+      const seq = ((ctx.memory.focus as { seq: number } | undefined)?.seq || 0) + 1;
+      ctx.memory.focus = { locale, seq };
+      // Applied by languageRows, which knows the real locales (the rows may not exist yet).
+      ctx.memory.focusOnly = locale;
+      // A language chosen from outside is shown, not hidden in a collapsed list or a stale preview pick.
+      pickedKeys(ctx).clear();
+    }
+    ctx.refresh();
+  },
     forgetSettingConfirm(ctx);
     // Only a redeemed click carries data; anything else runs nothing.
     if (!ctx.clicked || !data) {

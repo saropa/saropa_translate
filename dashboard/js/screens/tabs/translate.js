@@ -160,6 +160,27 @@
     if (now) { row.badge.update({ level: "checking", word: t("translate.lang.running") }); }
   }
 
+  /**
+   * The language another tab handed over (Problems > Translate These): one plain line says why that row
+   * is the only one ticked, and the row is opened and scrolled into view once per request. Selection
+   * only: no op is sent here, so nothing starts.
+   */
+  function drawFocus() {
+    const focus = state.focus;
+    // A state from an older extension, or after a manual tick, has no focus: the note is gone.
+    view.focusNote.hidden = !focus;
+    view.focusNote.textContent = focus ? t("translate.lang.focus_note", { language: focus.name }) : "";
+    if (!focus || focus.seq <= view.focusSeq) { return; }
+    // Applied once per request: a redraw (a frame, a check) must not pull the page back to the row.
+    view.focusSeq = focus.seq;
+    // A collapsed list would hide the chosen language, so it is opened first.
+    view.languagesFold.reveal();
+    const row = view.rows[focus.locale];
+    if (row && typeof row.node.scrollIntoView === "function") {
+      row.node.scrollIntoView({ block: "center", behavior: kit.reducedMotion() ? "auto" : "smooth" });
+    }
+  }
+
   /** The language list, keyed by language. */
   function drawLanguages() {
     const seen = {};
@@ -177,6 +198,7 @@
       }
     });
     view.languages.hidden = state.languages.length === 0;
+    drawFocus();
     // No level on the header either: waiting languages have no fix of their own to offer.
     view.languagesFold.update({ count: state.languages.length });
     // While a run goes the rows show where it is.
@@ -760,7 +782,7 @@
       view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
       view.list = el("ul", { class: "translate-list" });
       view.languagesFold = kit.fold({ id: "translate.languages", title: t("translate.lang.title"), titleClass: "translate-title",
-        class: "translate-languages", children: view.list });
+        class: "translate-languages", children: el("div", {}, [view.focusNote, view.list]) });
       view.languages = view.languagesFold.node;
       view.go = kit.button({ label: t("translate.go.none"), kind: "primary", onClick: function () { ctx.op("translate"); } });
       view.previewButton = kit.button({ label: t("translate.preview.open"), onClick: function () { ctx.op("preview"); } });
@@ -780,6 +802,9 @@
         // The translation's run bar (progress, Stop, failure) and its question open here, under Translate.
         kit.runSlot("translate")]);
       // The button and its question come before the long lists, in view at 1280 x 800.
+      // The note sits above the list, inside the fold, so it is hidden with the rows it explains.
+      view.focusNote = el("p", { class: "kit-muted translate-focus-note", hidden: true });
+      view.focusSeq = 0;
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.result, view.actions,
         // The project choices come after the work itself: they change how later runs go.
         view.confirm, view.preview, view.engine, view.languages, view.regional, view.textList, view.helper, view.settings]);

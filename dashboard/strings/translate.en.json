@@ -53,6 +53,7 @@
   "translate.lang.model": "model: {model}",
   "translate.lang.select": "Translate {language}",
   "translate.lang.running": "Translating",
+  "translate.lang.focus_note": "Language set from Problems: {language}",
 
   "translate.go.one": "Translate {count} Text",
   "translate.go.other": "Translate {count} Texts",

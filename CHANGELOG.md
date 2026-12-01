@@ -72,6 +72,7 @@ This version makes the release script wait for the Open VSX publish and report w
 - Engines: a warning model row carries its own fix (Download, Re-check, or "Pick a smaller model from the list below"), a failed key check has Re-check, a failed or offline online lookup has Look Online Now, the pinned-model banner always says how to clear it, a low disk no longer marks the setup chart, and an old model list is plain information.
 - Engines warning audit: the question of a switch that asks first (service keys from environment variables) opens in the settings card instead of a top banner, a stopped Ollama with no start command says to start it from its app or with `ollama serve` and then Re-check, a service that needs no key is a neutral fact (not green), a low disk is marked once by its change-folder card (the Models header no longer repeats it, and the Change folder toggle is not drawn while the help is already open), the About section opens by itself while the online lookup has not got through so Look Online Now is visible, and the Set Model Folder result has an icon besides its colored edge.
 - Translate These on Problems now opens Translate with that language the only one ticked, scrolled into view, with the note "Language set from Problems: French"; it only selects and never starts a run.
+- Translate These on Problems now opens Translate with that language the only one ticked, scrolled into view, with the note "Language set from Problems: French"; it only selects and never starts a run.
 
 ### Updated
 

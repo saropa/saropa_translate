@@ -637,3 +637,50 @@ describe("background helper card (daemon serve)", () => {
     assert.equal(r.state().helper.running, null);
   });
 });
+
+describe("translate tab: a language handed over from Problems", () => {
+  it("ticks only that language, names it in the note, and starts nothing", async () => {
+    const r = await rig();
+    // Both languages with texts are ticked by default.
+    assert.deepEqual(r.state().languages.filter((l) => l.ticked).map((l) => l.locale).sort(), ["de", "ja"]);
+    r.host.open("translate", { locale: "ja" });
+    await flush(30);
+    assert.deepEqual(r.state().languages.filter((l) => l.ticked).map((l) => l.locale), ["ja"]);
+    assert.equal(r.state().focus?.locale, "ja");
+    assert.equal(r.state().focus?.name, "Japanese");
+    // Selection only: no question is open and no process was spawned (no go-ahead, no run).
+    assert.ok(!r.state().confirm);
+    assert.equal(r.spawn.calls.length, 0);
+  });
+
+  it("each hand-over gets a new sequence number so the screen scrolls once per request", async () => {
+    const r = await rig();
+    r.host.open("translate", { locale: "ja" });
+    await flush(30);
+    const first = r.state().focus!.seq;
+    r.host.open("translate", { locale: "de" });
+    await flush(30);
+    assert.ok(r.state().focus!.seq > first);
+    assert.deepEqual(r.state().languages.filter((l) => l.ticked).map((l) => l.locale), ["de"]);
+  });
+
+  it("a language the project lacks, or a non-string, selects nothing and shows no note", async () => {
+    const r = await rig();
+    r.host.open("translate", { locale: "xx" });
+    await flush(30);
+    assert.equal(r.state().focus, null);
+    r.host.open("translate", { locale: 5 });
+    await flush(30);
+    assert.equal(r.state().focus, null);
+    assert.equal(r.spawn.calls.length, 0);
+  });
+
+  it("a manual tick afterwards ends the note and keeps the user's choice", async () => {
+    const r = await rig();
+    r.host.open("translate", { locale: "ja" });
+    await flush(30);
+    await r.op("tick", { locale: "de", on: true });
+    assert.equal(r.state().focus, null);
+    assert.deepEqual(r.state().languages.filter((l) => l.ticked).map((l) => l.locale).sort(), ["de", "ja"]);
+  });
+});
