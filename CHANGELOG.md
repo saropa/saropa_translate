@@ -47,6 +47,14 @@ This version shows each Setup action's progress, errors and questions inside the
   suggestion cards (the badge or icon is the one signal); the headline Translate button steps aside while the
   card starts the same run; the running card says "Working." instead of pointing at a bar at the top; the
   "Almost finished" card is now "Few texts left".
+- Problems and Review no longer repeat themselves: the Problems headline gives the verdict and leaves the
+  counts to the chips, rows drop the language name under a language group, a row's menu lists only what
+  has no button, the old tool's bad-translations card gives its count once, the "problem is gone" line is
+  a plain line that clears itself, and unused-text rows keep their reason in a closed "Why". Review shows
+  the maker of the texts once per language group, drops the how-to paragraph, shows the generator note
+  and approval line in plain words, and has no border on restore rows. A change waiting to be saved to
+  the project now shows a Save to Project link in its row, and a failed Review check has a Check Again
+  button in the card.
 - On Setup > Engines, a failure, progress line, result or question for an action now appears inside the
   step that owns the button you clicked (Ollama, Model, the upgrade card, the follow-ups, the model
   table, the engine list), with its Open Log link, instead of in a banner at the top of the screen. The

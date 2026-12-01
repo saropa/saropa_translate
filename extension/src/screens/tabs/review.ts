@@ -945,7 +945,7 @@ async function addToGlossary(ctx: TabContext, a: Record<string, unknown>): Promi
     const outcome = await ctx.run({ label: t("Adding {term} to the glossary", { term }), script: "translate",
       args: projconfArgs(folder, "add-glossary", glossaryValue(term, row.locale, translation)), log: "onFailure" });
     if (outcome.ok) {
-      m.notes[row.id] = t("Added to the glossary. Save to Project on Overview writes it into the project.");
+      m.notes[row.id] = t("Added to the glossary. Not saved to the project yet.");
       // Overview's project settings show the glossary; read them again.
       ctx.requestCheck("projconf", "add-glossary");
     } else {
