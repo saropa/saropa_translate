@@ -369,7 +369,7 @@ describe("engines screen: model licenses", () => {
     assert.equal(button.length, 1);
     button[0].click();
     assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "learn", args: null });
-    assert.ok(l.screen.textContent.includes("Licenses recorded for 3 models. 1 needs a person to read it."));
+    assert.ok(l.screen.textContent.includes("Licenses recorded for 3 models. 1 could not be matched to a known license automatically."));
   });
 });
 
@@ -409,6 +409,8 @@ describe("engines screen: collapsed sections", () => {
       installed: false, fits: null, brokenPct: null, goodPct: null, actions: [], ...extra });
     state.models = [model("used:9b", { inUse: true, role: "current", installed: true, fits: true }),
       model("big:27b", { role: "too_big", fits: false }), model("unknown:7b", {})];
+    // No service row is a warning here: a warning row opens the Engines group by itself (see the warnings test below).
+    (state as { engines: Record<string, unknown>[] }).engines = (state as { engines: Record<string, unknown>[] }).engines.map((r) => ({ ...r, level: "ok" }));
     const l = load();
     l.send({ type: "tab", tab: "engines", state, version: 1 });
     assert.deepEqual(l.win.warnings, []);
@@ -631,5 +633,44 @@ describe("engines screen: warning audit (every warning has its fix in its own ca
     assert.ok(note, "the note is drawn");
     assert.ok(note.findAll((el) => el.classList.contains("codicon-warning")).length === 1, "an attention note has the warning icon");
     assert.ok(note.textContent.includes("Pick a folder."));
+  });
+});
+
+describe("engines screen: warnings on the Engines tab keep their fix in view", () => {
+  /** The Engines group node and whether it is open. */
+  const enginesGroup = (l: ReturnType<typeof showing>) => {
+    const node = byClass(l.screen, "kit-group").find((el) => el.getAttribute("data-id") === "engines")!;
+    return { node, open: byClass(node, "kit-group-toggle")[0].getAttribute("aria-expanded") === "true" };
+  };
+
+  it("a service that needs a key opens the Engines group, so its Add or Replace Key button is visible", () => {
+    // Fix under test: the group starts closed and its header turned yellow, hiding the row's own fix.
+    const l = showing("current");
+    const g = enginesGroup(l);
+    assert.equal(g.open, true);
+    assert.ok(g.node.findAll((el) => el.tagName === "button" && el.textContent === "Add or Replace Key" && shown(el)).length >= 1);
+  });
+
+  it("a group the person closes stays closed over a redraw with the same warning", () => {
+    const l = showing("current");
+    byClass(enginesGroup(l).node, "kit-group-toggle")[0].click();
+    assert.equal(enginesGroup(l).open, false);
+    l.send({ type: "tab", tab: "engines", state: stateOf("current"), version: 2 });
+    assert.equal(enginesGroup(l).open, false, "the same warning does not reopen it");
+  });
+
+  it("the model folder help copies the variable name alone, not a placeholder to edit", () => {
+    // Fix under test: Copy held "OLLAMA_MODELS=<new folder>", text that had to be edited before use.
+    const base = stateOf("current") as { machine: Record<string, unknown> };
+    const l = showing("current", { machine: { ...base.machine, freeText: "7.4 GB", storePath: "F:\Ollama", storeSource: "server", lowDisk: true } });
+    const body = byClass(l.screen, "engines-disk-folder-body")[0];
+    assert.equal(byClass(body, "engines-command-text")[0].textContent, "OLLAMA_MODELS");
+  });
+
+  it("a service row says its key state once: the badge names it, the sentence says what to do", () => {
+    const l = showing("current");
+    const text = enginesGroup(l).node.textContent;
+    assert.ok(text.includes("Add a key to use this service."));
+    assert.equal(text.includes("No service key stored."), false);
   });
 });
