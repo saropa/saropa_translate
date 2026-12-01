@@ -1,5 +1,5 @@
 /*
- * Audit > Issues tab: the tool's own record of the open project's issues (plans/issues_page_per_project.md).
+ * Audit > Issues tab: the tool's own record of the open project's issues (plans/history/2026.12/2026.12.01/issues_page_per_project.md).
  * The view model is built by extension/src/screens/tabs/issues.ts (issuesModel.ts IssuesState); this file
  * draws it and sends back what the user did. Filtering and searching happen here, so they answer at once;
  * every change to the record goes to the extension as an op.

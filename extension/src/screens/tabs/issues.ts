@@ -1,5 +1,5 @@
 /*
- * Audit > Issues (plans/issues_page_per_project.md, extension part): the tool's own record of the
+ * Audit > Issues (plans/history/2026.12/2026.12.01/issues_page_per_project.md, extension part): the tool's own record of the
  * issues it raised for the open project. Opening a project shows that project's issues; the record is
  * kept by the tool in its data folder (issues.v1), never in project files or bug folders, so the same
  * issue is never shown as new again.

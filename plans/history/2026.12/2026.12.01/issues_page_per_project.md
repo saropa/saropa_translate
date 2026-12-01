@@ -1,6 +1,6 @@
 # Issues page per project
 
-Status: In progress. Backend (database, sync, CLI, contract) and the extension tab built; daemon view, screenshots and job failures open.
+Status: Done (backend, extension check kind and tab). Open items moved to `plans/issues_page_remaining.md`.
 
 ## Requirement (owner, final)
 
@@ -25,7 +25,7 @@ and `findings qa` stay as they are.
 
 From each `project-check.v1` result: `texts` (per check kind and language), `settings`
 (configcheck rule id, with `--doctor`), `unused` (per English file), `extra` (per language), `saved`
-(per project). Manual issues through `issues add`. Job failures as a source: later task, not built.
+(per project). Manual issues through `issues add`. Job failures as a source: not built (`plans/issues_page_remaining.md`).
 
 ## Lifecycle (done by the tool)
 
@@ -58,13 +58,9 @@ From each `project-check.v1` result: `texts` (per check kind and language), `set
   Fixed for hand-made issues only, inline confirm); Report an Issue form. Problems rows link to their
   issue; the sidebar shows the open broken count.
 - [x] Move the Reported Bugs chip and Close Fixed Reports to a developer-only card (Issues tab).
-- [ ] Daemon view `issues` and actions (list, add, note, close) so the screen needs no per-click
-  process.
 - [x] Extension check kind for issues (`checks/kinds/issues.ts`), the tab, l10n strings and an inventory
   control per R34 (`issues.list|sync|add|note|close`).
-- [ ] Real-window screenshots of the tab (LOCAL).
-- [ ] Job failures as a source.
 
 ## Open items found
 
-- `list` returns every issue; a project with a long history may need paging in the daemon view.
+- `list` returns every issue; paging is tracked in `plans/issues_page_remaining.md`.
