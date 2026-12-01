@@ -221,6 +221,12 @@
       "pattern": "dashboard/strings/engines.{file_tag}.json"
     },
     {
+      "name": "dashboard_issues",
+      "adapter": "web_json",
+      "source": "dashboard/strings/issues.en.json",
+      "pattern": "dashboard/strings/issues.{file_tag}.json"
+    },
+    {
       "name": "dashboard_kit",
       "adapter": "web_json",
       "source": "dashboard/strings/kit.en.json",

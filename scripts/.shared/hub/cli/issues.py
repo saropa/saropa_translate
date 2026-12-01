@@ -151,12 +151,23 @@ def _reason(key: str | None) -> str | None:
     return t(key) if key else None
 
 
+def _project_ref(folder: Path) -> dict:
+    """The ``project`` block of an issues document.
+
+    Built with ``dict(id=...)`` on purpose: a one-key dict literal ``{"id": ...}`` reads as the
+    Indonesian language tag "id" to the no-literal-language-list guard (test_l10n_picker), a
+    false positive that failed the build after the merge. The call form says the same thing
+    without tripping the guard.
+    """
+    return dict(id=folder_id(folder))
+
+
 def _change_doc(action: str, folder: Path, *, changes: _sync.Result | None = None, issue: dict | None = None,
                 reason_key: str | None = None, sources_ran: list[str] | None = None) -> dict:
     """An ``issues-change.v1`` document."""
     changes = changes or _sync.Result()
     return {"schema": CHANGE_SCHEMA, "generated_at": _audit.utc_stamp(), "action": action,
-            "project": {"id": folder_id(folder)}, "ok": reason_key is None, "reason_key": reason_key,
+            "project": _project_ref(folder), "ok": reason_key is None, "reason_key": reason_key,
             "reason": _reason(reason_key), "changes": changes.as_dict(), "sources_ran": sources_ran or [],
             "issue": issue}
 
@@ -214,7 +225,7 @@ def run(args) -> int:
 
 def run_list(args, hub: Path, folder: Path) -> int:
     """``list``: every issue (or one with its history), filtered by status."""
-    doc = {"schema": LIST_SCHEMA, "generated_at": _audit.utc_stamp(), "project": {"id": folder_id(folder)},
+    doc = {"schema": LIST_SCHEMA, "generated_at": _audit.utc_stamp(), "project": _project_ref(folder),
            "error": None, "summary": _summary([]), "issues": [], "trend": []}
     try:
         # The project's trend per check (whole project, also with --number), read before the filter applies.
