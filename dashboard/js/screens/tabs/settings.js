@@ -698,7 +698,8 @@
     dev: function () {
       return [el("div", { class: "set-row" }, ["full", "check", "test", "package", "screens"].map(function (mode) {
         return kit.button({ label: t("settings.dev." + mode), onClick: function () { context.op("build", { mode: mode }); } });
-      }))];
+        // The release preview stands beside the build steps; the real release stays in a terminal.
+      }).concat(kit.button({ label: t("settings.dev.release"), onClick: function () { context.op("release"); } })))];
     }
   };
 

@@ -18,10 +18,12 @@
  * No vscode import.
  */
 import { CheckResult, EnginesStatus, ProjectCheck } from "../../checks/types";
+import { PcData } from "../../checks/kinds/pc";
 import { LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalLabel, approvalOpLine, approvalRefusal, approvalState, approvalStaleLine, approvalSwitch,
   changeApproval } from "../approval";
 import { TabContext, TabController } from "../tab";
+import { HelperControl } from "../../services/helper";
 import { StatusLevel } from "../status";
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
   translateSettingsView } from "./projectSettings";
@@ -107,15 +109,42 @@ export interface TranslateState {
   /** Languages of the run under way, so their rows can show it. */
   running: string[] | null;
   result: ResultView | null;
-  regional: (RegionalFacts & { names: Record<string, string> }) | null;
+  /**
+   * `off` are the regional languages the user unticked: only the ticked ones are written (variants --locale).
+   * Shown as ticks only when there is more than one regional language to choose from.
+   */
+  regional: (RegionalFacts & { names: Record<string, string>; off: string[] }) | null;
   regionalError: LogView | null;
   manifest: { stale: boolean; differences: { id: "list" | "texts" | "format" | "language"; name: string }[] } | null;
   manifestError: LogView | null;
+  /**
+   * Where the text list is written when the user chose a folder or a file by hand (manifest --arb-dir and
+   * --template). Null means the tool finds both itself; the picker buttons are offered only with a picker.
+   */
+  manifestPlace: { folder: string | null; template: string | null; canPick: boolean };
+  /** The background helper (daemon serve): whether to offer Start and Stop, and what it is doing. */
+  helper: HelperView;
   /**
    * The project choices of this place (settings UI plan 4.5: tone, online services, reuse, background
    * runs), from the settings catalog; null until the tool sent it.
    */
   settings: TranslateSettingsView | null;
+}
+
+/**
+ * The background helper as the Translate screen shows it. `running` is null while the status is unknown
+ * (not checked yet), so the card never claims "stopped" it has not seen.
+ */
+export interface HelperView {
+  /** False in a host with no starter (tests, older hosts): the card then shows the state and no button. */
+  canStart: boolean;
+  running: boolean | null;
+  /** True when this window started it, so Stop can end it; a helper started elsewhere has to be stopped there. */
+  ownedHere: boolean;
+  /** The click is being acted on: the buttons wait. */
+  busy: boolean;
+  /** Plain line about the last click that did not work; "" otherwise. */
+  notice: string;
 }
 
 /** What a run of this tab leaves in memory until the check after it has been read. */
@@ -340,6 +369,35 @@ function logView(ctx: TabContext, log: string | undefined): LogView {
   return { log: log || null, logRef: log ? ctx.ref(log) : null };
 }
 
+/** The regional languages the user unticked, limited to the ones that still exist. */
+function regionalOff(ctx: TabContext, locales: readonly string[]): string[] {
+  const held = ctx.memory.regionalOff as Set<string> | undefined;
+  return locales.filter((l) => held?.has(l));
+}
+
+/** The regional languages a click on Create Regional English writes: every one that is still ticked. */
+function regionalTicked(ctx: TabContext): string[] {
+  const locales = dataOf(ctx.check<TranslateFacts>("flutter"))?.regional?.locales || [];
+  const off = new Set(regionalOff(ctx, locales));
+  return locales.filter((l) => !off.has(l));
+}
+
+/** The folder and template the user chose for the text list; null for each one the tool finds itself. */
+function manifestPlace(ctx: TabContext): { folder: string | null; template: string | null } {
+  return { folder: (ctx.memory.manifestFolder as string | undefined) || null,
+    template: (ctx.memory.manifestTemplate as string | undefined) || null };
+}
+
+/** The helper card's data: the last status check, and whether this window started the helper. */
+function helperView(ctx: TabContext): HelperView {
+  const pc = dataOf(ctx.check<PcData>("pc"));
+  const owned = !!ctx.helper?.owned();
+  // The window's own child counts as running at once; the status check catches up a moment later.
+  const known = pc ? !!pc.helper?.running : null;
+  return { canStart: !!ctx.helper, running: owned ? true : known, ownedHere: owned,
+    busy: !!ctx.memory.helperBusy, notice: (ctx.memory.helperNotice as string | undefined) || "" };
+}
+
 /** The whole view model. */
 export function translateState(ctx: TabContext): TranslateState {
   const check = ctx.check<TranslateFacts>("flutter");
@@ -373,10 +431,12 @@ export function translateState(ctx: TabContext): TranslateState {
     preview: previewRows(ctx, rows),
     running: (ctx.memory.running as string[] | undefined) || null,
     result: resultView(ctx, rows),
-    regional: facts?.regional ? { ...facts.regional, names: Object.fromEntries(names) } : null,
+    regional: facts?.regional ? { ...facts.regional, names: Object.fromEntries(names), off: regionalOff(ctx, facts.regional.locales) } : null,
     regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog) : null,
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
     manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog) : null,
+    manifestPlace: { folder: manifestPlace(ctx).folder, template: manifestPlace(ctx).template, canPick: !!ctx.pickFile },
+    helper: helperView(ctx),
     settings: translateSettingsView(ctx),
   };
 }
@@ -424,7 +484,13 @@ function askRegional(ctx: TabContext): void {
     return;
   }
   const names = languageNames(ctx);
-  const languages = regional.locales.map((l) => names.get(l) || l).join(", ");
+  // Only the ticked languages are written; none ticked has nothing to ask (the button is off then).
+  const ticked = regionalTicked(ctx);
+  if (!ticked.length) {
+    ctx.refresh();
+    return;
+  }
+  const languages = ticked.map((l) => names.get(l) || l).join(", ");
   ctx.askConfirm({
     text: ctx.t("Write regional English for {languages} by spelling rules? No model runs. A backup is kept.", { languages }),
     action: ctx.t("Create Regional English"),
@@ -434,13 +500,17 @@ function askRegional(ctx: TabContext): void {
 
 /** Ask before writing the Flutter text list. */
 function askManifest(ctx: TabContext): void {
-  // An up to date list, or a project that may not be written, has nothing to ask.
-  if (!dataOf(ctx.check<TranslateFacts>("flutter"))?.manifest?.stale || approvalState(ctx) !== "ok_or_unknown") {
+  // An up to date list, or a project that may not be written, has nothing to ask. A folder or file chosen
+  // by hand is not what the check read, so it always counts as something to write.
+  const place = manifestPlace(ctx);
+  const chosen = !!(place.folder || place.template);
+  if (!(dataOf(ctx.check<TranslateFacts>("flutter"))?.manifest?.stale || chosen) || approvalState(ctx) !== "ok_or_unknown") {
     ctx.refresh();
     return;
   }
   ctx.askConfirm({
-    text: ctx.t("Write the new Flutter text list file in this project?"),
+    text: chosen ? ctx.t("Write the Flutter text list in this project using the folder and file you chose?")
+      : ctx.t("Write the new Flutter text list file in this project?"),
     action: ctx.t("Update Flutter Text List"),
     data: { kind: "manifest" } as ConfirmData,
   });
@@ -496,6 +566,50 @@ async function approve(ctx: TabContext, name: string, allow: boolean): Promise<v
   ctx.refresh();
 }
 
+/**
+ * Pick the folder with the translation files (manifest --arb-dir) or the English file (--template) by
+ * hand, for a project whose layout the tool does not find. VS Code's own picker, opened only from this
+ * click; a cancelled picker changes nothing and the card says so.
+ */
+async function pickManifestPlace(ctx: TabContext, folder: boolean): Promise<void> {
+  const picked = ctx.pickFile ? await ctx.pickFile(folder
+    ? { title: ctx.t("Choose the folder with the translation files"), action: ctx.t("Use This Folder"), folders: true,
+      folder: ctx.project?.folder }
+    : { title: ctx.t("Choose the English translation file"), action: ctx.t("Use This File"),
+      filters: { [ctx.t("Translation files")]: ["arb", "json"] }, folder: ctx.project?.folder }) : null;
+  if (picked) {
+    ctx.memory[folder ? "manifestFolder" : "manifestTemplate"] = picked;
+  }
+  ctx.refresh();
+}
+
+/**
+ * Start or stop the background helper from its own click. Neither sets the owner go-ahead: Start only
+ * builds and launches `daemon serve`, and the helper asks for the go-ahead itself before a model job.
+ * The result is always on the card: a failure line, or the state after the status check catches up.
+ */
+async function helperClick(ctx: TabContext, start: boolean): Promise<void> {
+  const helper: HelperControl | undefined = ctx.helper;
+  if (!helper) {
+    // A host without a starter: say so instead of a dead click.
+    ctx.memory.helperNotice = ctx.t("The background helper cannot be started from here.");
+    ctx.refresh();
+    return;
+  }
+  ctx.memory.helperBusy = true;
+  ctx.memory.helperNotice = "";
+  ctx.refresh();
+  const outcome = start ? await helper.start() : await helper.stop();
+  ctx.memory.helperBusy = false;
+  // The starter answers with a code; each plain line is a literal here so the language bundle holds it.
+  ctx.memory.helperNotice = outcome.why === "no_tool" ? ctx.t("The Saropa Translate tool files are not on this PC.")
+    : outcome.why === "not_started" ? ctx.t("The background helper could not be started. Check that Python is installed.")
+    : outcome.why === "elsewhere" ? ctx.t("This helper was started somewhere else. Stop it there.") : "";
+  // The helper's own status decides what the card says next.
+  ctx.requestCheck("pc", start ? "helper started" : "helper stopped");
+  ctx.refresh();
+}
+
 /** Start the run behind a clicked confirm bar and keep how it ended. */
 async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "approve" } | ProjectSettingPending>): Promise<void> {
   const facts = dataOf(ctx.check<TranslateFacts>("flutter"));
@@ -529,10 +643,21 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   } else if (data.kind === "regional") {
     label = ctx.t("Writing regional English");
     before = facts.regional?.writes || 0;
-    args = ["variants", facts.project];
+    // Fix: every regional language was always written. --locale limits the run to the ticked ones; it is
+    // left out when all are ticked, so an untouched card runs the same command as before.
+    const ticked = regionalTicked(ctx);
+    if (!ticked.length) {
+      ctx.refresh();
+      return;
+    }
+    args = ["variants", facts.project, ...(ticked.length < (facts.regional?.locales.length || 0) ? ticked.flatMap((l) => ["--locale", l]) : [])];
   } else {
     label = ctx.t("Updating the Flutter text list");
-    args = ["manifest", facts.project];
+    // A folder or file picked by hand goes to the tool as --arb-dir / --template (absolute, so it wins
+    // over the project's own l10n.yaml); without a choice the tool finds both itself.
+    const place = manifestPlace(ctx);
+    args = ["manifest", facts.project, ...(place.folder ? ["--arb-dir", place.folder] : []),
+      ...(place.template ? ["--template", place.template] : [])];
   }
   // A new run replaces the last result; its rows show it while it goes.
   delete ctx.memory.ended;
@@ -569,7 +694,7 @@ export const controller: TabController = {
   // The prerequisite check comes first: without Python nothing else can run (plan 4A.2).
   // The review check says whether the project may be written at all. projconf and settings feed the
   // project choices (settings UI plan 4.5): the tone per language, and the catalog and registry values.
-  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings"],
+  checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc"],
   controls: [
     { fn: "run.dry_run", label: "Preview Texts", gate: "read" },
     { fn: "run.real", label: "Translate Texts", gate: "model" },
@@ -577,6 +702,8 @@ export const controller: TabController = {
     { fn: "manifest.check", label: "Flutter text list status", gate: "auto" },
     { fn: "manifest.dry_run", label: "Flutter text list differences", gate: "auto" },
     { fn: "manifest.write", label: "Update Flutter Text List", gate: "write" },
+    // The helper starts from a click and never carries the owner go-ahead; jobs it runs still ask for it.
+    { fn: "daemon.serve", label: "Start Background Helper", gate: "write" },
     { fn: "engines.status", label: "Engine checklist", gate: "auto" },
     { fn: "projects.approve", label: "Allow Changes", gate: "write" },
     // The project choices (settings UI plan 4.5): tone (the tool's copy), online services and reuse
@@ -601,7 +728,15 @@ export const controller: TabController = {
       case "regional":
         return "regional";
       case "manifest":
+      case "manifestFolder":
+      case "manifestTemplate":
+      case "manifestReset":
         return "list";
+      case "regionalTick":
+        return "regional";
+      case "helperStart":
+      case "helperStop":
+        return "helper";
       case "approveProject":
         return "approval";
       case "projectSetting":
@@ -625,6 +760,28 @@ export const controller: TabController = {
         }
       }
       ctx.refresh();
+    } else if (op === "regionalTick") {
+      // Ticked is the default, so only the unticked regional languages are remembered.
+      const { locale, on } = (args || {}) as { locale?: unknown; on?: unknown };
+      if (typeof locale === "string") {
+        const off = (ctx.memory.regionalOff as Set<string> | undefined) || new Set<string>();
+        ctx.memory.regionalOff = off;
+        if (on) {
+          off.delete(locale);
+        } else {
+          off.add(locale);
+        }
+      }
+      ctx.refresh();
+    } else if (op === "manifestFolder" || op === "manifestTemplate") {
+      await pickManifestPlace(ctx, op === "manifestFolder");
+    } else if (op === "manifestReset") {
+      // Back to letting the tool find the folder and the file.
+      delete ctx.memory.manifestFolder;
+      delete ctx.memory.manifestTemplate;
+      ctx.refresh();
+    } else if (op === "helperStart" || op === "helperStop") {
+      await helperClick(ctx, op === "helperStart");
     } else if (op === "preview") {
       ctx.memory.preview = !ctx.memory.preview;
       ctx.refresh();

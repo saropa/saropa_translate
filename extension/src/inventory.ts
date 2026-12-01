@@ -1,14 +1,18 @@
 /*
  * The function inventory of the three screens (owner rule R34: every command-line function is
- * reachable from the UI). One row per function of scripts/translate.py and scripts/build.py, taken
- * from Appendix A of plans/PLAN_extension_ux.md.
+ * reachable from the UI). One row per function of scripts/translate.py, scripts/build.py and
+ * scripts/publish.py, taken from Appendix A of plans/PLAN_extension_ux.md.
  *
  * Pure data, no vscode import. A screen's ControlSpec.fn (screens/tab.ts) is an id from here.
  * test/unit/inventory.test.ts keeps it in step with the two Python entry scripts, so a new command
  * cannot be added without a row, and a row cannot claim a screen that does not offer it.
  *
  * Ids: the command name, then a dot and its action or option when it has several ("levels.approve",
- * "catalog_check.init_baseline"); "build." and the mode for scripts/build.py. Dashes become "_".
+ * "catalog_check.init_baseline"); "build." and the mode for scripts/build.py, "publish." and the mode for
+ * scripts/publish.py. Dashes become "_".
+ *
+ * Flags that only narrow a command are not rows of their own; they are pinned by the controller tests of
+ * the tab that passes them (variants --locale and manifest --arb-dir/--template: translate.controller.test.ts).
  */
 
 /** The screen tabs (the same ids as TabId in screens/protocol.ts). */
@@ -114,12 +118,16 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // ---- Run > Translate ----
   control("run.dry_run", "translate"),
   control("run.real", "translate", { also: ["overview"], note: "a real run: only the user's click gives the go-ahead" }),
+  // Regional English: one tick per language sends variants --locale for the ticked ones.
   control("variants", "translate"),
   auto("manifest.check", "translate"),
   auto("manifest.dry_run", "translate"),
+  // The list's "Choose the files by hand" part sends manifest --arb-dir and --template.
   control("manifest.write", "translate"),
-  // The gear option "run in the background when idle" shows "Not available yet": it would start the helper.
-  without("daemon.serve", "translate", "blocked", "waits on the background-run ruling (O3: D1, D24, D27)"),
+  // Start and Stop on the Translate screen's helper card; the click builds `daemon serve --no-browser` only.
+  // The owner go-ahead is never set by it. The gear option "run in the background when idle" stays
+  // "Not available yet": it is the separate O3 ruling (when the helper may start itself).
+  control("daemon.serve", "translate"),
 
   // ---- Run > Review ----
   auto("levels.list", "review"),
@@ -178,6 +186,10 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("build.test", "settings", { dev: true }),
   control("build.package", "settings", { dev: true }),
   control("build.screens", "settings", { dev: true }),
+  // The release script: its dry run is Preview Release beside the build steps. The real release pushes,
+  // tags and uploads and asks about sign-ins at a console, so it is run from a terminal by the maintainer.
+  control("publish.dry_run", "settings", { dev: true }),
+  without("publish.full", "settings", "none", "pushes, tags and uploads, and asks at a console; the maintainer runs it in a terminal", { dev: true }),
 
   // ---- Setup > Engines ----
   auto("qwen_status", "engines", { by: "engines.status" }),

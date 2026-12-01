@@ -178,3 +178,67 @@ describe("translate screen states", () => {
     assert.ok(l.panel.querySelectorAll("input.translate-tick").every((b) => b.disabled));
   });
 });
+
+describe("translate screen: helper, regional ticks and the text list place", () => {
+  const helper = (over: Record<string, unknown>) => ({ canStart: true, running: false, ownedHere: false, busy: false, notice: "", ...over });
+
+  it("a stopped helper offers Start; the click sends helperStart; a state from an older extension draws no helper card", () => {
+    const l = show("ready", { helper: helper({}) });
+    assert.match(l.panel.textContent, /The helper is not running\./);
+    button(l.panel, "Start Background Helper").click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "helperStart", args: null });
+    // The helper never becomes the tab's primary: Translate stays the one primary.
+    assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
+    const old = show("ready");
+    assert.ok(!old.panel.textContent.includes("Background helper"));
+  });
+
+  it("a helper this window started offers Stop; one started elsewhere says where to stop it and offers no button", () => {
+    const mine = show("ready", { helper: helper({ running: true, ownedHere: true }) });
+    button(mine.panel, "Stop Background Helper").click();
+    assert.deepEqual(mine.posted[mine.posted.length - 1], { type: "op", tab: "translate", op: "helperStop", args: null });
+    const other = show("ready", { helper: helper({ running: true }) });
+    assert.match(other.panel.textContent, /Started outside this window\./);
+    assert.equal(other.panel.querySelectorAll("button").filter((b) => /Background Helper/.test(b.textContent)).length, 0);
+  });
+
+  it("an unknown status says it is checking, with no Start; a failed start shows its line", () => {
+    const l = show("ready", { helper: helper({ running: null }) });
+    assert.match(l.panel.textContent, /Checking the helper/);
+    assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Start Background Helper").length, 0);
+    const failed = show("ready", { helper: helper({ notice: "The background helper could not be started. Check that Python is installed." }) });
+    assert.match(failed.panel.textContent, /could not be started/);
+  });
+
+  it("two regional languages show a tick each; unticking sends regionalTick; none ticked turns the button off", () => {
+    const two = { locales: ["en-GB", "en-AU"], writes: 2, create: [], changes: [], errors: 0, names: { "en-GB": "English (UK)", "en-AU": "English (Australia)" } };
+    const l = show("ready", { regional: { ...two, off: [] } });
+    const boxes = l.panel.querySelectorAll("input.translate-tick").filter((b) => /^Write /.test(b.getAttribute("aria-label") || ""));
+    assert.equal(boxes.length, 2);
+    assert.ok(boxes.every((b) => b.checked));
+    boxes[1].checked = false;
+    boxes[1].dispatch("change");
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "op", tab: "translate", op: "regionalTick", args: { locale: "en-AU", on: false } });
+    const none = show("ready", { regional: { ...two, off: ["en-GB", "en-AU"] } });
+    assert.match(none.panel.textContent, /Tick a language to write\./);
+    assert.equal(button(none.panel, "Create Regional English").disabled, true);
+    // One regional language has nothing to choose, so no ticks.
+    const one = show("ready", { regional: { ...two, locales: ["en-GB"], off: [] } });
+    assert.equal(one.panel.querySelectorAll("input.translate-tick").filter((b) => /^Write /.test(b.getAttribute("aria-label") || "")).length, 0);
+  });
+
+  it("the text list part shows the found state, picks send their ops, and a chosen place offers the update and Reset", () => {
+    const place = (over: Record<string, unknown>) => ({ manifestPlace: { folder: null, template: null, canPick: true, ...over } });
+    const auto = show("ready", place({}));
+    assert.match(auto.panel.textContent, /Found automatically/);
+    button(auto.panel, "Choose Folder…").click();
+    assert.deepEqual(auto.posted[auto.posted.length - 1], { type: "op", tab: "translate", op: "manifestFolder", args: null });
+    button(auto.panel, "Choose File…").click();
+    assert.deepEqual(auto.posted[auto.posted.length - 1], { type: "op", tab: "translate", op: "manifestTemplate", args: null });
+    const chosen = show("ready", { manifest: { stale: false, differences: [] }, ...place({ folder: "D:/p/lib/l10n" }) });
+    assert.match(chosen.panel.textContent, /D:\/p\/lib\/l10n/);
+    assert.ok(button(chosen.panel, "Update Flutter Text List"));
+    button(chosen.panel, "Find Them Automatically").click();
+    assert.deepEqual(chosen.posted[chosen.posted.length - 1], { type: "op", tab: "translate", op: "manifestReset", args: null });
+  });
+});

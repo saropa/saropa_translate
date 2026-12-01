@@ -456,6 +456,21 @@ describe("settings controller", () => {
     assert.deepEqual(r.runs[1].args, ["package"]);
   });
 
+  it("Preview Release asks first, then runs publish.py in dry-run mode only; without the developer option nothing happens", async () => {
+    const off = rig();
+    await off.op("release");
+    assert.equal(off.asked.length + off.runs.length, 0);
+    const r = rig({ dev: true });
+    await r.op("release");
+    // Nothing runs from the op: the install file is written into the tool folder, so the bar comes first.
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.asked.length, 1);
+    await r.click();
+    assert.deepEqual([r.runs[0].script, r.runs[0].args], ["publish", ["dry-run"]]);
+    // Never the real release: no run of this tab carries the full mode.
+    assert.ok(!r.runs.some((run) => run.args.includes("full")));
+  });
+
   it("counts the setup items that need attention, fixable ones are yellow, not red", () => {
     assert.equal(controller.count(rig().ctx), 3);
     assert.equal(controller.level!(rig().ctx), "attention");

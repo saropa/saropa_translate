@@ -21,9 +21,13 @@ const repoFile = (...parts: string[]): string => fs.readFileSync(path.join(REPO,
 
 const TRANSLATE_PY = repoFile("scripts", "translate.py");
 const BUILD_PY = repoFile("scripts", "build.py");
+const PUBLISH_PY = repoFile("scripts", "publish.py");
 const COMMANDS = [...TRANSLATE_PY.matchAll(/Command\("([a-z_]+)"/g)].map((m) => m[1]);
 const MODES = [...(/MODES: dict\[str, tuple\[str, \.\.\.\]\] = \{([\s\S]*?)\n\}/.exec(BUILD_PY)![1])
   .matchAll(/"([a-z]+)": \(/g)].map((m) => m[1]);
+// The mode words of publish.py ("dry-run" becomes "dry_run" in an id).
+const PUBLISH_MODES = [...(/add_argument\("mode",[^)]*choices=\(([^)]*)\)/.exec(PUBLISH_PY)![1]).matchAll(/"([a-z-]+)"/g)]
+  .map((m) => m[1].replace(/-/g, "_"));
 const IDS = new Set(INVENTORY.map((e) => e.id));
 
 /** True when some row is the command itself or one of its actions. */
@@ -52,7 +56,7 @@ describe("inventory matches the entry scripts", () => {
   it("every translate.py command has a row, and no row names a command that does not exist", () => {
     assert.ok(COMMANDS.length >= 30);
     assert.deepEqual(COMMANDS.filter((name) => !hasRows(name)), []);
-    const madeUp = INVENTORY.filter((e) => commandOf(e.id) !== "build" && !COMMANDS.includes(commandOf(e.id)));
+    const madeUp = INVENTORY.filter((e) => !["build", "publish"].includes(commandOf(e.id)) && !COMMANDS.includes(commandOf(e.id)));
     assert.deepEqual(madeUp.map((e) => e.id), []);
   });
 
@@ -60,6 +64,28 @@ describe("inventory matches the entry scripts", () => {
     assert.deepEqual(MODES.filter((mode) => !IDS.has(`build.${mode}`)), []);
     const madeUp = INVENTORY.filter((e) => commandOf(e.id) === "build" && !MODES.includes(e.id.slice(6)));
     assert.deepEqual(madeUp.map((e) => e.id), []);
+  });
+
+  it("every publish.py mode has a row, and no row names a mode that does not exist", () => {
+    // A parse that finds no mode would pass on nothing.
+    assert.deepEqual([...PUBLISH_MODES].sort(), ["dry_run", "full"]);
+    assert.deepEqual(PUBLISH_MODES.filter((mode) => !IDS.has(`publish.${mode}`)), []);
+    const madeUp = INVENTORY.filter((e) => commandOf(e.id) === "publish" && !PUBLISH_MODES.includes(e.id.slice(8)));
+    assert.deepEqual(madeUp.map((e) => e.id), []);
+  });
+
+  it("publish: only the dry run has a control; the real release stays in a terminal, both developer only", () => {
+    assert.equal(inventoryEntry("publish.dry_run")?.reach, "control");
+    assert.equal(inventoryEntry("publish.dry_run")?.tab, "settings");
+    assert.equal(inventoryEntry("publish.full")?.reach, "none");
+    assert.ok(inventoryEntry("publish.full")?.note);
+    assert.ok(inventoryEntry("publish.dry_run")?.dev && inventoryEntry("publish.full")?.dev);
+  });
+
+  it("daemon serve is offered on Translate (it is no longer blocked), and its row says the go-ahead is untouched", () => {
+    const row = inventoryEntry("daemon.serve");
+    assert.equal(row?.reach, "control");
+    assert.equal(row?.tab, "translate");
   });
 
   it("every subcommand of a command has its own row", () => {
