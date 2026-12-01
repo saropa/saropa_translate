@@ -38,3 +38,14 @@ The tool now keeps its own per-project issue record in a SQLite database in its 
 - Open contacts and saropa.com in a real window; confirm that issues appear from the tool's checks and that nothing is written into the projects.
 - Package the `.vsix` and confirm it writes only under `%LOCALAPPDATA%\saropa-translate\issues\`.
 - Run two writers against the database at once (a project check and an `issues add` together) and confirm neither fails.
+
+## Ignore action
+
+A follow-up slice lets a person ignore a known, accepted issue with a short reason (commits `ffa76ea`, `a018109`).
+
+- Built: database layout 2 (nullable `ignored_at`, `ignored_by`, `ignore_reason`; status `ignored`), with an in-place migration from layout 1 in one transaction that adds only missing columns and rolls back on failure. CLI `issues ignore <folder> N --reason TEXT [--by WHO]` and `issues unignore <folder> N [--by WHO]` (number positional, as for `note` and `close`), `ignored` and `unignored` events, `summary.ignored`; contract, catalog and fixtures (`issues.ignored.json`, `issues-change.ignore.json`) updated.
+- Rules: an ignored issue is still updated by checks but keeps its status, never counts toward `broken`/`warning` or the sidebar number, and is never raised as new. Absent from a complete run of its source, it closes by the normal rule with the ignore reason in the closing event. Stop Ignoring restores `reopened` when the last lifecycle event was a reopen, else `open`. Adding the text of an ignored hand-made issue returns it unchanged.
+- Extension: Ignore opens an inline one-line reason field in the detail card and confirms inline; Stop Ignoring runs on its click. New Ignored segment, neutral status for ignored rows and cards, controls and inventory rows `issues.ignore` and `issues.unignore`.
+- Review fix: the screen kept the reason field's marker after a successful ignore, so the field reopened with the old reason after Stop Ignoring.
+- Tests: `test_issues` 37 pass (8 added: ignore, re-detect while ignored, close while ignored, unignore, refusals, add of an ignored manual issue, layout-1 migration, migration rollback); `test_contract_fixtures`, `test_l10n_hardcoded`, `test_l10n_t`, `test_cli_json_flags` pass (101 with `test_issues`). Extension `issues.kind`, `issues.controller`, `issues.screen`, `inventory`, `contract`, Problems, host, kit, sidebar, marker and style guards: 309 pass, 0 fail.
+- Not verified: the Ignore flow in a real VS Code window and its screenshots in three themes; migration of a real layout-1 database written by the released build (covered by a synthetic layout-1 file only).
