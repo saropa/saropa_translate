@@ -1,0 +1,68 @@
+# Publishes the extension to Open VSX with trusted publishing (OIDC): no stored token.
+#
+# The .vsix is the one scripts/publish.py attached to the GitHub release; nothing is rebuilt
+# here, so Open VSX gets the same file the Marketplace got.
+#
+# The Open VSX trusted publisher is registered for this file name (release.yml) with no
+# environment. Renaming the file or adding "environment:" to the job breaks the exchange.
+name: release
+
+on:
+  # A release published by gh from a PC (a user sign-in) starts this. One created inside
+  # Actions with GITHUB_TOKEN would not.
+  release:
+    types: [published]
+  # For a release that raised no event (a .vsix attached later) or a failed run.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (vX.Y.Z)
+        required: true
+        type: string
+
+# Nothing by default; the one job asks for what it needs.
+permissions: {}
+
+# Two runs for one tag would race each other to the same upload.
+concurrency:
+  group: open-vsx-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  open-vsx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # download the release asset
+      id-token: write # the OIDC token Open VSX exchanges for a short-lived publish token
+    env:
+      # Passed as an environment variable, never pasted into a script: the tag is outside input.
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      # No checkout: no repository code runs in the job that can mint a publish token.
+      - name: Download the release .vsix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Only a plain release tag; anything else is refused before it names a file.
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::the tag is not vX.Y.Z"
+            exit 1
+          fi
+          # The exact name publish.py attaches; a missing asset fails here.
+          gh release download "$TAG" --pattern "saropa-translate-${TAG#v}.vsix" --dir dist
+
+      - uses: actions/setup-node@v5
+        with:
+          # ovsx needs Node 22 or newer.
+          node-version: "22"
+
+      # The ovsx version equals OVSX_VERSION in scripts/.shared/publish_flow.py (a test checks it).
+      # --skip-duplicate: a version Open VSX already has is success, so a rerun is safe.
+      # --trusted-publishing: fail when there is no ID token instead of looking for a stored one.
+      - name: Publish to Open VSX
+        run: |
+          set -euo pipefail
+          npx --yes ovsx@1.4.0 publish --packagePath "dist/saropa-translate-${TAG#v}.vsix" --skip-duplicate --trusted-publishing

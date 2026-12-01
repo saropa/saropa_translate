@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""publish: release the VS Code extension to the Marketplace and Open VSX, then tag and release on GitHub.
+"""publish: release the VS Code extension: Marketplace, tag, GitHub release (Open VSX follows it).
 
 Run (from the repo root):
     py -3 scripts/publish.py                  numbered menu on a console (Enter: full release); dry run otherwise
@@ -17,7 +17,8 @@ Menu (on a console, no arguments):
 Steps (step N of total, percent done, start time on a 12-hour clock, elapsed):
     1 preflight, 2 checks and tests (build.py full; every suite but the extension's npm
     test, which step 4 runs), 3 version and changelog,
-    4 package (build.py package), 5 VS Code Marketplace, 6 Open VSX,
+    4 package (build.py package), 5 VS Code Marketplace, 6 Open VSX (skipped here when
+    .github/workflows/release.yml publishes it from the GitHub release),
     7 commit and push, 8 tag, 9 GitHub release.
 The flow lives in ``scripts/.shared/publish_flow.py``, the prompt, colors and
 progress in ``scripts/.shared/publish_console.py``; the checks, tests and
@@ -43,7 +44,8 @@ finished release (pushed, tagged, GitHub release with the .vsix, every store)
 with no new changelog entries, preflight says there is nothing new to release.
 
 Credentials: the Marketplace sign-in is VSCE_PAT or a stored ``vsce login``;
-Open VSX needs OVSX_PAT (or --skip-open-vsx); GitHub needs ``gh auth login``.
+Open VSX needs no token when the committed release workflow publishes it (otherwise
+OVSX_PAT or --skip-open-vsx); GitHub needs ``gh auth login``.
 A token missing from the terminal's environment is read from the Windows
 environment settings. Retry on a sign-in check or an upload takes a new value
 from those settings, or else offers a hidden paste kept for this run only.
@@ -376,17 +378,23 @@ def _release_verdict(run: console.Run, plan: flow.Plan) -> int:
     exit code is 1.
     """
     done = [name for name in _PUBLIC_STEPS if run.status.get(name) == "PASS"]
+    # Said with either verdict: Open VSX is decided by the workflow, not by this run.
+    follow_up = flow.open_vsx_follow_up(plan)
     # Clean run: every step passed or was deliberately skipped by flag.
     if not run.ignored:
         run.summary(f"RELEASED {plan.tag}", True, dry_run=False)
         # The publisher page is only worth opening when the Marketplace has the version.
         if "the VS Code Marketplace" in plan.uploaded:
             print(f"[publish] {flow.MARKETPLACE_MANAGE_URL}{plan.publisher}")
+        if follow_up:
+            print(f"[publish] {follow_up}")
         return 0
     run.summary(f"NOT FULLY RELEASED {plan.tag}: {len(run.ignored)} ignored failure(s); done: "
                 + (", ".join(done) if done else "nothing public"), False, dry_run=False)
     print(f'[publish] finish the ignored steps, then run py -3 "{SCRIPTS / ENTRY}" full again '
           "(steps already done count as done).")
+    if follow_up:
+        print(f"[publish] {follow_up}")
     return 1
 
 
@@ -406,7 +414,7 @@ def menu(args: argparse.Namespace) -> int:
     A wrong entry asks again; Enter alone takes ``MENU_DEFAULT``.
     """
     print("publish.py modes:\n  1. Dry run: checks, tests, package; nothing written or uploaded\n"
-          "  2. Full release: version, package, Marketplace, Open VSX, commit, tag, GitHub release (default)\n"
+          "  2. Full release: version, package, Marketplace, commit, tag, GitHub release, Open VSX (default)\n"
           "  3. Tests only: every unit test, with the progress bar and the log; nothing is published")
     while True:
         try:
@@ -449,7 +457,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
                         help="full: release; dry-run: check only (default without a console)")
     parser.add_argument("--dry-run", dest="dry_flag", action="store_true", help="same as the dry-run mode")
     parser.add_argument("--version", help="release version X.Y.Z (default: one patch above the highest recorded)")
-    parser.add_argument("--skip-open-vsx", action="store_true", help="publish to the VS Code Marketplace only")
+    parser.add_argument("--skip-open-vsx", action="store_true", help="no Open VSX upload from this PC (does not stop the release workflow)")
     parser.add_argument("--force-tests", action="store_true",
                         help="run every test even when an identical clean pass is recorded")
     return parser.parse_args(argv)

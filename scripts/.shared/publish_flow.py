@@ -20,7 +20,8 @@ Steps of a full run, in order:
                      relative require resolves, and the .vsix activates in a throwaway
                      VS Code; a failure stops the run before any upload)
     5 marketplace    ``vsce publish --packagePath <vsix>``
-    6 open vsx       ``ovsx publish <vsix>`` (or skipped by flag)
+    6 open vsx       left to ``.github/workflows/release.yml`` when HEAD holds it (see
+                     below); otherwise ``ovsx publish <vsix>`` (or skipped by flag)
     7 commit, push   the three release files, by explicit path
     8 tag            annotated ``v<version>``, pushed
     9 release        GitHub release with the changelog section and the .vsix
@@ -31,6 +32,14 @@ is pushed and the version edits are undone with one ``git checkout``.
 Changelog: the root CHANGELOG.md is the only one edited. ``extension/CHANGELOG.md``
 is a git-ignored copy that ``vscode:prepublish`` (``extension/tools/changelog.js``)
 writes during ``build.py package``, so step 4 ships the heading step 3 wrote.
+
+Open VSX through GitHub Actions: when the committed release.yml publishes with
+trusted publishing, this flow uploads nothing to Open VSX and needs no OVSX_PAT.
+The workflow takes the .vsix from the GitHub release once the release is
+published (a release made by gh with a user sign-in starts it). The run never
+reports Open VSX as published and does not count it toward a finished release.
+``--skip-open-vsx`` cannot stop the workflow. The OVSX_PAT upload remains for a
+checkout without the workflow.
 
 Tokens: only their presence is read (``VSCE_PAT``, ``OVSX_PAT``); the value is
 never printed, logged or passed on a command line (vsce and ovsx read the
@@ -121,6 +130,10 @@ OPEN_VSX_API = "https://open-vsx.org/api"
 # the day. Raise it deliberately (npm view ovsx version) and check the "is already published"
 # wording in already_published against the new release.
 OVSX_VERSION = "1.4.0"
+# The workflow that publishes to Open VSX with OIDC. The name is part of the trusted publisher
+# registered at open-vsx.org, so renaming the file means registering again.
+RELEASE_WORKFLOW = ".github/workflows/release.yml"
+WORKFLOW_URL = "https://github.com/saropa/saropa_translate/actions/workflows/release.yml"
 # The lock-file entry of vsce; its "version" is the one source of the vsce release (see vsce_version).
 _VSCE_LOCK_KEY = "node_modules/@vscode/vsce"
 
@@ -505,6 +518,10 @@ class Plan:
     # but did not finish; the run then picks up where that one stopped instead of planning
     # the next patch.
     resume: bool = False
+    # True when the committed release workflow publishes to Open VSX (set by preflight).
+    open_vsx_by_actions: bool = False
+    # True once this run created the GitHub release: only a new release starts that workflow.
+    release_created: bool = False
     # The stores this run actually uploaded to (or that already had the version); the release
     # commit body and the verdict say only what is listed here.
     uploaded: list[str] = field(default_factory=list)
@@ -739,7 +756,9 @@ def open_vsx_counted(plan: Plan) -> bool:
     so Open VSX is left out of the count. The token is looked up read-only
     (environment, then the Windows settings); nothing is set or printed.
     """
-    if plan.skip_open_vsx:
+    # The workflow uploads after this run has ended, or fails on its own: counting it would
+    # resume a release that this flow has no step to finish.
+    if plan.skip_open_vsx or plan.open_vsx_by_actions:
         return False
     return bool(os.environ.get("OVSX_PAT", "").strip() or registry_env("OVSX_PAT"))
 
@@ -973,8 +992,28 @@ def check_marketplace(plan: Plan) -> list[str]:
     return []
 
 
+def workflow_handles_open_vsx() -> bool:
+    """Whether the commit at HEAD holds a release workflow that publishes with trusted publishing.
+
+    HEAD, not the working tree: a release event runs the workflow of the tagged
+    commit, so an uncommitted file would publish nothing.
+    """
+    shown = git("show", f"HEAD:{RELEASE_WORKFLOW}")
+    # Both are needed: without the release trigger a new release starts nothing.
+    return (shown.returncode == 0 and "--trusted-publishing" in shown.stdout
+            and "types: [published]" in shown.stdout)
+
+
 def check_open_vsx(plan: Plan) -> list[str]:
-    """OVSX_PAT from the environment or the Windows registry (or a paste on Retry)."""
+    """No token with the release workflow; else OVSX_PAT (environment, Windows registry or a paste)."""
+    # The workflow signs in with OIDC, so nothing on this PC is needed or read.
+    if plan.open_vsx_by_actions:
+        _note(plan, f"Open VSX is handled by GitHub Actions ({RELEASE_WORKFLOW}) when the GitHub release "
+                    "is published; no OVSX_PAT is needed")
+        # The flag only ever stopped the local upload; saying otherwise would be false.
+        if plan.skip_open_vsx:
+            _note(plan, "--skip-open-vsx cannot stop that workflow: a new GitHub release still goes to Open VSX")
+        return []
     # The owner can leave Open VSX out; then no token is needed.
     if plan.skip_open_vsx:
         _note(plan, "Open VSX skipped (--skip-open-vsx)")
@@ -1084,6 +1123,8 @@ def preflight(plan: Plan, requested_version: str | None) -> dict[str, list[str]]
     Ignore, Retry or Abort per check after showing them all at once.
     """
     plan.requested = requested_version
+    # Read first: the version check (resume state) and the Open VSX check both depend on it.
+    plan.open_vsx_by_actions = workflow_handles_open_vsx()
     found = {check.name: run_check(check, plan) for check in CHECKS}
     plan.blockers = [problem for problems in found.values() for problem in problems]
     return found
@@ -1465,7 +1506,23 @@ def github_release(plan: Plan) -> bool:
     finally:
         Path(notes.name).unlink(missing_ok=True)
     print_captured(result)
-    return result.returncode == 0
+    # A newly published release is the event that starts the Open VSX workflow; attaching a
+    # file to an existing release (above) raises no such event.
+    plan.release_created = result.returncode == 0
+    return plan.release_created
+
+
+def open_vsx_follow_up(plan: Plan) -> str:
+    """What to say about Open VSX after a run that leaves it to the workflow (``""`` otherwise).
+
+    Never says published: this run does not see the workflow's result.
+    """
+    if not plan.open_vsx_by_actions:
+        return ""
+    if plan.release_created:
+        return f"Open VSX: handled by GitHub Actions, not confirmed by this run. Check {WORKFLOW_URL}"
+    return ("Open VSX: this run published no new GitHub release, so it did not start the workflow. "
+            f"Once release {plan.tag} has {plan.vsix.name}: gh workflow run release.yml -f tag={plan.tag}")
 
 
 def cd_command(folder: Path | str, windows: bool | None = None) -> str:
@@ -1518,7 +1575,14 @@ def remaining_commands(plan: Plan, from_step: str) -> list[str]:
 
 
 def skip_reason(plan: Plan, step: str) -> str:
-    """Why *step* is left out of this run (``""`` when it runs): a flag or an ignored sign-in."""
+    """Why *step* is left out of this run (``""`` when it runs): flag, ignored sign-in or workflow."""
+    # The workflow owns Open VSX: the local upload never runs, and the reason says what will.
+    if step == "open vsx" and plan.open_vsx_by_actions:
+        if plan.skip_github:
+            return "not published: the release workflow needs the GitHub release, which is skipped"
+        if plan.skip_open_vsx:
+            return "--skip-open-vsx does not stop the release workflow on a new GitHub release"
+        return "handled by GitHub Actions after the GitHub release; not published by this run"
     if step == "marketplace" and plan.skip_marketplace:
         return "Marketplace sign-in ignored"
     # The flag and an ignored missing token both set skip_open_vsx; the reason tells them apart.

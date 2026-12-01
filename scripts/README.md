@@ -85,6 +85,16 @@ git-ignored copy written by `extension/tools/changelog.js` (`npm run changelog`)
 `vscode:prepublish` runs before every `vsce package`, so `build.py package` and `publish.py` always
 ship the current text; `build.py package` refuses a `.vsix` without it.
 
+Open VSX is published by `.github/workflows/release.yml`, not from this PC, when the committed
+workflow is present: it takes the `.vsix` from the published GitHub release and signs in with
+trusted publishing (OIDC), so no `OVSX_PAT` is needed. The Open VSX step is skipped and says
+"handled by GitHub Actions"; the run does not confirm the result and does not count Open VSX toward
+a finished release. `--skip-open-vsx` does not stop the workflow. Attaching a `.vsix` to an
+existing release starts nothing; run `gh workflow run release.yml -f tag=vX.Y.Z` (also the way to
+retry a failed run; a version Open VSX already has counts as success). The trusted publisher
+registration at open-vsx.org names `saropa/saropa_translate`, `release.yml` and no environment.
+The `OVSX_PAT` notes below apply only without the workflow.
+
 Sign-ins: the Marketplace uses `VSCE_PAT` or a stored `vsce login`; Open VSX needs `OVSX_PAT` (or
 `--skip-open-vsx`); GitHub needs `gh auth login`. A token missing from the terminal is also read
 from the Windows environment settings, so `setx OVSX_PAT <token>` in another window followed by R

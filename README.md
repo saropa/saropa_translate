@@ -44,7 +44,7 @@ happened. The test set is `bench/sets/round1.jsonl`.
 
 | Path | Content |
 |---|---|
-| `scripts/` | Three entry points and a README: `translate.py` (translation tools: validators, engine status, models, bench, `run` translates through the hub engine; numbered menu or `translate.py <command>`) `build.py` (checks, then tests; `package` builds the VS Code install file) and `publish.py` (releases the extension to the VS Code Marketplace and Open VSX; dry run by default) |
+| `scripts/` | Three entry points and a README: `translate.py` (translation tools: validators, engine status, models, bench, `run` translates through the hub engine; numbered menu or `translate.py <command>`) `build.py` (checks, then tests; `package` builds the VS Code install file) and `publish.py` (releases the extension to the VS Code Marketplace and GitHub, from which a workflow publishes to Open VSX; dry run by default) |
 | `scripts/.shared/` | Library modules; `commands/` holds the command files, `hooks/` the git hook helpers, `i18n/` the pipeline ported from saropa_lints |
 | `extension/` | The VS Code extension (TypeScript) |
 | `bench/` | Benchmark test set |

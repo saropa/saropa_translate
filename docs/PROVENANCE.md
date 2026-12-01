@@ -101,6 +101,8 @@ Changes from the source:
   propagation polling, major-version tag, post-release version bump.
 - Open VSX reads `OVSX_PAT` from the environment; the source passed it as `-p <token>` on the
   command line, where other processes can read it.
+- With `.github/workflows/release.yml` committed, Open VSX is published by that workflow from the
+  GitHub release with trusted publishing, and the local upload and its token are not used.
 - The store uploads run before the commit, so a failed upload leaves nothing pushed.
 - Progress lines show done of total, percent, the 12-hour start time and the elapsed time.
 

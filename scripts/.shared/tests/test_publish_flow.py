@@ -386,6 +386,59 @@ class CredentialTests(unittest.TestCase):
         self.assertIn("VSCE_PAT", plan.blockers[0])
         self.assertIn("OVSX_PAT", plan.blockers[1])
 
+    def test_release_workflow_needs_no_token(self):
+        """With the release workflow no OVSX_PAT is looked up or needed, and Open VSX is not counted."""
+        plan = flow.Plan(dry_run=True, skip_open_vsx=False, open_vsx_by_actions=True)
+        with mock.patch.object(flow, "refresh_env") as lookup:
+            self.assertEqual(flow.check_open_vsx(plan), [])
+        lookup.assert_not_called()
+        self.assertFalse(flow.open_vsx_counted(plan))
+        self.assertIn("GitHub Actions", plan.notes[0])
+
+    def test_release_workflow_skip_reasons_never_claim_published(self):
+        """Each reason says what really happens; no local ovsx command is offered."""
+        plan = flow.Plan(dry_run=True, skip_open_vsx=False, version="0.2.5", name="x", open_vsx_by_actions=True)
+        self.assertIn("not published by this run", flow.skip_reason(plan, "open vsx"))
+        self.assertFalse(any("ovsx" in c for c in flow.remaining_commands(plan, "marketplace")))
+        plan.skip_open_vsx = True
+        self.assertIn("does not stop", flow.skip_reason(plan, "open vsx"))
+        plan.skip_github = True
+        self.assertIn("not published", flow.skip_reason(plan, "open vsx"))
+
+    def test_release_workflow_follow_up(self):
+        """A new release points at the runs page; without one the dispatch command is given."""
+        plan = flow.Plan(dry_run=False, skip_open_vsx=False, version="0.2.5", name="x")
+        self.assertEqual(flow.open_vsx_follow_up(plan), "")
+        plan.open_vsx_by_actions = True
+        self.assertIn("gh workflow run release.yml -f tag=v0.2.5", flow.open_vsx_follow_up(plan))
+        plan.release_created = True
+        self.assertIn("not confirmed", flow.open_vsx_follow_up(plan))
+
+    def test_workflow_is_read_from_head(self):
+        """A workflow missing at HEAD, or without trusted publishing, leaves the token path in place."""
+        text = (flow.REPO / flow.RELEASE_WORKFLOW).read_text(encoding="utf-8")
+        for code, out, expected in ((0, text, True), (128, "", False), (0, "types: [published]", False)):
+            answer = mock.Mock(returncode=code, stdout=out)
+            with mock.patch.object(flow, "git", return_value=answer) as git:
+                self.assertEqual(flow.workflow_handles_open_vsx(), expected)
+            git.assert_called_once_with("show", "HEAD:.github/workflows/release.yml")
+
+    def test_release_workflow_file(self):
+        """Rules the workflow must keep: the ovsx pin, the flags, no environment, no inline input."""
+        text = (flow.REPO / flow.RELEASE_WORKFLOW).read_text(encoding="utf-8")
+        self.assertIn(f"ovsx@{flow.OVSX_VERSION} publish", text)
+        self.assertIn("--skip-duplicate --trusted-publishing", text)
+        self.assertIn("id-token: write", text)
+        # The registration names no environment, so the job must not declare one.
+        self.assertNotRegex(text, r"(?m)^\s*environment:")
+        self.assertNotIn("OVSX_PAT", text)
+        # Outside input reaches scripts only through the environment.
+        scripts = text.split("run: |\n")[1:]
+        self.assertEqual(len(scripts), 2)
+        for script in scripts:
+            body = script.split("\n\n")[0]
+            self.assertNotIn("${{", body)
+
     def test_skip_open_vsx_needs_no_token(self):
         """With --skip-open-vsx a missing OVSX_PAT is a note, not a blocker."""
         plan = flow.Plan(dry_run=True, skip_open_vsx=True, publisher="p")
