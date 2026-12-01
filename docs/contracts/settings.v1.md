@@ -13,6 +13,31 @@ changes nothing. Read only. Exit `0`; `1` a damaged settings file (nothing on st
 | `projects` | list of `{name, editable, editable_reason, settings, config_findings}` |
 | `keys` | list of `{engine_id, status}` (`present`, `absent`); never a key |
 | `source` | `{shared, projects, keys}` (descriptive strings; `keys` is `"key store not available"` off Windows) |
+| `catalog` | `{groups, rows}`: every setting a person can change, from `hub/settings/catalog.py` (added for the settings UI plan, step 1; additive) |
+| `effective` | `{<row id>: {value, source}}` for each tool-side shared row (`B1`-`B59`); `source` is `saved` or `default` (additive) |
+
+`catalog.groups[]`, in screen order: `{id, place, developer, label, about}`. `place` is `settings`,
+`settings_developer`, `engines`, `audit_overview`, `audit_problems` or `run_translate`. `label` and
+`about` (the (i) explanation, a short narrative paragraph) are in the tool's message language.
+
+`catalog.rows[]`, in plan order (`A1`..`H1`): `{id, store, path, group, control, choices, joint, developer,
+default, default_from, label, about, read_only, read_only_reason, confirm}`.
+
+| Field | Meaning |
+|---|---|
+| `store` | `vscode`, `shared_top`, `shared`, `models`, `project_tool`, `project_file`, `projects`, `keys`, `environment`, `extension` |
+| `path` | where the value lives in its store (dotted JSON path, VS Code setting name, or variable name) |
+| `control` | `toggle`, `pick`, `segments`, `checklist`, `list`, `time`, `days`, `folder`, `button`, `readonly` |
+| `choices` | fixed values a `pick` or `segments` offers; `null` means "No limit" or "Not set"; `[]` when free |
+| `joint` | rows edited by one control share this name (`overnight`, `auto_pause`, `job_alerts`...) or null |
+| `developer` | shown only in the developer view (true also for every row of a developer group) |
+| `default`, `default_from` | the value the code applies when nothing is saved, and the code or file that sets it |
+| `read_only`, `read_only_reason` | true with the reason text when the row is shown but not changed on screen |
+| `confirm` | the inline confirm sentence for a change that widens what the tool may do, or null |
+
+`effective`: a value not saved, or saved as null, reports the row default with `source: "default"`,
+because the code applies that default (6 GPU-hours per night, 3 failed tries). VS Code, project,
+environment and extension rows are not in `effective`; the extension and `projects[]` give those.
 
 `shared` sections and their empty values:
 

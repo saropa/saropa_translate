@@ -6,9 +6,11 @@ Schema (JSON until a YAML reader is approved)::
 
     {"schema": "registry.v1",
      "projects": {"saropa_lints": {"path": "d:\\\\src\\\\saropa_lints", "active": true,
-                                   "migration_approved": false, "locales": ["de"],
-                                   "priority": 1, "window": "overnight"}},
+                                   "migration_approved": false, "locales": ["de"]}},
      "schedule": {...}}
+
+There is no per-project priority or run window: the window is chosen per
+run on Run > Translate (settings UI ruling O-S6).
 
 ``migration_approved`` records the owner's per-project migration approval
 (ruling D30); how the owner records it is still open, so it defaults to

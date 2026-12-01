@@ -195,6 +195,13 @@
       "profile": "generic"
     },
     {
+      "name": "hub_settings",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/settings.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/settings.json",
+      "profile": "generic"
+    },
+    {
       "name": "dashboard_benchmark",
       "adapter": "web_json",
       "source": "dashboard/strings/benchmark.en.json",

@@ -37,6 +37,12 @@ def read(root: Path) -> dict:
     return model_settings.load_selection(models_folder(root)) or {}
 
 
+def read_per_language(root: Path) -> dict:
+    """The saved model per language (``per_locale``), or an empty object; the settings catalog reports it."""
+    model_settings, _, _ = _modules()
+    return model_settings.load_locale_selections(models_folder(root))
+
+
 def check(value: dict, root: Path) -> tuple[list[str], dict | None]:
     """Problems with a requested selection, and the resolved model and version.
 

@@ -31,7 +31,9 @@ from hub.project_config._io import (
     write_json_atomic,
 )
 
-from . import fields, keys_bridge, models_bridge, paths, registry
+from hub.l10n import t
+
+from . import catalog, fields, keys_bridge, models_bridge, paths, registry
 
 SCHEMA = "settings.v1"
 SHARED_FILE_SCHEMA = "settings-shared.v1"
@@ -187,9 +189,14 @@ def view(root=None, *, key_store=None) -> dict:
     except registry.RegistryError as exc:
         raise SettingsError(str(exc)) from exc
     keys, key_source = keys_bridge.read(base, models_bridge.keyed_engines(), key_store)
+    # Settings UI plan step 1: every setting with its explanation, and the value in use for each tool-side
+    # shared setting. The doc is read again (cheap) so "saved" means saved, not filled in with defaults.
+    doc = _shared_doc(base)
+    in_use = catalog.effective(doc["shared"], doc, shared["model_selection"], models_bridge.read_per_language(base))
     return {"schema": SCHEMA, "ui_locale": ui_locale, "shared": shared,
             "projects": [_project_view(base, e) for e in entries], "keys": keys,
-            "source": {"shared": "hub settings folder", "projects": "per project", "keys": key_source}}
+            "source": {"shared": "hub settings folder", "projects": "per project", "keys": key_source},
+            "catalog": catalog.as_data(t), "effective": in_use}
 
 
 def history(root=None) -> list[dict]:

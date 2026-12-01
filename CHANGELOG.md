@@ -160,6 +160,12 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   word (`root`, `build`, `user`): such a name now counts only inside a home-folder path.
 - Fixed a wrong `[log]` link under a bare "Unreleased" heading going unnoticed: the release checks
   the renamed heading before it writes any version file.
+- Added the settings catalog (`hub/settings/catalog.py`, settings UI plan step 1): all 137 settings
+  across eight stores with store, path, default (read from the code that applies it), group, control,
+  choices and confirm text, plus a label and a plain-language explanation for each in the new
+  `settings` string area. `settings show --json` adds `catalog` and `effective` (value in use, saved or
+  default), so the night limit shows 6 hours and failed tries 3 instead of "no limit". Tests fail for a
+  setting without a control or explanation, and for a VS Code setting missing from the catalog.
 
 ---
 
