@@ -31,7 +31,7 @@ from pathlib import Path
 from hub import audit as _audit
 from hub import configcheck
 from hub.audit import c5
-from hub.configcheck import files
+from hub.configcheck import files, notefix, runner as _rules
 from hub.keyscan import KeyScanError
 from hub.l10n import t
 from hub.memory import StoreReadError
@@ -116,6 +116,17 @@ def _manifest_notes(found: project.Found) -> list[dict]:
             for d in detect.unlisted(detect.detect(found.folder), sources)]
 
 
+def _with_fixes(notes: list[dict]) -> list[dict]:
+    """Give every settings note its ``fix`` sentence and its group ``title``.
+
+    A note without a fix is a warning with no way out (owner rule), and the screen groups the many
+    near-identical notes of one rule into one card, which needs one title and one fix per rule.
+    The titles come from the rule registry, read here so a rule's summary stays in one place.
+    """
+    summaries = {rule.rule_id: rule.summary for rule in _rules.all_rules()}
+    return notefix.decorate(notes, summaries)
+
+
 def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[str] | None]:
     """``(settings_notes, C5 config findings, rules that ran)`` of the settings check (``doctor``).
 
@@ -134,7 +145,7 @@ def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[
             checked = configcheck.checked_rules(found.folder, failures=failures)
     except Exception as exc:  # noqa: BLE001 - a broken walk must not hide the rest of the check
         # Fix: one crash here used to end the whole check; now it is one note and the rest goes on.
-        return [_failed_note(t("health.settings.all_failed", error=f"{type(exc).__name__}: {exc}"))], [], None
+        return _with_fixes([_failed_note(t("health.settings.all_failed", error=f"{type(exc).__name__}: {exc}"))]), [], None
     # A rule that fails in both the predicate and the run is said once.
     crashed: dict[str, str] = {}
     for rule_id, error in failures:
@@ -153,7 +164,7 @@ def _settings_notes(found: project.Found) -> tuple[list[dict], list[dict], list[
     c5_items = [{"rule_id": f.rule_id, "severity": f.severity, "evidence": f.evidence, "detail": f.detail,
                  "audit_ref": f.audit_ref} for f in items]
     # A rule that crashed did not run, so its silence must never close a report as clean.
-    return notes, c5_items, [rule_id for rule_id in checked if rule_id not in crashed]
+    return _with_fixes(notes), c5_items, [rule_id for rule_id in checked if rule_id not in crashed]
 
 
 def _add_settings(doc: dict, found: project.Found, doctor: bool, progress: Progress) -> None:
