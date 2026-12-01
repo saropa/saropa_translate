@@ -1805,11 +1805,11 @@
       "issue": null
     },
     {
-      "id": "u-d5221e4371b7b7f0",
+      "id": "m-97011aea1dc3fb70",
       "group": "unused:maybe_used",
       "severity": "unused",
       "kind": "maybe_used",
-      "key": "status_archived",
+      "key": "*",
       "locale": "en",
       "resource": "lib/l10n/app_en.arb",
       "english": "",
@@ -1824,6 +1824,10 @@
       ],
       "repair": null,
       "dynamic": true,
+      "count": 1,
+      "examples": [
+        "status_archived"
+      ],
       "words": [],
       "allow": null,
       "actions": [

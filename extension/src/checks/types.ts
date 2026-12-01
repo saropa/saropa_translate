@@ -189,7 +189,7 @@ export interface ProjectCheck {
    * `dynamic` true: uncertain (code may still read it), not in `totals.unused`, never removable.
    * `reason` and `where` (the evidence) come from tools with key scanner keyscan.2; older documents lack them.
    */
-  unused: { key: string; resource: string; dynamic: boolean; reason?: string; where?: { file: string; line: number }[];
+  unused: { key: string; resource: string; dynamic: boolean; reason?: string; pattern?: string; where?: { file: string; line: number }[];
     /** The English file and the key's line in it (null when unknown); absent from older tool versions. */
     file?: string; line?: number | null }[];
   /** `fix` (what to change and where) and `title` (the kind's name) are absent from older tool versions. */

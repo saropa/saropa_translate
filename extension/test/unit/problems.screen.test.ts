@@ -122,15 +122,22 @@ describe("Problems screen: the list", () => {
     assert.ok(fix.classList.contains("kit-framed") && fix.classList.contains("level-problem"));
   });
 
-  it("lists uncertain texts apart from unused ones, with the reason and next step and no Remove", () => {
+  it("lists uncertain texts apart from unused ones as one summary row per pattern, with one instruction and no Remove", () => {
     const s = screen();
     s.show(model());
     const text = s.panel().textContent;
     assert.ok(text.includes("Unused texts") && text.includes("Maybe still used"));
-    const maybe = row(s.panel(), unusedId("lib/l10n/app_en.arb", "status_archived"));
-    assert.ok(maybe.textContent.includes("Maybe used"));
-    assert.ok(maybe.textContent.includes("The app builds a text name while it runs"));
-    assert.ok(maybe.textContent.includes("Check whether the app still shows this text"));
+    // The group says what to do once; its rows repeat neither that sentence nor a "Why" disclosure.
+    assert.equal(text.split("Nothing to remove here").length - 1, 1);
+    assert.ok(!text.includes("Check whether the app still shows this text"));
+    // Nothing here is actionable, so the group starts closed (its rows are not shown until it is opened).
+    assert.ok(!rowIds(s.panel()).some((id) => id.startsWith("m-")));
+    openGroups(s.panel());
+    const maybe = row(s.panel(), rowIds(s.panel()).find((id) => id.startsWith("m-"))!);
+    assert.ok(maybe.textContent.includes("The app builds text names while it runs"));
+    assert.ok(maybe.textContent.includes("1 text"));
+    // Neutral information: no badge word on the row.
+    assert.ok(!maybe.textContent.includes("Maybe used"));
     const removes = (node: FakeElement) => node.findAll((el) => el.tagName === "button" && el.textContent === "Remove");
     assert.equal(removes(maybe).length, 0);
     assert.equal(removes(row(s.panel(), unusedId("lib/l10n/app_en.arb", "oldBanner"))).length, 1);
@@ -332,8 +339,8 @@ describe("Problems screen strings", () => {
       "maybe_used"]) {
       assert.ok(catalog[`problems.kind.${kind}`] && catalog[`problems.meaning.${kind}`], kind);
     }
-    // An uncertain row's badge word and every reason the unused scan can give.
-    assert.ok(catalog["problems.severity.maybe_used"] && catalog["problems.unused.next"]);
+    // The count of a maybe-used summary row and every reason the unused scan can give.
+    assert.ok(catalog["problems.maybe.count.one"] && catalog["problems.maybe.count.other"]);
     for (const reason of ["dynamic_prefix", "dynamic_unknown", "name_in_source", "scan_untrusted"]) {
       assert.ok(catalog[`problems.unused.reason.${reason}`], reason);
     }
