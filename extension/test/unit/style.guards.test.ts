@@ -28,8 +28,11 @@ const l10n = require(path.join(EXTENSION, "tools", "l10n.js")) as { collect(): M
 const OLD_SOURCES = new Set(["bridge.ts", "contract.ts", "daemonClient.ts", "extension.ts",
   "fallback.ts", "features.ts", "logFile.ts", "notifier.ts", "pageGate.ts", "paths.ts", "project.ts", "setup.ts",
   "sidebar.ts", "sidebarModel.ts", "statusBar.ts", "types.ts", "webviewHtml.ts"]);
-/** package.nls.json keys of the old manifest entries that use a banned word. */
-const OLD_NLS_PREFIXES = ["command.", "config.", "extension.", "sidebar.", "view."];
+/**
+ * package.nls.json keys of the old manifest entries that use a banned word. "config." left the list
+ * with settings UI plan step 6 (gap G10): the VS Code setting descriptions are now checked in full.
+ */
+const OLD_NLS_PREFIXES = ["command.", "extension.", "sidebar.", "view."];
 /** Manifest keys of the new screen commands: always checked, although they share an old prefix. */
 const NEW_NLS_KEYS = ["command.openScreen", "command.stopRun", "command.refreshScreen"];
 

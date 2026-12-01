@@ -136,13 +136,21 @@ interface FixLine {
 type Pending = { op: "fix"; id: string } | { op: "fixFolders"; folders: { id: string; changes: string }[] } | { op: "approve" | "revoke"; name: string } | { op: "package" } | { op: "screens" }
   | { op: "speed"; folders: string[] }
   // A confirm-marked toggle (a change that widens what the tool may do): saved only from its confirm click.
-  | { op: "toggle"; id: string; value: unknown };
+  | { op: "toggle"; id: string; value: unknown }
+  // A confirm-marked VS Code setting (the tool data folder, resuming automatic actions; plan step 6):
+  // saved into VS Code's settings only from its confirm click.
+  | { op: "vscode"; id: string; value: unknown };
 
 const memoryOf = (ctx: TabContext): Memory => ctx.memory as Memory;
 
 /** The data to show for a check: this run's, else the last good one. */
 function shown<T>(result: CheckResult<T> | null): T | null {
   return result ? (result.ok ? result.data : result.lastGood?.data ?? null) : null;
+}
+
+/** The catalog rows of the newest settings the tool sent; none before the first check. */
+function catalogRowsOf(ctx: TabContext): CatalogRow[] {
+  return shown(ctx.check<SettingsData>("settings"))?.view.catalog?.rows || [];
 }
 
 /** Whether a part is loading, failed or ready, with the failure line and the log to open. */
@@ -170,10 +178,58 @@ function savedAt(data: SettingsData, path: string): unknown {
   return node ?? null;
 }
 
+/** Prefix of every VS Code setting name in the catalog; the rest is the key VS Code reads it by. */
+const VSCODE_PREFIX = "saropaTranslate.";
+
+/** The VS Code setting key of a catalog row ("toast.batchMinutes"), or null for a row of another store. */
+function vscodeKey(row: CatalogRow): string | null {
+  return row.store === "vscode" && row.path.startsWith(VSCODE_PREFIX) ? row.path.slice(VSCODE_PREFIX.length) : null;
+}
+
+/**
+ * The value in use of a VS Code setting by its full name (settings UI plan step 6). A host that reads
+ * VS Code's settings gives every value, defaults included; an older host or a test context only knows
+ * the gear options, and anything else is undefined (shown without a guess).
+ */
+function vscodeValue(ctx: TabContext, path: string): unknown {
+  const key = path.slice(VSCODE_PREFIX.length);
+  if (ctx.setting) {
+    const value = ctx.setting(key);
+    // Unset with no default reads as null, the same "nothing" the tool's rows use.
+    return value === undefined ? null : value;
+  }
+  return key in GEAR_OPTIONS ? ctx.option(key) : undefined;
+}
+
+/**
+ * Whether this tab may change a VS Code row itself (owner ruling O-S1): the host can read and write
+ * VS Code's settings, the row is not read only, and a developer row needs developer functions. Without
+ * the host's two functions the row stays a value with "Open VS Code Settings", never a dead control.
+ */
+function vscodeEditable(ctx: TabContext, row: CatalogRow): boolean {
+  return !!vscodeKey(row) && !!ctx.setting && !!ctx.updateSetting && !row.read_only && (!row.developer || ctx.dev);
+}
+
+/**
+ * The draft key of a row: the `settings set` path for the tool's shared settings, the full VS Code
+ * name for a VS Code row (always "saropaTranslate.", so the two can never collide), else null.
+ */
+function draftPath(row: CatalogRow): string | null {
+  if (row.set_scope === "shared" && row.set_path) {
+    return row.set_path;
+  }
+  return vscodeKey(row) ? row.path : null;
+}
+
+/** The saved value behind a draft key: VS Code's own settings, or the tool's shared settings. */
+function savedValue(ctx: TabContext, data: SettingsData, path: string): unknown {
+  return path.startsWith(VSCODE_PREFIX) ? vscodeValue(ctx, path) : savedAt(data, path);
+}
+
 /** The value the controls show: the unsaved one when there is one. */
-function current(data: SettingsData, memory: Memory, path: string): unknown {
-  const draft = memory.draft || {};
-  return path in draft ? draft[path] : savedAt(data, path);
+function current(ctx: TabContext, data: SettingsData, path: string): unknown {
+  const draft = memoryOf(ctx).draft || {};
+  return path in draft ? draft[path] : savedValue(ctx, data, path);
 }
 
 /** A string list, whatever the file held. */
@@ -350,6 +406,44 @@ export function cleanValue(path: string, value: unknown, rows: readonly CatalogR
   return cleanRow(row, value);
 }
 
+/** A country code as the flag pictures are named ("gb"); the screen offers only the shipped ones. */
+const COUNTRY = /^[a-z]{2}$/;
+/** A folder or program path from VS Code's own picker: one line, a sane length. */
+const PICKED_PATH = /^[^\r\n]{1,1024}$/;
+
+/**
+ * Check one value for a VS Code row (settings UI plan step 6); undefined refuses it. A fixed list allows
+ * only its values; a switch only true or false; the flags only language to country code; a folder or
+ * program only a path the picker gave (or "" for automatic). `saved` is the value in VS Code now:
+ * choosing it again is always allowed, even when it is not one of the offered choices.
+ */
+export function cleanVscode(row: CatalogRow, value: unknown, saved?: unknown): unknown {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (saved !== undefined && same(value, saved)) {
+    return value;
+  }
+  if (row.choices.length) {
+    return row.choices.some((c) => c !== null && same(c, value)) ? value : undefined;
+  }
+  // A free value is allowed only for the controls this tab draws for it. An on/off button (Resume
+  // Automatic Actions) holds a true or false like a switch.
+  if (row.control === "toggle" || (row.control === "button" && typeof row.default === "boolean")) {
+    return typeof value === "boolean" ? value : undefined;
+  }
+  if (row.control === "list" && isObject(row.default)) {
+    // The flags (A10): each language tag to a two-letter country code.
+    return isObject(value) && Object.entries(value).every(([tag, code]) => LANGUAGE_TAG.test(tag)
+      && typeof code === "string" && COUNTRY.test(code)) ? value : undefined;
+  }
+  if (row.control === "folder" || row.control === "pick") {
+    // "" is the package.json default (automatic); anything else came from VS Code's picker.
+    return typeof value === "string" && (value === "" || PICKED_PATH.test(value)) ? value : undefined;
+  }
+  return undefined;
+}
+
 /** The numbers a catalog row offers for a pick ("No limit" and "Default" are drawn by the screen itself). */
 function offered(data: SettingsData, path: string): number[] {
   const row = data.view.catalog?.rows.find((r) => r.set_path === path);
@@ -371,17 +465,15 @@ const BESPOKE: Record<string, string> = { B2: "languages", B6: "words", B14: "fo
   B16: "folder:tm", E2: "projects" };
 
 /**
- * Groups left off the tab. "automatic" holds only A9, which is shown only while automatic actions are
- * paused (plan 4.2 group 9); that VS Code value is not readable here until the VS Code controls arrive
- * (plan step 6), so the group would always be a guess.
+ * The group of A9 alone (plan 4.2 group 9): shown only while automatic actions on broken text are
+ * paused, read from VS Code's settings. Turned on from a notification; this group is the way back
+ * (plan gap G9), so it is hidden when there is nothing to resume or the value cannot be read.
  */
-const HIDDEN_GROUPS = new Set(["automatic"]);
+const AUTOMATIC_GROUP = "automatic";
+const PAUSED_SETTING = VSCODE_PREFIX + "corruption.pauseAutomaticActions";
 
 /** The group that lists only the PC environment variables that are set (plan 4.2 group 10). */
 const SET_ON_PC = "this_pc";
-
-/** Prefix of every VS Code setting name in the catalog; the rest is the gear option key. */
-const VSCODE_PREFIX = "saropaTranslate.";
 
 /** One setting row as the screen draws it. */
 export interface RowView {
@@ -392,13 +484,26 @@ export interface RowView {
   about: string;
   /** The catalog control, so the screen words an empty value the way the control means it. */
   control: string;
-  /** toggle: one-click switch; pick: Save Changes list; value: shown only; bespoke: an older part of the tab. */
-  kind: "toggle" | "pick" | "value" | "bespoke";
+  /**
+   * toggle: one-click switch; pick: Save Changes list; value: shown only; bespoke: an older part of the
+   * tab; path: a folder or program chosen with VS Code's picker; flags: one flag pick per language;
+   * action: one button with its inline confirm (Resume Automatic Actions).
+   */
+  kind: "toggle" | "pick" | "value" | "bespoke" | "path" | "flags" | "action";
   /** bespoke: which part draws the row. */
   part?: string;
   /** toggle: on now (the clicked state while its save runs); confirm: the inline question, or null. */
   on?: boolean;
   confirm?: string | null;
+  /** toggle: shown but not changeable (background runs wait on ruling O3); `reason` says why. */
+  disabled?: boolean;
+  /** path: pick a folder (true) or a program file (false); the path in use ("" is automatic). */
+  folders?: boolean;
+  path?: string;
+  /** flags: each language with its chosen country, or null for the usual flag. */
+  flags?: { locale: string; country: string | null }[];
+  /** value: the label of the list this row is written with (a joint control's first row). */
+  jointWith?: string | null;
   /** toggle: the last save's outcome in the row (saving, saved, or the refusal with its log). */
   outcome?: { phase: string; level: StatusLevel; line: string | null; logRef: string | null } | null;
   /** pick: the values offered, the one chosen and the one the tool applies by default (-1: none). */
@@ -407,7 +512,7 @@ export interface RowView {
   defaultIndex?: number;
   /** value: what applies, and why it is not changed here ("vscode", "project", "later") or the tool's reason. */
   value?: unknown;
-  where?: "vscode" | "project" | "later" | null;
+  where?: "vscode" | "project" | "later" | "joint" | null;
   reason?: string | null;
   /** An environment variable row: its name, value (null when hidden), status and the fix to copy. */
   env?: { name: string; value: string | null; hidden: boolean; level: StatusLevel; fix: string | null } | null;
@@ -461,11 +566,15 @@ function drafted(memory: Memory, path: string | null): boolean {
 /**
  * A toggle the screen can save on one click: the tool's shared settings, a switch with either a true or
  * false value or exactly two named states (keep awake: while running, never). A toggle over a list (B51,
- * per model) is not a plain switch and is left to its own screen.
+ * per model) is not a plain switch and is left to its own screen. A VS Code on/off setting is a switch
+ * too when the host can save it (plan step 6); it is saved into VS Code's settings, not by the tool.
  */
-function oneClickToggle(row: CatalogRow): boolean {
+function oneClickToggle(ctx: TabContext, row: CatalogRow): boolean {
   const shape = row.choices.length ? row.choices.length === 2 : typeof row.default === "boolean";
-  return row.control === "toggle" && row.set_scope === "shared" && !!row.set_path && !row.read_only && shape;
+  if (row.control !== "toggle" || !shape) {
+    return false;
+  }
+  return (row.set_scope === "shared" && !!row.set_path && !row.read_only) || vscodeEditable(ctx, row);
 }
 
 /** Whether a toggle's value means on: the first named state, or true. */
@@ -483,15 +592,17 @@ function toggleValue(row: CatalogRow, on: boolean): unknown {
  * values are another kind than the setting (the pause presets name a set of numbers that the tool does
  * not map yet) is not offered, so a click can never save a word into a number.
  */
-function pickOf(data: SettingsData, memory: Memory, row: CatalogRow): { options: unknown[]; chosen: number; defaultIndex: number } | null {
-  if (!savable(row) || !row.set_path || !["pick", "segments"].includes(row.control) || !row.choices.length) {
+function pickOf(ctx: TabContext, data: SettingsData, row: CatalogRow): { options: unknown[]; chosen: number; defaultIndex: number } | null {
+  // A VS Code list (plan step 6) joins Save Changes like the tool's own lists.
+  const path = draftPath(row);
+  if (!(savable(row) || vscodeEditable(ctx, row)) || !path || !["pick", "segments"].includes(row.control) || !row.choices.length) {
     return null;
   }
   const kinds = new Set(row.choices.filter((c) => c !== null).map((c) => typeof c));
   if (kinds.size !== 1 || (row.default !== null && !kinds.has(typeof row.default))) {
     return null;
   }
-  const raw = current(data, memory, row.set_path);
+  const raw = current(ctx, data, path);
   // Nothing saved: the value the tool applies by default ("No limit" only when that default is null).
   // Fix: an unsaved progress step showed "Never" (the list's null) while the tool applies 10 percent.
   const value = raw ?? effectiveOf(data, row);
@@ -516,30 +627,69 @@ function whereOf(row: CatalogRow): RowView["where"] {
 /** One catalog row as the screen draws it. */
 function rowView(ctx: TabContext, data: SettingsData, rows: readonly CatalogRow[], row: CatalogRow): RowView {
   const memory = memoryOf(ctx);
+  const line = memory.toggles?.[row.id] || null;
+  // The last one-click save of this row (a switch, a chosen folder, Resume), shown in the row.
+  const outcome = line ? { phase: line.phase, level: line.level, line: line.line, logRef: line.logRef } : null;
   const base = { id: row.id, label: row.label || row.id, about: row.about || "", control: row.control,
-    override: overrideFor(data, row), draft: drafted(memory, row.set_path) };
+    override: overrideFor(data, row), draft: drafted(memory, draftPath(row)) };
   if (BESPOKE[row.id]) {
     return { ...base, kind: "bespoke", part: BESPOKE[row.id] };
   }
-  if (oneClickToggle(row)) {
-    const line = memory.toggles?.[row.id] || null;
-    // While its save runs, the switch shows the clicked state; afterwards the tool's value again.
-    const value = line?.phase === "saving" ? line.value : effectiveOf(data, row);
-    return { ...base, kind: "toggle", on: toggleOn(row, value), confirm: row.confirm,
-      outcome: line ? { phase: line.phase, level: line.level, line: line.line, logRef: line.logRef } : null };
+  const vscode = vscodeKey(row) !== null;
+  if (oneClickToggle(ctx, row)) {
+    // While its save runs, the switch shows the clicked state; afterwards the saved value again.
+    const value = line?.phase === "saving" ? line.value : vscode ? vscodeValue(ctx, row.path) : effectiveOf(data, row);
+    return { ...base, kind: "toggle", on: toggleOn(row, value), confirm: row.confirm, outcome };
+  }
+  // A VS Code switch that cannot be turned on yet (background runs, ruling O3) is a switch drawn
+  // disabled with its reason, so the row looks like the others and says why it does not move.
+  if (vscode && row.control === "toggle" && row.read_only && ctx.setting) {
+    return { ...base, kind: "toggle", on: vscodeValue(ctx, row.path) === true, disabled: true, confirm: null, outcome: null,
+      reason: row.read_only_reason ?? null };
+  }
+  if (vscode && vscodeEditable(ctx, row)) {
+    const own = vscodeRow(ctx, data, row);
+    if (own) {
+      return { ...base, ...own, outcome };
+    }
   }
   // In a joint control only the first list is a control; a later member (B28 beside B17) is written with it.
-  const firstOfJoint = !row.joint || rows.find((r) => r.joint === row.joint && pickOf(data, memory, r)) === row;
-  const pick = firstOfJoint ? pickOf(data, memory, row) : null;
+  const first = row.joint ? rows.find((r) => r.joint === row.joint && pickOf(ctx, data, r)) : undefined;
+  const pick = !row.joint || first === row ? pickOf(ctx, data, row) : null;
   if (pick) {
     return { ...base, kind: "pick", ...pick };
   }
-  // VS Code's gear options are readable here; other VS Code values arrive with plan step 6.
-  const gear = row.path.startsWith(VSCODE_PREFIX) ? row.path.slice(VSCODE_PREFIX.length) : "";
-  const known = row.store === "vscode" ? (gear in GEAR_OPTIONS ? ctx.option(gear) : undefined) : effectiveOf(data, row);
+  // VS Code's values come from the host; a tool-side row shows the value the tool reported in use.
+  const known = vscode ? vscodeValue(ctx, row.path) : effectiveOf(data, row);
   const set = (data.view.overrides || []).find((o) => o.id === row.id);
-  return { ...base, kind: "value", value: known, where: whereOf(row), reason: row.read_only_reason ?? null,
-    env: row.store === "environment" && set ? envView(set) : null };
+  // A later member of a joint list says which list writes it, instead of "not changed here".
+  const joint = first && first !== row ? first : null;
+  return { ...base, kind: "value", value: known, where: joint ? "joint" : whereOf(row), jointWith: joint ? joint.label : null,
+    reason: joint ? null : row.read_only_reason ?? null, env: row.store === "environment" && set ? envView(set) : null };
+}
+
+/**
+ * The control of a VS Code row this tab saves itself (plan step 6) that is not a switch or a list: a
+ * folder or program chosen with VS Code's picker, the flag per language, or the Resume button. Null
+ * for a row drawn by the generic code (a list goes through pickOf).
+ */
+function vscodeRow(ctx: TabContext, data: SettingsData, row: CatalogRow): (Partial<RowView> & Pick<RowView, "kind">) | null {
+  if (row.control === "folder" || (row.control === "pick" && !row.choices.length)) {
+    const value = current(ctx, data, row.path);
+    return { kind: "path", folders: row.control === "folder", path: typeof value === "string" ? value : "", confirm: row.confirm };
+  }
+  if (row.control === "list" && isObject(row.default)) {
+    const chosen = current(ctx, data, row.path);
+    const flags = isObject(chosen) ? chosen : {};
+    // Every language for all projects gets a pick; a language chosen earlier and since dropped keeps its row.
+    const locales = [...new Set([...list(current(ctx, data, "shared.languages")), ...Object.keys(flags)])];
+    return { kind: "flags", flags: locales.map((locale) => ({ locale,
+      country: typeof flags[locale] === "string" ? flags[locale] as string : null })) };
+  }
+  if (row.control === "button" && row.confirm) {
+    return { kind: "action", confirm: row.confirm, on: vscodeValue(ctx, row.path) === true };
+  }
+  return null;
 }
 
 /** The rows of one group: the catalog's rows, or for "Set on this PC" one row per variable that is set. */
@@ -576,8 +726,12 @@ function groupStatus(ctx: TabContext, data: SettingsData, group: CatalogGroup, r
   }
   const value = (id: string) => {
     const row = data.view.catalog?.rows.find((r) => r.id === id);
-    return row ? current(data, memoryOf(ctx), row.set_path || "") ?? effectiveOf(data, row) : null;
+    return row ? current(ctx, data, row.set_path || "") ?? effectiveOf(data, row) : null;
   };
+  // Paused automatic actions are something to resume, so their group asks for attention.
+  if (group.id === AUTOMATIC_GROUP) {
+    add("paused", "attention");
+  }
   // A group for every project needs at least one language to translate into.
   if (group.id === "languages" && !list(value("B2")).length) {
     add("no_language", "attention");
@@ -610,7 +764,9 @@ export function catalogView(ctx: TabContext, data: SettingsData): GroupView[] | 
     return null;
   }
   return catalog.groups
-    .filter((g) => (g.place === PLACE_SETTINGS || (ctx.dev && g.place === PLACE_DEVELOPER)) && !HIDDEN_GROUPS.has(g.id))
+    .filter((g) => (g.place === PLACE_SETTINGS || (ctx.dev && g.place === PLACE_DEVELOPER))
+      // Automatic actions: only while they are paused and this host can resume them (plan 4.2 group 9).
+      && (g.id !== AUTOMATIC_GROUP || (vscodeValue(ctx, PAUSED_SETTING) === true && !!ctx.updateSetting)))
     .map((g) => {
       const rows = groupRows(ctx, data, g);
       return { id: g.id, label: g.label, about: g.about, developer: g.developer, rows, ...groupStatus(ctx, data, g, rows) };
@@ -628,6 +784,11 @@ async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown): Pro
   toggles[row.id] = { phase: "saving", value, level: "checking", line: null, logRef: null };
   // The row shows the run at once; the redraw must not wait for the child.
   ctx.refresh();
+  // A VS Code setting is saved by VS Code itself, not by the tool (owner ruling O-S1).
+  if (vscodeKey(row)) {
+    await saveVscode(ctx, row, value);
+    return;
+  }
   let outcome: RunOutcome;
   try {
     outcome = await ctx.run({ label: ctx.t("Saving settings"), script: "translate",
@@ -658,11 +819,33 @@ async function saveToggle(ctx: TabContext, row: CatalogRow, value: unknown): Pro
   ctx.refresh();
 }
 
+/**
+ * Write one VS Code setting now and say the outcome in its row (settings UI plan step 6). The tool's
+ * default is written as "nothing saved", so the user's settings file keeps no copy of a default. The
+ * change event VS Code sends afterwards redraws every screen with the new value.
+ */
+async function saveVscode(ctx: TabContext, row: CatalogRow, value: unknown): Promise<void> {
+  const memory = memoryOf(ctx);
+  const key = vscodeKey(row)!;
+  let line: ToggleLine;
+  try {
+    await ctx.updateSetting!(key, same(value, row.default) ? undefined : value);
+    line = { phase: "saved", value, level: "ok", line: ctx.t("Saved."), logRef: null };
+  } catch (err) {
+    // VS Code's own error text is code wording, so it is only logged; the row says it was not saved.
+    ctx.log?.(`settings VS Code ${key} not saved: ${String((err as Error)?.message || err)}`);
+    line = { phase: "refused", value, level: "problem", logRef: null,
+      line: ctx.t("Not saved. {reason} Try again.", { reason: ctx.t("VS Code did not save the setting.") }) };
+  }
+  memory.toggles = { ...memory.toggles, [row.id]: line };
+  ctx.refresh();
+}
+
 /** A click on a switch: save at once, or first ask inline when the change widens what the tool may do. */
 async function toggle(ctx: TabContext, data: SettingsData, id: unknown, on: unknown): Promise<void> {
   const row = data.view.catalog?.rows.find((r) => r.id === id);
   // Only a one-click toggle the screen offered, with a real true or false; anything else changes nothing.
-  if (!row || !oneClickToggle(row) || typeof on !== "boolean" || (row.developer && !ctx.dev)) {
+  if (!row || !oneClickToggle(ctx, row) || typeof on !== "boolean" || (row.developer && !ctx.dev)) {
     ctx.refresh();
     return;
   }
@@ -684,16 +867,27 @@ async function toggle(ctx: TabContext, data: SettingsData, id: unknown, on: unkn
 function pickRow(ctx: TabContext, data: SettingsData, id: unknown, index: unknown): void {
   const rows = data.view.catalog?.rows || [];
   const row = rows.find((r) => r.id === id);
-  const pick = row ? pickOf(data, memoryOf(ctx), row) : null;
+  const pick = row ? pickOf(ctx, data, row) : null;
   if (!row || !pick || !Number.isInteger(index) || (index as number) < 0 || (index as number) >= pick.options.length
     || (row.developer && !ctx.dev)) {
     return;
   }
   const chosen = pick.options[index as number];
-  const members = row.joint ? rows.filter((r) => r.joint === row.joint && savable(r) && r.set_path) : [row];
+  // A joint list writes every member it can, in either store: the notifications per hour are kept in
+  // VS Code and in the tool (A7 and B34), and one list keeps the two equal.
+  const members = row.joint ? rows.filter((r) => r.joint === row.joint && (savable(r) || vscodeEditable(ctx, r)) && draftPath(r))
+    : [row];
   for (const member of members) {
-    const path = member.set_path!;
-    const saved = savedAt(data, path);
+    const path = draftPath(member)!;
+    const saved = savedValue(ctx, data, path);
+    if (vscodeKey(member)) {
+      // VS Code always reports a value (its default included), so the chosen value is kept as it is.
+      const clean = cleanVscode(member, chosen, saved);
+      if (clean !== undefined) {
+        edit(ctx, data, path, clean);
+      }
+      continue;
+    }
     // Choosing the default while nothing is saved keeps nothing saved, so no change is listed.
     const value = saved === null && same(chosen, member.default) ? null : chosen;
     const clean = cleanValue(path, value, rows, saved);
@@ -703,11 +897,89 @@ function pickRow(ctx: TabContext, data: SettingsData, id: unknown, index: unknow
   }
 }
 
+/** A VS Code row drawn as a folder or program choice (vscodeRow "path"), or null for anything else. */
+function pathRow(ctx: TabContext, id: unknown): CatalogRow | null {
+  const row = catalogRowsOf(ctx).find((r) => r.id === id);
+  return row && vscodeEditable(ctx, row) && (row.control === "folder" || (row.control === "pick" && !row.choices.length))
+    ? row : null;
+}
+
+/**
+ * Put a chosen path for a VS Code row: a confirm-marked one (the tool data folder) asks in its row
+ * first and saves from that click; any other goes into the draft for Save Changes.
+ */
+function choosePathValue(ctx: TabContext, data: SettingsData, row: CatalogRow, value: string, action: string): void {
+  if (row.confirm) {
+    ask(ctx, row.group, row.confirm, action, { op: "vscode", id: row.id, value });
+    return;
+  }
+  edit(ctx, data, row.path, value);
+}
+
+/**
+ * Choose Folder… or Choose Program… (plan step 6): VS Code's own picker, opened from this click only.
+ * Cancel leaves a line in the row, so the click is never without an outcome.
+ */
+async function choosePath(ctx: TabContext, data: SettingsData, id: unknown): Promise<void> {
+  const row = pathRow(ctx, id);
+  if (!row) {
+    ctx.refresh();
+    return;
+  }
+  const folders = row.control === "folder";
+  const picked = ctx.pickFile ? await ctx.pickFile({ title: row.label || row.id, folders,
+    action: folders ? ctx.t("Use This Folder") : ctx.t("Use This Program") }) : null;
+  const memory = memoryOf(ctx);
+  if (!picked || cleanVscode(row, picked) === undefined) {
+    memory.toggles = { ...(memory.toggles || {}), [row.id]: { phase: "refused", value: null, level: "attention", logRef: null,
+      line: ctx.t("Nothing was chosen, so nothing changed.") } };
+    ctx.refresh();
+    return;
+  }
+  // A new choice replaces the last outcome line of this row.
+  const rest = { ...(memory.toggles || {}) };
+  delete rest[row.id];
+  memory.toggles = rest;
+  choosePathValue(ctx, data, row, picked, folders ? ctx.t("Use This Folder") : ctx.t("Use This Program"));
+  ctx.refresh();
+}
+
+/** Use Automatic: back to the package.json default (""), so the extension finds the folder or program. */
+function resetPath(ctx: TabContext, data: SettingsData, id: unknown): void {
+  const row = pathRow(ctx, id);
+  if (row) {
+    choosePathValue(ctx, data, row, "", ctx.t("Use Automatic"));
+  }
+}
+
+/**
+ * One language's flag (A10): a two-letter country, or null for the usual flag. Only a language the row
+ * offers; the whole object goes into the draft, so Save Changes writes it in one piece.
+ */
+function flag(ctx: TabContext, data: SettingsData, locale: unknown, country: unknown): void {
+  const row = catalogRowsOf(ctx).find((r) => vscodeKey(r) === "flags");
+  const view = row && vscodeEditable(ctx, row) ? vscodeRow(ctx, data, row) : null;
+  if (!row || !view?.flags?.some((f) => f.locale === locale) || (country !== null && (typeof country !== "string" || !COUNTRY.test(country)))) {
+    return;
+  }
+  const chosen = current(ctx, data, row.path);
+  const next: Record<string, unknown> = { ...(isObject(chosen) ? chosen : {}) };
+  if (country === null) {
+    delete next[locale as string];
+  } else {
+    next[locale as string] = country;
+  }
+  const clean = cleanVscode(row, next, savedValue(ctx, data, row.path));
+  if (clean !== undefined) {
+    edit(ctx, data, row.path, clean);
+  }
+}
+
 /** Keep a change in the draft, or drop it when it matches what is saved again. */
 function edit(ctx: TabContext, data: SettingsData, path: string, value: unknown): void {
   const memory = memoryOf(ctx);
   const draft = { ...(memory.draft || {}) };
-  if (same(savedAt(data, path), value)) {
+  if (same(savedValue(ctx, data, path), value)) {
     delete draft[path];
   } else {
     draft[path] = value;
@@ -810,7 +1082,7 @@ function speeds(report: Record<string, any>) { // eslint-disable-line @typescrip
 function groups(ctx: TabContext, data: SettingsData) {
   const memory = memoryOf(ctx);
   const pc = shown(ctx.check<PcData>("pc"));
-  const value = (path: string) => current(data, memory, path);
+  const value = (path: string) => current(ctx, data, path);
   const languages = list(value("shared.languages"));
   const window = value("shared.schedule.overnight") as { start?: string; stop_by?: string; days?: string[] } | null;
   const hours = positive(value("shared.schedule.max_gpu_hours_per_night"));
@@ -851,10 +1123,11 @@ function groups(ctx: TabContext, data: SettingsData) {
  * The unsaved changes, for the summary beside Save Changes. Each is named by its catalog label when the
  * path is one row, so the summary uses the same words as the row; the screen falls back to its own names.
  */
-function changes(data: SettingsData, memory: Memory) {
+function changes(ctx: TabContext, data: SettingsData) {
   const rows = data.view.catalog?.rows || [];
-  return Object.entries(memory.draft || {}).map(([path, to]) => ({ path, from: savedAt(data, path), to,
-    label: rows.find((r) => r.set_scope === "shared" && r.set_path === path)?.label || null }));
+  // A VS Code change is named by its catalog row too (draftPath is its full VS Code name).
+  return Object.entries(memoryOf(ctx).draft || {}).map(([path, to]) => ({ path, from: savedValue(ctx, data, path), to,
+    label: rows.find((r) => draftPath(r) === path)?.label || null }));
 }
 
 /** Newest first. */
@@ -946,7 +1219,7 @@ function state(ctx: TabContext) {
       groups: data ? groups(ctx, data) : null,
       // The catalog groups with their rows and status (plan step 4); null from an older tool.
       catalog: data ? catalogView(ctx, data) : null,
-      changes: data ? changes(data, memory) : [],
+      changes: data ? changes(ctx, data) : [],
       history: data ? history(data.history) : null,
     },
     pc: {
@@ -1154,7 +1427,30 @@ async function save(ctx: TabContext): Promise<void> {
     return;
   }
   memory.notice = null;
+  const rows = catalogRowsOf(ctx);
+  // Only VS Code changes start no run, so nothing else would say they were saved.
+  let ran = false;
   for (const [path, value] of pending) {
+    if (path.startsWith(VSCODE_PREFIX)) {
+      // A VS Code setting is written into VS Code's settings (owner ruling O-S1), never by the tool.
+      const row = rows.find((r) => r.path === path && vscodeKey(r));
+      try {
+        if (!row || !ctx.updateSetting) {
+          throw new Error(`no VS Code row for ${path}`);
+        }
+        // The default is written as "nothing saved", so the settings file keeps no copy of it.
+        await ctx.updateSetting(vscodeKey(row)!, same(value, row.default) ? undefined : value);
+      } catch (err) {
+        ctx.log?.(`settings save ${path} failed: ${String((err as Error)?.message || err)}`);
+        memory.notice = ctx.t("Some changes were not saved. They are still listed here.");
+        break;
+      }
+      const rest = { ...memory.draft };
+      delete rest[path];
+      memory.draft = rest;
+      continue;
+    }
+    ran = true;
     const outcome = await ctx.run({ label: ctx.t("Saving settings"), script: "translate",
       args: ["settings", "set", "shared", path, JSON.stringify(value)], log: "always" });
     if (!outcome.ok) {
@@ -1165,6 +1461,10 @@ async function save(ctx: TabContext): Promise<void> {
     const left = { ...memory.draft };
     delete left[path];
     memory.draft = left;
+  }
+  // Every change went into VS Code: no run bar shows, so the notice says it was saved.
+  if (!ran && !memory.notice) {
+    memory.notice = ctx.t("Saved.");
   }
   ctx.requestCheck("settings", "settings saved");
   // The setup check reads the settings, so it runs again too.
@@ -1252,7 +1552,8 @@ function ask(ctx: TabContext, at: string, text: string, action: string, data: Pe
   memoryOf(ctx).confirmAt = at;
   // A fix and a confirm-marked toggle belong to one row, so their bar stands beside the click; every
   // other question stands at the top of its section.
-  memoryOf(ctx).confirmItem = data.op === "fix" || data.op === "toggle" ? data.id : data.op === "fixFolders" ? ALL_FOLDERS : null;
+  memoryOf(ctx).confirmItem = data.op === "fix" || data.op === "toggle" || data.op === "vscode" ? data.id
+    : data.op === "fixFolders" ? ALL_FOLDERS : null;
   memoryOf(ctx).notice = null;
   ctx.askConfirm({ text, action, data });
 }
@@ -1292,6 +1593,19 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   } else if (op === "pick" && data) {
     // A catalog row's list, by position: the screen never sends a value of its own.
     pickRow(ctx, data, a.id, a.index);
+  } else if (op === "choosePath" && data) {
+    // VS Code's own picker chooses the folder or program; the screen never sends a path (plan step 6).
+    return choosePath(ctx, data, a.id);
+  } else if (op === "resetPath" && data) {
+    resetPath(ctx, data, a.id);
+  } else if (op === "flag" && data) {
+    flag(ctx, data, a.locale, a.country);
+  } else if (op === "resume" && data) {
+    // Resume Automatic Actions (plan gap G9): asks in its row first; the click saves the setting off.
+    const row = catalogRowsOf(ctx).find((r) => r.id === a.id && r.group === AUTOMATIC_GROUP);
+    if (row && row.confirm && vscodeEditable(ctx, row) && vscodeValue(ctx, row.path) === true) {
+      ask(ctx, row.group, row.confirm, ctx.t("Resume Automatic Actions"), { op: "vscode", id: row.id, value: false });
+    }
   } else if (op === "dismissToggle" && typeof a.id === "string") {
     // Closing one row's outcome line leaves the others.
     const left = { ...(memory.toggles || {}) };
@@ -1403,9 +1717,17 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
     const data = shown(ctx.check<SettingsData>("settings"));
     const row = data?.view.catalog?.rows.find((r) => r.id === pending.id);
     memoryOf(ctx).confirmItem = null;
-    if (row && oneClickToggle(row)) {
+    if (row && oneClickToggle(ctx, row)) {
       // Inside confirm() the run carries the click, which the tool needs for a widening change. The tool
       // still refuses it in an agent session; that refusal is shown in the row (saveToggle).
+      await saveToggle(ctx, row, pending.value);
+      return;
+    }
+  } else if (pending.op === "vscode") {
+    // Looked up again like a switch: the row must still be one this tab may save into VS Code.
+    const row = catalogRowsOf(ctx).find((r) => r.id === pending.id);
+    memoryOf(ctx).confirmItem = null;
+    if (row && vscodeEditable(ctx, row) && cleanVscode(row, pending.value) !== undefined) {
       await saveToggle(ctx, row, pending.value);
       return;
     }

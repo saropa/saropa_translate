@@ -47,8 +47,13 @@ const pcData = (setup = "setup-check.items.json") => ({ profile: fixture("pc-pro
 const good = (kind: CheckKind, data: unknown): CheckResult => ({ kind, at: "2026-11-30T18:00:00Z", ok: true, data, lastGood: null });
 
 /** A tab context that records runs, confirmations and requested checks. */
-function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, CheckResult>>; outcome?: Partial<RunOutcome> } = {}) {
+function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, CheckResult>>; outcome?: Partial<RunOutcome>;
+  /** VS Code's settings as the host reads them (settings UI plan step 6); absent: an older host. */
+  vscode?: Record<string, unknown>; vscodeFails?: boolean; picked?: string | null } = {}) {
   const results = { settings: good("settings", settingsData()), pc: good("pc", pcData()), ...options.results };
+  // What the tab wrote into VS Code's settings, in order; undefined means "back to the default".
+  const written: [string, unknown][] = [];
+  const picks: Any[] = [];
   const runs: { args: string[]; script: string; ownerGo?: boolean }[] = [];
   const asked: ConfirmRequest[] = [];
   const requested: CheckKind[] = [];
@@ -70,6 +75,17 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
     oneClick: (key: string, value: unknown) => { oneClicks[key] = value; return `tok:${key}`; },
     // Keys whose last click came with an outdated token, as the host's OneClickStore reports them.
     oneClickStatus: (key: string) => ({ busy: busyKeys.has(key), stale: staleKeys.has(key) }),
+    // VS Code's settings, read and written like the host does (Global), only when the test gives them.
+    setting: options.vscode ? (key: string) => options.vscode![key] : undefined,
+    updateSetting: options.vscode ? (key: string, value: unknown) => {
+      if (options.vscodeFails) {
+        return Promise.reject(new Error("refused"));
+      }
+      written.push([key, value]);
+      options.vscode![key] = value;
+      return Promise.resolve();
+    } : undefined,
+    pickFile: (request: Any) => { picks.push(request); return Promise.resolve(options.picked ?? null); },
   } as unknown as TabContext;
   /** The user's click on a one-click button: its data comes back as the confirm's data. */
   const clickOneClick = async (key: string) => {
@@ -84,7 +100,7 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
     data = null;
   };
   const state = () => controller.state(ctx) as Any;
-  return { ctx, runs, asked, requested, click, clickOneClick, state, staleKeys, busyKeys,
+  return { ctx, runs, asked, requested, click, clickOneClick, state, staleKeys, busyKeys, written, picks,
     op: (op: string, args?: unknown) => controller.handle(op, args, ctx) };
 }
 
@@ -825,6 +841,160 @@ describe("settings switches (one click)", () => {
     await r.op("toggle", { id: "B29", on: true });
     assert.equal(r.asked.length, 1);
     assert.equal(r.runs.length, 2);
+  });
+});
+
+/** VS Code's settings at their package.json defaults, keyed as the host reads them (no section name). */
+function vscodeDefaults(): Record<string, unknown> {
+  return Object.fromEntries(catalogRows().filter((r) => r.store === "vscode")
+    .map((r) => [r.path.slice("saropaTranslate.".length), JSON.parse(JSON.stringify(r.default))]));
+}
+
+describe("VS Code settings on the tab (settings UI plan step 6)", () => {
+  it("get real controls when the host can save them; without it they stay values with where they are changed", () => {
+    const s = rig({ vscode: vscodeDefaults() }).state();
+    assert.equal(rowOf(s, "A14").kind, "toggle");
+    assert.equal(rowOf(s, "A14").on, false);
+    const level = rowOf(s, "A5");
+    assert.equal(level.kind, "pick");
+    assert.deepEqual(level.options, ["hard", "soft", "info"]);
+    assert.equal(level.defaultIndex, 0);
+    // The per-hour limit kept in VS Code and in the tool is one list; the tool's copy names it.
+    assert.equal(rowOf(s, "A7").kind, "pick");
+    assert.equal(rowOf(s, "B34").where, "joint");
+    assert.equal(rowOf(s, "B34").jointWith, "At most this many per hour");
+    // Background runs wait on ruling O3: a switch drawn disabled, with its reason.
+    assert.equal(rowOf(s, "A20").kind, "toggle");
+    assert.equal(rowOf(s, "A20").disabled, true);
+    assert.ok(rowOf(s, "A20").reason);
+    assert.deepEqual([rowOf(s, "A2").kind, rowOf(s, "A2").folders, rowOf(s, "A2").path], ["path", true, ""]);
+    assert.deepEqual(rowOf(s, "A10").flags.map((f: Any) => f.locale), ["de", "es", "fr", "it", "ja", "ko", "pt-BR", "zh"]);
+    // Developer rows only with developer functions; then the program row picks a file, not a folder.
+    assert.equal(rowOf(s, "A3"), undefined);
+    assert.equal(rowOf(rig({ dev: true, vscode: vscodeDefaults() }).state(), "A3").folders, false);
+    // An older host: values only, never a control that could not save.
+    assert.equal(rowOf(rig().state(), "A6").kind, "value");
+    assert.equal(rowOf(rig().state(), "A6").where, "vscode");
+  });
+
+  it("a switch saves into VS Code at once with Saved in its row; the default is saved as nothing", async () => {
+    const r = rig({ vscode: vscodeDefaults() });
+    await r.op("toggle", { id: "A14", on: true });
+    assert.deepEqual(r.written, [["setup.onlyAttention", true]]);
+    assert.equal(r.runs.length, 0, "the tool is not run for a VS Code setting");
+    assert.equal(rowOf(r.state(), "A14").on, true);
+    assert.equal(rowOf(r.state(), "A14").outcome.line, "Saved.");
+    await r.op("toggle", { id: "A14", on: false });
+    assert.deepEqual(r.written[1], ["setup.onlyAttention", undefined]);
+    // A disabled switch, a read-only row and a value that is not on or off change nothing.
+    await r.op("toggle", { id: "A20", on: true });
+    await r.op("toggle", { id: "A16", on: "yes" });
+    assert.equal(r.written.length, 2);
+  });
+
+  it("a save VS Code refuses says so in the row and turns the group red", async () => {
+    const r = rig({ vscode: vscodeDefaults(), vscodeFails: true });
+    await r.op("toggle", { id: "A16", on: false });
+    const row = rowOf(r.state(), "A16");
+    assert.equal(row.outcome.level, "problem");
+    assert.equal(row.outcome.line, "Not saved. VS Code did not save the setting. Try again.");
+    assert.equal(groupOf(r.state(), "screens").level, "problem");
+  });
+
+  it("lists join Save Changes; the per-hour list writes VS Code and the tool together", async () => {
+    const r = rig({ vscode: vscodeDefaults() });
+    const perHour = rowOf(r.state(), "A7");
+    await r.op("pick", { id: "A7", index: perHour.options.indexOf(5) });
+    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to, c.label]).sort(),
+      [["saropaTranslate.toast.maxPerHour", 5, "At most this many per hour"], ["shared.daemon.alerts.max_per_hour", 5, "Job notifications per hour"]]);
+    assert.equal(r.written.length, 0, "a list waits for Save Changes");
+    await r.op("save");
+    assert.deepEqual(r.written, [["toast.maxPerHour", 5]]);
+    assert.deepEqual(r.runs.map((x) => x.args), [["settings", "set", "shared", "shared.daemon.alerts.max_per_hour", "5"]]);
+    assert.equal(r.state().settings.changes.length, 0);
+  });
+
+  it("only VS Code changes: Save Changes says Saved; a refused one keeps the change listed", async () => {
+    const r = rig({ vscode: vscodeDefaults() });
+    await r.op("pick", { id: "A6", index: rowOf(r.state(), "A6").options.indexOf(30) });
+    await r.op("save");
+    assert.deepEqual(r.written, [["toast.batchMinutes", 30]]);
+    assert.equal(r.state().notice, "Saved.");
+    const bad = rig({ vscode: vscodeDefaults(), vscodeFails: true });
+    await bad.op("pick", { id: "A6", index: rowOf(bad.state(), "A6").options.indexOf(30) });
+    await bad.op("save");
+    assert.equal(bad.state().settings.changes.length, 1);
+    assert.equal(bad.state().notice, "Some changes were not saved. They are still listed here.");
+  });
+
+  it("the tool data folder comes from VS Code's picker and asks in its row first; Cancel says nothing changed", async () => {
+    const none = rig({ vscode: vscodeDefaults(), picked: null });
+    await none.op("choosePath", { id: "A2" });
+    assert.equal(none.picks[0].folders, true);
+    assert.equal(rowOf(none.state(), "A2").outcome.line, "Nothing was chosen, so nothing changed.");
+    const r = rig({ vscode: vscodeDefaults(), picked: "D:\\tool-data" });
+    await r.op("choosePath", { id: "A2" });
+    assert.equal(r.asked[0].text, "Settings in the old folder stay there and are not copied.");
+    assert.equal(r.state().confirmItem, "A2");
+    assert.equal(r.written.length, 0, "nothing is saved before the click");
+    await r.click();
+    assert.deepEqual(r.written, [["dataPath", "D:\\tool-data"]]);
+    // A developer row without developer functions opens no picker.
+    const plain = rig({ vscode: vscodeDefaults(), picked: "C:\\x" });
+    await plain.op("choosePath", { id: "A1" });
+    assert.equal(plain.picks.length, 0);
+  });
+
+  it("the Python program goes into the draft; Use Automatic puts the default back", async () => {
+    const vscode = { ...vscodeDefaults(), pythonPath: "C:\\Python\\python.exe" };
+    const r = rig({ dev: true, vscode, picked: "D:\\Py\\python.exe" });
+    await r.op("choosePath", { id: "A3" });
+    assert.equal(r.picks[0].folders, false);
+    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to]), [["saropaTranslate.pythonPath", "D:\\Py\\python.exe"]]);
+    await r.op("resetPath", { id: "A3" });
+    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to]), [["saropaTranslate.pythonPath", ""]]);
+    await r.op("save");
+    // "" is the package.json default, so nothing is kept in the settings file.
+    assert.deepEqual(r.written, [["pythonPath", undefined]]);
+  });
+
+  it("a flag per language goes into the draft; only offered languages and two-letter countries", async () => {
+    const r = rig({ vscode: vscodeDefaults() });
+    await r.op("flag", { locale: "pt-BR", country: "pt" });
+    await r.op("flag", { locale: "xx", country: "gb" });
+    await r.op("flag", { locale: "de", country: "GBR" });
+    assert.deepEqual(r.state().settings.changes.map((c: Any) => [c.path, c.to]), [["saropaTranslate.flags", { "pt-BR": "pt" }]]);
+    assert.equal(rowOf(r.state(), "A10").flags.find((f: Any) => f.locale === "pt-BR").country, "pt");
+    // Back to the usual flag: the draft matches VS Code again and goes.
+    await r.op("flag", { locale: "pt-BR", country: null });
+    assert.equal(r.state().settings.changes.length, 0);
+  });
+
+  it("automatic actions show only while paused; Resume asks in its row and saves them on", async () => {
+    assert.equal(groupOf(rig({ vscode: vscodeDefaults() }).state(), "automatic"), undefined);
+    const r = rig({ vscode: { ...vscodeDefaults(), "corruption.pauseAutomaticActions": true } });
+    const group = groupOf(r.state(), "automatic");
+    assert.deepEqual([group.level, group.reasons], ["attention", ["paused"]]);
+    assert.equal(group.rows[0].kind, "action");
+    await r.op("resume", { id: "A9" });
+    assert.equal(r.asked[0].text, "Automatic actions on broken text start again at once.");
+    assert.equal(r.asked[0].action, "Resume Automatic Actions");
+    assert.equal(r.written.length, 0);
+    await r.click();
+    assert.deepEqual(r.written, [["corruption.pauseAutomaticActions", undefined]]);
+  });
+
+  it("the screen draws the folder buttons, the flag picks and the disabled switch", () => {
+    const l = screen(rig({ vscode: vscodeDefaults() }).state());
+    const a2 = l.root.findAll((e) => e.getAttribute("data-row") === "A2")[0];
+    a2.findAll((e) => e.tagName === "button" && e.textContent.includes("Choose Folder…"))[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "choosePath", args: { id: "A2" } });
+    const pick = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "flag-de")[0];
+    pick.value = "gb";
+    pick.dispatch("change");
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "flag", args: { locale: "de", country: "gb" } });
+    const idle = l.root.findAll((e) => e.getAttribute("data-row") === "A20")[0];
+    assert.equal(idle.findAll((e) => e.getAttribute("role") === "switch")[0].disabled, true);
   });
 });
 

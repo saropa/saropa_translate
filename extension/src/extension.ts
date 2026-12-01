@@ -215,13 +215,18 @@ class Extension {
       // project whose translation files were not detected could never be pointed at them.
       pickFile: async (request) => {
         const picked = await vscode.window.showOpenDialog({
-          title: request.title, openLabel: request.action, filters: request.filters,
-          canSelectFiles: true, canSelectFolders: false, canSelectMany: false,
+          title: request.title, openLabel: request.action, filters: request.folders ? undefined : request.filters,
+          // A folder request (the tool and data folders, settings UI plan step 6) picks folders only.
+          canSelectFiles: !request.folders, canSelectFolders: !!request.folders, canSelectMany: false,
           defaultUri: request.folder ? vscode.Uri.file(request.folder) : undefined,
         });
         // Cancel gives undefined; the tab then says nothing was chosen.
         return picked?.[0]?.fsPath ?? null;
       },
+      // Setup > Settings shows this extension's VS Code settings with real controls (settings UI plan
+      // step 6, owner ruling O-S1). Reading gives the value in use, the package.json default included.
+      readSetting: (key) => this.config().get<unknown>(key),
+      writeSetting: (key, value) => this.writeOwnSetting(key, value),
     });
     this.suite = new SuiteHost({
       context, t, log: (line) => this.log.appendLine(line), data: () => this.data(), repo: () => this.repo(),
@@ -250,6 +255,20 @@ class Extension {
   private projectRef(): ProjectRef | null {
     const folder = this.projectFolder();
     return folder ? { name: path.basename(folder), folder } : null;
+  }
+
+  /**
+   * Save one of this extension's VS Code settings from Setup > Settings into the user's settings
+   * (Global), the store the gear menus write, so the gear tick and the screen switch show one value.
+   * Only a setting package.json declares is written: an undeclared key has no default, and writing it
+   * would leave a stray entry no screen reads. The change event that follows redraws the screens.
+   */
+  private async writeOwnSetting(key: string, value: unknown): Promise<void> {
+    const c = this.config();
+    if (c.inspect(key)?.defaultValue === undefined) {
+      throw new Error(`not a ${SECTION} setting: ${key}`);
+    }
+    await c.update(key, value, vscode.ConfigurationTarget.Global);
   }
 
   /** The C-F gear options from the settings, each with its contract default. */

@@ -318,6 +318,11 @@
             "soft",
             "info"
           ],
+          "enumItemLabels": [
+            "%config.toast.minSeverity.hard%",
+            "%config.toast.minSeverity.soft%",
+            "%config.toast.minSeverity.info%"
+          ],
           "default": "hard",
           "markdownDescription": "%config.toast.minSeverity%"
         },

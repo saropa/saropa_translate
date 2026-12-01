@@ -191,8 +191,10 @@
     const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(row.on)),
       "aria-label": row.label, dataset: { focus: "switch-" + row.id } }, [el("span", { class: "set-switch-track", "aria-hidden": "true" },
       el("span", { class: "set-switch-thumb" })), word]);
-    // A save already running for this row: one click at a time.
-    node.disabled = Boolean(row.outcome && row.outcome.phase === "saving");
+    // A save already running for this row: one click at a time. A switch that cannot be turned on yet
+    // (background runs, ruling O3) is drawn disabled; its reason stands beside it.
+    node.disabled = Boolean(row.disabled || (row.outcome && row.outcome.phase === "saving"));
+    if (row.disabled) { return [node, row.reason ? el("span", { class: "set-note", text: row.reason }) : null]; }
     node.addEventListener("click", function () {
       const next = !row.on;
       const asks = Boolean(row.confirm) && next;
@@ -246,12 +248,62 @@
     } else {
       text = valueWords(row, row.value);
     }
-    const note = row.reason ? row.reason : row.where ? t("settings.where." + row.where) : null;
+    // A later member of a joint list names the list that writes it.
+    const note = row.reason ? row.reason : row.where === "joint" ? t("settings.where.joint", { name: row.jointWith || "" })
+      : row.where ? t("settings.where." + row.where) : null;
     return [text === null ? null : el("span", { class: "set-value", text: text }),
       note ? el("span", { class: "set-note", text: note }) : null,
       // VS Code values open VS Code's own settings until this tab has their controls (plan step 6).
       row.where === "vscode" ? kit.button({ label: t("settings.open_vscode_settings"), kind: "link", icon: "settings-gear",
         busyOnClick: false, onClick: function () { context.command("workbench.action.openSettings"); } }) : null];
+  }
+
+  /**
+   * A folder or program kept in VS Code's settings (plan step 6): the path in use ("Automatic" when
+   * none), Choose Folder… or Choose Program…, which opens VS Code's own picker, and Use Automatic.
+   * The screen never sends a path; the extension asks VS Code for it on this click.
+   */
+  function pathControl(row) {
+    return [el("span", { class: "set-value set-path", text: row.path ? row.path : t("settings.automatic") }),
+      kit.button({ label: t(row.folders ? "settings.choose_folder" : "settings.choose_program"), icon: "folder-opened",
+        onClick: function () { context.op("choosePath", { id: row.id }); } }),
+      row.path ? kit.button({ label: t("settings.use_automatic"), kind: "link", busyOnClick: false,
+        onClick: function () { context.op("resetPath", { id: row.id }); } }) : null];
+  }
+
+  /** A country's name in the screen's language; the code in capitals when the browser has none. */
+  function countryName(code) {
+    try {
+      const lang = root.document.documentElement.getAttribute("lang") || "en";
+      return new Intl.DisplayNames([lang], { type: "region" }).of(code.toUpperCase()) || code.toUpperCase();
+    } catch (_err) {
+      return code.toUpperCase();
+    }
+  }
+
+  /**
+   * The flag beside each language (A10): one pick per language, "Usual flag" or a shipped country,
+   * each with its picture. A pick joins Save Changes like the other lists.
+   */
+  function flagsControl(row) {
+    const shipped = (root.SaropaFlags && root.SaropaFlags.SHIPPED) || [];
+    if (!row.flags || !row.flags.length) { return el("span", { class: "set-note", text: t("settings.flags.no_language") }); }
+    return el("ul", { class: "set-flags" }, row.flags.map(function (f) {
+      const countries = shipped.slice().sort(function (a, b) { return countryName(a).localeCompare(countryName(b)); });
+      const select = el("select", { class: "set-select", "aria-label": t("settings.flags.for", { language: languageName(f.locale) }),
+        dataset: { focus: "flag-" + f.locale } }, [el("option", { value: "", selected: !f.country, text: t("settings.flags.usual") })]
+        .concat(countries.map(function (c) { return el("option", { value: c, selected: c === f.country, text: countryName(c) }); })));
+      select.value = f.country || "";
+      select.addEventListener("change", function () { context.op("flag", { locale: f.locale, country: select.value || null }); });
+      return el("li", { class: "set-flag-row" }, [kit.flag(f.locale), el("span", { text: languageName(f.locale) }), select]);
+    }));
+  }
+
+  /** Resume Automatic Actions (plan gap G9): its question opens in this row; the click saves. */
+  function actionControl(row) {
+    // Secondary: Save Changes stays the tab's one primary button (style guide).
+    return kit.button({ label: t("settings.resume_automatic"), icon: "debug-start",
+      onClick: function () { context.op("resume", { id: row.id }); } });
   }
 
   /** The words a row is found by: its label, explanation and what it shows. */
@@ -625,6 +677,12 @@
       kit.append(status, toggleOutcome(row));
     } else if (row.kind === "pick") {
       control = pickControl(row);
+    } else if (row.kind === "path" || row.kind === "action") {
+      // A chosen folder or Resume says its outcome in the row like a switch does.
+      control = row.kind === "path" ? pathControl(row) : actionControl(row);
+      kit.append(status, toggleOutcome(row));
+    } else if (row.kind === "flags") {
+      below = flagsControl(row);
     } else if (row.kind === "value") {
       control = valueControl(row);
     } else {

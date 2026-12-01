@@ -81,6 +81,17 @@ export interface ScreenHostDeps {
    * after a panel or the window closes). Absent in tests and older hosts: the host keeps them itself.
    */
   folds?: FoldStore;
+  /**
+   * One of this extension's VS Code settings by key without the section name, the value in use
+   * (extension.ts: WorkspaceConfiguration.get). Absent in tests and older hosts: TabContext.setting is
+   * then left out and the tab shows those settings as values only.
+   */
+  readSetting?(key: string): unknown;
+  /**
+   * Save one of this extension's VS Code settings, Global (extension.ts: WorkspaceConfiguration.update),
+   * the store the gear menus write (owner ruling O-S1). Undefined removes the saved value.
+   */
+  writeSetting?(key: string, value: unknown): Promise<void>;
 }
 
 /** The remembered open (true) or closed (false) sections. */
@@ -495,6 +506,10 @@ export class ScreenHost {
       focus: () => this.focuses.get(tab) || null,
       // No picker in the host (tests, older hosts): nothing is chosen, so nothing changes.
       pickFile: (request) => (this.deps.pickFile ? this.deps.pickFile(request) : Promise.resolve(null)),
+      // VS Code's own settings (settings UI plan step 6): only offered when the host can reach them, so a
+      // tab never draws a control whose save would go nowhere.
+      setting: this.deps.readSetting ? (key) => this.deps.readSetting!(key) : undefined,
+      updateSetting: this.deps.writeSetting ? (key, value) => this.deps.writeSetting!(key, value) : undefined,
     };
   }
 

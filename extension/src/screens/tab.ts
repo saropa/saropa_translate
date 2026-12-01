@@ -106,6 +106,19 @@ export interface TabContext {
   pickFile?(request: PickFileRequest): Promise<string | null>;
   /** One line for the extension's own log (a failed action and why). Absent in tests that ignore it. */
   log?(line: string): void;
+  /**
+   * Additive (settings UI plan step 6, owner ruling O-S1): the value in use of one of this extension's
+   * VS Code settings, by key without "saropaTranslate." (the package.json default when nothing is
+   * saved). Optional so test contexts and older hosts may leave it out; Setup > Settings then shows
+   * those settings as values only, never a control that could not save.
+   */
+  setting?(key: string): unknown;
+  /**
+   * Additive (step 6): save one of this extension's VS Code settings into the user's VS Code settings
+   * (Global), the same store the gear menus write, so both always show one value. Undefined removes the
+   * saved value so the default applies again. Rejects when VS Code refuses the key or the value.
+   */
+  updateSetting?(key: string, value: unknown): Promise<void>;
 }
 
 /** What the file picker shows (TabContext.pickFile). */
@@ -118,6 +131,11 @@ export interface PickFileRequest {
   filters?: Record<string, string[]>;
   /** The folder the picker opens in (the project). */
   folder?: string;
+  /**
+   * Pick a folder instead of a file (settings UI plan step 6: the tool and data folders). The button
+   * that opens it says "Choose Folder…", so the picker is what the label promised.
+   */
+  folders?: boolean;
 }
 
 /**
