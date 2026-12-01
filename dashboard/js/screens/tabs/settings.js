@@ -635,7 +635,10 @@
           item.admin ? el("p", { text: t("settings.setup.admin") }) : null,
           // A fix shows what it changes; a step the person follows can be copied. Choosing a model is a
           // control on Setup > Engines, so it gets a button there instead of a command to copy.
-          item.fixable ? el("ul", { class: "set-lines" }, item.preview.map(function (l) { return el("li", { text: l }); }))
+          // A fixable item that also carries steps (the model-folder conflict: advice and the folder to paste
+          // into the Ollama app) shows them under the change, so the advice does not vanish behind the button.
+          item.fixable ? [el("ul", { class: "set-lines" }, item.preview.map(function (l) { return el("li", { text: l }); }))]
+            .concat((item.steps || []).map(stepLine))
             : item.choose ? null : (item.steps || []).map(stepLine),
           el("div", { class: "set-row" }, [
             // Fix: this item showed "python scripts/translate.py models table", a path an installed
@@ -645,7 +648,7 @@
             // While its fix runs the row shows the run in place of the button.
             // During "create all" the one Stop is beside the count above the list.
             running ? runningLine(null, !fix.folderRun) : null,
-            item.fixable && !running ? kit.button({ label: size ? t("settings.setup.download", { size: size }) : t("settings.setup.fix"),
+            item.fixable && !running ? kit.button({ label: size ? t("settings.setup.download", { size: size }) : (item.fixLabel || t("settings.setup.fix")),
               // One fix at a time: the other rows wait for the running one.
               kind: isPrimary ? "primary" : "secondary", disabled: Boolean(fix.fixing),
               icon: size ? "cloud-download" : "wrench", onClick: function () { context.op("fix", { id: item.id }); } }) : null,

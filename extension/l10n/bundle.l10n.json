@@ -464,6 +464,7 @@
   "Send {language} back to the default model?": "Send {language} back to the default model?",
   "Sending one language back to the default model": "Sending one language back to the default model",
   "Sending the results to Engines": "Sending the results to Engines",
+  "Set Model Folder": "Set Model Folder",
   "Set a job's priority": "Set a job's priority",
   "Set the translation tool location": "Set the translation tool location",
   "Set {key} [{locale}] in {project}": "Set {key} [{locale}] in {project}",

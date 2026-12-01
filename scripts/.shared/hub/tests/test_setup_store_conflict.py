@@ -1,0 +1,152 @@
+"""The merged "model folder" warning (ollama.store_conflict) offers Set Model Folder.
+
+The fix writes the user-scope OLLAMA_MODELS variable to the folder the server last started
+with (else the active store), through the shared SET_USER_ENV fixer. Every test uses a
+recording fake for the writer: nothing here touches the real registry or the real cache.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_TESTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(_TESTS.parents[1] / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+sys.path.insert(0, str(_TESTS))
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+import json  # noqa: E402
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
+
+from hub.l10n import Localizer  # noqa: E402
+from hub.setup import FIXABLE, INSTRUCTIONS, SetupContext, apply, check_all, find_item, read_log  # noqa: E402
+from hub.setup.items import SET_USER_ENV  # noqa: E402
+
+FIX = _hub_env.fixture_dir("setup")
+ITEM = "ollama.store_conflict"
+
+
+class FakeWriter:
+    """Stands in for the registry writer; records each write and touches nothing."""
+
+    def __init__(self, fail: bool = False):
+        """*fail*: raise like a registry that refuses the write."""
+        self.calls: list[tuple] = []
+        self.fail = fail
+
+    def set_user(self, name, value):
+        """Record the write (or fail it when asked to)."""
+        if self.fail:
+            raise OSError("registry refused")
+        self.calls.append((name, value))
+
+
+def conflict_profile(user_value: str | None = None, server: str | None = None) -> dict:
+    """The OK fixture with an app Model location that differs from the active store (the conflict).
+
+    *user_value*: the user OLLAMA_MODELS (None removes it). *server*: the folder the server's log
+    names, or None for no record.
+    """
+    profile = json.loads((FIX / "profile_ok.json").read_text(encoding="utf-8"))
+    profile["ollama_settings"]["app"]["models"] = r"F:\Ollama"
+    if user_value is None:
+        profile["environment"]["user"].pop("OLLAMA_MODELS", None)
+    else:
+        profile["environment"]["user"]["OLLAMA_MODELS"] = user_value
+    if server:
+        profile["ollama_settings"]["server"]["OLLAMA_MODELS"] = server
+    return profile
+
+
+class StoreConflictFixTests(unittest.TestCase):
+    """State, preview, apply and log of the Set Model Folder fix."""
+
+    def setUp(self):
+        """Temp root for the fix log; a recording writer."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.log = self.root / "logs" / "setup_fixes.jsonl"
+        self.settings = {"paths": {"root": str(self.root)}, "model": {"tag": "fake-model:7b"}}
+        self.writer = FakeWriter()
+
+    def tearDown(self):
+        """Remove the temp root."""
+        self._tmp.cleanup()
+
+    def ctx(self, writer="default", platform="windows") -> SetupContext:
+        """A context with the fake writer (or none) on the given platform."""
+        return SetupContext(localizer=Localizer(locale="en", read_os=False), platform_name=platform,
+                            env_writer=self.writer if writer == "default" else writer,
+                            log_path=self.log)
+
+    def item(self, profile, **kw):
+        """The store-conflict item for *profile*."""
+        return find_item(check_all(profile, self.settings, self.ctx(**kw)), ITEM)
+
+    def test_fixable_with_preview_and_restart(self):
+        """A writer on Windows makes it fixable; the preview names the write and the tray restart."""
+        item = self.item(conflict_profile())
+        self.assertEqual(item.state, FIXABLE)
+        self.assertEqual(item.fix_kind, SET_USER_ENV)
+        self.assertEqual(item.fix_args["name"], "OLLAMA_MODELS")
+        self.assertIn("OLLAMA_MODELS", item.preview[0])
+        self.assertIn("tray icon", item.preview[-1])
+        # The advice and the pasteable folder stay for the app's own Model location.
+        self.assertTrue(any(s.copy_text == item.fix_args["value"] for s in item.instructions))
+
+    def test_server_folder_wins_over_active_store(self):
+        """The folder the server last started with is the one written."""
+        item = self.item(conflict_profile(server=r"E:\Server"))
+        self.assertEqual(item.fix_args["value"], r"E:\Server")
+
+    def test_apply_writes_once_and_logs(self):
+        """A click writes the variable exactly once, never anything else, and logs it."""
+        profile = conflict_profile()
+        want = self.item(profile).fix_args["value"]
+        result = apply(ITEM, "click", profile=profile, settings=self.settings, context=self.ctx())
+        self.assertTrue(result.applied)
+        self.assertEqual(self.writer.calls, [("OLLAMA_MODELS", want)])
+        records = read_log(self.log)
+        self.assertEqual(records[-1]["result"], "applied")
+        self.assertIn("tray icon", " ".join(result.changes))
+
+    def test_unconfirmed_apply_changes_nothing(self):
+        """No click, no write (the confirm gate every fix passes)."""
+        result = apply(ITEM, "agent", profile=conflict_profile(), settings=self.settings,
+                       context=self.ctx())
+        self.assertFalse(result.applied)
+        self.assertEqual(self.writer.calls, [])
+
+    def test_failed_write_is_an_outcome(self):
+        """A refused registry write comes back as a failure with a log record, not an exception."""
+        self.writer = FakeWriter(fail=True)
+        result = apply(ITEM, "click", profile=conflict_profile(), settings=self.settings,
+                       context=self.ctx())
+        self.assertFalse(result.applied)
+        self.assertEqual(result.reason, "setup.fix.failed")
+        self.assertEqual(read_log(self.log)[-1]["result"], "failed")
+
+    def test_no_writer_is_instructions_only(self):
+        """Without a writer the item is the sentence and the folder to paste, with no fix kind."""
+        item = self.item(conflict_profile(), writer=None)
+        self.assertEqual(item.state, INSTRUCTIONS)
+        self.assertIsNone(item.fix_kind)
+
+    def test_other_platform_is_instructions_only(self):
+        """The hub writes user variables on Windows only; macOS shows the sentence."""
+        item = self.item(conflict_profile(), platform="macos")
+        self.assertEqual(item.state, INSTRUCTIONS)
+        self.assertEqual(self.writer.calls, [])
+
+    def test_variable_already_set_only_asks_for_restart(self):
+        """When the user variable already names the folder, no write is offered; the restart step is."""
+        profile = conflict_profile(user_value=r"S:\store")
+        item = self.item(profile)
+        self.assertEqual(item.state, INSTRUCTIONS)
+        self.assertIn("tray icon", item.instructions[-1])
+
+
+if __name__ == "__main__":
+    unittest.main()

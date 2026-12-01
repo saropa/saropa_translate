@@ -52,6 +52,8 @@ const CHOOSE_MODEL_DETAIL = "setup.models.none_selected";
 const NEEDS_GO = new Set(["download_model", "start_ollama", "run_installer"]);
 /** The fix kind of a missing folder; two or more of them can be created with one confirmation. */
 const FOLDER_FIX = "create_folder";
+/** The merged "app and server disagree on the model folder" item (hub/setup/checks.py): its fix button is Set Model Folder. */
+const STORE_CONFLICT_ID = "ollama.store_conflict";
 /** Where the "create all" confirmation sits (not a setup item id, which never holds a space). */
 const ALL_FOLDERS = "all folders";
 const BUILD_MODES = ["full", "check", "test", "package", "screens"];
@@ -1408,6 +1410,9 @@ function setupRow(item: SetupItemData, ctx: TabContext) {
       : item.steps || (item.instructions || []).map((text) => ({ text, copy: null })),
     // An administrator-only change is never run from here: instructions with Copy instead.
     fixable: item.state === "fixable" && !item.needs_admin,
+    // The button's own name when the item's fix is not the generic one (null keeps the generic label).
+    // Why: "Fix" says nothing about writing the OLLAMA_MODELS variable; the act is named on the button.
+    fixLabel: item.item_id === STORE_CONFLICT_ID ? ctx.t("Set Model Folder") : null,
     // A missing folder the "create all" button covers.
     folder: isMissingFolder(item),
     admin: !!item.needs_admin,
@@ -1956,6 +1961,10 @@ function ask(ctx: TabContext, at: string, text: string, action: string, data: Pe
 
 /** The fix button's words, saying what the click does. */
 function fixLabel(ctx: TabContext, item: SetupItemData): string {
+  // The model-folder conflict writes one user variable; the confirm button names that act.
+  if (item.item_id === STORE_CONFLICT_ID) {
+    return ctx.t("Set Model Folder");
+  }
   const size = item.download_bytes ? (item.download_bytes / 1e9).toFixed(1) : null;
   switch (item.fix_kind) {
     case "download_model":
