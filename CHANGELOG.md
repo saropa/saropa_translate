@@ -45,6 +45,9 @@ This version changes how releases reach Open VSX; the extension itself is unchan
 
 - The extension's README shows, under Getting started, a screenshot of Setup before it is finished,
   with a model download in progress.
+- Settings switches no longer show an On or Off word beside the name (the switch itself shows the state),
+  and "Saved." is a small line with a check icon next to the switch that fades after a few seconds,
+  not a boxed badge inside the panel.
 
 ### Internal
 
@@ -52,6 +55,12 @@ This version changes how releases reach Open VSX; the extension itself is unchan
   publishing, from the `.vsix` on the GitHub release. `publish.py` no longer needs `OVSX_PAT` once the
   workflow is committed, and reports Open VSX as handled by GitHub Actions, not as published.
   `--skip-open-vsx` does not stop the workflow.
+- Screen look rules live in one place (`dashboard/css/screens.css`, "Shared look rules"):
+  one container level per item (a card inside a card is drawn flat), one signal per status, a save
+  confirmation is small borderless text with a check icon beside the control (`kit.saveNote`, fades
+  after 4 seconds), and a switch shows its state by position, not by an On or Off word beside its
+  label. Engines, Overview, Translate and Setup > Settings all use `kit.saveNote`; a refused save no
+  longer adds a colored frame to its row on top of the note's icon.
 
 ---
 

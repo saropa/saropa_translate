@@ -616,6 +616,34 @@ html:not(.codicons-ready) .kit-headline-title .codicon { transform: scale(1.25);
   background: var(--screen-card);
   animation: kit-enter 250ms ease-out;
 }
+/*
+ * Shared look rules (single source for every screen; owner ruling).
+ * 1. One container level per item: a card inside a card is drawn flat (no edge, no fill, no padding).
+ *    A nested card that carries a status keeps its status edge (.kit-framed below wins by order).
+ * 2. A save confirmation (.kit-note, built by kit.saveNote) is small borderless text with an icon beside
+ *    the control. Green fades away on its own; a refusal stays and keeps its icon in the tone color.
+ * 3. A switch is named by its label and shows its state by position and aria-checked: no On/Off word.
+ * 4. One signal per status: icon OR badge OR border, never stacked.
+ */
+.kit-card .kit-card:not(.kit-framed) { padding: 0; border: 0; background: transparent; animation: none; }
+.kit-note {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--screen-muted);
+  border: 0;
+  background: transparent;
+}
+.kit-note-text { min-width: 0; overflow-wrap: anywhere; }
+/* A finished save stays 3 s, fades over 1 s, then takes no room (and stays out of the reading order). */
+.kit-note-ok { animation: kit-note-fade 4s ease-out forwards; }
+@keyframes kit-note-fade {
+  0%, 75% { opacity: 1; max-height: 3em; }
+  99% { opacity: 0; max-height: 3em; }
+  100% { opacity: 0; max-height: 0; visibility: hidden; overflow: hidden; }
+}
 .kit-card > .kit-headline-title { font-size: 14px; }
 .kit-card > .kit-headline-title .codicon { width: 16px; height: 16px; font-size: 16px; line-height: 16px; }
 html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: none; }

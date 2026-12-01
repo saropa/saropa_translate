@@ -127,3 +127,41 @@ describe("context menu", () => {
     assert.equal(menu.button.hidden, true);
   });
 });
+
+describe("save note and look rules (one container, borderless note, one signal)", () => {
+  it("a saved note is borderless text with one check icon: no badge, no frame, no status word", () => {
+    const { kit } = load();
+    const note = kit.saveNote({ phase: "saved", level: "ok", line: "Saved.", logRef: null }, { saving: "Saving" }) as FakeElement;
+    assert.ok(note.classList.contains("kit-note") && note.classList.contains("kit-note-ok"));
+    assert.ok(!note.classList.contains("kit-framed"), "no frame");
+    assert.equal(note.findAll((n) => n.classList.contains("kit-status")).length, 0, "no badge");
+    assert.equal(note.findAll((n) => n.classList.contains("codicon")).length, 1, "one icon");
+    assert.ok(note.textContent.includes("Saved."));
+  });
+
+  it("a green note removes itself after the fade; a refusal stays and offers Open Log", () => {
+    const { win, kit } = load();
+    const host = kit.el("div");
+    const ok = kit.saveNote({ phase: "saved", level: "ok", line: "Saved.", logRef: null }, {}) as FakeElement;
+    host.appendChild(ok);
+    const opened: string[] = [];
+    const bad = kit.saveNote({ phase: "refused", level: "problem", line: "Not saved.", logRef: "L.log" },
+      { openLog: "Open Log", onOpenLog: (ref: string) => opened.push(ref) }) as FakeElement;
+    host.appendChild(bad);
+    assert.equal(bad.getAttribute("role"), "alert");
+    assert.ok(!bad.classList.contains("kit-framed"));
+    win.advance(5000);
+    assert.equal(host.findAll((n: FakeElement) => n.classList.contains("kit-note-ok")).length, 0, "green note gone");
+    assert.equal(host.findAll((n: FakeElement) => n.classList.contains("kit-note-bad")).length, 1, "refusal stays");
+  });
+
+  it("no switch draws an On or Off word beside its label, and the shared sheet holds the rules", () => {
+    for (const f of ["engines", "overview", "translate", "settings"]) {
+      const js = fs.readFileSync(path.join(DASHBOARD, "js", "screens", "tabs", f + ".js"), "utf8");
+      assert.ok(!js.includes("set-switch-word"), f + " draws a state word");
+      assert.ok(!/class: "set-result"[^]{0,80}kit\.status\(\{ level: o\.level/.test(js), f + " stacks a badge in the save note");
+    }
+    const css = fs.readFileSync(path.join(DASHBOARD, "css", "screens.css"), "utf8");
+    assert.ok(css.includes(".kit-note-ok") && css.includes(".kit-card .kit-card"));
+  });
+});

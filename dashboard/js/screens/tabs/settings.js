@@ -195,10 +195,9 @@
    * switch that widens what the tool may do only asks first, so it says nothing until the question shows.
    */
   function switchControl(row, status) {
-    const word = el("span", { class: "set-switch-word", text: t(row.on ? "settings.on" : "settings.off") });
     const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(row.on)),
-      "aria-label": row.label, dataset: { focus: "switch-" + row.id } }, [el("span", { class: "set-switch-track", "aria-hidden": "true" },
-      el("span", { class: "set-switch-thumb" })), word]);
+      "aria-label": row.label, dataset: { focus: "switch-" + row.id } }, el("span", { class: "set-switch-track", "aria-hidden": "true" },
+      el("span", { class: "set-switch-thumb" })));
     // A save already running for this row: one click at a time. A switch that cannot be turned on yet
     // (background runs, ruling O3) is drawn disabled; its reason stands beside it.
     node.disabled = Boolean(row.disabled || (row.outcome && row.outcome.phase === "saving"));
@@ -208,7 +207,6 @@
       const asks = Boolean(row.confirm) && next;
       if (!asks) {
         node.setAttribute("aria-checked", String(next));
-        word.textContent = t(next ? "settings.on" : "settings.off");
         status.replaceChildren(kit.spinner(), el("span", { text: t("settings.saving") }));
         node.disabled = true;
       }
@@ -221,14 +219,10 @@
   function toggleOutcome(row) {
     const o = row.outcome;
     if (!o) { return null; }
-    if (o.phase === "saving") { return [kit.spinner(), el("span", { text: t("settings.saving") })]; }
-    return kit.statusFrame(el("span", { class: "set-result", role: o.level === "problem" ? "alert" : "status" }, [
-      kit.status({ level: o.level, compact: true }).node,
-      el("span", { class: "set-result-text", text: o.line || "" }),
-      o.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
-        onClick: function () { context.openRef(o.logRef); } }) : null,
-      kit.iconButton("close", t("settings.setup.dismiss"), function () { context.op("dismissToggle", { id: row.id }); })
-    ]), o.level);
+    // One shared borderless note (kit.saveNote); Dismiss stays for a refusal only, a success fades alone.
+    return kit.saveNote(o, { saving: t("settings.saving"), openLog: t("kit.run.open_log"),
+      onOpenLog: function (ref) { context.openRef(ref); },
+      dismiss: o.level === "ok" ? null : { label: t("settings.setup.dismiss"), onClick: function () { context.op("dismissToggle", { id: row.id }); } } });
   }
 
   /**
@@ -744,20 +738,21 @@
       below = bespoke(row, g, state);
     }
     rowSlots[row.id] = el("div", { class: "set-item-confirm" });
-    const refused = row.outcome && row.outcome.phase === "refused" ? row.outcome.level : null;
-    const level = refused || (row.override || (row.env && row.env.level === "attention") ? "attention" : null);
+    // One signal per status: a refused save is marked by its note's own icon, so the row gets no frame
+    // for it (it used to get a colored border on top of the note's badge and border).
+    const level = (row.override || (row.env && row.env.level === "attention") ? "attention" : null);
     // A job kind switch (B30-B32) stands indented under the master switch it depends on.
     const node = el("li", { class: row.sub ? "set-setting set-setting-sub" : "set-setting", dataset: { row: row.id } }, [
       el("div", { class: "set-setting-head" }, [el("span", { class: "set-setting-name" },
         [el("span", { class: "set-setting-label", text: row.label }), info.button]),
-      el("span", { class: "set-setting-control" }, control)]),
+      // The save note stands beside the control (small, borderless), not in a line of its own below.
+      el("span", { class: "set-setting-control" }, [status, control])]),
       info.about,
       below,
       row.override ? overrideLine(row.override) : null,
       row.env && row.env.fix ? copyLine(row.env.fix) : null,
       // An unsaved change stays marked in its row until Save Changes or Discard Changes.
       row.draft ? el("p", { class: "set-note", text: t("settings.row.unsaved") }) : null,
-      status,
       rowSlots[row.id]
     ]);
     if (level) { kit.statusFrame(node, level); }

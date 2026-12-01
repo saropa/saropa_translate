@@ -434,12 +434,9 @@
 
   /** A save's outcome in its row: saving, saved, or the tool's refusal with Open Log. */
   function settingOutcome(o) {
-    if (!o) { return null; }
-    if (o.phase === "saving") { return el("span", { class: "set-row-status", role: "status" }, [kit.spinner(), el("span", { text: t("translate.settings.saving") })]); }
-    return kit.statusFrame(el("span", { class: "set-result", role: o.level === "problem" ? "alert" : "status" }, [
-      kit.status({ level: o.level, compact: true }).node, el("span", { class: "set-result-text", text: o.line || "" }),
-      o.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
-        onClick: function () { ctx.openRef(o.logRef); } }) : null]), o.level);
+    // One shared borderless note (kit.saveNote): icon plus words, no box, fades when it is a plain success.
+    return kit.saveNote(o, { saving: t("translate.settings.saving"), openLog: t("kit.run.open_log"),
+      onOpenLog: function (ref) { ctx.openRef(ref); } });
   }
 
   /**
@@ -449,12 +446,13 @@
   function choiceRow(s, control, body, extra) {
     const name = settingName(s);
     return el("div", { class: "set-setting translate-setting", dataset: { row: s.id } }, [
-      el("div", { class: "set-setting-head" }, [name.head, control ? el("span", { class: "set-setting-control" }, control) : null]),
+      // The save note stands beside the control (small, borderless), not in a line of its own below.
+      el("div", { class: "set-setting-head" }, [name.head, el("span", { class: "set-setting-control" },
+        [el("span", { class: "set-row-status", role: "status" }, settingOutcome(s.outcome)), control || null])]),
       name.about, body || null,
       // A row the tool will not save yet says why, in plain words (changes are not allowed yet).
       s.off ? el("p", { class: "set-off" }, [kit.icon("circle-slash"), el("span", { text: t("translate.settings.reason." + s.off) })]) : null,
-      extra || null,
-      el("span", { class: "set-row-status", role: "status" }, settingOutcome(s.outcome))]);
+      extra || null]);
   }
 
   /**
@@ -462,16 +460,14 @@
    * widens what the tool may do (`confirm`) only asks first, so it does not flip until the answer.
    */
   function settingSwitch(s, confirm) {
-    const word = el("span", { class: "set-switch-word", text: t(s.on ? "translate.settings.on" : "translate.settings.off") });
     const node = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(s.on)), "aria-label": s.label },
-      [el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })), word]);
+      el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
     // Off for a row the tool will not save, and while its own save runs (a second click would race it).
     node.disabled = Boolean(s.off) || Boolean(s.outcome && s.outcome.phase === "saving");
     node.addEventListener("click", function () {
       const next = !s.on;
       if (!(confirm && next)) {
         node.setAttribute("aria-checked", String(next));
-        word.textContent = t(next ? "translate.settings.on" : "translate.settings.off");
         node.disabled = true;
       }
       ctx.op("projectSetting", { id: s.id, on: next });

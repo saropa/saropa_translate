@@ -982,6 +982,41 @@
     return { node: node, update: update };
   }
 
+  /**
+   * The one save note for every setting row (owner ruling: a save is small, borderless text beside the
+   * control). o is {phase: "saving"|"saved"|"refused", level, line, logRef}; spec is {saving (word),
+   * openLog (label), onOpenLog(ref), dismiss: {label, onClick}}. Signal = ONE icon in the level's
+   * tone plus the line: no border, no badge, no box (it sat inside the row, which sat in a card). A
+   * green note fades by itself (css .kit-note-ok) so a finished save leaves nothing behind; a refusal
+   * stays until the next state because it says what to do. Returns null for no outcome.
+   */
+  // How long a plain success note stays (matches the 4 s fade in css/screens.css).
+  const NOTE_FADE_MS = 4000;
+
+  function saveNote(o, spec) {
+    const s = spec || {};
+    if (!o) { return null; }
+    if (o.phase === "saving") {
+      return el("span", { class: "kit-note", role: "status" }, [spinner(), el("span", { text: s.saving || "" })]);
+    }
+    const bad = o.level === "problem";
+    const tone = o.level === "ok" ? "ok" : (bad ? "bad" : "warn");
+    // Literal icon names (the marker guard test reads them); green gets the check-circle of the product.
+    const mark = bad ? icon("error", { tone: "bad" }) : (o.level === "ok" ? icon("pass", { tone: "ok" }) : icon("warning", { tone: "warn" }));
+    const note = el("span", { class: names("kit-note", "kit-note-" + tone), role: bad ? "alert" : "status" }, [
+      mark, el("span", { class: "kit-note-text", text: o.line || "" }),
+      o.logRef && s.onOpenLog ? button({ label: s.openLog || "", kind: "link", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { s.onOpenLog(o.logRef); } }) : null,
+      s.dismiss ? iconButton("close", s.dismiss.label, s.dismiss.onClick) : null]);
+    // The css fade does not run under reduced motion, so a green note also removes itself after the
+    // fade time; without this it would stay for good for people who turned motion off.
+    if (o.level === "ok" && typeof setTimeout === "function") {
+      const timer = setTimeout(function () { if (note.remove) { note.remove(); } }, NOTE_FADE_MS);
+      if (timer && typeof timer.unref === "function") { timer.unref(); }
+    }
+    return note;
+  }
+
   // ---------------------------------------------------------------- one marker per status
 
   /*
@@ -1758,7 +1793,7 @@
   }
 
   root.SaropaKit = {
-    level: level, status: status, statusFrame: statusFrame, flag: flag, setFlags: setFlags,
+    level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,
     menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,
     icon: icon, spinner: spinner, button: button, primary: primary, iconButton: iconButton,
