@@ -69,7 +69,9 @@ export const ALMOST_DONE_PCT = 90;
 
 /** A short result line shown beside what produced it (a card, a language row, the save bar). */
 export interface ResultLine {
-  level: StatusLevel;
+  // "neutral" (UI guide 7.11): a plain fact that nothing on this screen can clear (a build without
+  // translation runs, a host without a file picker). It shows no warning icon and offers no fix.
+  level: StatusLevel | "neutral";
   line: string;
   /** A token to open the log or the written file (openRef). */
   ref?: string;
@@ -136,12 +138,16 @@ export interface OverviewState {
   level: StatusLevel | null;
   /** The change note since the last check, per language. */
   change: { at: string; items: { locale: string; name: string; problems: number; missing: number }[] } | null;
-  primary: { kind: "fix_broken" | "translate_missing" | "review_waiting" | "commit_check"; count: number } | null;
+  primary: { kind: "fix_broken" | "translate_missing" | "review_waiting" | "show_warnings" | "commit_check"; count: number } | null;
   sort: SortOrder;
   languages: LanguageRow[];
   cards: SuggestionCard[];
   history: { name: string; progress: unknown } | null;
-  notes: { level: StatusLevel; detail: string; evidence: string }[] | null;
+  /**
+   * ruleId, title and fix let the screen group the near-identical notes of one kind into one card with
+   * one fix (no warning without its fix); the tool sends the fix, never the screen.
+   */
+  notes: { level: StatusLevel; detail: string; evidence: string; ruleId: string; title: string; fix: string }[] | null;
   /** The project's language settings, for the add picker, the file choice and the save bar. */
   config: {
     available: { locale: string; name: string }[];
@@ -282,7 +288,10 @@ export function notesOf(doc: ProjectCheck | null | undefined, ctx: TabContext): 
   if (!ctx.option("audit.includeSettingsCheck") || !doc || !Array.isArray(doc.settings_notes)) {
     return null;
   }
-  return doc.settings_notes.map((n) => ({ level: noteLevel(n.severity), detail: n.detail, evidence: n.evidence }));
+  // A tool older than the fix sentences sends none: the kind's own name and the "Refresh" step still
+  // say what to do, so an old tool never produces a bare warning.
+  return doc.settings_notes.map((n) => ({ level: noteLevel(n.severity), detail: n.detail, evidence: n.evidence,
+    ruleId: n.rule_id, title: n.title || n.rule_id, fix: n.fix || "" }));
 }
 
 // ---- building the state --------------------------------------------------------------------------
@@ -403,6 +412,11 @@ export function primaryOf(check: ProjectCheck, reviewTotal: number): OverviewSta
   }
   if (reviewTotal > 0) {
     return { kind: "review_waiting", count: reviewTotal };
+  }
+  // Fix (UI guide 7.11): with only warnings left the headline is yellow, and the commit check clears
+  // nothing, so the yellow headline had no fix. The button now opens the warnings themselves.
+  if (check.totals.warnings > 0) {
+    return { kind: "show_warnings", count: check.totals.warnings };
   }
   // All clean (plan 4.2 last row): the next useful step is the check before every commit.
   return { kind: "commit_check", count: 0 };
@@ -632,7 +646,9 @@ function refused(ctx: TabContext, target: string): boolean {
   if (state === "ok_or_unknown") {
     return false;
   }
-  setResult(ctx, target, { level: "attention", line: approvalRefusal(ctx, state) });
+  // Fix (UI guide 7.11): a read-only project can never be allowed, so its line is a plain fact (neutral);
+  // the "not approved yet" line stays yellow because Allow Changes clears it.
+  setResult(ctx, target, { level: state === "read_only" ? "neutral" : "attention", line: approvalRefusal(ctx, state) });
   return true;
 }
 
@@ -700,7 +716,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     const check = checkOf(ctx);
     const project = projectArg(check, ctx);
     if (row.off[item]) {
-      setResult(ctx, target, { level: "attention", line: ctx.t("Translation runs are off in this build.") });
+      // Nothing on this screen can turn translation runs on, so this is a neutral fact, not a warning.
+      setResult(ctx, target, { level: "neutral", line: ctx.t("Translation runs are off in this build.") });
       return;
     }
     switch (item) {
@@ -812,7 +829,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       return;
     }
     if (shown.off) {
-      setResult(ctx, target, { level: "attention", line: ctx.t("Translation runs are off in this build.") });
+      // Neutral for the same reason: no control here can clear it (UI guide 7.11).
+      setResult(ctx, target, { level: "neutral", line: ctx.t("Translation runs are off in this build.") });
       return;
     }
     const locales = shown.languages.map((l) => l.locale);
@@ -854,7 +872,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
   async function pickSource(ctx: TabContext): Promise<void> {
     const folder = ctx.project?.folder;
     if (!folder || !ctx.pickFile) {
-      setResult(ctx, "general", { level: "attention", line: ctx.t("The file picker is not available here.") });
+      // A host without a picker cannot be fixed from here, so the line is a neutral fact (UI guide 7.11).
+      setResult(ctx, "general", { level: "neutral", line: ctx.t("The file picker is not available here.") });
       return;
     }
     const chosen = await ctx.pickFile({ title: ctx.t("Choose the English translation file"), action: ctx.t("Use This File"),
@@ -891,6 +910,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       fix_broken: ["problems", { severity: "broken" }],
       translate_missing: ["translate", null],
       review_waiting: ["review", null],
+      show_warnings: ["problems", { severity: "warning" }],
       commit_check: ["reports", { action: "guard" }],
     };
     const link = p ? links[p.kind] : null;

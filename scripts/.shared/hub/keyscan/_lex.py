@@ -269,12 +269,24 @@ class _Lexer:
     def _skip_braced(self, j: int) -> int:
         """Offset after the ``}`` closing a substitution whose body starts at *j*."""
         depth = 1
+        # Last non-space character read: tells a regex literal ("replace(/'/g, x)") from a division.
+        prev = ""
         while j < self.n:
             ch = self.src[j]
+            # Fix: a regex literal inside a substitution ("${s.replace(/'/g, '')}") was read as a string
+            # starting at its quote, which ended the scan of the whole file with "newline in string".
+            # Same rule as the main loop: "/" starts a regex only where a value cannot precede it.
+            if ch == "/" and self.lang == TS and prev in _REGEX_AFTER_PUNCT and self.src[j + 1:j + 2] not in ("/", "*"):
+                j = self._skip_regex(j)
+                prev = "/"
+                continue
             # Strings inside the substitution may contain braces.
             if ch in "'\"" or (ch == "`" and self.lang == TS):
                 _tok, j = self._string(j, raw=False, token_start=j)
+                prev = ch
                 continue
+            if not ch.isspace():
+                prev = ch
             if ch == "{":
                 depth += 1
             elif ch == "}":
