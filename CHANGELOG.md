@@ -43,6 +43,10 @@ This version shows each Setup action's progress, errors and questions inside the
 
 ### Fixed
 
+- Overview: language rows and the headline list only the counts above zero, with no colored border on rows and
+  suggestion cards (the badge or icon is the one signal); the headline Translate button steps aside while the
+  card starts the same run; the running card says "Working." instead of pointing at a bar at the top; the
+  "Almost finished" card is now "Few texts left".
 - On Setup > Engines, a failure, progress line, result or question for an action now appears inside the
   step that owns the button you clicked (Ollama, Model, the upgrade card, the follow-ups, the model
   table, the engine list), with its Open Log link, instead of in a banner at the top of the screen. The
