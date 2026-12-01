@@ -206,6 +206,8 @@ class VsCodeRowsTests(unittest.TestCase):
         state_only = {"saropaTranslate.nllbHidden"}
         self.assertEqual(set(declared) - state_only, set(rows))
         for name, default in declared.items():
+            if name in state_only:
+                continue
             with self.subTest(setting=name):
                 self.assertEqual(rows[name].default, default)
 
