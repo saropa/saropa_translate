@@ -49,6 +49,10 @@ This version makes the release script wait for the Open VSX publish and report w
 
 ### Fixed
 
+- Engines: the Engines group no longer starts closed with a yellow header while a service that needs a key is inside it; it opens by itself when a service needs a step, so Add or Replace Key is in view (a group you close stays closed).
+- Engines: the model-folder help copies the variable name OLLAMA_MODELS alone instead of "OLLAMA_MODELS=<new folder>", a placeholder that had to be edited before use.
+- Engines: the service rows no longer say the key state twice (the badge and then "No service key stored"); the line under the badge now says only what to do, "Add a key to use this service."
+- Engines: the license-reading result no longer says "needs a person to read" (a task with no place to do it); it states that the license could not be matched automatically, and the missing-tool-files card says where to reinstall (the Extensions view in VS Code).
 - Overview: the "manifest strings are not in the settings" note card has an Add All button (for example "Add All 3 to Settings") when two or more files are left out; it asks inline, adds each file to the tool's own copy of the settings, stops at the first refusal, and the Save to Project bar still asks before anything is written to the project.
 - Setup: the merged model-folder warning (the Ollama app and server use different model folders) has a Set Model Folder button that writes the OLLAMA_MODELS user variable to the folder the server last started with (else the active store), with the confirmation in the same card and an outcome line that says to quit and restart Ollama from its tray icon; no model folder is moved, renamed or deleted.
 - Problems: the "Maybe still used" group no longer lists every text of the project (4,660 identical rows): the unused check now reads the hub's own Python and dashboard code, and the texts it still cannot prove are one row per blocking pattern with a count and examples, in a closed group that says once what to do.

@@ -9,10 +9,12 @@ import argparse
 import contextlib
 import io
 import json
+import ntpath
 import os
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -412,7 +414,7 @@ class StoreRowFactsTests(StoreCase):
         s = self.root / "s"
         old = make_blob(s, USED, 10, age_s=40 * 24 * 3600)
         new = make_blob(s, USED2, 10, age_s=2 * 24 * 3600)
-        self.assertEqual(blobs.folder_updated(s, [(old, 10), (new, 10)]), new.stat().st_mtime)
+        self.assertEqual(blobs.folder_updated(s, [old.stat().st_mtime, new.stat().st_mtime]), new.stat().st_mtime)
         self.assertEqual(blobs.folder_updated(s, []), s.stat().st_mtime)
 
     def test_where_label_per_platform(self) -> None:
@@ -425,8 +427,27 @@ class StoreRowFactsTests(StoreCase):
     def test_created_falls_back_to_mtime_without_a_birth_time(self) -> None:
         s = self.root / "s"
         s.mkdir()
-        with mock.patch.object(blobs.sys, "platform", "linux"):
-            self.assertEqual(blobs.folder_created(s), s.stat().st_mtime)
+        # A stat result with no st_birthtime (and a different ctime), so the fallback really runs on any host OS
+        # (Windows Python 3.12+ and macOS expose a birth time on a real stat).
+        fake = types.SimpleNamespace(st_mtime=1000.0, st_ctime=2000.0)
+        with mock.patch.object(blobs.sys, "platform", "linux"), mock.patch.object(Path, "stat", return_value=fake):
+            self.assertEqual(blobs.folder_created(s), 1000.0)
+        # Windows without a birth time keeps the creation-time meaning of st_ctime.
+        with mock.patch.object(blobs.sys, "platform", "win32"), mock.patch.object(Path, "stat", return_value=fake):
+            self.assertEqual(blobs.folder_created(s), 2000.0)
+
+    def test_created_prefers_the_birth_time_when_present(self) -> None:
+        s = self.root / "s"
+        s.mkdir()
+        fake = types.SimpleNamespace(st_mtime=1000.0, st_ctime=2000.0, st_birthtime=500.0)
+        with mock.patch.object(blobs.sys, "platform", "win32"), mock.patch.object(Path, "stat", return_value=fake):
+            self.assertEqual(blobs.folder_created(s), 500.0)
+
+    def test_network_path_is_not_a_drive(self) -> None:
+        # ntpath keeps the test independent of the host OS: a UNC share has no drive letter to label.
+        with mock.patch.object(blobs.sys, "platform", "win32"), mock.patch.object(blobs.os.path, "splitdrive", ntpath.splitdrive):
+            self.assertEqual(blobs.where_label(Path("//nas/models/ollama")), {"kind": "none", "name": ""})
+            self.assertEqual(blobs.where_label(Path("F:/Ollama")), {"kind": "drive", "name": "F:"})
 
 
 class QuotingTests(unittest.TestCase):
