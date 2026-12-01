@@ -259,6 +259,8 @@ class UncertainTests(_Base):
         doc = self.check()
         self.assertEqual(doc["unused"], [{"key": "oldBanner", "resource": "lib/l10n/app_en.arb", "dynamic": True,
                                           "reason": "name_in_source",
+                                          # The name found in code is what blocks the proof (c259797 added the field).
+                                          "pattern": "oldBanner",
                                           "where": [{"file": "lib/keys.dart", "line": 1}],
                                           "file": "lib/l10n/app_en.arb", "line": 20}])
         self.assertEqual(doc["totals"]["unused"], 0)

@@ -825,9 +825,10 @@
     v.settingsKey = key;
     const rows = [ps.varieties, ps.variants, ps.keepKeys, ps.phrases, ps.runLocales].filter(Boolean);
     const refused = rows.some(function (r) { return r.outcome && r.outcome.level === "problem"; });
-    // Held copy is yellow only while Allow Changes can clear it; a read-only project cannot be allowed, so
-    // the held copy is a plain fact (neutral).
-    const heldLevel = state.approval === "read_only" ? "neutral" : "attention";
+    // Held copy is yellow only while the Allow Changes button is drawn in the section (approval "needed").
+    // A read-only project cannot be allowed, and an unknown approval draws no button, so in both the held
+    // copy is a plain fact (neutral): a yellow header with no fix inside would break UI guide 7.11.
+    const heldLevel = state.approval === "needed" ? "attention" : "neutral";
     v.settingsFold.update({ title: ps.title, level: refused ? "problem" : ps.copyHeld ? heldLevel : "ok" });
     v.settings.replaceChildren();
     // The persistent slot shows a choice's saving spinner or failure inside the settings section.
