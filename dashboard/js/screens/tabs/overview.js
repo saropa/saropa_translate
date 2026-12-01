@@ -33,6 +33,13 @@
     "show_problems", "export", "add_to_list", "remove_language"];
   const MENU_ICONS = { translate_missing: "globe", repair: "wrench", retranslate_broken: "refresh", cleanup_bad: "trash",
     review_waiting: "checklist", show_problems: "warning", export: "export", add_to_list: "add", remove_language: "remove" };
+  // The US spelling lists (D10, D11) draw one page of chips; Show more adds another. The filter box
+  // appears once a list is longer than LIST_FILTER_FROM.
+  const LIST_PAGE = 50;
+  const LIST_FILTER_FROM = 20;
+  // Filter text, page size and unsent paste of each list, by row id; kept here (not in the node) so the
+  // redraw after a save does not reset them.
+  const listUi = {};
   // The page that downloads Python; a link opens in the browser (VS Code hands http links to it).
   const PYTHON_URL = "https://www.python.org/downloads/";
 
@@ -576,38 +583,109 @@
    * can offer them as a pick.
    */
   function wordList(s, ctx) {
-    // Each list says what it takes (a text name or pattern, or a phrase), as a whole catalog key.
+    // Each list says what it takes (text names or patterns, or phrases) and that many may be pasted.
     const hint = s.id === "D10" ? t("overview.settings.new_keep") : t("overview.settings.new_phrase");
-    const input = el("input", { type: "text", class: "set-input", maxlength: "100", dataset: { focus: "ov-word-" + s.id },
-      "aria-label": hint, placeholder: hint });
-    const add = function () {
-      const word = String(input.value || "").trim();
-      // An empty box sends nothing; the button still looks pressed only for a real word.
-      if (word) { ctx.op("projectSetting", { id: s.id, add: word }); }
+    // The filter, the page and the unsent paste of this list survive the redraw that follows a save
+    // (the whole section is rebuilt when its data changes), so a filtered view is not lost by an add.
+    const ui = listUi[s.id] || (listUi[s.id] = { filter: "", shown: LIST_PAGE, draft: "", sent: false });
+    // The paste went in and the tool took it: the box starts empty again. A refusal keeps the draft,
+    // so thousands of pasted lines are never lost to one failed save.
+    if (ui.sent && s.outcome && s.outcome.phase === "saved") { ui.draft = ""; ui.sent = false; }
+    const saving = Boolean(s.outcome && s.outcome.phase === "saving");
+    const box = el("textarea", { class: "set-input set-paste", rows: "2", dataset: { focus: "ov-word-" + s.id },
+      "aria-label": hint, placeholder: hint, spellcheck: "false" });
+    box.value = ui.draft;
+    box.addEventListener("input", function () { ui.draft = box.value; });
+    /**
+     * Send text to the tool. A paste that holds line breaks or commas (or any imported file) is a list
+     * and goes as one call; a single entry keeps the one-word path.
+     */
+    const send = function (text, asList) {
+      const body = String(text || "");
+      if (!body.trim()) { return; }
+      ui.sent = true;
+      if (asList || /[\r\n,]/.test(body)) { ctx.op("projectSetting", { id: s.id, addMany: body }); }
+      else { ctx.op("projectSetting", { id: s.id, add: body.trim() }); }
     };
-    input.addEventListener("keydown", function (event) { if (event.key === "Enter") { add(); } });
-    return el("div", { class: "ov-setting-body" }, [
-      s.items.length ? el("ul", { class: "set-chips" }, s.items.map(function (word) {
-        return el("li", { class: "set-chip" }, [el("span", { text: word }),
+    // Ctrl+Enter adds from the keyboard; plain Enter stays a line break so a list can be typed.
+    box.addEventListener("keydown", function (event) { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { send(box.value, false); } });
+    const add = kit.button({ label: t("overview.settings.add"), icon: "add", busyOnClick: false, onClick: function () { send(box.value, false); } });
+    add.disabled = saving;
+    // A hidden file picker behind the Import button; the file's text goes through the same add path.
+    const note = el("p", { class: "kit-muted", role: "status", hidden: true });
+    const file = el("input", { type: "file", accept: ".txt,.csv,text/plain,text/csv", hidden: true, tabindex: "-1",
+      "aria-label": t("overview.settings.import_label") });
+    file.addEventListener("change", function () {
+      const picked = file.files && file.files[0];
+      if (!picked) { return; }
+      note.hidden = true;
+      const reader = new root.FileReader();
+      reader.onload = function () { file.value = ""; send(String(reader.result || ""), true); };
+      // A file that cannot be read says so in the row; nothing is sent.
+      reader.onerror = function () { file.value = ""; note.textContent = t("overview.settings.import_failed"); note.hidden = false; };
+      reader.readAsText(picked);
+    });
+    const importer = kit.button({ label: t("overview.settings.import"), icon: "go-to-file", busyOnClick: false, onClick: function () { file.click(); } });
+    importer.disabled = saving;
+    // The list: a count, a filter once it is long, and one page of chips with Show more. Thousands of
+    // rows are never drawn at once.
+    const chips = el("ul", { class: "set-chips" });
+    const more = el("div", { class: "set-row" });
+    const draw = function () {
+      const needle = ui.filter.trim().toLowerCase();
+      const hits = needle ? s.items.filter(function (w) { return w.toLowerCase().indexOf(needle) >= 0; }) : s.items;
+      chips.replaceChildren();
+      hits.slice(0, ui.shown).forEach(function (word) {
+        chips.appendChild(el("li", { class: "set-chip" }, [el("span", { text: word }),
           kit.iconButton("close", t("overview.settings.remove", { name: word }), function () {
             ctx.op("projectSetting", { id: s.id, remove: word });
-          }, { class: "set-chip-remove" })]);
-      })) : el("p", { class: "kit-muted", text: t("overview.settings.none") }),
-      el("div", { class: "set-row" }, [input, kit.button({ label: t("overview.settings.add"), icon: "add", busyOnClick: false, onClick: add })])]);
+          }, { class: "set-chip-remove" })]));
+      });
+      more.replaceChildren();
+      if (needle && !hits.length) { more.appendChild(el("span", { class: "kit-muted", text: t("overview.settings.no_match") })); }
+      if (hits.length > ui.shown) {
+        more.appendChild(el("span", { class: "kit-muted", text: t("overview.settings.showing", { shown: kit.number(ui.shown), total: kit.number(hits.length) }) }));
+        more.appendChild(kit.button({ label: t("overview.settings.more"), kind: "link", busyOnClick: false,
+          onClick: function () { ui.shown += LIST_PAGE; draw(); } }));
+      }
+    };
+    draw();
+    const filter = s.items.length > LIST_FILTER_FROM ? el("input", { type: "text", class: "set-input", maxlength: "100",
+      dataset: { focus: "ov-filter-" + s.id }, "aria-label": t("overview.settings.filter"), placeholder: t("overview.settings.filter"), value: ui.filter }) : null;
+    if (filter) {
+      filter.value = ui.filter;
+      filter.addEventListener("input", function () { ui.filter = filter.value; ui.shown = LIST_PAGE; draw(); });
+    }
+    return el("div", { class: "ov-setting-body" }, [
+      s.items.length ? el("p", { class: "kit-muted", text: t("overview.settings.count", { count: kit.number(s.items.length) }) })
+        : el("p", { class: "kit-muted", text: t("overview.settings.none") }),
+      filter, s.items.length ? chips : null, s.items.length ? more : null,
+      el("div", { class: "set-row set-paste-row" }, [box, add, importer, file]), note]);
   }
 
-  /** Which variety per ambiguous language (D9): a pick of the offered names plus Not set. */
+  /**
+   * Which varieties per language that has several (D9): a tick box for each offered name, so a project
+   * that ships both European and Canadian French ticks both. Nothing ticked means the tool's default.
+   */
   function varietyPicks(s, ctx) {
-    return el("div", { class: "ov-setting-body ov-setting-picks" }, s.items.map(function (item) {
-      const select = el("select", { class: "set-select", dataset: { focus: "ov-variety-" + item.locale },
-        "aria-label": t("overview.settings.variety_of", { language: item.name }) },
-      [el("option", { value: "", text: t("overview.settings.not_set") })].concat(item.choices.map(function (c) {
-        return el("option", { value: c, text: c });
-      })));
-      select.value = item.chosen || "";
-      select.addEventListener("change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, value: select.value }); });
-      return el("label", { class: "set-field" }, [el("span", { class: "set-label" }, [kit.flag(item.locale), el("span", { text: item.name })]), select]);
-    }));
+    const saving = Boolean(s.outcome && s.outcome.phase === "saving");
+    // A second click while the first saves would race it, so the ticks wait for the answer.
+    const none = s.items.some(function (item) { return !item.chosen.length; });
+    return el("div", { class: "ov-setting-body" }, [
+      el("div", { class: "ov-setting-picks" }, s.items.map(function (item) {
+        const ticks = item.choices.map(function (name) {
+          const tick = el("input", { type: "checkbox", dataset: { focus: "ov-variety-" + item.locale + "-" + name.replace(/[^A-Za-z0-9]/g, "_") } });
+          tick.checked = item.chosen.indexOf(name) >= 0;
+          tick.disabled = saving;
+          tick.addEventListener("change", function () { ctx.op("projectSetting", { id: s.id, locale: item.locale, value: name, on: tick.checked }); });
+          return el("label", { class: "ov-setting-tick" }, [tick, el("span", { text: name })]);
+        });
+        return el("div", { class: "ov-variety", role: "group", "aria-label": item.name }, [
+          el("span", { class: "set-label ov-variety-name" }, [kit.flag(item.locale), el("span", { text: item.name })]),
+          el("div", { class: "ov-setting-ticks" }, ticks)]);
+      })),
+      // The rule in plain words, so no ticks never reads as a missing choice.
+      none ? el("p", { class: "kit-muted", text: t("overview.settings.varieties_default") }) : null]);
   }
 
   /** Languages in background runs (E3): a tick under each language; none ticked means every language. */
@@ -630,7 +708,9 @@
     return [
       el("p", { class: "kit-muted", text: ps.about }),
       // Ruling O-S2: while changes are not allowed the tool keeps the choices, and the screen says so.
-      ps.copyHeld ? el("p", { class: "ov-setting-note" }, [kit.icon("info"), el("span", { text: t("overview.settings.copy_held") })]) : null,
+      // The fix sits in the same note (style guide 7.11): Allow Changes, one click, as on the approval line.
+      ps.copyHeld ? el("div", { class: "ov-setting-note" }, [kit.icon("info"), el("span", { text: t("overview.settings.copy_held") }),
+        kit.button({ label: t("kit.approval.button"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.op("approveProject", null); } })]) : null,
       ps.varieties ? choiceRow(ps.varieties, null, varietyPicks(ps.varieties, ctx), ctx) : null,
       ps.variants ? choiceRow(ps.variants, settingSwitch(ps.variants, ctx), null, ctx) : null,
       ps.keepKeys ? choiceRow(ps.keepKeys, null, wordList(ps.keepKeys, ctx), ctx) : null,

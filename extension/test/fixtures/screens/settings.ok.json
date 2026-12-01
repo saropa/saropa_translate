@@ -2353,8 +2353,8 @@
         "confirm": null,
         "set_scope": null,
         "set_path": null,
-        "label": "Which Portuguese, Chinese and others",
-        "about": "Names the exact variety of a language, such as Brazilian Portuguese. The model then translates for that variety.",
+        "label": "Language varieties",
+        "about": "Names the exact varieties of a language, such as Brazilian and European Portuguese. Tick every variety the project ships. The model then translates for those varieties.",
         "read_only_reason": null
       },
       {

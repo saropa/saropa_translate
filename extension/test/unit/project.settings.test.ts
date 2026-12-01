@@ -15,6 +15,7 @@ import { INVENTORY } from "../../src/inventory";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext, TabController } from "../../src/screens/tab";
 import { OverviewState, controller as overview } from "../../src/screens/tabs/overview";
+import { MAX_LIST_CHARS } from "../../src/screens/tabs/projectSettings";
 import { TranslateState, controller as translate } from "../../src/screens/tabs/translate";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
@@ -107,32 +108,72 @@ describe("Audit > Overview project choices (controller)", () => {
     assert.equal(ovState(rig(overview, { checks: { settings: undefined } })).projectSettings, null);
     const ps = ovState(rig(overview)).projectSettings!;
     assert.equal(ps.title, "This project's languages");
-    assert.equal(ps.varieties!.label, "Which Portuguese, Chinese and others");
+    // The label names what the row shows (languages with several varieties), not Portuguese and Chinese only.
+    assert.equal(ps.varieties!.label, "Language varieties");
     assert.ok(ps.varieties!.about.length > 20);
     assert.equal(ps.variants!.label, "Make British, Australian and other English from rules");
     assert.equal(ps.runLocales!.label, "Languages in background runs");
     // Only the listed languages with several varieties get a pick; the fixture lists es, fr and zh.
     assert.deepEqual(ps.varieties!.items.map((i) => i.locale).sort(), ["es", "fr", "zh"]);
-    assert.equal(ps.varieties!.items.find((i) => i.locale === "zh")!.chosen, "");
+    assert.deepEqual(ps.varieties!.items.find((i) => i.locale === "zh")!.chosen, []);
     // Approved project: the tool does not hold the copy.
     assert.equal(ps.copyHeld, false);
     assert.equal(ovState(rig(overview, { name: "old_site" })).projectSettings!.copyHeld, true);
   });
 
-  it("a variety pick runs set-language-name with TAG=Name, Not set with TAG=; an unoffered name changes nothing", async () => {
+  it("variety ticks run set-language-name with TAG=names joined; several can be on; none ticked sends TAG=", async () => {
     const r = rig(overview);
-    await r.op("projectSetting", { id: "D9", locale: "zh", value: "Traditional Chinese" });
+    await r.op("projectSetting", { id: "D9", locale: "zh", value: "Traditional Chinese", on: true });
     assert.deepEqual(r.runs[0].args, ["projconf", FOLDER, "change", "--op", "set-language-name", "--value", "zh=Traditional Chinese", "--json"]);
     // The projconf check is asked for again, as Add Language does.
     assert.ok(r.requested.includes("projconf"));
     assert.equal(ovState(r).projectSettings!.varieties!.outcome!.line, "Changed. Save to Project to keep it.");
-    await r.op("projectSetting", { id: "D9", locale: "zh", value: "Klingon" });
-    await r.op("projectSetting", { id: "D9", locale: "de", value: "Swiss German" });
+    // An unoffered name, an unlisted language and a click without a tick state change nothing.
+    await r.op("projectSetting", { id: "D9", locale: "zh", value: "Klingon", on: true });
+    await r.op("projectSetting", { id: "D9", locale: "de", value: "Swiss German", on: true });
+    await r.op("projectSetting", { id: "D9", locale: "zh", value: "Traditional Chinese" });
     assert.equal(r.runs.length, 1);
-    const set = rig(overview, { checks: { projconf: projconf({ language_names: { zh: "Simplified Chinese" } }) } });
-    assert.equal(ovState(set).projectSettings!.varieties!.items.find((i) => i.locale === "zh")!.chosen, "Simplified Chinese");
-    await set.op("projectSetting", { id: "D9", locale: "zh", value: "" });
-    assert.deepEqual(set.runs[0].args.slice(4, 7), ["set-language-name", "--value", "zh="]);
+    // One variety on: ticking the other makes both, stored in the offered order whatever the click order.
+    const one = rig(overview, { checks: { projconf: projconf({ language_names: { fr: "Canadian French" } }) } });
+    const fr = ovState(one).projectSettings!.varieties!.items.find((i) => i.locale === "fr")!;
+    assert.deepEqual(fr.chosen, ["Canadian French"]);
+    await one.op("projectSetting", { id: "D9", locale: "fr", value: "European French", on: true });
+    assert.deepEqual(one.runs[0].args.slice(4, 7), ["set-language-name", "--value", "fr=European French and Canadian French"]);
+    // Both on (a project that ships both): both are read back as ticked; unticking one keeps the other.
+    const both = rig(overview, { checks: { projconf: projconf({ language_names: { fr: "European French and Canadian French" } }) } });
+    assert.deepEqual(ovState(both).projectSettings!.varieties!.items.find((i) => i.locale === "fr")!.chosen, ["European French", "Canadian French"]);
+    await both.op("projectSetting", { id: "D9", locale: "fr", value: "European French", on: false });
+    assert.deepEqual(both.runs[0].args.slice(4, 7), ["set-language-name", "--value", "fr=Canadian French"]);
+    // The last untick goes back to the default (empty name); a tick already on changes nothing.
+    const last = rig(overview, { checks: { projconf: projconf({ language_names: { zh: "Simplified Chinese" } }) } });
+    await last.op("projectSetting", { id: "D9", locale: "zh", value: "Simplified Chinese", on: true });
+    await last.op("projectSetting", { id: "D9", locale: "zh", value: "Simplified Chinese", on: false });
+    assert.equal(last.runs.length, 1);
+    assert.deepEqual(last.runs[0].args.slice(4, 7), ["set-language-name", "--value", "zh="]);
+  });
+
+  it("a pasted list goes in ONE call on stdin and the row says how many were added", async () => {
+    const r = rig(overview, { outcome: { json: { counts: { added: 240, already: 12, skipped: 0 }, refused: [] } } });
+    const list = Array.from({ length: 252 }, (_, i) => `key_${i}_*`).join("\n");
+    await r.op("projectSetting", { id: "D10", addMany: list });
+    // One spawn for the whole list; the text is on stdin, not on the command line.
+    assert.equal(r.runs.length, 1);
+    assert.deepEqual(r.runs[0].args, ["projconf", FOLDER, "change", "--op", "english-variants", "--value", "add-keep-many:-", "--json"]);
+    assert.equal(r.runs[0].stdin, list);
+    assert.equal(ovState(r).projectSettings!.keepKeys!.outcome!.line, "Added 240, 12 already there");
+    await r.op("projectSetting", { id: "D11", addMany: "Labor Day, Memorial Day" });
+    assert.equal(r.runs[1].args[6], "add-phrase-many:-");
+    // Skipped entries are named in the line.
+    const skip = rig(overview, { outcome: { json: { counts: { added: 1, already: 0, skipped: 3 }, refused: [] } } });
+    await skip.op("projectSetting", { id: "D10", addMany: "a,b" });
+    assert.equal(ovState(skip).projectSettings!.keepKeys!.outcome!.line, "Added 1, 0 already there, 3 skipped");
+    // An empty paste changes nothing; a list over the limit is refused in the row and never sent.
+    await r.op("projectSetting", { id: "D10", addMany: "  \n " });
+    assert.equal(r.runs.length, 2);
+    const big = rig(overview);
+    await big.op("projectSetting", { id: "D10", addMany: "x".repeat(MAX_LIST_CHARS + 1) });
+    assert.equal(big.runs.length, 0);
+    assert.match(ovState(big).projectSettings!.keepKeys!.outcome!.line!, /too long/);
   });
 
   it("the regional English switch runs english-variants enable or disable", async () => {
@@ -317,16 +358,30 @@ describe("project choices (screens)", () => {
       assert.equal(info.getAttribute("aria-expanded"), "true");
       assert.equal(about.hidden, false);
     }
-    const pick = row(l.root, "D9").findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "ov-variety-zh")[0];
-    pick.value = "Simplified Chinese";
+    // Tick boxes, not a dropdown: no select, one checkbox per offered variety, no Not set choice.
+    assert.equal(row(l.root, "D9").findAll((e) => e.tagName === "select").length, 0);
+    assert.ok(!row(l.root, "D9").textContent.includes("Not set"));
+    const pick = row(l.root, "D9").findAll((e) => e.tagName === "input" && e.getAttribute("data-focus") === "ov-variety-zh-Simplified_Chinese")[0];
+    pick.checked = true;
     pick.dispatch("change");
-    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D9", locale: "zh", value: "Simplified Chinese" });
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D9", locale: "zh", value: "Simplified Chinese", on: true });
+    // Both French varieties are offered together.
+    assert.equal(row(l.root, "D9").findAll((e) => e.tagName === "input" && (e.getAttribute("data-focus") || "").startsWith("ov-variety-fr-")).length, 2);
     row(l.root, "D12").findAll((e) => e.getAttribute("role") === "switch")[0].click();
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "D12", on: false });
-    const input = row(l.root, "D10").findAll((e) => e.tagName === "input")[0];
+    const input = row(l.root, "D10").findAll((e) => e.tagName === "textarea")[0];
     input.value = "legal_*";
     row(l.root, "D10").findAll((e) => e.tagName === "button" && e.textContent.includes("Add"))[0].click();
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "D10", add: "legal_*" });
+    // Several lines or commas go as a list, in one op.
+    input.value = "a_*\nb_*, c_*";
+    row(l.root, "D10").findAll((e) => e.tagName === "button" && e.textContent.includes("Add"))[0].click();
+    assert.deepEqual(ops(l.posted).at(-1).args, { id: "D10", addMany: "a_*\nb_*, c_*" });
+    // The import button and its file picker (.txt and .csv) are there for both lists.
+    for (const id of ["D10", "D11"]) {
+      assert.ok(row(l.root, id).findAll((e) => e.tagName === "button" && e.textContent.includes("Import from file")).length, `import in ${id}`);
+      assert.match(row(l.root, id).findAll((e) => e.tagName === "input" && e.getAttribute("type") === "file")[0].getAttribute("accept")!, /\.txt,\.csv/);
+    }
     row(l.root, "D10").findAll((e) => e.classList.contains("set-chip-remove"))[0].click();
     assert.deepEqual(ops(l.posted).at(-1).args, { id: "D10", remove: "brand_*" });
     const tick = row(l.root, "E3").findAll((e) => e.tagName === "input" && e.getAttribute("data-focus") === "ov-run-fr")[0];
@@ -343,6 +398,40 @@ describe("project choices (screens)", () => {
     assert.equal(state.projectSettings!.copyHeld, true);
     const l = show("audit", "overview", state, ["kit.en.json", "overview.en.json"]);
     assert.ok(l.root.textContent.includes("kept by the tool until changes to this project are allowed"));
+    // The warning carries its fix in the same note (style guide 7.11): Allow Changes, sending its op.
+    const note = l.root.findAll((e) => e.classList.contains("ov-setting-note"))[0];
+    const fix = note.findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes"))[0];
+    assert.ok(fix, "Allow Changes sits in the note");
+    fix.click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: "overview", op: "approveProject", args: null });
+  });
+
+  it("a long US spelling list shows its count, a filter and one page with Show more", () => {
+    const keys = Array.from({ length: 120 }, (_, i) => `key_${String(i).padStart(3, "0")}_*`);
+    const r = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
+      projconf: projconf({ english_variants: { enabled: true, keep_us_keys: keys, protected_phrases: [] } }) } });
+    const l = show("audit", "overview", ovState(r), ["kit.en.json", "overview.en.json"]);
+    const d10 = row(l.root, "D10");
+    const chips = () => d10.findAll((e) => e.classList.contains("set-chip"));
+    // Thousands are never drawn at once: one page of 50 and the count.
+    assert.equal(chips().length, 50);
+    assert.ok(d10.textContent.includes("120 listed"));
+    assert.ok(d10.textContent.includes("Showing 50 of 120"));
+    d10.findAll((e) => e.tagName === "button" && e.textContent === "Show more")[0].click();
+    assert.equal(chips().length, 100);
+    // The filter narrows the whole list, not the page.
+    const filter = d10.findAll((e) => e.tagName === "input" && e.getAttribute("data-focus") === "ov-filter-D10")[0];
+    filter.value = "key_119";
+    filter.dispatch("input");
+    assert.equal(chips().length, 1);
+    filter.value = "zzz";
+    filter.dispatch("input");
+    assert.equal(chips().length, 0);
+    assert.ok(d10.textContent.includes("Nothing in the list matches."));
+    // A short list has no filter box.
+    const short = show("audit", "overview", ovState(rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
+      projconf: projconf({ english_variants: { enabled: true, keep_us_keys: ["a"], protected_phrases: [] } }) } })), ["kit.en.json", "overview.en.json"]);
+    assert.equal(row(short.root, "D10").findAll((e) => e.getAttribute("data-focus") === "ov-filter-D10").length, 0);
   });
 
   /** A Translate state from the ready fixture with the controller's project choices. */

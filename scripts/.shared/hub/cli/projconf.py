@@ -32,6 +32,7 @@ import copy
 import re
 import datetime as _dt
 import json
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,7 +60,14 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
 # Tones a screen offers per language (plan 4.5 "Tone"); "" in a set-register value means "Not set".
 REGISTERS = ("formal", "informal")
 # The english-variants actions: switch the rules on or off, or add and remove one pattern or phrase.
-VARIANT_ACTIONS = ("enable", "disable", "add-keep", "remove-keep", "add-phrase", "remove-phrase")
+VARIANT_ACTIONS = ("enable", "disable", "add-keep", "remove-keep", "add-phrase", "remove-phrase",
+                   # Many at once (one process for thousands of entries); the text after the colon is the
+                   # list, or "-" to read it from standard input (a command line cannot hold thousands).
+                   "add-keep-many", "add-phrase-many")
+# The value that makes a many-action read its list from standard input.
+STDIN_LIST = "-"
+# Longest single entry a many-action keeps; a longer line is skipped and counted, not stored.
+_MAX_ENTRY = 200
 # Languages whose bare tag does not say which variety the project means (plan 4.5 "Which Portuguese,
 # Chinese..."), each with the English names a screen offers. One place; projconf show sends them.
 VARIETIES = {
@@ -568,15 +576,50 @@ def _set_register(data: dict, value: str) -> None:
         data["register"] = rules
 
 
-def _english_variants(data: dict, value: str) -> None:
-    """``enable``, ``disable``, or ``add-keep|remove-keep|add-phrase|remove-phrase:TEXT`` (WS24 settings)."""
+def _split_entries(text: str) -> list[str]:
+    """The entries of a pasted list: one per line, else comma separated; trimmed, empties dropped."""
+    # A list with line breaks is split on lines only, so a phrase that holds a comma stays whole;
+    # a single line is the comma form (the paste-many box of the screen).
+    parts = text.splitlines() if ("\n" in text or "\r" in text) else text.split(",")
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _add_many(variants: dict, action: str, text: str) -> dict:
+    """Add every entry of *text* to one list; returns how many were added, already there, or skipped."""
+    name = "keep_us_keys" if action == "add-keep-many" else "protected_phrases"
+    items = list(variants.get(name, []))
+    # A set makes thousands of membership tests cheap; the list keeps the stored order.
+    seen = set(items)
+    added = already = skipped = 0
+    for entry in _split_entries(text):
+        # Not printable (control characters) or too long: counted, never stored.
+        if not entry.isprintable() or len(entry) > _MAX_ENTRY:
+            skipped += 1
+        elif entry in seen:
+            already += 1
+        else:
+            seen.add(entry)
+            items.append(entry)
+            added += 1
+    variants[name] = items
+    return {"added": added, "already": already, "skipped": skipped}
+
+
+def _english_variants(data: dict, value: str) -> dict | None:
+    """``enable``, ``disable``, or ``add-keep|remove-keep|add-phrase|remove-phrase:TEXT`` (WS24 settings).
+
+    The ``-many`` actions take a whole list and return their counts (else None).
+    """
     action, _sep, text = value.partition(":")
     action = action.strip()
     if action not in VARIANT_ACTIONS:
         raise _Invalid(value)
     current = data.get("english_variants")
     variants = dict(current) if isinstance(current, Mapping) else {}
-    if action in ("enable", "disable"):
+    counts = None
+    if action.endswith("-many"):
+        counts = _add_many(variants, action, text)
+    elif action in ("enable", "disable"):
         # Stored even when it is the default, so a save always carries the person's choice.
         variants["enabled"] = action == "enable"
     else:
@@ -589,6 +632,7 @@ def _english_variants(data: dict, value: str) -> None:
             items = [x for x in items if x != item]
         variants[name] = items
     data["english_variants"] = variants
+    return counts
 
 
 def _json_object(value: str) -> dict:
@@ -664,15 +708,15 @@ def _add_glossary(data: dict, value: str) -> None:
     data["glossary"] = rows
 
 
-def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.Detected]) -> None:
-    """Change *data* in place; an already-true change leaves it equal."""
+def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.Detected]) -> dict | None:
+    """Change *data* in place; an already-true change leaves it equal. Returns counts for a many-op, else None."""
     # Settings UI plan step 8: the project choices placed where they are used.
     if op == "set-language-name":
         _set_language_name(data, value)
     elif op == "set-register":
         _set_register(data, value)
     elif op == "english-variants":
-        _english_variants(data, value)
+        return _english_variants(data, value)
     elif op == "add-parity-exception":
         _add_parity_exception(data, value, _dt.date.today())
     elif op == "add-identical-allowed":
@@ -705,6 +749,7 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
         # Every entry of the pattern goes, scoped ones too: the screen shows them as one.
         if key in _keys(data):
             data["english_only"] = [x for x in data["english_only"] if x["key"] != key]
+    return None
 
 
 def _register(state: _State) -> str:
@@ -721,9 +766,13 @@ def _register(state: _State) -> str:
     return result.name
 
 
-def _change(state: _State, op: str, value: str) -> tuple[dict, int]:
-    """``change``: edit the tool's copy; the project is not written."""
-    applied, refused = False, []
+def _change(state: _State, op: str, value: str, shown: str | None = None) -> tuple[dict, int]:
+    """``change``: edit the tool's copy; the project is not written.
+
+    *shown* is the value the document echoes when *value* was read from standard input (a list of
+    thousands is not echoed back).
+    """
+    applied, refused, counts = False, [], None
     if state.unreadable:
         refused.append(_reason(UNREADABLE))
     else:
@@ -731,7 +780,7 @@ def _change(state: _State, op: str, value: str) -> tuple[dict, int]:
         before = _working(state, found)
         data = copy.deepcopy(before)
         try:
-            _apply_op(data, op, value, state.folder, found)
+            counts = _apply_op(data, op, value, state.folder, found)
             if data != before:
                 # Checked before it is kept, so the copy is never one the audit refuses.
                 project_config.parse(data, state.name, label=NAME)
@@ -746,8 +795,11 @@ def _change(state: _State, op: str, value: str) -> tuple[dict, int]:
                 applied = True
         except (_Invalid, project_config.ConfigError):
             refused.append(_reason(INVALID))
-    doc = {"schema": CHANGE_SCHEMA, "applied": applied, "op": op, "value": value, "refused": refused,
-           "view": _view(state)}
+    doc = {"schema": CHANGE_SCHEMA, "applied": applied, "op": op, "value": shown if shown is not None else value,
+           "refused": refused, "view": _view(state)}
+    # Only a list op reports counts (added, already there, skipped); other documents are unchanged.
+    if counts is not None:
+        doc["counts"] = counts
     return doc, _common.FAILED if refused else _common.OK
 
 
@@ -873,7 +925,15 @@ def run(args) -> int:
         if args.action == "show":
             doc, code = _view(state), _common.FAILED if state.unreadable else _common.OK
         elif args.action == "change":
-            doc, code = _change(state, args.op, args.value)
+            value, shown = args.value, None
+            # A many-action whose list is "-" reads it from standard input: thousands of entries do not
+            # fit a command line, and one process then adds them all.
+            action, sep, text = value.partition(":")
+            if args.op == "english-variants" and action.strip().endswith("-many") and text == STDIN_LIST:
+                shown = value
+                # UTF-8 with or without a BOM, whatever the console's code page is.
+                value = f"{action}:" + sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
+            doc, code = _change(state, args.op, value, shown)
         else:
             doc, code = _save(state, args.apply)
     except registry.RegistryError as exc:

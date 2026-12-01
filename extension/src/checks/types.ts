@@ -371,6 +371,8 @@ export interface ProjectConfigChange {
   op: string;
   value: string;
   refused: Refusal[];
+  /** Only a list op (`english-variants add-keep-many|add-phrase-many`) sends counts. */
+  counts?: { added: number; already: number; skipped: number };
   view: ProjectConfig;
 }
 

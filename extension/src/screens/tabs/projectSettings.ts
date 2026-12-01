@@ -2,11 +2,14 @@
  * The project choices shown where they are used (settings UI plan section 4.5, step 8; no Project page).
  *
  * Audit > Overview, catalog group `project_overview`:
- *   - D9  Which Portuguese, Chinese and others: per listed language with several varieties, a pick of
- *         the offered names plus Not set (`projconf change --op set-language-name`);
+ *   - D9  Language varieties: per listed language with several varieties, tick boxes for the offered
+ *         names (a project can ship both); nothing ticked = the tool's default. The ticked names are
+ *         stored as one name joined with " and " (`projconf change --op set-language-name`);
  *   - D12 Make British, Australian and other English from rules: a switch (`english-variants enable|disable`);
  *   - D10 Texts that keep US spelling and D11 Phrases that keep US spelling: free words, added from a
- *         short text box and removed per item (`english-variants add-keep:/remove-keep:/add-phrase:/remove-phrase:`);
+ *         paste box (one per line or comma separated, or a file) and removed per item
+ *         (`english-variants add-keep:/remove-keep:/add-phrase:/remove-phrase:`; a list goes in one call
+ *         as `add-keep-many:-` / `add-phrase-many:-` with the text on stdin);
  *   - E3  Languages in background runs: ticks under each listed language, none ticked = all
  *         (`projects set-locales NAME TAG...`).
  *
@@ -45,6 +48,24 @@ const PENDING = "projectSettings.pending";
 /** Longest free word or phrase a list row takes from its text box (the tool's own limit is wider). */
 export const MAX_WORD = 100;
 
+/**
+ * Longest pasted or imported list taken in one click, in characters. A larger paste is refused with a
+ * plain line (split the file) rather than sent: it bounds the message and the stdin write.
+ */
+export const MAX_LIST_CHARS = 5_000_000;
+
+/**
+ * Joins the ticked varieties of one language into the single name the tool stores (`language_names`
+ * holds one string per language, so several varieties are one name). One place, used to write and to read.
+ */
+export const VARIETY_JOINER = " and ";
+
+/** The offered varieties a stored name holds, in the offered order (a name the tool did not offer holds none). */
+export function ticked(stored: string, choices: string[]): string[] {
+  const parts = stored.split(VARIETY_JOINER).map((p) => p.trim());
+  return choices.filter((c) => parts.includes(c));
+}
+
 /** How one save went, shown in the row that was clicked. */
 export interface OutcomeView {
   phase: "saving" | "saved" | "refused";
@@ -78,7 +99,8 @@ export interface OverviewSettingsView {
   about: string;
   /** True while the tool keeps the copy until changes are allowed (ruling O-S2): the screen says so. */
   copyHeld: boolean;
-  varieties: (RowBase & { items: (NamedLanguage & { chosen: string; choices: string[] })[] }) | null;
+  /** `chosen` is the ticked subset of `choices`; the list is only the languages with several varieties. */
+  varieties: (RowBase & { items: (NamedLanguage & { chosen: string[]; choices: string[] })[] }) | null;
   variants: (RowBase & { on: boolean }) | null;
   keepKeys: (RowBase & { items: string[] }) | null;
   phrases: (RowBase & { items: string[] }) | null;
@@ -220,7 +242,9 @@ export function overviewSettingsView(ctx: TabContext): OverviewSettingsView | nu
     // The tool's own flag first; the projconf view's "held in the tool's folder" when the flag is absent.
     copyHeld: entry?.copy_editable ?? (config.saved.in_hub && !config.approved),
     varieties: d9 && c.varieties && ambiguous.length ? { ...base(ctx, d9), items: ambiguous.map((l) => ({ ...l,
-      chosen: c.language_names?.[l.locale] || "", choices: strings(c.varieties?.[l.locale]) })) } : null,
+      // The stored name (one string) shown as ticks; a name that is not one of the offered ones ticks nothing.
+      chosen: ticked(c.language_names?.[l.locale] || "", strings(c.varieties?.[l.locale])),
+      choices: strings(c.varieties?.[l.locale]) })) } : null,
     variants: d12 && variants ? { ...base(ctx, d12), on: shownSwitch(ctx, d12.id, variants.enabled !== false) } : null,
     keepKeys: d10 && variants ? { ...base(ctx, d10), items: strings(variants.keep_us_keys) } : null,
     phrases: d11 && variants ? { ...base(ctx, d11), items: strings(variants.protected_phrases) } : null,
@@ -286,7 +310,8 @@ function setOutcome(ctx: TabContext, id: string, line: OutcomeView): void {
  * refusal the tool printed as a JSON document (projconf change exits 1 with one), else null.
  */
 async function saveRow(ctx: TabContext, id: string, request: Parameters<TabContext["run"]>[0], done: string,
-  switchValue?: boolean, refusal?: (json: unknown) => string | null): Promise<boolean> {
+  switchValue?: boolean, refusal?: (json: unknown) => string | null,
+  doneFrom?: (json: unknown) => string | null): Promise<boolean> {
   setOutcome(ctx, id, { phase: "saving", level: "checking", line: null, logRef: null });
   // A switch shows the clicked state while the save runs.
   if (switchValue !== undefined) {
@@ -306,7 +331,8 @@ async function saveRow(ctx: TabContext, id: string, request: Parameters<TabConte
   }
   const refused = refusal ? refusal(outcome.json) : null;
   if (outcome.ok && !refused) {
-    setOutcome(ctx, id, { phase: "saved", level: "ok", line: done, logRef: null });
+    // A list save says how many went in (the tool's counts); every other save says the fixed line.
+    setOutcome(ctx, id, { phase: "saved", level: "ok", line: (doneFrom ? doneFrom(outcome.json) : null) || done, logRef: null });
     return true;
   }
   if (!refused && (outcome.reason === "busy" || outcome.reason === "disabled" || outcome.reason === "no_tool")) {
@@ -336,6 +362,33 @@ async function projconfChange(ctx: TabContext, id: string, op: string, value: st
   ctx.t("Changed. Save to Project to keep it."), switchValue, changeRefusal);
   // The settings view (and the Save to Project bar with it) and the counts follow the change, as Add
   // Language does.
+  ctx.requestCheck("projconf", "project setting changed");
+  ctx.requestCheck("project", "project setting changed");
+  ctx.refresh();
+}
+
+/** The result line of a list add, from the tool's counts: "Added 240, 12 already there" (+ skipped). */
+function countsLine(ctx: TabContext, json: unknown): string | null {
+  const counts = (json as ProjectConfigChange | null)?.counts;
+  if (!counts) {
+    return null;
+  }
+  const line = ctx.t("Added {added}, {already} already there", { added: String(counts.added), already: String(counts.already) });
+  // Entries the tool could not keep (too long or control characters) are named, never dropped silently.
+  return counts.skipped > 0 ? ctx.t("{line}, {skipped} skipped", { line, skipped: String(counts.skipped) }) : line;
+}
+
+/**
+ * Add a whole list to D10 or D11 in ONE tool call: the text travels on stdin (thousands of entries do
+ * not fit a command line, and one process beats thousands of spawns). The tool splits, deduplicates
+ * and counts; the row shows its counts.
+ */
+async function projconfAddMany(ctx: TabContext, id: string, kind: "keep" | "phrase", text: string): Promise<void> {
+  const folder = ctx.project?.folder || dataOf(ctx.check<ProjectCheck>("project"))?.project.folder || "";
+  await saveRow(ctx, id, { label: ctx.t("Changing the project's settings"), script: "translate",
+    args: ["projconf", folder, "change", "--op", "english-variants", "--value", `add-${kind}-many:-`, "--json"],
+    stdin: text, log: "onFailure", resultInTab: true },
+  ctx.t("Changed. Save to Project to keep it."), undefined, changeRefusal, (json) => countsLine(ctx, json));
   ctx.requestCheck("projconf", "project setting changed");
   ctx.requestCheck("project", "project setting changed");
   ctx.refresh();
@@ -396,10 +449,16 @@ export async function handleOverviewSetting(args: unknown, ctx: TabContext): Pro
   if (view?.varieties && id === "D9") {
     const item = view.varieties.items.find((i) => i.locale === locale);
     const value = str(args, "value");
-    // "" is Not set; any other value must be one of the names the tool offered for that language.
-    if (item && value !== null && (value === "" || item.choices.includes(value)) && value !== item.chosen) {
-      await projconfChange(ctx, "D9", "set-language-name", `${item.locale}=${value}`);
-      return;
+    const on = bool(args, "on");
+    // A tick or untick of one offered name; a name the tool did not offer for that language changes nothing.
+    if (item && value !== null && on !== null && item.choices.includes(value)) {
+      // Rebuilt in the offered order, so the stored name is the same whatever order the ticks came in.
+      const next = item.choices.filter((c) => (c === value ? on : item.chosen.includes(c)));
+      if (next.join("|") !== item.chosen.join("|")) {
+        // Nothing ticked sends "TAG=" (the tool's default name again).
+        await projconfChange(ctx, "D9", "set-language-name", `${item.locale}=${next.join(VARIETY_JOINER)}`);
+        return;
+      }
     }
   } else if (view?.variants && id === "D12") {
     const on = bool(args, "on");
@@ -412,6 +471,19 @@ export async function handleOverviewSetting(args: unknown, ctx: TabContext): Pro
     const kind = id === "D10" ? "keep" : "phrase";
     const add = cleanWord(str(args, "add"));
     const remove = str(args, "remove");
+    const many = str(args, "addMany");
+    // A pasted or imported list: one call for all of it. An empty list changes nothing; a list over the
+    // limit is refused in the row (visible), never cut.
+    if (many !== null && many.trim()) {
+      if (many.length > MAX_LIST_CHARS) {
+        setOutcome(ctx, id, { phase: "refused", level: "problem", logRef: null,
+          line: ctx.t("Not saved. The list is too long. Split it into smaller files and add them one at a time.") });
+        ctx.refresh();
+        return;
+      }
+      await projconfAddMany(ctx, id, kind, many);
+      return;
+    }
     // A word already listed is not added twice; only a listed one can be removed.
     if (add && !row.items.includes(add)) {
       await projconfChange(ctx, id, "english-variants", `add-${kind}:${add}`);

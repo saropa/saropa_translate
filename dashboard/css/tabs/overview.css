@@ -214,8 +214,13 @@ body.vscode-reduce-motion .ov-result.is-leaving { transition: none; }
 .ov-project-settings-body { display: grid; gap: 8px; }
 .ov-project-settings-body > p { margin: 0; }
 .ov-setting-body { display: grid; gap: 8px; }
-.ov-setting-picks { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-.ov-setting-picks .set-label { display: inline-flex; align-items: center; gap: 4px; }
+.ov-setting-picks { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .ov-setting-ticks { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .ov-setting-tick { display: inline-flex; align-items: center; gap: 4px; }
-.ov-setting-note { display: flex; align-items: center; gap: 6px; color: var(--screen-muted); }
+.ov-setting-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--screen-muted); }
+/* One language's varieties: its flag and name, then a tick for each variety (wraps at 380 px). */
+.ov-variety { display: grid; gap: 4px; }
+.ov-variety-name { display: inline-flex; align-items: center; gap: 4px; }
+/* The paste box takes the row; Add and Import sit beside it and wrap under it when narrow. */
+.set-paste-row { align-items: flex-start; }
+.set-paste { flex: 1 1 240px; min-width: 0; resize: vertical; }
