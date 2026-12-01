@@ -54,3 +54,32 @@ Run from `scripts/.shared`, interpreter `D:\Tools\Python\Python314\python.exe`, 
 - After: 126 passed, 31 subtests passed.
 
 Extension unit tests (`npm test` in `extension`) did not run: `tsc` stops with `TS2688: Cannot find type definition file for 'node'` because `@types/node` is not installed. Unverified: `overview.screen.test.ts`, `overview.controller.test.ts`, `engines.*` and `project.settings.test.ts`. `node --check dashboard/js/screens/tabs/overview.js` passes (syntax only).
+
+## Follow-up: hardening and Add All
+
+### Hardening
+
+- Extension tests now run. `@types/node` is declared in `extension/package.json` (22.20.7), so `npm install` in `extension` restored it. `npx tsc -p .` still reports one error in `test/unit/engines.blobs.test.ts` from another session's uncommitted Engines work; it emits regardless, and the compiled tests run.
+- `project.settings.test.ts` (held choices) was stale: it looked for Allow Changes inside the one-line note, but the button had moved to its own row in the section. It now pins both states: approval unknown gives a neutral header and no button, approval needed gives a yellow header with Allow Changes inside the section, read-only gives neutral and no button.
+- Header rule confirmed: "neutral when approval unknown" satisfies the no-warning-without-fix rule (7.11). A neutral header carries no warning icon, no color and no count, and the held-copy sentence stays as a plain fact; yellow appears only when the Allow Changes button is drawn in the same section.
+- Duplicate removed: a manifest file left out of the settings is held once. While the notes are shown, the `settings.manifest_not_listed` note card holds the list and the Add to Settings buttons. The red "Extension texts left out of the settings" block (Files section) now lists only files the notes do not name (notes hidden by the gear option, or a file the notes missed), and the Files header count follows it, so no file is invisible and none is drawn twice.
+- Linux start command: `test_engines_commands.py` now tests `tools.start_command` for Linux directly (unknown program gives none, a program gives `<program> serve`, an install folder without the tray app changes nothing) and through the page's plan (found program, plain `ollama serve`, never `open`).
+- CHANGELOG: the blank line between two Fixed bullets was removed and the bullet without a final period got one.
+
+### Add All
+
+- The `settings.manifest_not_listed` card shows "Add All N to Settings" when at least two of its files can be added. The click only asks, in an inline bar inside the card. The confirmed run reads the list again from the tool's own detection (never from the screen) and runs the existing `projconf change --op add-resource` once per file, stopping at the first refusal or failure. It changes only the tool's copy, so nothing reaches the project without the existing Save to Project bar and its Allow Changes approval.
+- The question, the run bar and the result line (one summary, or the refusal's reason) all open in that card (`notes` target).
+- Manifest literal-text kind: no button. The tool has no operation that rewrites `package.json` and `package.nls.json` for it, and the new keys would need names chosen by a person, so no deterministic safe edit exists yet.
+
+### Warnings touched and their fixes
+
+| Warning | Fix in the same card |
+| --- | --- |
+| Project choices header, copy held (attention) | Allow Changes inside the section; neutral when approval unknown or read-only |
+| Manifest files left out (problem) | Add to Settings per file and Add All, in the one note card |
+
+### Tests
+
+- `npx tsc -p .` then `node --test` on `overview.kinds`, `overview.controller`, `overview.screen`, `project.settings`, `inline.anchors`, `screens.host`, `screens.status`, `screens.kit`, `engines.*` and `settings.tab`: the Overview, project-choices, kit and host tests pass. Failures in `engines.*`, `settings.*`, `inline.anchors` (Settings), and one Overview approval-wording assertion come from other sessions' uncommitted edits.
+- `D:\Tools\Python\Python314\python.exe -m pytest -q hub/tests/test_engines_commands.py hub/tests/test_setup_prereqs.py` in `scripts/.shared`: all pass. No translation, model or Ollama call; the owner go-ahead variable was not set.

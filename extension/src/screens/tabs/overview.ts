@@ -164,6 +164,8 @@ export interface OverviewState {
   result: ResultLine | null;
   /** The result of Save to Project, shown where the save bar was. */
   saveResult: ResultLine | null;
+  /** The result of the notes card's Add All, shown in that card. */
+  notesResult: ResultLine | null;
   /** Whether the tool may write this project; "needed" shows Allow Changes in the headline. */
   approval: ApprovalState;
   /** The result of Allow Changes, shown under the approval line. */
@@ -199,6 +201,8 @@ type Pending =
   | { kind: "repair"; target: string; ids: string[]; locales: string[]; then?: { args: string[] } | null }
   | { kind: "remove"; target: string; locale: string }
   | { kind: "save"; target: string }
+  /** Add All: every manifest file the tool reports as left out, added to the tool's own copy of the settings. */
+  | { kind: "addAll"; target: string }
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
   | { kind: "approval"; target: string; name: string; allow: boolean };
 
@@ -499,7 +503,7 @@ export function overviewState(ctx: TabContext): OverviewState {
     view: "first_check", checkedAt: null, prereq: null, error: null, project: null, totals: null, uncertain: 0, level: null, change: null,
     primary: null, sort: m.sort || "name", languages: [], cards: [], history: null, notes: null,
     config: configView(config, null), confirmFor: m.confirmFor || null, result: m.results?.general || null,
-    saveResult: m.results?.save || null, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
+    saveResult: m.results?.save || null, notesResult: m.results?.notes || null, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
     translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
     // Built in every view, so the choices follow the same checks as the rest; the screen draws them
     // in the result view beside the language list.
@@ -868,6 +872,57 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       ctx.t("Save to Project"));
   }
 
+  /** The manifest files the tool reports as left out of the settings (the only files Add All may name). */
+  function leftOut(ctx: TabContext): string[] {
+    return (dataOf(ctx.check<ProjectConfig>("projconf"))?.detected.unlisted || []).map((u) => u.file);
+  }
+
+  /**
+   * Add All: ask first (inline bar, never a dialog), naming the count. The list comes from the tool's own
+   * detection and is read again at the click, never from the screen, so a stale or forged button cannot
+   * add a file the tool did not report. One file is the per-file button's job, so fewer than two ends here
+   * with a plain line (the click is never silent).
+   */
+  function askAddAll(ctx: TabContext): void {
+    const count = leftOut(ctx).length;
+    if (count < 2) {
+      setResult(ctx, "notes", { level: "neutral", line: ctx.t("Fewer than two files are left out of the settings. Use Add to Settings on the file.") });
+      return;
+    }
+    // Only the tool's copy changes here; the Save to Project bar still asks, and needs the project's approval, before any write.
+    ask(ctx, { kind: "addAll", target: "notes" },
+      ctx.t("Add {count} extension text files to the settings? Only the tool's copy changes; Save to Project asks before the project is written.", { count }),
+      ctx.t("Add All {count} to Settings", { count }));
+  }
+
+  /**
+   * Run the confirmed Add All: each file goes through the same add-resource change as its own button,
+   * one after the other (each change rewrites the same settings copy). The first refusal or failure stops
+   * the run and stays as the result, so nothing after it is added on top of an error.
+   */
+  async function addAll(ctx: TabContext, target: string): Promise<void> {
+    // Read again at the click: the list may have shrunk since the question was asked.
+    const files = leftOut(ctx);
+    if (!files.length) {
+      setResult(ctx, target, { level: "neutral", line: ctx.t("Every file is already in the settings.") });
+      return;
+    }
+    let added = 0;
+    for (const file of files) {
+      await change(ctx, target, "add-resource", file);
+      // change() leaves a red line when the tool refused or the run failed: stop there and keep that line.
+      if (mem(ctx).results?.[target]?.level === "problem") {
+        return;
+      }
+      added += 1;
+    }
+    // One summary replaces the per-file lines (each of them said "Save to the project to keep it").
+    // Both sentences are direct t() calls so npm run l10n puts them in the bundle (a plural() helper's texts are not found).
+    setResult(ctx, target, { level: "ok", line: added === 1
+      ? ctx.t("{count} file was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { count: added })
+      : ctx.t("{count} files were added to the settings. Save to the project to keep them, then translate to create their missing language files.", { count: added }) });
+  }
+
   /** "Choose Translation File": VS Code's picker, only on that click; the choice becomes the English file. */
   async function pickSource(ctx: TabContext): Promise<void> {
     const folder = ctx.project?.folder;
@@ -998,6 +1053,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       await change(ctx, pending.target, "remove-locale", pending.locale);
       return;
     }
+    if (pending.kind === "addAll") {
+      await addAll(ctx, pending.target);
+      return;
+    }
     // Save to Project: the write needs the project's approval; a refusal says why on the bar.
     const folder = ctx.project?.folder || check?.project.folder || "";
     const outcome = await runFor(ctx, "save", { label: ctx.t("Saving the project's settings"), script: "translate",
@@ -1041,6 +1100,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         case "pickSource":
         case "checkAll":
           return "general";
+        case "addAllResources":
+          // The notes card holds the button, so its question, run bar and result open there.
+          return "notes";
         case "save":
           return "save";
         case "approveProject":
@@ -1115,6 +1177,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           await change(ctx, "general", "add-resource", file);
           return;
         }
+        case "addAllResources":
+          askAddAll(ctx);
+          return;
         case "pickSource":
           await pickSource(ctx);
           return;

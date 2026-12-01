@@ -71,6 +71,8 @@ describe("every tab anchors its controls to their own card", () => {
       assert.equal(at(overview, op, {}), "general", op);
     }
     assert.equal(at(overview, "save"), "save");
+    // Add All lives in the notes card, so its question, run bar and result open there.
+    assert.equal(at(overview, "addAllResources"), "notes");
     assert.equal(at(overview, "approveProject"), "approval");
     assert.equal(at(overview, "projectSetting", { id: "x" }), "settings");
     assert.equal(at(overview, "oneClick", "approval"), "approval");

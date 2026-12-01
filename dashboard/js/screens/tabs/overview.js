@@ -40,6 +40,18 @@
   // Filter text, page size and unsent paste of each list, by row id; kept here (not in the node) so the
   // redraw after a save does not reset them.
   const listUi = {};
+  // The note kind (rule id from the tool) for manifest files left out of the settings: its card holds the
+  // per-file Add to Settings buttons and the one Add All button; the Files block never repeats it.
+  const MANIFEST_NOT_LISTED = "settings.manifest_not_listed";
+  // The result target of the notes card's own actions (its confirm bar, run bar and result line).
+  const NOTES_TARGET = "notes";
+  // The notes card's run slot (progress or failure of Add All). One node for the whole screen: the notes are
+  // redrawn on every update and in every view (result, no files, only English, failed); the slot is not.
+  let notesSlotNode = null;
+  function notesSlot() {
+    if (!notesSlotNode) { notesSlotNode = kit.runSlot(NOTES_TARGET); }
+    return notesSlotNode;
+  }
   // The page that downloads Python; a link opens in the browser (VS Code hands http links to it).
   const PYTHON_URL = "https://www.python.org/downloads/";
 
@@ -153,7 +165,7 @@
       // Progress or failure of Choose Translation File appears here, under its button.
       kit.runSlot("general"),
       // The settings check runs without translation files too (a .resx project has notes).
-      notesBlock(state.notes, ctx)
+      notesBlock(state, ctx)
     ]);
   }
 
@@ -222,7 +234,7 @@
       kit.runSlot("general"),
       saveBar(state, ctx),
       // An English-only project's settings notes (an l10n.yaml without a missing-texts file).
-      notesBlock(state.notes, ctx)
+      notesBlock(state, ctx)
     ]);
   }
 
@@ -516,12 +528,28 @@
   }
 
   /**
+   * The manifest files left out of the settings that the notes card does NOT already list (one container,
+   * one signal). Fix: the same file showed twice on Overview, once as this red Files block and once as the
+   * "manifest strings not in the settings" note group, each with its own Add to Settings button. The note
+   * group is the one place that holds the list and the buttons while the notes are shown; this block keeps
+   * only what the notes cannot show (notes hidden by the gear option, or a file the notes did not name),
+   * so a file left out is never invisible and never drawn twice.
+   */
+  function leftOutFiles(state) {
+    const files = (state.config && state.config.unlisted) || [];
+    // Hidden notes (null) cover nothing: every left-out file stays in this block.
+    const covered = {};
+    (state.notes || []).forEach(function (n) { if (n.ruleId === MANIFEST_NOT_LISTED && n.evidence) { covered[n.evidence] = true; } });
+    return files.filter(function (file) { return !covered[file]; });
+  }
+
+  /**
    * Manifest files the settings leave out: their missing language files are never reported or created
    * (an extension build that fails), so each one gets a red row and the button that adds it. Adding
    * changes the tool's copy only; the save bar then asks before the project is written.
    */
   function unlistedBlock(state, ctx) {
-    const files = (state.config && state.config.unlisted) || [];
+    const files = leftOutFiles(state);
     // Nothing left out: no card at all.
     if (!files.length) { return null; }
     return kit.statusFrame(el("div", { class: "kit-card ov-source ov-unlisted" }, [
@@ -539,7 +567,8 @@
    * header carries the count and the worst note's color, border and icon (green when there are none),
    * so the part reads closed. Returns null when the notes are hidden (the gear option).
    */
-  function notesBlock(notes, ctx) {
+  function notesBlock(state, ctx) {
+    const notes = state.notes;
     if (!notes) { return null; }
     // The worst note sets the part's level: one red note makes it red, else yellow, else green.
     const level = notes.some(function (n) { return n.level === "problem"; }) ? "problem"
@@ -549,7 +578,7 @@
       // The header pill carries its fix too (no warning without its fix): one line, visible while the part is closed.
       note: notes.length ? t("overview.notes.next") : "",
       children: [
-        groups.length ? el("ul", { class: "ov-notes-list" }, groups.map(function (g) { return noteGroupCard(g, ctx); }))
+        groups.length ? el("ul", { class: "ov-notes-list" }, groups.map(function (g) { return noteGroupCard(g, ctx, state); }))
           : el("p", { class: "kit-muted", text: t("overview.notes.none") })] }).node;
   }
 
@@ -580,9 +609,18 @@
    * and the places the kind was found. One note shows its own detail; many show only the places, so the
    * same sentence is never repeated per row (owner rules: no repeated text, one container one signal).
    */
-  function noteGroupCard(g, ctx) {
+  function noteGroupCard(g, ctx, state) {
     const many = g.items.length > 1;
-    const canAdd = g.key === "settings.manifest_not_listed";
+    const canAdd = g.key === MANIFEST_NOT_LISTED;
+    // "Add All": only for the kind with a deterministic, safe edit (adding a file to the tool's own copy of the
+    // settings; Save to Project still asks before the project is written), and only when it saves clicks, that
+    // is when at least two of its files can be added. The extension rebuilds the list from the tool's own
+    // detection, so this button never names files itself.
+    const addable = canAdd ? g.items.filter(function (n) {
+      return n.evidence && ((state.config && state.config.unlisted) || []).indexOf(n.evidence) >= 0;
+    }).length : 0;
+    const addAll = addable > 1 ? kit.button({ label: t("overview.notes.add_all", { count: kit.number(addable) }), icon: "add",
+      onClick: function () { ctx.op("addAllResources", null); } }) : null;
     const places = g.items.filter(function (n) { return n.evidence; }).map(function (n) {
       return el("li", { class: "ov-source-item" }, [el("code", { class: "kit-path", text: n.evidence, title: n.detail }),
         // Adding is the existing, approval-gated change of the tool's copy; the save bar asks before writing.
@@ -600,6 +638,12 @@
       // A single note says its own specifics; a group says only the kind (its notes differ in a number or a file).
       many ? null : el("p", { class: "kit-muted", text: g.items[0].detail }),
       el("p", { class: "ov-note-fix", text: g.fix || t("overview.notes.fix_generic") }),
+      addAll ? el("div", { class: "kit-actions" }, addAll) : null,
+      // The question, the outcome and the run bar of Add All open in this card, next to the button
+      // that asked (a result must not sit elsewhere on the screen).
+      canAdd ? confirmFor(state, NOTES_TARGET, ctx) : null,
+      canAdd ? resultLine(state.notesResult, NOTES_TARGET, ctx) : null,
+      canAdd ? notesSlot() : null,
       placesNode]), g.level);
   }
 
@@ -607,7 +651,7 @@
   function notesPart(state, holder, ctx) {
     holder.replaceChildren();
     // The user's open or closed choice is kept by the shared part, not read back from the old node.
-    kit.append(holder, [notesBlock(state.notes, ctx)]);
+    kit.append(holder, [notesBlock(state, ctx)]);
   }
 
   // ---------------------------------------------------------------- project choices (settings UI plan 4.5)
@@ -909,7 +953,8 @@
     v.cardsFold.update({ count: state.cards.length,
       level: !live.length ? "neutral" : live.some(function (c) { return c.id === "repairs"; }) ? "problem" : "attention" });
     if (target.indexOf("card:") === 0 || state.cards.some(function (c) { return c.result || c.busy; })) { v.cardsFold.reveal(); }
-    const unlisted = (state.config && state.config.unlisted) || [];
+    // Only the files the notes card does not list count here (the card holds the rest, once).
+    const unlisted = leftOutFiles(state);
     const candidates = (state.config && state.config.candidates) || [];
     const choices = candidates.length < 2 ? 0 : candidates.length;
     v.sourceFold.node.hidden = !unlisted.length && !choices;
@@ -1131,7 +1176,7 @@
         // A failure with no good result before it: the settings notes the failed run made sit under
         // the failure card, so a file that does not load hides no settings note.
         if (state.view === "failed" && !hasData) {
-          kit.append(failedSlot, [notesBlock(state.notes, ctx)]);
+          kit.append(failedSlot, [notesBlock(state, ctx)]);
         }
       }
       lastView = state.view;

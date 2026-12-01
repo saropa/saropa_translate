@@ -87,6 +87,24 @@ class OllamaCommandTests(unittest.TestCase):
         self.assertEqual(plan["update"]["argv"], ["sh", "-c", commands.LINUX_INSTALL])
         self.assertEqual(plan["start"]["argv"], ["ollama", "serve"])
 
+    def test_linux_start_is_ollama_serve_never_the_mac_or_tray_app(self):
+        """Linux has no tray app or ``open -a``: Start is ``<program> serve``, from the program found or the plain name."""
+        # The builder alone: nothing known is None (the caller then names the plain command), a program is served.
+        self.assertIsNone(tools.start_command("linux", {}))
+        self.assertEqual(tools.start_command("linux", {"executable": "ollama"}), ["ollama", "serve"])
+        # An install folder without the Windows tray app in it does not change the answer.
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(tools.start_command("linux", {"install_dir": tmp, "executable": "/usr/local/bin/ollama"}),
+                             ["/usr/local/bin/ollama", "serve"])
+        # Through the page's plan: the found program is what runs; with none found the plain name is used.
+        found = commands.ollama_commands("linux", which_of("ollama"), environ={})
+        self.assertEqual(found["start"]["argv"], ["C:/bin/ollama.exe", "serve"])
+        self.assertEqual(found["start"]["line"], "C:/bin/ollama.exe serve")
+        missing = commands.ollama_commands("linux", which_of(), environ={})
+        self.assertEqual(missing["start"]["argv"], ["ollama", "serve"])
+        self.assertEqual(missing["start"]["line"], "ollama serve")
+        self.assertNotIn("open", missing["start"]["argv"])
+
     def test_windows_user_install_is_found_off_path(self):
         """The per-user install folder counts when ollama is not on PATH."""
         with tempfile.TemporaryDirectory() as tmp:
