@@ -75,7 +75,7 @@ describe("benchmark screen", () => {
   it("with translation features off the button is off and says why", () => {
     const s = show({ ...fixture("success"), translation: false });
     assert.equal(s.buttons("Run Comparison")[0].disabled, true);
-    assert.match(s.screen.textContent, /Translation features are off/);
+    assert.match(s.screen.textContent, /translation features turned off/);
   });
 
   it("gives each result a verdict word and says not tested instead of zero", () => {
@@ -85,5 +85,72 @@ describe("benchmark screen", () => {
     assert.match(text, /Not complete/);
     assert.match(text, /not tested/);
     assert.match(text, /3\.7%/);
+  });
+
+  // Style guide 7.11: no warning without its fix in the same card.
+  it("a missing model has its fix button beside the warning, which opens Engines", () => {
+    const state = fixture("attention");
+    // Tick the model that is not installed: only a chosen model blocks the run.
+    state.models.forEach((m: { installed: boolean | null; selected: boolean }) => { if (m.installed === false) { m.selected = true; } });
+    const s = show(state);
+    const fix = s.buttons("Install in Engines");
+    assert.equal(fix.length, 1);
+    fix[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "switchTab", tab: "engines" });
+  });
+
+  it("a model that is not installed and not ticked shows a neutral pill and no fix button", () => {
+    const s = show(fixture("attention"));
+    assert.equal(s.buttons("Install in Engines").length, 0);
+    const pills = s.screen.findAll((e) => e.classList.contains("kit-status") && e.textContent === "Not installed");
+    assert.ok(pills.length > 0);
+    assert.ok(pills.every((p) => p.classList.contains("level-neutral")));
+  });
+
+  it("no Install in Engines button appears when every chosen model is installed", () => {
+    const state = fixture("attention");
+    state.models.forEach((m: { installed: boolean | null }) => { if (m.installed === false) { m.installed = true; } });
+    assert.equal(show(state).buttons("Install in Engines").length, 0);
+  });
+
+  it("not complete results come with their fix; unrated meaning with sheets says fill in, then offers Write Report", () => {
+    const s = show(fixture("attention"));
+    // The report's rating count cannot tell filled-in sheets from empty ones, so one sentence covers both.
+    assert.match(s.screen.textContent, /Fill in the judging sheet, then write the report\./);
+    const write = s.buttons("Write Report").filter((b) => b.dataset.key === "next-report");
+    assert.equal(write.length, 1);
+    write[0].click();
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "report", args: null });
+  });
+
+  it("unrated meaning without judging sheets offers Make Judging Sheets", () => {
+    const state = fixture("attention");
+    state.result.sheets = false;
+    state.result.judged = 0;
+    const s = show(state);
+    assert.equal(s.buttons("Make Judging Sheets").filter((b) => b.dataset.key === "next-sheets").length, 1);
+  });
+
+  it("a failed gate alone is neutral: no warning level, no fix line", () => {
+    const state = fixture("attention");
+    state.result.models = state.result.models.filter((m: { verdict: string }) => m.verdict === "fail");
+    const s = show(state);
+    assert.equal(s.screen.findAll((e) => e.classList.contains("bench-next")).length, 0);
+    assert.equal(s.screen.findAll((e) => e.classList.contains("level-problem")).length, 0);
+    assert.equal(s.screen.findAll((e) => e.classList.contains("level-attention") && e.classList.contains("bench-result")).length, 0);
+  });
+
+  it("translation features off is plain information, not an attention card", () => {
+    const s = show({ ...fixture("success"), translation: false });
+    const setup = s.screen.findAll((e) => e.classList.contains("bench-card"))[0];
+    assert.ok(!setup.classList.contains("level-attention"));
+    assert.match(s.screen.textContent, /translation features turned off/);
+  });
+
+  it("a neutral note draws no status mark", () => {
+    const s = show({ ...fixture("success"), note: { level: "neutral", key: "benchmark.note.off" } });
+    const note = s.screen.findAll((e) => e.classList.contains("bench-note"))[0];
+    assert.equal(note.findAll((e) => e.classList.contains("kit-status")).length, 0);
+    assert.ok(!note.classList.contains("level-attention"));
   });
 });

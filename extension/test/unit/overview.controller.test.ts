@@ -573,7 +573,7 @@ describe("overview and the project's write approval", () => {
     await controller.handle("save", null, ctx);
     await controller.handle("menu", { locale: "de", item: "translate_missing" }, ctx);
     assert.equal(rec.runs.length + rec.confirms.length, 0);
-    assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /Use Allow Changes first/);
+    assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /Press Allow Changes at the top of this tab first/);
   });
 
   it("Allow Changes is one click: no confirm bar, the approval is recorded and checked again", async () => {

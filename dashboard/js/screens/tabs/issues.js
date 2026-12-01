@@ -30,7 +30,9 @@
   // The kinds in their fixed order (issues.v1 sources); an unknown one is grouped under "other".
   const SOURCES = ["texts", "settings", "unused", "extra", "saved", "manual"];
   // The tool's own words for a reported bug's check state, as a status level (developer card).
-  const REPORT_LEVELS = { resolved: "ok", checks_clear: "ok", detected: "problem", not_audited: "attention", no_check: "attention" };
+  // not_audited and no_check are neutral facts: no control on this card can run a check for them, so a warning
+  // marker there would have no fix (UI_STYLE_GUIDE 7.11). "detected" keeps red; the card's sentence and Open Report are its fix.
+  const REPORT_LEVELS = { resolved: "ok", checks_clear: "ok", detected: "problem", not_audited: "neutral", no_check: "neutral" };
   // Trend strip geometry in drawing units (the svg scales to the card): one step per check, a gap between
   // bars, and the height of each half (opened above the line, fixed below it).
   const TREND_STEP = 10;
@@ -38,8 +40,10 @@
   const TREND_HALF = 16;
   // Screen pixels per check: 14 checks are 224 px, inside a 380 px card with its padding.
   const TREND_PX = 16;
-  const NOTE_LEVELS = { added: "ok", noted: "ok", closed: "ok", ignored: "ok", unignored: "ok", synced: "ok", refused: "attention", invalid: "attention",
-    empty: "attention", gone: "attention", failed: "problem" };
+  // refused and gone are neutral facts (the tool declined, or the issue left the list): nothing on the card clears
+  // them, so no warning marker (7.11). invalid and empty name the field to correct; failed adds its retry sentence.
+  const NOTE_LEVELS = { added: "ok", noted: "ok", closed: "ok", ignored: "ok", unignored: "ok", synced: "ok", refused: "neutral", invalid: "attention",
+    empty: "attention", gone: "neutral", failed: "problem" };
 
   /** A holder that redraws only when the data it shows changes, so buttons keep focus between states. */
   function slot(className) {
@@ -122,8 +126,10 @@
   function noteLine(n, words) {
     if (!n) { return null; }
     const text = (words && words[n.code]) || n.text || t("issues.result.failed");
+    // A failed change always says how to clear it: press the same button again (its card shows the button).
     return el("p", { class: "is-note", role: "status" }, [
-      kit.status({ level: NOTE_LEVELS[n.code] || "attention", compact: true }).node, el("span", { text: text })]);
+      kit.status({ level: NOTE_LEVELS[n.code] || "attention", compact: true }).node, el("span", { text: text }),
+      n.code === "failed" ? el("span", { text: t("issues.result.failed_fix") }) : null]);
   }
 
   function create() {
@@ -434,7 +440,10 @@
       const groups = SOURCES.concat(["other"]).map(function (src) {
         return { src: src, rows: rows.filter(function (r) { return sourceOf(r) === src; }) };
       }).filter(function (g) { return g.rows.length; });
-      return el("div", { class: "is-groups", role: "region", "aria-label": t("issues.list.label") }, groups.map(function (g) {
+      // Rows and group markers warn; the fix lives in the detail card, so one sentence says where (7.11).
+      const warns = rows.some(function (r) { return levelOf(r) === "attention" || levelOf(r) === "problem"; });
+      const hint = warns ? el("p", { class: "kit-muted is-hint", text: t("issues.list.fix_hint") }) : null;
+      const grouped = el("div", { class: "is-groups", role: "region", "aria-label": t("issues.list.label") }, groups.map(function (g) {
         // One marker per group, only when a row warns (a group of fixed issues stays plain).
         const worst = kit.worstWarning(g.rows.map(levelOf));
         return el("div", { class: "is-group" }, [
@@ -443,6 +452,7 @@
           el("ul", { class: "is-list", role: "list" }, g.rows.map(rowNode))
         ]);
       }));
+      return [hint, grouped];
     }
 
     /** One issue row: a button that picks it; number, title, language, count, and the plain status icon. */

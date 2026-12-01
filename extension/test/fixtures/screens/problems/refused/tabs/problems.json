@@ -1844,7 +1844,7 @@
   },
   "notice": {
     "tone": "warn",
-    "text": "Fixes written: 1. Refused: 1. Each refused row says why.",
+    "text": "Fixes written: 1. Refused: 1. Each refused row says why; edit it or mark it as fine.",
     "undo": false
   },
   "bad": {

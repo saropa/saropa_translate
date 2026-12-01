@@ -580,6 +580,11 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
         // Offered only after a failed check, whose last good answer is out of date.
         ctx.requestCheck("project", "check again");
         ctx.refresh();
+      } else if (op === "recheckReports") {
+        // The Check Again button of every part that could not read the reports check (files, commit
+        // check, README table, release rules): asks for a new reports check.
+        ctx.requestCheck("reports", "check again");
+        ctx.refresh();
       } else if (op === "export") {
         await exportReport(ctx, format, files);
       } else if (op === "include") {

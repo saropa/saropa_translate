@@ -38,7 +38,7 @@ function states(): Record<string, { frame: object; tab: unknown }> {
   const refused = rig();
   // A partly refused fix run: the tool exits 1, so the run bar says it did not finish (never "Finished").
   Object.assign(refused.ctx.memory, { errors: { "p-d68b22b2b420118f": "The text changed since the check, so the fix was not written." },
-    notice: { tone: "warn", text: "Fixes written: 1. Refused: 1. Each refused row says why.", undo: false } });
+    notice: { tone: "warn", text: "Fixes written: 1. Refused: 1. Each refused row says why; edit it or mark it as fine.", undo: false } });
   return {
     not_checked: { frame: { ...BASE_FRAME, checkedAt: null, rechecking: { label: "Reading German", done: 3, total: 8 }, tabs: [] },
       tab: view(rig({ checks: { project: null, repairs: null } })) },

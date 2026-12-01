@@ -352,7 +352,12 @@
         kit.append(p.pastStatus, [kit.status({ level: level }).node, el("span", { text: text })]);
       };
       if (r.loading) { say("checking", t("review.past.loading")); }
-      else if (r.error) { say("problem", r.error); }
+      else if (r.error) {
+        say("problem", r.error);
+        // Style guide 7.11: a red read failure carries the act that clears it. `true` forces the read
+        // even though the filters are unchanged (askPast skips a repeat of the same question otherwise).
+        p.pastStatus.appendChild(kit.button({ label: t("review.past.retry"), kind: "link", onClick: function () { askPast(true); } }));
+      }
       else if (r.entries && !r.entries.length) { say("ok", t("review.past.empty")); }
       p.pastList.replaceChildren();
       (r.entries || []).forEach(function (e) {
@@ -364,7 +369,9 @@
               el("span", { class: "review-text", dir: "auto", text: e.oldValue })]),
             el("p", { class: "review-value" }, [el("span", { class: "review-tag", text: t("review.past.became") }),
               el("span", { class: "review-text", dir: "auto", text: e.newValue })])]),
-          kit.status({ level: e.decision === "pending" ? "attention" : "ok", word: t("review.past.decision." + e.decision) }).node]));
+          // "Not decided" is a fact about a past redo: no control in this card decides it (the texts are
+          // decided from the "Redone, not accepted" group above), so it is gray info, not a yellow warning.
+          kit.status({ level: e.decision === "pending" ? "neutral" : "ok", word: t("review.past.decision." + e.decision) }).node]));
       });
       p.pastFold.update({ count: r.entries ? r.entries.length : null, level: r.error ? "problem" : null });
     }
@@ -399,7 +406,13 @@
 
     /** One backup text's level, shared by its row and the section header's one marker. */
     function restoreLevel(item) {
-      return restorable(item) ? "attention" : item.status === "same" ? "ok" : "problem";
+      if (restorable(item)) { return "attention"; }
+      if (item.status === "same") { return "ok"; }
+      // A person's text stays a warning while the card's tick box can clear it (the box is the fix).
+      if (item.status === "protected") { return "attention"; }
+      // Changed since, no longer there, damaged backup: nothing on screen can put these back, so they are
+      // gray facts (style guide 7.11), not red problems with no fix.
+      return "neutral";
     }
 
     /** The backups, the preview of the picked one and the button naming how many texts it puts back. */
@@ -430,6 +443,11 @@
         say("checking", t("review.restore.loading"));
       } else if (r.error) {
         say("problem", r.error);
+        // The red failure carries its fix: read the same backup again (7.11).
+        p.restoreStatus.appendChild(kit.button({ label: t("review.restore.retry"), kind: "link", onClick: function () {
+          restoreAsked = r.run;
+          ctx.op("restoreOpen", { run: r.run });
+        } }));
       } else if (r.items && !r.items.length) {
         say("ok", t("review.restore.empty"));
       } else if (r.refused) {

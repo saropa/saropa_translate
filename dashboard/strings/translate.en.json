@@ -94,18 +94,20 @@
   "translate.result.manifest_failed": "The Flutter text list was not updated.",
   "translate.result.manifest_stopped": "Stopped. The Flutter text list was not updated.",
   "translate.result.log_open": "Open Log",
+  "translate.result.fix_again": "Press the button again to finish. Texts already written are kept.",
+  "translate.write_first": "Press Allow Changes at the top of this tab first.",
   "translate.result.review.one": "Review {count} Held Back",
   "translate.result.review.other": "Review {count} Held Back",
 
   "translate.regional.title": "Regional English",
   "translate.regional.about": "UK, Australian and other English, made by spelling rules. No model runs.",
-  "translate.regional.none": "No regional English language is set up.",
-  "translate.regional.add": "Add Regional English",
+  "translate.regional.none": "No regional English language is set up. Regional languages are added on Overview.",
+  "translate.regional.add": "Open Overview",
   "translate.failed.again": "Count Again",
   "translate.regional.current": "Regional English is up to date",
   "translate.regional.waiting": "{count} texts to write in {languages}",
   "translate.regional.create": "New files: {languages}",
-  "translate.regional.errors": "{count} texts cannot be made by the rules.",
+  "translate.regional.errors": "{count} texts have no spelling rule and stay as they are.",
   "translate.regional.preview": "Before and after",
   "translate.regional.new_value": "(new)",
   "translate.regional.button": "Create Regional English",
@@ -146,5 +148,5 @@
   "translate.settings.reuse.exact": "Exact matches",
   "translate.settings.reuse.off": "Off",
   "translate.settings.reuse.same": "Same as above",
-  "translate.settings.reason.not_allowed": "Changes to this project are not allowed yet. Allow Changes on the Overview tab to change this."
+  "translate.settings.reason.not_allowed": "Changes to this project are not allowed yet. Press Allow Changes at the top of this tab to change this."
 }

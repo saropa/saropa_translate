@@ -20,9 +20,10 @@
   // Kinds that mean work still to do rather than damaged text: yellow, not red.
   const SOFT_KINDS = ["missing", "unused"];
   const FORMATS = ["html", "csv", "md", "json"];
-  const OUTCOME_LEVELS = { done: "ok", failed: "problem", stopped: "attention", check_failed: "problem" };
+  // "stopped" is neutral: the owner stopped that run, so nothing is left to fix (style guide 7.11).
+  const OUTCOME_LEVELS = { done: "ok", failed: "problem", stopped: "neutral", check_failed: "problem" };
   const NOTE_LEVELS = { saved: "ok", opened: "ok", installed: "ok", removed: "ok", written: "ok",
-    failed: "problem", open_failed: "problem", refused: "attention", gone: "attention", part_failed: "attention", allowed: "ok" };
+    failed: "problem", open_failed: "problem", refused: "attention", gone: "neutral", part_failed: "attention", allowed: "ok" };
   // The optional report pages (extension reportsInclude.ts INCLUDES) and the release-check rules (GATE_OPTIONS).
   const INCLUDES = ["levels", "profile", "setup"];
   const GATE_RULES = [["every", "everyProblem"], ["missing", "missing"], ["orphans", "orphans"]];
@@ -53,15 +54,29 @@
   }
 
   /**
+   * Check Again for the parts that read the reports check (files, commit check, README, release rules).
+   * Added to every state that says "could not be read" so the warning has its fix in the same card
+   * (style guide 7.11); the op asks for a new reports check.
+   */
+  function recheckButton(ctx) {
+    return el("div", { class: "kit-actions" }, kit.button({ label: t("reports.next.recheck"), kind: "link", busyOnClick: true,
+      onClick: function () { ctx.op("recheckReports"); } }));
+  }
+
+  /**
    * The outcome of the last click of one part: a status badge and one sentence, with Open Log beside
    * it when the run failed, so the log is one click away inside the card that owns the click.
    */
   function note(n, words, ctx) {
     if (!n) { return null; }
     const text = n.code === "part_failed" ? t("reports.export.part_failed." + n.part) : words[n.code] || n.text || words.failed;
+    // A refusal or a failure without a log says what to do next; "part_failed" already names its tick,
+    // and a note with its own sentence (the approval note) carries its own fix.
+    const fixWords = n.code === "refused" ? t("reports.note.refused_fix")
+      : n.code === "failed" && !n.text && !n.logRef ? t("reports.note.failed_fix") : null;
     return el("p", { class: "reports-note", role: "status" }, [
       kit.status({ level: NOTE_LEVELS[n.code] || "attention", compact: true }).node,
-      el("span", { text: text }),
+      el("span", { text: fixWords ? text + " " + fixWords : text }),
       n.logRef && ctx ? kit.button({ label: t("kit.run.open_log"), kind: "link", busyOnClick: false,
         onClick: function () { ctx.openRef(n.logRef); } }) : null
     ]);
@@ -81,7 +96,9 @@
       approve ? [kit.approvalLine({ state: "needed", text: t("reports.write.approve"), primary: false,
         switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
         onAllow: function () { ctx.op("approveProject"); } }),
-      note(state.approvalNote, { allowed: state.approvalNote && state.approvalNote.text, failed: state.approvalNote && state.approvalNote.text }, ctx)] : null
+      note(state.approvalNote, { allowed: state.approvalNote && state.approvalNote.text, failed: state.approvalNote && state.approvalNote.text }, ctx)]
+        // Any other refusal names its cause; the fix is to clear it and check again, right here.
+        : [el("p", { class: "kit-muted", text: t("reports.refused.fix") }), recheckButton(ctx)]
     ]);
   }
 
@@ -161,7 +178,11 @@
     if (r.state === "no_files" || r.state === "only_english") {
       return make(t("reports.release.go_overview"), function () { goTo(ctx, "overview"); });
     }
-    if (r.state !== "blocked" || !r.blockers.length) { return null; }
+    // Blocked with no rows to open: the only honest fix is a new check, never a headline with no action.
+    if (r.state === "blocked" && !r.blockers.length) {
+      return make(t("reports.next.recheck"), function () { ctx.op("recheck"); }, true);
+    }
+    if (r.state !== "blocked") { return null; }
     const open = function () { ctx.op("fix"); };
     const broken = sum(r.blockers, function (k) { return SOFT_KINDS.indexOf(k) < 0; });
     if (broken) { return make(tp("reports.next.fix", broken), open); }
@@ -249,7 +270,11 @@
       })),
       c && g.state === "blocked" ? el("p", { text: t("reports.gate.counts", { failing: kit.number(c.failing), missing: kit.number(c.missing),
         orphans: kit.number(c.orphans), repeated: kit.number(c.repeated) }) }) : null,
-      g.state === "unknown" ? el("p", { class: "kit-muted", text: t("reports.gate.unknown_body") }) : null
+      g.state === "unknown" ? [el("p", { class: "kit-muted", text: t("reports.gate.unknown_body") }), recheckButton(ctx)] : null,
+      // "Would block" names its fix: open Problems for the counted texts, or untick a rule above.
+      g.state === "blocked" ? [el("p", { class: "kit-muted", text: t("reports.gate.blocked_fix") }),
+        el("div", { class: "kit-actions" }, kit.button({ label: t("reports.gate.open_problems"), kind: "link", busyOnClick: false,
+          onClick: function () { goTo(ctx, "problems"); } }))] : null
     ]);
   }
 
@@ -279,8 +304,9 @@
           text: t("reports.files.more", { shown: kit.number(f.rows.length), total: kit.number(f.total) }) }) : null,
         f.folder ? el("p", { class: "kit-muted", text: t("reports.files.where", { folder: folderWords(f.where) }) }) : null]
       : kit.empty(t("reports.files.empty"));
-    const failure = f.state === "failed" ? kit.failure({ line: f.error || t("reports.files.failed"), log: f.log,
-      onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }) : null;
+    // The failed listing names its fix (read the log, then check again) with the button in this card.
+    const failure = f.state === "failed" ? [kit.failure({ line: f.error || t("reports.files.failed"), fix: t("reports.files.failed_fix"), log: f.log,
+      onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }), recheckButton(ctx)] : null;
     // A failed listing, or the worst outcome among the files, colors the closed header.
     const outcomes = f.rows.map(function (row) { return row.outcome ? OUTCOME_LEVELS[row.outcome] : null; });
     const level = f.state === "failed" || outcomes.indexOf("problem") >= 0 ? "problem"
@@ -312,7 +338,6 @@
     const g = state.guard;
     const title = t("reports.guard.title");
     if (g.state === "loading") { return part("guard", title, "checking", undefined, kit.skeleton("list", 1)); }
-    const level = g.state === "installed" ? "ok" : "attention";
     const word = t("reports.guard." + (g.state === "installed" ? "on" : g.state === "absent" ? "off" : "unknown"));
     const asking = Boolean(state.confirm) && (state.pending === "guard_install" || state.pending === "guard_remove");
     const preview = g.preview;
@@ -324,6 +349,9 @@
       onClick: function () { ctx.op(action); }
     });
     // Refusals explain themselves; a missing preview needs its own line.
+    // Off is a warning only while something on this card can turn it on (the button, the question or a
+    // refusal with its own fix); with none of them it is a plain fact, never a warning without a fix.
+    const level = g.state === "installed" ? "ok" : change || asking || g.refused.length || g.state === "unknown" ? "attention" : "neutral";
     const why = g.state !== "unknown" && !asking && !preview && !g.refused.length
       ? el("p", { class: "kit-muted", text: t("reports.guard.no_change") }) : null;
     const lines = asking && preview ? [
@@ -337,6 +365,8 @@
       lines,
       confirmFor(state, ["guard_install", "guard_remove"], ctx),
       change ? el("div", { class: "kit-actions" }, change) : why,
+      // An unreadable commit check is fixed by reading it again.
+      g.state === "unknown" ? recheckButton(ctx) : null,
       // The commit check's run bar (progress, failure) appears under its button.
       kit.runSlot("guard"),
       note(g.note, { installed: t("reports.guard.installed"), removed: t("reports.guard.removed"), failed: t("reports.write.failed") }, ctx)
@@ -360,6 +390,8 @@
         el("pre", { class: "reports-preview", tabindex: "0", text: r.after })] : null,
       confirmFor(state, ["readme"], ctx),
       change ? el("div", { class: "kit-actions" }, change) : null,
+      // An unreadable README table is fixed by reading it again.
+      r.state === "unknown" ? recheckButton(ctx) : null,
       // The README write's run bar (progress, failure) appears under its button.
       kit.runSlot("readme"),
       note(r.note, { written: t("reports.readme.written"), failed: t("reports.write.failed") }, ctx)

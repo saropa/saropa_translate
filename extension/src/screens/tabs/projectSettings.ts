@@ -414,9 +414,14 @@ async function projectSettingSet(ctx: TabContext, id: string, name: string, path
 
 // ---- the clicks ----------------------------------------------------------------------------------
 
-/** Why C5-C7 do not save for this project: the tool saves them only once changes are allowed. */
+/**
+ * Why C5-C7 do not save for this project: the tool saves them only once changes are allowed. Fix (UI
+ * guide 7.11): the line is shown on the Translate tab, which draws its own Allow Changes at the top, so
+ * sending the owner to the Overview tab named the wrong place. The wording matches the Translate
+ * screen's own reason line (translate.settings.reason.not_allowed).
+ */
 function notAllowedLine(ctx: TabContext): string {
-  return ctx.t("Changes to this project are not allowed yet. Allow Changes on the Overview tab first.");
+  return ctx.t("Changes to this project are not allowed yet. Press Allow Changes at the top of this tab first.");
 }
 
 /** A string argument of a click, or null. */

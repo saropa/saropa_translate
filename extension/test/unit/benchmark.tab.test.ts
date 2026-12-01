@@ -212,6 +212,8 @@ describe("benchmark tab: the count comes before any confirm", () => {
     const off = harness({ translation: false });
     await off.op("compare");
     assert.equal(off.runs.length + off.asked.length, 0);
+    // Nothing on screen can turn translation features on, so the note is neutral info (style guide 7.11).
+    assert.equal(off.state().note.level, "neutral");
     const none = harness();
     await none.op("model", { id: "A", on: false });
     await none.op("model", { id: "B", on: false });

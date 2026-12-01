@@ -63,7 +63,8 @@ type Pending =
 
 /** The note under the actions: a catalog key of benchmark.en.json with its values. */
 interface Note {
-  level: "ok" | "attention" | "problem";
+  // "neutral" is plain information nothing on screen can clear (style guide 7.11): no icon, no frame.
+  level: "ok" | "neutral" | "attention" | "problem";
   key: string;
   params?: Record<string, string | number>;
 }
@@ -453,7 +454,8 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       if (op === "compare") {
         // The screen shows this button off; a message that arrives anyway starts nothing.
         if (!ctx.translation) {
-          say(ctx, { level: "attention", key: "benchmark.note.off" });
+          // Translation features are a build flag; no control here can turn them on, so this is info, not a warning.
+          say(ctx, { level: "neutral", key: "benchmark.note.off" });
           return;
         }
         memory.note = null;

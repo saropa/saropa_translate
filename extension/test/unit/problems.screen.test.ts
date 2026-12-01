@@ -143,6 +143,35 @@ describe("Problems screen: the list", () => {
     assert.equal(removes(row(s.panel(), unusedId("lib/l10n/app_en.arb", "oldBanner"))).length, 1);
   });
 
+  // UI_STYLE_GUIDE 7.11: no warning without its fix in the same card.
+  it("7.11: the maybe-used group note names its fix, and a neutral notice draws no warning", () => {
+    const s = screen();
+    const m = model();
+    m.notice = { tone: "neutral", text: "There is nothing to undo.", undo: false };
+    s.show(m);
+    // The group header's note says what to do (the group warns, so it must). The note's wording is the
+    // committed catalog text (one summary row per pattern), so the test matches that fix sentence.
+    assert.ok(s.panel().textContent.includes("delete the texts by hand only if the app never builds those names"));
+    // The neutral line carries the plain fact marker, never the attention or problem one.
+    const note = s.panel().findAll((el) => el.classList.contains("pr-notice") && el.textContent.includes("nothing to undo"))[0];
+    assert.ok(note, "the notice is drawn");
+    const badge = note.findAll((el) => el.classList.contains("kit-status"))[0];
+    assert.ok(badge.classList.contains("level-neutral"));
+    assert.ok(!note.classList.contains("level-attention") && !note.classList.contains("level-problem"));
+  });
+
+  it("7.11: with only unused texts left the bar offers Remove, not 'No safe fixes here'", () => {
+    const s = screen();
+    const m = model();
+    m.rows = m.rows.filter((r) => r.severity === "unused");
+    m.groups = m.groups.filter((g) => g.severity === "unused");
+    m.totals = { ...m.totals, broken: 0, warnings: 0, missing: 0 };
+    s.show(m);
+    const primary = s.panel().findAll((el) => el.tagName === "button" && el.classList.contains("btn-primary") && shown(el));
+    assert.deepEqual(primary.map((b) => b.textContent), ["Remove 1 Unused Text"]);
+    assert.ok(!s.panel().textContent.includes("No safe fixes here"));
+  });
+
   it("has exactly one primary button, the fix with its count, which asks for the safe fixes", () => {
     const s = screen();
     s.show(model());

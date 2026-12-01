@@ -17,7 +17,9 @@
   const kit = root.SaropaKit;
   const el = kit.el;
   // The gate verdicts of bench-report.v1 as the shared status levels.
-  const VERDICT_LEVELS = { pass: "ok", fail: "problem", incomplete: "attention" };
+  // A failed gate is a measured fact that nothing on this screen can clear (the fix is another model),
+  // so it is neutral info, not a warning (style guide 7.11). Only "incomplete" has a fix: see nextStep().
+  const VERDICT_LEVELS = { pass: "ok", fail: "neutral", incomplete: "attention" };
 
   /** A language's name in the reader's language; the code when the platform has none. */
   function languageName(code) {
@@ -133,7 +135,9 @@
           el("span", { class: "bench-model-name", text: m.name }),
           el("span", { class: "bench-variant", text: t("benchmark.variant." + m.id) }),
           sizeLine(m, ctx),
-          m.installed === false ? kit.status({ level: "attention", word: t("benchmark.model.not_installed") }).node : null,
+          // Only a ticked model blocks the run, and only that one has its fix (the Install line below);
+          // an unticked one is plain information, so no warning shows without its fix (style guide 7.11).
+          m.installed === false ? kit.status({ level: m.selected ? "attention" : "neutral", word: t("benchmark.model.not_installed") }).node : null,
           m.installed === true ? kit.status({ level: "ok", word: t("benchmark.model.installed") }).node : null
         ]);
         return choice("checkbox", "bench-model", "model-" + m.id, m.selected, locked, label,
@@ -147,10 +151,14 @@
     return el("div", { class: "bench-choices" }, [sizes,
       chosen.length ? el("p", { class: "bench-chosen", text: t("benchmark.models.chosen",
         { models: chosen.map(function (m) { return fullName(m, ctx); }).join("; ") }) }) : null,
-      missing.length ? el("p", { class: "bench-missing" }, [kit.status({ level: "attention", word: t("benchmark.model.not_installed") }).node,
-        el("span", { text: missing.map(function (m) { return m.name; }).join("; ") })]) : null,
-      fold("models", t("benchmark.models.change"), [list, tags],
-        { count: chosen.length, level: missing.length ? "attention" : null })]);
+      // The one warning for missing models carries its fix: Engines is where a model is downloaded.
+      missing.length ? el("div", { class: "bench-missing" }, [
+        el("p", {}, [kit.status({ level: "attention", word: t("benchmark.model.not_installed") }).node,
+          el("span", { text: missing.map(function (m) { return m.name; }).join("; ") })]),
+        kit.button({ label: t("benchmark.model.install"), kind: "link",
+          onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } })]) : null,
+      // No level on the header: the line above is the single warning and holds the fix (one warning level).
+      fold("models", t("benchmark.models.change"), [list, tags], { count: chosen.length })]);
   }
 
   /** The developer block: every other comparison choice. */
@@ -351,7 +359,8 @@
         kit.runSlot("setup")
       ];
     });
-    kit.statusFrame(parts.setup, state.translation ? null : "attention");
+    // Translation features off is a build flag nothing here can change, so the card stays neutral (7.11).
+    kit.statusFrame(parts.setup, null);
   }
 
   /** The tools that work on the shown results. */
@@ -374,6 +383,46 @@
     ];
   }
 
+  /** True for a model whose gate could not finish (unknown verdicts count too): the only verdict with a fix. */
+  function isIncomplete(m) {
+    return m.verdict !== "pass" && m.verdict !== "fail";
+  }
+
+  /**
+   * The fix for "Not complete" results, drawn in the results card outside the closed folds: one plain
+   * sentence and the button named for the act that clears it. Unrated meaning is cleared by the judging
+   * sheets and the report; any other gap (fit or speed not measured) by a new comparison, whose button
+   * is in the setup card, so the sentence names it (style guide 7.11).
+   */
+  function nextStep(result, incomplete, ctx, locked) {
+    const t = ctx.t;
+    const act = function (op) {
+      const button = kit.button({ label: t("benchmark.action." + op), disabled: locked, onClick: function () { ctx.op(op); } });
+      button.dataset.key = "next-" + op;
+      return button;
+    };
+    // The tool's reason for an unrated model is exactly this line (see REASONS "not_judged").
+    const unrated = incomplete.some(function (m) { return (m.reasons || []).indexOf("blind W rate: not judged") >= 0; });
+    let line = "next.rerun";
+    let controls = [];
+    if (unrated) {
+      if (!result.sheets) {
+        line = "next.sheets";
+        controls = [act("sheets")];
+      } else {
+        // Fix: an earlier branch said "Ratings are filled in" whenever the report counted any rating, but
+        // `judged` comes from the report, so a model still unrated beside rated ones means its sheet is
+        // NOT filled in, and filled-in sheets the report has not read yet look the same as empty ones.
+        // The screen cannot tell those apart, so one sentence covers both and both buttons are offered.
+        line = "next.fill";
+        controls = [result.sheetRef ? kit.button({ label: t("benchmark.open.sheet"), kind: "link",
+          onClick: function () { ctx.openRef(result.sheetRef); } }) : null, act("report")];
+      }
+    }
+    return el("div", { class: "bench-next" }, [el("p", { text: t("benchmark." + line) }),
+      controls.some(Boolean) ? el("div", { class: "kit-actions" }, controls) : null]);
+  }
+
   /** The last results: which folder, the headline, one block per model, the table and the tools. */
   function drawResults(state, ctx, locked) {
     const t = ctx.t;
@@ -393,8 +442,10 @@
         return [r.name, r.rescored ? t("benchmark.run.rescored", { run: name }) : name];
       }), result.name, false, function (value) { ctx.op("show", { value: value }); }) : null;
       let headline = null;
+      // A warning headline only when something is incomplete (nextStep draws its fix); all-failed is info.
+      const incomplete = models.filter(isIncomplete);
       if (models.length) {
-        headline = kit.headline({ tone: passed ? "ok" : "warn",
+        headline = kit.headline({ tone: passed ? "ok" : (incomplete.length ? "warn" : "info"),
           title: t("benchmark.results.passed", { passed: kit.number(passed), total: kit.number(models.length) }),
           detail: t("benchmark.results.tested", { date: day(result.date, ctx), languages: kit.number(result.languages) }),
           checkedAt: state.checkedAt });
@@ -417,11 +468,12 @@
         result.error ? kit.failure({ line: t("benchmark.results.unreadable"), fix: t("benchmark.results.unreadable_fix"),
           log: result.errorLog, onOpenLog: result.errorRef ? function () { ctx.openRef(result.errorRef); } : null }) : null,
         headline,
+        incomplete.length ? nextStep(result, incomplete, ctx, locked) : null,
         !result.error && !models.length ? kit.empty(t("benchmark.results.empty")) : null,
         // The headline says how many passed; the bars per model and the table are detail, closed,
         // with the worst verdict on the header.
         models.length ? fold("results", t("benchmark.results.by_model"), list, { count: models.length,
-          level: models.some(function (m) { return m.verdict === "fail"; }) ? "problem" : passed < models.length ? "attention" : "ok" }) : null,
+          level: incomplete.length ? "attention" : "ok" }) : null,
         models.length ? fold("table", t("benchmark.table.title"), table(models, ctx), { class: "bench-as-table" }) : null,
         tools(result, ctx, locked),
         // The tools' run bar and file-write questions appear under the tools that started them.
@@ -471,8 +523,10 @@
       if (!n) { return null; }
       const params = Object.assign({}, n.params || {});
       if (typeof params.count === "number") { params.count = kit.number(params.count); }
+      // A neutral note is plain text: no icon and no frame, so it cannot read as a warning without a fix.
+      const mark = n.level === "neutral" ? null : n.level;
       return kit.statusFrame(el("p", { class: "bench-note" },
-        [kit.status({ level: n.level, compact: true }).node, el("span", { text: t(n.key, params) })]), n.level);
+        [mark ? kit.status({ level: mark, compact: true }).node : null, el("span", { text: t(n.key, params) })]), mark);
     });
     drawResults(state, ctx, locked);
     // The question opens inside the card of the button clicked (its slot exists only after the cards

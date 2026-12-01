@@ -96,12 +96,22 @@ export function approvalName(ctx: TabContext): string | null {
   return check?.project?.registered ? check.project.name : null;
 }
 
-/** The one line that says why a write did not start. */
-export function approvalRefusal(ctx: TabContext, state: Exclude<ApprovalState, "ok_or_unknown">): string {
-  // A read-only project has no way forward to name; the other state names the button that fixes it.
-  return state === "read_only"
-    ? ctx.t("Saropa Translate never changes this project.")
-    : ctx.t("Changes to this project are not approved yet. Use Allow Changes first.");
+/**
+ * The one line that says why a write did not start. `where` says where the Allow Changes button is
+ * drawn for this line: "top" (the tab's approval line at the top: Overview, Translate, Review) or
+ * "here" (the button sits on the same line, as on the Problems notice).
+ */
+export function approvalRefusal(ctx: TabContext, state: Exclude<ApprovalState, "ok_or_unknown">,
+  where: "top" | "here" = "top"): string {
+  // A read-only project has no way forward to name; callers draw that line as neutral information.
+  if (state === "read_only") {
+    return ctx.t("Saropa Translate never changes this project.");
+  }
+  // Fix (UI guide 7.11): "Use Allow Changes first" named the button but not where it was, so a line far
+  // from the button read as a warning with no fix. Each variant now says exactly where to press.
+  return where === "here"
+    ? ctx.t("Changes to this project are not approved yet. Press Allow Changes on this line first.")
+    : ctx.t("Changes to this project are not approved yet. Press Allow Changes at the top of this tab first.");
 }
 
 /**
