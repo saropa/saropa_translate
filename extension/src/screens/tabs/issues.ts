@@ -13,6 +13,8 @@
  *   Report an Issue        issues add <folder> --resource --key --locale --title [--note]
  *   Save Note              issues note <folder> N --text
  *   Mark Fixed             issues close <folder> N                 (hand-made issues only; inline confirm)
+ *   Ignore                 issues ignore <folder> N --reason R     (open issues; reason typed inline, inline confirm)
+ *   Stop Ignoring          issues unignore <folder> N              (ignored issues; reversible, no confirm)
  *   Fix in Problems        opens Problems filtered to the issue    (controller focus; nothing runs)
  *   Open Project Settings  opens Overview, where the settings check and its fixes are
  *   Close Fixed Reports    findings qa-close --dry-run, then for real (developer card; inline confirm)
@@ -29,9 +31,9 @@ import { CheckResult, PrereqData, ProjectCheck, ProjectConfig } from "../../chec
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import {
-  IssueNote, IssueRowView, IssuesState, addArgs, canMarkFixed, closeArgs, fieldLine, formLanguages, historyOf, issueRows,
-  languageNames, nextStep, noteArgs, noteText, oneIssueArgs, parseIssueFocus, relativeFile, rowLanguages, sampleViews,
-  summaryLevel, syncArgs,
+  IssueNote, IssueRowView, IssuesState, addArgs, canIgnore, canMarkFixed, canUnignore, closeArgs, fieldLine, formLanguages,
+  historyOf, ignoreArgs, isActive, issueRows, languageNames, nextStep, noteArgs, noteText, oneIssueArgs, parseIssueFocus,
+  relativeFile, rowLanguages, sampleViews, summaryLevel, syncArgs, unignoreArgs,
 } from "./issuesModel";
 import { buildQa, qaCloseArgs, qaCloseChanges } from "./problemsModel";
 
@@ -43,6 +45,9 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "issues.add", label: "Report an Issue", gate: "write" },
   { fn: "issues.note", label: "Save Note", gate: "write" },
   { fn: "issues.close", label: "Mark Fixed", gate: "write" },
+  // A known, accepted problem: kept on the list under Ignored, no longer counted; reversible.
+  { fn: "issues.ignore", label: "Ignore", gate: "write" },
+  { fn: "issues.unignore", label: "Stop Ignoring", gate: "write" },
   // Moved from Problems: the tool's own bug reports are a developer matter, beside the project's issues.
   { fn: "findings.qa", label: "Reported Bugs", gate: "dev" },
   { fn: "findings.qa_close", label: "Close Fixed Reports", gate: "dev" },
@@ -70,7 +75,7 @@ interface Memory {
 }
 
 /** The confirm data of each confirmable action (kept in the extension; only text goes to the screen). */
-type Pending = { kind: "close"; number: number } | { kind: "qaClose"; count: number };
+type Pending = { kind: "close"; number: number } | { kind: "ignore"; number: number; reason: string } | { kind: "qaClose"; count: number };
 
 /** The tab's memory, made on first use; fields are filled one by one so an older memory still works. */
 function memoryOf(ctx: TabContext): Memory {
@@ -130,14 +135,15 @@ function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: Proje
   return null;
 }
 
-/** The order rows are worth looking at: not fixed first, broken before warnings, then by number. */
+/** The order rows are worth looking at: needing work first, then ignored, then fixed; broken before warnings; by number. */
 function worstFirst(a: IssueRowView, b: IssueRowView): number {
-  const rank = (r: IssueRowView) => (r.status === "closed" ? 2 : 0) + (r.severity === "broken" ? 0 : 1);
+  const group = (r: IssueRowView) => (r.status === "closed" ? 4 : r.status === "ignored" ? 2 : 0);
+  const rank = (r: IssueRowView) => group(r) + (r.severity === "broken" ? 0 : 1);
   return rank(a) - rank(b) || a.number - b.number;
 }
 
-/** The empty summary of a list that was never read. */
-const NO_SUMMARY: IssuesState["summary"] = { open: 0, reopened: 0, closed: 0, broken: 0, warning: 0 };
+/** The empty summary of a list that was never read (an older tool sends no `ignored`: it reads as 0). */
+const NO_SUMMARY: IssuesState["summary"] = { open: 0, reopened: 0, ignored: 0, closed: 0, broken: 0, warning: 0 };
 
 /** The view model; see IssuesState. */
 export function issuesState(ctx: TabContext): IssuesState {
@@ -198,8 +204,8 @@ function fill(ctx: TabContext, mem: Memory, base: IssuesState, doc: IssuesDoc | 
     return base;
   }
   const rows = base.issues;
-  // The chosen issue while it is still listed; else the first issue worth looking at (none when all are fixed).
-  const chosen = rows.find((r) => r.number === mem.selected) || rows.find((r) => r.status !== "closed") || null;
+  // The chosen issue while it is still listed; else the first issue needing work (none when all are fixed or ignored).
+  const chosen = rows.find((r) => r.number === mem.selected) || rows.find(isActive) || null;
   if (!chosen) {
     return base;
   }
@@ -210,11 +216,12 @@ function fill(ctx: TabContext, mem: Memory, base: IssuesState, doc: IssuesDoc | 
   return {
     ...base, selected: chosen.number,
     detail: { ...chosen, samples, events: historyOf(issue, history), fullHistory: !!history, note: issue.note || null,
-      next: nextStep(chosen, samples), canClose: canMarkFixed(chosen) },
+      next: nextStep(chosen, samples), canClose: canMarkFixed(chosen), canIgnore: canIgnore(chosen), canUnignore: canUnignore(chosen) },
   };
 }
 
-/** The tab's count: open broken issues (the sidebar's number), or null before the list is read. */
+/** The tab's count: open broken issues (the sidebar's number), or null before the list is read. The tool's
+ * summary counts open and reopened issues only, so an ignored broken issue never adds to it. */
 function brokenCount(ctx: TabContext): number | null {
   const doc = dataOf(ctx.check<IssuesDoc>("issues"));
   return doc?.summary ? doc.summary.broken : null;
@@ -419,6 +426,82 @@ async function close(ctx: TabContext, number: number): Promise<void> {
   ctx.refresh();
 }
 
+/** Longest ignore reason the card accepts: one short line (the tool takes up to 500 characters). */
+const MAX_REASON = 300;
+
+/** Ignore: an open issue with a typed reason; the inline bar asks first, in the detail card. */
+function askIgnore(ctx: TabContext, args: unknown): void {
+  const mem = memoryOf(ctx);
+  const row = rowOf(ctx, args);
+  if (!row) {
+    mem.detailNote = { code: "gone" };
+    ctx.refresh();
+    return;
+  }
+  // Closed or already ignored: the tool would refuse it, so the card says why instead of asking.
+  if (!canIgnore(row)) {
+    mem.detailNote = { code: "refused", text: row.status === "ignored" ? ctx.t("This issue is already ignored.") : ctx.t("This issue is already closed.") };
+    ctx.refresh();
+    return;
+  }
+  const reason = fieldLine(record(args).reason, MAX_REASON);
+  // The reason is what makes an ignore reviewable later; without one nothing is asked or written.
+  if (!reason) {
+    mem.detailNote = { code: "invalid", text: ctx.t("Say in one short line why this issue is ignored.") };
+    ctx.refresh();
+    return;
+  }
+  mem.pending = "ignore";
+  mem.detailNote = null;
+  ctx.askConfirm({ text: ctx.t("Ignore issue {number}? It moves to Ignored and stops counting as open. Checks still update it.", { number: row.number }),
+    action: ctx.t("Ignore Issue"), anchor: "detail", data: { kind: "ignore", number: row.number, reason } as Pending });
+}
+
+/** The confirmed Ignore. */
+async function ignore(ctx: TabContext, number: number, reason: string): Promise<void> {
+  const mem = memoryOf(ctx);
+  mem.pending = null;
+  if (!ctx.project) {
+    ctx.refresh();
+    return;
+  }
+  startBusy(ctx, mem, "detail");
+  const out = await ctx.run({ label: ctx.t("Ignoring the issue"), script: "translate", args: ignoreArgs(ctx.project.folder, number, reason),
+    log: "onFailure", resultInTab: true });
+  endBusy(mem, "detail");
+  mem.detailNote = changeNote(out.json, out.summary, { code: "ignored", number });
+  // The history gained an ignored event: it is read again with the next selection.
+  mem.history = null;
+  ctx.requestCheck("issues", "issue ignored");
+  ctx.refresh();
+}
+
+/** Stop Ignoring: reversible (Ignore again), so it runs on its click without a question. */
+async function unignore(ctx: TabContext, args: unknown): Promise<void> {
+  const mem = memoryOf(ctx);
+  const row = rowOf(ctx, args);
+  if (!row || !ctx.project) {
+    mem.detailNote = { code: "gone" };
+    ctx.refresh();
+    return;
+  }
+  // Not ignored (changed meanwhile): the tool would refuse; the card says so.
+  if (!canUnignore(row)) {
+    mem.detailNote = { code: "refused", text: ctx.t("This issue is not ignored.") };
+    ctx.refresh();
+    return;
+  }
+  mem.detailNote = null;
+  startBusy(ctx, mem, "detail");
+  const out = await ctx.run({ label: ctx.t("Restoring the issue"), script: "translate", args: unignoreArgs(ctx.project.folder, row.number),
+    log: "onFailure", resultInTab: true });
+  endBusy(mem, "detail");
+  mem.detailNote = changeNote(out.json, out.summary, { code: "unignored", number: row.number });
+  mem.history = null;
+  ctx.requestCheck("issues", "issue restored");
+  ctx.refresh();
+}
+
 /** Fix in Problems or Open Project Settings: open the tab where the selected issue is fixed. */
 function goFix(ctx: TabContext, args: unknown): void {
   const detail = issuesState(ctx).detail;
@@ -508,6 +591,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "close":
       askClose(ctx, args);
       return;
+    case "ignore":
+      askIgnore(ctx, args);
+      return;
+    case "unignore":
+      await unignore(ctx, args);
+      return;
     case "fix":
       goFix(ctx, args);
       return;
@@ -555,6 +644,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       case "select":
       case "note":
       case "close":
+      case "ignore":
+      case "unignore":
       case "fix":
         return "detail";
       case "add":
@@ -577,6 +668,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     }
     if (data.kind === "close") {
       await close(ctx, data.number);
+    } else if (data.kind === "ignore") {
+      await ignore(ctx, data.number, data.reason);
     } else {
       await qaClose(ctx);
     }

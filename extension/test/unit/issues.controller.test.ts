@@ -2,7 +2,8 @@
  * Audit > Issues, extension side: the view model from the tool's issue record (issues.v1), the states
  * (not checked, failed with the last good list, not available, success, attention), each action's
  * command line, Mark Fixed only for hand-made issues with an inline confirm, the next step of each kind,
- * the focus handed over by Problems, and the developer card of reported bugs (moved from Problems).
+ * the focus handed over by Problems, the developer card of reported bugs (moved from Problems), and Ignore /
+ * Stop Ignoring (an ignored issue leaves the counts but stays listed under Ignored).
  *
  * Isolation (repo rule 2): no process starts and no file is written; the run service and the checks
  * are fakes. The JSON is the contract fixtures in test/fixtures/screens.
@@ -14,9 +15,8 @@ import { CheckResult, ProjectCheck } from "../../src/checks/types";
 import { inventoryEntry } from "../../src/inventory";
 import { CONTROLS, controller } from "../../src/screens/tabs/issues";
 import {
-  addArgs, canMarkFixed, closeArgs, fieldLine, historyOf, issueOfRow, nextStep, noteArgs, noteText, oneIssueArgs, parseIssueFocus, relativeFile,
-  sampleViews,
-  summaryLevel, syncArgs,
+  addArgs, canIgnore, canMarkFixed, canUnignore, closeArgs, fieldLine, historyOf, ignoreArgs, issueOfRow, nextStep, noteArgs, noteText,
+  oneIssueArgs, parseIssueFocus, relativeFile, sampleViews, summaryLevel, syncArgs, unignoreArgs,
 } from "../../src/screens/tabs/issuesModel";
 import { FOLDER, AT, fixture, issuesRig as rig, passed } from "./issuesFixtures";
 import { repairsData } from "./problemsFixtures";
@@ -29,7 +29,7 @@ describe("Issues view model", () => {
     assert.equal(s.status, "attention");
     assert.equal(s.checkedAt, AT);
     assert.equal(s.level, "problem");
-    assert.deepEqual(s.summary, { open: 5, reopened: 1, closed: 0, broken: 3, warning: 3 });
+    assert.deepEqual(s.summary, { open: 5, reopened: 1, ignored: 0, closed: 0, broken: 3, warning: 3 });
     // Broken first (by number), then warnings: the order the eye needs.
     assert.deepEqual(s.issues.map((i) => i.number), [1, 2, 4, 3, 5, 6]);
     assert.equal(s.issues.find((i) => i.number === 4)!.language, "German");
@@ -58,7 +58,7 @@ describe("Issues view model", () => {
   });
 
   it("summaryLevel: red with a broken issue open, yellow with a warning open, green otherwise", () => {
-    const z = { open: 0, reopened: 0, closed: 4 };
+    const z = { open: 0, reopened: 0, ignored: 2, closed: 4 };
     assert.equal(summaryLevel({ ...z, broken: 1, warning: 3 }), "problem");
     assert.equal(summaryLevel({ ...z, broken: 0, warning: 2 }), "attention");
     assert.equal(summaryLevel({ ...z, broken: 0, warning: 0 }), "ok");
@@ -225,7 +225,7 @@ describe("Issues actions", () => {
   });
 
   it("every op leaves something visible: a run, a confirm bar or a redraw", async () => {
-    for (const op of ["select", "sync", "add", "note", "close", "fix", "qaClose", "dismiss", "nonsense"]) {
+    for (const op of ["select", "sync", "add", "note", "close", "ignore", "unignore", "fix", "qaClose", "dismiss", "nonsense"]) {
       const r = rig();
       await controller.handle(op, { number: 999 }, r.ctx);
       assert.ok(r.runs.length + r.confirms.length + r.refreshes() > 0, op);
@@ -276,7 +276,7 @@ describe("Issues model helpers", () => {
       assert.ok(row.tab === "issues" || (row.also || []).includes("issues"), c.fn);
     }
     const ids = CONTROLS.map((c) => c.fn);
-    for (const action of ["list", "sync", "add", "note", "close"]) {
+    for (const action of ["list", "sync", "add", "note", "close", "ignore", "unignore"]) {
       assert.ok(ids.includes(`issues.${action}`), action);
     }
   });
@@ -360,6 +360,107 @@ describe("Issues model rules", () => {
     const issue = { opened_at: "T1", origin: "manual", status: "closed", closed_at: "T2", close_reason: "marked_fixed", closed_by: "me" } as Parameters<typeof historyOf>[0];
     assert.deepEqual(historyOf(issue, null).map((e) => [e.at, e.action, e.actor]), [["T1", "opened", "user"], ["T2", "closed", "me"]]);
     const events = [{ at: "T9", action: "note", reason: null, actor: "me", detail: { note: "x" } }];
-    assert.deepEqual(historyOf(issue, events), [{ at: "T9", action: "note", reason: null, actor: "me" }]);
+    assert.deepEqual(historyOf(issue, events), [{ at: "T9", action: "note", reason: null, actor: "me", ignoreReason: null }]);
+  });
+});
+
+describe("Issues: Ignore and Stop Ignoring", () => {
+  /** The rig over the list with issue 4 (broken) ignored and issue 3 (warning) open. */
+  const ignoredRig = (outcome?: NonNullable<Parameters<typeof rig>[0]>["outcome"]) =>
+    rig({ checks: { issues: passed("issues", fixture("issues.ignored.json")) }, outcome });
+
+  it("an ignored issue leaves the summary, the tab count and the color, but stays listed after the open ones", () => {
+    const r = ignoredRig();
+    const s = r.state();
+    assert.deepEqual(s.summary, { open: 1, reopened: 0, ignored: 1, closed: 0, broken: 0, warning: 1 });
+    // The ignored broken issue does not make the card or the sidebar red.
+    assert.equal(s.level, "attention");
+    assert.equal(controller.count(r.ctx), 0);
+    assert.equal(controller.level!(r.ctx), "attention");
+    // Open first even though the ignored one is broken; the open one is picked, not the ignored one.
+    assert.deepEqual(s.issues.map((i) => [i.number, i.status]), [[3, "open"], [4, "ignored"]]);
+    assert.equal(s.selected, 3);
+    assert.equal(s.detail!.canIgnore, true);
+    assert.equal(s.detail!.canUnignore, false);
+  });
+
+  it("the ignored issue's card: no fix step, its reason and who, Stop Ignoring offered", () => {
+    const r = ignoredRig();
+    r.ctx.memory.selected = 4;
+    const d = r.state().detail!;
+    assert.equal(d.status, "ignored");
+    assert.deepEqual(d.next, { kind: "ignored" });
+    assert.equal(d.ignoreReason, "Placeholder renamed on purpose for German grammar");
+    assert.equal(d.ignoredBy, "user");
+    assert.deepEqual([d.canIgnore, d.canUnignore, d.canClose], [false, true, false]);
+    // Before the full history is read, the list's own fields already show the ignore.
+    assert.deepEqual(d.events.map((e) => [e.action, e.ignoreReason]), [["opened", null], ["ignored", "Placeholder renamed on purpose for German grammar"]]);
+  });
+
+  it("Ignore asks for a one-line reason first, then confirms inline in the detail card, then runs", async () => {
+    const r = ignoredRig(() => ({ json: fixture("issues-change.ignore.json") }));
+    for (const bad of ["", "   ", "two\nlines", "x".repeat(301)]) {
+      await controller.handle("ignore", { number: 3, reason: bad }, r.ctx);
+      assert.equal(r.state().notes.detail!.code, "invalid", JSON.stringify(bad));
+    }
+    assert.equal(r.confirms.length, 0, "no question without a reason");
+    await controller.handle("ignore", { number: 3, reason: "  Known, fixed upstream  " }, r.ctx);
+    assert.equal(r.confirms.length, 1);
+    assert.equal(r.confirms[0].action, "Ignore Issue");
+    assert.equal(r.confirms[0].anchor, "detail");
+    assert.equal(r.state().pending, "ignore");
+    assert.equal(r.runs.length, 0, "nothing is written before the confirm click");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ignoreArgs(FOLDER, 3, "Known, fixed upstream"));
+    assert.deepEqual(r.runs[0].args, ["issues", "ignore", FOLDER, "3", "--reason=Known, fixed upstream", "--json"]);
+    assert.deepEqual(r.state().notes.detail, { code: "ignored", number: 3 });
+    assert.equal(r.state().pending, null);
+    assert.ok(r.requested.includes("issues"));
+  });
+
+  it("Ignore on an ignored issue and Stop Ignoring on an open one are answered in the card, nothing runs", async () => {
+    const r = ignoredRig();
+    await controller.handle("ignore", { number: 4, reason: "again" }, r.ctx);
+    assert.deepEqual(r.state().notes.detail, { code: "refused", text: "This issue is already ignored." });
+    await controller.handle("unignore", { number: 3 }, r.ctx);
+    assert.deepEqual(r.state().notes.detail, { code: "refused", text: "This issue is not ignored." });
+    assert.equal(r.runs.length + r.confirms.length, 0);
+  });
+
+  it("Stop Ignoring runs on its click (reversible, no question) and says the issue counts again", async () => {
+    const r = ignoredRig(() => ({ json: { ...fixture<object>("issues-change.ignore.json"), action: "unignore" } }));
+    await controller.handle("unignore", { number: 4 }, r.ctx);
+    assert.equal(r.confirms.length, 0);
+    assert.deepEqual(r.runs[0].args, unignoreArgs(FOLDER, 4));
+    assert.deepEqual(r.runs[0].args, ["issues", "unignore", FOLDER, "4", "--json"]);
+    assert.deepEqual(r.state().notes.detail, { code: "unignored", number: 4 });
+  });
+
+  it("a refusal from the tool shows the tool's own line", async () => {
+    const refused = { ...fixture<Record<string, unknown>>("issues-change.refused.json"), action: "ignore", reason_key: "issues.refuse.already_ignored",
+      reason: "This issue is already ignored." };
+    const r = ignoredRig(() => ({ ok: false, code: 1, json: refused }));
+    await controller.handle("ignore", { number: 3, reason: "known" }, r.ctx);
+    await r.click();
+    assert.deepEqual(r.state().notes.detail, { code: "refused", text: "This issue is already ignored." });
+  });
+
+  it("canIgnore and canUnignore follow the status; a reason starting with a dash stays a value", () => {
+    for (const status of ["open", "reopened"] as const) {
+      assert.equal(canIgnore({ status }), true, status);
+    }
+    assert.equal(canIgnore({ status: "ignored" }), false);
+    assert.equal(canIgnore({ status: "closed" }), false);
+    assert.equal(canUnignore({ status: "ignored" }), true);
+    assert.equal(canUnignore({ status: "open" }), false);
+    assert.ok(ignoreArgs("F", 2, "-x").includes("--reason=-x"));
+  });
+
+  it("the history words an ignore reason from an event's detail", () => {
+    const issue = { opened_at: "T1", origin: "auto", status: "open", closed_at: null, close_reason: null, closed_by: null } as Parameters<typeof historyOf>[0];
+    const events = [{ at: "T2", action: "ignored", reason: null, actor: "u", detail: { ignore_reason: "brand" } },
+      { at: "T3", action: "closed", reason: "check_passed", actor: "tool", detail: { ignore_reason: "brand", ignored_by: "u" } },
+      { at: "T4", action: "note", reason: null, actor: "u", detail: { note: "n" } }];
+    assert.deepEqual(historyOf(issue, events).map((e) => e.ignoreReason), ["brand", "brand", null]);
   });
 });

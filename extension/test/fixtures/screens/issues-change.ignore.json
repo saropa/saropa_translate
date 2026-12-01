@@ -1,0 +1,57 @@
+{
+  "schema": "issues-change.v1",
+  "generated_at": "2026-12-01T09:30:00Z",
+  "action": "ignore",
+  "project": {
+    "id": "6d0203cce43bf8f3"
+  },
+  "ok": true,
+  "reason_key": null,
+  "reason": null,
+  "changes": {
+    "opened": [],
+    "reopened": [],
+    "closed": [],
+    "updated": [
+      4
+    ]
+  },
+  "sources_ran": [],
+  "issue": {
+    "number": 4,
+    "signature": "37d92b9c54e70ddb",
+    "source": "texts",
+    "rule": "placeholder_changed",
+    "locale": "de",
+    "resource": null,
+    "key": null,
+    "title_key": "issues.title.texts",
+    "title_params": {
+      "kind": "placeholder_changed",
+      "locale": "de"
+    },
+    "severity": "broken",
+    "status": "ignored",
+    "origin": "auto",
+    "count": 1,
+    "samples": [
+      {
+        "resource": "lib/l10n/app_de.arb",
+        "key": "hello",
+        "line": 2
+      }
+    ],
+    "opened_at": "2026-11-29T14:03:11Z",
+    "last_seen_at": "2026-12-01T09:30:00Z",
+    "last_checked_at": "2026-12-01T09:30:00Z",
+    "closed_at": null,
+    "close_reason": null,
+    "closed_by": null,
+    "note": null,
+    "ignored_at": "2026-11-30T16:20:00Z",
+    "ignored_by": "user",
+    "ignore_reason": "Placeholder renamed on purpose for German grammar",
+    "title": "Translation problem (placeholder_changed) in de",
+    "events": null
+  }
+}

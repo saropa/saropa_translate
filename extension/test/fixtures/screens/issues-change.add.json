@@ -47,6 +47,9 @@
     "close_reason": null,
     "closed_by": null,
     "note": null,
+    "ignored_at": null,
+    "ignored_by": null,
+    "ignore_reason": null,
     "title": "Placeholder reads oddly",
     "events": null
   }

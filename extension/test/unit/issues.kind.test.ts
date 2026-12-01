@@ -48,7 +48,16 @@ describe("issues check kind", () => {
     assert.deepEqual(calls, [["issues", "list", PROJECT, "--json"]]);
     assert.deepEqual(listArgs(PROJECT), calls[0]);
     assert.equal(doc.issues.length, 6);
-    assert.deepEqual(doc.summary, { open: 5, reopened: 1, closed: 0, broken: 3, warning: 3 });
+    assert.deepEqual(doc.summary, { open: 5, reopened: 1, ignored: 0, closed: 0, broken: 3, warning: 3 });
+  });
+
+  it("an ignored issue is read with its reason, and the tool's summary leaves it out of broken and warning", () => {
+    const doc = parseIssues(answer(fixture("issues.ignored")));
+    const ignored = doc.issues.find((i) => i.status === "ignored")!;
+    assert.equal(ignored.severity, "broken");
+    assert.equal(ignored.ignore_reason, "Placeholder renamed on purpose for German grammar");
+    assert.deepEqual([doc.summary.ignored, doc.summary.broken], [1, 0]);
+    assert.ok(isChange(fixture("issues-change.ignore")));
   });
 
   it("an empty record is a good answer with no issues", () => {
