@@ -110,3 +110,20 @@ None added: the change is documentation and package metadata. Existing checks ru
 - Python version: 3.14.5
 - Ollama version / model tag (if relevant): not relevant
 - Consumer project and target path (if relevant): none
+
+---
+
+## Finish Report (2026-11-30)
+
+**Defect.** The mirrored copies of the changelog and the extension package metadata carried no backlink to saropa.com.
+
+**Change.** The root `CHANGELOG.md` header gained a "Full Release History" line, and `extension/package.json` `homepage` now points to `https://saropa.com/developers/`. `repository` and `bugs` are unchanged. The generated `extension/CHANGELOG.md` was not edited.
+
+**Verification.**
+- `test_publish_flow`: 40 of 40 passed.
+- `test_package_check`: 32 of 33 passed. The failing assertion is a drive-path scan reporting `scripts/.shared/hub/settings/fields.py` and `dashboard/js/screens/tabs/settings.js`, neither part of this change.
+- Both saropa.com URLs returned HTTP 200.
+- No test asserts the header line or `homepage`.
+- Not verified: how the packaged extension and the mirror sites render the links.
+
+**Not done.** The optional guard that would require the header line (suggested fix c).
