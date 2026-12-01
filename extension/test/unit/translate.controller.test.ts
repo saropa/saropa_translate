@@ -345,7 +345,7 @@ describe("translate tab view model", () => {
     assert.equal(r.state().preview.open, false);
     await r.op("preview");
     assert.equal(r.state().preview.rows.length, 4);
-    assert.deepEqual(r.state().preview.rows[0], { language: "German", text: "hello", english: "Hello" });
+    assert.deepEqual(r.state().preview.rows[0], { language: "German", text: "hello", english: "Hello", key: "hello", picked: false });
     assert.equal(r.spawn.calls.length, 0, "a preview starts nothing");
   });
 
@@ -392,6 +392,58 @@ describe("translate tab runs", () => {
     const s = r.state();
     assert.equal(s.running, null);
     assert.deepEqual([s.result!.phase, s.result!.written, s.result!.left, s.result!.level], ["finished", 4, 2, "attention"]);
+  });
+
+  it("a small batch, ticked texts and one installed model reach the run as --limit, --key and --model", async () => {
+    const r = await rig();
+    await r.op("preview");
+    await r.op("runLimit", { value: "2" });
+    await r.op("runModel", { tag: "qwen3:8b" });
+    await r.op("pickText", { key: "hello", on: true });
+    // A text the preview does not show cannot be ticked.
+    await r.op("pickText", { key: "not-listed", on: true });
+    assert.deepEqual([r.state().run.limit, r.state().run.model, r.state().run.picked], [2, "qwen3:8b", 1]);
+    assert.equal(r.state().preview.rows[0].picked, true);
+    await r.op("translate");
+    // One ticked text caps the batch of 2 at 1 text.
+    assert.equal(r.state().confirm!.action, "Translate 1 Text");
+    assert.match(r.state().confirm!.text, /Translate 1 chosen texts in 2 languages with Qwen 3 8B \(qwen3:8b\)\?/);
+    assert.equal(r.spawn.calls.length, 0, "asking starts nothing");
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1),
+      ["run", "proj", "--locale", "de", "--locale", "ja", "--limit", "2", "--key=hello", "--model", "qwen3:8b"]);
+    // The owner go-ahead still goes to this one child only.
+    assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
+    // A batch that went is done: the next run is not narrowed by surprise.
+    r.spawn.last.child.close(0);
+    await flush(60);
+    assert.deepEqual([r.state().run.limit, r.state().run.picked], [null, 0]);
+  });
+
+  it("a bad batch size or a model that is not installed is dropped, so the run stays whole", async () => {
+    const r = await rig();
+    for (const value of ["0", "-3", "1.5", "abc", ""]) {
+      await r.op("runLimit", { value });
+      assert.equal(r.state().run.limit, null, value);
+    }
+    await r.op("runModel", { tag: "made-up:1b" });
+    assert.equal(r.state().run.model, "");
+    // More than what waits is capped at what waits.
+    await r.op("runLimit", { value: "500" });
+    assert.equal(r.state().run.limit, 6);
+    await r.op("runLimit", { value: "" });
+    await r.op("translate");
+    await r.confirm();
+    assert.deepEqual(r.spawn.last.args.slice(1), ["run", "proj", "--locale", "de", "--locale", "ja"]);
+  });
+
+  it("a batch size changed while the bar is open asks again instead of running", async () => {
+    const r = await rig();
+    await r.op("translate");
+    await r.op("runLimit", { value: "3" });
+    await r.confirm();
+    assert.equal(r.spawn.calls.length, 0);
+    assert.equal(r.state().confirm!.action, "Translate 3 Texts");
   });
 
   it("the confirm bar names the language files the run creates, counting only ticked languages", async () => {

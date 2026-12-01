@@ -246,6 +246,24 @@
     return null;
   }
 
+  /** The batch size and the model of this run; each keeps what was typed while its box has the keyboard. */
+  function drawRunOptions() {
+    const run = state.run;
+    const active = root.document && root.document.activeElement;
+    if (active !== view.limit) { view.limit.value = run.limit === null ? "" : String(run.limit); }
+    view.limit.disabled = busy();
+    // Only models that are installed can be chosen; with none the picker is not shown.
+    view.modelBox.hidden = !run.models.length;
+    if (active !== view.modelSelect) {
+      view.modelSelect.replaceChildren(el("option", { value: "", text: t("translate.model.each") }));
+      run.models.forEach(function (m) {
+        view.modelSelect.appendChild(el("option", { value: m.tag, text: m.size_gb ? t("translate.model.option", { name: m.name, size: m.size_gb }) : m.name }));
+      });
+      view.modelSelect.value = run.model;
+    }
+    view.modelSelect.disabled = busy();
+  }
+
   /** The Translate button, its model line and Preview. */
   function drawActions() {
     // With nothing waiting anywhere there is nothing to translate or preview.
@@ -263,6 +281,7 @@
     // While a translation goes, say what Stop does.
     if (busy() && state.running) { line = t("translate.go.stop_keeps"); }
     view.goLine.textContent = line;
+    drawRunOptions();
     // The line under the button says what a click would do, so it goes with the button.
     view.goLine.hidden = writeBlocked();
     view.previewButton.querySelectorAll("span.btn-label")[0].textContent =
@@ -273,7 +292,13 @@
     view.preview.replaceChildren();
     if (state.preview.open) {
       const rows = state.preview.rows.map(function (r) {
+        // A box per text: ticked texts are the only ones the next run translates (in every ticked language).
+        const box = el("input", { type: "checkbox", class: "translate-pick", disabled: busy(),
+          "aria-label": t("translate.preview.pick", { text: r.english || r.text }) });
+        box.checked = Boolean(r.picked);
+        box.addEventListener("change", function () { ctx.op("pickText", { key: r.key, on: box.checked }); });
         return el("li", { class: "translate-preview-row" }, [
+          box,
           el("span", { class: "translate-preview-lang", text: r.language }),
           el("span", { class: "translate-grow", text: r.english || r.text }),
           r.english ? el("code", { class: "kit-muted", text: r.text }) : null
@@ -282,6 +307,7 @@
       kit.append(view.preview, el("section", { class: "kit-card translate-card" }, [
         el("h2", { class: "translate-title", text: t("translate.preview.title") }),
         rows.length ? el("ul", { class: "translate-preview-list" }, rows) : el("p", { text: t("translate.preview.empty") }),
+        el("p", { class: "kit-muted", text: state.run.picked ? kit.tp("translate.preview.picked", state.run.picked) : t("translate.preview.pick_hint") }),
         state.preview.more ? el("p", { class: "kit-muted", text: t("translate.preview.more", { count: kit.number(state.preview.more) }) }) : null
       ]));
     }
@@ -671,8 +697,18 @@
       view.go = kit.button({ label: t("translate.go.none"), kind: "primary", onClick: function () { ctx.op("translate"); } });
       view.previewButton = kit.button({ label: t("translate.preview.open"), onClick: function () { ctx.op("preview"); } });
       view.goLine = el("p", { class: "kit-muted" });
+      // Narrow the run: a small batch first, and one installed model for this run only. Both send their
+      // value when changed; the extension checks them again, so a bad number or tag is never run.
+      view.limit = el("input", { type: "number", min: "1", step: "1", class: "translate-limit", inputmode: "numeric",
+        "aria-label": t("translate.limit.label") });
+      view.limit.addEventListener("change", function () { ctx.op("runLimit", { value: view.limit.value }); });
+      view.modelSelect = el("select", { class: "translate-model-select", "aria-label": t("translate.model.label") });
+      view.modelSelect.addEventListener("change", function () { ctx.op("runModel", { tag: view.modelSelect.value }); });
+      view.limitBox = el("label", { class: "translate-option" }, [el("span", { text: t("translate.limit.label") }), view.limit]);
+      view.modelBox = el("label", { class: "translate-option" }, [el("span", { text: t("translate.model.label") }), view.modelSelect]);
+      view.options = el("div", { class: "kit-actions translate-options" }, [view.limitBox, view.modelBox]);
       view.actions = el("div", { class: "translate-actions" }, [
-        el("div", { class: "kit-actions" }, [view.go, view.previewButton]), view.goLine,
+        el("div", { class: "kit-actions" }, [view.go, view.previewButton]), view.options, view.goLine,
         // The translation's run bar (progress, Stop, failure) and its question open here, under Translate.
         kit.runSlot("translate")]);
       // The button and its question come before the long lists, in view at 1280 x 800.

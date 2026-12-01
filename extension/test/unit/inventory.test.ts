@@ -239,6 +239,47 @@ describe("screen controls (registry.TABS)", () => {
 });
 
 /*
+ * Flag-level pinning: a flag listed on a row (InventoryEntry.flags) must exist on the command and be
+ * built by the named screen source, so a flag cannot be claimed without a control that sends it and a
+ * renamed or dropped flag cannot go unnoticed. Only repository files are read as text.
+ */
+describe("flags a screen passes (inventory flags)", () => {
+  /** The CLI module that defines each command's options (the command names the audit covered). */
+  const CLI_FILE: Record<string, string> = { run: "run", redo: "redo", restore: "restore" };
+  const flagged = INVENTORY.filter((e) => e.flags?.length);
+
+  it("pins the flags of run, redo and restore the audit found unreached", () => {
+    const pinned = (id: string) => (inventoryEntry(id)?.flags ?? []).map((f) => f.flag).sort();
+    assert.deepEqual(pinned("run.real"), ["--key", "--limit", "--model"]);
+    assert.deepEqual(pinned("redo.preview"), ["--model", "--old-model", "--source"]);
+    assert.deepEqual(pinned("redo.run"), ["--model", "--old-model", "--source"]);
+    assert.deepEqual(pinned("redo.review"), ["--all", "--decision", "--run"]);
+    assert.deepEqual(pinned("restore"), ["--key", "--locale", "--resource"]);
+  });
+
+  it("each flag is defined by its command and passed by the named screen source", () => {
+    const bad: string[] = [];
+    for (const e of flagged) {
+      const command = commandOf(e.id);
+      assert.ok(CLI_FILE[command], `${e.id}: no CLI file known for ${command}`);
+      const cli = repoFile("scripts", ".shared", "hub", "cli", `${CLI_FILE[command]}.py`);
+      for (const f of e.flags!) {
+        if (!cli.includes(`"${f.flag}"`)) {
+          bad.push(`${e.id}: ${command} has no ${f.flag}`);
+        }
+        const source = repoFile("extension", "src", ...f.by.split("/"));
+        if (!source.includes(`"${f.flag}`) && !source.includes(`\`${f.flag}`)) {
+          bad.push(`${e.id}: ${f.by} never passes ${f.flag}`);
+        }
+      }
+      // A flag needs a control that sends it, so its row must be one a screen offers.
+      assert.equal(e.reach, "control", e.id);
+    }
+    assert.deepEqual(bad, []);
+  });
+});
+
+/*
  * Settings inventory (settings UI plan step 10): every row of the tool's settings catalog has a control
  * or a read-only display somewhere in the UI, and package.json declares no setting the catalog lacks.
  *

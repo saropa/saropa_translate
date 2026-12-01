@@ -255,6 +255,24 @@ describe("review tab: redo", () => {
     assert.ok(!r.runs[1].args.includes("--model"));
   });
 
+  it("Made by and Old text found in narrow the redo as --old-model and --source; anything unlisted is dropped", async () => {
+    const r = rig();
+    files.texts.set("D:\logs\run.log", facts());
+    // The filters are on the view: the makers of the redoable texts, so the screen can list them.
+    assert.ok(r.view().oldModels.some((x) => x.tag === "qwen3:8b"));
+    await controller.handle("redo", { chip: "old_engine", ids: [], oldModel: "qwen3:8b", source: "old_cache" }, r.ctx);
+    const preview = r.runs[0].args;
+    assert.ok(preview.includes("--old-model=qwen3:8b"));
+    assert.deepEqual(preview.slice(preview.indexOf("--source"), preview.indexOf("--source") + 2), ["--source", "old_cache"]);
+    await r.click();
+    // The run carries the same narrowing as its preview, so both plan the same texts.
+    assert.ok(r.runs[1].args.includes("--old-model=qwen3:8b") && r.runs[1].args.includes("old_cache"));
+    assert.equal(r.runs[1].ownerGo, true);
+    // A maker no listed text has, or a place the tool does not know, is never passed on.
+    await controller.handle("redo", { chip: "old_engine", ids: [], oldModel: "evil:1b", source: "elsewhere" }, r.ctx);
+    assert.ok(!r.runs[2].args.some((x) => x.startsWith("--old-model")) && !r.runs[2].args.includes("--source"));
+  });
+
   it("names what the project's own generator would put back, and refuses when writes are not approved", async () => {
     const r = rig();
     files.texts.set("D:\\logs\\run.log", facts({ at_risk: 2 }));
@@ -529,6 +547,26 @@ describe("review tab: every project and restore", () => {
     // One-project actions do nothing in this view.
     await controller.handle("keep", { chip: "locked", ids: [] }, r.ctx);
     assert.equal(r.runs.length, 1);
+  });
+
+  it("earlier redos are read by themselves with the run and decision filters, and write nothing", async () => {
+    const entries = (run: string, decision: string) => ({ schema: "redo-review.v1", entries: [{ number: 1, decision, run_id: run,
+      resource: "lib/l10n/app_de.arb", key: "a", locale: "de", english: "A", old_value: "x", new_value: "y" }] });
+    const r = rig({ answer: (run) => ({ json: entries(run.args.includes("--run=run-20261130T140500Z-ab12") ? "run-20261130T140500Z-ab12" : "run-20261129T100000Z-cd34",
+      run.args.includes("--decision") ? "kept" : "pending") }) });
+    assert.equal(r.view().past!.entries, null);
+    await controller.handle("pastOpen", {}, r.ctx);
+    assert.deepEqual(r.runs[0].args, ["redo", "review", FOLDER, "--all", "--format", "json"]);
+    assert.equal(r.runs[0].auto, true);
+    assert.equal(r.view().past!.entries!.length, 1);
+    assert.equal(r.view().past!.runs[0].at, "2026-11-29T10:00:00Z");
+    // A run the card has seen and a decision the tool knows are passed on; an invented run is not.
+    await controller.handle("pastOpen", { run: "run-20261129T100000Z-cd34", decision: "kept" }, r.ctx);
+    assert.deepEqual(r.runs[1].args, ["redo", "review", FOLDER, "--run=run-20261129T100000Z-cd34", "--decision", "kept", "--format", "json"]);
+    await controller.handle("pastOpen", { run: "made-up", decision: "bogus" }, r.ctx);
+    assert.deepEqual(r.runs[2].args, ["redo", "review", FOLDER, "--all", "--format", "json"]);
+    assert.ok(r.runs.every((x) => !x.ownerGo && !x.writesProject), "reading changes nothing");
+    assert.equal(r.confirms.length, 0);
   });
 
   it("restore: the preview loads, nothing is written before the click, the write names the project", async () => {

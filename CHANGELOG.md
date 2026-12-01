@@ -72,6 +72,12 @@ This version shows each Setup action's progress, errors and questions inside the
   an inline question that names the size once; a folder Ollama does not use can be moved, deleted, ignored for good,
   or recorded as the model folder to use (the steps to apply it are shown; Ollama is never restarted). Nothing is
   touched while a download may be running, and files a model uses are never touched.
+- Run > Translate can narrow one run. "Try a small batch first" limits how many texts are translated, the
+  boxes in Preview Texts translate only the ticked texts, and "Model for this run" picks one installed model
+  for that run only. The question names the narrowed count, and the choices clear once the batch has gone.
+- Run > Review can narrow a redo to the texts one old model made ("Made by") or whose old text was found in
+  one place ("Old text found in"). A new Earlier Redos card lists past redos by redo and by decision (not
+  decided, kept, put back). Restore From Backup already puts back single ticked texts.
 
 ### Updated
 
@@ -98,6 +104,11 @@ This version shows each Setup action's progress, errors and questions inside the
   clear (background runs not available yet, helper not running) are plain information, not warnings.
 
 ### Internal
+
+- The function inventory pins command flags: `InventoryEntry.flags` names each flag a screen passes and the
+  source file that builds it (`run --limit/--key/--model`, `redo --model/--old-model/--source/--run/--all/
+  --decision`, `restore --key/--locale/--resource`), and a test checks the command defines it and the file
+  passes it. `redo review` is now a control of Review.
 
 - Screens anchor bars to cards: `RunRequest.anchor`, `RunState.anchor`, `ConfirmRequest.anchor` and
   `ConfirmView.anchor` name the card (`data-anchor` of an empty `run-slot` box) that shows a run bar or

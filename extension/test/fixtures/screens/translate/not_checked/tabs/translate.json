@@ -33,5 +33,11 @@
   "regional": null,
   "regionalError": null,
   "manifest": null,
-  "manifestError": null
+  "manifestError": null,
+  "run": {
+    "limit": null,
+    "model": "",
+    "models": [],
+    "picked": 0
+  }
 }

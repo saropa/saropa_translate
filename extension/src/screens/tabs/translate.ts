@@ -15,6 +15,10 @@
  *   - the screen gets data (numbers, codes, names); its sentences come from translate.en.json. Only
  *     confirm bars and refusal lines are written here.
  *
+ * The run card also narrows one run (run --limit, --key and --model): a small batch first, only the
+ * texts ticked in the preview, and one installed model for this run only. The choices live in tab
+ * memory, are checked again at the click, and reach the command only through runArgs().
+ *
  * No vscode import.
  */
 import { CheckResult, EnginesStatus, ProjectCheck } from "../../checks/types";
@@ -103,7 +107,13 @@ export interface TranslateState {
   /** Texts waiting in all languages, and in the ticked ones. */
   total: number;
   selected: { texts: number; languages: number };
-  preview: { open: boolean; rows: { language: string; text: string; english: string }[]; more: number };
+  // `key` is the text's ID (sent back when its box is ticked); `picked` is whether its box is ticked.
+  preview: { open: boolean; rows: { language: string; text: string; english: string; key: string; picked: boolean }[]; more: number };
+  /**
+   * What narrows the next run: a small batch size, one installed model for this run only, and how many
+   * texts are ticked in the preview. `models` lists only installed models; "" means each language's own.
+   */
+  run: { limit: number | null; model: string; models: ModelView[]; picked: number };
   /** Languages of the run under way, so their rows can show it. */
   running: string[] | null;
   result: ResultView | null;
@@ -136,7 +146,7 @@ interface Ended {
 
 /** What a confirm bar of this tab carries (kept in the extension, never sent). */
 type ConfirmData =
-  | { kind: "translate"; locales: string[]; total: number }
+  | { kind: "translate"; locales: string[]; total: number; narrow: RunNarrow }
   | { kind: "regional" }
   | { kind: "manifest" }
   /** The approval button's one click: allow (true) or take back (false) changes to the named project. */
@@ -155,6 +165,52 @@ function unticked(ctx: TabContext): Set<string> {
   const set = held || new Set<string>();
   ctx.memory.unticked = set;
   return set;
+}
+
+/** What narrows one translation run (run --limit, --key, --model); all empty means the whole plan. */
+export interface RunNarrow {
+  /** Translate at most this many texts; null for no limit. */
+  limit: number | null;
+  /** Text IDs ticked in the preview (matched in every ticked language). */
+  keys: string[];
+  /** An installed model's tag for this run only; "" keeps each language's own model. */
+  model: string;
+}
+
+/** The ticked preview texts, kept by ID (a set, so one tick is one text). */
+function pickedKeys(ctx: TabContext): Set<string> {
+  const held = ctx.memory.pickedKeys as Set<string> | undefined;
+  const set = held || new Set<string>();
+  ctx.memory.pickedKeys = set;
+  return set;
+}
+
+/** Installed models the run card may offer, from the engine status (a model not downloaded is offered on Engines). */
+function installedModels(ctx: TabContext): ModelView[] {
+  const engines = dataOf(ctx.check<EnginesStatus>("engines"));
+  return (engines?.models || []).filter((m) => m.installed).map((m) => modelView(engines, m.tag));
+}
+
+/**
+ * The narrowing as it stands. Re-checked on every read: a limit must be a whole number from 1 up to
+ * the waiting texts, and a model must be one the engine reports installed, so a stale or forged value
+ * from the screen never reaches the command.
+ */
+export function runNarrow(ctx: TabContext, waiting: number): RunNarrow {
+  const raw = ctx.memory.runLimit;
+  const limit = typeof raw === "number" && Number.isInteger(raw) && raw >= 1 ? Math.min(raw, Math.max(waiting, 1)) : null;
+  const wanted = typeof ctx.memory.runModel === "string" ? ctx.memory.runModel : "";
+  const model = installedModels(ctx).some((m) => m.tag === wanted) ? wanted : "";
+  return { limit, keys: [...pickedKeys(ctx)].sort(), model };
+}
+
+/** The command line of one translation run, with the narrowing as its own flags. */
+export function runArgs(project: string, locales: readonly string[], narrow: RunNarrow): string[] {
+  return ["run", project, ...locales.flatMap((l) => ["--locale", l]),
+    ...(narrow.limit !== null ? ["--limit", String(narrow.limit)] : []),
+    // "=" keeps a text ID that starts with "-" from reading as an option.
+    ...narrow.keys.map((k) => `--key=${k}`),
+    ...(narrow.model ? ["--model", narrow.model] : [])];
 }
 
 /** Language names by tag, from the project check; a tag with no name shows as itself. */
@@ -269,7 +325,8 @@ function previewRows(ctx: TabContext, rows: LanguageRow[]): TranslateState["prev
     .flatMap((p) => p.preview).slice(0, PREVIEW_SHOWN);
   return {
     open: true,
-    rows: shown.map((s) => ({ language: names.get(s.locale) || s.locale, text: s.key,
+    rows: shown.map((s) => ({ language: names.get(s.locale) || s.locale, text: s.key, key: s.key,
+      picked: pickedKeys(ctx).has(s.key),
       english: english.get(`${s.resource}\u001f${s.key}\u001f${s.locale}`) || "" })),
     more: Math.max(0, texts - shown.length),
   };
@@ -371,6 +428,8 @@ export function translateState(ctx: TabContext): TranslateState {
     total: rows.reduce((n, r) => n + r.total, 0),
     selected: { texts: picked.texts, languages: picked.locales.length },
     preview: previewRows(ctx, rows),
+    run: { limit: runNarrow(ctx, picked.texts).limit, model: runNarrow(ctx, picked.texts).model, models: installedModels(ctx),
+      picked: pickedKeys(ctx).size },
     running: (ctx.memory.running as string[] | undefined) || null,
     result: resultView(ctx, rows),
     regional: facts?.regional ? { ...facts.regional, names: Object.fromEntries(names) } : null,
@@ -397,21 +456,37 @@ function askTranslate(ctx: TabContext): void {
     ctx.refresh();
     return;
   }
-  const model = engine.models.map((m) => `${m.name} (${m.tag})`).join(", ");
+  const narrow = runNarrow(ctx, picked.texts);
+  // A model chosen for this run replaces the per-language ones in the sentence, so the bar names what really runs.
+  const chosen = narrow.model ? installedModels(ctx).find((m) => m.tag === narrow.model) : undefined;
+  const model = chosen ? `${chosen.name} (${chosen.tag})` : engine.models.map((m) => `${m.name} (${m.tag})`).join(", ");
   // The run also creates language files that do not exist yet (an extension with only package.nls.json);
   // the bar says so, so no file appears in the project unannounced.
   // Only the files of the ticked languages: an unticked language's file is not created by this run.
   const tickedLocales = new Set(picked.locales);
   const files = (dataOf(ctx.check<TranslateFacts>("flutter"))?.create || []).filter((c) => tickedLocales.has(c.locale)).length;
-  const args = { count: n(picked.texts), languages: n(picked.locales.length), model, files: n(files) };
-  // One file gets its own sentence, so the bar never reads "1 ... files".
-  const text = files === 1
-    ? ctx.t("Translate {count} texts in {languages} languages with {model}? 1 missing language file is created and the files in this project are changed. A backup is kept.", args)
-    : files
-    ? ctx.t("Translate {count} texts in {languages} languages with {model}? {files} missing language files are created and the files in this project are changed. A backup is kept.", args)
-    : ctx.t("Translate {count} texts in {languages} languages with {model}? The files in this project are changed. A backup is kept.", args);
-  const action = picked.texts === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", args);
-  const data: ConfirmData = { kind: "translate", locales: picked.locales, total: picked.texts };
+  // Ticked texts name what runs; a small batch caps it. Both are counted in texts, not in languages.
+  const texts = narrow.keys.length ? narrow.keys.length : picked.texts;
+  const count = narrow.limit !== null ? Math.min(narrow.limit, texts) : texts;
+  const args = { count: n(count), languages: n(picked.locales.length), model, files: n(files) };
+  let text: string;
+  if (narrow.limit !== null || narrow.keys.length) {
+    // A narrowed run has its own sentence; the files line follows only when files would be created.
+    const head = narrow.keys.length
+      ? ctx.t("Translate {count} chosen texts in {languages} languages with {model}? The files in this project are changed. A backup is kept.", args)
+      : ctx.t("Translate the first {count} texts in {languages} languages with {model}? The files in this project are changed. A backup is kept.", args);
+    text = files === 1 ? `${head} ${ctx.t("1 missing language file is created.")}`
+      : files ? `${head} ${ctx.t("{files} missing language files are created.", args)}` : head;
+  } else {
+    // One file gets its own sentence, so the bar never reads "1 ... files".
+    text = files === 1
+      ? ctx.t("Translate {count} texts in {languages} languages with {model}? 1 missing language file is created and the files in this project are changed. A backup is kept.", args)
+      : files
+      ? ctx.t("Translate {count} texts in {languages} languages with {model}? {files} missing language files are created and the files in this project are changed. A backup is kept.", args)
+      : ctx.t("Translate {count} texts in {languages} languages with {model}? The files in this project are changed. A backup is kept.", args);
+  }
+  const action = count === 1 ? ctx.t("Translate 1 Text") : ctx.t("Translate {count} Texts", args);
+  const data: ConfirmData = { kind: "translate", locales: picked.locales, total: picked.texts, narrow };
   ctx.askConfirm({ text, action, data });
 }
 
@@ -513,7 +588,9 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     const rows = languageRows(ctx);
     const picked = selection(rows);
     // The ticks or counts moved while the bar was open: ask again about what would really run.
-    if (picked.texts !== data.total || picked.locales.join() !== data.locales.join()) {
+    // The batch size, ticked texts or model count too: the bar named what they were when it opened.
+    if (picked.texts !== data.total || picked.locales.join() !== data.locales.join()
+      || JSON.stringify(runNarrow(ctx, picked.texts)) !== JSON.stringify(data.narrow)) {
       askTranslate(ctx);
       return;
     }
@@ -525,7 +602,8 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     locales = picked.locales;
     before = picked.texts;
     label = ctx.t("Translating {count} texts", { count: n(before) });
-    args = ["run", facts.project, ...locales.flatMap((l) => ["--locale", l])];
+    // The narrowing is read again here: the bar may have been open while the engine or the list changed.
+    args = runArgs(facts.project, locales, runNarrow(ctx, picked.texts));
   } else if (data.kind === "regional") {
     label = ctx.t("Writing regional English");
     before = facts.regional?.writes || 0;
@@ -547,6 +625,12 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.
     ctx.memory.running = outcome.reason === "busy" ? underWay : undefined;
+    // A batch that went is done: its size and ticked texts would otherwise narrow the next run by surprise.
+    // A refused start keeps them, since nothing ran.
+    if (outcome.reason !== "busy" && outcome.reason !== "no_tool" && outcome.reason !== "disabled") {
+      delete ctx.memory.runLimit;
+      pickedKeys(ctx).clear();
+    }
   }
   // A refused start has the tool's own plain sentence; a run that failed says why only in its log
   // (its summary can quote the command's raw last line).
@@ -597,6 +681,9 @@ export const controller: TabController = {
   anchor: (op, args) => {
     switch (op) {
       case "translate":
+      case "runLimit":
+      case "runModel":
+      case "pickText":
         return "translate";
       case "regional":
         return "regional";
@@ -627,6 +714,33 @@ export const controller: TabController = {
       ctx.refresh();
     } else if (op === "preview") {
       ctx.memory.preview = !ctx.memory.preview;
+      ctx.refresh();
+    } else if (op === "runLimit") {
+      // "Try a small batch first": a whole number, or empty for no limit (checked again by runNarrow).
+      const raw = (args as { value?: unknown } | null)?.value;
+      const value = typeof raw === "string" ? Number(raw.trim()) : raw;
+      if (raw === "" || raw === null || raw === undefined || typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+        delete ctx.memory.runLimit;
+      } else {
+        ctx.memory.runLimit = value;
+      }
+      ctx.refresh();
+    } else if (op === "runModel") {
+      // One installed model for this run only; anything else (including "") means each language's own.
+      const tag = (args as { tag?: unknown } | null)?.tag;
+      ctx.memory.runModel = typeof tag === "string" && installedModels(ctx).some((m) => m.tag === tag) ? tag : "";
+      ctx.refresh();
+    } else if (op === "pickText") {
+      // Tick or untick one text of the preview; only an ID the preview shows is kept.
+      const { key, on } = (args || {}) as { key?: unknown; on?: unknown };
+      if (typeof key === "string") {
+        const shown = previewRows(ctx, languageRows(ctx)).rows.some((r) => r.key === key);
+        if (on && shown) {
+          pickedKeys(ctx).add(key);
+        } else {
+          pickedKeys(ctx).delete(key);
+        }
+      }
       ctx.refresh();
     } else if (op === "translate") {
       askTranslate(ctx);
