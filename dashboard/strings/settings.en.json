@@ -172,6 +172,7 @@
   "settings.dev.test": "Test Only",
   "settings.dev.package": "Make Install File",
   "settings.dev.screens": "Capture Screens",
+  "settings.dev.release": "Preview Release",
   "settings.dev.unknown": "Could not be read.",
 
   "settings.title": "Settings",

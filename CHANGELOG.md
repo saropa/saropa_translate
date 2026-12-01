@@ -84,6 +84,17 @@ This version shows each Setup action's progress, errors and questions inside the
 
 ### Added
 
+- Run > Translate has a Background helper card with Start Background Helper and Stop Background Helper. Run Now,
+  Pause, Resume and Stop for background jobs need the helper, and nothing in the screens could start it before. Start
+  only launches the helper and never gives the go-ahead for a model run. Stop ends only a helper this window started.
+- Run > Translate, Regional English has one tick per language, so a click writes only the ticked languages
+  (`variants --locale`).
+- Run > Translate, Flutter text list has Choose the files by hand: pick the translation files folder and the English
+  file for a project whose layout the tool does not find (`manifest --arb-dir` and `--template`). Find Them
+  Automatically goes back.
+- Setup > Settings (developer view) has Preview Release beside the build steps: every check and test and the install
+  file, with nothing pushed or uploaded. The real release stays in a terminal. `publish.py` has rows in the function
+  inventory, and a test keeps its modes in step with the inventory.
 - Setup > Engines has Find Unused Ollama Files under the models list. One click lists the unused model files in
   the folder Ollama uses, every other Ollama folder found on the PC's fixed drives (path, drive, size, number of
   files), and the installed models nothing uses. Unused files can be deleted or moved to another folder, each after

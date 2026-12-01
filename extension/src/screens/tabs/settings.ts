@@ -86,6 +86,9 @@ const controls: ControlSpec[] = [
   { fn: "build.test", label: "Test Only", gate: "dev" },
   { fn: "build.package", label: "Make Install File", gate: "dev" },
   { fn: "build.screens", label: "Capture Screens", gate: "dev" },
+  // The release script's dry run: every check, the tests and a package; nothing is pushed or uploaded.
+  // The real release stays in a terminal (it asks about sign-ins and needs a person at the console).
+  { fn: "publish.dry_run", label: "Preview Release", gate: "dev" },
 ];
 
 /** What the tab keeps between calls (TabContext.memory). */
@@ -140,7 +143,7 @@ interface FixLine {
 }
 
 /** What a confirm click does. */
-type Pending = { op: "fix"; id: string } | { op: "fixFolders"; folders: { id: string; changes: string }[] } | { op: "approve" | "revoke"; name: string } | { op: "package" } | { op: "screens" }
+type Pending = { op: "fix"; id: string } | { op: "fixFolders"; folders: { id: string; changes: string }[] } | { op: "approve" | "revoke"; name: string } | { op: "package" } | { op: "screens" } | { op: "release" }
   | { op: "speed"; folders: string[] }
   // A confirm-marked toggle (a change that widens what the tool may do): saved only from its confirm click.
   | { op: "toggle"; id: string; value: unknown }
@@ -1870,6 +1873,17 @@ async function build(ctx: TabContext, mode: string): Promise<void> {
   ctx.refresh();
 }
 
+/**
+ * The release script's dry run (developer only): checks, tests and a package, then a report. It has no
+ * push, tag or upload mode here. Run without a console, the script records each failure and goes on, so
+ * the run ends by itself and its log lists every one.
+ */
+async function releasePreview(ctx: TabContext): Promise<void> {
+  const outcome = await ctx.run({ label: ctx.t("Previewing the release"), script: "publish", args: ["dry-run"], log: "always" });
+  noteRefusal(ctx, outcome);
+  ctx.refresh();
+}
+
 /** Open the inline bar in the section that asked. */
 function ask(ctx: TabContext, at: string, text: string, action: string, data: Pending): void {
   memoryOf(ctx).confirmAt = at;
@@ -2118,6 +2132,11 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     if (ctx.dev) {
       memory.notice = approvalStaleLine(ctx);
     }
+  } else if (op === "release" && ctx.dev) {
+    // Writes the install file into the tool folder and runs every test, so it asks first. It uploads nothing.
+    ask(ctx, "dev", ctx.t("Preview the release? Every check and test runs and the install file is made in the tool folder. Nothing is pushed or uploaded."),
+      ctx.t("Preview Release"), { op: "release" });
+    return;
   } else if (op === "build" && ctx.dev && BUILD_MODES.includes(a.mode as string)) {
     // The install file is written into the tool folder, so it asks first.
     if (a.mode === "package") {
@@ -2188,6 +2207,9 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
   } else if (ctx.dev && (pending.op === "package" || pending.op === "screens")) {
     await build(ctx, pending.op);
     return;
+  } else if (ctx.dev && pending.op === "release") {
+    await releasePreview(ctx);
+    return;
   } else if (ctx.dev && (pending.op === "approve" || pending.op === "revoke")) {
     // --yes carries the owner's click (ruling O1); the command still refuses protected folders.
     const memory = memoryOf(ctx);
@@ -2246,6 +2268,7 @@ export const controller: TabController = {
       case "testSpeed":
         return "speed";
       case "build":
+      case "release":
         return "section:dev";
       case "approve":
       case "revoke":

@@ -396,10 +396,21 @@
       return;
     }
     const waiting = r.writes > 0 || r.create.length > 0;
+    // Every language is ticked until the user unticks one; the button writes only the ticked ones.
+    // An older state without `off` has every language ticked.
+    const off = r.off || [];
+    const ticked = r.locales.filter(function (l) { return off.indexOf(l) < 0; });
     if (waiting && !writeBlocked()) {
       view.regionalButton = kit.button({ label: t("translate.regional.button"), busyOnClick: true,
-        disabled: busy(), onClick: function () { ctx.op("regional"); } });
+        disabled: busy() || !ticked.length, onClick: function () { ctx.op("regional"); } });
     }
+    // One tick per regional language, only when there is a choice to make.
+    const picks = r.locales.length > 1 ? el("ul", { class: "translate-checks" }, r.locales.map(function (l) {
+      const box = el("input", { type: "checkbox", class: "translate-tick", checked: off.indexOf(l) < 0, disabled: busy(),
+        "aria-label": t("translate.regional.pick", { language: regionalNames([l]) }) });
+      box.addEventListener("change", function () { ctx.op("regionalTick", { locale: l, on: box.checked }); });
+      return el("li", {}, el("label", { class: "translate-label" }, [box, kit.flag(l), el("span", { text: regionalNames([l]) })]));
+    })) : null;
     const changes = r.changes.map(function (c) {
       return el("li", { class: "translate-preview-row" }, [
         el("span", { class: "translate-preview-lang", text: regionalNames([c.locale]) }),
@@ -412,6 +423,8 @@
       el("p", { class: "kit-muted", text: t("translate.regional.about") }),
       el("p", { text: !waiting ? t("translate.regional.current")
         : t("translate.regional.waiting", { count: kit.number(r.writes), languages: regionalNames(r.locales) }) }),
+      picks,
+      !ticked.length ? el("p", { class: "kit-muted", text: t("translate.regional.none_ticked") }) : null,
       r.create.length ? el("p", { text: t("translate.regional.create", { languages: regionalNames(r.create) }) }) : null,
       r.errors ? el("p", { text: t("translate.regional.errors", { count: kit.number(r.errors) }) }) : null,
       changes.length ? kit.fold({ id: "translate.regional.changes", title: t("translate.regional.preview"), count: changes.length,
@@ -436,10 +449,25 @@
       }
       return;
     }
-    if (m.stale && !writeBlocked()) {
+    // A folder or file chosen by hand is not what the check read, so the list can be written then too.
+    const place = state.manifestPlace || { folder: null, template: null, canPick: false };
+    const chosen = Boolean(place.folder || place.template);
+    if ((m.stale || chosen) && !writeBlocked()) {
       view.listButton = kit.button({ label: t("translate.list.button"), disabled: busy(),
         onClick: function () { ctx.op("manifest"); } });
     }
+    // The tool finds the folder and the English file itself; this is the way out for a project it cannot read.
+    const placeRow = function (label, value, op, button) {
+      return el("p", { class: "set-row" }, [el("span", { text: label }),
+        el("code", { class: "kit-path", text: value || t("translate.list.place.auto") }),
+        place.canPick ? kit.button({ label: button, disabled: busy(), onClick: function () { ctx.op(op); } }) : null]);
+    };
+    const choose = kit.fold({ id: "translate.list.place", title: t("translate.list.place.title"), class: "translate-details",
+      children: [
+        placeRow(t("translate.list.place.folder"), place.folder, "manifestFolder", t("translate.list.place.pick_folder")),
+        placeRow(t("translate.list.place.template"), place.template, "manifestTemplate", t("translate.list.place.pick_file")),
+        chosen ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.list.place.reset"), disabled: busy(),
+          onClick: function () { ctx.op("manifestReset"); } })) : null] }).node;
     // The list is the next step only when nothing waits to be translated or written to regional files.
     const regionalWaits = Boolean(state.regional && (state.regional.writes > 0 || state.regional.create.length));
     view.textList.appendChild(card("list", t("translate.list.title"), m.stale ? "attention" : "ok",
@@ -447,10 +475,39 @@
         m.stale ? el("ul", { class: "translate-checks" }, m.differences.map(function (d) {
           return el("li", { text: t("translate.list.diff." + d.id, { language: d.name }) });
         })) : null,
+        choose,
         view.listButton ? el("div", { class: "kit-actions" }, view.listButton) : null,
         // Progress, failure and the question of Update Flutter Text List appear here, under its button.
         kit.runSlot("list")
       ], m.stale && state.total === 0 && !regionalWaits, m.stale ? m.differences.length : null));
+  }
+
+  /**
+   * The background helper: whether it runs, and Start or Stop. Job controls (run now, pause, resume)
+   * talk to it, so without it they have nothing to reach. Starting it runs no model by itself.
+   */
+  function drawHelper() {
+    view.helper.replaceChildren();
+    view.helperButtons = [];
+    const h = state.helper;
+    // A state from an older extension has no helper card.
+    if (!h) { return; }
+    const level = h.running === null ? "checking" : h.running ? "ok" : "attention";
+    const words = h.running === null ? t("translate.helper.checking") : h.running ? t("translate.helper.running") : t("translate.helper.stopped");
+    const start = h.canStart && h.running === false
+      ? kit.button({ label: t("translate.helper.start"), disabled: h.busy, onClick: function () { ctx.op("helperStart"); } }) : null;
+    // Only a helper this window started can be stopped here; another one is stopped where it was started.
+    const stop = h.canStart && h.running && h.ownedHere
+      ? kit.button({ label: t("translate.helper.stop"), disabled: h.busy, onClick: function () { ctx.op("helperStop"); } }) : null;
+    view.helperButtons = [start, stop].filter(Boolean);
+    view.helper.appendChild(card("helper", t("translate.helper.title"), level, undefined, [
+      el("p", { text: words }),
+      el("p", { class: "kit-muted", text: t("translate.helper.about") }),
+      h.running && !h.ownedHere && h.canStart ? el("p", { class: "kit-muted", text: t("translate.helper.elsewhere") }) : null,
+      h.notice ? el("p", { text: h.notice }) : null,
+      start || stop ? el("div", { class: "kit-actions" }, [start, stop]) : null,
+      kit.runSlot("helper")
+    ], h.running === false));
   }
 
   // ------------------------------------------------------------ project choices (settings UI plan 4.5)
@@ -685,6 +742,7 @@
     drawResult();
     drawRegional();
     drawList();
+    drawHelper();
     drawSettings();
     drawConfirm();
     pickPrimary();
@@ -695,7 +753,7 @@
     mount: function (node, context) {
       ctx = context;
       view = { rows: {}, approvalButton: null, review: null, regionalButton: null, listButton: null, settingsKey: null };
-      ["whole", "failure", "headline", "result", "engine", "preview", "confirm", "regional", "textList", "settings"].forEach(function (name) {
+      ["whole", "failure", "headline", "result", "engine", "preview", "confirm", "regional", "textList", "helper", "settings"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
       view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
@@ -723,7 +781,7 @@
       // The button and its question come before the long lists, in view at 1280 x 800.
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.headline, view.result, view.actions,
         // The project choices come after the work itself: they change how later runs go.
-        view.confirm, view.preview, view.engine, view.languages, view.regional, view.textList, view.settings]);
+        view.confirm, view.preview, view.engine, view.languages, view.regional, view.textList, view.helper, view.settings]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
       view.whole.appendChild(kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking).node);
@@ -748,6 +806,8 @@
       if (view.approvalButton) { view.approvalButton.disabled = busy() || approvalWaiting(); }
       if (view.regionalButton) { view.regionalButton.disabled = busy(); }
       if (view.listButton) { view.listButton.disabled = busy(); }
+      // The helper's buttons wait only for their own click, never for a run: the helper runs beside runs.
+      (view.helperButtons || []).forEach(function (b) { b.disabled = Boolean(state.helper && state.helper.busy); });
       pickPrimary();
     },
     /** The tab is going away. */
