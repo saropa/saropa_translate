@@ -17,6 +17,7 @@ Errors go to stderr as one plain line.
 | `go-back --format json` | no | no | model table choice; log |
 | `remove TAG --format json` | no | yes | deletes the model; log |
 | `old-strings [--project NAME ...] [--old-model GLOB ...] --format json` | no | no | nothing |
+| `blobs (--scan \| --delete \| --move FOLDER \| --ignore PATH \| --use PATH) [--store PATH] [--dry-run] --format json` | no | no (the mode flag is the consent) | `--delete`/`--move`: unused blobs of the store in use, or with `--store` the model folders of another store; `--ignore`: a hidden-stores list; `--use`: setting `engine.ollama_models`; log |
 | `ollama install\|update\|start --format jsonl` | install and update download Ollama (winget, Homebrew or Ollama's script) | yes | Ollama itself; log |
 
 The go-ahead is `SAROPA_TRANSLATE_OWNER_GO=run-it` in that one process's environment (the extension sets it for

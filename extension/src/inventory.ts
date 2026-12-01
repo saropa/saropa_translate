@@ -203,6 +203,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("engines.make_default", "engines"),
   control("engines.go_back", "engines"),
   control("engines.remove", "engines"),
+  // Scan for unused Ollama files and stores; delete, move, ignore and use-this-folder follow from its result.
+  control("engines.blobs", "engines"),
   // Read only: counts the texts made by an older model.
   auto("engines.old_strings", "engines", { by: "checks/kinds/engines.ts" }),
   // Install, update or start Ollama with the command the status shows (owner ruling: a button runs it).

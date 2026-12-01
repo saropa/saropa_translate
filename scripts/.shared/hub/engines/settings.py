@@ -35,6 +35,7 @@ settings set engine.<field> ...``), checked by ``check``.
 | ``batch_size`` | 1 | strings per request (plan 3.6 batches); 1 is off until E1b measures it |
 | ``stream`` | true | streamed answers, so a stall is seen (plan 6.7) |
 | ``stall_seconds`` | 30 | no token for this long mid-answer parks the string (plan 6.7) |
+| ``ollama_models`` | none (Ollama's own choice) | the model folder the person chose for Ollama; the hub shows the steps to apply it and never edits Ollama's settings |
 
 ``step_down`` only ever names models the owner wrote there: the hub never
 picks a model on its own (plan 3.9 "never fall back to an engine the
@@ -73,6 +74,7 @@ DEFAULTS: dict = {
     "batch_size": 1,
     "stream": True,
     "stall_seconds": 30,
+    "ollama_models": None,
 }
 # More strings than this in one request would crowd num_ctx for no measured gain.
 MAX_BATCH = 20
@@ -178,6 +180,8 @@ def check(value: object, where: str = SECTION) -> list[str]:
             problems.append(f"{at}: a positive whole number")
         elif key == "timeout_seconds" and not _positive(item, (int, float)):
             problems.append(f"{at}: a positive number of seconds")
+        elif key == "ollama_models" and item is not None and not (isinstance(item, str) and item.strip()):
+            problems.append(f"{at}: a folder path, or null for Ollama's own choice")
         elif key == "keep_alive" and not (isinstance(item, str) and item.strip()):
             problems.append(f"{at}: a duration such as 10m")
     return problems

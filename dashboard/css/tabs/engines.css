@@ -368,3 +368,10 @@
 }
 
 body.vscode-reduce-motion .engines-node { animation: none; }
+
+/* Unused Ollama files: plain lines in one container, no inner boxes. */
+.engines-blobs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.engines-blobs-store { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.engines-blobs-path { font-family: var(--kit-mono, monospace); overflow-wrap: anywhere; }
+.engines-blobs-head { margin: 12px 0 4px; font-weight: 600; }
+.engines-blobs-outcome { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }

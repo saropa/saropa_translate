@@ -1,0 +1,186 @@
+/*
+ * Setup > Engines, unused Ollama files (enginesBlobs.ts): the scan, the two-step question, the confirmed
+ * change, ignore and "use this folder". The CLI and the run service are fakes: no process starts and no
+ * file is touched. Checked here: Delete and Move ask first with the size said once, the confirming click runs
+ * exactly what was shown, the store in use never gets whole-folder actions, a model removal needs the owner
+ * go-ahead flag only from a click, and every outcome stays in the part.
+ */
+import * as assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { RunOutcome, RunRequest } from "../../src/screens/runService";
+import { TabContext } from "../../src/screens/tab";
+import { BlobsScan, BlobsView, blobsView, handleBlobsOp, isBlobsPending, runBlobsPending } from "../../src/screens/tabs/enginesBlobs";
+import { t } from "./helpers";
+
+const ACTIVE = "F:\\Ollama";
+const STRAY = "D:\\OllamaModels";
+
+/** A scan with unused blobs in the active store, one stray store and one unused model. */
+function scan(over: Partial<BlobsScan> = {}): BlobsScan {
+  return {
+    store: ACTIVE,
+    orphans: [{ name: `sha256-${"a".repeat(64)}`, bytes: 4_900_000_000, age_days: 40 }, { name: `sha256-${"b".repeat(64)}`, bytes: 4_400_000_000, age_days: 12 }],
+    orphan_count: 2, orphan_bytes: 9_300_000_000, partial_count: 0, unreadable: [], blocked: "",
+    stores: [
+      { path: ACTIVE, drive: "F:", bytes: 11_800_000_000, blob_count: 14, active: true, holds_program: false, in_project: false },
+      { path: STRAY, drive: "D:", bytes: 4_700_000_000, blob_count: 5, active: false, holds_program: false, in_project: false },
+    ],
+    search_cut: false, configured_folder: null, unused_models: [{ tag: "old:1b", bytes: 1_000_000_000 }], ...over,
+  };
+}
+
+/** A fake context whose runs answer from `answer(args)`; it records runs and issues tokens like the host. */
+function harness(answer: (args: string[]) => Partial<RunOutcome>, picked: string | null = "E:\\kept") {
+  const runs: Omit<RunRequest, "tab" | "click">[] = [];
+  const checks: string[] = [];
+  const ctx = {
+    t, tab: "engines", project: null, dev: false, translation: true, option: () => false, check: () => null,
+    requestCheck: (kind: string) => { checks.push(kind); },
+    run: async (request: Omit<RunRequest, "tab" | "click">) => {
+      runs.push(request);
+      return { ok: true, code: 0, reason: "exit", json: null, log: null, summary: "done", ...answer(request.args) } as RunOutcome;
+    },
+    askConfirm: () => "c", confirmData: () => null, clicked: true, ref: (f: string) => `ref:${f}`, refresh: () => undefined,
+    memory: {} as Record<string, unknown>,
+    oneClick: (key: string, data: unknown) => `tok:${key}:${JSON.stringify(data)}`,
+    pickFile: async () => picked,
+  } as unknown as TabContext;
+  return { ctx, runs, checks };
+}
+
+/** Scan through the op, as a click does. */
+async function scanned(h: ReturnType<typeof harness>): Promise<BlobsView> {
+  await handleBlobsOp("blobsScan", null, h.ctx);
+  return blobsView(h.ctx);
+}
+
+const SCAN_ARGS = ["engines", "blobs", "--scan", "--format", "json"];
+const scanAnswer = (over: Partial<BlobsScan> = {}) => (args: string[]) => (args.join(" ") === SCAN_ARGS.join(" ") ? { json: scan(over) } : {});
+
+describe("unused Ollama files", () => {
+  it("scans on one click and lists the count and size once, with each store once", async () => {
+    const h = harness(scanAnswer());
+    const v = await scanned(h);
+    assert.deepEqual(h.runs[0].args, SCAN_ARGS);
+    assert.equal(h.runs[0].resultInTab, true);
+    assert.deepEqual(v.result?.unused?.say, { key: "engines.blobs.unused", params: { count: 2, size: "9.3 GB" } });
+    assert.equal(v.result?.unused?.items[0].sizeText, "4.9 GB");
+    assert.equal(v.result?.stores.length, 2);
+    assert.equal(v.ask, null);
+  });
+
+  it("gives the store in use no whole-folder actions and a stray store move, delete, ignore and use", async () => {
+    const v = await scanned(harness(scanAnswer()));
+    const [active, stray] = v.result!.stores;
+    assert.deepEqual(active.actions, []);
+    assert.deepEqual(stray.actions.map((a) => a.label), ["engines.blobs.store_move", "engines.blobs.store_delete", "engines.blobs.ignore", "engines.blobs.use"]);
+    assert.deepEqual(v.result!.actions.map((a) => a.label), ["engines.blobs.delete", "engines.blobs.move", "engines.blobs.keep"]);
+  });
+
+  it("asks before deleting, with the size once and a token, and runs nothing yet", async () => {
+    const h = harness(scanAnswer());
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
+    const v = blobsView(h.ctx);
+    assert.deepEqual(v.ask?.say, { key: "engines.blobs.ask_delete", params: { size: "9.3 GB" } });
+    assert.ok(v.ask?.confirm.token);
+    assert.equal(h.runs.length, 1);
+  });
+
+  it("runs the delete from the confirming click with no owner go-ahead, then says what was freed", async () => {
+    const h = harness((args) => (args.includes("--delete") ? { json: { summary: "Freed 9.3 GB: 2 unused files deleted." } } : scanAnswer()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
+    await runBlobsPending({ kind: "blobs", ask: { what: "delete", path: null, dest: null } }, h.ctx);
+    const run = h.runs[1];
+    assert.deepEqual(run.args, ["engines", "blobs", "--delete", "--format", "json"]);
+    assert.equal(run.ownerGo, false);
+    const v = blobsView(h.ctx);
+    assert.equal(v.outcome?.text, "Freed 9.3 GB: 2 unused files deleted.");
+    assert.equal(v.result, null);
+    assert.deepEqual(h.checks, ["engines"]);
+  });
+
+  it("moves to the folder picked, asks with that folder, and a cancelled picker asks nothing", async () => {
+    const h = harness(scanAnswer());
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "move" }, h.ctx);
+    assert.deepEqual(blobsView(h.ctx).ask?.say, { key: "engines.blobs.ask_move", params: { size: "9.3 GB", folder: "E:\\kept" } });
+    const none = harness(scanAnswer(), null);
+    await scanned(none);
+    await handleBlobsOp("blobsAsk", { kind: "move" }, none.ctx);
+    assert.equal(blobsView(none.ctx).ask, null);
+  });
+
+  it("acts on a stray store with --store, and refuses a path the scan did not list", async () => {
+    const h = harness((args) => (args.includes("--delete") ? { json: { summary: "Freed 4.7 GB" } } : scanAnswer()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "delete", path: STRAY }, h.ctx);
+    assert.deepEqual(blobsView(h.ctx).ask?.say, { key: "engines.blobs.ask_delete", params: { size: "4.7 GB" } });
+    await handleBlobsOp("blobsAsk", { kind: "delete", path: "C:\\Windows" }, h.ctx);
+    assert.equal(blobsView(h.ctx).ask, null);
+    await runBlobsPending({ kind: "blobs", ask: { what: "delete", path: "C:\\Windows", dest: null } }, h.ctx);
+    assert.equal(h.runs.length, 1);
+    await runBlobsPending({ kind: "blobs", ask: { what: "delete", path: STRAY, dest: null } }, h.ctx);
+    assert.deepEqual(h.runs[1].args, ["engines", "blobs", "--delete", "--store", STRAY, "--format", "json"]);
+  });
+
+  it("removes an unused model with the existing remove command and the owner go-ahead flag", async () => {
+    const h = harness(scanAnswer());
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "model", tag: "old:1b" }, h.ctx);
+    assert.deepEqual(blobsView(h.ctx).ask?.say, { key: "engines.blobs.ask_model", params: { tag: "old:1b", size: "1.0 GB" } });
+    await runBlobsPending({ kind: "blobs", ask: { what: "model", tag: "old:1b" } }, h.ctx);
+    assert.deepEqual(h.runs[1].args, ["engines", "remove", "old:1b", "--format", "json"]);
+    assert.equal(h.runs[1].ownerGo, true);
+    assert.deepEqual(blobsView(h.ctx).result?.models, []);
+  });
+
+  it("hides an ignored store after the tool remembers it", async () => {
+    const h = harness(scanAnswer());
+    await scanned(h);
+    await handleBlobsOp("blobsIgnore", { path: STRAY }, h.ctx);
+    assert.deepEqual(h.runs[1].args, ["engines", "blobs", "--ignore", STRAY, "--format", "json"]);
+    assert.deepEqual(blobsView(h.ctx).result?.stores.map((s) => s.path), [ACTIVE]);
+  });
+
+  it("records the chosen folder and shows the steps and the command to copy", async () => {
+    const steps = ["Set it.", "Move models.", "Restart Ollama."];
+    const h = harness((args) => (args.includes("--use") ? { json: { folder: STRAY, steps, command: `setx OLLAMA_MODELS "${STRAY}"` } } : scanAnswer()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsUse", { path: STRAY }, h.ctx);
+    const v = blobsView(h.ctx);
+    assert.deepEqual(v.use, { folder: STRAY, steps, command: `setx OLLAMA_MODELS "${STRAY}"` });
+    assert.equal(v.result?.stores[1].chosen, true);
+    assert.ok(h.runs.every((r) => !r.ownerGo));
+  });
+
+  it("offers no Delete or Move while a download may be running, and says why", async () => {
+    const v = await scanned(harness(scanAnswer({ blocked: "partial", partial_count: 1 })));
+    assert.deepEqual(v.result?.actions.map((a) => a.label), ["engines.blobs.keep"]);
+    assert.equal(v.result?.blocked?.key, "engines.blobs.blocked.partial");
+    assert.equal(v.level, "attention");
+  });
+
+  it("keeps a failure in the part with its log, and Cancel and Keep leave everything unchanged", async () => {
+    const h = harness((args) => (args.includes("--delete") ? { ok: false, code: 2, summary: "Nothing was changed: a download may be running.", log: "L.log" } : scanAnswer()(args)));
+    await scanned(h);
+    await handleBlobsOp("blobsAsk", { kind: "delete" }, h.ctx);
+    await handleBlobsOp("blobsCancel", null, h.ctx);
+    assert.equal(blobsView(h.ctx).ask, null);
+    await runBlobsPending({ kind: "blobs", ask: { what: "delete", path: null, dest: null } }, h.ctx);
+    const v = blobsView(h.ctx);
+    assert.deepEqual(v.outcome, { text: "Nothing was changed: a download may be running.", ok: false, logRef: "ref:L.log" });
+    assert.ok(v.result, "the list stays after a refusal");
+    await handleBlobsOp("blobsKeep", null, h.ctx);
+    assert.equal(blobsView(h.ctx).result, null);
+    assert.equal(h.runs.length, 2);
+  });
+
+  it("recognizes only its own confirm data", () => {
+    assert.equal(isBlobsPending({ kind: "blobs", ask: { what: "delete" } }), true);
+    assert.equal(isBlobsPending({ kind: "remove", tag: "x" }), false);
+    assert.equal(isBlobsPending(null), false);
+  });
+});

@@ -535,6 +535,89 @@
   // ------------------------------------------------------------------ the tab
 
   /** The tab implementation registered with the host. */
+  /**
+   * Unused Ollama files (extension/src/screens/tabs/enginesBlobs.ts): one part under the models list. One level
+   * only: plain lines and buttons, no boxes inside it. Results, questions and failures all stay here; progress is
+   * the run bar's. The confirming button carries a token and sends it only from a real click.
+   */
+  function blobsSay(ctx, say) {
+    // A sentence with a count takes its own plural form.
+    return say.params && say.params.count !== undefined ? kit.tp(say.key, say.params.count, say.params) : ctx.t(say.key, say.params || {});
+  }
+
+  /** A button of the part: a link-style action, or the confirming one with its one-click token. */
+  function blobsButton(ctx, b, kind) {
+    return kit.button({
+      label: ctx.t(b.label, b.params || {}), kind: kind || "link",
+      onClick: function (event) {
+        if (b.token) {
+          // Only a real click redeems the token (a scripted click is dropped).
+          if (event && event.isTrusted === false) { kit.clearBusy(event.currentTarget); return; }
+          ctx.confirm(b.token);
+          return;
+        }
+        ctx.op(b.op, b.args || null);
+      }
+    });
+  }
+
+  /** One store: its path and facts once, then its actions. */
+  function blobsStore(ctx, s) {
+    const facts = [kit.tp("engines.blobs.store_facts", s.count, { size: s.sizeText, drive: s.drive }),
+      s.active ? ctx.t("engines.blobs.store_active") : null, s.chosen ? ctx.t("engines.blobs.store_chosen") : null,
+      s.program ? ctx.t("engines.blobs.store_program") : null].filter(Boolean).join(" · ");
+    return el("li", { class: "engines-blobs-store" }, [
+      el("span", { class: "engines-blobs-path", text: s.path }), el("span", { class: "kit-muted", text: " " + facts }),
+      s.actions.length ? el("span", { class: "kit-actions" }, s.actions.map(function (a) { return blobsButton(ctx, a); })) : null]);
+  }
+
+  function blobsPart(ctx, b) {
+    const r = b.result;
+    const children = [el("div", { class: "kit-actions" }, [blobsButton(ctx, b.scan, "secondary"),
+      b.busy ? el("span", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t(b.busy === "scanning" ? "engines.blobs.scanning" : "engines.blobs.working") })]) : null])];
+    if (b.outcome) {
+      children.push(el("p", { class: "engines-blobs-outcome", role: b.outcome.ok ? "status" : "alert" }, [el("span", { text: b.outcome.text }),
+        b.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "link", icon: "go-to-file", busyOnClick: false,
+          onClick: function () { ctx.openRef(b.outcome.logRef); } }) : null]));
+    }
+    if (r) {
+      // The store in use: its unused blobs (count and size said once), why they cannot change, their actions.
+      children.push(r.unused ? el("p", { text: blobsSay(ctx, r.unused.say) }) : el("p", { class: "kit-muted", text: ctx.t("engines.blobs.none") }));
+      if (r.unused) {
+        children.push(el("ul", { class: "engines-blobs-list" }, r.unused.items.map(function (i) {
+          return el("li", { text: i.name + " · " + i.sizeText + " · " + kit.tp("engines.blobs.age", i.days, { count: i.days }) });
+        }).concat(r.unused.more ? [el("li", { class: "kit-muted", text: ctx.t("engines.blobs.more", { count: r.unused.more }) })] : [])));
+      }
+      if (r.blocked) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.blocked) })); }
+      if (r.partial) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.partial) })); }
+      // Either the question, or the actions: never both, so the size is asked about once.
+      if (b.ask) {
+        children.push(el("p", { role: "alert", text: blobsSay(ctx, b.ask.say) }),
+          el("div", { class: "kit-actions" }, [blobsButton(ctx, b.ask.confirm, "primary"), blobsButton(ctx, b.ask.cancel)]));
+      } else if (r.actions.length) {
+        children.push(el("div", { class: "kit-actions" }, r.actions.map(function (a) { return blobsButton(ctx, a); })));
+      }
+      if (r.models.length) {
+        children.push(el("p", { class: "engines-blobs-head", text: ctx.t("engines.blobs.models_title") }),
+          el("ul", { class: "engines-blobs-list" }, r.models.map(function (m) {
+            return el("li", {}, [el("span", { text: m.tag + " · " + m.sizeText }), el("span", { class: "kit-actions" }, [blobsButton(ctx, m.remove)])]);
+          })));
+      }
+      if (r.stores.length) {
+        children.push(el("p", { class: "engines-blobs-head", text: ctx.t("engines.blobs.stores_title") }),
+          el("ul", { class: "engines-blobs-list" }, r.stores.map(function (s) { return blobsStore(ctx, s); })));
+      }
+      if (r.cut) { children.push(el("p", { class: "kit-muted", text: ctx.t("engines.blobs.cut") })); }
+    }
+    if (b.use) {
+      children.push(el("p", { text: ctx.t("engines.blobs.use_saved", { folder: b.use.folder }) }),
+        el("ol", {}, b.use.steps.map(function (s) { return el("li", { text: s }); })), commandBox(ctx, b.use.command));
+    }
+    const box = el("div", { class: "engines-blobs", "aria-label": ctx.t("engines.blobs.title") }, children);
+    // One marker for the whole part, and only once there is something to report.
+    return r || b.outcome ? kit.statusFrame(box, b.level) : box;
+  }
+
   function create() {
     const parts = {};
     let holder = null;
@@ -736,6 +819,8 @@
       });
       // An empty group is left out, so no header says zero.
       models.update(modelGroups.filter(function (group) { return group.rows.length; }));
+      // Unused Ollama files, stores and models: one part right under the models list.
+      redraw("blobs", view.blobs || null, function (b) { return blobsPart(ctx, b); });
       // Read Model Licenses and what the last click recorded, under the models card.
       const stale = Boolean(view.machine.listStale);
       const unreached = view.online.state === "failed" || view.online.state === "offline";
@@ -785,6 +870,7 @@
         holder.appendChild(part("settingSwitches"));
         holder.appendChild(part("models-list"));
         parts["models-list"].appendChild(models.node);
+        holder.appendChild(part("blobs"));
         holder.appendChild(part("picker"));
         holder.appendChild(about.node);
         ["licenses", "list", "online"].forEach(function (name) { about.body.appendChild(part(name)); });
