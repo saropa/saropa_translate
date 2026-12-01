@@ -133,23 +133,24 @@ describe("every tab anchors its controls to their own card", () => {
     assert.equal(at(review, "dismissNotice", null, { notice: null }), null);
   });
 
-  it("Settings: setup fixes, catalog rows, Save, the drive test, build steps and project approvals name their place", () => {
+  it("Settings: setup fixes, catalog rows, lists, edits, the drive test, build steps and project approvals name their place", () => {
     assert.equal(at(settings, "fix", { id: "model" }), "fix:model");
     assert.equal(at(settings, "fixFolders"), "fix:all folders");
     assert.equal(at(settings, "recheck"), "section:setup");
-    for (const op of ["toggle", "projectPick", "choosePath", "resume"]) {
+    for (const op of ["toggle", "projectPick", "pick", "choosePath", "resetPath", "resume"]) {
       assert.equal(at(settings, op, { id: "B12" }), "row:B12", op);
     }
     assert.equal(at(settings, "addProtected"), "row:B60");
     assert.equal(at(settings, "removeProtected", { index: 0 }), "row:B60");
     assert.equal(at(settings, "chooseOllama"), "row:B61");
     assert.equal(at(settings, "clearOllama"), "row:B61");
-    assert.equal(at(settings, "save"), "save");
     assert.equal(at(settings, "testSpeed"), "speed");
     assert.equal(at(settings, "build", { mode: "full" }), "section:dev");
     assert.equal(at(settings, "approve", { name: "demo" }), "approval:demo");
     assert.equal(at(settings, "oneClick", "approval:demo"), "approval:demo");
-    // A change that is only a draft starts nothing, so it names no card.
-    assert.equal(at(settings, "edit", { path: "a", value: 1 }), null);
+    // A chip, a time or a folder list saves on its first use and has no row: its run bar shows at the top.
+    for (const op of ["edit", "folder", "flag"]) {
+      assert.equal(at(settings, op, { path: "a", value: 1 }), "save", op);
+    }
   });
 });

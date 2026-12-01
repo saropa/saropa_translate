@@ -17,10 +17,6 @@
   "settings.head.ok": "Settings are saved and this PC is ready",
   "settings.head.failed_detail": "The last good values are shown. The check runs again by itself.",
 
-  "settings.save": "Save Changes",
-  "settings.discard": "Discard Changes",
-  "settings.changes.one": "{count} unsaved change",
-  "settings.changes.other": "{count} unsaved changes",
   "settings.change_line": "{what}: {from} becomes {to}",
 
   "settings.languages.title": "Languages for all projects",
@@ -186,7 +182,6 @@
   "settings.override": "{name} is set on this PC, so the choice here is not used.",
   "settings.open_vscode_settings": "Open VS Code Settings",
   "settings.group.empty": "Nothing to show here.",
-  "settings.row.unsaved": "Not saved yet. Use Save Changes at the top.",
   "settings.where.vscode": "Saved in VS Code's settings.",
   "settings.where.project": "Saved for each project. Not changed on this screen yet.",
   "settings.where.later": "Not changed on this screen yet.",
@@ -216,7 +211,6 @@
   "settings.value.hidden": "Set (value hidden)",
   "settings.value.entries.one": "{count} entry",
   "settings.value.entries.other": "{count} entries",
-  "settings.reason_note.draft": "Unsaved changes",
   "settings.reason_note.override": "Set on this PC",
   "settings.reason_note.refused": "Not saved",
   "settings.reason_note.waits": "Background runs not available yet",
