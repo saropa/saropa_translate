@@ -35,3 +35,14 @@ Reviewed manually (the /code-review skill was not invoked).
 - `extension/test/unit/settings.tab.test.ts` (lines 1322 to 1375) and `scripts/.shared/hub/tests/test_engines_upgrade.py` (lines 728 to 742) use unescaped backslashes in string literals (`"D:\ollama"`), which evaluate to different paths than written; the assertions pass because both sides share the literal. Python emits SyntaxWarnings.
 - `HelperService.stop()` during a pending start reports "elsewhere".
 - Test audit: the range already updates the tests of every changed screen and controller; no stale assertion was found by the suite runs.
+
+## Hardening and preview
+
+- Reviewed: the unused-Ollama-files delete path (`engines/blobs.py`, `cli/engines.py`, `enginesBlobs.ts`, `engines.js`) and the model-folder shell command.
+- Fixed: delete requires the target to be listed by the scan, refuses symlinks and Windows junctions, re-checks the files against every manifest immediately before removal, and requires the click token from the page. The model-folder command is quoted safely for the shell.
+- Added: Delete moves files to the Recycle Bin through `engines/trash.py` (`SHFileOperationW` with undo; capacity read with `SHQueryRecycleBinW` and the registry). `--permanent` is used only when the bin cannot take the total.
+- Added: a per-file origin preview (`engines/blob_origin.py`) built from the same scan data as the delete list, using the other stores' manifests and the server log. Fields are added to each orphan; none are replaced.
+- Trash limits: files in the bin still use disk until it is emptied; Windows deletes permanently when an item exceeds the bin's free room, the drive is not fixed, or the bin is off for that drive; the default bin size (5 percent of the drive) is an assumption; non-Windows platforms always report permanent.
+- Integration: both branches merged into one line; conflicts were limited to imports, test setup and test patches, and both sides were kept.
+- Results after the merge: extension unit tests 1114 pass, 0 fail; hub 2211 tests pass; i18n 332 pass (two or more skipped by design); `build.py check` pass.
+- Unverified: a real Recycle Bin delete (tests use a fake bin); behavior on a drive with a custom or disabled bin; origin preview against a real Ollama log; the page in a live VS Code window.
