@@ -995,6 +995,37 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     state: (ctx) => overviewState(ctx),
     // The Problems tab carries the problem count; Overview's own tab shows none.
     count: () => null,
+    /**
+     * The card that owns each control, so its run bar, failure and question open beside the clicked
+     * button instead of at the top of the screen. The anchors are the tab's own result targets
+     * ("lang:de", "card:repairs", "general", "save", "approval"), which already place its result lines.
+     */
+    anchor(op, args) {
+      const a = (args || {}) as { locale?: unknown; id?: unknown };
+      switch (op) {
+        case "menu":
+          return typeof a.locale === "string" ? "lang:" + a.locale : null;
+        case "card":
+          return typeof a.id === "string" ? "card:" + a.id : null;
+        case "addLanguage":
+        case "useSource":
+        case "addResource":
+        case "pickSource":
+        case "checkAll":
+          return "general";
+        case "save":
+          return "save";
+        case "approveProject":
+          return "approval";
+        case "projectSetting":
+          return "settings";
+        case "oneClick":
+          // `args` is the one-click key; the approval button's key starts with "approval".
+          return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
+        default:
+          return null;
+      }
+    },
     async handle(op, args, ctx) {
       switch (op) {
         case "sort": {

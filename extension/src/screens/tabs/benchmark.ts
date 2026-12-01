@@ -402,6 +402,26 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     state: view,
     count: () => null,
 
+    /**
+     * The card that owns each button, so its run bar, failure and question open beside the clicked
+     * button instead of at the top of the screen: the setup card holds Compare and Preview, the results
+     * card holds the tools that work on the shown results.
+     */
+    anchor(op) {
+      switch (op) {
+        case "compare":
+        case "preview":
+          return "setup";
+        case "sheets":
+        case "report":
+        case "rescore":
+        case "send":
+          return "results";
+        default:
+          return null;
+      }
+    },
+
     async handle(op, args, ctx) {
       const data = dataOf(ctx);
       // Before the first good check there is nothing to act on; the redraw ends the button's busy look.

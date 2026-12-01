@@ -75,7 +75,9 @@
     let lastFocusSeq = 0;
     let focusNote = null;
     let firstNode = null;
-    let confirmId = null;
+    let placeConfirm = null;
+    // The notice line's nodes and where they sit: moved into the card of the action that made them.
+    let noticeLines = [];
     // Rows to select once the list is drawn (a focus request names them before they exist).
     let pendingSelect = null;
     // Row parts kept across redraws: an open editor, an open picker, the row's menu.
@@ -163,11 +165,16 @@
       parts.filters = kit.filterChips({ items: [], onRemove: removeFilter });
       parts.lines = el("div", { class: "pr-lines" });
       parts.actions = el("div", { class: "pr-actions-bar kit-actions" });
+      // The action bar's run bar, question and result line (fix many, remove many, hide known) appear here.
+      parts.actionsSlot = kit.runSlot("actions");
+      // Keeps the open question and the notice line inside the card that owns them across redraws.
+      placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return parts.confirm; }, confirmBarWith);
       parts.stale = el("p", { class: "pr-stale kit-last-good-label", hidden: true });
       parts.reports = el("div", { class: "pr-reports", hidden: true });
+      parts.reportsSlot = kit.runSlot("reports");
       // The primary button sits under the headline, so it is in view without scrolling; the card about
       // the tool's own saved copies is secondary and comes after the list. "Last good check" leads.
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.actions,
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.notice, parts.confirm, parts.actions, parts.actionsSlot,
         parts.toolbar, parts.filters.node, parts.lines, parts.bad]);
       parts.list = null;
       rebuildList();
@@ -274,7 +281,6 @@
       if (status === "not_checked" || status === "unavailable") { return; }
       drawHead(status);
       drawNotice();
-      drawConfirm();
       drawBad();
       drawChips();
       drawFilters();
@@ -299,6 +305,9 @@
         drawList();
       }
       drawActions();
+      // The slots of the cards exist now: the question and the notice go into their own card.
+      placeNotice(state.notice || null);
+      drawConfirm();
     }
 
     /** The whole-tab states: first check, not available, failed (with the last good list below). */
@@ -371,6 +380,8 @@
 
     /** The last action's result, with Undo when it can be undone; a focus that found nothing says so too. */
     function drawNotice() {
+      // The last draw's lines may sit in a card's slot, not in the box: take them out wherever they are.
+      noticeLines.forEach(function (node) { node.remove(); });
       parts.notice.replaceChildren();
       const n = state.notice;
       const lines = [];
@@ -399,25 +410,41 @@
           kit.iconButton("close", t("problems.notice.dismiss"), function () { focusNote = null; drawNotice(); })
         ]), "warn"));
       }
-      kit.append(parts.notice, lines);
+      noticeLines = lines;
+      parts.notice.replaceChildren();
+      placeNotice(n);
     }
 
-    /** The inline confirmation bar; rebuilt only when its id changes, so focus stays on its button. */
-    function drawConfirm() {
-      const c = state.confirm;
-      if (!c) {
-        parts.confirm.replaceChildren();
-        confirmId = null;
-        return;
-      }
-      if (c.id === confirmId) { return; }
-      confirmId = c.id;
+    /**
+     * Put the notice line in the card of the action that made it (a row, the action bar, a card): the
+     * result of a click far down the list was shown at the top, out of view. Called after every redraw
+     * of the cards too, since a redraw replaces the slots. Without a card the line stays under the headline.
+     */
+    function placeNotice(n) {
+      const anchor = n && n.anchor ? n.anchor : null;
+      const slot = anchor ? Array.prototype.slice.call(holder.querySelectorAll(".run-slot"))
+        .filter(function (node) { return node.dataset.anchor === anchor; })[0] : null;
+      const target = slot || parts.notice;
+      noticeLines.forEach(function (node) { if (node.parentNode !== target) { target.appendChild(node); } });
+    }
+
+    /** The question's bar, with the list of reports it would change under it (the Close Fixed Reports question). */
+    function confirmBarWith(c) {
+      const bar = ctx.confirmBar({ id: c.id, text: c.text, label: c.action });
       const preview = state.qaPreview && state.qaPreview.length ? el("ul", { class: "pr-qa-preview" }, state.qaPreview.map(function (p) {
         return el("li", null, [kit.status({ level: p.to === "closed" ? "ok" : "problem", word: t("problems.reports.to." + (p.to === "closed" ? "closed" : "reopened")) }).node,
           el("span", { text: p.title })]);
       })) : null;
-      parts.confirm.replaceChildren(ctx.confirmBar({ id: c.id, text: c.text, label: c.action }));
-      if (preview) { parts.confirm.appendChild(preview); }
+      return preview ? el("div", { class: "pr-confirm-box" }, [bar, preview]) : bar;
+    }
+
+    /**
+     * The inline confirmation bar, inside the card of the button that asked (the row, the action bar, the
+     * saved-translations card or the reports list); the box under the headline is the fallback for a
+     * question with no card. Rebuilt only when the question changes, so focus stays on its button.
+     */
+    function drawConfirm() {
+      placeConfirm(ctx, state.confirm || null);
     }
 
     /** The old tool's saved translations that fail the checks: count first, then the one button. */
@@ -430,7 +457,9 @@
         class: "pr-bad", children: [
           el("p", { text: tp("problems.bad.text", bad.found, { checked: kit.number(bad.checked) }) }),
           el("div", { class: "kit-actions" }, kit.button({ label: tp("problems.bad.action", bad.found), icon: "trash",
-            onClick: function () { ctx.op("forgetBad"); } }))
+            onClick: function () { ctx.op("forgetBad"); } })),
+          // The cleanup's run bar, question and result line appear here, under its button.
+          kit.runSlot("bad")
         ] }).node);
     }
 
@@ -744,7 +773,9 @@
       return el("div", { class: "pr-row" }, [head, el("div", { class: "pr-lines-box" }, lines),
         el("div", { class: "pr-row-actions" }, buttons), editorFor(row), pickerFor(row), barFor(row),
         note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note })]), "ok")
-          : null]);
+          : null,
+        // This row's run bar, question and result line appear here, under the button that was clicked.
+        kit.runSlot("row:" + row.id)]);
     }
 
     /** The newest copy of a row (a menu chosen after a redraw acts on current data). */
@@ -1038,7 +1069,8 @@
         kit.status({ level: level, word: t("problems.reports.tool." + (REPORT_LEVELS[r.tool] ? r.tool : "no_check")) }).node]);
         return kit.statusFrame(node, level);
       }));
-      kit.append(parts.reports, [head, actions, list]);
+      // The persistent slot keeps the Close Fixed Reports run bar and question under the buttons across redraws.
+      kit.append(parts.reports, [head, actions, parts.reportsSlot, list]);
     }
 
     /** The tab is going away: close menus and previews. */

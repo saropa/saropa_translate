@@ -424,7 +424,8 @@ function askFix(ctx: TabContext, rows: RowView[]): void {
 function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad", text: string, undo: Undo | null = null,
   approve = false, log: string | null = null): void {
   const mem = memoryOf(ctx);
-  mem.notice = { tone, text, undo: !!undo, approve, ...(log ? { logRef: ctx.ref(log) } : {}) };
+  // The line stays in the card of the click that made it (a row, the action bar, a card), not the top.
+  mem.notice = { tone, text, undo: !!undo, approve, ...(log ? { logRef: ctx.ref(log) } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
   mem.undo = undo;
   ctx.refresh();
 }
@@ -1058,6 +1059,45 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     }
     // Broken is red; warnings alone ask attention; nothing left is green.
     return data.totals.broken > 0 ? "problem" : data.totals.warnings > 0 ? "attention" : "ok";
+  },
+  /**
+   * The card that owns each control, so its run bar, result line and question render beside the
+   * clicked button instead of at the top of the list: one row's button names that row, a button for
+   * many rows (the action bar, the group header) names the action bar, the saved-translations card and
+   * the reported-bugs list name themselves. Undo and the notice's Allow Changes stay where their line is.
+   */
+  anchor(op, args, ctx) {
+    const a = record(args);
+    const ids = Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === "string") : typeof a.id === "string" ? [a.id] : [];
+    switch (op) {
+      case "fix":
+      case "edit":
+      case "fine":
+      case "keepText":
+      case "keepWord":
+      case "allowDiff":
+      case "glossary":
+      case "remove":
+      case "removeUnused":
+      case "meaning":
+        // One row: its own row; several (a selection): the action bar above the list.
+        return ids.length === 1 ? "row:" + ids[0] : "actions";
+      case "dismissLabels":
+      case "hideKnown":
+        return "actions";
+      case "forgetBad":
+        return "bad";
+      case "qaClose":
+        return "reports";
+      case "undo":
+      case "approveProject":
+        return memoryOf(ctx).notice?.anchor ?? "actions";
+      case "oneClick":
+        // The notice's Allow Changes button: its line is in the card of the click that made it.
+        return typeof args === "string" && args.startsWith("approval") ? (memoryOf(ctx).notice?.anchor ?? "actions") : null;
+      default:
+        return null;
+    }
   },
   handle,
   async confirm(_id, ctx) {

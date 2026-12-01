@@ -797,3 +797,59 @@ describe("approval line (one click each way)", () => {
     assert.equal(asked, 1);
   });
 });
+
+describe("card slots shared by every tab (kit.runSlot, kit.confirmPlacer)", () => {
+  /** A fake window and a context whose confirmBar is the kit's own. */
+  function placerRig() {
+    const l = load();
+    const kit = l.kit as Kit;
+    const holder = kit.el("div", {}, []) as FakeElement;
+    const top = kit.el("div", { hidden: true }, []) as FakeElement;
+    const card = kit.el("div", { class: "card" }, [kit.runSlot("row:a")]) as FakeElement;
+    holder.appendChild(top);
+    holder.appendChild(card);
+    const ctx = { confirmBar: (spec: { id: string; text: string; label: string }) => kit.confirmBar(spec, { onConfirm: () => undefined, onCancel: () => undefined }) };
+    const place = kit.confirmPlacer(() => holder, () => top, null) as (c: unknown, q: unknown) => void;
+    return { l, kit, holder, top, card, ctx, place };
+  }
+
+  it("runSlot makes an empty box named by its anchor", () => {
+    const { kit } = placerRig();
+    const slot = kit.runSlot("card") as FakeElement;
+    assert.ok(slot.classList.contains("run-slot"));
+    assert.equal(slot.getAttribute("data-anchor"), "card");
+    assert.equal(slot.children.length, 0);
+  });
+
+  it("a question opens in the slot of the card named by its anchor, not in the top box", () => {
+    const { holder, top, ctx, place } = placerRig();
+    place(ctx, { id: "q1", text: "Fix this text?", action: "Fix", anchor: "row:a" });
+    const slot = byClass(holder, "run-slot")[0];
+    assert.equal(byClass(slot, "kit-confirm").length, 1);
+    assert.equal(byClass(top, "kit-confirm").length, 0);
+    assert.ok(top.hidden);
+  });
+
+  it("a question with no card, or whose card is not drawn, falls back to the top box", () => {
+    const { holder, top, ctx, place } = placerRig();
+    place(ctx, { id: "q1", text: "Fix?", action: "Fix", anchor: "row:gone" });
+    assert.equal(byClass(top, "kit-confirm").length, 1);
+    assert.ok(!top.hidden);
+    place(ctx, null);
+    assert.equal(byClass(holder, "kit-confirm").length, 0);
+    assert.ok(top.hidden);
+  });
+
+  it("the same question is not rebuilt, but a redrawn slot gets the bar again", () => {
+    const { holder, card, kit, ctx, place } = placerRig();
+    const q = { id: "q1", text: "Fix?", action: "Fix", anchor: "row:a" };
+    place(ctx, q);
+    const first = byClass(holder, "kit-confirm")[0];
+    place(ctx, q);
+    assert.equal(byClass(holder, "kit-confirm")[0], first, "keyboard focus stays on the same bar");
+    // The card is drawn again: its slot is a new node.
+    card.replaceChildren(kit.runSlot("row:a"));
+    place(ctx, q);
+    assert.equal(byClass(byClass(holder, "run-slot")[0], "kit-confirm").length, 1);
+  });
+});

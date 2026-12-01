@@ -690,6 +690,10 @@ html:not(.codicons-ready) .kit-card > .kit-headline-title .codicon { transform: 
   animation: kit-enter 250ms ease-out;
 }
 .kit-confirm .kit-actions { margin-top: 0; }
+/* The card slot (kit.runSlot): where a card's run bar and inline confirmation appear. Empty, it takes no room. */
+.kit-slot:empty { display: none; }
+.kit-slot { display: grid; gap: 8px; margin-top: 8px; }
+.kit-slot .run-bar { margin-top: 0; }
 .kit-confirm-text { display: grid; gap: 4px; min-width: 0; flex: 1 1 260px; }
 .kit-confirm-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .kit-confirm-detail, .kit-confirm-backup { color: var(--screen-muted); overflow-wrap: anywhere; }

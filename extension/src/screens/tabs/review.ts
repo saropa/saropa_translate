@@ -101,6 +101,8 @@ export interface Notice {
   /** A file the line names, opened by token (the screen never sees a path). */
   ref?: string;
   refLabel?: string;
+  /** The card whose action made this line: the screen draws it there, not under the headline. */
+  anchor?: string;
 }
 
 /** The tab's whole view model (sent as JSON; the host adds `confirm`). */
@@ -367,7 +369,8 @@ function picked(args: unknown): Picked {
 
 /** Show a line on the tab and send the state (a refusal must be seen, never silent). */
 function notify(ctx: TabContext, notice: Notice | null): void {
-  mem(ctx).notice = notice;
+  // The line stays in the card of the click that made it (a row, the action bar), not at the top.
+  mem(ctx).notice = notice && ctx.anchor ? { ...notice, anchor: ctx.anchor } : notice;
   ctx.refresh();
 }
 
@@ -439,7 +442,7 @@ async function runFor(ctx: TabContext, rows: readonly Row[], label: string, args
       ownerGo: opts.ownerGo, log: "always" });
     // A start that was refused never reached the run bar, so the tab says why.
     if (["busy", "disabled", "no_tool"].includes(outcome.reason)) {
-      m.notice = { tone: "problem", text: outcome.summary };
+      m.notice = { tone: "problem", text: outcome.summary, ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
     } else if (!outcome.ok) {
       ids.forEach((id) => { m.errors[id] = outcome.summary; });
     }
@@ -1198,6 +1201,48 @@ export const controller: TabController = {
   state,
   count,
   level,
+  /**
+   * The card that owns each control, so its run bar, notice and question render beside the clicked
+   * button instead of at the top: one row's button names that row, a button for several rows or a
+   * chip (the action bar) names the action bar, and the more-actions section, the backup section and
+   * the approval line name themselves.
+   */
+  anchor(op, args, ctx) {
+    const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+    const ids = Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === "string") : typeof a.id === "string" ? [a.id] : [];
+    switch (op) {
+      case "approve":
+      case "lock":
+      case "unlock":
+      case "useEnglish":
+      case "keep":
+      case "keepNew":
+      case "restore":
+      case "redo":
+      case "edit":
+      case "glossary":
+        // The link under the list (a whole group at once) is in the more-actions section.
+        if (a.from === "more") {
+          return "more";
+        }
+        return ids.length === 1 ? "row:" + ids[0] : "actions";
+      case "markChanged":
+      case "import":
+      case "export":
+        return "more";
+      case "restoreOpen":
+      case "restoreBackup":
+        return "restore";
+      case "approveProject":
+        return "approval";
+      case "dismissNotice":
+        return mem(ctx).notice?.anchor ?? null;
+      case "oneClick":
+        return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
+      default:
+        return null;
+    }
+  },
   handle,
   confirm,
 };

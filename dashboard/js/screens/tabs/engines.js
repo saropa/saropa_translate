@@ -668,7 +668,7 @@
     function placeConfirm(ctx, view) {
       const c = view.confirm || null;
       const key = sig(c);
-      const slotNode = c && c.anchor ? holder.querySelectorAll(".run-slot").filter(function (n) { return n.dataset.anchor === c.anchor; })[0] : null;
+      const slotNode = c && c.anchor ? Array.prototype.slice.call(holder.querySelectorAll(".run-slot")).filter(function (n) { return n.dataset.anchor === c.anchor; })[0] : null;
       const top = part("confirm");
       const target = slotNode || top;
       if (confirmKey === key && confirmNode && confirmNode.parentNode === target) { return; }

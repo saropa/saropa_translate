@@ -186,6 +186,8 @@
         x.dev ? kit.button({ label: t("reports.dev.all"), kind: "link", busyOnClick: true,
           onClick: function () { ctx.op("exportAll", { format: select.value }); } }) : null
       ]),
+      // Export progress, failure and result appear under the buttons that started them.
+      kit.runSlot("export"),
       x.ready ? null : el("p", { class: "kit-muted", text: t("reports.export.after_check") }),
       x.note ? note(x.note, words(x.note, where)) : null,
       // The all-projects report always goes to the tool's own folder.
@@ -279,6 +281,8 @@
       lines,
       confirmFor(state, ["guard_install", "guard_remove"], ctx),
       change ? el("div", { class: "kit-actions" }, change) : why,
+      // The commit check's run bar (progress, failure) appears under its button.
+      kit.runSlot("guard"),
       note(g.note, { installed: t("reports.guard.installed"), removed: t("reports.guard.removed"), failed: t("reports.write.failed") })
     ], asking || Boolean(g.note));
   }
@@ -300,6 +304,8 @@
         el("pre", { class: "reports-preview", tabindex: "0", text: r.after })] : null,
       confirmFor(state, ["readme"], ctx),
       change ? el("div", { class: "kit-actions" }, change) : null,
+      // The README write's run bar (progress, failure) appears under its button.
+      kit.runSlot("readme"),
       note(r.note, { written: t("reports.readme.written"), failed: t("reports.write.failed") })
     ], asking || Boolean(r.note));
   }

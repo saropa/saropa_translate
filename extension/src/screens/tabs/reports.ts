@@ -411,6 +411,26 @@ export function makeController(open: (file: string) => Promise<void> = openInBro
     state: (ctx) => reportsView(ctx),
     // Nothing on this tab asks for attention by number; Problems already counts what blocks a release.
     count: () => null,
+    /**
+     * The card that owns each button, so its run bar, failure and question open beside the clicked
+     * button instead of at the top of the screen. The export row holds Export Report, the developer
+     * report and the next-step button; the commit check and the README table are their own parts.
+     */
+    anchor: (op) => {
+      switch (op) {
+        case "export":
+        case "exportAll":
+        case "recheck":
+          return "export";
+        case "guardInstall":
+        case "guardRemove":
+          return "guard";
+        case "readme":
+          return "readme";
+        default:
+          return null;
+      }
+    },
     handle: async (op, args, ctx) => {
       const a = (args || {}) as { format?: unknown; id?: unknown };
       const format = formatOf(a.format) || formatOf(ctx.memory.format) || "html";

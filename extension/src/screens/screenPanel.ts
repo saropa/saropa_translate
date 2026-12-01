@@ -329,7 +329,9 @@ export class ScreenHost {
           // the same button cannot start it again while it runs.
           this.sendTab(m.tab);
           try {
-            await controller.confirm(m.confirmId, this.ctx(m.tab, true, one.data));
+            // The one-click button's own card (anchor op "oneClick", args the button's key) shows the
+            // run bar of its action, so Allow Changes or a row's switch reports beside itself.
+            await controller.confirm(m.confirmId, this.ctx(m.tab, true, one.data, this.anchorOf(m.tab, "oneClick", one.key)));
           } finally {
             // Retired even when the action threw, so the button never stays busy for good.
             this.oneClicks.settle(m.tab, one.key, m.confirmId);
@@ -511,6 +513,7 @@ export class ScreenHost {
         return id;
       },
       confirmData: () => (clicked ? confirmData : null),
+      anchor,
       // No redraw here: the token is asked for while the tab's state is built, and goes out with it.
       oneClick: (key, data) => this.oneClicks.standing(tab, key, data),
       oneClickStatus: (key) => this.oneClicks.status(tab, key),

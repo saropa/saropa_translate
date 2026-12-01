@@ -71,6 +71,12 @@ export interface TabContext {
   /** The data passed to askConfirm (or oneClick) for this id, inside confirm(); null elsewhere. */
   confirmData(): unknown;
   /**
+   * The card (data-anchor) of the control being handled: what TabController.anchor named for the click,
+   * or the anchor the open confirmation carried. A tab that keeps its own result line stores it with
+   * the line, so the line is drawn in that card too. Null or absent: no card.
+   */
+  anchor?: string | null;
+  /**
    * The standing token of a one-click button (screens/confirm.ts OneClickStore): the screen sends it
    * back as a confirm from a real click, and the controller's confirm() runs with ctx.clicked true and
    * `data` as confirmData(). For an action the owner ruled one click (Allow Changes and its undo).
