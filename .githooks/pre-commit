@@ -62,13 +62,14 @@ if [ "$sg_status" -ne 0 ]; then
 fi
 
 # ── changelog gate ──
-# One Unreleased section only: automated sessions append to it, never add another.
+# One Unreleased section only, in a heading publish.py reads: automated sessions append to it,
+# never add another.
 if echo "$all_files" | grep -qE '^CHANGELOG\.md$'; then
   $PY scripts/.shared/hooks/changelog_guard.py CHANGELOG.md
   cl_status=$?
   if [ "$cl_status" -ne 0 ]; then
     echo ""
-    echo "Commit blocked: CHANGELOG.md must have exactly one Unreleased section."
+    echo "Commit blocked: fix the CHANGELOG.md heading problem(s) above, re-stage, and commit again."
     exit "$cl_status"
   fi
 fi

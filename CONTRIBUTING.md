@@ -24,7 +24,8 @@ git config core.hooksPath .githooks
 
 The hooks reject AI attribution trailers, block force-added AI-agent material
 (`.claude/`, `CLAUDE*.md`, handovers, `research/`), enforce US English spelling and a
-single `## Unreleased` changelog section.
+single open changelog section
+(`## [X.Y.Z] - Unreleased`).
 
 ## Layout
 

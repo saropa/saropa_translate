@@ -139,6 +139,17 @@ Screens are calmer: sections fold, each warning is marked once, and fixable setu
   npm's `vscode:prepublish`, so every `vsce package` and publish (`build.py package`, `publish.py`)
   ships the current text. The copy is git-ignored, `build.py package` refuses a .vsix without it, and
   `publish.py` now renames and reads only this file's open section.
+- Fixed the changelog guard accepting open headings that `publish.py` could not read: both now use
+  one pattern, and the pre-commit hook and `build.py check` refuse any other "Unreleased" heading.
+- `build.py check` now scans this file for a drive path, key or user name, so such text stops a
+  release before any version file is edited instead of at packaging.
+- `build.py package` now refuses a .vsix whose changelog differs from this file, not only one
+  without a changelog.
+- `build.py check`, which `publish.py` runs before it edits a version file, now fails when a
+  section's `[log]` link does not point at the version its heading names, including the
+  `<major>.x` page. A section without a link passes.
+- Corrected the 0.1.0 section: the extension's first build was read only, with its job controls,
+  setup check, notifications and live dashboard turned off until 0.2.0.
 
 ---
 
@@ -356,8 +367,7 @@ The first build of the translation hub: translate with a local model, check and 
 - Added `translate.py import_overrides` for manual override files and `translate.py manifest` for ARB manifests.
 - Added a background service for queued and overnight jobs that waits while the PC is busy, with a live local dashboard (`translate.py daemon`).
 - Added dashboard pages for results, findings, settings, models, jobs and setup, in light, dark and high contrast themes.
-- Added the VS Code extension: sidebar, status bar, notifications, job controls and a `.vsix` install file (`build.py package`).
-- Added the extension's first private build, read only: dashboard and findings pages built from the newest audit of a saropa_translate checkout, chosen with a folder picker (an unset or wrong folder is reported). That build had no translation commands: no job control, setup fix, notifications or live dashboard.
+- Added the VS Code extension's first private build, a `.vsix` install file made by `build.py package`, read only: dashboard and findings pages built from the newest audit of a saropa_translate checkout, chosen with a folder picker (an unset or wrong folder is reported). Its translation commands (job controls, setup check and fixes, notifications and the live dashboard) were built but turned off, and were turned on in 0.2.0.
 - Added a setup check (`translate.py setup check|fix`, `pc_profile`) that can install or fix prerequisites only after you confirm, and `profile_storage` to choose drives.
 - Added encrypted API key storage on Windows (`translate.py keys`); keys are redacted from logs and reports, and cloud engines are off per project unless `allow_cloud_engines` is set.
 - Added model licenses, measured quality and per-language model choice (`translate.py models`).

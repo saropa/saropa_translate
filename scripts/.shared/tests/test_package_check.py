@@ -12,12 +12,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "i18n" / "tests"))
 import _isolation  # noqa: E402,F401
 
+import io  # noqa: E402
 import json  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 import zipfile  # noqa: E402
+from unittest import mock  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "commands"))
+import cmd_check  # noqa: E402
 import cmd_package  # noqa: E402
 
 
@@ -256,14 +259,18 @@ class StartGuardTests(unittest.TestCase):
 class RequiredFilesTests(unittest.TestCase):
     """The .vsix must hold the manifest, README and the changelog copied from the root."""
 
-    def _missing(self, names: list[str]) -> list[str]:
-        """Zip empty files named *names* and return missing_required's problems for it."""
+    ROOT = b"# Changelog\n\n## Unreleased\n\n- a\n"
+
+    def _missing(self, names: list[str], packaged: bytes = ROOT) -> list[str]:
+        """Zip *names* (the changelog holding *packaged*) and return missing_required's problems."""
         with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "CHANGELOG.md"
+            source.write_bytes(self.ROOT)
             path = Path(tmp) / "x.vsix"
             with zipfile.ZipFile(path, "w") as archive:
                 for name in names:
-                    archive.writestr(name, "")
-            return cmd_package.missing_required(path)
+                    archive.writestr(name, packaged if name == cmd_package.PACKAGED_CHANGELOG else b"")
+            return cmd_package.missing_required(path, source)
 
     def test_all_present_passes(self):
         """A package with the three required files has no problem."""
@@ -274,12 +281,55 @@ class RequiredFilesTests(unittest.TestCase):
         found = self._missing(["extension/package.json", "extension/readme.md"])
         self.assertEqual(found, ["extension/changelog.md: missing from the package"])
 
+    def test_changelog_that_differs_from_the_root_is_refused(self):
+        """A stale copy, even one differing only in line endings, is not the root file."""
+        expected = ["extension/changelog.md: differs from the root CHANGELOG.md"]
+        for packaged in (b"# Changelog\n", self.ROOT.replace(b"\n", b"\r\n")):
+            self.assertEqual(self._missing(list(cmd_package.REQUIRED), packaged), expected, packaged)
+
     def test_prepublish_runs_the_one_copy_script(self):
         """vsce runs vscode:prepublish before packaging; it must call the changelog copy script."""
         manifest = json.loads((cmd_package.EXTENSION / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["scripts"]["vscode:prepublish"], "node tools/changelog.js")
         lines = (cmd_package.EXTENSION / ".vscodeignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("!CHANGELOG.md", lines)
+
+
+class CheckChangelogTests(unittest.TestCase):
+    """``build.py check`` runs the packaging text scan on the root changelog."""
+
+    def _check(self, text: str) -> tuple[int, str]:
+        """Write *text* as a changelog and return cmd_check's problem count and output."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "CHANGELOG.md"
+            path.write_text(text, encoding="utf-8")
+            with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                count = cmd_check.check_changelog(path, "someuser")
+        return count, out.getvalue()
+
+    def test_clean_changelog_passes(self):
+        """An open section with ordinary text and URLs has no problem."""
+        self.assertEqual(self._check("## [0.2.3] - Unreleased\n\nSee https://example.com/x\n")[0], 0)
+
+    def test_forbidden_text_is_refused_without_echoing_it(self):
+        """A drive path, a key shape and the account name are each reported; the key is not printed."""
+        # Built from parts so this file holds no text a secret scan would stop on.
+        key = "sk-" + "a" * 24
+        for text in ("d:" + "\\\\src\\\\thing", key, "by SomeUser"):
+            count, out = self._check("## Unreleased\n\n- " + text + "\n")
+            self.assertEqual(count, 1, out)
+            self.assertNotIn(key, out)
+
+    def test_unreadable_open_heading_is_refused(self):
+        """A heading publish.py cannot read fails the check."""
+        self.assertEqual(self._check("## [Next] - Unreleased\n\n- a\n")[0], 1)
+
+    def test_log_link_for_another_version_is_refused(self):
+        """A section whose [log] link names another version fails the check and prints the fix."""
+        count, out = self._check("## [0.2.3] - Unreleased\n\nNew. [log](https://saropa.com/developers/"
+                                 "saropa-translate/changelog/0.x/#v0-2-2)\n")
+        self.assertEqual(count, 1, out)
+        self.assertIn("#v0-2-3", out)
 
 
 if __name__ == "__main__":

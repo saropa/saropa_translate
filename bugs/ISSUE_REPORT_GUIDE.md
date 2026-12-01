@@ -206,7 +206,7 @@ Lowercase name, no date prefix, no `_done` suffix. Never `plans/done/`.
 
 - Root cause fixed, with a comment saying what was wrong and why the fix holds.
 - A unit test that reproduces the defect, using the isolation import.
-- `CHANGELOG.md` entry appended to the single `## Unreleased` section.
+- `CHANGELOG.md` entry appended to the single open section (`## [X.Y.Z] - Unreleased`).
 - Report updated with root cause, changes and commit hashes; status `Closed`.
 
 ---

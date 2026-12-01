@@ -80,7 +80,7 @@ Where this file and `CONTRIBUTING.md` differ, this file wins for workstream bran
 
 1. Once per clone: `git config core.hooksPath .githooks`. The hooks reject AI attribution, block
    staged agent material (`.claude/`, `CLAUDE*.md`, handovers, `research/`), enforce US spelling and a
-   single `## Unreleased` changelog section.
+   single open changelog section (`## [X.Y.Z] - Unreleased`).
 2. Commit message: `type: description` (feat, fix, refactor, docs, test, chore, perf, style) plus a
    body that says what changed and why. No Co-Authored-By, no AI attribution, no emojis.
 3. Stage by explicit path; never `git add -A` or `git add .`.
@@ -94,7 +94,7 @@ Where this file and `CONTRIBUTING.md` differ, this file wins for workstream bran
 
 | File | Rule |
 |---|---|
-| `CHANGELOG.md` | Workstream branches do not edit it. Each workstream writes its entries as bullets in its own fragment `changelog.d/<ws-id>.md` (created by the workstream; one file per workstream, so no two PRs touch the same file). The owner's local session folds fragments into the single `## Unreleased` section after merging and empties them. |
+| `CHANGELOG.md` | Workstream branches do not edit it. Each workstream writes its entries as bullets in its own fragment `changelog.d/<ws-id>.md` (created by the workstream; one file per workstream, so no two PRs touch the same file). The owner's local session folds fragments into the single open section (`## [X.Y.Z] - Unreleased`) after merging and empties them. |
 | `docs/OPEN_ITEMS.md`, `docs/OWNER_REQUIREMENTS.md`, `plans/PLAN_translation_hub.md` | Read-only for workstreams. Record a new open item, decision request or plan correction in the "Open items found" section of your own workstream plan; the owner's session moves it. |
 | Your own workstream plan | Only its workstream edits it: status log, task ticks, open items found. |
 | `scripts/.shared/commands/cmd_test.py`, `scripts/.shared/commands/cmd_check.py`, `.gitattributes`, `.githooks/` | Owned by WS01. A one-line suite registration by another workstream is allowed when its plan says so. |

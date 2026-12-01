@@ -12,7 +12,9 @@ Run (from the repo root):
 
 Steps:
     check  scripts/.shared/commands/cmd_check.py: every script parses, US
-           spelling scan, one CHANGELOG Unreleased section.
+           spelling scan, one readable CHANGELOG Unreleased section, no
+           drive path, key or user name in CHANGELOG.md, each [log]
+           link matching its section's version.
     test   scripts/.shared/commands/cmd_test.py: unit tests with cache
            isolation (temporary cache folder, owner go-ahead and target
            variables removed); no suite names means every suite.

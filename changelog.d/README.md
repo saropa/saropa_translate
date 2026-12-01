@@ -4,7 +4,7 @@ Workstream branches do not edit `CHANGELOG.md`. Each workstream writes its entri
 own fragment, `changelog.d/<ws-id>.md` (for example `changelog.d/ws01.md`), created by that
 workstream. One file per workstream means no two pull requests touch the same file.
 
-The owner's local session folds the fragments into the single `## Unreleased` section of
+The owner's local session folds the fragments into the single open section (`## [X.Y.Z] - Unreleased`) of
 `CHANGELOG.md` after merging and empties them.
 
 ## Format

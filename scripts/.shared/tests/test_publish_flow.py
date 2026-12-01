@@ -21,6 +21,8 @@ from unittest import mock  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import publish_flow as flow  # noqa: E402
+# On the path through publish_flow, which imports the shared heading pattern from it.
+import changelog_guard  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -160,6 +162,88 @@ class PlannedHeadingTests(unittest.TestCase):
         renamed = flow.rename_unreleased(self.TEXT, "## [0.2.3] - 2026-12-01", "0.2.3")
         self.assertIn("## [0.2.3] - 2026-12-01\n\n- a\n", renamed)
         self.assertIsNone(flow.unreleased_body(renamed))
+
+
+class GuardAgreementTests(unittest.TestCase):
+    """The pre-commit guard and the release read the open heading the same way."""
+
+    def test_readable_forms_pass_both(self):
+        """Every form the guard accepts is one publish reads."""
+        for heading in ("## Unreleased", "## [Unreleased]", "## [0.2.3] - Unreleased",
+                        "## [0.2.3] \u2014 Unreleased", "## unreleased  "):
+            text = heading + "\n\n- a\n"
+            self.assertEqual(changelog_guard.heading_problems(text), [], heading)
+            self.assertEqual(flow.unreleased_body(text), "- a", heading)
+
+    def test_forms_publish_cannot_read_are_rejected(self):
+        """Fix: the guard counted these as the open section, but publish found none."""
+        for heading in ("## [Next] - Unreleased", "## [0.2.3] - Unreleased (draft)", "## 0.2.3 - Unreleased",
+                        "## [0.2.3] - Unreleasd, unreleased", "## [0.2] - Unreleased", "##  Unreleased"):
+            text = heading + "\n\n- a\n"
+            self.assertEqual(changelog_guard.unreadable_headings(text), [heading], heading)
+            self.assertIsNone(flow.unreleased_body(text), heading)
+
+    def test_two_open_sections_are_counted_and_subheadings_are_not(self):
+        """A second open section is one problem; a ``###`` line naming the word is not a section."""
+        two = "## Unreleased\n\n## [0.2.3] - Unreleased\n"
+        self.assertEqual(len(changelog_guard.heading_problems(two)), 1)
+        self.assertEqual(changelog_guard.heading_problems("## Unreleased\n\n### Unreleased notes\n"), [])
+
+
+class LogLinkTests(unittest.TestCase):
+    """Each section's ``[log]`` link must point at the version its heading names."""
+
+    @staticmethod
+    def _section(heading: str, link: str | None) -> str:
+        """A one-section changelog under *heading*, with a ``[log]`` link to *link* when given."""
+        overview = "Overview." + (f" [log]({link})" if link else "")
+        return f"{heading}\n\n{overview}\n\n- a\n\n---\n"
+
+    def test_expected_url_names_the_major_line_and_anchor(self):
+        """0.2.3 maps to the 0.x page and the v0-2-3 anchor; 1.10.0 to 1.x and v1-10-0."""
+        base = changelog_guard.LOG_URL_BASE
+        self.assertEqual(changelog_guard.expected_log_url("0.2.3"), base + "0.x/#v0-2-3")
+        self.assertEqual(changelog_guard.expected_log_url("1.10.0"), base + "1.x/#v1-10-0")
+
+    def test_matching_links_and_missing_links_pass(self):
+        """Released, planned and bare headings with a matching link, or none, have no problem."""
+        url = changelog_guard.expected_log_url
+        text = (self._section("## [0.2.3] - Unreleased", url("0.2.3"))
+                + self._section("## [0.2.2] - 2026-11-30", url("0.2.2"))
+                + self._section("## 0.2.1", url("0.2.1"))
+                + self._section("## [0.1.0] - 2026-11-29", None))
+        self.assertEqual(changelog_guard.log_link_problems(text), [])
+        # The same file saved with CRLF line endings reads the same.
+        self.assertEqual(changelog_guard.log_link_problems(text.replace("\n", "\r\n")), [])
+
+    def test_wrong_anchor_major_line_or_host_is_refused(self):
+        """A stale anchor, the wrong <major>.x page or another host each fail, named with the fix."""
+        base = changelog_guard.LOG_URL_BASE
+        for wrong in (base + "0.x/#v0-2-2", base + "1.x/#v0-2-3", base + "0.x/#v0-2-3/",
+                      "https://example.com/changelog/0.x/#v0-2-3", "#v0-2-3"):
+            problems = changelog_guard.log_link_problems(self._section("## [0.2.3] - 2026-11-30", wrong))
+            self.assertEqual(len(problems), 1, wrong)
+            self.assertIn(base + "0.x/#v0-2-3", problems[0])
+
+    def test_each_link_is_judged_by_its_own_section(self):
+        """A link copied into the next section is caught there, not accepted from the section above."""
+        url = changelog_guard.expected_log_url
+        text = self._section("## [0.2.3] - 2026-11-30", url("0.2.3")) + self._section("## [0.2.2] - 2026-11-30",
+                                                                                     url("0.2.3"))
+        problems = changelog_guard.log_link_problems(text)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("0.2.2", problems[0])
+
+    def test_unversioned_sections_and_comments_are_not_judged(self):
+        """A bare Unreleased heading and the maintenance comment's placeholder link are skipped."""
+        text = ("# Changelog\n\n<!-- [log](https://saropa.com/x/<major>.x/#vX-Y-Z) -->\n\n"
+                + self._section("## Unreleased", "https://saropa.com/anything"))
+        self.assertEqual(changelog_guard.log_link_problems(text), [])
+
+    def test_repo_changelog_links_match(self):
+        """The repo's own CHANGELOG.md passes, so build.py check passes on it."""
+        text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertEqual(changelog_guard.log_link_problems(text), [])
 
 
 class ApplyVersionTests(unittest.TestCase):

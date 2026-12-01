@@ -48,6 +48,12 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# The hook helpers folder: the open-heading pattern lives with the changelog guard, so the
+# guard and the release can never accept different forms.
+sys.path.append(str(Path(__file__).resolve().parent / "hooks"))
+
+from changelog_guard import UNRELEASED_HEADING as _UNRELEASED  # noqa: E402 - needs the path entry
+
 # scripts/.shared/publish_flow.py: the repo root is two folders up.
 REPO = Path(__file__).resolve().parents[2]
 SHARED = REPO / "scripts" / ".shared"
@@ -82,11 +88,6 @@ _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 # A changelog version heading: "## 0.1.0", "## [0.2.0] - 2026-11-30". Group 2 is the rest of
 # the line, read to leave out "## [0.2.3] - Unreleased" (a planned number, not a release).
 _VERSION_HEADING = re.compile(r"^## \[?(\d+\.\d+\.\d+)\]?(.*)$", re.MULTILINE)
-# The open section on its own line: "## Unreleased", "## [Unreleased]", or the planned-version
-# form "## [0.2.3] - Unreleased" (em dash too), which the pre-commit changelog guard also counts.
-_UNRELEASED = re.compile(
-    r"^## (?:\[?Unreleased\]?|\[(\d+\.\d+\.\d+)\][ \t]*(?:-|—)[ \t]*Unreleased)[ \t]*$",
-    re.MULTILINE | re.IGNORECASE)
 # The "---" line that closes a section in the published-release changelog format.
 _SEPARATOR_TAIL = re.compile(r"(?:^|\n)-{3,}[ \t]*\Z")
 

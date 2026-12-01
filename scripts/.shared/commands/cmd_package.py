@@ -10,7 +10,7 @@ Python tool (git-tracked files of ``scripts/`` and ``dashboard/``, plus the
 benchmark test set) into ``extension/tool`` for the duration of the packaging,
 ``vsce package`` (whose ``vscode:prepublish`` writes ``extension/CHANGELOG.md`` from the
 root CHANGELOG.md), then open the .vsix and refuse it when it lacks the manifest, README
-or changelog, holds a file outside
+or changelog, when that changelog differs from the root CHANGELOG.md, holds a file outside
 the allowlist, a local path or a secret, when a relative ``require`` in its
 compiled code names a file it does not hold, or when it does not activate in a
 throwaway VS Code (temp ``--user-data-dir`` and ``--extensions-dir``; needs
@@ -106,7 +106,8 @@ TOOL_PREFIX = "extension/tool/"
 # changelog is a generated copy of the root CHANGELOG.md made by vscode:prepublish
 # (extension/tools/changelog.js); a package run where that step did not run would otherwise
 # ship with no Changelog tab on the Marketplace.
-REQUIRED = ("extension/package.json", "extension/readme.md", "extension/changelog.md")
+PACKAGED_CHANGELOG = "extension/changelog.md"
+REQUIRED = ("extension/package.json", "extension/readme.md", PACKAGED_CHANGELOG)
 
 # Text that must not be inside any packaged file: a drive path (a machine's
 # layout), and the common secret shapes.
@@ -173,14 +174,19 @@ def copy_tool(repo: Path, dest: Path, names: list[str]) -> int:
     return copied
 
 
-def missing_required(path: Path) -> list[str]:
-    """Problems for each REQUIRED file a built .vsix does not hold (the generated changelog above all).
+def missing_required(path: Path, changelog: Path = REPO / "CHANGELOG.md") -> list[str]:
+    """Problems for each REQUIRED file a .vsix lacks, and for a changelog that is not *changelog*.
 
     Kept apart from check_vsix, which only judges the files that are there.
     """
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
-    return [f"{name}: missing from the package" for name in REQUIRED if name not in names]
+        problems = [f"{name}: missing from the package" for name in REQUIRED if name not in names]
+        # Fix: presence alone let a stale copy ship (a prepublish step that did not run
+        # leaves an earlier copy in extension/), so the bytes must be the root file's.
+        if PACKAGED_CHANGELOG in names and archive.read(PACKAGED_CHANGELOG) != changelog.read_bytes():
+            problems.append(f"{PACKAGED_CHANGELOG}: differs from the root CHANGELOG.md")
+    return problems
 
 
 def _is_example_path(text: str) -> bool:
@@ -195,6 +201,29 @@ def _is_example_path(text: str) -> bool:
         if example.endswith("/") or not (following.isalnum() or following == "_"):
             return True
     return False
+
+
+def text_problems(name: str, text: str, user: str, bundled: bool = False) -> list[str]:
+    """Forbidden text in one file's content, each reported as ``name:line: kind``.
+
+    The one scan for packaged files and, in ``build.py check``, for the root
+    CHANGELOG.md before a release edits any file. *bundled* marks a tool file,
+    where the documented example paths are accepted.
+    """
+    problems: list[str] = []
+    for label, pattern in FORBIDDEN.items():
+        # Every match is looked at, so an accepted example cannot hide a later real path.
+        found = next((m for m in pattern.finditer(text)
+                      if not (bundled and label == "drive path"
+                              and _is_example_path(text[m.start():m.start() + 80]))), None)
+        if found:
+            # The line number only: a secret must not be echoed to a log.
+            line = text.count("\n", 0, found.start()) + 1
+            problems.append(f"{name}:{line}: {label}")
+    # A short or empty account name would match ordinary words.
+    if len(user) >= 4 and re.search(rf"\b{re.escape(user)}\b", text, re.IGNORECASE):
+        problems.append(f"{name}: this machine's user name")
+    return problems
 
 
 def check_vsix(path: Path, user: str) -> list[str]:
@@ -212,18 +241,7 @@ def check_vsix(path: Path, user: str) -> list[str]:
             if not listed:
                 problems.append(f"{name}: not on the allowlist")
             text = archive.read(name).decode("utf-8", errors="replace")
-            for label, pattern in FORBIDDEN.items():
-                # Every match is looked at, so an accepted example cannot hide a later real path.
-                found = next((m for m in pattern.finditer(text)
-                              if not (bundled and label == "drive path"
-                                      and _is_example_path(text[m.start():m.start() + 80]))), None)
-                if found:
-                    # The line number only: a secret must not be echoed to a log.
-                    line = text.count("\n", 0, found.start()) + 1
-                    problems.append(f"{name}:{line}: {label}")
-            # A short or empty account name would match ordinary words.
-            if len(user) >= 4 and re.search(rf"\b{re.escape(user)}\b", text, re.IGNORECASE):
-                problems.append(f"{name}: this machine's user name")
+            problems += text_problems(name, text, user, bundled)
     return problems
 
 
@@ -529,7 +547,8 @@ def main() -> int:
     if code or not target.is_file():
         print("package: vsce failed", file=sys.stderr)
         return 1
-    # A required file that vsce left out (no changelog copy) refuses the package like a leak does.
+    # A required file that vsce left out, or a changelog that is not the root one, refuses
+    # the package like a leak does.
     problems = missing_required(target) + check_vsix(target, Path.home().name)
     if problems:
         # A file with a leak is deleted so it cannot be installed or shared by mistake.
