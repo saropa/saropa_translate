@@ -64,6 +64,12 @@ export interface RunState {
   startedAt: string;
   endedAt?: string;
   summary?: string;
+  /**
+   * Where the screen draws this run's bar: the data-anchor of the card that owns the action. The run
+   * bar (progress, failure, result, Open Log) renders inside that card, next to the button clicked,
+   * instead of at the top of the screen. Absent: the bar stays in the frame header.
+   */
+  anchor?: string;
   /** The log path, shown as text only; Open Log goes through the run id, never this path. */
   log?: string;
   /** The tab's next action after the run, shown as its primary button. */
@@ -117,6 +123,8 @@ export interface ConfirmView {
   id: string;
   /** The question, naming what changes and the backup kept. */
   text: string;
+  /** The card that owns the control that asked: the bar is drawn there, in place of that control. */
+  anchor?: string;
   /** The action's own label ("Write 12 Fixes"); never "OK". */
   action: string;
 }

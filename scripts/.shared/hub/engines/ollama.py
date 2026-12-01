@@ -99,6 +99,20 @@ class LoadRefused(RuntimeError):
     """A model load was refused before or after it happened (VRAM, residency, out of memory)."""
 
 
+class ModelNotPulled(LoadRefused):
+    """The model is not on this PC. Carries the tag so a caller can say WHICH model is missing.
+
+    Why a subclass: the trial loads two models (old, then new). The bare message named only the tag
+    and read as if the model being tried was missing, when the missing one was the comparison
+    baseline. Callers that know the roles (cli/engines.py _trial) catch this and word it by role;
+    everything that catches LoadRefused keeps working unchanged.
+    """
+
+    def __init__(self, model: str) -> None:
+        super().__init__(f"{model} is not pulled; the hub never pulls (run the pull yourself)")
+        self.model = model
+
+
 def urllib_transport(method: str, url: str, body: bytes | None, timeout: float) -> tuple[int, bytes]:
     """The real transport: urllib with proxies off. Only reached on the owner's PC."""
     # An empty ProxyHandler stops urllib from routing 127.0.0.1 through a system proxy.
@@ -424,7 +438,7 @@ class OllamaBackend:
         size = self._size(model)
         # The hub never pulls: an unpulled model stops here.
         if size is None:
-            raise LoadRefused(f"{model} is not pulled; the hub never pulls (run the pull yourself)")
+            raise ModelNotPulled(model)
         if self.resources is not None:
             self._check_vram(model, size)
         try:

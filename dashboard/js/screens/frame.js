@@ -249,6 +249,33 @@
       return run.summary || t("kit.run.phase." + run.phase, { label: run.label || "" });
     }
 
+    /**
+     * The slot a run's bar belongs in: the empty box (class run-slot, data-anchor) of the card that owns
+     * the action, in the run's own tab. Null when the run names no card or the card is not drawn.
+     */
+    function slotOf(run) {
+      const panel = run && run.anchor && tabs[run.tab] ? tabs[run.tab].panel : null;
+      if (!panel) { return null; }
+      return panel.querySelectorAll(".run-slot").filter(function (slot) { return slot.dataset.anchor === run.anchor; })[0] || null;
+    }
+
+    /**
+     * Put the run bar where its action lives. Why: the bar sat at the top of the screen, so a failure,
+     * progress or result for a button far down the page was out of view and the person had to scroll up
+     * to learn what happened. Inside the owning card it is next to the clicked button, with its Open Log
+     * and dismiss. A run with no anchor (or whose card is not drawn) keeps the header position. Called
+     * after every run change and after every tab redraw, since a redraw replaces the slot node.
+     */
+    function placeRun() {
+      const run = current && current.run;
+      const slot = slotOf(run);
+      if (slot) {
+        if (runBox.parentNode !== slot) { slot.appendChild(runBox); }
+      } else if (runBox.parentNode !== screen) {
+        screen.insertBefore(runBox, body);
+      }
+    }
+
     /** Draw the run bar from frame.run; hidden when there is no run or its summary was dismissed. */
     function paintRun(run) {
       // A run whose tab shows the result itself (run.inTab) keeps the bar only while it runs: the
@@ -286,6 +313,7 @@
       if (!running && run.log) {
         kit.append(runLog, [el("span", { text: t("kit.run.log_label") }), el("code", { class: "kit-path", text: run.log })]);
       }
+      placeRun();
       runLog.hidden = running || !run.log;
       runStop.hidden = !running;
       runOpenLog.hidden = running || !run.log;
@@ -355,6 +383,8 @@
       setFrame: setFrame,
       setTabs: setTabs,
       syncWarnings: syncWarnings,
+      /** Move the run bar into its card again after a tab redraw (the card's slot is a new node). */
+      placeRun: placeRun,
       frame: function () { return current; },
       /** Stop the timers and empty the container (before a new init). */
       destroy: function () {

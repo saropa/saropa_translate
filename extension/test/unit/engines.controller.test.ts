@@ -477,3 +477,46 @@ describe("read model licenses", () => {
     assert.deepEqual((controller.state(busy.ctx) as EnginesView).licenses, { note: "Another run is going." });
   });
 });
+
+describe("engines controller: run bars, failures and confirmations belong to the clicked card", () => {
+  it("anchors every control to its own card", () => {
+    const c = context("outdated");
+    const at = (op: string, args: unknown) => controller.anchor!(op, args, c.ctx);
+    assert.equal(at("ollama", { step: "update" }), "ollama");
+    assert.equal(at("recheck", null), "flow");
+    assert.equal(at("keySet", { engine: "deepl", key: "x" }), "engines");
+    assert.equal(at("useForLanguage", { tag: "qwen3:8b", locale: "de" }), "table");
+    // Settings rows draw their own outcome line, so they name no card.
+    assert.equal(at("setting", {}), null);
+  });
+
+  it("a confirmation opened by a click carries that click's card", async () => {
+    const c = context("outdated");
+    await controller.handle("ollama", { step: "update" }, c.ctx);
+    // The host fills the anchor from controller.anchor; the controller itself leaves it unset.
+    assert.equal(c.asked.length, 1);
+    assert.equal(c.asked[0].action, "Update Ollama");
+  });
+
+  it("the download question gives the size once and does not restate the model or the command", async () => {
+    const c = context("download");
+    await controller.handle("download", { tag: "qwen3.5:9b" }, c.ctx);
+    assert.ok(/^Download [\d.]+ GB to this PC\?$/.test(c.asked[0].text), c.asked[0].text);
+  });
+
+  it("a trial that fails with the default model missing offers that model's download", async () => {
+    const c = context("not-installed", { clicked: true, data: { kind: "trial", tag: "qwen3.5:9b" }, outcome: { ok: false, reason: "exit", code: 1, summary: "Trial stopped" } });
+    await controller.confirm!("c1", c.ctx);
+    const view = controller.state(c.ctx) as EnginesView;
+    assert.ok(view.baseline, "the comparison model is offered");
+    assert.equal(view.baseline!.download.op, "download");
+    assert.ok(view.baseline!.command.startsWith("ollama pull "), view.baseline!.command);
+    assert.equal(controller.anchor!("download", { tag: view.baseline!.tag }, c.ctx) !== null, true);
+  });
+
+  it("a trial that passes leaves no offer", async () => {
+    const c = context("trial", { clicked: true, data: { kind: "trial", tag: "qwen3.5:9b" } });
+    await controller.confirm!("c1", c.ctx);
+    assert.equal((controller.state(c.ctx) as EnginesView).baseline, null);
+  });
+});

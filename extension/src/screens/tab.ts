@@ -33,6 +33,11 @@ export interface ConfirmRequest {
   text: string;
   /** The action's own label for the confirm button ("Write 12 Fixes"). */
   action: string;
+  /**
+   * The card that owns the control (its data-anchor on the screen). The host fills it from
+   * TabController.anchor when the controller leaves it out, so the bar opens beside the clicked button.
+   */
+  anchor?: string;
   /** Anything the controller wants back when the click arrives (kept in the extension, never sent). */
   data?: unknown;
 }
@@ -204,6 +209,11 @@ export interface TabController {
   level?(ctx: TabContext): StatusLevel | null;
   /** One op from the screen. Must leave a visible outcome (a run, a state change or a confirm bar). */
   handle(op: string, args: unknown, ctx: TabContext): Promise<void>;
+  /**
+   * The card that owns an op's control (the data-anchor its run bar, error and confirmation render
+   * in). Null or absent: the bar stays in the screen header. Pure and cheap: called on every click.
+   */
+  anchor?(op: string, args: unknown, ctx: TabContext): string | null;
   /** The click on this tab's confirm bar, already checked by the host to be the one it issued. */
   confirm?(confirmId: string, ctx: TabContext): Promise<void>;
   /**

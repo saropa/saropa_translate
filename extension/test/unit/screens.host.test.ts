@@ -54,6 +54,8 @@ function writer(id: TabId, ownerGo: boolean, outcomes: RunOutcome[]): TabControl
     id, section: sectionOf(id), checks: ["prereq", "project"], controls: [{ fn: "test.write", label: "Write", gate: "write" }],
     state: (ctx) => ({ hello: ctx.tab }),
     count: () => 4,
+    // Every op belongs to one card, so its bars render there (the host reads this on each click).
+    anchor: (op) => (op === "write" || op === "boom" || op === "direct" ? `card-${op}` : null),
     handle: async (op, _args, ctx) => {
       if (op === "write") {
         ctx.askConfirm({ text: "Write 2 fixes?", action: "Write 2 Fixes", data: { n: 2 } });
@@ -349,6 +351,26 @@ describe("screen host", () => {
     assert.equal(run.phase, "failed");
     // The thrown error's own words stay in the extension log.
     assert.equal(run.summary, "The action did not finish.");
+  });
+
+  it("the clicked control's card is carried by its confirmation, its run and its failure report", async () => {
+    const r = rig({ ownerGo: true });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    // A confirmation: the question names the card of the control that asked.
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    const bar = (of(p.posted, "tab").pop()!.state as { confirm: { id: string; anchor?: string } }).confirm;
+    assert.equal(bar.anchor, "card-write");
+    // The run the confirm click starts keeps the same card.
+    void p.send({ type: "confirm", tab: "problems", confirmId: bar.id });
+    await flush();
+    assert.equal(of(p.posted, "frame").pop()!.frame.run!.anchor, "card-write");
+    r.spawn.last.child.close(0);
+    await flush();
+    // A click that throws is reported in its card, not in the header.
+    await p.send({ type: "op", tab: "problems", op: "boom", args: null });
+    assert.equal(of(p.posted, "frame").pop()!.frame.run!.anchor, "card-boom");
   });
 
   it("cancel closes the bar; openRef opens only issued tokens; services answer by id", async () => {

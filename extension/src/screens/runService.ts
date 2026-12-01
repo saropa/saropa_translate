@@ -48,6 +48,8 @@ export interface RunRequest {
   /** The run writes into the project: pause the watch, recheck at the end. */
   writesProject?: boolean;
   log: "always" | "onFailure";
+  /** The card whose bar shows this run (RunState.anchor). The host fills it from the clicked op. */
+  anchor?: string;
   /**
    * The tab shows this run's result in its own line, so the run bar shows the run only while it is
    * under way (the spinner) and steps aside once it ends. Without it a failure showed the same
@@ -197,7 +199,7 @@ export class RunService {
    * Put a failure on a screen's run bar without a child: an op that threw, or a click refused before
    * anything ran. Every click must end in a visible outcome (global rule: no silent async).
    */
-  report(tab: TabId, label: string, summary: string): RunState {
+  report(tab: TabId, label: string, summary: string, anchor?: string | null): RunState {
     const section = sectionOf(tab);
     // A running run keeps the bar; the failure of a second click must not hide it.
     if (this.busy(section)) {
@@ -206,6 +208,10 @@ export class RunService {
     const now = this.deps.now().toISOString();
     const id = this.deps.newId();
     const state: RunState = { id, tab, label, phase: "failed", startedAt: now, endedAt: now, summary };
+    // A click that threw is still reported in the card of the control that was clicked.
+    if (anchor) {
+      state.anchor = anchor;
+    }
     this.live.set(id, { state, section, log: null, cancel: () => undefined });
     this.latest.set(section, id);
     this.forgetOld(section, id);
@@ -263,6 +269,10 @@ export class RunService {
     // Carried on the state for the same reason: the screen's run bar reads only the state.
     if (request.resultInTab) {
       state.inTab = true;
+    }
+    // The card that owns the action shows the bar, so a failure appears beside the clicked button.
+    if (request.anchor) {
+      state.anchor = request.anchor;
     }
     let stopReason: "cancel" | "timeout" | null = null;
     let child: ChildProcess | null = null;

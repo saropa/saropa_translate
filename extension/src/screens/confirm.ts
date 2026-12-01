@@ -35,7 +35,7 @@ export class ConfirmStore {
   /** The bar a tab shows now, or null. The controller's data stays here; only text goes to the screen. */
   view(tab: TabId): ConfirmView | null {
     const p = this.open.get(tab);
-    return p ? { id: p.id, text: p.request.text, action: p.request.action } : null;
+    return p ? { id: p.id, text: p.request.text, action: p.request.action, anchor: p.request.anchor } : null;
   }
 
   /**

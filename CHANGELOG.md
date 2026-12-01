@@ -39,7 +39,18 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.2.5] - Unreleased
 
-This version changes how releases reach Open VSX; the extension itself is unchanged. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-5)
+This version shows each Setup action's progress, errors and questions inside the step that owns it, and changes how releases reach Open VSX. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-2-5)
+
+### Fixed
+
+- On Setup > Engines, a failure, progress line, result or question for an action now appears inside the
+  step that owns the button you clicked (Ollama, Model, the upgrade card, the follow-ups, the model
+  table, the engine list), with its Open Log link, instead of in a banner at the top of the screen. The
+  Download question replaces the button in place and gives the size once ("Download 5.2 GB to this PC?").
+- A failed model trial now says which model is missing. The trial compares the current default model
+  with the one being tried; when the default (the comparison model) is not downloaded, the message names
+  it, says it is the comparison model, and gives its download command. The card that started the trial
+  also offers that download (command with Copy, plus a Download button).
 
 ### Updated
 
@@ -48,6 +59,15 @@ This version changes how releases reach Open VSX; the extension itself is unchan
 
 ### Internal
 
+- Screens anchor bars to cards: `RunRequest.anchor`, `RunState.anchor`, `ConfirmRequest.anchor` and
+  `ConfirmView.anchor` name the card (`data-anchor` of an empty `run-slot` box) that shows a run bar or
+  confirmation. `TabController.anchor(op, args, ctx)` names the card of each op; the host fills the
+  anchor on runs, confirmations and a thrown click's failure report. `SaropaFrame.placeRun` moves the run
+  bar into its slot (and back to the header when the card is not drawn), and the host calls it after each
+  tab redraw. Only the Engines tab names anchors so far; other tabs keep the bar in the header until they do.
+- `hub.engines.ollama.ModelNotPulled` (a `LoadRefused` subclass) carries the missing tag;
+  `translate engines trial` words the refusal by role through `engines.trial.missing_old` and
+  `engines.trial.missing_new`.
 - Open VSX is published by a GitHub Actions workflow (`.github/workflows/release.yml`) with trusted
   publishing, from the `.vsix` on the GitHub release. `publish.py` no longer needs `OVSX_PAT` once the
   workflow is committed, and reports Open VSX as handled by GitHub Actions, not as published.

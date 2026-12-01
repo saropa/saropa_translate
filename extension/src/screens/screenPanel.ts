@@ -266,7 +266,9 @@ export class ScreenHost {
       this.deps.log(`screen ${section}: ${m.type} failed: ${line}`);
       const tab = "tab" in m ? m.tab : screen.active;
       // The error text is code wording, so it stays in the extension log above; the screen says what happened.
-      this.deps.runs.report(tab, this.deps.t("Action"), this.deps.t("The action did not finish."));
+      // Reported in the card of the clicked control, not at the top of the screen.
+      const anchor = m.type === "op" ? this.anchorOf(m.tab, m.op, m.args) : null;
+      this.deps.runs.report(tab, this.deps.t("Action"), this.deps.t("The action did not finish."), anchor);
       this.sendTab(tab);
     }
   }
@@ -303,7 +305,8 @@ export class ScreenHost {
         return;
       }
       case "op":
-        await this.controller(m.tab).handle(m.op, m.args, this.ctx(m.tab, false, null));
+        // The anchor names the card that owns the control: its run bar and confirmation open there.
+        await this.controller(m.tab).handle(m.op, m.args, this.ctx(m.tab, false, null, this.anchorOf(m.tab, m.op, m.args)));
         return;
       case "confirm": {
         const controller = this.controller(m.tab);
@@ -316,7 +319,7 @@ export class ScreenHost {
         const request = this.confirms.take(m.tab, m.confirmId);
         if (request) {
           this.sendTab(m.tab);
-          await controller.confirm(m.confirmId, this.ctx(m.tab, true, request.data));
+          await controller.confirm(m.confirmId, this.ctx(m.tab, true, request.data, request.anchor ?? null));
           return;
         }
         // Else a one-click button's standing token (OneClickStore), also issued here for this tab.
@@ -471,8 +474,23 @@ export class ScreenHost {
     return (this.deps.controllers || controllerOf)(tab);
   }
 
-  /** The context of one controller call. `clicked` is true only for a redeemed confirm. */
-  private ctx(tab: TabId, clicked: boolean, confirmData: unknown): TabContext {
+  /** The card that owns an op's control, from the controller; null when it names none or throws. */
+  private anchorOf(tab: TabId, op: string, args: unknown): string | null {
+    try {
+      const controller = this.controller(tab);
+      return controller.anchor ? controller.anchor(op, args, this.ctx(tab, false, null)) : null;
+    } catch {
+      // A bad anchor must never stop the click itself; the bar then stays in the header.
+      return null;
+    }
+  }
+
+  /**
+   * The context of one controller call. `clicked` is true only for a redeemed confirm. `anchor` is the
+   * card of the clicked control: runs and confirmations the controller starts carry it, so their bars
+   * render in that card.
+   */
+  private ctx(tab: TabId, clicked: boolean, confirmData: unknown, anchor: string | null = null): TabContext {
     const memory = this.memory.get(tab) || {};
     this.memory.set(tab, memory);
     const options = this.deps.options();
@@ -486,9 +504,9 @@ export class ScreenHost {
       check: (kind) => this.deps.scheduler.get(kind),
       requestCheck: (kind, reason) => this.deps.scheduler.request(kind, reason),
       // The host fills in tab and click; a controller cannot claim a click it did not get.
-      run: (request) => this.deps.runs.start({ ...request, tab, click: clicked }),
+      run: (request) => this.deps.runs.start({ ...request, tab, click: clicked, anchor: request.anchor ?? anchor ?? undefined }),
       askConfirm: (request) => {
-        const id = this.confirms.issue(tab, request);
+        const id = this.confirms.issue(tab, { ...request, anchor: request.anchor ?? anchor ?? undefined });
         this.sendTab(tab);
         return id;
       },

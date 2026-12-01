@@ -87,6 +87,20 @@
     return el("div", { class: "engines-command" }, [code, copy]);
   }
 
+  /**
+   * The place inside a card where its run bar (progress, failure, result, Open Log) and its inline
+   * confirmation appear: next to the button that was clicked, never in a banner at the top of the
+   * screen. The frame moves the run bar into the slot with the same data-anchor (frame.placeRun).
+   */
+  function slot(anchor) {
+    return el("div", { class: "run-slot engines-slot", dataset: { anchor: anchor } });
+  }
+
+  /** True while the open confirmation belongs to this card: its button is replaced by the question. */
+  function confirming(view, anchor) {
+    return Boolean(view.confirm && view.confirm.anchor === anchor);
+  }
+
   /** A link that opens a page in the browser (VS Code opens https links from a webview outside it). */
   function pageLink(ctx, label, url) {
     return el("a", { class: "engines-link", href: url, title: url }, [kit.icon("link-external"), el("span", { text: ctx.t(label) })]);
@@ -103,11 +117,11 @@
   // ------------------------------------------------------------------ the flowchart
 
   /** The out-of-date block: the sentence, the command with Copy, the run button, Re-check. */
-  function outdatedBlock(ctx, view, o) {
+  function outdatedBlock(ctx, view, o, asking) {
     return el("div", { class: "engines-outdated", role: "group", "aria-label": ctx.t(o.text, o.params) }, [
       el("p", { class: "engines-outdated-text" }, [kit.icon("arrow-circle-up"), el("span", { text: ctx.t(o.text, o.params) })]),
       o.command ? commandBox(ctx, o.command) : null,
-      el("div", { class: "kit-actions" }, [
+      asking ? null : el("div", { class: "kit-actions" }, [
         o.run ? actionButton(ctx, view, o.run) : null,
         o.url ? pageLink(ctx, "engines.action.get_ollama", o.url) : null,
         actionButton(ctx, view, o.recheck, "link")
@@ -145,10 +159,12 @@
    * or the next step's command and button.
    */
   function stepBody(ctx, view, node) {
-    if (node.outdated) { return [outdatedBlock(ctx, view, node.outdated)]; }
+    // While this card's confirmation is open the question takes the button's place (in the slot below).
+    const asking = confirming(view, node.id);
+    if (node.outdated) { return [outdatedBlock(ctx, view, node.outdated, asking)]; }
     // A plain next step: its command (when it runs one) above the button, so the user sees what runs.
     return [node.command && node.next ? commandBox(ctx, node.command) : null,
-      el("div", { class: "kit-actions" }, [
+      asking ? null : el("div", { class: "kit-actions" }, [
         node.next ? actionButton(ctx, view, node.next) : null,
         node.link ? pageLink(ctx, node.link.label, node.link.url) : null
       ])];
@@ -169,7 +185,7 @@
       node.model ? modelFacts(ctx, node.model) : null,
       // An out-of-date block states the same fact with both versions, so the short sentence is left out.
       step && node.outdated ? null : el("p", { class: "engines-node-detail", text: ctx.t(node.detail, translateParams(ctx, node.params)) })
-    ].concat(step ? stepBody(ctx, view, node) : []);
+    ].concat(step ? stepBody(ctx, view, node) : [], node.id === "ollama" || node.id === "models" ? [slot(node.id)] : []);
     const card = el("li", { class: kit.names("engines-node", step && "has-step"), dataset: { id: node.id } }, body);
     if (node.level !== "waiting") { kit.statusFrame(card, node.level); } else { card.classList.add("is-waiting"); }
     return card;
@@ -215,7 +231,8 @@
     const title = ctx.t("engines.flow." + (failed ? "failed" : words));
     return el("div", { class: "engines-flow-head" }, [
       el("h2", { class: "engines-section-title" }, [el("span", { text: title }), failed ? null : kit.status({ level: level }).node]),
-      view.checkedAt && !failed ? el("p", { class: "kit-muted engines-flow-time" }, kit.relTime(view.checkedAt, "kit.header.checked")) : null
+      view.checkedAt && !failed ? el("p", { class: "kit-muted engines-flow-time" }, kit.relTime(view.checkedAt, "kit.header.checked")) : null,
+      slot("flow")
     ]);
   }
 
@@ -248,8 +265,26 @@
     return value === null || value === undefined ? ctx.t("engines.not_tested") : kit.pct(value);
   }
 
+  /**
+   * The comparison model a failed trial lacked: what is missing, the command to copy and the Download
+   * button, in the card that started the trial. The trial compares the current default with the new
+   * model, so a missing default must be said by name (not "the model").
+   */
+  function baselineBlock(ctx, view, b) {
+    // While its download question is open the question takes the button's place.
+    const asking = confirming(view, b.anchor);
+    return el("div", { class: "engines-baseline", role: "group", "aria-label": ctx.t("engines.baseline.title", { version: b.version }) }, [
+      el("p", { class: "engines-baseline-title" }, [kit.icon("warning"), el("span", { text: ctx.t("engines.baseline.title", { version: b.version }) })]),
+      el("p", { class: "kit-muted", text: ctx.t("engines.baseline.why") }),
+      commandBox(ctx, b.command),
+      asking ? null : el("div", { class: "kit-actions" }, [
+        kit.button({ label: ctx.t("engines.baseline.download"), icon: "cloud-download", title: ctx.t("engines.gate.download"),
+          onClick: function () { ctx.op(b.download.op, b.download.args || null); } })])
+    ]);
+  }
+
   /** The upgrade card: current and suggested side by side, measured numbers, one step, Not Now (plan 8). */
-  function upgradeCard(ctx, view, card) {
+  function upgradeCard(ctx, view, card, asking) {
     const pair = el("div", { class: "engines-upgrade-pair" }, [
       el("div", { class: "engines-upgrade-model" }, [el("span", { class: "engines-small", text: ctx.t("engines.upgrade.current") }),
         el("strong", { text: card.current.version }), el("span", { class: "engines-tag", text: card.current.tag })]),
@@ -278,18 +313,22 @@
       pair,
       facts,
       card.command ? commandBox(ctx, card.command) : null,
-      el("div", { class: "kit-actions" }, [
+      view.baseline && view.baseline.anchor === "upgrade" ? baselineBlock(ctx, view, view.baseline) : null,
+      // While the card's confirmation is open the question takes the buttons' place (in the slot below).
+      asking ? null : el("div", { class: "kit-actions" }, [
         actionButton(ctx, view, card.step),
         kit.button({ label: ctx.t("engines.action.not_now"), kind: "link", busyOnClick: false,
           onClick: function () { ctx.op("notNow", { tag: card.suggested.tag }); } })
-      ])
+      ]),
+      slot("upgrade")
     ]);
     return kit.statusFrame(node, "attention");
   }
 
   /** After a default change: Go Back, Remove the old model, and how many texts the old model made. */
   function followUps(ctx, view, f) {
-    const parts = [];
+    // The slot comes first: a Go Back or Remove run reports here, inside the opened section.
+    const parts = [slot("follow")];
     if (f.oldTexts) {
       parts.push(el("p", {}, [el("span", { text: kit.tp("engines.follow.old_texts", f.oldTexts) }), " ",
         kit.button({ label: ctx.t("engines.follow.open_review"), kind: "link", busyOnClick: false,
@@ -547,6 +586,9 @@
     const menus = {};
     const drawn = {};
     let picker = null;
+    // The open confirmation's bar and the data it was drawn from (see placeConfirm).
+    let confirmNode = null;
+    let confirmKey = null;
 
     const contents = {};
 
@@ -580,6 +622,28 @@
       const content = data === null || data === undefined ? null : draw(data);
       if (content) { kit.append(node, content); }
       node.hidden = !content;
+    }
+
+    /**
+     * Draw the open confirmation inside its card's slot, replacing the control that asked. Without an
+     * anchor, or when the card is not drawn, it falls back to the top part so a question is never lost.
+     * Kept between redraws: the bar is rebuilt only when the question changes or its slot was replaced.
+     */
+    function placeConfirm(ctx, view) {
+      const c = view.confirm || null;
+      const key = sig(c);
+      const slotNode = c && c.anchor ? holder.querySelectorAll(".run-slot").filter(function (n) { return n.dataset.anchor === c.anchor; })[0] : null;
+      const top = part("confirm");
+      const target = slotNode || top;
+      if (confirmKey === key && confirmNode && confirmNode.parentNode === target) { return; }
+      if (confirmNode && confirmNode.parentNode) { confirmNode.remove(); }
+      confirmNode = null;
+      confirmKey = key;
+      top.hidden = true;
+      if (!c) { return; }
+      confirmNode = ctx.confirmBar({ id: c.id, text: c.text, label: c.action });
+      target.appendChild(confirmNode);
+      if (target === top) { top.hidden = false; }
     }
 
     /** The row menu of a model: what applies to it, plus Copy Download Command (kit context menu). */
@@ -663,8 +727,10 @@
       const view = state.confirm ? Object.assign({}, state, { primary: null }) : state;
       lastView = view;
       holder.classList.toggle("is-dev", Boolean(view.dev));
-      // The inline confirmation sits on top, where the click that asked for it can see it.
-      redraw("confirm", view.confirm || null, function (c) { return ctx.confirmBar({ id: c.id, text: c.text, label: c.action }); });
+      // The confirmation is drawn inside the card that owns the clicked control, after the parts below
+      // are drawn (their slots must exist); see placeConfirm. A card whose button the question
+      // replaces is redrawn when the question opens or closes, so the confirm anchor is in its key.
+      const asked = view.confirm && view.confirm.anchor ? view.confirm.anchor : null;
       // Without Python nothing else can be shown: the card alone (plan 4.2).
       const blocked = view.status === "unavailable";
       parts["engines-list"].hidden = blocked;
@@ -672,7 +738,7 @@
       about.node.hidden = blocked;
       if (blocked) {
         redraw("unavailable", view.unavailable, function (u) { return unavailableCard(ctx, u); });
-        ["error", "flow", "upgrade", "follow", "keysNote", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches"]
+        ["error", "flow", "upgrade", "follow", "enginesTop", "tableTop", "keysNote", "licenses", "list", "online", "picker", "settingBanners", "settingSwitches"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -685,7 +751,7 @@
           onOpenLog: e.logRef ? function () { ctx.openRef(e.logRef); } : null }),
           e.lastGoodAt && view.flow.length ? el("p", { class: "kit-last-good-label" }, kit.relTime(e.lastGoodAt, "kit.state.last_good")) : null];
       });
-      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, at: view.checkedAt, primary: view.primary } : null, function () {
+      redraw("flow", view.flow.length ? { flow: view.flow, status: view.status, blocked: view.blocked, at: view.checkedAt, primary: view.primary, asked: asked } : null, function () {
         return [flowHead(ctx, view),
           // With a full-row node the left-to-right arrows would point nowhere; the step numbers keep the order.
           el("ol", { class: kit.names("engines-flow", view.flow.some(hasStep) && "has-steps"), "aria-label": ctx.t("engines.flow.title") }, view.flow.map(function (n) { return flowNode(ctx, view, n); }))];
@@ -696,8 +762,16 @@
       // green chain keeps each step's green marks, since only warnings are deduplicated.
       const flowWarn = view.flow.length && view.status !== "failed" && (view.status === "problem" || view.status === "attention");
       kit.statusFrame(part("flow"), flowWarn ? view.status : null);
-      redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary } : null, function (d) { return upgradeCard(ctx, view, d.card); });
+      redraw("upgrade", view.upgrade ? { card: view.upgrade, primary: view.primary, asked: asked, baseline: view.baseline } : null,
+        function (d) { return upgradeCard(ctx, view, d.card, asked === "upgrade"); });
       redraw("follow", view.followUps, function (f) { return followUps(ctx, view, f); });
+      // The slots above the engine list and the model table (key actions; downloads and removals of
+      // table rows), with the comparison-model offer when the table's Try failed.
+      redraw("enginesTop", true, function () { return slot("engines"); });
+      redraw("tableTop", { baseline: view.baseline, asked: asked }, function () {
+        return [slot("table"), view.baseline && view.baseline.anchor === "table" ? baselineBlock(ctx, view, view.baseline) : null];
+      });
+      placeConfirm(ctx, view);
       // Engines: one keyed list; a row changes only when its own data does (kit groupedList). The
       // chart above already says what matters, so the list starts closed under its worst status.
       // Ollama has no row here, so the count and the status cover only the rows that are listed.
@@ -771,6 +845,8 @@
         // A new init mounts this same object again: start from nothing, so no old signature skips a draw.
         [parts, drawn, contents, menus].forEach(function (store) { Object.keys(store).forEach(function (k) { delete store[k]; }); });
         picker = null;
+        confirmNode = null;
+        confirmKey = null;
         lastView = null;
         holder = el("div", { class: "kit-tab engines-tab" });
         node.appendChild(holder);
@@ -779,10 +855,12 @@
         // Licenses, the list's date and the online lookup are background facts: one closed section.
         about = kit.fold({ id: "engines.about", title: ctx.t("engines.about.title") });
         ["confirm", "unavailable", "error", "flow", "upgrade", "follow", "settingBanners"].forEach(function (name) { holder.appendChild(part(name)); });
+        holder.appendChild(part("enginesTop"));
         holder.appendChild(part("engines-list"));
         parts["engines-list"].appendChild(engines.node);
         holder.appendChild(part("keysNote"));
         holder.appendChild(part("settingSwitches"));
+        holder.appendChild(part("tableTop"));
         holder.appendChild(part("models-list"));
         parts["models-list"].appendChild(models.node);
         holder.appendChild(part("picker"));

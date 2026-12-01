@@ -99,6 +99,9 @@
   "engines.copied": "Copied",
   "engines.copy_aria": "Copy the command {command}",
 
+  "engines.baseline.title": "{version} is not on this PC",
+  "engines.baseline.why": "The trial compares it with the model being tried, so it must be downloaded first.",
+  "engines.baseline.download": "Download",
   "engines.upgrade.title": "A better model fits this PC",
   "engines.upgrade.word": "Upgrade",
   "engines.upgrade.current": "In use now",

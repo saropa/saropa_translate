@@ -284,3 +284,35 @@ describe("engines screen: collapsed sections", () => {
     assert.equal(group(l, "too_big")!.open, true);
   });
 });
+
+describe("engines screen: the confirmation and the comparison-model offer render in their card", () => {
+  it("a confirmation anchored to the Ollama step opens inside that step, not at the top", () => {
+    const l = showing("outdated", { confirm: { id: "c9", text: "Download and install the newest Ollama?", action: "Update Ollama", anchor: "ollama" } });
+    const bar = byClass(l.screen, "kit-confirm")[0];
+    let at = bar.parentNode;
+    while (at && !(at.dataset && at.dataset.id)) { at = at.parentNode; }
+    assert.equal(at && at.dataset.id, "ollama", "the bar sits inside the Ollama step");
+    // The question takes the step's button place: one Update Ollama button in the card (the bar's own).
+    assert.equal(at!.findAll((el) => el.tagName === "button" && el.textContent === "Update Ollama").length, 1);
+    // Nothing is left in the old top part.
+    assert.ok(!byClass(l.screen, "engines-part-confirm").some((n) => !n.hidden && n.children.length > 0));
+  });
+
+  it("an unanchored confirmation still shows at the top, so no question is lost", () => {
+    const l = showing("outdated", { confirm: { id: "c9", text: "Download and install the newest Ollama?", action: "Update Ollama" } });
+    const top = byClass(l.screen, "engines-part-confirm")[0];
+    assert.ok(!top.hidden && top.findAll((el) => el.classList.contains("kit-confirm")).length === 1);
+  });
+
+  it("the comparison-model offer names the model, shows the command and posts the download", () => {
+    const baseline = { tag: "qwen3:8b", version: "Qwen 3, 8B", sizeText: "5.2 GB", command: "ollama pull qwen3:8b",
+      download: { op: "download", args: { tag: "qwen3:8b" }, label: "engines.action.download", gate: "download" }, anchor: "table" };
+    const l = showing("not-installed", { baseline });
+    const block = byClass(l.screen, "engines-baseline")[0];
+    assert.ok(block.textContent.includes("Qwen 3, 8B is not on this PC"), block.textContent);
+    assert.ok(block.textContent.includes("ollama pull qwen3:8b"));
+    block.findAll((el) => el.tagName === "button" && el.textContent === "Download")[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "engines", op: "download", args: { tag: "qwen3:8b" } });
+  });
+});
+

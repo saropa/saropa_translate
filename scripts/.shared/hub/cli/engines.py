@@ -376,11 +376,19 @@ def _trial(args, root: Path) -> int:
     _models, meta = _registry(args)
     # The page's language picker passes --locale; without it the registry's trial languages apply.
     pairs = actions.pick_sample(actions.load_sample(), args.size, args.locale or list(meta.get("trial_locales") or []))
-    from hub.engines.ollama import LoadRefused, OllamaError, OllamaUnavailable  # noqa: PLC0415
+    from hub.engines.ollama import LoadRefused, ModelNotPulled, OllamaError, OllamaUnavailable  # noqa: PLC0415
 
     try:
         record = actions.run_trial(old, new, backend_for=_backend_for(settings), settings=settings, pairs=pairs,
                                    now=_now())
+    except ModelNotPulled as exc:
+        # The trial compares the current default (old) with the model being tried (new). Name which of
+        # the two is missing and give its pull command; "not pulled" alone blamed the wrong model.
+        role = "old" if exc.model.lower() == old.lower() else "new"
+        eventlog.write("engines.trial.failed", {"old": old, "new": new, "error": str(exc), "missing": exc.model, "role": role})
+        _stopped(args, t(f"engines.trial.missing_{role}", model=exc.model, other=new if role == "old" else old,
+                         command=f"ollama pull {exc.model}"))
+        return _common.FAILED
     except (LoadRefused, NoGoAhead, OllamaError, OllamaUnavailable) as exc:
         eventlog.write("engines.trial.failed", {"old": old, "new": new, "error": str(exc)})
         _failure(args, exc, t("engines.trial.failed", error=str(exc)))

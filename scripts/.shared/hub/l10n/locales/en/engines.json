@@ -58,6 +58,8 @@
   "engines.ollama_down": "Ollama is not running, so nothing was done. Start it with Start Ollama in Setup > Engines, then try again.",
   "engines.trial.no_new": "No newer model to try. Name one with --new.",
   "engines.trial.failed": "Trial stopped: {error}",
+  "engines.trial.missing_old": "Trial stopped: the comparison model {model} (the current default) is not on this PC, so {other} cannot be compared with it. Download {model} first: {command}",
+  "engines.trial.missing_new": "Trial stopped: the model to try, {model}, is not on this PC. The comparison model is {other}. Download {model} first: {command}",
   "engines.trial.result": "{new}: {new_passed} of {total} passed checks ({old}: {old_passed} of {total}). Nothing was saved to any project.",
   "engines.go_back.none": "No previous default is remembered.",
   "engines.go_back.done": "Default model is back to {tag}.",

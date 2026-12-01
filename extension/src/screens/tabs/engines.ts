@@ -154,6 +154,20 @@ export interface UpgradeCard {
   command: string | null;
 }
 
+/**
+ * The comparison model a failed trial needs: the current default, which was not pulled. Offered inline
+ * on the card that started the trial, with the command to copy and the Download button.
+ */
+export interface TrialBaseline {
+  tag: string;
+  version: string;
+  sizeText: string | null;
+  command: string;
+  download: ViewAction;
+  /** The card that shows the offer (the upgrade card when it exists, else the model table). */
+  anchor: "upgrade" | "table";
+}
+
 /** After a default change: go back, remove the old model, find texts made by the old one. */
 export interface FollowUps {
   goBack: ViewAction | null;
@@ -201,6 +215,8 @@ export interface EnginesView {
    * model, the key source switch and the per-model fallbacks. Null until the tool sent its settings.
    */
   settings: EnginesSettingsView | null;
+  /** The comparison model a failed trial lacks, or null. */
+  baseline: TrialBaseline | null;
 }
 
 // ---- reading the checks --------------------------------------------------------------------------
@@ -540,6 +556,8 @@ export interface ViewInput {
   dismissed: string | null;
   /** The last license reading, kept by the controller. */
   licenses?: LicenseResult | null;
+  /** The tag a failed trial lacked (the comparison model), or null. */
+  baselineTag?: string | null;
 }
 
 /** The whole view model of the tab. */
@@ -550,7 +568,7 @@ export function buildView(input: ViewInput): EnginesView {
     engines: engineRows(input.engines, input.keys, input.dev).rows, models: [],
     machine: { cardGb: null, freeText: null, listDate: null, listStale: false, listAge: null },
     online: { state: "never", at: null, line: null, lookNow: null }, languages: [], keysNote: null, dev: input.dev,
-    readLicenses: null, licenses: null, settings: null,
+    readLicenses: null, licenses: null, settings: null, baseline: null,
   };
   // Python or the tool files missing: nothing else can run (plan 4.2); an unopened folder is not a stop here.
   if (pre && pre.state !== "ok" && pre.state !== "no_folder") {
@@ -589,7 +607,22 @@ export function buildView(input: ViewInput): EnginesView {
     licenses: input.licenses || null,
     // Filled by the controller from the settings check (enginesSettings.ts); the builder stays pure.
     settings: null,
+    baseline: baselineOf(input.baselineTag, models, upgrade),
   };
+}
+
+/**
+ * The offer to pull the comparison model after a failed trial. Shown only while that model is still
+ * missing, so the offer disappears by itself once the download finished.
+ */
+function baselineOf(tag: string | null | undefined, models: ModelRow[], upgrade: UpgradeCard | null): TrialBaseline | null {
+  const row = tag ? models.find((m) => m.tag.toLowerCase() === tag.toLowerCase()) : null;
+  if (!row || row.installed === true) {
+    return null;
+  }
+  return { tag: row.tag, version: row.version, sizeText: row.sizeText, command: row.command || `ollama pull ${row.tag}`,
+    download: { op: "download", args: { tag: row.tag }, label: "engines.action.download", gate: "download" },
+    anchor: upgrade ? "upgrade" : "table" };
 }
 
 /** The online lookup's line: off (with a link to look now), never, checked, offline or failed. */
@@ -679,10 +712,20 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       }
       return;
     }
-    case "trial":
-      await ctx.run({ label: t("Trying {version} on 20 texts", { version: versionLabel(ctx, p.tag) }), script: "translate",
+    case "trial": {
+      // An earlier offer must not stand while a new trial runs.
+      delete ctx.memory[BASELINE];
+      const outcome = await ctx.run({ label: t("Trying {version} on 20 texts", { version: versionLabel(ctx, p.tag) }), script: "translate",
         args: ["engines", "trial", "--new", p.tag, "--size", "20", "--format", "json"], ownerGo: true, log: "always" });
+      // The trial compares the current default (old) with the model being tried (new). A failed trial
+      // whose default is not on this PC lacks the comparison model: the card offers its download
+      // (copyable command and the Download button) so the person is not left guessing which is missing.
+      const def = engineData(ctx)?.cli.default;
+      if (!outcome.ok && def && def.state === "not_installed") {
+        ctx.memory[BASELINE] = def.tag;
+      }
       break;
+    }
     case "makeDefault":
       await ctx.run({ label: t("Making {version} the default", { version: versionLabel(ctx, p.tag) }), script: "translate",
         args: ["engines", "make-default", p.tag, "--format", "json"], log: "always" });
@@ -776,7 +819,8 @@ export function confirmFor(op: string, args: unknown, ctx: TabContext): ConfirmR
         return null;
       }
       const size = row.download_text || gbText(row.installed_size_bytes) || "";
-      return { text: size ? t("Download {version} ({size}) to this PC?", { version: row.version, size }) : t("Download {version} to this PC?", { version: row.version }),
+      // The card holding the button names the model; the in-place question gives the size once.
+      return { text: size ? t("Download {size} to this PC?", { size }) : t("Download to this PC?"),
         action: t("Download"), data: { kind: "download", tag: row.tag, update: !!(args as { update?: unknown })?.update } satisfies Pending };
     }
     case "trial":
@@ -857,6 +901,8 @@ export const CONTROLS: ControlSpec[] = [
 const DISMISSED = "engines.dismissed";
 /** The memory key of the last license reading. */
 const LICENSES = "engines.licenses";
+/** The memory key of the comparison model a failed trial lacked. */
+const BASELINE = "engines.baseline";
 
 export const controller: TabController = {
   id: "engines",
@@ -872,6 +918,7 @@ export const controller: TabController = {
       project: ctx.check<ProjectCheck>("project"), dev: ctx.dev,
       dismissed: typeof ctx.memory[DISMISSED] === "string" ? ctx.memory[DISMISSED] as string : null,
       licenses: (ctx.memory[LICENSES] as LicenseResult | undefined) || null,
+      baselineTag: typeof ctx.memory[BASELINE] === "string" ? ctx.memory[BASELINE] as string : null,
     });
     // The settings beside the models, from the tool's settings catalog (settings UI plan step 7).
     view.settings = settingsView(ctx, ctx.check<SettingsData>("settings"), ctx.check<EnginesData>("engines"),
@@ -895,6 +942,44 @@ export const controller: TabController = {
   level(ctx) {
     const view = controller.state(ctx) as EnginesView;
     return view.status === "problem" || view.status === "failed" ? "problem" : view.status === "attention" ? "attention" : null;
+  },
+
+  /**
+   * The card that owns each control, so its run bar, failure, result and confirmation render beside
+   * the button the person clicked (never in a banner at the top of the screen).
+   */
+  anchor(op, args, ctx) {
+    const view = controller.state(ctx) as EnginesView;
+    const tag = str(args, "tag")?.toLowerCase() || null;
+    const current = view.models.find((m) => m.role === "current")?.tag.toLowerCase() || null;
+    switch (op) {
+      case "ollama":
+        return "ollama";
+      case "recheck":
+        return "flow";
+      case "download":
+      case "trial":
+      case "makeDefault":
+        // The upgrade card owns its suggested model (and the comparison model of a failed trial).
+        if (view.upgrade && tag && (tag === view.upgrade.suggested.tag.toLowerCase() || tag === view.baseline?.tag.toLowerCase())) {
+          return "upgrade";
+        }
+        return tag && tag === current ? "models" : "table";
+      case "goBack":
+      case "remove":
+        return view.followUps ? "follow" : "table";
+      case "useForLanguage":
+      case "defaultForLanguage":
+      case "learn":
+      case "license":
+        return "table";
+      case "keySet":
+      case "keyDelete":
+        return "engines";
+      default:
+        // Settings rows draw their own outcome line in place.
+        return null;
+    }
   },
 
   async handle(op, args, ctx) {

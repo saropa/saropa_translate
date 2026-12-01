@@ -368,3 +368,13 @@
 }
 
 body.vscode-reduce-motion .engines-node { animation: none; }
+
+/* The card slots: where a card's run bar and inline confirmation appear (see SaropaFrame.placeRun and
+   the engines tab's placeConfirm). An empty slot takes no room, so a card without a run looks the same. */
+.engines-slot:empty { display: none; }
+.engines-slot { display: grid; gap: 8px; margin-top: 8px; }
+.run-slot .run-bar { margin-top: 0; }
+
+/* The comparison-model offer after a failed trial: text, command, button; one container level. */
+.engines-baseline { display: grid; gap: 8px; }
+.engines-baseline-title { display: flex; gap: 6px; align-items: center; font-weight: 600; margin: 0; }

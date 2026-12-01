@@ -227,6 +227,25 @@ class BackendTests(unittest.TestCase):
         with self.assertRaises(ollama.LoadRefused):
             self.backend(FakeTransport(), FakeResources()).prepare("other:1b", 2048, "10m")
 
+    def test_unpulled_model_names_itself(self):
+        """The refusal carries the tag, so a caller can say WHICH of two compared models is missing."""
+        with self.assertRaises(ollama.ModelNotPulled) as caught:
+            self.backend(FakeTransport(), FakeResources()).prepare("other:1b", 2048, "10m")
+        self.assertEqual(caught.exception.model, "other:1b")
+        # Still a LoadRefused, so every existing handler keeps working.
+        self.assertIsInstance(caught.exception, ollama.LoadRefused)
+
+    def test_trial_missing_model_messages_name_the_role_and_the_command(self):
+        """The trial compares the default (old) with the new model; the message says which one is missing."""
+        from hub.l10n import t
+        old = t("engines.trial.missing_old", model="qwen3:8b", other="qwen3.5:9b", command="ollama pull qwen3:8b")
+        self.assertIn("comparison model qwen3:8b", old)
+        self.assertIn("current default", old)
+        self.assertIn("ollama pull qwen3:8b", old)
+        new = t("engines.trial.missing_new", model="qwen3.5:9b", other="qwen3:8b", command="ollama pull qwen3.5:9b")
+        self.assertIn("model to try, qwen3.5:9b", new)
+        self.assertIn("comparison model is qwen3:8b", new)
+
     def test_complete_body_and_reply(self):
         """The chat body carries num_ctx, keep_alive, think off and the schema for structured calls."""
         transport = FakeTransport()

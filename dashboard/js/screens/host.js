@@ -191,6 +191,8 @@
     if (held && !panel.contains(before) && panel.focus) { panel.focus(); }
     // The redraw may have added, cleared, opened or closed a section with a warning.
     frame.syncWarnings();
+    // A redraw replaces the card slots, so the run bar moves back into its card.
+    frame.placeRun();
     checkPrimary(tab);
   }
 

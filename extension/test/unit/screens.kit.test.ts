@@ -307,6 +307,46 @@ describe("run bar", () => {
   });
 });
 
+describe("run bar inside the owning card", () => {
+  const RUN = { id: "r9", tab: "overview", label: "Trying a model", phase: "failed", summary: "Trial stopped", log: "reports/run.log",
+    anchor: "card", startedAt: new Date(NOW - 41 * 1000).toISOString(), endedAt: new Date(NOW).toISOString() };
+
+  /** A tab whose update replaces its card (and so its slot), as a redraw does. */
+  function slotTab(l: Loaded): void {
+    let panelNode: FakeElement | null = null;
+    (l.win.SaropaScreen as { register(id: string, impl: object): void }).register("overview", {
+      mount(node: FakeElement) { panelNode = node; },
+      update() {
+        const kit = l.kit as unknown as { el(tag: string, attrs?: object, kids?: unknown): FakeElement };
+        panelNode!.replaceChildren(kit.el("div", { class: "card" }, [kit.el("div", { class: "run-slot", dataset: { anchor: "card" } })]));
+      },
+      destroy() { /* nothing to release */ },
+    });
+  }
+
+  it("a failure renders in the card's slot, not at the top, and follows a redraw of the card", () => {
+    const l = load();
+    slotTab(l);
+    l.send({ type: "init", section: "audit", tabs: TABS, active: "overview", frame: { ...FRAME, run: RUN },
+      dev: false, features: {}, strings: kitStrings() });
+    l.send({ type: "tab", tab: "overview", state: { n: 1 }, version: 1 });
+    const bar = one(l.screen, "run-bar");
+    const slot = one(l.screen, "run-slot");
+    assert.equal(bar.parentNode, slot, "the bar is inside the card's slot");
+    assert.ok(!bar.hidden);
+    assert.ok(buttonsNamed(bar, "Open Log").length > 0, "Open Log stays with the failure");
+    // The card is drawn again: the slot is a new node, and the bar moves into it.
+    l.send({ type: "tab", tab: "overview", state: { n: 2 }, version: 2 });
+    assert.equal(bar.parentNode, one(l.screen, "run-slot"));
+  });
+
+  it("a run whose card is not drawn keeps the header position", () => {
+    const l = audit({ frame: { ...FRAME, run: { ...RUN, anchor: "missing" } } });
+    const bar = one(l.screen, "run-bar");
+    assert.equal(bar.parentNode, one(l.screen, "screen"));
+  });
+});
+
 describe("tab states (stub tabs)", () => {
   const panel = (l: Loaded, tab: string) => l.screen.findAll((el) => el.getAttribute("role") === "tabpanel" && el.getAttribute("data-tab") === tab)[0];
 
