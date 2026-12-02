@@ -196,6 +196,35 @@ class CommandTests(unittest.TestCase):
         self.assertRegex(out.getvalue(), r"total: \d+ requests")
         self.assertIn("WARNING: a real run would refuse", out.getvalue())
 
+    def test_stops_send_a_cause(self):
+        """A stopped server, a slow one, a server error and a missing model each name their cause."""
+        from bench import ollama_client  # noqa: PLC0415
+        from hub import causes  # noqa: PLC0415
+
+        def fail(error):
+            def version():
+                raise error
+            client = Client()
+            client.version = version
+            return client
+
+        missing = Client()
+        missing.models = lambda: []
+        cases = [(fail(ollama_client.OllamaUnavailable("no answer")), "ollama_not_running"),
+                 (fail(ollama_client.OllamaTimeout("slow")), "ollama_timeout"),
+                 (fail(ollama_client.OllamaError("GET: HTTP 500: boom", 500)), "ollama_server_error"),
+                 (missing, "not_pulled")]
+        for client, code in cases:
+            err = io.StringIO()
+            with mock.patch.dict(os.environ, {causes.PROGRESS_ENV: causes.PROGRESS_MODE}), \
+                    mock.patch.object(causes, "ollama_installed", return_value=True), \
+                    contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                out = Path(tempfile.mkdtemp(prefix="bench_speed_stop_"))
+                result = bench_speed.execute(plan(), {}, out, client, lambda wait_s: contextlib.nullcontext(),
+                                             _bench_env.FakeSampler, None, 0.0)
+            self.assertEqual(result, 3)
+            self.assertIn(f'"code":"{code}"', err.getvalue())
+
     def test_real_run_refused_without_gates(self):
         """No flag and no go-ahead: refused before anything."""
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()), \

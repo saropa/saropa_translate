@@ -37,6 +37,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(SHARED))
 
 from bench import admission, gates, locales, paths, report, server_settings, speed, testset  # noqa: E402
+from hub import causes  # noqa: E402
 from hub import settings as hub_settings  # noqa: E402
 from hub.cli._common import progress  # noqa: E402
 from hub.engines import settings as engine_settings  # noqa: E402
@@ -155,6 +156,9 @@ def execute(plan: speed.Plan, meta: dict, out: Path, client, mutex_factory, samp
         return 130
     except (GpuBusy, RuntimeError) as exc:
         # SpeedAborted and the client's errors are RuntimeErrors: a message, not a traceback.
+        # A known cause (server down, model missing) also goes to the screen, with its fix; any
+        # other stop keeps the message below, which already names the fix.
+        causes.report_handled(exc)
         sys.stderr.write(f"\n[bench_speed] STOPPED: {exc}\n")
         return 3
     _doc, target = speed.write_report(out)
