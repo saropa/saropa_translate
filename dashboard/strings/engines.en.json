@@ -243,7 +243,7 @@
   "engines.diskrow.some_unsized": "Unused Ollama files can be freed.",
   "engines.diskrow.none": "Nothing to free up.",
   "engines.diskrow.show": "Show Unused Files",
-  "engines.diskrow.again": "Scan Again",
+  "engines.diskrow.again": "Check Again",
   "engines.diskrow.age_now": "Scanned just now.",
   "engines.diskrow.age_min.one": "Scanned {count} minute ago.",
   "engines.diskrow.age_min.other": "Scanned {count} minutes ago.",
