@@ -24,16 +24,19 @@ import json
 import sys
 from pathlib import Path
 
+from . import restart as restart_fix
 from .checks import check_all, find_item
 from .items import (
     CONFIRMATIONS,
     CREATE_FOLDER,
     DOWNLOAD_MODEL,
     FIXABLE,
+    RESTART_OLLAMA,
     RUN_INSTALLER,
     SET_USER_ENV,
     START_OLLAMA,
     WRITE_SETTING,
+    FixRefused,
     FixResult,
     SetupContext,
 )
@@ -43,7 +46,7 @@ EVENT_GO_AHEAD = "go_ahead"
 EVENT_FIX = "fix"
 # Fixes that download or start something: each logs its go-ahead record
 # before it acts (R30: the click is the go-ahead for that one action).
-GO_AHEAD_KINDS = (DOWNLOAD_MODEL, RUN_INSTALLER, START_OLLAMA)
+GO_AHEAD_KINDS = (DOWNLOAD_MODEL, RUN_INSTALLER, START_OLLAMA, RESTART_OLLAMA)
 # Name of the fix log inside the hub logs folder.
 LOG_FILE = "setup_fixes.jsonl"
 
@@ -97,6 +100,16 @@ def apply(item_id: str, confirmed_by: str, *, profile: dict, settings: dict,
                              {"error": type(exc).__name__})
     try:
         _run(item.fix_kind, item.fix_args, context)
+    except FixRefused as exc:
+        # The fixer declined for a reason the person can act on (a job is running, a program would
+        # not quit): nothing was started, a plain sentence is the outcome, and the refusal is logged.
+        record = {**base, "event": EVENT_FIX, "result": "refused", "changes": list(item.preview),
+                  "reason": exc.reason}
+        try:
+            _append(context.log_path, record)
+        except OSError:
+            record = None
+        return FixResult(item_id, False, exc.reason, exc.params, log_record=record)
     except Exception as exc:  # noqa: BLE001 - every fixer failure becomes an outcome on screen
         record = {**base, "event": EVENT_FIX, "result": "failed", "changes": list(item.preview),
                   "error": type(exc).__name__}
@@ -116,7 +129,9 @@ def apply(item_id: str, confirmed_by: str, *, profile: dict, settings: dict,
         return FixResult(item_id, True, "setup.fix.applied_log_failed",
                          {"item_id": item_id, "error": type(exc).__name__},
                          changes=list(item.preview))
-    return FixResult(item_id, True, "setup.fix.applied", {"item_id": item_id},
+    # The restart has its own outcome sentence: "Fixed <id>." says nothing about what happened.
+    ok_reason = "setup.fix.restarted" if item.fix_kind == RESTART_OLLAMA else "setup.fix.applied"
+    return FixResult(item_id, True, ok_reason, {"item_id": item_id},
                      changes=list(item.preview), log_record=record)
 
 
@@ -157,6 +172,10 @@ def _run(kind: str | None, args: dict, ctx: SetupContext) -> None:
         if ctx.command_runner is None:
             raise RuntimeError("no command runner")
         ctx.command_runner.spawn(list(args["argv"]))
+        return
+    # Quit Ollama (exact program names only) and start it again; refuses while a job runs.
+    if kind == RESTART_OLLAMA:
+        restart_fix.restart(ctx, args)
         return
     raise ValueError(f"unknown fix kind {kind!r}")
 

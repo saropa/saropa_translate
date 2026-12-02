@@ -7,13 +7,16 @@ LOCAL-VERIFY: only the owner's Windows PC can confirm it.
 """
 from __future__ import annotations
 
+import csv
 import datetime as _dt
 import http.client
+import json
 import os
 import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
+from pathlib import Path
 
 from .tools import WINGET, command_text
 
@@ -44,12 +47,7 @@ class SubprocessRunner:
         needs no go-ahead, so a stopped server shows as fixable there too and
         the refusal has to sit where the process would start.
         """
-        # Loaded on use, like the other engine imports of this module.
-        from hub.engines.gate import NoGoAhead, agent_variables  # noqa: PLC0415
-
-        found = agent_variables(os.environ)
-        if found:
-            raise NoGoAhead(f"agent environment variables are present ({', '.join(found)})")
+        _refuse_in_agent_session()
         kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
                         "stderr": subprocess.DEVNULL, "close_fds": True}
         # Windows: no console window and no tie to this console's Ctrl+C.
@@ -59,6 +57,90 @@ class SubprocessRunner:
             # POSIX: a new session, so closing the terminal does not stop it.
             kwargs["start_new_session"] = True
         subprocess.Popen(argv, **kwargs)  # noqa: S603 - argv built by hub.setup.tools
+
+
+# taskkill and tasklist are short: a hung one must not hold the click.
+_PROCESS_TIMEOUT_S = 20
+# Windows flag: no console window for the child.
+_NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
+
+
+class WindowsProcessController:
+    """``ProcessController`` over ``tasklist`` and ``taskkill`` (LOCAL-VERIFY: only the owner's PC confirms it).
+
+    It does only what it is told; which names may be ended is decided in ``hub.setup.restart``.
+    Ending is by process id (never by image name), so a name match cannot widen. Refused in an
+    agent session, like ``SubprocessRunner.spawn``: an agent never ends the owner's programs.
+    """
+
+    def list_processes(self) -> list[tuple[int, str]]:
+        """Every running program as ``(pid, executable name)``; OSError when the list cannot be read."""
+        # Only Windows has tasklist; other platforms keep the instruction sentence.
+        if sys.platform != "win32":
+            raise OSError("process control is available on Windows only")
+        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], check=False, capture_output=True,  # noqa: S603, S607
+                             text=True, timeout=_PROCESS_TIMEOUT_S, creationflags=_NO_WINDOW)
+        # A failed listing must not read as "nothing is running": the restart would start a second Ollama.
+        if out.returncode != 0:
+            raise OSError("tasklist failed")
+        rows: list[tuple[int, str]] = []
+        for record in csv.reader((out.stdout or "").splitlines()):
+            # Columns: image name, pid, session name, session number, memory.
+            if len(record) >= 2 and record[1].isdigit():
+                rows.append((int(record[1]), record[0]))
+        return rows
+
+    def terminate(self, pid: int) -> None:
+        """End process *pid* (and nothing else); OSError when it cannot be ended."""
+        _refuse_in_agent_session()
+        out = subprocess.run(["taskkill", "/PID", str(int(pid)), "/F"], check=False,  # noqa: S603, S607
+                             capture_output=True, text=True, timeout=_PROCESS_TIMEOUT_S,
+                             creationflags=_NO_WINDOW)
+        # 128 = the process is already gone (it exited between the list and now): the goal is met.
+        if out.returncode not in (0, 128):
+            raise OSError(f"taskkill exit {out.returncode}")
+
+
+def _refuse_in_agent_session() -> None:
+    """Raise ``NoGoAhead`` when agent variables are in the environment (an agent never ends programs)."""
+    # Loaded on use, like the other engine imports of this module.
+    from hub.engines.gate import NoGoAhead, agent_variables  # noqa: PLC0415
+
+    found = agent_variables(os.environ)
+    if found:
+        raise NoGoAhead(f"agent environment variables are present ({', '.join(found)})")
+
+
+def job_running_probe(root: Path | None) -> Callable[[], bool]:
+    """A ``SetupContext.job_running`` probe over the helper's own files: True while a job runs or cannot be ruled out.
+
+    The helper (daemon) holds a lock file while it lives and writes ``status.json`` each poll.
+    Not alive: no job runs. Alive and the status says translating (or any job running): busy.
+    Alive and the status unreadable: busy, because a restart that kills a job is worse than a
+    refusal the person can retry.
+    """
+    def probe() -> bool:
+        """One look at the lock and the status file; read only."""
+        from daemon import locks, service  # noqa: PLC0415 - loaded on use
+        from hub.settings import paths  # noqa: PLC0415
+
+        folder = service.daemon_folder(paths.hub_root(root))
+        holder = locks.read_holder(folder / locks.LOCK_FILE)
+        # No helper alive: nothing is translating.
+        if holder is None or not holder.alive():
+            return False
+        try:
+            status = json.loads((folder / service.STATUS).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        if not isinstance(status, dict):
+            return True
+        state = (status.get("daemon") or {}).get("state")
+        jobs = status.get("jobs") or []
+        return state == "translating" or any(isinstance(j, dict) and j.get("state") == "running"
+                                              for j in jobs)
+
+    return probe
 
 
 def which(name: str) -> str | None:
@@ -178,5 +260,5 @@ def ollama_probe(*, transport=None) -> Callable[[], bool | None]:
     return probe
 
 
-__all__ = ["OllamaPull", "SubprocessRunner", "command_text", "ollama_probe",
+__all__ = ["OllamaPull", "SubprocessRunner", "WindowsProcessController", "job_running_probe", "command_text", "ollama_probe",
            "parse_upgrade_listing", "which", "winget_upgrade_available"]

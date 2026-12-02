@@ -670,6 +670,63 @@ describe("settings screen", () => {
     assert.equal(row[0].findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
   });
 
+  // The card the tool sends once the OLLAMA_MODELS write is done and only the restart is left.
+  const restartPreview = ["Quit Ollama: ollama app.exe and ollama.exe.",
+    "Start the Ollama server: \"C:\\Ollama\\ollama.exe\" serve",
+    "Any translation or model download Ollama is doing right now stops."];
+  const restartItem = { item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
+    params: { detail: "The Ollama app and server use different model folders." }, needs_admin: false,
+    preview: restartPreview, instructions: ["Ollama reads this setting only when it starts."],
+    steps: [{ text: "Ollama reads this setting only when it starts.", copy: null }], fix_kind: "restart_ollama" };
+
+  it("Restart Ollama: one button in the card, confirm says work stops, the run hands on the go-ahead, Done line follows", async () => {
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) } });
+    const before = screen(r.state());
+    // The act is named on the button; the old tray-icon sentence is not drawn beside it.
+    assert.equal(before.buttons("Restart Ollama").length, 1);
+    assert.ok(!before.root.textContent.includes("tray icon"));
+    assert.equal(before.buttons("Set Model Folder").length, 0);
+    assert.equal(r.runs.length, 0);
+    await r.op("fix", { id: "ollama.store_conflict" });
+    // Confirmed inline on the clicked row, in plain words; nothing has run.
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.asked[0].action, "Restart Ollama");
+    assert.ok(r.asked[0].text.includes("translation or model download"), r.asked[0].text);
+    assert.equal(r.state().confirmItem, "ollama.store_conflict");
+    await r.click();
+    assert.deepEqual(r.runs[0].args, ["setup", "fix", "ollama.store_conflict", "--expect", restartPreview.join(" ")]);
+    // It starts a server again, so the owner go-ahead is handed on like Start Ollama.
+    assert.equal(r.runs[0].ownerGo, true);
+    const done = r.state().fixResult;
+    assert.equal(done.level, "ok");
+    assert.ok(done.line.startsWith("Done: Ollama was quit and started again."), done.line);
+  });
+
+  it("Restart Ollama refused while a job runs says why in the card, with Open Log", async () => {
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) },
+      outcome: { ok: false, code: 1, log: "L.log", summary: "The run did not finish.",
+        message: "Not applied: a translation job is running, and restarting Ollama would stop it. Wait for the job to finish, then try again." } });
+    await r.op("fix", { id: "ollama.store_conflict" });
+    await r.click();
+    const s = r.state();
+    assert.equal(s.fixResult.level, "problem");
+    assert.ok(s.fixResult.line.startsWith("Not fixed."), s.fixResult.line);
+    assert.ok(s.fixResult.line.includes("translation job is running"), s.fixResult.line);
+    const row = screen(s).root.findAll((e) => e.classList.contains("set-item") && e.textContent.includes(s.fixResult.line));
+    assert.equal(row.length, 1);
+    assert.equal(row[0].findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
+  });
+
+  it("without the restart fix the card keeps the tray-icon sentence and draws no Restart Ollama button", () => {
+    const item = { item_id: "ollama.store_conflict", state: "instructions", detail: "setup.gap.other",
+      params: { detail: "The Ollama app and server use different model folders." }, needs_admin: false, preview: [],
+      instructions: ["Quit Ollama from its tray icon, then start it again so it reads the change."],
+      steps: [{ text: "Quit Ollama from its tray icon, then start it again so it reads the change.", copy: null }] };
+    const drawn = screen(rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } }).state());
+    assert.equal(drawn.buttons("Restart Ollama").length, 0);
+    assert.ok(drawn.root.textContent.includes("tray icon"));
+  });
+
   it("an item from a tool without step markers shows its lines as prose, with no Copy", () => {
     // Older tool output carries only `instructions`: no Copy is safer than a Copy on a sentence.
     const item = { item_id: "ram.low", state: "instructions", detail: "setup.gap.other",
