@@ -81,6 +81,8 @@ const controls: ControlSpec[] = [
   { fn: "setup.fix", label: "Fix", gate: "write" },
   // The same command as Fix, once per missing folder.
   { fn: "setup.fix", label: "Create All Missing Folders", gate: "write" },
+  // Re-check of an unconfirmed restart (recheckFolder): a read of Ollama's log, so the gate is read.
+  { fn: "setup.verify", label: "Re-check", gate: "read" },
   { fn: "profile_storage.measure", label: "Test Drive Speed", gate: "write" },
   { fn: "daemon.status", label: "Background Helper", gate: "dev" },
   { fn: "daemon.signals", label: "Power and Graphics Signals", gate: "dev" },
