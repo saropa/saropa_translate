@@ -52,7 +52,7 @@ describe("setup severity", () => {
     const details = [...new Set((hub.match(/"setup\.[a-z0-9_.]+"/g) || []).map((s) => s.slice(1, -1)))]
       .filter((c) => !/^setup\.(instr|preview|fix|cli|state|value|size)\./.test(c));
     // Details that only ever sit on an item that is "ok", so no level is asked for them.
-    const fineOnly = ["setup.folder.present", "setup.store.present", "setup.ollama.installed", "setup.ollama.running",
+    const fineOnly = ["setup.folder.present", "setup.store.present", "setup.store.leftover", "setup.ollama.installed", "setup.ollama.running",
       "setup.python.ok", "setup.nvidia_smi.ok", "setup.models.installed", "setup.keys.present",
       "setup.storage.engines_applied", "setup.storage.cache_applied", "setup.update.current"];
 

@@ -76,9 +76,18 @@ class GapTests(unittest.TestCase):
                       self.mutate(lambda p: p["ollama"].update(installed=False)))
 
     def test_env_scope_conflict(self):
-        """Machine value different from the process value."""
-        self.assertIn("env.ollama_models_machine_project", self.mutate(
-            lambda p: p["environment"]["machine"].update(OLLAMA_MODELS="D:\\other")))
+        """A Machine value different from the User value is a real conflict (both are saved scopes)."""
+        def conflict(p):
+            p["environment"]["user"].update(OLLAMA_MODELS="S:\\store")
+            p["environment"]["machine"].update(OLLAMA_MODELS="D:\\other")
+        self.assertIn("env.ollama_models_machine_project", self.mutate(conflict))
+
+    def test_stale_process_copy_is_not_a_conflict(self):
+        """A process copy differing from the saved User value is stale by design: no gap, no fix to offer."""
+        def stale(p):
+            p["environment"]["user"].update(OLLAMA_MODELS="S:\\store")
+            p["environment"]["process"].update(OLLAMA_MODELS="D:\\old")
+        self.assertNotIn("env.ollama_models_machine_project", self.mutate(stale))
 
     def test_store_in_project(self):
         """A store inside a git working tree is reported."""

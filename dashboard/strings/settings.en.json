@@ -116,6 +116,7 @@
   "settings.item.setup.folder.in_project": "{path} is inside a source project. Tool data does not belong there.",
   "settings.item.setup.folder.not_absolute": "{path} is not a full path.",
   "settings.item.setup.store.present": "The model folder {path} exists.",
+  "settings.item.setup.store.leftover": "{path} holds {size} of models that Ollama is not using. Nothing names it, so it can stay or be cleared in Ollama.",
   "settings.item.setup.ollama.installed": "Ollama {version} is installed.",
   "settings.item.setup.ollama.missing": "Ollama is not installed, so no local model can run.",
   "settings.item.setup.ollama.unknown": "Whether Ollama is installed could not be checked.",

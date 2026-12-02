@@ -28,6 +28,7 @@ from hub.pc_profile.gaps import (
     authoritative_store,
     configured_stores,
     env_models,
+    env_models_in_force,
     find_gaps,
     HUB_CONTEXT,
     inside_git_repo,
@@ -265,8 +266,11 @@ def _env_items(ctx: SetupContext, plat: str, profile: dict) -> list[SetupItem]:
     # Without the environment probe nothing can be said.
     if not _ok(env):
         return []
-    # The same expanded per-scope values the profile gaps judge, so the two screens agree.
-    values = env_models(profile)
+    # The same expanded per-scope values the profile gaps judge, so the two screens agree. Fix: the
+    # stale process copy (inherited at start, unchangeable by the owner) counted as a second value and
+    # raised "different values" with a restart fix that could never clear it; only the scopes a fix
+    # can change count, plus the server's live store below.
+    values = env_models_in_force(profile)
     # One folder spelled differently in two scopes (case, trailing slash) is not a conflict.
     # Fix: the store the running server uses counts as a value too when the user variable is set. Every
     # scope can agree on a folder the server does not use (all named one folder while the server
@@ -399,6 +403,17 @@ def _store_conflict_items(ctx: SetupContext, plat: str, gap_list: list[dict],
     # Neither fired: nothing to report.
     if not multiple and not mismatch:
         return []
+    # A leftover store that no setting names is neutral info: the server's store is known and nothing can
+    # start with the other folder, so there is no fix to offer and a warning would have none (style guide
+    # 7.11). Shown as an ok line with the size, never as a warning.
+    if multiple and multiple["severity"] == "info" and not mismatch:
+        used = server_store(profile)
+        others = [s for s in (profile.get("model_store") or {}).get("stores") or []
+                  if s.get("models") and not _same_folder(s.get("path"), used)]
+        return [SetupItem("store.leftover", OK, "setup.store.leftover",
+                          {"path": ", ".join(str(s["path"]) for s in others),
+                           "size": gb_text(sum(int(s.get("blob_bytes") or 0) for s in others)),
+                           "server": used or ""})]
     details = " ".join(g["detail"] for g in (multiple, mismatch) if g)
     # The advice of the gap that carries the safety text; the mismatch advice only when alone.
     fix = (multiple or mismatch)["fix"]
